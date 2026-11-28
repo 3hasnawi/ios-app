@@ -81,7 +81,7 @@ public partial class MainWindow
         _=>A.PayrollAnalysis.Normalize(rank).StartsWith("مفوض",StringComparison.Ordinal)?"مفوضون":"مراتب"
     };
 
-    Border ReviewCard(string section,IReadOnlyList<HomeReview> cases,string? empty)
+    Border ReviewCard(string section,string icon,IReadOnlyList<HomeReview> cases,string? empty)
     {
         int index=0;
         var timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(5)};
@@ -96,7 +96,7 @@ public partial class MainWindow
         DockPanel.SetDock(position,Dock.Right);
         header.Children.Add(position);
         var priorityLabel=Text("",12,true);
-        var headingIcon=Glyph(section=="الرواتب"?"\uE8C7":"\uE8FD");AlignBatchIcon(headingIcon);
+        var headingIcon=Glyph(icon);AlignBatchIcon(headingIcon);
         header.Children.Add(Bar(headingIcon,Text(section,14,true)));
         var content=Column(priorityLabel,title,detail);
         priorityLabel.Visibility=Visibility.Collapsed;
@@ -250,11 +250,13 @@ public partial class MainWindow
         pinActions.Children.Add(directory);
         var pager=new ContentControl();pinActions.Children.Add(pager);
         var heading=HomeHeading("كشوفي المثبتة",pinActions);
+        heading.MinHeight=34;
         DockPanel.SetDock(heading,Dock.Top);pinArea.Children.Add(heading);
         var tileArea=new Grid();pinArea.Children.Add(tileArea);
         var pinPane=new Border{Child=pinArea,Margin=new Thickness(4)};
         panes.Children.Add(pinPane);
-        var reviews=new UniformGrid{Rows=2,Columns=1};
+        var reviews=new UniformGrid{Rows=3,Columns=1};
+        AutomationProperties.SetAutomationId(reviews,"HomeReviewCards");
         var reviewLayout=new DockPanel();
         var reviewHeading=Text("حالات المراجعة",16,true);reviewHeading.MinHeight=34;
         DockPanel.SetDock(reviewHeading,Dock.Top);reviewLayout.Children.Add(reviewHeading);
@@ -302,11 +304,13 @@ public partial class MainWindow
             if(nextCapacity==pinCapacity && nextColumns==columns && height==tileHeight)return;
             pinCapacity=nextCapacity;columns=nextColumns;tileHeight=height;DrawPins();
         };
-        void DrawReviews(IReadOnlyList<HomeReview> items,string? empty=null){
+        void DrawReviews(IReadOnlyList<HomeReview> items,string? empty=null,string? agencyEmpty=null){
             reviews.Children.Clear();
-            foreach(var section in new[]{ReviewSection.Payroll,ReviewSection.Deductions})
-                reviews.Children.Add(ReviewCard(section==ReviewSection.Payroll?"الرواتب":"الاستقطاعات",
-                    items.Where(i=>i.Section==section).ToArray(),empty));
+            void Add(ReviewSection section,string title,string icon,string? hint=null)=>reviews.Children.Add(
+                ReviewCard(title,icon,items.Where(item=>item.Section==section).ToArray(),hint??empty));
+            Add(ReviewSection.Payroll,"الرواتب","\uE8C7");
+            Add(ReviewSection.Deductions,"الاستقطاعات","\uE8FD");
+            Add(ReviewSection.Agencies,"جهات التنفيذ","\uEC06",agencyEmpty);
         }
         DrawReviews([],month is {Key:>0}?"جارٍ تحميل الحالات…":"اختر شهراً لعرض الحالات.");
         // تظل اللوحتان قابلتين للوصول حتى عند تصغير نافذة ويندوز وتكبير خط النظام.
@@ -315,12 +319,10 @@ public partial class MainWindow
         void Fit(){
             bool stacked=CanvasArea.ActualWidth<720*scale && CanvasArea.ActualHeight>=520*scale;
             board.Width=Math.Max((stacked?560:710)*scale,CanvasArea.ActualWidth);
-            board.Height=Math.Max(440*scale,CanvasArea.ActualHeight);
+            board.Height=Math.Max((stacked?740:530)*scale,CanvasArea.ActualHeight);
             Grid.SetColumnSpan(pinPane,stacked?2:1);Grid.SetColumnSpan(reviewPane,stacked?2:1);
             Grid.SetRow(reviewPane,stacked?1:0);Grid.SetColumn(reviewPane,stacked?0:1);
             panes.RowDefinitions[1].Height=stacked?new GridLength(1.25,GridUnitType.Star):new GridLength(0);
-            reviewPane.VerticalAlignment=stacked?VerticalAlignment.Stretch:VerticalAlignment.Top;
-            reviewPane.Height=stacked?double.NaN:Math.Min(314*scale,Math.Max(0,board.Height-128*scale));
         }
         viewport.SizeChanged+=(_,_)=>Fit();Fit();CanvasArea.Children.Add(viewport);
         bool Current()=>CanvasArea.Children.Contains(viewport) && SelectedMonth?.Name==month?.Name && store.Active==revision;
@@ -360,7 +362,8 @@ public partial class MainWindow
                 try{audit=await Audit(month.Name);}
                 catch(Exception ex){if(Current())Status.Text=ex.Message;}
             }
-            if(Current())DrawReviews(HomeReviewItems(month,data.Alerts,data.Salary,audit,data.Deductions));
+            if(Current())DrawReviews(HomeReviewItems(month,data.Alerts,data.Salary,audit,data.Deductions),
+                agencyEmpty:data.Deductions.Blocked?"تحتاج مقارنة الجهات إلى شهرين متحققين من الاستقطاعات.":null);
         }catch(Exception ex){
             if(Current()){DrawReviews([],"تعذّر تحميل حالات المراجعة.");Status.Text=ex.Message;}
         }

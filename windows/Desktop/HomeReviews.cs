@@ -6,7 +6,7 @@ namespace AnbarPayroll.Desktop;
 
 public partial class MainWindow
 {
-    enum ReviewSection { Payroll, Deductions }
+    enum ReviewSection { Payroll, Deductions, Agencies }
     enum ReviewPriority { High, Attention, Information }
     sealed record HomeReview(ReviewSection Section,string Key,string Title,string Detail,ReviewPriority Priority,Action Open);
     static ReviewPriority PayrollPriority(string kind)
@@ -65,7 +65,7 @@ public partial class MainWindow
         foreach(var group in alerts.GroupBy(r=>r.Title)){
             var entities=group.ToArray();
             var detail="عدد الجهات "+Arabic.Money(entities.Length);
-            items.Add(new(ReviewSection.Deductions,"agency|"+group.Key,group.Key,detail,ReviewPriority.Attention,()=>AgencyReview(entities)));
+            items.Add(new(ReviewSection.Agencies,"agency|"+group.Key,group.Key,detail,ReviewPriority.Attention,()=>AgencyReview(entities)));
         }
         if(deductions.Blocked)
             items.Add(new(ReviewSection.Deductions,"deduction-check","مقارنة الاستقطاعات تحتاج مراجعة","تحتاج المقارنة إلى شهرين متحققين من الاستقطاعات.",ReviewPriority.Attention,()=>Activate(AgencyPage)));

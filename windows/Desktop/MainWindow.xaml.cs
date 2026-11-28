@@ -663,7 +663,12 @@ public partial class MainWindow : Window
                 }
                 CheckHomeFit();
                 void CheckReviewCards(){
-                    foreach(var section in new[]{"الاستقطاعات","الرواتب"}){
+                    var reviewGrid=Controls<System.Windows.Controls.Primitives.UniformGrid>(CanvasArea)
+                        .Single(g=>AutomationProperties.GetAutomationId(g)=="HomeReviewCards");
+                    var cards=reviewGrid.Children.OfType<Border>().ToArray();
+                    if(cards.Length!=3 || cards.Any(c=>c.ActualHeight<=0 || Math.Abs(c.ActualHeight-cards[0].ActualHeight)>1))
+                        throw new InvalidDataException("يجب أن تظهر ثلاث بطاقات مراجعة متساوية الارتفاع.");
+                    foreach(var section in new[]{"الرواتب","الاستقطاعات","جهات التنفيذ"}){
                         var next=FindAction(CanvasArea,"التالي · "+section);
                         var previous=FindAction(CanvasArea,"السابق · "+section);
                         if(next.Visibility!=previous.Visibility)throw new InvalidDataException("سهم مفقود في بطاقة "+section);
