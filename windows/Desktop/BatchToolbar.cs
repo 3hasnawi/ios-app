@@ -34,11 +34,36 @@ public partial class MainWindow
         return grid;
     }
 
+    static void AlignBatchIcon(TextBlock icon)
+    {
+        icon.Width=icon.Height=22;
+        icon.FontSize=16;
+        icon.LineHeight=22;
+        icon.LineStackingStrategy=LineStackingStrategy.BlockLineHeight;
+        icon.TextAlignment=TextAlignment.Center;
+        icon.Margin=new Thickness(0);
+        icon.VerticalAlignment=VerticalAlignment.Center;
+    }
+
     static void AddBatchAction(UniformGrid actions,Button button,string? shortTitle=null)
     {
         string name=AutomationProperties.GetName(button);
-        if(shortTitle!=null && button.Content is StackPanel label && label.Children[^1] is TextBlock caption)
-            caption.Text=shortTitle;
+        if(button.Content is StackPanel label && label.Children[^1] is TextBlock caption){
+            if(shortTitle!=null)caption.Text=shortTitle;
+            if(label.Children.Count>1 && label.Children[0] is TextBlock icon){
+                AlignBatchIcon(icon);
+                label.Children.Clear();
+                var content=new Grid();
+                content.ColumnDefinitions.Add(new(){Width=new GridLength(26)});
+                content.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
+                icon.HorizontalAlignment=HorizontalAlignment.Left;
+                caption.TextAlignment=TextAlignment.Center;
+                Grid.SetColumn(caption,1);
+                content.Children.Add(icon);content.Children.Add(caption);
+                button.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+                button.Content=content;
+            }
+        }
         button.ToolTip=name;
         button.MinHeight=36;
         button.Margin=new Thickness(2,0,2,0);

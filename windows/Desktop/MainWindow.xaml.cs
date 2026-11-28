@@ -426,7 +426,7 @@ public partial class MainWindow : Window
                 throw new InvalidDataException("أبعاد أزرار شريط الدفعة غير متساوية.");
             return toolbar;
         }
-        async Task CheckPreview(string caption="معاينة الكشف",bool refund=false){
+        async Task CheckPreview(string caption="معاينة الكشف",bool refund=false,Action? open=null){
             var finished=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var probe=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(100)};
             probe.Tick+=async (_,_)=>{
@@ -451,7 +451,7 @@ public partial class MainWindow : Window
             probe.Start();
             try{
                 await Dispatcher.InvokeAsync(()=>UpdateLayout(),DispatcherPriority.ApplicationIdle);
-                Click(CanvasArea,caption);
+                if(open==null)Click(CanvasArea,caption);else open();
                 await finished.Task.WaitAsync(TimeSpan.FromSeconds(60));
             }finally{probe.Stop();}
         }
@@ -794,18 +794,44 @@ public partial class MainWindow : Window
             if(name=="كشف البنك"){
                 await bankLoad;
                 if(bankLedgerSelected)throw new InvalidDataException("لم يفتح كشف الشهر أولاً.");
-                UpdateLayout();
+                void CheckBankIcons(BatchToolbarGrid toolbar){
+                    Point? first=null;
+                    foreach(var button in toolbar.Children.OfType<System.Windows.Controls.Primitives.UniformGrid>().Single().Children.Cast<Button>()){
+                        var icon=(TextBlock)((Grid)button.Content).Children[0];
+                        var offset=icon.TranslatePoint(new Point(),button);first??=offset;
+                        if(Math.Abs(offset.X-first.Value.X)>1 || Math.Abs(offset.Y-first.Value.Y)>1 || Math.Abs(icon.ActualWidth-22)>1 || Math.Abs(icon.ActualHeight-22)>1 || icon.FontSize!=16)
+                            throw new InvalidDataException("لم تتساوَ أيقونات شريط البنك.");
+                    }
+                }
+                CheckBankIcons(CheckBatchToolbar("معاينة الكشف"));
                 CaptureWindow((FrameworkElement)Content,"bank-month");
                 await CheckPreview();
                 Click(CanvasArea,BankLedger);
                 await bankLoad;
-                await CheckPreview();
+                var toolbar=CheckBatchToolbar("خيارات");
+                CheckBankIcons(toolbar);
+                var options=FindAction(toolbar,"خيارات");
+                options.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var menu=options.ContextMenu!;
+                var items=menu.Items.OfType<MenuItem>().ToDictionary(item=>(string)item.Header);
+                bool editable=items.ContainsKey("اعتماد الفترة");
+                if(editable!=Controls<Button>(toolbar).Any(btn=>AutomationProperties.GetName(btn)=="إضافة حركة") ||
+                    editable!=items.ContainsKey("تعديل الفترة") || editable==items.ContainsKey("إلغاء الاعتماد") ||
+                    items.Values.Any(item=>item.Icon is not TextBlock { Width:22,Height:22,FontSize:16 }))
+                    throw new InvalidDataException("أوامر المطابقة أو أيقوناتها لا تطابق حالة الفترة.");
+                menu.IsOpen=false;
+                if(editable)await CheckPreview(open:()=>{
+                    options.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    var preview=menu.Items.OfType<MenuItem>().Single(item=>(string)item.Header=="معاينة الكشف");
+                    menu.IsOpen=false;preview.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                });
+                else await CheckPreview();
             }
             if(grid!=null&&name!=EmployeePage)await LoadGrid();
             await Task.Delay(280);await Dispatcher.InvokeAsync(()=>UpdateLayout(),DispatcherPriority.ApplicationIdle);
             if(name is DeductionsName or EmployeePage or CurrentTransfers or DeferredTransfers or "كشف البنك" or AuditName or SearchName or TrustName or ArchiveName or HealthName or FundName){
                 static IEnumerable<Grid> FilterRows(DependencyObject root){
-                    if(root is Grid row&&AutomationProperties.GetAutomationId(row)=="ReportFilterRow"){yield return row;yield break;}
+                    if(root is Grid row && (row is BatchToolbarGrid || AutomationProperties.GetAutomationId(row)=="ReportFilterRow")){yield return row;yield break;}
                     foreach(var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
                         foreach(var result in FilterRows(child))yield return result;
                 }
@@ -816,7 +842,7 @@ public partial class MainWindow : Window
                     foreach(double available in new[]{628d,original}){
                         CanvasArea.MaxWidth=available;UpdateLayout();
                         foreach(var row in rows){
-                            var inputs=row.Children.OfType<StackPanel>().Where(field=>field.Children.Count==2 && field.Children[0] is TextBlock).Select(field=>(Control)field.Children[1]);
+                            var inputs=row is BatchToolbarGrid ? Controls<Control>(row.Children[0]).Where(c=>c is ComboBox or DatePicker) : row.Children.OfType<StackPanel>().Where(field=>field.Children.Count==2 && field.Children[0] is TextBlock).Select(field=>(Control)field.Children[1]);
                             var bounds=inputs.Select(c=>c.TransformToAncestor(CanvasArea).TransformBounds(new Rect(c.RenderSize))).OrderBy(r=>r.Left).ToArray();
                             if(bounds.Any(r=>Math.Abs(r.Top-bounds[0].Top)>1||r.Left<0||r.Right>CanvasArea.ActualWidth+1||r.Width<42)||
                                 bounds.Zip(bounds.Skip(1),(a,b)=>a.Right>b.Left+1).Any(overlap=>overlap))

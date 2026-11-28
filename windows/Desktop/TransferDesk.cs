@@ -52,13 +52,13 @@ public partial class MainWindow
         }
     }
 
-    static Button OptionsButton(Action<ContextMenu> populate)
+    static Button OptionsButton(Action<ContextMenu> populate,string glyph="\uE70D")
     {
         var menu=new ContextMenu{FlowDirection=FlowDirection.RightToLeft};
         var button=ButtonFor("خيارات",()=>{
             menu.Items.Clear();populate(menu);
             menu.IsOpen=true;
-        },"\uE70D");
+        },glyph);
         menu.PlacementTarget=button;
         menu.Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom;
         button.ContextMenu=menu;

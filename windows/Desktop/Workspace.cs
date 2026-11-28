@@ -15,22 +15,26 @@ public partial class MainWindow
         string dir=Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
         return new(File.ReadAllBytes(Path.Combine(dir,"arial.ttf")),File.ReadAllBytes(Path.Combine(dir,"arialbd.ttf")),null);
     }
-    Button PreviewButton(string title,Func<Task<byte[]>> prepare,Func<bool>? current=null,string caption="معاينة الكشف",bool printAndSave=false)
+    Button PreviewButton(string title,Func<Task<byte[]>> prepare,Func<bool>? current=null,string caption="معاينة الكشف",bool printAndSave=false,bool primary=false)
     {
-        Button button = ButtonFor(caption,()=>{}, "\uE890");
+        Button button = ButtonFor(caption,()=>{}, "\uE890",primary);
         button.Click += async (_,_) => {
             button.IsEnabled = false;
             try {
-                var bytes = await prepare();
-                if (button.IsLoaded && (current?.Invoke() ?? true))
-                    new LetterPreview(bytes,title,printAndSave:printAndSave){Owner=Window.GetWindow(button)}.ShowDialog();
-            } catch (Exception ex) {
-                if (button.IsLoaded) Error(ex);
+                await ShowPreparedPreview(button,title,prepare,current,printAndSave);
             } finally {
                 button.IsEnabled = true;
             }
         };
         return button;
+    }
+    async Task ShowPreparedPreview(FrameworkElement anchor,string title,Func<Task<byte[]>> prepare,Func<bool>? current,bool printAndSave=false)
+    {
+        try{
+            var bytes=await prepare();
+            if(anchor.IsLoaded && (current?.Invoke()??true))
+                new LetterPreview(bytes,title,printAndSave:printAndSave){Owner=Window.GetWindow(anchor)}.ShowDialog();
+        }catch(Exception ex){if(anchor.IsLoaded && (current?.Invoke()??true))Error(ex);}
     }
     async Task SaveFile(string name,string ext,Func<byte[]> generate,Action? record=null,Action? finish=null,Window? owner=null)
     {
