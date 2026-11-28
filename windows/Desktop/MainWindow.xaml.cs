@@ -483,6 +483,14 @@ public partial class MainWindow : Window
                     CheckBatchToolbar("الكتاب وملف CSV","خيارات");
                     var exportButton=FindAction(CanvasArea,"الكتاب وملف CSV");
                     var options=FindAction(CanvasArea,"خيارات");
+                    var transferTable=Controls<DataGrid>(CanvasArea).Single();
+                    if(transferTable.Parent is not Grid tableArea || transferTable.ActualWidth<tableArea.ActualWidth-3)
+                        throw new InvalidDataException("جدول التحويلات لا يشغل مساحة العرض المتاحة.");
+                    options.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    var optionItems=options.ContextMenu.Items.OfType<MenuItem>().Select(item=>item.Header?.ToString()).ToArray();
+                    options.ContextMenu.IsOpen=false;
+                    if(!optionItems.Contains("معاينة كتاب المجموعة")||!optionItems.Contains("تعديل الحساب وربط الجهة"))
+                        throw new InvalidDataException("خيارات الدفعة لا تعرض معاينة الكتاب وتعديل حساب الجهة.");
                     var y=group.TranslatePoint(new Point(),CanvasArea).Y;
                     if(new Control[]{date,exportButton,options}.Any(c=>Math.Abs(c.TranslatePoint(new Point(),CanvasArea).Y-y)>1 || Math.Abs(c.ActualHeight-group.ActualHeight)>1))
                         throw new InvalidDataException("حقول التحويل وأوامره ليست في صف واحد.");

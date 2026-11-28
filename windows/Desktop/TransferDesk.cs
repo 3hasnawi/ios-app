@@ -81,10 +81,10 @@ public partial class MainWindow
         Grid summary;
         if(split!=null){
             var before=split.Parts.Sum(p=>p.Entity.Group.Total)+split.Guarantee;
-            summary=BatchMetrics(("قبل الفصل مع الضمان",Arabic.Money(before)+" د.ع"),
+            summary=BatchMetrics(("قبل الفصل مع الضمان",Arabic.Money(before)),
                 (batch==null?"الحالية بعد الاعتماد":"الحصة الحالية",Arabic.Money(before-split.Held)),
                 (batch==null?"المقترح تأجيله":"المؤجل المعتمد",Arabic.Money(split.Held)));
-        }else summary=BatchMetrics(("مجموع قيود التحويل",Arabic.Money(plan.Entries.Sum(e=>e.Amount))+" د.ع"),
+        }else summary=BatchMetrics(("مجموع قيود التحويل",Arabic.Money(plan.Entries.Sum(e=>e.Amount))),
             ("مجموعات بمبالغ",Arabic.Money(plan.Entries.Where(e=>e.Amount>0).Select(e=>e.Group).Distinct().Count())),
             ("جهات وبنود بمبالغ",Arabic.Money(plan.Entries.Count(e=>e.Amount>0))));
         var actions=new UniformGrid();
@@ -156,24 +156,8 @@ public partial class MainWindow
         var info=Text("",13,true);var footer=Box(info);footer.Padding=new Thickness(10,5,10,5);
         DockPanel.SetDock(footer,Dock.Bottom);dock.Children.Add(footer);
         var body=new Grid();dock.Children.Add(body);
-        var mainColumn=new ColumnDefinition{Width=new GridLength(2,GridUnitType.Star)};
-        var sideColumn=new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)};
-        body.ColumnDefinitions.Add(mainColumn);body.ColumnDefinitions.Add(sideColumn);
-        body.RowDefinitions.Add(new(){Height=new GridLength(1,GridUnitType.Star)});
-        body.RowDefinitions.Add(new(){Height=GridLength.Auto});
-        var detail=new StackPanel();
-        var side=Box(new ScrollViewer{Content=detail,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
-        side.Padding=new Thickness(10);body.Children.Add(side);
-        void Fit(){
-            bool compact=body.ActualWidth<790;
-            sideColumn.Width=compact?new GridLength(0):new GridLength(1,GridUnitType.Star);
-            Grid.SetColumn(side,compact?0:1);Grid.SetRow(side,compact?1:0);
-            side.MaxHeight=compact?Math.Min(145,Math.Max(80,body.ActualHeight*.34)):double.PositiveInfinity;
-        }
-        body.SizeChanged+=(_,_)=>Fit();Fit();
         if(plan.SourceWarnings.Count>0)
             head.Children.Add(new Expander{Header="ملاحظات المراجعة ("+plan.SourceWarnings.Count+")",Content=new ScrollViewer{MaxHeight=95,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Content=Text(string.Join("\n",plan.SourceWarnings),13)}});
-        DataGrid? previousTable=null;
         var categoryBefore=batch?.Parts.GroupBy(p=>p.Entity.Category).ToDictionary(g=>g.Key,g=>g.Sum(p=>p.Entity.Group.Total));
         var originals=batch?.Parts.Select(p=>(Entry:p.Portion(held),p.Entity.Group.Total)).Where(p=>p.Entry!=null).ToDictionary(p=>p.Entry!.Id,p=>p.Total)
             ??new Dictionary<string,decimal>();
@@ -192,16 +176,15 @@ public partial class MainWindow
             date.IsEnabled=bankGroup&&prepared==null;
             var rows=plan.Entries.Where(e=>e.Group==g).ToArray();
             bool branch=g==A.TransferGroup.Anbar;
-            if(previousTable!=null)body.Children.Remove(previousTable);
+            body.Children.Clear();
             var table=GridView((branch?"الكتاب / الجهة":"الجهة","Title",1.8),("مصدر المبلغ","Source",1.6),("المصرف","Entry.Account.Branch",1.35),
                 ("قبل الفصل","Original",.9),("مبلغ الدفعة","Amount",.9),("المراجعة","Issues",1.45));
             if(batch==null)table.Columns.RemoveAt(3);
             if(!branch)table.Columns.RemoveAt(1);
-            previousTable=table;body.Children.Add(table);
+            body.Children.Add(table);
             actions.Children.Clear();
             if(change!=null)AddBatchAction(actions,change);
 
-            Action<DataGridRow,PlacementMode>? openBookActions=null;
             if(branch){
                 var list=BranchBooks(s,plan,batch,held).Select(book=>BookRow(book,s,month,batch,originals,hasPayroll,bank,items)).ToArray();
                 table.ItemsSource=list;
@@ -239,7 +222,6 @@ public partial class MainWindow
                     menu.Closed+=(_,_)=>{if(ReferenceEquals(row.ContextMenu,menu))row.ClearValue(ContextMenuProperty);};
                     menu.IsOpen=true;
                 }
-                openBookActions=OpenActions;
                 TransferRow? pressed=null;
                 Point pressPoint=default;
                 DataGridRow? HitRow(DependencyObject? hit){
@@ -283,45 +265,13 @@ public partial class MainWindow
                 info.Text="قبل الفصل　"+Arabic.Money(before)+"　·　"+(held?"المؤجل":"الحالي")+"　"+Arabic.Money(portion)+
                     (branch?"　·　قيود التحويل وضمان العقود":"")+"　د.ع";
             }
-            void ShowDetail(){
-                detail.Children.Clear();
-                if(table.SelectedItem is not TransferRow item){
-                    detail.Children.Add(Text(g==A.TransferGroup.Unresolved?"لا توجد جهات تحتاج مراجعة.":"لا توجد قيود لهذه المجموعة."));return;
-                }
-                detail.Children.Add(Text(branch?"تفاصيل الكتاب":"تفاصيل الجهة",14));
-                detail.Children.Add(Text(item.Title,17,true));
-                if(openBookActions!=null){
-                    var commands=ButtonFor("خيارات القيد",()=>{
-                        table.ScrollIntoView(item);table.UpdateLayout();
-                        if(table.ItemContainerGenerator.ContainerFromItem(item) is DataGridRow view)openBookActions(view,PlacementMode.Bottom);
-                    },"\uE712");
-                    detail.Children.Add(commands);
-                }
-                if(item.Entry?.Account?.Branch is {Length:>0} location)detail.Children.Add(Text(location));
-                if(item.Source.Length>0 && item.Source!=item.Title)detail.Children.Add(Text(item.Source));
-                detail.Children.Add(Text("مبلغ الدفعة　"+item.Amount,15,true));
-                if(batch!=null)detail.Children.Add(Text("قبل الفصل　"+item.Original));
-                if(item.Issues.Length>0)detail.Children.Add(Text(item.Issues,13));
-                if(item.Book is {} book && book.Id!="entry_only"){
-                    var preview=ButtonFor("معاينة الكتاب المحدد",()=>Guard(()=>{CheckSource();OpenIndividual(s,plan,batch,held,book,BookCommand.Preview);}),"\uE890");
-                    preview.IsEnabled=!book.NeedsLink;detail.Children.Add(preview);
-                }else if(g is A.TransferGroup.Rafidain or A.TransferGroup.OtherBanks){
-                    var id=g==A.TransferGroup.Rafidain?"rafidain_group":"other_banks_group";
-                    detail.Children.Add(Text(BookTitles[id]));
-                    detail.Children.Add(PreviewButton(BookTitles[id],()=>{
-                        CheckSource();var day=date.SelectedDate??throw new InvalidDataException("حدد تاريخ التحويل.");
-                        day=prepared??day;
-                        var style=Builtin(s,id).Style();return Task.Run(()=>A.GroupLetterPdf.Generate(
-                            A.GroupLetterPreparation.Prepare(plan,g,DateOnly.FromDateTime(day)),style,LetterFont(),Fonts().Bold,Logo()));
-                    },caption:"معاينة كتاب المجموعة"));
-                }
-                if(!branch&&!held && item.Entry is {} selected)
-                    detail.Children.Add(ButtonFor(batch==null?"تعديل الحساب وربط الجهة":"حساب الجهة للتحويلات اللاحقة",()=>Guard(()=>{
-                        var live=batch==null?plan:A.TransferPreparation.Prepare(s,month);
-                        TransferAccounts(s,live,live.Entries.SingleOrDefault(e=>e.Id==selected.Id),batch!=null);
-                    }),"\uE71B"));
+            if(table.Items.Count>0)table.SelectedIndex=0;
+            else{
+                var empty=Text(g==A.TransferGroup.Unresolved?"لا توجد جهات تحتاج مراجعة.":"لا توجد قيود لهذه المجموعة.");
+                empty.HorizontalAlignment=HorizontalAlignment.Center;
+                empty.IsHitTestVisible=false;
+                body.Children.Add(empty);
             }
-            table.SelectionChanged+=(_,_)=>ShowDetail();table.SelectedIndex=0;ShowDetail();
             if(!branch && g!=A.TransferGroup.Unresolved){
                 var export=ButtonFor("الكتاب وملف CSV",()=>Guard(()=>{
                     CheckSource();ExportGroup(s,month,plan,g,batch,held,date.SelectedDate??throw new InvalidDataException("حدد تاريخ التحويل."));
@@ -345,8 +295,17 @@ public partial class MainWindow
             }
             if(branch)return;
             var options=OptionsButton(menu=>{
-                if(g is A.TransferGroup.Rafidain or A.TransferGroup.OtherBanks)
-                    MenuAction(menu,"تعديل كتاب المجموعة",()=>EditTransferTemplate(s,month,g==A.TransferGroup.Rafidain?"rafidain_group":"other_banks_group"));
+                if(bankGroup){
+                    var id=g==A.TransferGroup.Rafidain?"rafidain_group":"other_banks_group";
+                    MenuAction(menu,"معاينة كتاب المجموعة",()=>_ = ShowPreparedPreview(table,BookTitles[id],()=>{
+                        CheckSource();
+                        var day=prepared??date.SelectedDate??throw new InvalidDataException("حدد تاريخ التحويل.");
+                        var style=Builtin(s,id).Style();
+                        return Task.Run(()=>A.GroupLetterPdf.Generate(A.GroupLetterPreparation.Prepare(plan,g,DateOnly.FromDateTime(day)),
+                            style,LetterFont(),Fonts().Bold,Logo()));
+                    },null),rows.Length>0);
+                    MenuAction(menu,"تعديل كتاب المجموعة",()=>EditTransferTemplate(s,month,id));
+                }
                 if(!held)MenuAction(menu,batch==null?"تعديل الحساب وربط الجهة":"حسابات وربط التحويلات اللاحقة",()=>{
                     var live=batch==null?plan:A.TransferPreparation.Prepare(s,month);
                     var selected=(table.SelectedItem as TransferRow)?.Entry;

@@ -63,7 +63,7 @@ public partial class MainWindow
         var exportAll=ButtonFor("تصدير جميع الملفات",()=>_=SaveFile("إعادة مبالغ "+batch.Date.ToString("yyyy-MM-dd"),"zip",
             ()=>Package(files.ToDictionary(x=>x.Key,x=>x.Value())),owner:owner),"\uE74E");
         AddBatchAction(actions,exportAll,"تصدير الكل");
-        var summary=BatchMetrics(("مبلغ الدفعة",Arabic.Money(batch.People.Sum(p=>(decimal)p.Amount))+" د.ع"),
+        var summary=BatchMetrics(("مبلغ الدفعة",Arabic.Money(batch.People.Sum(p=>(decimal)p.Amount))),
             ("عدد المنتسبين",Arabic.Money(batch.People.Count)),
             ("المصارف",Arabic.Money(batch.People.Select(p=>A.TransferPreparation.NormalizeAccount(p.Iban)).Where(A.TransferPreparation.ValidIban).Select(iban=>iban.Substring(4,4)).Distinct().Count())));
         layout.Children.Add(BatchToolbar(BatchField("الدفعات المحفوظة",picker),summary,actions,180,265));

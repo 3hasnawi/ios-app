@@ -3,6 +3,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
+using System.Windows.Media;
 
 namespace AnbarPayroll.Desktop;
 
@@ -26,7 +27,12 @@ public partial class MainWindow
             grid.ColumnDefinitions.Add(new(){Width=new GridLength(column==0?1.35:1,GridUnitType.Star)});
             var number=Text(value,column==0?17:15,true);
             if(column==0)number.SetResourceReference(TextBlock.ForegroundProperty,"SystemFillColorSuccessBrush");
-            var cell=new Border{Child=Column(Text(label,12),number),Padding=new Thickness(6,0,6,0),
+            number.TextWrapping=TextWrapping.NoWrap;
+            var fittedNumber=new Viewbox{
+                Child=number, Stretch=Stretch.Uniform, StretchDirection=StretchDirection.DownOnly,
+                HorizontalAlignment=HorizontalAlignment.Left
+            };
+            var cell=new Border{Child=Column(Text(label,12),fittedNumber),Padding=new Thickness(6,0,6,0),
                 BorderThickness=new Thickness(0,0,1,0)};
             cell.SetResourceReference(Border.BorderBrushProperty,"CardStrokeColorDefaultBrush");
             Grid.SetColumn(cell,column);grid.Children.Add(cell);
