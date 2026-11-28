@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -11,6 +12,20 @@ public partial class MainWindow
 {
     CancellationTokenSource? query;
     Button? export;
+    TextBlock ledgerTotal=null!,ledgerPeople=null!,ledgerCount=null!;
+
+    static StackPanel LedgerLabel(string title,string symbol)
+    {
+        var icon=Glyph(symbol);
+        AlignBatchIcon(icon);
+        var label=Text(title,12,true);
+        label.TextTrimming=TextTrimming.CharacterEllipsis;
+        label.TextWrapping=TextWrapping.NoWrap;
+
+        var row=new StackPanel{Orientation=Orientation.Horizontal};
+        row.Children.Add(icon);row.Children.Add(label);
+        return row;
+    }
 
     Filters Current()=>new(Search:search?.Text??"",Agency:agency?.SelectedIndex>0?(string)agency.SelectedItem:"",
         Year:int.TryParse(year?.SelectedItem?.ToString(),out int y)?y:0,Month:Math.Max(0,monthFilter?.SelectedIndex??0));
@@ -30,9 +45,30 @@ public partial class MainWindow
         if(key>0){year.SelectedItem=(key/100).ToString();monthFilter.SelectedIndex=key%100;}
         if(review!=null)agency.SelectedItem=review.Agency;
 
-        export=ButtonFor("معاينة",()=>_=EntityReport(),"\uE890",true);
+        export=HomeAction("معاينة",()=>_=EntityReport(),"\uE890",true);
         export.IsEnabled=false;
-        var top=FilterBar(("بحث في جميع الحقول",search,1.25),("جهة التنفيذ",agency,1),("السنة",year,0),("الشهر",monthFilter,0),("",export,0));
+        var tools=new Grid();
+        AutomationProperties.SetAutomationId(tools,"ReportFilterRow");
+        void Field(string title,string symbol,Control input,double weight){
+            int index=tools.ColumnDefinitions.Count;
+            tools.ColumnDefinitions.Add(new(){Width=new GridLength(weight,GridUnitType.Star)});
+            AutomationProperties.SetName(input,title);
+            input.Height=38;input.MinWidth=0;input.VerticalContentAlignment=VerticalAlignment.Center;
+            if(input is ComboBox combo)combo.SetBinding(ToolTipProperty,new System.Windows.Data.Binding("SelectedItem"){Source=combo});
+            var field=Column(LedgerLabel(title,symbol),input);
+            field.Margin=new Thickness(3,0,3,0);
+            Grid.SetColumn(field,index);tools.Children.Add(field);
+        }
+        Field("بحث في جميع الحقول","\uE721",search,1.9);
+        Field("جهة التنفيذ","\uE825",agency,1.3);
+        Field("السنة","\uE787",year,.75);
+        Field("الشهر","\uE8BF",monthFilter,1);
+        tools.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+        export.Height=38;export.MinWidth=76;export.VerticalAlignment=VerticalAlignment.Bottom;export.Margin=new Thickness(3,0,3,0);
+        Grid.SetColumn(export,4);tools.Children.Add(export);
+        var periodText=Text("",13);
+        var title=HomeHeading("سجل القيود",periodText);
+        var top=Box(Column(title,tools));top.Padding=new Thickness(6,3,6,6);
         DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
         var gridView=GridView(("اسم المنتسب","Name",1.5),("الرتبة","Rank",.65),("جهة التنفيذ","Agency",1.3),
             ("رقم وتاريخ الإضبارة","Reference",1.5),("الشهر","Month",1),("المبلغ · د.ع","Value",.9));
@@ -41,24 +77,48 @@ public partial class MainWindow
         cellText.Setters.Add(new Setter(TextBlock.TextWrappingProperty,TextWrapping.Wrap));
         cellText.Setters.Add(new Setter(FrameworkElement.MarginProperty,new Thickness(5,4,5,4)));
         foreach(DataGridTextColumn col in grid.Columns)col.ElementStyle=cellText;
-        grid.RowHeight=double.NaN;grid.MinRowHeight=32;
+        foreach(int index in new[]{0,5}){
+            var emphasis=new Style(typeof(TextBlock),cellText);
+            emphasis.Setters.Add(new Setter(TextBlock.FontWeightProperty,FontWeights.SemiBold));
+            if(index==5)emphasis.Setters.Add(new Setter(TextBlock.TextAlignmentProperty,TextAlignment.Left));
+            ((DataGridTextColumn)grid.Columns[index]).ElementStyle=emphasis;
+        }
+        grid.RowHeight=double.NaN;grid.MinRowHeight=36;
+        void PeriodLabel(){
+            var filters=Current();
+            periodText.Text=string.Join(" ",monthFilter.SelectedItem,year.SelectedItem);
+            gridView.Columns[4].Visibility=filters.Year>0 && filters.Month>0?Visibility.Collapsed:Visibility.Visible;
+        }
+        PeriodLabel();
         BindLedgerActions(gridView);
         var rename=new MenuItem{Header="توحيد تسمية جهة التنفيذ"};
         rename.Click+=(_,_)=>Guard(()=>RenameAgency());
         agency.ContextMenu=new ContextMenu{Items={rename}};
-        previous=HomeAction("السابق",()=>{offset=Math.Max(0,offset-PageSize);_=LoadGrid();});
-        next=HomeAction("التالي",()=>{offset+=PageSize;_=LoadGrid();});
+        previous=HomeAction("السابق",()=>{offset=Math.Max(0,offset-PageSize);_=LoadGrid();},"\uE76C");
+        next=HomeAction("التالي",()=>{offset+=PageSize;_=LoadGrid();},"\uE76B");
         previous.IsEnabled=next.IsEnabled=false;
+        previous.Visibility=next.Visibility=Visibility.Collapsed;
         footer=Text("",12);
-        var pager=new StackPanel{Orientation=Orientation.Horizontal};
-        pager.Children.Add(previous);pager.Children.Add(next);
-        var band=new DockPanel();DockPanel.SetDock(pager,Dock.Right);band.Children.Add(pager);band.Children.Add(footer);
-        var bottom=Box(band,"SolidBackgroundFillColorTertiaryBrush");bottom.Padding=new Thickness(8,2,8,2);
+        var pager=new WrapPanel{VerticalAlignment=VerticalAlignment.Center};
+        pager.Children.Add(footer);pager.Children.Add(previous);pager.Children.Add(next);
+        var metrics=new WrapPanel{VerticalAlignment=VerticalAlignment.Center};
+        TextBlock Metric(string label,string icon){
+            var cell=LedgerLabel(label,icon);
+            var value=Text("—",13,true);value.Margin=new Thickness(4,0,4,0);
+            cell.Children.Add(value);cell.Margin=new Thickness(4,0,6,0);metrics.Children.Add(cell);
+            return value;
+        }
+        ledgerTotal=Metric("مجموع الاستقطاعات","\uE8C7");
+        ledgerPeople=Metric("المنتسبون","\uE716");
+        ledgerCount=Metric("القيود","\uE8FD");
+        var band=new DockPanel();DockPanel.SetDock(pager,Dock.Left);band.Children.Add(pager);band.Children.Add(metrics);
+        var bottom=Box(band,"SystemFillColorSuccessBackgroundBrush");bottom.Padding=new Thickness(5,2,5,2);
         DockPanel.SetDock(bottom,Dock.Bottom);dock.Children.Add(bottom);
         dock.Children.Add(gridView);CanvasArea.Children.Add(dock);
         void Changed(){
             query?.Cancel();generation++;offset=0;
             export.IsEnabled=previous.IsEnabled=next.IsEnabled=false;
+            PeriodLabel();ledgerTotal.Text=ledgerPeople.Text=ledgerCount.Text="—";
             gridView.ItemsSource=null;footer.Text="جارٍ تحميل القيود…";
             debounce.Stop();debounce.Start();
         }
@@ -132,9 +192,10 @@ public partial class MainWindow
             });
             if(version!=generation||current.IsCancellationRequested)return;
             grid.ItemsSource=result.Rows;
-            footer!.Text=$"مجموع المبالغ  {Arabic.Money(result.Total)} د.ع　·　عدد المنتسبين  {Arabic.Money(result.People)}　·　عدد القيود  {Arabic.Money(result.Count)}";
-            if(result.Count>PageSize)footer.Text+=$"　·　{skip+1}–{skip+result.Rows.Count}";
-            if(result.Count==0)footer.Text="لا توجد قيود　·　"+footer.Text;
+            ledgerTotal.Text=Arabic.Money(result.Total)+" د.ع";
+            ledgerPeople.Text=Arabic.Money(result.People);
+            ledgerCount.Text=Arabic.Money(result.Count);
+            footer!.Text=result.Count==0?"لا توجد قيود":result.Count>PageSize?$"{skip+1}–{skip+result.Rows.Count}":"";
             previous.Visibility=next.Visibility=result.Count>PageSize?Visibility.Visible:Visibility.Collapsed;
             previous.IsEnabled=skip>0;next.IsEnabled=skip+PageSize<result.Count;export!.IsEnabled=result.Count>0;
         }catch(OperationCanceledException){}catch(Exception ex){if(version==generation)Error(ex);}

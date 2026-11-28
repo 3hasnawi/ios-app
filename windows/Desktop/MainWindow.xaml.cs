@@ -183,7 +183,7 @@ public partial class MainWindow : Window
         subpageBack=null;UpdateBackButton();
         query?.Cancel();generation++;debounce.Stop();page=name;
         PageTitle.Text=name switch{AgencyPage=>DeductionsName,TransfersName=>"التحويلات",_=>name};CanvasArea.Children.Clear();grid=null;
-        bool fitViewport=name is "الرئيسية" or "الإعدادات";
+        bool fitViewport=name is "الرئيسية" or "الإعدادات" or AgencyPage;
         CanvasArea.MinWidth=fitViewport?0:628;
         CanvasArea.MinHeight=fitViewport?0:400;
         UpdateTransferTabs(name);
@@ -781,7 +781,13 @@ public partial class MainWindow : Window
                     foreach(double available in new[]{628d,original}){
                         CanvasArea.MaxWidth=available;UpdateLayout();
                         foreach(var row in rows){
-                            var inputs=row is BatchToolbarGrid ? Controls<Control>(row.Children[0]).Where(c=>c is ComboBox or DatePicker) : row.Children.OfType<StackPanel>().Where(field=>field.Children.Count==2 && field.Children[0] is TextBlock).Select(field=>(Control)field.Children[1]);
+                            var inputs=row is BatchToolbarGrid ? Controls<Control>(row.Children[0]).Where(c=>c is ComboBox or DatePicker) : row.Children.OfType<StackPanel>().SelectMany(field=>field.Children.OfType<Control>());
+                            if(grid!=null && page==AgencyPage){
+                                var ledgerFields=inputs.Concat(row.Children.OfType<Button>()).ToArray();
+                                if(ledgerFields.Length!=5 || ledgerFields.Any(c=>Math.Abs(c.ActualHeight-38)>1))
+                                    throw new InvalidDataException("اختل ارتفاع أحد عناصر شريط سجل القيود.");
+                                inputs=ledgerFields;
+                            }
                             var bounds=inputs.Select(c=>c.TransformToAncestor(CanvasArea).TransformBounds(new Rect(c.RenderSize))).OrderBy(r=>r.Left).ToArray();
                             if(bounds.Any(r=>Math.Abs(r.Top-bounds[0].Top)>1||r.Left<0||r.Right>CanvasArea.ActualWidth+1||r.Width<42)||
                                 bounds.Zip(bounds.Skip(1),(a,b)=>a.Right>b.Left+1).Any(overlap=>overlap))
