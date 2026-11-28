@@ -201,6 +201,7 @@ enum HomeRoute: Hashable, Identifiable {
 /// الرئيسية «لوحة المحاسب»: الصافي ومعادلته، يحتاج انتباهك، متغيرات الشهر، أكبر الجهات، الكشوف الخاصة،
 /// آخر البحث، التوزيع حسب الفئة، حالة البيانات. كل بطاقة تفتح صفحتها، والضغط المطوّل للخيارات والإخفاء.
 struct HomeDashboard: View {
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     let months: [PayrollMonth]
     let current: PayrollMonth?
 
@@ -337,6 +338,13 @@ struct HomeDashboard: View {
         WorkReport.pins(saved: savedPins, legacyHidden: hiddenReports)
     }
 
+    private var shortcutColumns: [GridItem] {
+        if horizontalSizeClass == .regular {
+            return [GridItem(.adaptive(minimum: 200), spacing: 8)]
+        }
+        return Array(repeating: GridItem(.flexible(minimum: 0), spacing: 8), count: 2)
+    }
+
     private func workShortcuts(_ month: PayrollMonth?) -> some View {
         let summary = PayrollItems.decodeSummary(month?.itemSummaryData) ?? [:]
         return VStack(alignment: .leading, spacing: 8) {
@@ -350,7 +358,7 @@ struct HomeDashboard: View {
                 .menuActionDismissBehavior(.disabled)
                 .accessibilityLabel(tr("تخصيص الكشوف", "Customize reports"))
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 8), count: 2), alignment: .leading, spacing: 8) {
+            LazyVGrid(columns: shortcutColumns, alignment: .leading, spacing: 8) {
                 ForEach(pinnedReports) { report in
                     let group = report.group(month: month?.name ?? "", summary: summary)
                     Button {

@@ -64,6 +64,16 @@ jobs:
         run: |
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/SalaryApp.app Payload/
+          python3 - <<'PY'
+          import pathlib, plistlib
+          with pathlib.Path("Payload/SalaryApp.app/Info.plist").open("rb") as file:
+              info = plistlib.load(file)
+          assert set(info["UIDeviceFamily"]) == {1, 2}, "Expected an iPhone and iPad app"
+          assert set(info["UISupportedInterfaceOrientations~ipad"]) == {
+              "UIInterfaceOrientationPortrait", "UIInterfaceOrientationPortraitUpsideDown",
+              "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"
+          }, "Expected support for every iPad orientation"
+          PY
           zip -qry SalaryApp-unsigned.ipa Payload
 
       - uses: actions/upload-artifact@v4

@@ -41,6 +41,11 @@ targets:
           UIImageName: HomeLogo
           UIImageRespectsSafeAreaInsets: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         # مجلد التطبيق يظهر في تطبيق "الملفات": يمكن وضع ملفات الرواتب فيه واختيارها من هناك.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
@@ -55,7 +60,7 @@ targets:
         MARKETING_VERSION: "1.4"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
   SalaryAppUITests:
     type: bundle.ui-testing
@@ -68,5 +73,5 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.example.SalaryAppUITests
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_VERSION: "5.0"
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
         TEST_TARGET_NAME: SalaryApp
