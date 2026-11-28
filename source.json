@@ -17,6 +17,15 @@
       "category": "utilities",
       "versions": [
         {
+          "version": "2.6",
+          "buildVersion": "154",
+          "marketingVersion": "2.6",
+          "date": "2026-11-28T12:52:50+00:00",
+          "downloadURL": "https://github.com/3hasnawi/ios-app/releases/download/build-154/SalaryApp.ipa",
+          "size": 11625956,
+          "minOSVersion": "26.0"
+        },
+        {
           "version": "2.5",
           "buildVersion": "153",
           "marketingVersion": "2.5",
@@ -902,9 +911,9 @@
       "appPermissions": {
         "entitlements": [],
         "privacy": {
-          "NSCameraUsageDescription": "يُستخدم الماسح الضوئي لتصوير الكتب الرسمية وحفظها بصيغة PDF داخل التطبيق.",
+          "NSCameraUsageDescription": "يُستخدم الماسح الضوئي لتصوير الكتب الرسمية ومسح رمز اقتران الحاسبة عند نقل النسخ.",
           "NSFaceIDUsageDescription": "يُستخدم Face ID لقفل تطبيق الرواتب وحماية بيانات الموظفين.",
-          "NSLocalNetworkUsageDescription": "يُستخدم الاتصال بالشبكة المحلية لإرسال النسخة الاحتياطية إلى السيرفر الخاص."
+          "NSLocalNetworkUsageDescription": "يُستخدم الاتصال بالشبكة المحلية لتبادل النسخ الاحتياطية مع الحاسبة على شبكة الواي فاي المحلية."
         }
       }
     }
