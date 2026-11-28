@@ -444,23 +444,25 @@ public partial class MainWindow : Window
                 if(grid!.Items.Count==0||grid.Items.Cast<Deduction>().Any(r=>r.Name!=sample.Name))throw new InvalidDataException("نتائج بحث المنتسب غير مطابقة.");
                 grid.SelectedIndex=0;
                 if(grid.SelectedItem is not Deduction picked)throw new InvalidDataException("تعذّر اختيار قيد المنتسب.");
-                Exception? dialogError=null;
-                Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(()=>{
-                    var dialog=OwnedWindows.OfType<Window>().Single(w=>w.Title=="كشف استقطاع منتسب");
-                    try{
-                        ComboBox Picker(string label)=>Controls<ComboBox>(dialog).Single(c=>AutomationProperties.GetName(c)==label);
-                        var from=Picker("من شهر");var to=Picker("إلى شهر");
-                        var expected=store.Find(new(Person:picked.Name,Agency:picked.Agency,Reference:picked.Reference,ExactReference:true))
-                            .Select(r=>r.Period).Where(k=>k>0).Distinct().Order().ToArray();
-                        if(!from.Items.Cast<MonthInfo>().Select(m=>m.Key).SequenceEqual(expected) ||
-                            !to.Items.Cast<MonthInfo>().Select(m=>m.Key).SequenceEqual(expected) ||
-                            (from.SelectedItem as MonthInfo)?.Key!=expected.First() || (to.SelectedItem as MonthInfo)?.Key!=expected.Last())
-                            throw new InvalidDataException("أشهر كشف المنتسب لا تطابق قيود الجهة والإضبارة.");
-                    }catch(Exception ex){dialogError=ex;}
-                    finally{dialog.Close();}
-                }));
-                OpenEmployee(picked);
-                if(dialogError!=null)throw dialogError;
+                await CheckPreview(expectExcel:true,open:()=>{
+                    Exception? dialogError=null;
+                    _=Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(()=>{
+                        var dialog=OwnedWindows.OfType<Window>().Single(w=>w.Title=="كشف استقطاع منتسب");
+                        try{
+                            ComboBox Picker(string label)=>Controls<ComboBox>(dialog).Single(c=>AutomationProperties.GetName(c)==label);
+                            var from=Picker("من شهر");var to=Picker("إلى شهر");
+                            var expected=store.Find(new(Person:picked.Name,Agency:picked.Agency,Reference:picked.Reference,ExactReference:true))
+                                .Select(r=>r.Period).Where(k=>k>0).Distinct().Order().ToArray();
+                            if(!from.Items.Cast<MonthInfo>().Select(m=>m.Key).SequenceEqual(expected) ||
+                                !to.Items.Cast<MonthInfo>().Select(m=>m.Key).SequenceEqual(expected) ||
+                                (from.SelectedItem as MonthInfo)?.Key!=expected.First() || (to.SelectedItem as MonthInfo)?.Key!=expected.Last())
+                                throw new InvalidDataException("أشهر كشف المنتسب لا تطابق قيود الجهة والإضبارة.");
+                            Click(dialog,"معاينة الكشف");
+                        }catch(Exception ex){dialogError=ex;dialog.Close();}
+                    }));
+                    OpenEmployee(picked);
+                    if(dialogError!=null)throw dialogError;
+                });
             }else if(name=="التحويلات"){
                 Click(Nav,name);await workPageLoad;
                 var names=Controls<Button>(TransferTabs).Select(AutomationProperties.GetName).ToArray();
