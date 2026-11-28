@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 @MainActor @Observable
 final class AppRouter {
     static let shared = AppRouter()
-    enum Tab: Hashable { case payroll, staff, search, bank, settings }
+    enum Tab: Hashable { case payroll, staff, search, deductions, bank, settings }
     /// البحث يفتح تبويب العدسة؛ إلا عند فتح صفحة موظف مباشرة (اختبار المحاكي).
     var tab: Tab = LaunchOptions.startTab == "bank" ? .bank
         : LaunchOptions.startTab == "reports" ? .payroll
@@ -141,6 +141,11 @@ struct RootView: View {
         TabView(selection: selection) {
             Tab(tr("الرئيسية", "Home"), systemImage: "house", value: AppRouter.Tab.payroll) {
                 ContentView()
+            }
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                Tab(tr("الاستقطاعات", "Deductions"), systemImage: "list.bullet.rectangle", value: AppRouter.Tab.deductions) {
+                    IPadDeductionLedger()
+                }
             }
             Tab(tr("كشف البنك", "Bank statement"), systemImage: "building.columns", value: AppRouter.Tab.bank) {
                 BankStatementView()

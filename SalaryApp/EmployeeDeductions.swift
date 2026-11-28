@@ -262,7 +262,10 @@ struct EmployeeDeductionsView: View {
     @State private var pdf: StatementPDF?
     @State private var generating = false
 
-    init(initialPerson: DeductionPerson? = nil, initialEntity: String = "") {
+    @State private var pendingReference: DeductionCaseReference?
+
+    init(initialPerson: DeductionPerson? = nil, initialEntity: String = "", initialReference: DeductionCaseReference? = nil) {
+        _pendingReference = State(initialValue: initialReference)
         _entity = State(initialValue: initialEntity)
         _person = State(initialValue: initialPerson)
     }
@@ -386,7 +389,8 @@ struct EmployeeDeductionsView: View {
                 let result = try await awaitDeductionWork(work)
                 guard !Task.isCancelled, requested == periodKey else { return }
                 options = result
-                selectReference(nil)
+                selectReference(result.references.first { $0.id == pendingReference?.id })
+                pendingReference = nil
                 loadedPeriodKey = requested
             } catch {
                 guard !Task.isCancelled, requested == periodKey else { return }
@@ -518,6 +522,20 @@ struct StatementPreview: View {
             PDFPreview(url: file.url).navigationTitle(tr("معاينة الكشف", "Statement preview")).navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button(tr("إغلاق", "Close")) { dismiss() } }
+                    if UIDevice.current.userInterfaceIdiom == .pad {
+                        ToolbarItemGroup(placement: .primaryAction) {
+                            Button(tr("طباعة", "Print"), systemImage: "printer") {
+                                guard let view = FilePicker.topController()?.view else { return }
+                                let printer = UIPrintInteractionController.shared
+                                printer.printingItem = file.url
+                                printer.present(from: CGRect(x: view.bounds.midX, y: view.safeAreaInsets.top, width: 1, height: 1),
+                                                in: view, animated: true)
+                            }
+                            Button(tr("حفظ PDF", "Save PDF"), systemImage: "square.and.arrow.down") {
+                                Task { _ = await FilePicker.exportBackup(file.url) }
+                            }
+                        }
+                    }
                     ToolbarItem(placement: .primaryAction) { Button(tr("مشاركة PDF", "Share PDF"), systemImage: "square.and.arrow.up") { ActivityShare.present([file.url]) } }
                 }
         }.environment(\.layoutDirection, AppSettings.isEnglish ? .leftToRight : .rightToLeft)
