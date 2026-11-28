@@ -91,10 +91,16 @@ public partial class MainWindow
                     System.Windows.Media.VisualTreeHelper.GetChild(selected,0) is TextBlock month)
                     month.GetBindingExpression(TextBlock.TextProperty)?.UpdateTarget();
                 // يعاد إنشاء النصوص المقروءة فوراً مع إبقاء شهر العمل.
-                ShowPage("الإعدادات");
+                compactSettingsSection=1;ShowPage("الإعدادات");
             }catch(Exception ex){Error(ex);}
         }
         theme.SelectionChanged+=(_,_)=>Change();sizes.SelectionChanged+=(_,_)=>Change();numbers.SelectionChanged+=(_,_)=>Change();
-        return Box(Column(Text("المظهر والأرقام",18,true),FilterBar(("ثيم الواجهة",theme,1),("حجم خط المحتوى",sizes,1),("شكل أرقام الواجهة",numbers,1)),sample));
+        var fields=new System.Windows.Controls.Primitives.UniformGrid{Columns=3,Rows=1};
+        foreach(var field in new[]{BatchField("ثيم الواجهة",theme),BatchField("حجم خط المحتوى",sizes),BatchField("شكل أرقام الواجهة",numbers)}){
+            field.Margin=new Thickness(2,0,2,0);fields.Children.Add(field);
+        }
+        var example=new Border{Child=sample,Padding=new Thickness(8,3,8,3),Margin=new Thickness(2,6,2,0),CornerRadius=new CornerRadius(4)};
+        example.SetResourceReference(Border.BackgroundProperty,"SystemFillColorSuccessBackgroundBrush");
+        return SettingsCard("المظهر والأرقام","\uE790",fields,example);
     }
 }

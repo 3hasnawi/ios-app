@@ -227,110 +227,13 @@ public partial class MainWindow : Window
             body.Children.Add(ButtonFor("حفظ التخصيص",()=>dialog.DialogResult=true,"\uE74E",true));}
         Draw();if(dialog.ShowDialog()==true)Guard(()=>{SavePins(pending);ShowPage(page);});
     }
-    void Settings()
-    {
-        static string Size(long bytes)
-        {
-            double value=bytes/1048576d;
-            return bytes>0 && value<0.01 ? "أقل من 0.01 ميغابايت" : value.ToString("N2")+" ميغابايت";
-        }
-        var active=store.Active;
-        long archive=active==null?0:new FileInfo(store.Archive).Length;
-        var backupContent=Column(Text("النسخ الاحتياطي",18,true),Bar(BackupLocationButton(true),BackupLocationButton(false)));
-        var backup=Box(backupContent);
-        if(active!=null) _=ShowBackupDetails(backupContent,active);
-        else backupContent.Children.Add(Text("تظهر التفاصيل بعد إنشاء نسخة أو استيرادها.",14));
-        var storage=Column(Text("البيانات على الحاسبة",18,true));
-        if(active!=null){
-            long lookup=new FileInfo(Path.Combine(active,"lookup.db")).Length;
-            var sizes=new Grid();
-            sizes.ColumnDefinitions.Add(new(){Width=new(archive,GridUnitType.Star)});sizes.ColumnDefinitions.Add(new(){Width=new(lookup,GridUnitType.Star)});
-            var original=new Border{Height=7,Background=BrushOf("#33785C")};var index=new Border{Height=7,Background=BrushOf("#7494AD")};Grid.SetColumn(index,1);sizes.Children.Add(original);sizes.Children.Add(index);
-            sizes.Margin=new Thickness(0,10,0,8);
-            storage.Children.Add(sizes);
-            storage.Children.Add(Bar(Glyph("\uE8B7"),Text("ملف النسخة الاحتياطية　"+Size(archive),14)));
-            storage.Children.Add(Bar(Glyph("\uE721"),Text("فهرس البحث المحلي　"+Size(lookup),14)));
-            storage.Children.Add(Text("يُنقل الأرشيف عند الحفظ. يُنشأ فهرس البحث محلياً عند فتح النسخة.",14));
-        }else{
-            storage.Children.Add(Text("تظهر مساحة الأرشيف وفهرس البحث بعد فتح نسخة.",14));
-        }
-        storage.Children.Add(Bar(ButtonFor("استيراد ملف بيانات",()=>_=ImportDataFile(),"\uE8B5")));
-        var deviceLock=((App)Application.Current).DeviceLock;
-        var lockTime=Choices(["متوقف","فوراً","بعد دقيقة","بعد 5 دقائق","بعد 15 دقيقة"]);
-        AutomationProperties.SetName(lockTime,"قفل التطبيق");
-        lockTime.SelectedIndex=Array.IndexOf(DeviceLock.Delays,deviceLock.Delay);
-        var lockStatus=Text("فتح برمز الجهاز PIN أو البصمة عبر Windows Hello.",14);
-        lockTime.SelectionChanged+=async (_,_)=>{
-            if(lockTime.SelectedIndex<0)return;
-            int seconds=DeviceLock.Delays[lockTime.SelectedIndex];
-            if(seconds==deviceLock.Delay || !lockTime.IsEnabled)return;
-            lockTime.IsEnabled=false;
-            try{
-                string? error=await deviceLock.Change(this,seconds);
-                lockStatus.Text=error??(seconds<0?"قفل التطبيق متوقف.":"القفل مفعّل عند الفتح وعند العودة بعد المدة المختارة.");
-            }catch(Exception){lockStatus.Text="تعذّر حفظ إعداد القفل على هذا الجهاز.";}
-            finally{lockTime.SelectedIndex=Array.IndexOf(DeviceLock.Delays,deviceLock.Delay);lockTime.IsEnabled=true;}
-        };
-        var updateTitle=Text("تحديث التطبيق",18,true);
-        updateTitle.Margin=new Thickness(0,12,0,0);
-        var updates=Box(Column(Text("قفل التطبيق",18,true),lockStatus,lockTime,updateTitle,
-            Text("الإصدار المثبّت "+WindowsRelease.DisplayVersion(InstalledVersion),14),
-            Bar(ButtonFor("التحقق من تحديث",()=>_=CheckForUpdate(true),"\uE895"))));
-        var cards=new[]{backup,AppearanceSettings(),Box(storage),updates};
-        var layout=new Grid{VerticalAlignment=VerticalAlignment.Top};
-        foreach(var card in cards)layout.Children.Add(card);
-        void ArrangeCards(double width)
-        {
-            int columns=width>=650*(1+appearance.Level*.05)?2:1;
-            if(layout.ColumnDefinitions.Count==columns)return;
-            layout.ColumnDefinitions.Clear();
-            layout.RowDefinitions.Clear();
-            for(int col=0;col<columns;col++)layout.ColumnDefinitions.Add(new ColumnDefinition());
-            for(int i=0;i<cards.Length;i++){
-                if(i%columns==0)layout.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
-                Grid.SetRow(cards[i],i/columns);
-                Grid.SetColumn(cards[i],i%columns);
-            }
-        }
-        ArrangeCards(CanvasArea.ActualWidth);
-        layout.SizeChanged+=(_,args)=>ArrangeCards(args.NewSize.Width);
-        CanvasArea.Children.Add(new ScrollViewer{Content=layout,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,
-            VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalContentAlignment=HorizontalAlignment.Stretch});
-    }
-    private (string Revision,BackupDetails Details)? backupDetailsCache;
-    async Task ShowBackupDetails(StackPanel panel,string revision)
-    {
-        try {
-            var details=backupDetailsCache is {} saved && saved.Revision==revision ? saved.Details :
-                await Task.Run(()=>BackupDetails.Read(revision));
-            if(store.Active!=revision)return;
-            backupDetailsCache=(revision,details);
-            string Size(long value) => value>=1048576 ? (value/1048576d).ToString("N1")+" م.ب" :
-                value>=1024 ? (value/1024d).ToString("N1")+" ك.ب" : value.ToString("N0")+" بايت";
-            string DateLabel(DateTimeOffset? date) => date?.LocalDateTime.ToString("g") ?? "غير مسجّل";
-            panel.Children.Add(Text("حجم النسخة الحالية   "+Size(details.Total),16,true));
-            panel.Children.Add(Text("تاريخ إنشاء النسخة   "+DateLabel(details.Created),14));
-            panel.Children.Add(Text("آخر استيراد على الحاسبة   "+DateLabel(details.Imported),14));
-            var rows=new StackPanel();
-            foreach(var (title,value) in new[]{("الرواتب",details.Payroll),("الاستقطاعات",details.Deductions),
-                ("الملاك",details.Staff),("الكتب والمرفقات",details.Books),("حسابات الجهات",details.Accounts),
-                ("دفعات إعادة المبالغ",details.Refunds),("بيانات الأشهر",details.Months),("الإعدادات والدفاتر",details.Settings),
-                ("فهرس النسخة وبنية ZIP",details.Other)})
-                rows.Children.Add(Text(title+"   "+Size(value),14));
-            if(details.Trust is {} trust)rows.Children.Add(Text("أمانات الرواتب   "+Size(trust),14));
-            else if(details.TrustBeforeCompression>0)rows.Children.Add(Text("من الإعدادات · أمانات الرواتب قبل الضغط   "+Size(details.TrustBeforeCompression),14));
-            panel.Children.Add(new Expander{Header="تفصيل المساحة",Content=rows});
-        } catch(Exception) {
-            panel.Children.Add(Text("تعذّرت قراءة تفاصيل ملف النسخة.",14));
-        }
-    }
     Button BackupLocationButton(bool upload)
     {
         var menu=new ContextMenu{FlowDirection=FlowDirection.RightToLeft,Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom};
         MenuAction(menu,"OneDrive",()=>OpenWorkspaceSync(upload));
         MenuAction(menu,"محلي",()=>{if(upload)ExportBackup();else _=ImportBackup();});
         MenuAction(menu,"عبر الواي فاي",()=>OpenWiFiBackup(upload));
-        var button=ButtonFor(upload?"رفع نسخة":"استيراد نسخة",()=>menu.IsOpen=true,upload?"\uE898":"\uE896");
+        var button=ButtonFor(upload?"رفع نسخة":"استيراد نسخة",()=>menu.IsOpen=true,upload?"\uE898":"\uE896",upload);
         menu.PlacementTarget=button;
         button.ContextMenu=menu;
         button.IsEnabled=!upload || store.Active!=null;
@@ -666,11 +569,34 @@ public partial class MainWindow : Window
             }
             if(name=="الإعدادات"){
                 UpdateLayout();
-                var settingsView=CanvasArea.Children.OfType<ScrollViewer>().Single();
-                var cards=(Grid)settingsView.Content;
-                if(cards.Children.Count!=4 || (CanvasArea.ActualWidth>=820 && CanvasArea.ActualHeight>=500 &&
-                    (cards.ColumnDefinitions.Count!=2 || settingsView.ScrollableHeight>1 || settingsView.ScrollableWidth>1)))
+                var cards=CanvasArea.Children.OfType<Grid>().Single();
+                var sections=cards.Children.OfType<Border>().ToArray();
+                var section=cards.Children.OfType<ComboBox>().Single();
+                void CheckSettingsFit(){
+                    UpdateLayout();
+                    if(BodyViewport.ScrollableHeight>1 || BodyViewport.ScrollableWidth>1)
+                        throw new InvalidDataException("تجاوزت لوحة الإعدادات حدود النافذة.");
+                    foreach(var control in Controls<Control>(cards).Where(c=>c.IsVisible && c is Button or ComboBox)){
+                        var bounds=control.TransformToAncestor(CanvasArea).TransformBounds(new Rect(control.RenderSize));
+                        if(bounds.Width<22 || bounds.Height<20 || bounds.X< -1 || bounds.Right>CanvasArea.ActualWidth+1 ||
+                            bounds.Y< -1 || bounds.Bottom>CanvasArea.ActualHeight+1)
+                            throw new InvalidDataException("تعذر الوصول إلى إعداد ظاهر على الشاشة.");
+                    }
+                }
+                if(sections.Length!=5 || section.Items.Count!=5 || (CanvasArea.ActualWidth>=820 && CanvasArea.ActualHeight>=500 &&
+                    (section.IsVisible || sections.Any(c=>!c.IsVisible))))
                     throw new InvalidDataException("لم تظهر أقسام الإعدادات معاً ضمن مساحة الشاشة الكبيرة.");
+                CheckSettingsFit();
+                var initialWidth=Width;var initialHeight=Height;var initialSection=section.SelectedIndex;
+                try{
+                    Width=560;Height=390;UpdateLayout();
+                    if(!section.IsVisible)throw new InvalidDataException("لم يظهر محدد أقسام الإعدادات في النافذة الصغيرة.");
+                    for(int i=0;i<section.Items.Count;i++){
+                        section.SelectedIndex=i;CheckSettingsFit();
+                        if(sections.Count(c=>c.IsVisible)!=1 || !sections[i].IsVisible)
+                            throw new InvalidDataException("لم يظهر قسم الإعدادات المختار.");
+                    }
+                }finally{section.SelectedIndex=initialSection;Width=initialWidth;Height=initialHeight;UpdateLayout();}
                 foreach(var action in new[]{"رفع نسخة","استيراد نسخة"}){
                     var choices=FindAction(cards,action).ContextMenu!.Items.OfType<MenuItem>().Select(i=>i.Header as string);
                     if(!choices.SequenceEqual(new[]{"OneDrive","محلي","عبر الواي فاي"}))throw new InvalidDataException("خيارات مكان النسخة غير مطابقة.");
