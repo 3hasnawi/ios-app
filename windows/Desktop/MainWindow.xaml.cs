@@ -824,7 +824,19 @@ public partial class MainWindow : Window
             CheckNavigationRows(true);
             CaptureWindow((FrameworkElement)Content,"deductions-compact");
             Width=560;Height=390;UpdateLayout();
-            if(BodyViewport.ScrollableWidth<=0||BodyViewport.ScrollableHeight<=0)throw new InvalidDataException("تعذّر الوصول إلى كامل المحتوى في النافذة الصغيرة.");
+            await Dispatcher.InvokeAsync(UpdateLayout,DispatcherPriority.ApplicationIdle);
+            if(BodyViewport.ScrollableWidth>1 || BodyViewport.ScrollableHeight>1 || grid.ActualHeight<36)
+                throw new InvalidDataException("لم يتكيف سجل الاستقطاعات مع النافذة الصغيرة.");
+            foreach(var item in new FrameworkElement[]{search!,agency,year!,monthFilter!,export!,ledgerTotal,ledgerPeople,ledgerCount}){
+                var bounds=item.TransformToAncestor(CanvasArea).TransformBounds(new Rect(item.RenderSize));
+                if(!item.IsVisible || bounds.Width<20 || bounds.Height<12 || bounds.Left< -1 || bounds.Top< -1 ||
+                    bounds.Right>CanvasArea.ActualWidth+1 || bounds.Bottom>CanvasArea.ActualHeight+1)
+                    throw new InvalidDataException("خرج أحد حقول سجل القيود أو مجاميعه عن مساحة النافذة.");
+            }
+
+            // نختبر انتقال التمرير عند حافة الجدول ضمن صفحة لها تمرير خارجي فعلي.
+            ShowPage(DirectoryName);await workPageLoad;UpdateLayout();
+            if(BodyViewport.ScrollableWidth<=0||BodyViewport.ScrollableHeight<=0)throw new InvalidDataException("تعذّر الوصول إلى كامل دليل الحسابات في النافذة الصغيرة.");
             var inner=new ScrollViewer{Width=150,Height=90,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,
                 Content=new Border{Width=400,Height=250}};
             CanvasArea.Children.Add(inner);
