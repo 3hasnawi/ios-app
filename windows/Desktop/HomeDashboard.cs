@@ -245,10 +245,10 @@ public partial class MainWindow
         panes.RowDefinitions.Add(new(){Height=new GridLength(0)});
         var pinArea=new DockPanel();
         var pinActions=new StackPanel{Orientation=Orientation.Horizontal};
-        var directory=HomeIcon("دليل الكشوف وتخصيصها","\uE8B7",()=>{});
+        var directory=HomeIcon("دليل الكشوف وتخصيصها","\uE700",()=>{});
         directory.Click+=(_,_)=>OpenHomeDirectory(directory);
-        pinActions.Children.Add(HomeAction("تخصيص",EditPins,"\uE713"));
         pinActions.Children.Add(directory);
+        var pager=new ContentControl();pinActions.Children.Add(pager);
         var heading=HomeHeading("كشوفي المثبتة",pinActions);
         DockPanel.SetDock(heading,Dock.Top);pinArea.Children.Add(heading);
         var tileArea=new Grid();pinArea.Children.Add(tileArea);
@@ -265,14 +265,12 @@ public partial class MainWindow
         int pinCapacity=0,columns=0;
         double scale=1+appearance.Level*.05;
         double tileHeight=40*scale;
-        panes.VerticalAlignment=VerticalAlignment.Top;
         void DrawPins(){
             int pages=Math.Max(1,(pins.Count+pinCapacity-1)/pinCapacity);
             homePinPage=Math.Clamp(homePinPage,0,pages-1);
-            if(pinActions.Children.Count>2)pinActions.Children.RemoveAt(2);
-            pinActions.Children.Add(HomePager(homePinPage,pages,"الكشوف",p=>{homePinPage=p;DrawPins();}));
+            pager.Content=HomePager(homePinPage,pages,"الكشوف",p=>{homePinPage=p;DrawPins();});
             tileArea.Children.Clear();
-            if(pins.Count==0){tileArea.Children.Add(Text("اختر كشوفك من زر التخصيص.",14));return;}
+            if(pins.Count==0){tileArea.Children.Add(Text("افتح قائمة الكشوف واختر «تخصيص كشوفي المثبتة».",14));return;}
             var tiles=new Grid{VerticalAlignment=VerticalAlignment.Top};
             for(int col=0;col<columns;col++)tiles.ColumnDefinitions.Add(new());
             int shown=Math.Min(pinCapacity,pins.Count-homePinPage*pinCapacity);
@@ -298,7 +296,7 @@ public partial class MainWindow
         }
         tileArea.SizeChanged+=(_,_)=>{
             int nextColumns=tileArea.ActualWidth>=315*scale?2:1;
-            int rows=Math.Clamp((int)(tileArea.ActualHeight/(40*scale+4)),1,4);
+            int rows=Math.Max(1,(int)(tileArea.ActualHeight/(40*scale+4)));
             int nextCapacity=nextColumns*rows;
             double height=Math.Clamp(Math.Floor(tileArea.ActualHeight/rows)-4,30*scale,58*scale);
             if(nextCapacity==pinCapacity && nextColumns==columns && height==tileHeight)return;
@@ -321,7 +319,8 @@ public partial class MainWindow
             Grid.SetColumnSpan(pinPane,stacked?2:1);Grid.SetColumnSpan(reviewPane,stacked?2:1);
             Grid.SetRow(reviewPane,stacked?1:0);Grid.SetColumn(reviewPane,stacked?0:1);
             panes.RowDefinitions[1].Height=stacked?new GridLength(1.25,GridUnitType.Star):new GridLength(0);
-            panes.Height=stacked?Math.Min(610*scale,board.Height-125*scale):Math.Min(322*scale,board.Height-120*scale);
+            reviewPane.VerticalAlignment=stacked?VerticalAlignment.Stretch:VerticalAlignment.Top;
+            reviewPane.Height=stacked?double.NaN:Math.Min(314*scale,Math.Max(0,board.Height-128*scale));
         }
         viewport.SizeChanged+=(_,_)=>Fit();Fit();CanvasArea.Children.Add(viewport);
         bool Current()=>CanvasArea.Children.Contains(viewport) && SelectedMonth?.Name==month?.Name && store.Active==revision;

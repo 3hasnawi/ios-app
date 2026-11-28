@@ -652,7 +652,7 @@ public partial class MainWindow : Window
                     CheckBackPosition(false);
                     var visiblePins=HomeButtons("HomePin-");
                     if(BodyViewport.ScrollableHeight>1 || BodyViewport.ScrollableWidth>1 ||
-                        visiblePins.Count>8 || (pins.Count>0 && visiblePins.Count==0))
+                        visiblePins.Count>pins.Count || (pins.Count>0 && visiblePins.Count==0))
                         throw new InvalidDataException("لم تتكيف الرئيسية مع مساحة النافذة.");
                     foreach(var control in visiblePins.Concat(HomeButtons("HomeReview-"))){
                         var bounds=control.TransformToAncestor(CanvasArea).TransformBounds(new Rect(control.RenderSize));
@@ -693,14 +693,22 @@ public partial class MainWindow : Window
                 CheckReviewCards();
                 var originalWidth=Width;var originalHeight=Height;
                 var originalAppearance=appearance;
+                var originalPins=pins;
                 try{
+                    pins=Cards.Select(card=>card.Name).ToList();
+                    Width=1280;Height=900;ShowPage("الرئيسية");await homeLoad;
+                    await Dispatcher.InvokeAsync(()=>UpdateLayout(),DispatcherPriority.ApplicationIdle);
+                    CheckHomeFit();
+                    if(!HomeButtons("HomePin-").Select(b=>AutomationProperties.GetName(b)).SequenceEqual(pins))
+                        throw new InvalidDataException("لم تظهر جميع الكشوف المثبتة بترتيبها رغم اتساع النافذة.");
+                    FindAction(CanvasArea,"دليل الكشوف وتخصيصها");
                     appearance=appearance with {Level=4};appearance.Apply();
                     Width=560;Height=390;ShowPage("الرئيسية");await homeLoad;
                     await Dispatcher.InvokeAsync(()=>UpdateLayout(),DispatcherPriority.ApplicationIdle);
                     CheckHomeFit();
                     CheckReviewCards();
                 }finally{
-                    appearance=originalAppearance;appearance.Apply();
+                    pins=originalPins;appearance=originalAppearance;appearance.Apply();
                     Width=originalWidth;Height=originalHeight;ShowPage("الرئيسية");await homeLoad;
                     await Dispatcher.InvokeAsync(()=>UpdateLayout(),DispatcherPriority.ApplicationIdle);
                     CheckReviewCards();
