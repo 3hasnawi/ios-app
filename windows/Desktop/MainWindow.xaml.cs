@@ -300,6 +300,7 @@ public partial class MainWindow : Window
         var menu=new ContextMenu{FlowDirection=FlowDirection.RightToLeft,Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom};
         MenuAction(menu,"OneDrive",()=>OpenWorkspaceSync(upload));
         MenuAction(menu,"محلي",()=>{if(upload)ExportBackup();else _=ImportBackup();});
+        MenuAction(menu,"عبر الواي فاي",()=>OpenWiFiBackup(upload));
         var button=ButtonFor(upload?"رفع نسخة":"استيراد نسخة",()=>menu.IsOpen=true,upload?"\uE898":"\uE896");
         menu.PlacementTarget=button;
         button.ContextMenu=menu;
@@ -628,7 +629,7 @@ public partial class MainWindow : Window
                     throw new InvalidDataException("لم تظهر أقسام الإعدادات معاً ضمن مساحة الشاشة الكبيرة.");
                 foreach(var action in new[]{"رفع نسخة","استيراد نسخة"}){
                     var choices=FindAction(cards,action).ContextMenu!.Items.OfType<MenuItem>().Select(i=>i.Header as string);
-                    if(!choices.SequenceEqual(new[]{"OneDrive","محلي"}))throw new InvalidDataException("خيارات مكان النسخة غير مطابقة.");
+                    if(!choices.SequenceEqual(new[]{"OneDrive","محلي","عبر الواي فاي"}))throw new InvalidDataException("خيارات مكان النسخة غير مطابقة.");
                 }
                 foreach(var action in new[]{"استيراد ملف بيانات","التحقق من تحديث"})
                     FindAction(cards,action);

@@ -68,6 +68,9 @@ jobs:
       - name: Check OneDrive transfers, silent polls, merge and interrupted sessions with fictional records
         working-directory: sync/workspace
         run: go test ./...
+      - name: Exercise paired Wi-Fi backup in both directions and reject incomplete transfers
+        working-directory: sync/workspace
+        run: go test -race -v ./lan
       - name: Verify the last two completed OneDrive backups remain restorable
         working-directory: sync/workspace
         run: go test -race -run "TestKeepsOnlyTwoCompletedFullBackups|TestRetentionPreservesLegacySharedBlocks"

@@ -8,6 +8,13 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--wifi" {
+		if err := wifiSession(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	data, e := io.ReadAll(io.LimitReader(os.Stdin, 32<<20))
 	if e != nil {
 		os.Exit(1)

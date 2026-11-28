@@ -1,0 +1,152 @@
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+namespace AnbarPayroll.Desktop;
+
+public partial class MainWindow
+{
+    sealed record WiFiAddress(string Name,string IP)
+    {
+        public override string ToString()=>Name+" · "+IP;
+    }
+
+    static IEnumerable<WiFiAddress> WiFiAddresses()
+    {
+        foreach(var device in NetworkInterface.GetAllNetworkInterfaces()
+            .Where(n=>n.OperationalStatus==OperationalStatus.Up &&
+                n.NetworkInterfaceType is NetworkInterfaceType.Wireless80211 or NetworkInterfaceType.Ethernet or NetworkInterfaceType.GigabitEthernet)
+            .OrderByDescending(n=>n.NetworkInterfaceType==NetworkInterfaceType.Wireless80211)){
+            foreach(var unicast in device.GetIPProperties().UnicastAddresses){
+                if(unicast.Address.AddressFamily!=AddressFamily.InterNetwork)continue;
+                var ip=unicast.Address.GetAddressBytes();
+                if(ip[0]==10 || ip[0]==192 && ip[1]==168 || ip[0]==172 && ip[1]>=16 && ip[1]<=31 || ip[0]==169 && ip[1]==254)
+                    yield return new(device.Name,unicast.Address.ToString());
+            }
+        }
+    }
+
+    void OpenWiFiBackup(bool send)
+    {
+        if(busy || syncing)return;
+        var addresses=WiFiAddresses().ToArray();
+        if(addresses.Length==0){MessageBox.Show(this,"اربط الحاسبة والآيفون بنفس الراوتر باستخدام الواي فاي أو الكيبل.","عبر الواي فاي");return;}
+        var panel=Column();
+        var window=new Window{Owner=this,Title=send?"رفع نسخة عبر الواي فاي":"استيراد نسخة عبر الواي فاي",Content=Box(panel),
+            FlowDirection=FlowDirection.RightToLeft,WindowStartupLocation=WindowStartupLocation.CenterOwner,
+            Width=470,SizeToContent=SizeToContent.Height,MaxHeight=SystemParameters.WorkArea.Height};
+        var address=new ComboBox{ItemsSource=addresses,SelectedIndex=0,Margin=new Thickness(0,4,0,6)};
+        if(addresses.Length>1){panel.Children.Add(Text("اختر اتصال الحاسبة بنفس شبكة الآيفون",15));panel.Children.Add(address);}
+        var status=Text("",16,true);panel.Children.Add(status);
+        var picture=new Image{Width=260,Height=260,Visibility=Visibility.Collapsed};
+        System.Windows.Media.RenderOptions.SetBitmapScalingMode(picture,System.Windows.Media.BitmapScalingMode.NearestNeighbor);
+        panel.Children.Add(picture);
+        var progress=new ProgressBar{Minimum=0,Maximum=1,Height=6,Margin=new Thickness(0,8,0,6),Visibility=Visibility.Collapsed};
+        panel.Children.Add(progress);
+        var start=ButtonFor("إظهار رمز الاقتران",()=>{},"\uE8EF");panel.Children.Add(start);
+        var stop=new CancellationTokenSource();
+        bool running=false,closed=false,installing=false;
+        async Task Run()
+        {
+            if(running || closed)return;
+            running=true;busy=true;
+            var token=stop.Token;
+            start.Visibility=Visibility.Collapsed;address.IsEnabled=false;
+            var temp=Path.Combine(Path.GetTempPath(),"payroll-wifi-"+Guid.NewGuid().ToString("N")+".zip");
+            try{
+                var ip=((WiFiAddress)address.SelectedItem).IP;
+                var stamp=store.WorkspaceStamp;
+                if(send){
+                    status.Text="تجهيز النسخة الكاملة…";
+                    stamp=await Task.Run(()=>store.ExportBackup(temp),token);
+                    await Task.Run(()=>store.ValidateWorkspace(temp),token);
+                    if(stamp!=store.WorkspaceStamp)throw new IOException("تغيّرت البيانات أثناء تجهيز النسخة.");
+                }
+                token.ThrowIfCancellationRequested();
+                status.Text="تجهيز رمز الاقتران…";
+                await RunWiFiHost(ip,send,temp,token,png=>{
+                    using var stream=new MemoryStream(png);
+                    var bitmap=new BitmapImage();
+                    bitmap.BeginInit();bitmap.CacheOption=BitmapCacheOption.OnLoad;bitmap.StreamSource=stream;bitmap.EndInit();bitmap.Freeze();
+                    picture.Source=bitmap;picture.Visibility=Visibility.Visible;
+                    status.Text=send?"على الآيفون اختر «استيراد نسخة ← عبر الواي فاي» وامسح الرمز خلال 5 دقائق.":"على الآيفون اختر «رفع نسخة ← عبر الواي فاي» وامسح الرمز خلال 5 دقائق.";
+                },(done,total)=>{
+                    picture.Visibility=Visibility.Collapsed;progress.Visibility=Visibility.Visible;progress.Value=(double)done/total;
+                    status.Text=DisplayNumerals.Format($"{(send?"إرسال":"استلام")} النسخة · {done/1048576d:N1} من {total/1048576d:N1} ميغابايت");
+                });
+                token.ThrowIfCancellationRequested();
+                if(send){status.Text="اكتمل إرسال الملف. أكمل الاستيراد على الآيفون.";return;}
+                status.Text="جارٍ فحص النسخة المستلمة…";
+                using var verified=await Task.Run(()=>store.PrepareWorkspace(temp,true),token);
+                token.ThrowIfCancellationRequested();
+                if(store.WorkspaceStamp!=stamp || ((App)Application.Current).DeviceLock.SyncLocked)throw new IOException("تغيّرت بيانات الجهاز أو أُقفل التطبيق.");
+                DateTime created;
+                using(var zip=ZipFile.OpenRead(temp)){
+                    using var entry=(zip.GetEntry("manifest.json")??throw new InvalidDataException("ملف النسخة غير صالح.")).Open();
+                    using var manifest=JsonDocument.Parse(entry);
+                    created=new DateTime(2001,1,1,0,0,0,DateTimeKind.Utc).AddSeconds(manifest.RootElement.GetProperty("createdAt").GetDouble()).ToLocalTime();
+                }
+                var details=DisplayNumerals.Format($"تاريخ النسخة {created:g} · حجمها {new FileInfo(temp).Length/1048576d:N2} ميغابايت.\nهل تريد استبدال بيانات هذه الحاسبة بالنسخة المستلمة؟");
+                if(MessageBox.Show(window,details,"استيراد نسخة",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes){status.Text="أُلغي الاستيراد.";return;}
+                token.ThrowIfCancellationRequested();
+                if(((App)Application.Current).DeviceLock.SyncLocked)throw new IOException("افتح التطبيق ثم أعد الاستيراد.");
+                installing=true;status.Text="جارٍ استيراد النسخة…";
+                await Task.Run(()=>store.ApplyWorkspace(temp,stamp,appearance.Theme,verified));
+                Reload();ShowPage(page);status.Text="اكتمل استيراد النسخة.";
+            }catch(OperationCanceledException){status.Text="أُلغي النقل.";}
+            catch(Exception ex){status.Text=ex.Message;}
+            finally{
+                installing=false;picture.Source=null;picture.Visibility=Visibility.Collapsed;progress.Visibility=Visibility.Collapsed;
+                try{File.Delete(temp);}catch(IOException ex){Debug.WriteLine(ex);}
+                running=false;busy=false;
+                if(closed)stop.Dispose();
+                else{start.Visibility=Visibility.Visible;address.IsEnabled=true;}
+            }
+        }
+        start.Click+=async (_,_)=>await Run();
+        var watch=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(300)};
+        watch.Tick+=(_,_)=>{if(((App)Application.Current).DeviceLock.SyncLocked && !installing)window.Close();};
+        window.Closing+=(_,e)=>{if(installing)e.Cancel=true;};
+        window.Closed+=(_,_)=>{closed=true;watch.Stop();stop.Cancel();if(!running)stop.Dispose();};
+        if(addresses.Length==1)window.ContentRendered+=async (_,_)=>await Run();
+        watch.Start();window.ShowDialog();
+    }
+
+    static async Task RunWiFiHost(string ip,bool send,string path,CancellationToken token,Action<byte[]> ready,Action<long,long> report)
+    {
+        using var process=new Process{StartInfo=new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory,"payroll-sync.exe"),"--wifi"){
+            CreateNoWindow=true,UseShellExecute=false,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,
+            StandardInputEncoding=new UTF8Encoding(false),StandardOutputEncoding=Encoding.UTF8}};
+        process.Start();
+        using var stop=token.Register(()=>{try{process.Kill();}catch(InvalidOperationException){}});
+        var errors=process.StandardError.ReadToEndAsync();
+        try{
+            await process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new{IP=ip,Send=send,Path=path}));
+            await process.StandardInput.FlushAsync();
+            while(await process.StandardOutput.ReadLineAsync(token) is {} line){
+                using var msg=JsonDocument.Parse(line);
+                var root=msg.RootElement;
+                if(root.TryGetProperty("qr",out var qr))ready(qr.GetBytesFromBase64());
+                else report(root.GetProperty("done").GetInt64(),root.GetProperty("total").GetInt64());
+            }
+            await process.WaitForExitAsync(token);
+            if(process.ExitCode!=0){
+                var error=(await errors).Trim();
+                throw new IOException(error=="expired"?"انتهت صلاحية الرمز. اعرض رمزاً جديداً وتأكد من سماح جدار حماية ويندوز بالاتصال على الشبكة الخاصة.":"تعذّر نقل الملف عبر الشبكة المحلية. أعد الاتصال وامسح رمزاً جديداً.");
+            }
+        }finally{
+            process.StandardInput.Close();
+            if(!process.HasExited){try{process.Kill();}catch(InvalidOperationException){}}
+            await process.WaitForExitAsync();
+        }
+    }
+}

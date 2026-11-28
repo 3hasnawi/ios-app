@@ -1620,6 +1620,7 @@ enum BackupOperation: Hashable {
 struct BackupView: View {
     @State private var manager = BackupManager.shared
     @State private var cloud: BackupOperation?
+    @State private var wifi: BackupOperation?
 
     private func backupMenu(_ operation: BackupOperation) -> some View {
         Menu {
@@ -1634,6 +1635,7 @@ struct BackupView: View {
                     }
                 }
             }
+            Button(tr("عبر الواي فاي", "Via Wi-Fi"), systemImage: "wifi") { wifi = operation }
         } label: {
             SettingRow(title: operation.title,
                        systemImage: operation == .upload ? "square.and.arrow.up" : "square.and.arrow.down",
@@ -1655,5 +1657,6 @@ struct BackupView: View {
         .navigationDestination(item: $cloud) { operation in
             OneDriveBackupView(operation: operation)
         }
+        .navigationDestination(item: $wifi) { operation in WiFiBackupView(operation: operation) }
     }
 }

@@ -566,6 +566,7 @@ final class NavigationTests: XCTestCase {
                     action.tap()
                     wait(app.buttons["OneDrive"], "مجلد OneDrive")
                     wait(app.buttons["محلي"], "ملف محلي")
+                    wait(app.buttons["عبر الواي فاي"], "نقل على الشبكة المحلية")
                     app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.78)).tap()
                 }
             }
