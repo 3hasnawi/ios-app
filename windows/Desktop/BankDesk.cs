@@ -135,7 +135,10 @@ public partial class MainWindow
         var ops=new UniformGrid();
         var metrics=new Grid();
         var head=Column(BatchToolbar(BatchField("الفترة المحفوظة",picker),metrics,ops,200,410),periodDetail);
-        DockPanel.SetDock(head,Dock.Top);dock.Children.Add(head);var table=GridView(("تاريخ المصرف","Date",1),("البيان","Description",2),("الحركة","Direction",.85),("المبلغ","Value",1),("الرصيد","Balance",1));dock.Children.Add(table);
+        DockPanel.SetDock(head,Dock.Top);dock.Children.Add(head);
+        var table=GridView(("تاريخ المصرف","Date",1),("البيان","Description",2),("الحركة","Direction",.85),("المبلغ","Value",1),("الرصيد","Balance",1));
+        table.CanUserSortColumns=false;
+        dock.Children.Add(table);
         async Task Save(A.BankPeriod updated){
             var after=periods.Where(p=>p.Id!=updated.Id).Append(updated).ToList();
             await Working(()=>store.SaveBank(source,after),"حُفظت المطابقة ضمن النسخة.",()=>{bankPeriodId=updated.Id;ShowPage("كشف البنك");});

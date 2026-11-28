@@ -760,6 +760,9 @@ public partial class MainWindow : Window
                 await CheckPreview(expectExcel:true);
                 Click(CanvasArea,BankLedger);
                 await bankLoad;
+                var movements=Controls<DataGrid>(CanvasArea).Single();
+                if(movements.CanUserSortColumns || !movements.Items.Cast<MovementView>().SequenceEqual(movements.ItemsSource.Cast<MovementView>()))
+                    throw new InvalidDataException("يجب أن تبقى حركات المطابقة بترتيب احتساب الرصيد.");
                 var toolbar=CheckBatchToolbar("خيارات");
                 CheckBankIcons(toolbar);
                 var options=FindAction(toolbar,"خيارات");
