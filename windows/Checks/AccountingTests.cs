@@ -202,5 +202,43 @@ static class AccountingTests
         File.Copy(s.Archive,Path.Combine(exchange,"windows-templates.zip"),true);
         s.SaveLetterTemplate(snap,null,custom,true);check(Store.LetterLibrary(s.Snapshot(month)).Count==0,"delete only the selected custom book");
         s.SaveRefund(s.Refunds().Single(),s.Active,true);check(s.Refunds().Count==0,"delete selected refund only");
+        CheckBankSettings(s,dir,periods[1],month,check);
+    }
+
+    static void CheckBankSettings(Store store,string dir,string previousMonth,string month,Action<bool,string> check)
+    {
+        var before=store.Snapshot(previousMonth,month);
+        var payer=A.TransferPreparation.Payer(before);
+        var previous=new A.BankManualAmounts(1000,500,200);
+        store.SaveBankStatementSettings(before,previousMonth,previous,payer.Name,payer.Iban);
+        var source=store.Snapshot(month);
+        var original=A.BankStatementCalculator.Calculate(source,month);
+        var changed=new A.BankManualAmounts(4200,600,85);
+        var iban=Iban("RAFB",433);
+        store.SaveBankStatementSettings(source,month,changed,"دائرة اختبار",iban);
+        var saved=store.Snapshot(month);
+        var summary=A.BankStatementCalculator.Calculate(saved,month);
+        check(summary.Manual==changed && summary.BankTotal==original.BankTotal-original.Manual.Total+changed.Total,
+            "monthly additions update the bank total exactly once");
+        var previousView=store.Snapshot(previousMonth);
+        check(A.BankStatementCalculator.Manual(previousView,previousMonth)==previous &&
+            A.TransferPreparation.Payer(previousView)==("دائرة اختبار",iban) && saved.Accounts.SequenceEqual(before.Accounts),
+            "other months retain their amounts and share the payer without changing beneficiaries");
+        string exported=Path.Combine(dir,"exchange","windows-bank-settings.zip");
+        store.ExportBackup(exported);
+        var restoredStore=new Store(Path.Combine(dir,"restored-bank-settings"));
+        restoredStore.Import(exported);
+        var restored=restoredStore.Snapshot(month);
+        check(A.BankStatementCalculator.Calculate(restored,month).BankTotal==summary.BankTotal &&
+            A.BankStatementCalculator.Manual(restored,month)==changed &&
+            A.BankStatementCalculator.Manual(restored,previousMonth)==previous &&
+            A.TransferPreparation.Payer(restored)==("دائرة اختبار",iban),"full backup restores both months and payer details");
+        var revision=store.Active;
+        store.SaveBankStatementSettings(saved,month,changed,"دائرة اختبار",iban);
+        check(store.Active==revision,"saving unchanged bank settings preserves the revision");
+        try{store.SaveBankStatementSettings(saved,month,changed with{SingleList=-1},"اسم تجريبي",iban);throw new Exception("accepted a negative monthly amount");}
+        catch(InvalidDataException){check(store.Active==revision,"invalid amount cannot partially update the payer");}
+        try{store.SaveBankStatementSettings(saved,month,changed,"اسم تجريبي","invalid");throw new Exception("accepted invalid payer IBAN");}
+        catch(InvalidDataException){check(store.Active==revision,"invalid IBAN cannot partially update the payer");}
     }
 }

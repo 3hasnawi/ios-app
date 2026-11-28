@@ -760,7 +760,7 @@ public partial class MainWindow : Window
                             throw new InvalidDataException("لم تتساوَ أيقونات شريط البنك.");
                     }
                 }
-                CheckBankIcons(CheckBatchToolbar("معاينة الكشف"));
+                CheckBankIcons(CheckBatchToolbar("معاينة الكشف","إعدادات الكشف"));
                 CaptureWindow((FrameworkElement)Content,"bank-month");
                 await CheckPreview(expectExcel:true);
                 Click(CanvasArea,BankLedger);

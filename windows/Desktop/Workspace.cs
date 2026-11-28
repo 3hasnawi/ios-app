@@ -50,11 +50,12 @@ public partial class MainWindow
         try{if(syncNote!=null)await MarkWorkspacePoint(syncNote);await Task.Run(action);busy=false;finish?.Invoke();Status.Text=message;}
         catch(Exception ex){Error(ex);}finally{busy=false;IsEnabled=true;}
     }
-    bool Form(string title,params FrameworkElement[] fields)
+    bool Form(string title,params FrameworkElement[] fields)=>ConfirmForm(title,"متابعة",fields);
+    bool ConfirmForm(string title,string accept,params FrameworkElement[] fields)
     {
         var dialog=new Window{Title=title,Owner=this,SizeToContent=SizeToContent.WidthAndHeight,WindowStartupLocation=WindowStartupLocation.CenterOwner,FlowDirection=FlowDirection.RightToLeft};
         var stack=Column(Text(title,19,true));foreach(var f in fields)stack.Children.Add(f);
-        stack.Children.Add(Bar(ButtonFor("متابعة",()=>dialog.DialogResult=true,"\uE73E",true),ButtonFor("إلغاء",()=>dialog.DialogResult=false)));
+        stack.Children.Add(Bar(ButtonFor(accept,()=>dialog.DialogResult=true,"\uE73E",true),ButtonFor("إلغاء",()=>dialog.DialogResult=false)));
         dialog.Content=new ScrollViewer{Content=Box(stack),HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};return dialog.ShowDialog()==true;
     }
     string? auditFilter;

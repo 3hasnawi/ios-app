@@ -69,10 +69,29 @@ public sealed partial class Store
         return outbuf[..length];
     }
     static byte[] Plist(NSObject value){using var stream=new MemoryStream();PropertyListParser.SaveAsBinary(value,stream);return stream.ToArray();}
+    static byte[] PayerNameSetting(string payer){
+        if(string.IsNullOrWhiteSpace(payer)||payer.IndexOfAny(['|','\n','\r','"'])>=0)
+            throw new InvalidDataException("راجع اسم الجهة الدافعة.");
+        return Plist(new NSString(payer.Trim()));
+    }
+    static byte[] PayerIbanSetting(string iban){
+        string normal=A.TransferPreparation.NormalizeAccount(iban);
+        if(!A.TransferPreparation.ValidIban(normal))throw new InvalidDataException("راجع آيبان الجهة الدافعة.");
+        return Plist(new NSString(normal));
+    }
+    public void SaveBankStatementSettings(A.BackupSnapshot source,string month,A.BankManualAmounts? amounts,string payer,string iban){
+        var changes=new Dictionary<string,byte[]>();
+        var account=A.TransferPreparation.Payer(source);
+        if(payer.Trim()!=account.Name.Trim())changes["bankStatementAccountName"]=PayerNameSetting(payer);
+        if(A.TransferPreparation.NormalizeAccount(iban)!=A.TransferPreparation.NormalizeAccount(account.Iban))
+            changes["bankStatementIBAN"]=PayerIbanSetting(iban);
+        if(amounts!=null && amounts!=A.BankStatementCalculator.Manual(source,month))
+            changes[A.BankStatementCalculator.ManualSettingsKey]=Plist(new NSData(A.BankStatementCalculator.UpdatedManualJson(source,month,amounts)));
+        if(changes.Count>0)Rewrite(Path.GetDirectoryName(source.SourcePath),null,changes);
+    }
     public void SaveAccounts(A.BackupSnapshot s,string payer,string iban,IReadOnlyCollection<A.ExecutionAccount> accounts,IReadOnlyDictionary<string,string>? addedLinks=null){
-        string normal=A.TransferPreparation.NormalizeAccount(iban);if(string.IsNullOrWhiteSpace(payer)||payer.IndexOfAny(['|','\n','\r','"'])>=0||!A.TransferPreparation.ValidIban(normal))throw new InvalidDataException("راجع اسم وآيبان الجهة الدافعة.");
         var keys=accounts.Select(a=>A.PayrollAnalysis.Normalize(a.Entity)).ToHashSet();if(keys.Contains("")||keys.Count!=accounts.Count)throw new InvalidDataException("اسم حساب مكرر أو فارغ.");
-        var settings=new Dictionary<string,byte[]>{{"bankStatementAccountName",Plist(new NSString(payer.Trim()))},{"bankStatementIBAN",Plist(new NSString(normal))}};
+        var settings=new Dictionary<string,byte[]>{{"bankStatementAccountName",PayerNameSetting(payer)},{"bankStatementIBAN",PayerIbanSetting(iban)}};
         if(addedLinks!=null){
             var links=s.SettingsPlists.TryGetValue("transferPayrollAccountLinks",out var old)?JsonSerializer.Deserialize<Dictionary<string,string>>(((NSData)PropertyListParser.Parse(old)).Bytes)!:new();
             foreach(var (k,v) in addedLinks){if(!keys.Contains(v))throw new InvalidDataException("حساب الربط غير موجود.");links[k]=v;}

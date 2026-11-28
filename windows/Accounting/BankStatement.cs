@@ -10,6 +10,12 @@ namespace SalaryDesktop.Core;
 public sealed record BankManualAmounts(decimal AccumulatedLeave, decimal EmployeeRewards, decimal SingleList)
 {
     public decimal Total => AccumulatedLeave + EmployeeRewards + SingleList;
+    internal void Validate()
+    {
+        const decimal limit = 9_007_199_254_740_991m;
+        if (AccumulatedLeave is < 0 or > limit || EmployeeRewards is < 0 or > limit || SingleList is < 0 or > limit)
+            throw new InvalidDataException("أحد المبالغ اليدوية خارج الحدود المقبولة.");
+    }
 }
 public sealed record BankSummary(string Month, decimal Cash, decimal Card, decimal Unclassified, int UnclassifiedCount,
     int MissingNet, decimal BankDeductions, decimal ExecutionDeductions, int ExecutionCount, int MissingExecutionAmounts,
@@ -88,16 +94,35 @@ public static class BankStatementCalculator
         }
         return null;
     }
+    public const string ManualSettingsKey = "bankStatementManualAmounts";
+
+    private static byte[]? ManualJson(BackupSnapshot snapshot)
+    {
+        if (!snapshot.SettingsPlists.TryGetValue(ManualSettingsKey, out var plist)) return null;
+        if (PropertyListParser.Parse(plist) is not NSData bytes) throw new InvalidDataException("المبالغ اليدوية ليست بالصيغة المتوقعة.");
+        return bytes.Bytes.Length == 0 ? null : bytes.Bytes;
+    }
+
+    public static byte[] UpdatedManualJson(BackupSnapshot snapshot, string month, BankManualAmounts amounts)
+    {
+        if (!snapshot.Months.Any(m => m.Name == month)) throw new InvalidDataException("الشهر غير موجود في النسخة.");
+        amounts.Validate();
+        var months = ReadObject<JsonElement>(ManualJson(snapshot), "المبالغ اليدوية");
+        months[month] = JsonSerializer.SerializeToElement(new {
+            accumulatedLeave = amounts.AccumulatedLeave, employeeRewards = amounts.EmployeeRewards, singleList = amounts.SingleList
+        });
+        return JsonSerializer.SerializeToUtf8Bytes(months);
+    }
+
     public static BankManualAmounts Manual(BackupSnapshot snapshot, string month)
     {
-        if (!snapshot.SettingsPlists.TryGetValue("bankStatementManualAmounts", out var plist)) return new(0, 0, 0);
         try
         {
-            if (PropertyListParser.Parse(plist) is not NSData bytes) throw new InvalidDataException("المبالغ اليدوية ليست بالصيغة المتوقعة.");
-            var all = JsonSerializer.Deserialize<Dictionary<string, ManualData>>(bytes.Bytes, JsonOptions) ?? throw new InvalidDataException("المبالغ اليدوية غير صالحة.");
+            var all = ReadObject<ManualData>(ManualJson(snapshot), "المبالغ اليدوية");
             if (!all.TryGetValue(month, out var entry)) return new(0, 0, 0);
-            if (entry.AccumulatedLeave is < 0 or > 9_007_199_254_740_991m || entry.EmployeeRewards is < 0 or > 9_007_199_254_740_991m || entry.SingleList is < 0 or > 9_007_199_254_740_991m) throw new InvalidDataException("أحد المبالغ اليدوية خارج الحدود المقبولة.");
-            return new(entry.AccumulatedLeave, entry.EmployeeRewards, entry.SingleList);
+            var amounts = new BankManualAmounts(entry.AccumulatedLeave, entry.EmployeeRewards, entry.SingleList);
+            amounts.Validate();
+            return amounts;
         }
         catch (Exception ex) when (ex is not InvalidDataException) { throw new InvalidDataException("تعذّر قراءة المبالغ اليدوية؛ لم تُفترض صفراً.", ex); }
     }

@@ -56,7 +56,9 @@ public partial class MainWindow
                         var data = await MonthFigures(revision,month);
                         if (!Current()) return;
                         host.Children.Clear();
-                        if (data.summary == null) host.Children.Add(Text("لا توجد رواتب محفوظة للشهر المختار. " + month));
+                        if (data.summary == null)
+                            host.Children.Add(Column(Text("لا توجد رواتب محفوظة للشهر المختار. " + month),
+                                BankSettingsButton(data.snapshot,month,null,Current)));
                         else MonthlyStatement(host,data.snapshot,data.summary,Current);
                     }
                 }
@@ -81,6 +83,38 @@ public partial class MainWindow
         return work;
     }
 
+    Button BankSettingsButton(A.BackupSnapshot source,string month,A.BankManualAmounts? manual,Func<bool> current)
+    {
+        return ButtonFor("إعدادات الكشف",()=>Guard(()=>{
+            if(!current())return;
+            var payer=A.TransferPreparation.Payer(source);
+            var name=new TextBox{Text=payer.Name};
+            var iban=new TextBox{Text=payer.Iban,FlowDirection=FlowDirection.LeftToRight};
+            var fields=Column(Text("الجهة الدافعة · لكل الأشهر",16,true),
+                Labeled("اسم الجهة الدافعة",name,330),Labeled("آيبان الجهة الدافعة",iban,330));
+            TextBox AmountField(string label,decimal value){
+                var field=new TextBox{Text=Arabic.Money(value)};
+                fields.Children.Add(Labeled(label,field,330));
+                return field;
+            }
+            A.BankManualAmounts? edited=null;
+            if(manual!=null){
+                fields.Children.Add(Text("المبالغ المضافة · "+month,16,true));
+                var leave=AmountField("الإجازات المتراكمة",manual.AccumulatedLeave);
+                var rewards=AmountField("مكافآت المنتسبين",manual.EmployeeRewards);
+                var single=AmountField("القائمة المفردة",manual.SingleList);
+                if(!ConfirmForm("إعدادات كشف حساب البنك","حفظ",fields))return;
+                decimal Read(TextBox field,string label)=>A.PayrollSpreadsheet.ParseMoney(field.Text)
+                    ??throw new InvalidDataException("راجع مبلغ "+label+"، وأدخل صفراً إذا لم يوجد مبلغ.");
+                edited=new(Read(leave,"الإجازات"),Read(rewards,"المكافآت"),Read(single,"القائمة المفردة"));
+            }else if(!ConfirmForm("إعدادات كشف حساب البنك","حفظ",fields))return;
+            if(!current())return;
+            string payerName=name.Text,accountNumber=iban.Text;
+            _=Working(()=>store.SaveBankStatementSettings(source,month,edited,payerName,accountNumber),
+                "حُفظت إعدادات كشف حساب البنك.",()=>ShowPage("كشف البنك"));
+        }),"\uE713");
+    }
+
     void MonthlyStatement(Grid host,A.BackupSnapshot source,A.BankSummary summary,Func<bool> current)
     {
         var sheet = A.MonthlyBankReport.Sheet(source,summary);
@@ -94,6 +128,7 @@ public partial class MainWindow
             ("صافي الرواتب",Arabic.Money(summary.Net)),("استقطاعات المصارف",Arabic.Money(summary.BankDeductions)));
         var actions=new UniformGrid();
         AddBatchAction(actions,PreviewButton(MonthlyBank+" - "+summary.Month,()=>Task.Run(()=>A.ReportPdf.Generate([sheet],Fonts(),DateTime.Now)),current,excel:()=>A.XlsxReport.Generate(sheet),primary:true));
+        AddBatchAction(actions,BankSettingsButton(source,summary.Month,summary.Manual,current));
         var head=Column(BatchToolbar(BatchField("شهر الكشف",picker),figures,actions,155,360));
         string iban=account.Iban??"";
         string shortIban=iban.Length>4?"•••• "+iban[^4..]:iban;
