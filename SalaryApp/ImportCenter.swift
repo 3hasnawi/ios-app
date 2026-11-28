@@ -144,7 +144,7 @@ final class ImportCenter {
             guard let self, !urls.isEmpty else { return }
             // ملف نسخة احتياطية (zip): استرجاع بعد التأكيد، مثلاً على جهاز آخر.
             if let backup = urls.first(where: { $0.pathExtension.lowercased() == "zip" }) {
-                Task { await BackupManager.shared.openForRestore(backup) }
+                Task { await BackupManager.shared.openPickedBackup(backup) }
                 return
             }
             Task { await self.analyze(urls) }

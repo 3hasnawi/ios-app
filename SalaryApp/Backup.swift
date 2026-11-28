@@ -1175,13 +1175,17 @@ final class BackupManager {
             self.isWorking = true
             Task {
                 defer { self.isWorking = false }
-                await self.open(url)
+                await self.openPickedBackup(url)
             }
         }
     }
 
-    func openForRestore(_ url: URL) async { await open(url) }
+    func openPickedBackup(_ url: URL) async {
+        defer { ImportCenter.removeCopy(url) }
+        await open(url)
+    }
 
+    /// قد يُرفع الملف بعد فحصه؛ الجهة التي جهّزته تتولى تنظيفه.
     nonisolated static func extractForRestore(_ url: URL) async throws -> URL {
         try await Task.detached(priority: .userInitiated) { () throws -> URL in
             let granted = url.startAccessingSecurityScopedResource()
@@ -1226,7 +1230,6 @@ final class BackupManager {
                 }
                 _ = try OfficialBookFiles.validateArchive(in: booksDir, expected: expected)
             }
-            ImportCenter.removeCopy(url)
             extracted = true
             return dir
 
@@ -1472,6 +1475,7 @@ final class BackupManager {
             // وقت السيرفر مستقل عن تاريخ الملف، ويختفي عند إلغاء الاختيار أو فتح ملف محلي.
             let serverCopy = FileManager.default.temporaryDirectory.appendingPathComponent("server-time-test-\(UUID().uuidString).zip")
             try FileManager.default.copyItem(at: url, to: serverCopy)
+            defer { try? FileManager.default.removeItem(at: serverCopy) }
             let testServerDate = Date(timeIntervalSinceReferenceDate: 800_000_000)
             await open(serverCopy, serverRestore: (testServerDate, "test-address", "test-token", nil, nil))
             guard pendingRestore != nil, pendingServerRestoreDate == testServerDate else {

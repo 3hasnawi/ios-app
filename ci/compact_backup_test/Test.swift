@@ -185,8 +185,13 @@ import CoreGraphics
         let (url, manifest) = try await BackupActor(modelContainer: source).export(settings: settings, progress: nil)
         defer { BackupFormat.removeExport(url) }
         precondition(manifest.version == 12 && manifest.dataVersion == 6 && manifest.employees == count)
+        let exportedBytes = try Data(contentsOf: url)
         let folder = try await Restore.extractForRestore(url)
         defer { try? FileManager.default.removeItem(at: folder) }
+        _ = try await actor.restore(from: folder, progress: nil, validateOnly: true)
+        let bytesForUpload = try Data(contentsOf: url)
+        precondition(!bytesForUpload.isEmpty && bytesForUpload == exportedBytes)
+        print("PASS validated temporary export can be reopened unchanged for upload")
         let definitions = try JSONDecoder().decode([Data].self, from: Data(contentsOf: folder.appendingPathComponent(CompactPayrollBackup.schemaFile)))
         precondition(definitions.count == 2)
         let restoredSettings = try await actor.restore(from: folder, progress: nil)

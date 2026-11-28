@@ -23,7 +23,6 @@ enum TransferLetterEntityLinks { static let settingsKey = "links" }
 enum TransferHeaderFont { static let boldSettingsKey = "bold", regularSettingsKey = "regular" }
 enum ReportSheet { static let headerKey = "report-header" }
 enum RestoreSafety { static func prepare(store: URL, includeRefunds: Bool = false) throws { throw CocoaError(.featureUnsupported) } }
-enum ImportCenter { static func removeCopy(_ url: URL) {} }
 
 struct RefundSnapshot: Codable { let source: String }
 struct RefundStorage {

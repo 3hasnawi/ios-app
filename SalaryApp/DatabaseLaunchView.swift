@@ -45,7 +45,7 @@ struct DatabaseLaunchView: View {
                 guard let url = selectedBackup else { return }
                 selectedBackup = nil; recovering = true
                 Task {
-                    defer { recovering = false }
+                    defer { ImportCenter.removeCopy(url); recovering = false }
                     do { container = try await SharedModel.recover(from: url) }
                     catch { self.error = error.localizedDescription }
                 }
