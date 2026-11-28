@@ -70,27 +70,31 @@ public partial class MainWindow
         var title=HomeHeading("سجل القيود",periodText);
         var top=Box(Column(title,tools));top.Padding=new Thickness(6,3,6,6);
         DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
-        var gridView=GridView(("اسم المنتسب","Name",1.5),("الرتبة","Rank",.65),("جهة التنفيذ","Agency",1.3),
-            ("رقم وتاريخ الإضبارة","Reference",1.5),("الشهر","Month",1),("المبلغ · د.ع","Value",.9));
+        var gridView=GridView(("الرتبة",nameof(Deduction.Rank),.65),("الاسم",nameof(Deduction.Name),1.5),
+            ("المبلغ · د.ع",nameof(Deduction.Value),.9),("جهة التنفيذ",nameof(Deduction.Agency),1.3),
+            ("رقم الإضبارة",nameof(Deduction.Reference),1.5),("الشهر",nameof(Deduction.Month),1));
+        var columns=gridView.Columns.Cast<DataGridTextColumn>().ToDictionary(c=>((System.Windows.Data.Binding)c.Binding).Path.Path);
+        var nameColumn=columns[nameof(Deduction.Name)];
+        var amountColumn=columns[nameof(Deduction.Value)];
         grid=gridView;grid.CanUserSortColumns=false;
         var cellText=new Style(typeof(TextBlock));
         cellText.Setters.Add(new Setter(TextBlock.TextWrappingProperty,TextWrapping.Wrap));
         cellText.Setters.Add(new Setter(FrameworkElement.MarginProperty,new Thickness(5,4,5,4)));
         foreach(DataGridTextColumn col in grid.Columns)col.ElementStyle=cellText;
-        foreach(int index in new[]{0,5}){
+        foreach(var column in new[]{nameColumn,amountColumn}){
             var emphasis=new Style(typeof(TextBlock),cellText);
             emphasis.Setters.Add(new Setter(TextBlock.FontWeightProperty,FontWeights.SemiBold));
-            if(index==5)emphasis.Setters.Add(new Setter(TextBlock.TextAlignmentProperty,TextAlignment.Left));
-            ((DataGridTextColumn)grid.Columns[index]).ElementStyle=emphasis;
+            if(column==amountColumn)emphasis.Setters.Add(new Setter(TextBlock.TextAlignmentProperty,TextAlignment.Left));
+            column.ElementStyle=emphasis;
         }
         grid.RowHeight=double.NaN;grid.MinRowHeight=36;
         void PeriodLabel(){
             var filters=Current();
             periodText.Text=string.Join(" ",monthFilter.SelectedItem,year.SelectedItem);
-            gridView.Columns[4].Visibility=filters.Year>0 && filters.Month>0?Visibility.Collapsed:Visibility.Visible;
+            columns[nameof(Deduction.Month)].Visibility=filters.Year>0 && filters.Month>0?Visibility.Collapsed:Visibility.Visible;
         }
         PeriodLabel();
-        BindLedgerActions(gridView);
+        BindLedgerActions(gridView,nameColumn,columns[nameof(Deduction.Agency)]);
         var rename=new MenuItem{Header="توحيد تسمية جهة التنفيذ"};
         rename.Click+=(_,_)=>Guard(()=>RenameAgency());
         agency.ContextMenu=new ContextMenu{Items={rename}};
@@ -130,7 +134,7 @@ public partial class MainWindow
     [DllImport("user32.dll")]
     static extern uint GetDoubleClickTime();
 
-    void BindLedgerActions(DataGrid ledger)
+    void BindLedgerActions(DataGrid ledger,DataGridColumn nameColumn,DataGridColumn agencyColumn)
     {
         DataGridCell? Cell(object? source){
             for(var node=source as DependencyObject;node!=null && node!=ledger;node=ElementTree.Parent(node))
@@ -144,8 +148,8 @@ public partial class MainWindow
             void Add(string title,Action action){
                 var item=new MenuItem{Header=title};item.Click+=(_,_)=>Guard(action);menu.Items.Add(item);
             }
-            if(cell.Column==ledger.Columns[0])Add("كشف استقطاع منتسب",()=>OpenEmployee(row));
-            if(cell.Column==ledger.Columns[2])Add("توحيد تسمية جهة التنفيذ",()=>RenameAgency(row.Agency));
+            if(cell.Column==nameColumn)Add("كشف استقطاع منتسب",()=>OpenEmployee(row));
+            if(cell.Column==agencyColumn)Add("توحيد تسمية جهة التنفيذ",()=>RenameAgency(row.Agency));
             if(cell.Content is TextBlock text)Add("نسخ قيمة الحقل",()=>Clipboard.SetText(text.Text));
             menu.IsOpen=true;
         }
@@ -162,17 +166,17 @@ public partial class MainWindow
         ledger.ContextMenuOpening+=(_,e)=>{
             singleClick.Stop();
             var cell=Cell(e.OriginalSource);
-            if(cell!=null && (cell.Column==ledger.Columns[0]||cell.Column==ledger.Columns[2])){e.Handled=true;Menu(cell);}
+            if(cell!=null && (cell.Column==nameColumn||cell.Column==agencyColumn)){e.Handled=true;Menu(cell);}
         };
         ledger.PreviewMouseLeftButtonDown+=(_,e)=>{
             singleClick.Stop();
             var cell=Cell(e.OriginalSource);
-            if(cell?.Column!=ledger.Columns[0] || cell.DataContext is not Deduction row)return;
+            if(cell?.Column!=nameColumn || cell.DataContext is not Deduction row)return;
             if(e.ClickCount==2){e.Handled=true;Guard(()=>OpenEmployee(row));}
             else if(e.ClickCount==1){pendingCell=cell;pendingRow=row;singleClick.Start();}
         };
         ledger.PreviewKeyDown+=(_,e)=>{
-            if(e.Key==Key.Enter && ledger.CurrentColumn==ledger.Columns[0] && ledger.CurrentItem is Deduction row){
+            if(e.Key==Key.Enter && ledger.CurrentColumn==nameColumn && ledger.CurrentItem is Deduction row){
                 e.Handled=true;Guard(()=>OpenEmployee(row));
             }
         };

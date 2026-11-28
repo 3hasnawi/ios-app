@@ -413,6 +413,9 @@ public partial class MainWindow : Window
                 agency!.SelectedItem=sample.Agency;debounce.Stop();await LoadGrid();
                 if(search==null||grid!.Items.Count==0||grid.Items.Cast<Deduction>().Any(r=>r.Agency!=sample.Agency))throw new InvalidDataException("تصفية القائمة لا تطابق الجهة المختارة.");
                 UpdateLayout();
+                var ledgerHeaders=grid.Columns.Where(c=>c.Visibility==Visibility.Visible).OrderBy(c=>c.DisplayIndex).Select(c=>c.Header as string);
+                if(!ledgerHeaders.SequenceEqual(new[]{"الرتبة","الاسم","المبلغ · د.ع","جهة التنفيذ","رقم الإضبارة"}))
+                    throw new InvalidDataException("ترتيب أعمدة سجل الاستقطاعات لا يطابق الترتيب المعتمد.");
                 var firstRow=grid.Items[0];
                 foreach(var column in grid.Columns.Take(3)){
                     grid.ScrollIntoView(firstRow,column);
