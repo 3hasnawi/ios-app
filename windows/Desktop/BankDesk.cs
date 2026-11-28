@@ -118,7 +118,6 @@ public partial class MainWindow
     void MonthlyStatement(Grid host,A.BackupSnapshot source,A.BankSummary summary,Func<bool> current)
     {
         var sheet = A.MonthlyBankReport.Sheet(source,summary);
-        var account = A.TransferPreparation.Account(source);
         var dock = new DockPanel();
         host.Children.Add(dock);
         var picker=Choices(months.Select(m=>m.Name));
@@ -130,11 +129,6 @@ public partial class MainWindow
         AddBatchAction(actions,PreviewButton(MonthlyBank+" - "+summary.Month,()=>Task.Run(()=>A.ReportPdf.Generate([sheet],Fonts(),DateTime.Now)),current,excel:()=>A.XlsxReport.Generate(sheet),primary:true));
         AddBatchAction(actions,BankSettingsButton(source,summary.Month,summary.Manual,current));
         var head=Column(BatchToolbar(BatchField("شهر الكشف",picker),figures,actions,155,360));
-        string iban=account.Iban??"";
-        string shortIban=iban.Length>4?"•••• "+iban[^4..]:iban;
-        var accountLine=Text(string.Join("　·　",new[]{account.Name,shortIban}.Where(t=>!string.IsNullOrWhiteSpace(t))),13);
-        accountLine.ToolTip=string.Join("　·　",new[]{account.Name,iban}.Where(t=>!string.IsNullOrWhiteSpace(t)));
-        if(accountLine.Text.Length>0)head.Children.Add(accountLine);
         if(!summary.ExecutionMatched || summary.ContractOverrideStale || summary.MissingNet>0)
             head.Children.Add(Text(string.Join("　·　", new[]{
                 !summary.ExecutionMatched?"مطابقة استقطاعات المصارف مع ملف التنفيذ غير مكتملة":null,
