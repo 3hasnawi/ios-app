@@ -707,7 +707,7 @@ final class BackupManager {
                 defer { BackupFormat.removeExport(url) }
                 let sizes = try await Task.detached { try BackupSizes.read(url) }.value
                 await FilePicker.waitUntilSettled()
-                guard let saved = await FilePicker.exportBackup(url) else { return }
+                guard let saved = await FilePicker.exportFile(url) else { return }
                 let defaults = UserDefaults.standard
                 // التصدير يحفظ نسخة، ولا يضمن صلاحية تحديثها بعد إغلاق نافذة الملفات.
                 defaults.removeObject(forKey: Self.fileKey)
@@ -1643,41 +1643,6 @@ final class BackupManager {
         pendingServerRestore = nil
         if let folder = pendingRestore?.folder { try? FileManager.default.removeItem(at: folder) }
         pendingRestore = nil
-    }
-}
-
-// MARK: - نوافذ الملفات للنسخ
-
-extension FilePicker {
-    /// يُصدّر الملف ليختار المستخدم مكان الحفظ من نافذة الملفات.
-    static func exportBackup(_ url: URL) async -> URL? {
-        await withCheckedContinuation { continuation in
-            guard let top = topController() else { continuation.resume(returning: nil); return }
-            let picker = UIDocumentPickerViewController(forExporting: [url], asCopy: true)
-            let d = ExportDelegate { continuation.resume(returning: $0) }
-            exportDelegate = d
-            picker.delegate = d
-            top.present(picker, animated: true)
-        }
-    }
-
-    private static var exportDelegate: ExportDelegate?
-
-    private final class ExportDelegate: NSObject, UIDocumentPickerDelegate {
-        private var onDone: ((URL?) -> Void)?
-        init(onDone: @escaping (URL?) -> Void) { self.onDone = onDone }
-        private func finish(_ url: URL?) {
-            onDone?(url)
-            onDone = nil
-            Task { @MainActor in FilePicker.exportDelegate = nil }
-        }
-        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-            let url = urls.first
-            controller.dismiss(animated: true) { self.finish(url) }
-        }
-        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-            controller.dismiss(animated: true) { self.finish(nil) }
-        }
     }
 }
 

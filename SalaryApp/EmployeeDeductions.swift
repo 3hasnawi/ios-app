@@ -532,7 +532,7 @@ struct StatementPreview: View {
                                                 in: view, animated: true)
                             }
                             Button(tr("حفظ PDF", "Save PDF"), systemImage: "square.and.arrow.down") {
-                                Task { _ = await FilePicker.exportBackup(file.url) }
+                                Task { _ = await FilePicker.exportFile(file.url) }
                             }
                         }
                     }
