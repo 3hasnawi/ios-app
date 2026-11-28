@@ -103,9 +103,9 @@ public partial class MainWindow
             var row=new Border{Child=line,BorderThickness=new Thickness(0,0,0,1),Padding=new Thickness(1,3,1,3)};
             row.SetResourceReference(Border.BorderBrushProperty,"CardStrokeColorDefaultBrush");list.Children.Add(row);
         }
-        Button Preview(string name,Func<byte[]> create){
+        Button Preview(string name,Func<byte[]> create,Func<byte[]>? excel=null){
             files.Add(name+".pdf",create);
-            return Icon(PreviewButton(name,()=>Task.Run(create),caption:"معاينة "+name,printAndSave:true),"\uE890","معاينة "+name);
+            return Icon(PreviewButton(name,()=>Task.Run(create),caption:"معاينة "+name,excel:excel),"\uE890","معاينة "+name);
         }
 
         var rosterActions=Bar(Text("منتسبو الدفعة",16,true));
@@ -141,7 +141,7 @@ public partial class MainWindow
         }
         const string rosterName="قائمة منتسبي إعادة المبالغ";
         var sheet=batch.ListSheet(batch.Payer);
-        rosterActions.Children.Add(Preview(rosterName,()=>A.ReportPdf.Generate([sheet],Fonts(),DateTime.Now)));
+        rosterActions.Children.Add(Preview(rosterName,()=>A.ReportPdf.Generate([sheet],Fonts(),DateTime.Now),Excel));
         byte[] Excel()=>A.XlsxReport.Generate(sheet);
         files.Add(rosterName+".xlsx",Excel);
         rosterActions.Children.Add(Icon(ButtonFor("تصدير Excel",()=>_=SaveFile(rosterName,"xlsx",Excel,owner:owner)),"\uE8A5","تصدير قائمة المنتسبين إلى Excel"));

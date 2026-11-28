@@ -1,8 +1,5 @@
-using System.IO;
 using System.Windows;
 using System.Windows.Controls;
-using Microsoft.Web.WebView2.Core;
-using Microsoft.Web.WebView2.Wpf;
 using A=SalaryDesktop.Core;
 
 namespace AnbarPayroll.Desktop;
@@ -37,7 +34,7 @@ internal sealed class LetterWindow:Window
             try{
                 var t=Read();IsEnabled=false;error.Text="جارٍ إعداد المعاينة…";
                 var pdf=await Task.Run(()=>preview(t));
-                if(IsLoaded){error.Text="";IsEnabled=true;new LetterPreview(pdf){Owner=this,Title=PreviewCaption}.ShowDialog();}
+                if(IsLoaded){error.Text="";IsEnabled=true;new ReportWindow(pdf){Owner=this,Title=PreviewCaption}.ShowDialog();}
             }catch(Exception e){error.Text=e.Message;}finally{IsEnabled=true;}
         };
         Action("إلغاء",()=>DialogResult=false);
@@ -109,73 +106,5 @@ internal sealed class LetterWindow:Window
             FontSizes=new(sizes),SignatureVerticalOffset=int.Parse(Choice("vertical")),SignatureHorizontalOffset=int.Parse(Choice("horizontal")),
             Source=options.ContainsKey("source")?new[]{"none","manual","payroll","execution"}[Index("source")]:initial.Source,SourceName=options.ContainsKey("sourceName")?Choice("sourceName"):initial.SourceName,
             FoodContractReference=V("food",initial.FoodContractReference),BodyMonth=V("bodyMonth",initial.BodyMonth),OutgoingMonth=V("outgoing",initial.OutgoingMonth)};
-    }
-}
-
-internal sealed class LetterPreview:Window
-{
-    readonly TaskCompletionSource<bool> loaded=new(TaskCreationOptions.RunContinuationsAsynchronously);
-    internal Task<bool> Ready=>loaded.Task;
-    public LetterPreview(byte[] pdf,string? statementTitle=null,bool exportLetter=false,bool printAndSave=false){
-        SetResourceReference(StyleProperty,typeof(Window));
-        Title=statementTitle==null?"معاينة الكتاب":"معاينة "+statementTitle;Width=850;Height=740;WindowStartupLocation=WindowStartupLocation.CenterOwner;
-        var panel=new DockPanel();Content=panel;
-        var edit=new Button{Content=statementTitle==null?"✎  العودة إلى التحرير":"إغلاق المعاينة",HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(4)};
-        edit.Click+=(_,_)=>Close();
-        var toolbar=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center,FlowDirection=FlowDirection.RightToLeft};
-        toolbar.Children.Add(edit);DockPanel.SetDock(toolbar,Dock.Top);panel.Children.Add(toolbar);
-        var viewer=new WebView2();
-        Button? save=null,print=null;
-        if(statementTitle!=null){
-            save=new Button{Content=exportLetter?"تصدير الكتاب":printAndSave?"حفظ PDF":"تصدير PDF",IsEnabled=false,Margin=new Thickness(4)};
-            toolbar.Children.Add(save);
-            if(printAndSave){
-                print=new Button{Content="طباعة",IsEnabled=false,Margin=new Thickness(4)};
-                toolbar.Children.Add(print);
-                print.Click+=(_,_)=>{
-                    try{viewer.CoreWebView2.ShowPrintUI(CoreWebView2PrintDialogKind.System);}
-                    catch(Exception ex){MessageBox.Show(this,ex.Message,Title,MessageBoxButton.OK,MessageBoxImage.Warning);}
-                };
-            }
-            save.Click+=async (_,_)=>{
-                if(exportLetter){DialogResult=true;return;}
-                var dialog=new Microsoft.Win32.SaveFileDialog{FileName=A.ReportSheet.FileName(statementTitle),Filter="PDF|*.pdf",DefaultExt=".pdf"};
-                if(dialog.ShowDialog(this)!=true)return;
-                IsEnabled=false;
-                try{await Task.Run(()=>A.ReportFiles.Save(pdf,dialog.FileName,".pdf"));}
-                catch(Exception ex){MessageBox.Show(this,ex.Message,Title,MessageBoxButton.OK,MessageBoxImage.Warning);}
-                finally{IsEnabled=true;}
-            };
-        }
-        panel.Children.Add(viewer);bool closed=false;
-        var folder=Path.Combine(Path.GetTempPath(),"AnbarPayroll",Guid.NewGuid().ToString("N"));
-        var file=Path.Combine(folder,"preview.pdf");
-        void Cleanup(){
-            try{if(Directory.Exists(folder))Directory.Delete(folder,true);}
-            catch(IOException){}catch(UnauthorizedAccessException){}
-        }
-        Closed+=(_,_)=>{closed=true;loaded.TrySetResult(false);viewer.Dispose();Cleanup();};
-        Loaded+=async (_,_)=>{
-            try{
-                // يقرأ عارض PDF الملف محلياً، بما في ذلك طلبات المقاطع التي يرسلها عند الطباعة والتنقل.
-                Directory.CreateDirectory(folder);
-                await File.WriteAllBytesAsync(file,pdf);
-                if(closed){Cleanup();return;}
-                var profile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AnbarPayroll","WebView");
-                var env=await CoreWebView2Environment.CreateAsync(userDataFolder:profile);if(closed)return;
-                await viewer.EnsureCoreWebView2Async(env);if(closed)return;
-                var url=new Uri(file);
-                var web=viewer.CoreWebView2;web.Settings.AreDevToolsEnabled=false;
-                web.NavigationStarting+=(_,e)=>e.Cancel=!url.Equals(new Uri(e.Uri));
-                web.NewWindowRequested+=(_,e)=>e.Handled=true;
-                web.NavigationCompleted+=(_,e)=>{
-                    if(save!=null)save.IsEnabled=e.IsSuccess;
-                    if(print!=null)print.IsEnabled=e.IsSuccess;
-                    if(e.IsSuccess)loaded.TrySetResult(true);
-                    else loaded.TrySetException(new IOException("تعذّرت معاينة المستند: "+e.WebErrorStatus));
-                };
-                web.Navigate(url.AbsoluteUri);
-            }catch(Exception e){loaded.TrySetException(e);if(!closed){panel.Children.Remove(viewer);panel.Children.Add(new TextBlock{Text=e.Message,TextWrapping=TextWrapping.Wrap});}}
-        };
     }
 }

@@ -43,7 +43,7 @@ public partial class MainWindow
         var preview=PreviewButton("الكتاب المرتبط",()=>{
             var b=(A.ArchiveBook)linked.SelectedItem;
             return Task.Run(()=>store.ReadBook(new(b.Id,b.Title,b.Month,b.Entity??"",b.Pages)));
-        },printAndSave:true);
+        });
         var unlink=ButtonFor("إزالة الارتباط",()=>Guard(()=>{
             var b=(A.ArchiveBook)linked.SelectedItem;var ids=Selected().Select(e=>e.Id).ToHashSet();
             if(Form("إزالة ارتباط الكتاب بالأشهر المحددة",Text(b.Title)))
@@ -57,7 +57,7 @@ public partial class MainWindow
         }
         grid.SelectionChanged+=(_,_)=>Draw();grid.SelectedIndex=0;Draw();
         var actions=Bar(Text("المجموع　"+Arabic.Money(entries.Sum(e=>e.Amount)),16,true),
-            PreviewButton(TrustName+" - "+name,()=>Task.Run(()=>A.SalaryTrustReports.Pdf(sheet,Fonts(),DateTime.Now)),printAndSave:true),link);
+            PreviewButton(TrustName+" - "+name,()=>Task.Run(()=>A.SalaryTrustReports.Pdf(sheet,Fonts(),DateTime.Now)),excel:()=>A.SalaryTrustReports.Excel(sheet,entries)),link);
         var top=Column(actions,Bar(Text("الكتب المرتبطة"),linked,preview,unlink));var dock=new DockPanel();
         DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);dock.Children.Add(grid);CanvasArea.Children.Add(dock);
     }

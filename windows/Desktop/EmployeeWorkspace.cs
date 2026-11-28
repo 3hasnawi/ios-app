@@ -36,7 +36,7 @@ public partial class MainWindow
                 var preview=PreviewButton("تقرير راتب - "+profile.Name,()=>{
                     var month=salaries[months.SelectedIndex];
                     return Task.Run(()=>A.SalaryReportPdf.Generate([A.SalaryReports.Make(month,true,false)],Fonts(),Logo(),DateTime.Now));
-                },caption:"معاينة تقرير الراتب",printAndSave:true);
+                },caption:"معاينة تقرير الراتب");
                 var image=ButtonFor("صورة القسيمة",()=>{},"\uEB9F");
                 var menu=new ContextMenu{PlacementTarget=image,Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom,FlowDirection=FlowDirection.RightToLeft};
                 var saveImage=new MenuItem{Header="حفظ الصورة PNG"};var copyImage=new MenuItem{Header="نسخ الصورة"};
@@ -71,7 +71,7 @@ public partial class MainWindow
                 grid.ItemsSource=trust.Select(e=>new{Month=A.SalaryTrust.MonthLabel(e.Year,e.Month),Amount=Arabic.Money(e.Amount),Status=A.SalaryTrust.PaymentStatus(e),Date=e.ImportedPaymentDate??string.Join("، ",e.Payments.Select(p=>p.BookDate)),Note=string.Join(" · ",new[]{e.CaseStatus,e.Note}.Where(x=>x.Length>0).Distinct())});
                 var body=new DockPanel();var sum=Text("مجموع الأمانات　"+Arabic.Money(trust.Sum(e=>(decimal)e.Amount)),16,true);string reportName="كشف أمانات الرواتب - "+profile.Name;
                 A.ReportSheet Sheet()=>A.SalaryTrustReports.Sheet(ledger,trust,header,"كل الأشهر","كل الحالات",profile.Name);
-                var actions=Bar(sum,PreviewButton(reportName,()=>Task.Run(()=>A.SalaryTrustReports.Pdf(Sheet(),Fonts(),DateTime.Now)),printAndSave:true),
+                var actions=Bar(sum,PreviewButton(reportName,()=>Task.Run(()=>A.SalaryTrustReports.Pdf(Sheet(),Fonts(),DateTime.Now)),excel:()=>A.SalaryTrustReports.Excel(Sheet(),trust)),
                     ButtonFor("تصدير Excel",()=>_=SaveFile(reportName,"xlsx",()=>A.SalaryTrustReports.Excel(Sheet(),trust),owner:Window.GetWindow(grid))));
                 DockPanel.SetDock(actions,Dock.Top);body.Children.Add(actions);body.Children.Add(grid);Tab("أمانات الرواتب",body);
             }
@@ -82,7 +82,7 @@ public partial class MainWindow
                 fields.ItemsSource=basics.Concat(A.StaffRecords.Sections(member).SelectMany(s=>s.Fields))
                     .Where(f=>!string.IsNullOrWhiteSpace(f.Value)).DistinctBy(f=>(Arabic.Key(f.Label),f.Value)).ToList();
                 var preview=PreviewButton("تقرير الملاك - "+member.Name,()=>Task.Run(()=>A.StaffReportPdf.Generate(member,Fonts(),Logo(),DateTime.Now)),
-                    caption:"معاينة تقرير الملاك",printAndSave:true);
+                    caption:"معاينة تقرير الملاك");
                 var pane=new DockPanel();DockPanel.SetDock(preview,Dock.Top);pane.Children.Add(preview);pane.Children.Add(fields);
                 Tab(members.Count==1?"الملاك":"ملاك "+member.Stat,pane);
             }

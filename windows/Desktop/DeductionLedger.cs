@@ -216,7 +216,7 @@ public partial class MainWindow
         try{
             var report=await Task.Run(()=>Statement.Entities(store.Find(filters),ReportHeader(),true));
             if(anchor.IsLoaded && version==generation)
-                new ReportWindow(report,previewPdf:true){Owner=this}.ShowDialog();
+                new ReportWindow(report){Owner=this}.ShowDialog();
         }
         catch(Exception ex){if(anchor.IsLoaded && version==generation)Error(ex);}
         finally{if(anchor.IsLoaded && version==generation)anchor.IsEnabled=true;}
@@ -256,6 +256,6 @@ public partial class MainWindow
             ("من شهر",start,1),("إلى شهر",end,1)),preview));
         if(dialog.ShowDialog()!=true || start.SelectedItem is not MonthInfo first || end.SelectedItem is not MonthInfo last)return;
         var report=store.PersonStatement(row.Name,(string)entities.SelectedItem,Reference(),first.Key,last.Key,ReportHeader());
-        new ReportWindow(report,previewPdf:true){Owner=owner??this}.ShowDialog();
+        new ReportWindow(report){Owner=owner??this}.ShowDialog();
     }
 }

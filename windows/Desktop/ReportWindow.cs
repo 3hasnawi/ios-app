@@ -4,49 +4,86 @@ using System.Windows.Controls;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 using Microsoft.Win32;
+using A=SalaryDesktop.Core;
 
 namespace AnbarPayroll.Desktop;
 
 internal sealed class ReportWindow : Window
 {
-    private readonly Statement report;
-    private readonly WebView2 viewer=new();
-    private readonly Button pdf=new(){Content="تصدير PDF",Margin=new Thickness(4),IsEnabled=false};
-    private readonly TextBlock status=new(){Margin=new Thickness(10),VerticalAlignment=VerticalAlignment.Center};
-    private readonly string folder=Path.Combine(Path.GetTempPath(),"AnbarPayroll",Guid.NewGuid().ToString("N"));
-    private readonly TaskCompletionSource<bool> ready=new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private readonly bool previewPdf;
-    private readonly Button print=new(){Content="طباعة",Margin=new Thickness(4),IsEnabled=false};
-    private readonly CancellationTokenSource lifetime=new();
-    private string PdfFile=>Path.Combine(folder,"statement.pdf");
-    private bool closed;
-    public ReportWindow(Statement model,bool previewPdf=false)
+    readonly WebView2 viewer=new();
+    readonly TextBlock status=new(){Text="جارٍ إعداد المعاينة…",Margin=new Thickness(12),TextWrapping=TextWrapping.Wrap};
+    readonly WrapPanel actions=new(){Margin=new Thickness(8),Visibility=Visibility.Collapsed};
+    readonly string folder=Path.Combine(Path.GetTempPath(),"AnbarPayroll",Guid.NewGuid().ToString("N"));
+    readonly string fileName;
+    readonly Button? exportAction;
+    readonly CancellationTokenSource lifetime=new();
+    readonly TaskCompletionSource<bool> ready=new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal Task<bool> Ready=>ready.Task;
+    string PdfPath=>Path.Combine(folder,fileName+".pdf");
+
+    public ReportWindow(Statement report)
+        :this("معاينة الكشف",report.Person==""?(report.Sheets.FirstOrDefault()?.Name??"الكشف"):"كشف استقطاعات "+report.Person)
+    {
+        AddWorkbook(report.Excel);
+        Loaded+=async (_,_)=>await LoadPreview(report,null);
+    }
+
+    public ReportWindow(byte[] pdf,string? title=null,bool exportLetter=false,Func<byte[]>? excel=null)
+        :this(title==null?"معاينة الكتاب":"معاينة "+title,title??"الكتاب")
+    {
+        if(excel!=null)AddWorkbook(path=>File.WriteAllBytes(path,excel()));
+        if(title==null)AddAction("العودة إلى التحرير",(_,_)=>Close());
+        if(exportLetter){
+            exportAction=AddAction("تصدير الكتاب",(_,_)=>DialogResult=true);
+            exportAction.IsEnabled=false;
+        }
+        Loaded+=async (_,_)=>await LoadPreview(null,pdf);
+    }
+
+    ReportWindow(string title,string documentName)
     {
         SetResourceReference(StyleProperty,typeof(Window));
-        this.previewPdf=previewPdf;report=model;Title="معاينة الكشف";Width=1000;Height=760;MinWidth=620;MinHeight=450;
+        Title=title;Width=1000;Height=760;MinWidth=620;MinHeight=450;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;FlowDirection=FlowDirection.RightToLeft;
-        var root=new DockPanel();var toolbar=new WrapPanel{Margin=new Thickness(8)};
-        var excel=new Button{Content="حفظ Excel",Margin=new Thickness(4)};
-        excel.Click+=async (_,_)=>await Save(false);pdf.Click+=async (_,_)=>await Save(true);
-        if(previewPdf){
-            foreach(var button in new[]{print,pdf,excel}){button.MinWidth=104;button.MinHeight=36;}
-            pdf.Content="حفظ PDF";
-            print.Click+=(_,_)=>{
-                try{viewer.CoreWebView2.ShowPrintUI(CoreWebView2PrintDialogKind.System);}
-                catch(Exception ex){MessageBox.Show(this,ex.Message,"تعذّرت الطباعة");}
-            };
-            toolbar.Children.Add(print);
-        }
-        toolbar.Children.Add(pdf);toolbar.Children.Add(excel);toolbar.Children.Add(status);
-        DockPanel.SetDock(toolbar,Dock.Top);root.Children.Add(toolbar);root.Children.Add(viewer);Content=root;
-        Loaded+=async (_,_)=>await LoadPreview();
-        Closed+=(_,_)=>{closed=true;lifetime.Cancel();ready.TrySetCanceled();viewer.Dispose();CleanUp();};
+        var name=A.ReportSheet.FileName(documentName);
+        fileName="كشف - "+(name.Length>90?name[..90]:name);
+        var layout=new DockPanel();
+        DockPanel.SetDock(actions,Dock.Top);layout.Children.Add(actions);
+        DockPanel.SetDock(status,Dock.Top);layout.Children.Add(status);
+        layout.Children.Add(viewer);Content=layout;
+        Closed+=(_,_)=>{lifetime.Cancel();ready.TrySetResult(false);viewer.Dispose();Cleanup();};
     }
-    void CleanUp()
+
+    Button AddAction(string label,RoutedEventHandler handler)
+    {
+        var button=new Button{Content=label,MinWidth=104,MinHeight=36,Margin=new Thickness(4)};
+        button.Click+=handler;actions.Children.Add(button);actions.Visibility=Visibility.Visible;
+        return button;
+    }
+
+    void AddWorkbook(Action<string> write)
+    {
+        AddAction("حفظ Excel",async (_,_)=>{
+            var dialog=new SaveFileDialog{FileName=fileName,Filter="Excel|*.xlsx",DefaultExt=".xlsx"};
+            if(dialog.ShowDialog(this)!=true)return;
+            var temp=Path.Combine(Path.GetDirectoryName(dialog.FileName)!,"."+Guid.NewGuid().ToString("N")+".xlsx");
+            actions.IsEnabled=false;
+            try{
+                await Task.Run(()=>{write(temp);File.Move(temp,dialog.FileName,true);});
+            }catch(Exception ex){if(!lifetime.IsCancellationRequested)MessageBox.Show(this,ex.Message,"تعذّر حفظ Excel");}
+            finally{
+                actions.IsEnabled=true;
+                try{File.Delete(temp);}catch(IOException){}catch(UnauthorizedAccessException){}
+            }
+        });
+    }
+
+    void Cleanup()
     {
         try{if(Directory.Exists(folder))Directory.Delete(folder,true);}
         catch(IOException){}catch(UnauthorizedAccessException){}
     }
+
     static async Task Navigate(CoreWebView2 web,Uri uri,CancellationToken token)
     {
         var done=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -57,84 +94,57 @@ internal sealed class ReportWindow : Window
             if(!await done.Task.WaitAsync(token))throw new IOException("تعذّر عرض الكشف.");
         }finally{if(!token.IsCancellationRequested)web.NavigationCompleted-=Completed;}
     }
-    async Task LoadPreview()
+
+    async Task LoadPreview(Statement? report,byte[]? pdf)
     {
+        var token=lifetime.Token;
         try{
-            status.Text="جارٍ إعداد المعاينة…";Directory.CreateDirectory(folder);
-            var file=Path.Combine(folder,"statement.html");await File.WriteAllTextAsync(file,await Task.Run(report.Html));
+            Directory.CreateDirectory(folder);
             var profile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AnbarPayroll","WebView");
-            var env=await CoreWebView2Environment.CreateAsync(userDataFolder:profile);if(closed)return;
-            await viewer.EnsureCoreWebView2Async(env);if(closed)return;
-            var web=viewer.CoreWebView2;web.Settings.IsScriptEnabled=false;web.Settings.AreDevToolsEnabled=false;web.Settings.IsWebMessageEnabled=false;
-            web.Settings.AreBrowserAcceleratorKeysEnabled=false;
-            // نفتح من قائمة العارض أمر النسخ وحده، ويأتي النص من خلية الكشف المعروضة.
-            web.ContextMenuRequested+=(_,args)=>{
-                if(previewPdf)return;
-                var items=args.MenuItems;
-                for(int i=items.Count-1;i>=0;i--)
-                    if(items[i].Name!="copy")items.RemoveAt(i);
-                if(items.Count==0)args.Handled=true;
-            };
-            await web.AddScriptToExecuteOnDocumentCreatedAsync("""
-                document.addEventListener('contextmenu', event => {
-                    const cell = event.target.closest?.('td, th');
-                    const selection = window.getSelection();
-                    if (!cell || !selection || (!selection.isCollapsed && selection.containsNode(cell, true))) return;
-                    const range = document.createRange();
-                    range.selectNodeContents(cell);
-                    selection.removeAllRanges();
-                    selection.addRange(range);
-                });
-                """);
-            if(closed)return;
-            var uri=new Uri(file);
-            var pdfUri=new Uri(PdfFile);
-            web.NavigationStarting+=(_,e)=>{
-                var target=new Uri(e.Uri);
-                e.Cancel=!uri.Equals(target) && !(previewPdf && pdfUri.Equals(target));
-            };
+            var env=await CoreWebView2Environment.CreateAsync(userDataFolder:profile);
+            token.ThrowIfCancellationRequested();
+            await viewer.EnsureCoreWebView2Async(env);
+            token.ThrowIfCancellationRequested();
+            var web=viewer.CoreWebView2;
+            web.Settings.AreDevToolsEnabled=false;web.Settings.IsWebMessageEnabled=false;
+            web.Settings.HiddenPdfToolbarItems=CoreWebView2PdfToolbarItems.None;
+            var pdfUri=new Uri(PdfPath);
+            var htmlUri=new Uri(Path.ChangeExtension(PdfPath,".html"));
+            Uri permitted=pdfUri;
+            web.NavigationStarting+=(_,e)=>e.Cancel=!permitted.Equals(new Uri(e.Uri));
             web.NewWindowRequested+=(_,e)=>e.Handled=true;
-            await Navigate(web,uri,lifetime.Token);
-            if(previewPdf && !closed){
-                await RenderPdf(PdfFile);
-                if(closed)return;
+            if(report!=null){
+                web.Settings.IsScriptEnabled=false;
+                await File.WriteAllTextAsync(htmlUri.LocalPath,await Task.Run(report.Html,token),token);
+                permitted=htmlUri;
+                await Navigate(web,htmlUri,token);
+                var settings=web.Environment.CreatePrintSettings();
+                settings.Orientation=report.Landscape?CoreWebView2PrintOrientation.Landscape:CoreWebView2PrintOrientation.Portrait;
+                settings.PageWidth=8.2677;settings.PageHeight=11.6929;settings.ShouldPrintBackgrounds=true;settings.ShouldPrintHeaderAndFooter=false;
+                if(!await web.PrintToPdfAsync(PdfPath,settings))throw new IOException("تعذّر إنشاء PDF.");
+                token.ThrowIfCancellationRequested();
                 web.Settings.IsScriptEnabled=true;
-                await Navigate(web,pdfUri,lifetime.Token);
+            }else{
+                await File.WriteAllBytesAsync(PdfPath,pdf!,token);
             }
-            if(closed)return;
+            permitted=pdfUri;
+            await Navigate(web,pdfUri,token);
+            token.ThrowIfCancellationRequested();
+            status.Visibility=Visibility.Collapsed;
+            if(exportAction!=null)exportAction.IsEnabled=true;
             ready.TrySetResult(true);
-            pdf.IsEnabled=print.IsEnabled=true;
-            status.Text=previewPdf?"معاينة PDF":"معاينة قبل التصدير";
-        }catch(Exception e){
+        }catch(Exception ex){
+            if(!token.IsCancellationRequested){
+                viewer.Visibility=Visibility.Collapsed;
+                status.Text="تعذّر فتح المعاينة. "+ex.Message;
+            }
             ready.TrySetResult(false);
-            if(!closed)status.Text="تعذّر فتح المعاينة. "+e.Message;
-        }finally{if(closed)CleanUp();}
+        }finally{if(token.IsCancellationRequested)Cleanup();}
     }
+
     internal async Task PrintPdf(string path)
     {
-        if(!await ready.Task.WaitAsync(TimeSpan.FromSeconds(30)))throw new IOException("تعذّرت معاينة الكشف.");
-        if(previewPdf)await Task.Run(()=>File.Copy(PdfFile,path,true));
-        else await RenderPdf(path);
-    }
-    async Task RenderPdf(string path)
-    {
-        var settings=viewer.CoreWebView2.Environment.CreatePrintSettings();
-        settings.Orientation=report.Landscape?CoreWebView2PrintOrientation.Landscape:CoreWebView2PrintOrientation.Portrait;
-        settings.PageWidth=8.2677;settings.PageHeight=11.6929;settings.ShouldPrintBackgrounds=true;settings.ShouldPrintHeaderAndFooter=false;
-        if(!await viewer.CoreWebView2.PrintToPdfAsync(path,settings))throw new IOException("تعذّر إنشاء PDF.");
-    }
-    async Task Save(bool isPdf)
-    {
-        string ext=isPdf?"pdf":"xlsx";
-        var d=new SaveFileDialog{FileName=report.Person==""?report.Sheets[0].Name:"كشف استقطاعات "+report.Person,Filter=ext.ToUpperInvariant()+"|*."+ext,DefaultExt=ext};
-        if(d.ShowDialog(this)!=true)return;
-        string temp=Path.Combine(Path.GetDirectoryName(d.FileName)!,"."+Guid.NewGuid().ToString("N")+"."+ext);
-        IsEnabled=false;
-        try{
-            if(isPdf)await PrintPdf(temp);
-            else await Task.Run(()=>report.Excel(temp));
-            File.Move(temp,d.FileName,true);status.Text="تم حفظ الكشف.";
-        }catch(Exception e){MessageBox.Show(this,e.Message,"تعذّر تصدير الكشف");}
-        finally{IsEnabled=true;if(File.Exists(temp))File.Delete(temp);}
+        if(!await Ready.WaitAsync(TimeSpan.FromSeconds(30)))throw new IOException("تعذّرت معاينة الكشف.");
+        await Task.Run(()=>File.Copy(PdfPath,path,true));
     }
 }

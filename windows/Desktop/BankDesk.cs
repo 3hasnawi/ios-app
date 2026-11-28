@@ -93,7 +93,7 @@ public partial class MainWindow
         var figures=BatchMetrics(("مجموع كشف البنك (د.ع)",Arabic.Money(summary.BankTotal)),
             ("صافي الرواتب",Arabic.Money(summary.Net)),("استقطاعات المصارف",Arabic.Money(summary.BankDeductions)));
         var actions=new UniformGrid();
-        AddBatchAction(actions,PreviewButton(MonthlyBank+" - "+summary.Month,()=>Task.Run(()=>A.ReportPdf.Generate([sheet],Fonts(),DateTime.Now)),current,primary:true));
+        AddBatchAction(actions,PreviewButton(MonthlyBank+" - "+summary.Month,()=>Task.Run(()=>A.ReportPdf.Generate([sheet],Fonts(),DateTime.Now)),current,excel:()=>A.XlsxReport.Generate(sheet),primary:true));
         var head=Column(BatchToolbar(BatchField("شهر الكشف",picker),figures,actions,155,360));
         string iban=account.Iban??"";
         string shortIban=iban.Length>4?"•••• "+iban[^4..]:iban;

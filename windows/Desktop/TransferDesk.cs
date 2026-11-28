@@ -313,7 +313,7 @@ public partial class MainWindow
                         day=prepared??day;
                         var style=Builtin(s,id).Style();return Task.Run(()=>A.GroupLetterPdf.Generate(
                             A.GroupLetterPreparation.Prepare(plan,g,DateOnly.FromDateTime(day)),style,LetterFont(),Fonts().Bold,Logo()));
-                    },caption:"معاينة كتاب المجموعة",printAndSave:batch==null));
+                    },caption:"معاينة كتاب المجموعة"));
                 }
                 if(!branch&&!held && item.Entry is {} selected)
                     detail.Children.Add(ButtonFor(batch==null?"تعديل الحساب وربط الجهة":"حساب الجهة للتحويلات اللاحقة",()=>Guard(()=>{

@@ -78,7 +78,7 @@ public partial class MainWindow
         try{pdf=await Task.Run(generate);}
         catch(Exception ex){Error(ex);return;}
         finally{busy=false;IsEnabled=true;}
-        var preview=new LetterPreview(pdf,title,exportLetter:true){Owner=this};
+        var preview=new ReportWindow(pdf,title,exportLetter:true){Owner=this};
         if(preview.ShowDialog()==true)export();
     }
 

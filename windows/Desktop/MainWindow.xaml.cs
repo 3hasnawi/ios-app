@@ -285,7 +285,7 @@ public partial class MainWindow : Window
             try{
                 var bytes=await Task.Run(()=>store.ReadBook(book));
                 if(preview.IsLoaded && store.Active==revision && Equals(list.SelectedItem,book))
-                    new LetterPreview(bytes,book.Title,printAndSave:true){Owner=this}.ShowDialog();
+                    new ReportWindow(bytes,book.Title){Owner=this}.ShowDialog();
             }catch(Exception ex){if(preview.IsLoaded)Error(ex);}
             finally{opening=false;preview.IsEnabled=list.SelectedItem is ArchivedBook;}
         };
@@ -329,20 +329,28 @@ public partial class MainWindow : Window
                 throw new InvalidDataException("أبعاد أزرار شريط الدفعة غير متساوية.");
             return toolbar;
         }
-        async Task CheckPreview(string caption="معاينة الكشف",bool refund=false,Action? open=null){
+        static void CheckNativePreview(ReportWindow preview,bool expectExcel){
+            var root=(FrameworkElement)preview.Content;
+            var viewer=Controls<Microsoft.Web.WebView2.Wpf.WebView2>(root).Single();
+            var uri=new Uri(viewer.CoreWebView2.Source);
+            var buttons=Controls<Button>(root).ToArray();
+            if(!uri.IsFile || !File.Exists(uri.LocalPath) || Path.GetExtension(uri.LocalPath)!=".pdf" ||
+                viewer.CoreWebView2.Settings.HiddenPdfToolbarItems!=Microsoft.Web.WebView2.Core.CoreWebView2PdfToolbarItems.None ||
+                (expectExcel ? buttons.Length!=1 || !buttons[0].IsEnabled || !Equals(buttons[0].Content,"حفظ Excel") : buttons.Length!=0))
+                throw new InvalidDataException("أوامر معاينة الكشف لا تطابق نوع المستند.");
+        }
+        async Task CheckPreview(string caption="معاينة الكشف",bool expectExcel=false,Action? open=null){
             var finished=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var probe=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(100)};
             probe.Tick+=async (_,_)=>{
-                var preview=OwnedWindows.OfType<LetterPreview>().FirstOrDefault();
+                var preview=OwnedWindows.OfType<ReportWindow>().FirstOrDefault();
                 if(preview==null)return;
                 probe.Stop();
                 try{
                     if(!await preview.Ready.WaitAsync(TimeSpan.FromSeconds(40)))
                         throw new InvalidDataException("أُغلقت نافذة المعاينة قبل تحميل الملف.");
                     await Dispatcher.InvokeAsync(()=>preview.Activate(),DispatcherPriority.ApplicationIdle);
-                    var enabled=Controls<Button>((FrameworkElement)preview.Content).Where(b=>b.IsEnabled).Select(b=>b.Content).ToArray();
-                    if(!enabled.Contains(refund?"حفظ PDF":"تصدير PDF") || refund && !enabled.Contains("طباعة"))
-                        throw new InvalidDataException("لم تتفعّل أوامر المستند بعد تحميل المعاينة.");
+                    CheckNativePreview(preview,expectExcel);
                     var escape=new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(preview)!,Environment.TickCount,Key.Escape){RoutedEvent=Keyboard.KeyDownEvent};
                     preview.RaiseEvent(escape);
                     await Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
@@ -554,7 +562,7 @@ public partial class MainWindow : Window
                     letters.Length!=banks.GroupBy(g=>g.Code=="RAFB").Count() || roster.Items.Count!=saved.People.Count ||
                     commands.Count(n=>n.StartsWith("تصدير CSV"))!=banks.Count)
                     throw new InvalidDataException("ملفات الدفعة أو جدول المنتسبين لا يطابقان الدفعة المحفوظة.");
-                foreach(var letter in letters)await CheckPreview(letter,refund:true);
+                foreach(var letter in letters)await CheckPreview(letter);
 
             }else{
                 if(name is HealthName or FundName or FoodName){
@@ -568,7 +576,7 @@ public partial class MainWindow : Window
                 if(reportGrid.Items.Count!=1 || !Names("food").SequenceEqual(new[]{FoodName}))
                     throw new InvalidDataException("لم يظهر كشف عراق الجوال المثبت للشهر المختار.");
                 FindAction(CanvasArea,"تصدير Excel");
-                await CheckPreview(refund:true);
+                await CheckPreview(expectExcel:true);
             }
             if(name=="الإعدادات"){
                 UpdateLayout();
@@ -747,7 +755,7 @@ public partial class MainWindow : Window
                 }
                 CheckBankIcons(CheckBatchToolbar("معاينة الكشف"));
                 CaptureWindow((FrameworkElement)Content,"bank-month");
-                await CheckPreview();
+                await CheckPreview(expectExcel:true);
                 Click(CanvasArea,BankLedger);
                 await bankLoad;
                 var toolbar=CheckBatchToolbar("خيارات");
@@ -875,7 +883,7 @@ public partial class MainWindow : Window
         var demoTemplate=new SalaryDesktop.Core.LetterTemplate{Title="كتاب تجريبي",Body="يرجى تحويل مبلغ ({{المبلغ}}) إلى الحساب ({{الحساب}}).",FirstSigner="عضو اللجنة"};
         var editor=new LetterWindow(demoTemplate,"custom",editorSource,editorMonth,true,t=>t.Validate(),t=>LayoutSample(t,editorMonth)){Owner=this};
         editor.Show();editor.UpdateLayout();CaptureWindow((FrameworkElement)editor.Content,"letter-editor");
-        var letterPreview=new LetterPreview(LayoutSample(demoTemplate,editorMonth)){Owner=editor};letterPreview.Show();
+        var letterPreview=new ReportWindow(LayoutSample(demoTemplate,editorMonth)){Owner=editor};letterPreview.Show();
         if(!await letterPreview.Ready.WaitAsync(TimeSpan.FromSeconds(20)))throw new InvalidDataException("تعذّرت معاينة القالب في العارض المحلي.");
         letterPreview.Close();editor.Close();
         void CaptureWindow(FrameworkElement target,string file){
@@ -902,8 +910,8 @@ public partial class MainWindow : Window
         var annual=Statement.Employee(annualRows,annualRows.Select(r=>new MonthInfo(r.Month,r.Period,1,1)).ToList(),sample.Name,sample.Agency,sample.Reference,202201,202612,ReportHeader());
         var command=WorkReports.Command(store.Snapshot(SelectedMonth!.Name),SelectedMonth.Name);
         foreach(var (model,file) in new[]{(agencyStatement,"agency"),(employeeStatement,"employee"),(longSheet,"agency-long"),(command,"command"),(reference,"entity-reference"),(annual,"employee-years")}){
-            var preview=new ReportWindow(model,previewPdf:model.Person.Length>0){Owner=this};preview.Show();
-            try{await preview.PrintPdf(Path.Combine(directory,file+".pdf"));model.Excel(Path.Combine(directory,file+".xlsx"));}
+            var preview=new ReportWindow(model){Owner=this};preview.Show();
+            try{await preview.PrintPdf(Path.Combine(directory,file+".pdf"));CheckNativePreview(preview,true);model.Excel(Path.Combine(directory,file+".xlsx"));}
             finally{preview.Close();}
         }
     }

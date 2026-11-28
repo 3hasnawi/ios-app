@@ -15,25 +15,25 @@ public partial class MainWindow
         string dir=Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
         return new(File.ReadAllBytes(Path.Combine(dir,"arial.ttf")),File.ReadAllBytes(Path.Combine(dir,"arialbd.ttf")),null);
     }
-    Button PreviewButton(string title,Func<Task<byte[]>> prepare,Func<bool>? current=null,string caption="معاينة الكشف",bool printAndSave=false,bool primary=false)
+    Button PreviewButton(string title,Func<Task<byte[]>> prepare,Func<bool>? current=null,string caption="معاينة الكشف",Func<byte[]>? excel=null,bool primary=false)
     {
         Button button = ButtonFor(caption,()=>{}, "\uE890",primary);
         button.Click += async (_,_) => {
             button.IsEnabled = false;
             try {
-                await ShowPreparedPreview(button,title,prepare,current,printAndSave);
+                await ShowPreparedPreview(button,title,prepare,current,excel);
             } finally {
                 button.IsEnabled = true;
             }
         };
         return button;
     }
-    async Task ShowPreparedPreview(FrameworkElement anchor,string title,Func<Task<byte[]>> prepare,Func<bool>? current,bool printAndSave=false)
+    async Task ShowPreparedPreview(FrameworkElement anchor,string title,Func<Task<byte[]>> prepare,Func<bool>? current,Func<byte[]>? excel=null)
     {
         try{
             var bytes=await prepare();
             if(anchor.IsLoaded && (current?.Invoke()??true))
-                new LetterPreview(bytes,title,printAndSave:printAndSave){Owner=Window.GetWindow(anchor)}.ShowDialog();
+                new ReportWindow(bytes,title,excel:excel){Owner=Window.GetWindow(anchor)}.ShowDialog();
         }catch(Exception ex){if(anchor.IsLoaded && (current?.Invoke()??true))Error(ex);}
     }
     async Task SaveFile(string name,string ext,Func<byte[]> generate,Action? record=null,Action? finish=null,Window? owner=null)
@@ -200,7 +200,7 @@ public partial class MainWindow
         var split=new A.FoodContractReport.Split(rows.Sum(r=>r.Total));
         var dock=new DockPanel();
         var actions=Bar(Text(month,18,true),
-            PreviewButton(name,()=>Task.Run(()=>A.FoodContractReport.Pdf(rows,title,Fonts(),DateTime.Now)),printAndSave:true),
+            PreviewButton(name,()=>Task.Run(()=>A.FoodContractReport.Pdf(rows,title,Fonts(),DateTime.Now)),excel:()=>A.FoodContractReport.Excel(rows,title)),
             ButtonFor("تصدير Excel",()=>_=SaveFile(name,"xlsx",()=>A.FoodContractReport.Excel(rows,title))));
         DockPanel.SetDock(actions,Dock.Top);dock.Children.Add(actions);
         var totals=Text($"عدد المشتركين {rows.Sum(r=>r.Count)}　·　مجموع الاستقطاع {Arabic.Money(split.Total)}　·　صندوق الشهداء {Arabic.Money(split.Fund)}　·　الضريبة {Arabic.Money(split.Tax)}　·　حصة الشركة {Arabic.Money(split.Company)}",14);
@@ -228,7 +228,7 @@ public partial class MainWindow
                 var data=A.FundReport.Summary(s,month,item);string title=A.FundReport.Title(s,month);name=A.FundReport.FileName(month);
                 rows.ItemsSource=data.Select(r=>new{Name=r.Category.Name,State=r.Count,Value=Arabic.Money(r.Total)});excel=()=>A.FundReport.Excel(data,title);pdf=()=>A.FundReport.Pdf(data,title,Fonts(),DateTime.Now);
             }
-            actions.Children.Add(PreviewButton(name,()=>Task.Run(pdf)));actions.Children.Add(ButtonFor("تصدير Excel",()=>_=SaveFile(name,"xlsx",excel)));
+            actions.Children.Add(PreviewButton(name,()=>Task.Run(pdf),excel:excel));actions.Children.Add(ButtonFor("تصدير Excel",()=>_=SaveFile(name,"xlsx",excel)));
         }
         picker.SelectionChanged+=(_,_)=>Guard(Draw);Draw();
     }
@@ -247,11 +247,18 @@ public partial class MainWindow
             return ledger.Entries.Where(e=>Arabic.Match(e.Name).Contains(key)&&A.SalaryTrust.Includes(filter,e)&&
                 (month.SelectedIndex==0 || (e.Year,e.Month)==periods[month.SelectedIndex-1])).OrderByDescending(e=>e.Year).ThenByDescending(e=>e.Month).ToArray();
         }
-        void Draw()=>g.ItemsSource=Visible().GroupBy(e=>Arabic.Match(e.Name)).Select(group=>new TrustPerson(group.Key,group.First().Name,group.Count(),
-            Arabic.Money(group.Sum(e=>e.Amount)),Arabic.Money(A.SalaryTrust.Outstanding(group)))).ToList();
-        q.TextChanged+=(_,_)=>Draw();month.SelectionChanged+=(_,_)=>Draw();status.SelectionChanged+=(_,_)=>Draw();Draw();
         A.ReportSheet Sheet(A.SalaryTrustEntry[] entries,string query)=>A.SalaryTrustReports.Sheet(ledger,entries,A.ReportSheet.HeaderFor(s),month.SelectedItem.ToString()!,status.SelectedItem.ToString()!,query);
-        var pdf=PreviewButton(TrustName,()=>{var sheet=Sheet(Visible(),q.Text);return Task.Run(()=>A.SalaryTrustReports.Pdf(sheet,Fonts(),DateTime.Now));},printAndSave:true);
+        var pdf=new ContentControl();
+        void Draw(){
+            var entries=Visible();
+            g.ItemsSource=entries.GroupBy(e=>Arabic.Match(e.Name)).Select(group=>new TrustPerson(group.Key,group.First().Name,group.Count(),
+                Arabic.Money(group.Sum(e=>e.Amount)),Arabic.Money(A.SalaryTrust.Outstanding(group)))).ToList();
+            string period=(string)month.SelectedItem, state=(string)status.SelectedItem, query=q.Text;
+            var sheet=new Lazy<A.ReportSheet>(()=>A.SalaryTrustReports.Sheet(ledger,entries,A.ReportSheet.HeaderFor(s),period,state,query));
+            pdf.Content=PreviewButton(TrustName,()=>Task.Run(()=>A.SalaryTrustReports.Pdf(sheet.Value,Fonts(),DateTime.Now)),
+                excel:()=>A.SalaryTrustReports.Excel(sheet.Value,entries));
+        }
+        q.TextChanged+=(_,_)=>Draw();month.SelectionChanged+=(_,_)=>Draw();status.SelectionChanged+=(_,_)=>Draw();Draw();
         var excel=ButtonFor("تصدير Excel",()=>{var entries=Visible();var sheet=Sheet(entries,q.Text);_=SaveFile(TrustName,"xlsx",()=>A.SalaryTrustReports.Excel(sheet,entries));});
         A.SalaryTrustEntry[] SelectedPeople(){
             var keys=g.SelectedItems.Cast<TrustPerson>().Select(p=>p.Key).ToHashSet();
