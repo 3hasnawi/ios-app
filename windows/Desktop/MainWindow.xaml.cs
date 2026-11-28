@@ -609,6 +609,19 @@ public partial class MainWindow : Window
                 await Dispatcher.InvokeAsync(()=>UpdateLayout(),DispatcherPriority.ApplicationIdle);
                 List<Button> HomeButtons(string prefix)=>Controls<Button>(CanvasArea)
                     .Where(button=>AutomationProperties.GetAutomationId(button).StartsWith(prefix,StringComparison.Ordinal)).ToList();
+                var selected=SelectedMonth!;
+                var people=store.Snapshot(selected.Name).Employees.Where(e=>e.Month==selected.Name).ToArray();
+                if(people.Length>0){
+                    var groups=people.GroupBy(e=>HomeRankGroup(e.Rank)).ToDictionary(g=>g.Key,g=>g.Count());
+                    string CountText(int value)=>DisplayNumerals.Format(Arabic.Money(value));
+                    var total=Controls<TextBlock>(CanvasArea).Single(t=>AutomationProperties.GetAutomationId(t)=="HomeEmployeeCount");
+                    if(total.Text!=CountText(people.Length))throw new InvalidDataException("عدد المنتسبين لا يطابق رواتب الشهر.");
+                    foreach(string rankGroup in new[]{"ضباط","مفوضون","مراتب","موظفون","عقود"}){
+                        var chip=FindAction(CanvasArea,"الرتب · "+rankGroup);
+                        if(!Controls<TextBlock>(chip).Any(t=>t.Text==CountText(groups.GetValueOrDefault(rankGroup))))
+                            throw new InvalidDataException("عدد الفئة لا يطابق رواتب الشهر: "+rankGroup);
+                    }
+                }
                 void CheckHomeFit(){
                     CheckBackPosition(false);
                     var visiblePins=HomeButtons("HomePin-");
