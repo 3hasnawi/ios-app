@@ -829,9 +829,13 @@ public partial class MainWindow : Window
                 throw new InvalidDataException("لم يتكيف سجل الاستقطاعات مع النافذة الصغيرة.");
             foreach(var item in new FrameworkElement[]{search!,agency,year!,monthFilter!,export!,ledgerTotal,ledgerPeople,ledgerCount}){
                 var bounds=item.TransformToAncestor(CanvasArea).TransformBounds(new Rect(item.RenderSize));
-                if(!item.IsVisible || bounds.Width<20 || bounds.Height<12 || bounds.Left< -1 || bounds.Top< -1 ||
-                    bounds.Right>CanvasArea.ActualWidth+1 || bounds.Bottom>CanvasArea.ActualHeight+1)
-                    throw new InvalidDataException("خرج أحد حقول سجل القيود أو مجاميعه عن مساحة النافذة.");
+                // الرقم المفرد يأخذ عرضه الطبيعي، أما حقول الاختيار فتحتاج مساحة للتفاعل.
+                double minimumWidth=item is TextBlock number ? number.DesiredSize.Width-number.Margin.Left-number.Margin.Right : 42;
+                if(!item.IsVisible || bounds.Width<=0 || bounds.Width+1<minimumWidth || bounds.Height<12 ||
+                    bounds.Left< -1 || bounds.Top< -1 || bounds.Right>CanvasArea.ActualWidth+1 || bounds.Bottom>CanvasArea.ActualHeight+1){
+                    CaptureWindow((FrameworkElement)Content,"deductions-small-error");
+                    throw new InvalidDataException($"عنصر خارج مساحة سجل القيود: {item.GetType().Name} {AutomationProperties.GetName(item)} {bounds} / {CanvasArea.RenderSize}");
+                }
             }
 
             // نختبر انتقال التمرير عند حافة الجدول ضمن صفحة لها تمرير خارجي فعلي.
