@@ -902,7 +902,7 @@ public partial class MainWindow : Window
         var annual=Statement.Employee(annualRows,annualRows.Select(r=>new MonthInfo(r.Month,r.Period,1,1)).ToList(),sample.Name,sample.Agency,sample.Reference,202201,202612,ReportHeader());
         var command=WorkReports.Command(store.Snapshot(SelectedMonth!.Name),SelectedMonth.Name);
         foreach(var (model,file) in new[]{(agencyStatement,"agency"),(employeeStatement,"employee"),(longSheet,"agency-long"),(command,"command"),(reference,"entity-reference"),(annual,"employee-years")}){
-            var preview=new ReportWindow(model){Owner=this};preview.Show();
+            var preview=new ReportWindow(model,previewPdf:model.Person.Length>0){Owner=this};preview.Show();
             try{await preview.PrintPdf(Path.Combine(directory,file+".pdf"));model.Excel(Path.Combine(directory,file+".xlsx"));}
             finally{preview.Close();}
         }
