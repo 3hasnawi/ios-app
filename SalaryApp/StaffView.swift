@@ -110,6 +110,7 @@ struct RootView: View {
     @State private var importCenter = ImportCenter.shared
     @Environment(\.scenePhase) private var scenePhase
     @State private var backup = BackupManager.shared
+    @AppStorage("oneDriveRestoredRevision") private var restoredRevision = ""
     private var selection: Binding<AppRouter.Tab> {
         Binding(
             get: { router.tab },
@@ -148,7 +149,7 @@ struct RootView: View {
                 }
             }
             Tab(tr("كشف البنك", "Bank statement"), systemImage: "building.columns", value: AppRouter.Tab.bank) {
-                BankStatementView()
+                BankStatementView().id(restoredRevision)
             }
             Tab(tr("الإعدادات", "Settings"), systemImage: "gearshape", value: AppRouter.Tab.settings) {
                 SettingsView()
@@ -252,7 +253,7 @@ struct RootView: View {
             Button(tr("استرجاع", "Restore"), role: .destructive) { backup.confirmRestore() }
             Button(tr("إلغاء", "Cancel"), role: .cancel) { backup.cancelRestore() }
         } message: {
-            Text(restoreConfirmationMessage)
+            Text([restoreConfirmationMessage, backup.pendingRestore?.bank?.description].compactMap { $0 }.joined(separator: "\n\n"))
         }
         .alert(tr("النسخ الاحتياطي", "Backup"), isPresented: Binding(get: { backup.message != nil }, set: { if !$0 { backup.message = nil } })) {
             Button(tr("حسناً", "OK"), role: .cancel) {}

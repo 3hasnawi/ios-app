@@ -78,10 +78,7 @@ final class DatabaseHealth {
             for key in [SalaryTrust.settingsKey, "pendingTrustPayrollMonths", "pendingTrustPayrollStarted"] where settings[key] == nil {
                 UserDefaults.standard.removeObject(forKey: key)
             }
-            for (key, data) in settings {
-                let value = try PropertyListSerialization.propertyList(from: data, format: nil)
-                UserDefaults.standard.set(value, forKey: key)
-            }
+            try BackupFormat.installSettings(settings)
             UserDefaults.standard.set(id, forKey: "activeRecoveredDatabase")
             UserDefaults.standard.synchronize()
             try RestoreSafety.finish()

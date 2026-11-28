@@ -206,8 +206,23 @@ import CoreGraphics
         precondition(original.net == expectedNet && original.deductions == expectedDeduct)
         let manual = ContractOverride(total: 22_000_000, nominal: 178_723_001, retirement: 125_000, count: 3, missing: 0)
         let overrides = try ContractOverrides.setting(nil, month: months[0], value: manual)
-        let prop = try PropertyListSerialization.data(fromPropertyList: overrides, format: .binary, options: 0)
-        let settings = [ContractOverrides.settingsKey: prop]
+        let phoneDomain = "test-phone-" + UUID().uuidString, padDomain = "test-pad-" + UUID().uuidString
+        let phone = UserDefaults(suiteName: phoneDomain)!, pad = UserDefaults(suiteName: padDomain)!
+        defer { phone.removePersistentDomain(forName: phoneDomain); pad.removePersistentDomain(forName: padDomain) }
+        phone.set(overrides, forKey: ContractOverrides.settingsKey)
+        phone.set("جهة دافعة تجريبية", forKey: "bankStatementAccountName")
+        phone.set("TEST-IBAN", forKey: "bankStatementIBAN")
+        phone.set(months[1], forKey: "bankStatementMonth")
+        let amounts = [months[0]: BankManualAmounts(accumulatedLeave: 150, employeeRewards: 250, singleList: 350),
+                       months[1]: BankManualAmounts(accumulatedLeave: 125, employeeRewards: 0, singleList: 75)]
+        phone.set(try encoder.encode(amounts), forKey: "bankStatementManualAmounts")
+        let day = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        let movement = BankReconciliation.Movement(date: day, description: "تمويل تجريبي", amount: 750, direction: .credit, matched: true)
+        var period = BankReconciliation.Period(month: months[0], start: day, end: day)
+        period.movements = [movement]; period.confirmedAt = day
+        let draftPeriod = BankReconciliation.Period(month: months[1], start: day, end: day)
+        phone.set(try encoder.encode(BankReconciliation.Ledger(periods: [period, draftPeriod])), forKey: BankReconciliation.settingsKey)
+        let settings = try BackupFormat.captureSettings(from: phone)
         let book = OfficialBook(id: UUID(), title: "كتاب تجريبي", month: months[0], pages: 1, createdAt: .now)
         try OfficialBookFiles.write([book])
         var box = CGRect(x: 0, y: 0, width: 200, height: 200)
@@ -236,6 +251,18 @@ import CoreGraphics
         let restored = try Snapshot(destination)
         let restoredPDF = try Data(contentsOf: OfficialBookFiles.file(book.id))
         precondition(restored == original && restoredSettings == settings && bookData == restoredPDF)
+        let preview = try BankBackupContents(settings: restoredSettings)
+        precondition(preview.hasPayer && preview.hasIBAN && preview.manualMonths == 2 && preview.periods == 2 && preview.confirmedPeriods == 1)
+        try BackupFormat.installSettings(restoredSettings, in: pad, domain: padDomain)
+        let reopened = UserDefaults(suiteName: padDomain)!
+        let restoredPeriod = try BankReconciliation.decode(reopened.data(forKey: BankReconciliation.settingsKey)!)
+        let restoredManual = try JSONDecoder().decode([String: BankManualAmounts].self, from: reopened.data(forKey: "bankStatementManualAmounts")!)
+        precondition(reopened.string(forKey: "bankStatementAccountName") == "جهة دافعة تجريبية" &&
+                     reopened.string(forKey: "bankStatementIBAN") == "TEST-IBAN" && reopened.string(forKey: "bankStatementMonth") == months[1])
+        precondition(restoredManual == amounts && restoredPeriod.periods == [period, draftPeriod])
+        let empty = try BankBackupContents(settings: [:])
+        precondition(!empty.hasPayer && !empty.hasIBAN && empty.manualMonths == 0 && empty.periods == 0)
+        print("PASS local ZIP restores payer, IBAN, two months of manual amounts, movements and confirmation into a fresh preferences domain")
         let restoredData = try PropertyListSerialization.propertyList(from: restoredSettings[ContractOverrides.settingsKey]!, format: nil) as! Data
         let restoredOverrides = try ContractOverrides.decode(restoredData)
         precondition(restoredOverrides[months[0]] == manual)

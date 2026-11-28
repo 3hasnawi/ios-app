@@ -15,13 +15,12 @@ struct TransferLetterCustomizationStore: Codable {
     func validateUnifiedTemplates() throws {}
 }
 enum CustomTransferTemplate { static let settingsKey = "custom"; static func decode(_ data: Data) throws -> Data { data } }
-enum BankReconciliation { static let settingsKey = "bankReconciliations"; static func decode(_ data: Data) throws -> Data { data } }
 
 enum TransferIssuance { static let settingsKey = "issuance" }
 enum TransferReferencePack { static let settingsKey = "references"; static func validateData(_ data: Data) throws -> Data { data } }
 enum TransferLetterEntityLinks { static let settingsKey = "links" }
 enum TransferHeaderFont { static let boldSettingsKey = "bold", regularSettingsKey = "regular" }
-enum ReportSheet { static let headerKey = "report-header" }
+enum ReportSheet { static let headerKey = "report-header"; static func easternDigits(_ text: String) -> String { text } }
 enum RestoreSafety { static func prepare(store: URL, includeRefunds: Bool = false) throws { throw CocoaError(.featureUnsupported) } }
 
 struct RefundSnapshot: Codable { let source: String }

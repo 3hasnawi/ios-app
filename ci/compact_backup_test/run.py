@@ -24,6 +24,11 @@ with tempfile.TemporaryDirectory(prefix="payroll-backup-test-") as folder:
         revision + '")], targets:[.executableTarget(name:"BackupTests",dependencies:[.product(name:"ZIPFoundation",package:"ZIPFoundation")])], swiftLanguageModes:[.v5])')
     for name in ["HomePinnedReports","FundingApproval","RefundBackup","CompactPayrollBackup","BackupArchiveVerification","CheckedArchive","BoundedFile","BackupLineReader","SharedPayrollColumns","SalaryTrust","ContractOverride","ContractBatchPayload","ContractTransferBatch","ContractTransferDestination","ContractTransferEngine","TransferIndividualPlan","TransferGroupCSVCheck","TransferReconciliation"]:
         (src / (name + ".swift")).write_text(read(name))
+    (src / "BankBackupContents.swift").write_text(read("BankBackupContents"))
+    reconciliation = read("BankReconciliation")
+    # Omit transfer suggestions, which have no role in reading or validating saved periods.
+    (src / "BankReconciliation.swift").write_text(reconciliation[:reconciliation.index("    static func groupSuggestions")] +
+                                                  reconciliation[reconciliation.index("    struct Line:"):])
     backup = read("Backup")
     models = read("Models")
     accounts = read("ExecutionAccounts")
@@ -45,7 +50,7 @@ with tempfile.TemporaryDirectory(prefix="payroll-backup-test-") as folder:
         section(models, "/// شهر رواتب واحد", "/// يحفظ نتيجة"), section(models, "nonisolated enum MonthName", "extension PayrollMonth"),
         read("StaffModel").split("/// معلومات آخر استيراد")[0], read("ArabicText").split("enum Money")[0],
         section(accounts, "nonisolated struct SavedExecutionAccount", "    static func merge(") + "}\n",
-        section(read("BankStatement"), "nonisolated struct BankStatementSummary", "/// مبالغ تُدخل"),
+        section(read("BankStatement"), "nonisolated struct BankStatementSummary", "/// القراءة نفسها"),
         section(read("BankStatement"), "nonisolated enum ContractNominalValue", "/// ملخصات مؤقتة"),
         section(read("BankStatement"), "@ModelActor", "struct BankStatementView"),
         section(read("ExcelImporter"), "nonisolated enum DeductionStatus", "nonisolated enum AnnualDeductionAmount"),

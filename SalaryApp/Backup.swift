@@ -389,10 +389,7 @@ actor BackupActor {
             restoredTrust = try SalaryTrust.decode(data)
         } else { restoredTrust = nil }
         try BackupFormat.validateTrust(restoredTrust, manifest: manifest)
-        if let serialized = settings[BankReconciliation.settingsKey] {
-            guard let data = try PropertyListSerialization.propertyList(from: serialized, format: nil) as? Data else { throw BackupError.notBackup }
-            _ = try BankReconciliation.decode(data)
-        }
+        _ = try BankBackupContents(settings: settings)
         if let serialized = settings[TransferReferencePack.settingsKey] {
             guard let data = try PropertyListSerialization.propertyList(from: serialized, format: nil) as? Data else { throw BackupError.notBackup }
             _ = try TransferReferencePack.validateData(data)
@@ -615,7 +612,7 @@ final class BackupManager {
     var integrityWarning = false
     private var checkingIntegrity = false
     /// نسخة تنتظر تأكيد الاسترجاع.
-    var pendingRestore: (folder: URL, manifest: BackupFormat.Manifest)?
+    var pendingRestore: (folder: URL, manifest: BackupFormat.Manifest, bank: BankBackupContents?)?
     private var pendingServerRestore: (date: Date, address: String, token: String, uploadID: String?, deviceName: String?)?
     /// وقت رفع الملف الحالي كما سجله السيرفر، لا تاريخ الإنشاء داخل الملف.
     var pendingServerRestoreDate: Date? { pendingServerRestore?.date }
@@ -757,12 +754,7 @@ final class BackupManager {
         if let error = RefundDraft.shared.storageError { throw NSError(domain: "RefundBackup", code: 1, userInfo: [NSLocalizedDescriptionKey: error]) }
         let revision = Self.backupChangeDate
         let staffRevision = StaffImportState.shared.version
-        let settings = try BackupFormat.settingsKeys.reduce(into: [String: Data]()) { dict, key in
-            if let value = UserDefaults.standard.object(forKey: key) {
-                if key == ContractTransferArchive.key, (value as? Data)?.isEmpty == true { return }
-                dict[key] = try PropertyListSerialization.data(fromPropertyList: value, format: .binary, options: 0)
-            }
-        }
+        let settings = try BackupFormat.captureSettings()
         let progress = forCloudTransfer ? nil : ImportProgress.shared
         progress?.begin(title)
         defer { progress?.end() }
@@ -1307,6 +1299,12 @@ final class BackupManager {
     private func open(_ url: URL, serverRestore: (date: Date, address: String, token: String, uploadID: String?, deviceName: String?)? = nil) async {
         do {
             let folder = try await Self.extractForRestore(url)
+            var handedOff = false
+            defer { if !handedOff { try? FileManager.default.removeItem(at: folder) } }
+            let bank = try await Task.detached(priority: .userInitiated) {
+                let json = try Data(contentsOf: folder.appendingPathComponent("settings.json"))
+                return try BankBackupContents(settings: JSONDecoder().decode([String: Data].self, from: json))
+            }.value
             let manifest = try JSONDecoder().decode(BackupFormat.Manifest.self, from: Data(contentsOf: folder.appendingPathComponent("manifest.json")))
             try manifest.validateFormat()
             if manifest.version >= 2, !FileManager.default.fileExists(atPath: folder.appendingPathComponent("accounts.jsonl").path) {
@@ -1318,7 +1316,8 @@ final class BackupManager {
             await FilePicker.waitUntilSettled()
             // تُضبط بيانات السيرفر قبل إظهار نافذة الاسترجاع لتظهر مع الملف الصحيح.
             pendingServerRestore = serverRestore
-            pendingRestore = (folder, manifest)
+            pendingRestore = (folder, manifest, bank)
+            handedOff = true
         } catch {
             message = error.localizedDescription
         }
@@ -1367,7 +1366,7 @@ final class BackupManager {
         let manifest = try JSONDecoder().decode(BackupFormat.Manifest.self, from: Data(contentsOf: folder.appendingPathComponent("manifest.json")))
         return try await withCheckedThrowingContinuation { continuation in
             syncCompletion = continuation
-            pendingRestore = (folder, manifest)
+            pendingRestore = (folder, manifest, nil)
             confirmRestore()
         }
     }
@@ -1411,12 +1410,7 @@ final class BackupManager {
                 for key in [SalaryTrust.settingsKey, "pendingTrustPayrollMonths", "pendingTrustPayrollStarted", WorkReport.pinsKey, "homeHiddenWorkReports", "windowsContentTextLevel", ContractTransferArchive.key] where settings[key] == nil {
                     UserDefaults.standard.removeObject(forKey: key)
                 }
-                for (key, data) in settings {
-                    if let value = try? PropertyListSerialization.propertyList(from: data, format: nil) {
-                        UserDefaults.standard.set(value, forKey: key)
-                    }
-                }
-                UserDefaults.standard.synchronize()
+                try BackupFormat.installSettings(settings)
                 if pending.manifest.refundBatchCount != nil { RefundDraft.shared.reloadAfterRestore() }
                 try RestoreSafety.finish()
                 for key in ["homeStatsCache", "homeOverviewCache", "homeAuditCache"] { UserDefaults.standard.removeObject(forKey: key) }
