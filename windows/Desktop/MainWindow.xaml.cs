@@ -422,6 +422,9 @@ public partial class MainWindow : Window
                 if(search==null||grid!.Items.Count==0||grid.Items.Cast<Deduction>().Any(r=>r.Agency!=sample.Agency))throw new InvalidDataException("تصفية القائمة لا تطابق الجهة المختارة.");
                 UpdateLayout();
                 var ledgerHeaders=grid.Columns.Where(c=>c.Visibility==Visibility.Visible).OrderBy(c=>c.DisplayIndex).Select(c=>c.Header as string);
+                if(PageTitle.FontFamily.Source!="Segoe UI" || agency.FontFamily.Source!="Segoe UI" ||
+                    search.FontFamily.Source!="Segoe UI" || export!.FontFamily.Source!="Segoe UI")
+                    throw new InvalidDataException("خط أدوات سجل الاستقطاعات لا يطابق خط الواجهة.");
                 if(!ledgerHeaders.SequenceEqual(new[]{"الرتبة","الاسم","المبلغ · د.ع","جهة التنفيذ","رقم الإضبارة"}))
                     throw new InvalidDataException("ترتيب أعمدة سجل الاستقطاعات لا يطابق الترتيب المعتمد.");
                 var firstRow=grid.Items[0];
@@ -432,6 +435,8 @@ public partial class MainWindow : Window
                        FieldCopy.ValueAt(displayed)!=displayed.Text ||
                        displayed.Parent is DataGridCell cell && FieldCopy.ValueAt(cell)!=displayed.Text)
                         throw new InvalidDataException("تعذّر نسخ قيمة خلية الاستقطاع المعروضة.");
+                    if(displayed.FontFamily.Source!="Arial")
+                        throw new InvalidDataException("خط بيانات جدول الاستقطاعات يجب أن يكون Arial.");
                 }
                 const string account="IQ00TEST00000000000001";
                 if(FieldCopy.ValueAt(new TextBox{Text=account})!=account ||

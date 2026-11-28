@@ -1,5 +1,5 @@
 <Window x:Class="AnbarPayroll.Desktop.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:local="clr-namespace:AnbarPayroll.Desktop" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- FontFamily="Arial" FlowDirection="RightToLeft" NumberSubstitution.Substitution="European" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Title="قسم الحسابات | الرواتب والاستقطاعات" Width="1366" Height="840" MinWidth="540" MinHeight="360" WindowStyle="SingleBorderWindow" ResizeMode="CanResize" WindowStartupLocation="CenterScreen" Background="{DynamicResource ApplicationBackgroundBrush}" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+ FontFamily="{StaticResource InterfaceFontFamily}" FlowDirection="RightToLeft" NumberSubstitution.Substitution="European" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Title="قسم الحسابات | الرواتب والاستقطاعات" Width="1366" Height="840" MinWidth="540" MinHeight="360" WindowStyle="SingleBorderWindow" ResizeMode="CanResize" WindowStartupLocation="CenterScreen" Background="{DynamicResource ApplicationBackgroundBrush}" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
 <Window.Resources>
   <Style x:Key="NavigationRow" TargetType="Button">
     <Setter Property="Background" Value="Transparent"/>
@@ -8,7 +8,7 @@
     <Setter Property="Margin" Value="0,0,0,5"/>
     <Setter Property="MinHeight" Value="47"/>
     <Setter Property="Cursor" Value="Hand"/>
-    <Setter Property="FontFamily" Value="Segoe UI"/>
+    <Setter Property="FontFamily" Value="{StaticResource InterfaceFontFamily}"/>
     <Setter Property="FontSize" Value="{DynamicResource UiFont16}"/>
     <Setter Property="Template">
       <Setter.Value>
