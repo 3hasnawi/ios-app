@@ -1,0 +1,110 @@
+<!doctype html>
+<html dir="rtl" lang="ar">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'">
+<title>فحص بيانات البنك في نسخة الرواتب</title>
+<style>
+*{box-sizing:border-box}body{font:17px/1.7 "Segoe UI",Arial,sans-serif;background:#f1f5f4;color:#182821;margin:0;padding:5vh 16px}main{background:white;max-width:620px;margin:auto;padding:25px;border-radius:14px}h1{font-size:1.45em;margin:0}input{width:100%;font:inherit}label{display:block;font-weight:600;margin-top:14px}dl{margin:15px 0}dl div{display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-bottom:1px solid #dce3df}dd{font-weight:600;margin:0}p{margin:.7em 0}
+</style>
+<main>
+<h1>فحص بيانات البنك في نسخة الرواتب</h1>
+<p>افتح ملف ZIP في مستكشف ملفات ويندوز، وانسخ منه <bdi>settings.json</bdi> إلى مجلد مؤقت. اختر الملف المنسوخ أدناه. يجري الفحص على جهازك ويعرض وجود البيانات وأعدادها فقط.</p>
+<label for="file">ملف إعدادات النسخة</label>
+<input id="file" type="file" accept=".json">
+<section aria-live="polite"><p id="status"></p><dl id="result"></dl></section>
+</main>
+<script>
+const file = document.querySelector('#file'), result = document.querySelector('#result'), statusLine = document.querySelector('#status');
+const utf8 = new TextDecoder('utf-8', {fatal:true});
+function bytes(base64) { return Uint8Array.from(atob(base64), c => c.charCodeAt(0)); }
+
+// settings.json stores each scalar as a property list (normally a binary plist).
+function scalar(base64) {
+    const data = bytes(base64);
+    if (data.length < 40 || String.fromCharCode(...data.subarray(0,8)) !== 'bplist00') {
+        const xml = new DOMParser().parseFromString(utf8.decode(data), 'application/xml');
+        const root = xml.querySelector('plist')?.firstElementChild;
+        if (root?.tagName === 'string') return root.textContent;
+        if (root?.tagName === 'data') return bytes(root.textContent);
+        throw Error();
+    }
+    function integer(at,n) {
+        if (n < 1 || n > 8 || at < 0 || at + n > data.length) throw Error();
+        let value = 0;
+        for (let i=0;i<n;i++) value = value*256 + data[at+i];
+        if (!Number.isSafeInteger(value)) throw Error();
+        return value;
+    }
+    const trailer = data.length-32, width = data[trailer+6];
+    const count = integer(trailer+8,8), top = integer(trailer+16,8), table = integer(trailer+24,8);
+    if (top >= count || table < 8 || width*count > trailer-table) throw Error();
+    const offset = integer(table+top*width,width);
+    if (offset < 8 || offset >= table) throw Error();
+    let p = offset, marker = data[p++], kind = marker>>4, length = marker&15;
+    if (length === 15) {
+        const size = data[p++];
+        if (size>>4 !== 1) throw Error();
+        const n = 2**(size&15);
+        length = integer(p,n);
+        p += n;
+    }
+    const end = p + length * (kind===6 ? 2 : 1);
+    if (end>table) throw Error();
+    const payload=data.subarray(p,end);
+    if (kind===4) return payload;
+    if (kind===5 || kind===7) return utf8.decode(payload);
+    if (kind===6) return new TextDecoder('utf-16be',{fatal:true}).decode(payload);
+    throw Error();
+}
+function describe(settings, key, transform) {
+    if (!Object.hasOwn(settings,key)) return 'غير موجود في الملف';
+    try { return transform(scalar(settings[key])); }
+    catch { return 'تعذّرت قراءة هذا الحقل'; }
+}
+function hasText(value) {
+    if (typeof value !== 'string') throw Error();
+    return value.trim() ? 'موجود' : 'فارغ';
+}
+function content(value, empty) {
+    if (!(value instanceof Uint8Array)) throw Error();
+    return value.length ? JSON.parse(utf8.decode(value)) : empty;
+}
+file.onchange = async () => {
+    const selected = file.files[0];
+    statusLine.textContent = ''; result.replaceChildren();
+    if (!selected) return;
+    try {
+        if (selected.size > 64000000 || selected.name.toLowerCase() !== 'settings.json') throw Error();
+        const settings = JSON.parse(await selected.text());
+        if (selected !== file.files[0]) return;
+        if (!settings || Array.isArray(settings) || typeof settings !== 'object') throw Error();
+        const fields = [
+            ['اسم حساب الجهة الدافعة','bankStatementAccountName',hasText],
+            ['آيبان الجهة الدافعة','bankStatementIBAN',hasText],
+            ['الأشهر ذات المبالغ اليدوية','bankStatementManualAmounts',value => {
+                const amounts = content(value, {});
+                if (!amounts || Array.isArray(amounts) || typeof amounts !== 'object') throw Error();
+                let months=0;
+                for (const row of Object.values(amounts)) {
+                    const values=[row.accumulatedLeave,row.employeeRewards,row.singleList];
+                    if (!values.every(Number.isFinite)) throw Error();
+                    if (values.some(n=>n!==0)) months++;
+                }
+                return String(months);
+            }],
+            ['فترات المطابقة','bankReconciliations',value => {
+                const ledger=content(value,{version:1,periods:[]});
+                if (ledger.version!==1 || !Array.isArray(ledger.periods)) throw Error();
+                return ledger.periods.length+' إجمالاً، منها '+ledger.periods.filter(p=>Number.isFinite(p.confirmedAt)).length+' معتمدة';
+            }]
+        ];
+        for (const [label,key,transform] of fields) {
+            const row=document.createElement('div'), dt=document.createElement('dt'), dd=document.createElement('dd');
+            dt.textContent=label; dd.textContent=describe(settings,key,transform);
+            row.append(dt,dd); result.append(row);
+        }
+    } catch { statusLine.textContent='تعذّرت قراءة الملف. اختر settings.json من داخل نسخة الرواتب.'; }
+};
+</script>
+</html>
