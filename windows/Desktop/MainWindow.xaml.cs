@@ -567,7 +567,8 @@ public partial class MainWindow : Window
                 var picker=Controls<ComboBox>(CanvasArea).Single(c=>AutomationProperties.GetName(c)=="الدفعات المحفوظة");
                 if(picker.SelectedIndex!=0)throw new InvalidDataException("لم تفتح أحدث دفعة محفوظة.");
                 var toolbar=CheckBatchToolbar("دفعة جديدة","تعديل الدفعة","حذف الدفعة","تصدير جميع الملفات");
-                if(!Controls<TextBlock>(toolbar).Any(t=>t.Text==DisplayNumerals.Format(Arabic.Money(saved.People.Sum(p=>(decimal)p.Amount))+" د.ع")))
+                var expectedTotal=DisplayNumerals.Format(Arabic.Money(saved.People.Sum(p=>(decimal)p.Amount)));
+                if(Controls<Viewbox>(toolbar).FirstOrDefault()?.Child is not TextBlock total || total.Text!=expectedTotal)
                     throw new InvalidDataException("مبلغ الشريط لا يطابق الدفعة المختارة.");
                 var banks=saved.Groups();
                 var commands=Controls<Button>(CanvasArea).Select(AutomationProperties.GetName).ToArray();
