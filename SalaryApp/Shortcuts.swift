@@ -85,6 +85,7 @@ final class DatabaseHealth {
             UserDefaults.standard.set(id, forKey: "activeRecoveredDatabase")
             UserDefaults.standard.synchronize()
             try RestoreSafety.finish()
+            BackupManager.shared.rememberTransfer(from: folder, imported: true)
             opened = candidate
             for key in ["homeStatsCache", "homeOverviewCache", "homeAuditCache"] { UserDefaults.standard.removeObject(forKey: key) }
             BankStatementCache.shared.invalidate()

@@ -159,13 +159,14 @@ struct WiFiBackupView: View {
             if let exported { BackupFormat.removeExport(exported) }
             try? FileManager.default.removeItem(at: received)
         }
+        var checkedExport: URL?
+        defer { if let checkedExport { try? FileManager.default.removeItem(at: checkedExport) } }
         do {
             if send {
                 status = tr("تجهيز النسخة الكاملة…", "Preparing full backup…")
                 let file = try await store.workSyncExport()
                 exported = file
-                let verified = try await store.workSyncValidate(file)
-                try? FileManager.default.removeItem(at: verified)
+                checkedExport = try await store.workSyncValidate(file)
                 guard expected == store.workSyncStamp else { throw BackupError.sourceChanged }
             }
             try Task.checkCancellation()
@@ -173,6 +174,7 @@ struct WiFiBackupView: View {
             status = send ? tr("إرسال النسخة إلى الحاسبة…", "Sending backup to computer…") : tr("استلام النسخة من الحاسبة…", "Receiving backup from computer…")
             try await WiFiConnection().transfer(code: code, file: exported ?? received, send: send)
             try Task.checkCancellation()
+            if let checkedExport { store.rememberTransfer(from: checkedExport) }
             if send { status = tr("اكتمل إرسال الملف. أكمل الاستيراد على الحاسبة.", "File sent. Complete the import on the computer."); return }
             status = tr("فحص النسخة المستلمة…", "Verifying received backup…")
             let bytes = try received.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0

@@ -236,8 +236,10 @@ public partial class MainWindow : Window
         }
         var active=store.Active;
         long archive=active==null?0:new FileInfo(store.Archive).Length;
-        var backup=Box(Column(Text("النسخ الاحتياطي",18,true),
-            Bar(BackupLocationButton(true),BackupLocationButton(false))));
+        var backupContent=Column(Text("النسخ الاحتياطي",18,true),Bar(BackupLocationButton(true),BackupLocationButton(false)));
+        var backup=Box(backupContent);
+        if(active!=null) _=ShowBackupDetails(backupContent,active);
+        else backupContent.Children.Add(Text("تظهر التفاصيل بعد إنشاء نسخة أو استيرادها.",14));
         var storage=Column(Text("البيانات على الحاسبة",18,true));
         if(active!=null){
             long lookup=new FileInfo(Path.Combine(active,"lookup.db")).Length;
@@ -294,6 +296,32 @@ public partial class MainWindow : Window
         layout.SizeChanged+=(_,args)=>ArrangeCards(args.NewSize.Width);
         CanvasArea.Children.Add(new ScrollViewer{Content=layout,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalContentAlignment=HorizontalAlignment.Stretch});
+    }
+    private (string Revision,BackupDetails Details)? backupDetailsCache;
+    async Task ShowBackupDetails(StackPanel panel,string revision)
+    {
+        try {
+            var details=backupDetailsCache is {} saved && saved.Revision==revision ? saved.Details :
+                await Task.Run(()=>BackupDetails.Read(revision));
+            if(store.Active!=revision)return;
+            backupDetailsCache=(revision,details);
+            string Size(long value) => value>=1048576 ? (value/1048576d).ToString("N1")+" م.ب" :
+                value>=1024 ? (value/1024d).ToString("N1")+" ك.ب" : value.ToString("N0")+" بايت";
+            string DateLabel(DateTimeOffset? date) => date?.LocalDateTime.ToString("g") ?? "غير مسجّل";
+            panel.Children.Add(Text("حجم النسخة الحالية   "+Size(details.Total),16,true));
+            panel.Children.Add(Text("تاريخ إنشاء النسخة   "+DateLabel(details.Created),14));
+            panel.Children.Add(Text("آخر استيراد على الحاسبة   "+DateLabel(details.Imported),14));
+            var rows=new StackPanel();
+            foreach(var (title,value) in new[]{("الرواتب",details.Payroll),("الاستقطاعات",details.Deductions),
+                ("الملاك",details.Staff),("الكتب والمرفقات",details.Books),("حسابات الجهات",details.Accounts),
+                ("دفعات إعادة المبالغ",details.Refunds),("بيانات الأشهر",details.Months),("الإعدادات والدفاتر",details.Settings),
+                ("فهرس النسخة وبنية ZIP",details.Other)})
+                rows.Children.Add(Text(title+"   "+Size(value),14));
+            rows.Children.Add(Text("من الإعدادات · أمانات الرواتب قبل الضغط   "+Size(details.TrustBeforeCompression),14));
+            panel.Children.Add(new Expander{Header="تفصيل المساحة",Content=rows});
+        } catch(Exception) {
+            panel.Children.Add(Text("تعذّرت قراءة تفاصيل ملف النسخة.",14));
+        }
     }
     Button BackupLocationButton(bool upload)
     {

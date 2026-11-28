@@ -533,6 +533,54 @@ final class BackupManager {
         defaults.set(try? JSONEncoder().encode(sizes), forKey: sizesKey)
         defaults.set(Int(sizes.total), forKey: lastSizeKey)
     }
+    private static let detailsKey = "currentArchiveDetailsV1"
+    private static let importedKey = "localArchiveImportedAt"
+    var details: BackupSizes? {
+        _ = version
+        return Self.savedSizes(Self.detailsKey) ?? sizes
+    }
+    var importedAt: Date? {
+        _ = version
+        return UserDefaults.standard.object(forKey: Self.importedKey) as? Date
+    }
+    func rememberArchive(_ sizes: BackupSizes) {
+        UserDefaults.standard.set(try? JSONEncoder().encode(sizes), forKey: Self.detailsKey)
+        version += 1
+    }
+    func rememberTransfer(from folder: URL, imported: Bool = false) {
+        let defaults = UserDefaults.standard
+        if imported { defaults.set(Date(), forKey: Self.importedKey) }
+        if let data = try? Data(contentsOf: folder.appendingPathComponent(BackupSizes.receipt)),
+           let sizes = try? JSONDecoder().decode(BackupSizes.self, from: data) {
+            rememberArchive(sizes)
+        } else if imported {
+            defaults.removeObject(forKey: Self.detailsKey)
+            defaults.removeObject(forKey: Self.sizesKey)
+            version += 1
+        }
+    }
+    private(set) var measuringDetails = false
+    private(set) var measurementMessage: String?
+    func measureExistingDataIfNeeded() async {
+        guard details?.settings == nil, !measuringDetails, workSyncAvailable else { return }
+        measuringDetails = true
+        measurementMessage = nil
+        defer { measuringDetails = false }
+        let revision = version
+        do {
+            let (file, _) = try await makeBackup(title: "", forCloudTransfer: true)
+            defer { BackupFormat.removeExport(file) }
+            var measured = try await Task.detached(priority: .utility) { try BackupSizes.read(file) }.value
+            guard revision == version, details?.settings == nil, !Task.isCancelled else { return }
+            // تاريخ ملف القياس المؤقت ليس تاريخ النسخة التي استوردها المستخدم.
+            measured.createdAt = nil
+            rememberArchive(measured)
+        } catch BackupError.emptyData {
+            measurementMessage = tr("لا توجد بيانات محفوظة للنسخ بعد.", "There is no saved data to back up yet.")
+        } catch {
+            measurementMessage = tr("تعذّر قياس حجم البيانات الحالية.", "Could not measure the current data.")
+        }
+    }
     private static let lastSizeKey = "autoBackupLastSize"
     private static let lastPlaceKey = "autoBackupLastPlace"
     private static let errorKey = "autoBackupLastError"
@@ -653,6 +701,7 @@ final class BackupManager {
                 // التصدير يحفظ نسخة، ولا يضمن صلاحية تحديثها بعد إغلاق نافذة الملفات.
                 defaults.removeObject(forKey: Self.fileKey)
                 defaults.removeObject(forKey: Self.folderKey)
+                rememberArchive(sizes)
                 if !BackupServerConfig.ready {
                     defaults.set(Date(), forKey: Self.lastKey)
                     defaults.set(changeWatermark ?? Date.distantPast, forKey: Self.acknowledgedChangeKey)
@@ -936,6 +985,7 @@ final class BackupManager {
             defaults.set(Date(), forKey: Self.lastKey)
             defaults.set(changeWatermark ?? Date.distantPast, forKey: Self.acknowledgedChangeKey)
             Self.recordSizes(sizes)
+            rememberArchive(sizes)
             defaults.set(place, forKey: Self.lastPlaceKey)
             Self.rememberSafetyManifest(manifest)
             integrityWarning = false
@@ -1161,9 +1211,10 @@ final class BackupManager {
         let trustOK = SalaryTrustSelfTest.run()
         let trustPDFOK = await SalaryTrustSelfTest.pdf()
         let breakdownOK = sizes?.total == Int64(periodicSize) && previousSizes?.total == Int64(replacementSize)
-        let passed = breakdownOK && firstSize > 0 && replacementSize > 0 && periodicSize > 0 && lastSize == Int64(periodicSize)
+        let measuredArchiveOK = details?.createdAt != nil && details?.settings != nil && details?.trustBeforeCompression != nil
+        let passed = measuredArchiveOK && breakdownOK && firstSize > 0 && replacementSize > 0 && periodicSize > 0 && lastSize == Int64(periodicSize)
             && periodicDue && valid && lastError == nil && count == 1 && serverDatesOK && trustOK && trustPDFOK && scanOK && decorOK
-        LaunchOptions.writeReport("autobackup=\(passed ? "ok" : "failed") sizeBreakdown=\(breakdownOK) serverDates=\(serverDatesOK) trust=\(trustOK) trustPDF=\(trustPDFOK) scan=\(scanOK) decor=\(decorOK) size=\(periodicSize) recorded=\(lastSize) due=\(periodicDue) zip=\(valid) files=\(count) line=\(line) again=\(again)\(diagnostic)")
+        LaunchOptions.writeReport("autobackup=\(passed ? "ok" : "failed") sizeBreakdown=\(breakdownOK) measuredArchive=\(measuredArchiveOK) serverDates=\(serverDatesOK) trust=\(trustOK) trustPDF=\(trustPDFOK) scan=\(scanOK) decor=\(decorOK) size=\(periodicSize) recorded=\(lastSize) due=\(periodicDue) zip=\(valid) files=\(count) line=\(line) again=\(again)\(diagnostic)")
     }
 
     // MARK: - الاسترجاع
@@ -1229,6 +1280,10 @@ final class BackupManager {
                     try CheckedArchive.write(entry, from: archive, to: OfficialBookFiles.file(book.id, in: booksDir), limit: 60_000_000)
                 }
                 _ = try OfficialBookFiles.validateArchive(in: booksDir, expected: expected)
+            }
+            // نحتفظ بقياس الملف المختار مع مجلد الفحص إلى أن ينجح الاستيراد.
+            if let sizes = try? BackupSizes.read(url), let receipt = try? JSONEncoder().encode(sizes) {
+                try? receipt.write(to: dir.appendingPathComponent(BackupSizes.receipt), options: .atomic)
             }
             extracted = true
             return dir
@@ -1352,6 +1407,7 @@ final class BackupManager {
                 if pending.manifest.version == 14 { RefundDraft.shared.reloadAfterRestore() }
                 try RestoreSafety.finish()
                 for key in ["homeStatsCache", "homeOverviewCache", "homeAuditCache"] { UserDefaults.standard.removeObject(forKey: key) }
+                rememberTransfer(from: pending.folder, imported: true)
                 Self.rememberSafetyManifest(pending.manifest)
                 if let serverRestore, BackupServerConfig.address == serverRestore.address, BackupServerConfig.token == serverRestore.token {
                     BackupServerConfig.remember(serverRestore.date, uploadID: serverRestore.uploadID)
@@ -1648,6 +1704,49 @@ struct BackupView: View {
         .accessibilityIdentifier(operation == .upload ? "saveBackup" : "restoreBackup")
     }
 
+    private func dateLabel(_ date: Date?) -> String {
+        date?.formatted(.dateTime.year().month().day().hour().minute().locale(AppSettings.locale))
+            ?? tr("غير مسجّل", "Not recorded")
+    }
+
+    private func sizeRow(_ title: String, _ size: Int64) -> some View {
+        LabeledContent(title, value: Num.bytes(size))
+    }
+
+    @ViewBuilder private var archiveDetails: some View {
+        Section(tr("تفاصيل النسخة الحالية", "Current backup details")) {
+            if let sizes = manager.details {
+                sizeRow(tr("الحجم الكلي", "Total size"), sizes.total).fontWeight(.semibold)
+                LabeledContent(tr("تاريخ إنشاء النسخة", "Backup created"), value: dateLabel(sizes.createdAt))
+            }
+            LabeledContent(tr("آخر استيراد على الآيفون", "Last imported on iPhone"), value: dateLabel(manager.importedAt))
+            if manager.measuringDetails {
+                ProgressView(tr("قياس حجم بيانات الجهاز…", "Measuring local data…"))
+            } else if let message = manager.measurementMessage, manager.details?.settings == nil {
+                Text(message).foregroundStyle(.secondary)
+            }
+        }
+        if let sizes = manager.details {
+            Section(tr("تفصيل المساحة", "Storage breakdown")) {
+                sizeRow(tr("الرواتب", "Payroll"), sizes.payroll)
+                sizeRow(tr("الاستقطاعات", "Deductions"), sizes.deductions)
+                sizeRow(tr("الملاك", "Staff"), sizes.staff)
+                sizeRow(tr("الكتب والمرفقات", "Books and attachments"), sizes.books)
+                if let accounts = sizes.accounts { sizeRow(tr("حسابات الجهات", "Agency accounts"), accounts) }
+                if let refunds = sizes.refunds { sizeRow(tr("دفعات إعادة المبالغ", "Refund batches"), refunds) }
+                if let months = sizes.months { sizeRow(tr("بيانات الأشهر", "Month records"), months) }
+                if let settings = sizes.settings {
+                    sizeRow(tr("الإعدادات والدفاتر", "Settings and ledgers"), settings)
+                    if let trust = sizes.trustBeforeCompression {
+                        sizeRow(tr("منها الأمانات قبل الضغط", "Including salary trusts before compression"), trust)
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                sizeRow(sizes.settings == nil ? tr("بنود أخرى", "Other items") : tr("فهرس النسخة وبنية ZIP", "Manifest and ZIP structure"), sizes.other)
+            }
+        }
+    }
+
     var body: some View {
         List {
             Section {
@@ -1655,7 +1754,9 @@ struct BackupView: View {
                 backupMenu(.restore)
             }
             .disabled(manager.isWorking || manager.pendingRestore != nil || WorkspaceSync.shared.busy)
+            archiveDetails
         }
+        .task { await manager.measureExistingDataIfNeeded() }
         .navigationTitle(tr("النسخ الاحتياطي", "Backup"))
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $cloud) { operation in

@@ -76,12 +76,27 @@ nonisolated struct BackupSizes: Codable, Equatable {
     var deductions: Int64 = 0
     var staff: Int64 = 0
     var books: Int64 = 0
-    var other: Int64 { total - payroll - deductions - staff - books }
+    var settings: Int64?
+    var accounts: Int64?
+    var refunds: Int64?
+    var months: Int64?
+    var trustBeforeCompression: Int64?
+    var createdAt: Date?
+    var other: Int64 { total - payroll - deductions - staff - books - (settings ?? 0) - (accounts ?? 0) - (refunds ?? 0) - (months ?? 0) }
+
+    private struct TrustSetting: Decodable { var salaryTrustLedgerV1: Data? }
+    private struct Header: Decodable { var createdAt: Date? }
+    static let receipt = "local-backup-sizes.json"
 
     static func read(_ file: URL) throws -> Self {
         guard let bytes = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize, bytes > 0 else { throw BackupError.notBackup }
         let archive = try Archive(url: file, accessMode: .read)
         var result = Self(total: Int64(bytes))
+        result.settings = 0
+        result.months = 0
+        result.accounts = 0
+        result.refunds = 0
+        result.trustBeforeCompression = 0
         var remaining = UInt64(bytes)
         for entry in try CheckedArchive.Index(archive).entries {
             guard entry.compressedSize <= remaining else { throw BackupError.notBackup }
@@ -90,6 +105,16 @@ nonisolated struct BackupSizes: Codable, Equatable {
             switch entry.path {
             case "employees.jsonl", CompactPayrollBackup.schemaFile: result.payroll += size
             case "deductions.jsonl": result.deductions += size
+            case "months.jsonl": result.months = size
+            case "accounts.jsonl": result.accounts = size
+            case RefundBackup.file: result.refunds = size
+            case "manifest.json":
+                let data = try CheckedArchive.data(entry, from: archive, limit: 1_000_000)
+                result.createdAt = try JSONDecoder().decode(Header.self, from: data).createdAt
+            case "settings.json":
+                result.settings = size
+                let data = try CheckedArchive.data(entry, from: archive, limit: 64_000_000)
+                result.trustBeforeCompression = Int64(try JSONDecoder().decode(TrustSetting.self, from: data).salaryTrustLedgerV1?.count ?? 0)
             case "staff.jsonl": result.staff += size
             case let path where path.hasPrefix("books/"): result.books += size
             default: break

@@ -20,8 +20,8 @@ public sealed partial class Store(string root)
     }
     public const string BackupName="نسخة الرواتب.zip";
     public string Archive=>Path.Combine(Active??throw new InvalidOperationException("اختر نسخة أولاً."),BackupName);
-    public void Import(string source,IProgress<string>? progress=null,CancellationToken token=default) => Install(source,progress,token, false,null);
-    private string Install(string source,IProgress<string>? progress,CancellationToken token,bool checkRevision,string? expected,byte[]? pending=null,bool restoring=false,string? localTheme=null,WorkspaceValidation? verified=null)
+    public void Import(string source,IProgress<string>? progress=null,CancellationToken token=default) => Install(source,progress,token, false,null,imported:true);
+    private string Install(string source,IProgress<string>? progress,CancellationToken token,bool checkRevision,string? expected,byte[]? pending=null,bool restoring=false,string? localTheme=null,WorkspaceValidation? verified=null,bool imported=false)
     {
         Directory.CreateDirectory(Root);
         using var lease=new FileStream(Path.Combine(Root,"import.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
@@ -57,6 +57,11 @@ public sealed partial class Store(string root)
                 var changes=new Dictionary<string,byte[]>{{"appAppearance",Plist(new Claunia.PropertyList.NSString(localTheme))}};
                 File.WriteAllBytes(Path.Combine(stage,PendingFile),JsonSerializer.SerializeToUtf8Bytes(changes));
             }
+            var receipt=Path.Combine(stage,BackupDetails.ImportReceipt);
+            if(imported || restoring)
+                File.WriteAllText(receipt,JsonSerializer.Serialize(DateTimeOffset.UtcNow));
+            else if(Active is {} prior && File.Exists(Path.Combine(prior,BackupDetails.ImportReceipt)))
+                File.Copy(Path.Combine(prior,BackupDetails.ImportReceipt),receipt);
             File.WriteAllText(next,id);
             File.Move(next,Pointer,true);
             committed=true;
@@ -204,7 +209,7 @@ public sealed partial class Store(string root)
     {
         if(Active==null)return;
         using(var db=Open()){using var cmd=db.CreateCommand();cmd.CommandText="PRAGMA user_version";if(Convert.ToInt32(cmd.ExecuteScalar())>=2&&File.Exists(Path.Combine(Active!,"archive.sha256")))return;}
-        Import(Archive);
+        Install(Archive,null,default,false,null);
     }
     public record SearchResult(string Name,bool Payroll,bool Deductions,bool Staff,bool Trust)
     {

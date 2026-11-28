@@ -56,6 +56,12 @@ string source=Path.Combine(path,"valid.zip");
 for(int i=0;i<3;i++)store.Import(source);
 Check(Directory.GetDirectories(store.Root).Length==1,"repeated import retains one snapshot");
 Check(SHA256.HashData(File.ReadAllBytes(source)).SequenceEqual(SHA256.HashData(File.ReadAllBytes(store.Archive))),"same compact ZIP bytes");
+var backupInfo=BackupDetails.Read(store.Active!);
+Check(backupInfo.Total==new FileInfo(source).Length && backupInfo.Imported!=null &&
+      backupInfo.Total==backupInfo.Payroll+backupInfo.Deductions+backupInfo.Staff+backupInfo.Books+backupInfo.Accounts+
+          backupInfo.Refunds+backupInfo.Months+backupInfo.Settings+backupInfo.Other,"backup storage totals and import time");
+Check(backupInfo.TrustBeforeCompression==(store.Snapshot().SettingsPlists.GetValueOrDefault(SalaryDesktop.Core.SalaryTrust.SettingsKey)?.Length ?? 0),
+      "nested trust size agrees with the backup and is counted only in settings");
 var active=store.Active;try{store.Import(Path.Combine(path,"damaged.zip"));throw new Exception("accepted changed content");}catch(InvalidDataException){}
 Check(active==store.Active,"corrupt replacement is rolled back");
 var months=store.Months();Check(months.Count==4&&months[0].Key==202611,"canonical Iraqi periods");

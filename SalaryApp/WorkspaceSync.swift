@@ -119,6 +119,7 @@ final class WorkspaceSync {
                     (action == "backup-download" && reply.status == "imported") else {
                 throw AccountError(tr("تعذّر إكمال نقل النسخة", "Could not complete backup transfer"))
             }
+            if action == "backup-upload", let validated { store.rememberTransfer(from: validated) }
             if action == "backup-download" { points = [] }
             if reply.warning != nil {
                 status = tr("اكتمل الرفع، وتعذّر إكمال حذف النسخ الأقدم. ستُعاد محاولة التنظيف عند الرفع التالي.", "Uploaded. Cleanup of older backups will be retried on the next upload.")
