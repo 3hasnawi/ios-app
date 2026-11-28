@@ -30,7 +30,7 @@ public partial class MainWindow
         if(key>0){year.SelectedItem=(key/100).ToString();monthFilter.SelectedIndex=key%100;}
         if(review!=null)agency.SelectedItem=review.Agency;
 
-        export=ButtonFor("معاينة كشف الجهات",()=>_=EntityReport(),"\uE890",true);
+        export=ButtonFor("معاينة",()=>_=EntityReport(),"\uE890",true);
         export.IsEnabled=false;
         var top=FilterBar(("بحث في جميع الحقول",search,1.25),("جهة التنفيذ",agency,1),("السنة",year,0),("الشهر",monthFilter,0),("",export,0));
         DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
@@ -144,9 +144,17 @@ public partial class MainWindow
     string ReportHeader()=>store.Metadata("header") is {Length:>0} h?h:"قيادة شرطة محافظة الانبار";
     async Task EntityReport()
     {
-        var f=Current();
-        try{var report=await Task.Run(()=>Statement.Entities(store.Find(f),ReportHeader(),true));new ReportWindow(report){Owner=this}.ShowDialog();}
-        catch(Exception ex){Error(ex);}
+        var filters=Current();
+        var anchor=export!;
+        int version=generation;
+        anchor.IsEnabled=false;
+        try{
+            var report=await Task.Run(()=>Statement.Entities(store.Find(filters),ReportHeader(),true));
+            if(anchor.IsLoaded && version==generation)
+                new ReportWindow(report,previewPdf:true){Owner=this}.ShowDialog();
+        }
+        catch(Exception ex){if(anchor.IsLoaded && version==generation)Error(ex);}
+        finally{if(anchor.IsLoaded && version==generation)anchor.IsEnabled=true;}
     }
 
     void OpenEmployee(Deduction row,Window? owner=null,IReadOnlyList<Deduction>? loaded=null)
