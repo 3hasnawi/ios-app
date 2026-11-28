@@ -208,6 +208,12 @@ func render(i *index, path string) {
 		iterate(tx, "contract", func(p []string, b []byte) { var group Object; must(decode(b, &group)); groups[p[1]] = group })
 		settings[contractKey], contracts = applyContracts(groups)
 	}
+	if raw, present := settings[trustKey]; present {
+		man["version"] = 15
+		man["salaryTrustEntries"] = 0
+		entry(trustFile, func(w io.Writer) { _, err := w.Write(raw); must(err) })
+		delete(settings, trustKey)
+	}
 	output("settings.json", settings)
 	for _, x := range []struct {
 		k string
@@ -226,7 +232,7 @@ func render(i *index, path string) {
 			man["contentVersion"] = 10
 		}
 	}
-	if trust := decoded["salaryTrustLedgerV1"]; trust != nil {
+	if trust := decoded[trustKey]; trust != nil {
 		man["salaryTrustEntries"] = len(array(trust["entries"]))
 		if number(trust["version"]) == 2 {
 			man["contentVersion"] = 11
@@ -250,7 +256,7 @@ func render(i *index, path string) {
 	sort.Strings(markers)
 	man["contractExecutionMarkers"] = markers
 	man["contractBatchCount"] = len(contracts)
-	check(len(months)+len(books)+man["accounts"].(int)+man["staff"].(int)+man["refundBatchCount"].(int)+len(contracts)+len(array(decoded["salaryTrustLedgerV1"]["entries"])) > 0 || man["hasRefundDraft"] == true, "Empty workspace requires explicit recovery")
+	check(len(months)+len(books)+man["accounts"].(int)+man["staff"].(int)+man["refundBatchCount"].(int)+len(contracts)+len(array(decoded[trustKey]["entries"])) > 0 || man["hasRefundDraft"] == true, "Empty workspace requires explicit recovery")
 	delete(digests, "employees.jsonl")
 	h := sha256.New()
 	names := []string{}

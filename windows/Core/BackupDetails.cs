@@ -6,7 +6,7 @@ namespace AnbarPayroll;
 
 public sealed record BackupDetails(long Total, DateTimeOffset? Created, DateTimeOffset? Imported,
     long Payroll, long Deductions, long Staff, long Books, long Accounts, long Refunds, long Months,
-    long Settings, long TrustBeforeCompression, long Other)
+    long Settings, long? Trust, long TrustBeforeCompression, long Other)
 {
     internal const string ImportReceipt = "backup-imported-at.json";
 
@@ -19,6 +19,7 @@ public sealed record BackupDetails(long Total, DateTimeOffset? Created, DateTime
         long deductions = Size("deductions.jsonl"), staff = Size("staff.jsonl"), months = Size("months.jsonl");
         long books = zip.Entries.Where(e => e.FullName.StartsWith("books/", StringComparison.Ordinal)).Sum(e => e.CompressedLength);
         long accounts = Size("accounts.jsonl"), refunds = Size("refunds.jsonl"), settings = Size("settings.json");
+        long? storedTrust = zip.GetEntry(BackupReader.TrustFile)?.CompressedLength;
         long trust = 0;
         using (var stream = zip.GetEntry("settings.json")!.Open())
         using (var json = JsonDocument.Parse(stream))
@@ -30,7 +31,7 @@ public sealed record BackupDetails(long Total, DateTimeOffset? Created, DateTime
             ? BackupSnapshot.IosDate(seconds) : null;
         var receipt = Path.Combine(revision, ImportReceipt);
         DateTimeOffset? imported = File.Exists(receipt) ? JsonSerializer.Deserialize<DateTimeOffset>(File.ReadAllText(receipt)) : null;
-        return new(file.Length, created, imported, payroll, deductions, staff, books, accounts, refunds, months, settings, trust,
-            file.Length - payroll - deductions - staff - books - accounts - refunds - months - settings);
+        return new(file.Length, created, imported, payroll, deductions, staff, books, accounts, refunds, months, settings, storedTrust, trust,
+            file.Length - payroll - deductions - staff - books - accounts - refunds - months - settings - (storedTrust ?? 0));
     }
 }

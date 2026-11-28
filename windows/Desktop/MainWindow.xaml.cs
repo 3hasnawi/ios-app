@@ -317,7 +317,8 @@ public partial class MainWindow : Window
                 ("دفعات إعادة المبالغ",details.Refunds),("بيانات الأشهر",details.Months),("الإعدادات والدفاتر",details.Settings),
                 ("فهرس النسخة وبنية ZIP",details.Other)})
                 rows.Children.Add(Text(title+"   "+Size(value),14));
-            rows.Children.Add(Text("من الإعدادات · أمانات الرواتب قبل الضغط   "+Size(details.TrustBeforeCompression),14));
+            if(details.Trust is {} trust)rows.Children.Add(Text("أمانات الرواتب   "+Size(trust),14));
+            else if(details.TrustBeforeCompression>0)rows.Children.Add(Text("من الإعدادات · أمانات الرواتب قبل الضغط   "+Size(details.TrustBeforeCompression),14));
             panel.Children.Add(new Expander{Header="تفصيل المساحة",Content=rows});
         } catch(Exception) {
             panel.Children.Add(Text("تعذّرت قراءة تفاصيل ملف النسخة.",14));

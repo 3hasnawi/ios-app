@@ -14,9 +14,9 @@ nonisolated enum BackupArchiveVerification {
         try verify(url, source: source, files: files, manifest: manifest)
     }
 
-    static func supportingPaths(bookIDs: [UUID], refunds: Bool = false) -> [String] {
+    static func supportingPaths(bookIDs: [UUID], refunds: Bool = false, trust: Bool = false) -> [String] {
         ["settings.json", "months.jsonl", "deductions.jsonl", "staff.jsonl", "accounts.jsonl",
-         CompactPayrollBackup.schemaFile, "books/index.json"] + bookIDs.map { "books/\($0.uuidString).pdf" } + (refunds ? [RefundBackup.file] : [])
+         CompactPayrollBackup.schemaFile, "books/index.json"] + bookIDs.map { "books/\($0.uuidString).pdf" } + (refunds ? [RefundBackup.file] : []) + (trust ? [BackupFormat.trustFile] : [])
     }
 
     private static func fileDigest(_ url: URL) throws -> Data {
@@ -80,9 +80,10 @@ nonisolated struct BackupSizes: Codable, Equatable {
     var accounts: Int64?
     var refunds: Int64?
     var months: Int64?
+    var trust: Int64?
     var trustBeforeCompression: Int64?
     var createdAt: Date?
-    var other: Int64 { total - payroll - deductions - staff - books - (settings ?? 0) - (accounts ?? 0) - (refunds ?? 0) - (months ?? 0) }
+    var other: Int64 { total - payroll - deductions - staff - books - (settings ?? 0) - (accounts ?? 0) - (refunds ?? 0) - (months ?? 0) - (trust ?? 0) }
 
     private struct TrustSetting: Decodable { var salaryTrustLedgerV1: Data? }
     private struct Header: Decodable { var createdAt: Date? }
@@ -105,6 +106,7 @@ nonisolated struct BackupSizes: Codable, Equatable {
             switch entry.path {
             case "employees.jsonl", CompactPayrollBackup.schemaFile: result.payroll += size
             case "deductions.jsonl": result.deductions += size
+            case BackupFormat.trustFile: result.trust = size
             case "months.jsonl": result.months = size
             case "accounts.jsonl": result.accounts = size
             case RefundBackup.file: result.refunds = size

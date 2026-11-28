@@ -52,6 +52,27 @@ if(args is ["--check-refund-layout",var pdfFolder]){RefundLayoutChecks.Run(pdfFo
 if(args is [("--write-preference-archive" or "--read-preference-archive"), var archivePath]) { PreferenceExchange.Run(args[0],archivePath); return; }
 var path=args.Single();var store=new Store(Path.Combine(path,"store"));
 void Check(bool condition,string name){if(!condition)throw new Exception(name);Console.WriteLine("PASS "+name);}
+var trustStore=new Store(Path.Combine(path,"trust-storage"));
+trustStore.Import(Path.Combine(path,"embedded-trust.zip"));
+var originalTrust=trustStore.Snapshot().SettingsPlists[SalaryDesktop.Core.SalaryTrust.SettingsKey];
+var migrated=Path.Combine(path,"exported-trust.zip");
+trustStore.ExportBackup(migrated);
+using(var migratedZip=System.IO.Compression.ZipFile.OpenRead(migrated)){
+    using var trust=migratedZip.GetEntry("salary-trust.plist")!.Open();
+    using var ledgerBytes=new MemoryStream();trust.CopyTo(ledgerBytes);
+    using var settings=migratedZip.GetEntry("settings.json")!.Open();
+    using var keys=System.Text.Json.JsonDocument.Parse(settings);
+    Check(originalTrust.SequenceEqual(ledgerBytes.ToArray()) && !keys.RootElement.TryGetProperty(SalaryDesktop.Core.SalaryTrust.SettingsKey,out _),"legacy trust export stored exactly once and byte-identical");
+}
+trustStore.Import(Path.Combine(path,"separate-trust.zip"));
+var trustRevision=trustStore.Active!;
+var splitDetails=BackupDetails.Read(trustRevision);
+Check(splitDetails.Trust>0 && splitDetails.TrustBeforeCompression==0 && trustStore.EmployeeDetails("اسم أمانة تجريبي").Trust.Entries.Single().Amount==4800,
+    "independent compressed trust size and indexed trust amount");
+foreach(string damagedTrust in new[]{"duplicate-trust","missing-trust","wrong-trust-count"}){
+    try{trustStore.Import(Path.Combine(path,damagedTrust+".zip"));throw new Exception("accepted "+damagedTrust);}catch(InvalidDataException){}
+    Check(trustStore.Active==trustRevision,"rejected "+damagedTrust+" before replacement");
+}
 string source=Path.Combine(path,"valid.zip");
 for(int i=0;i<3;i++)store.Import(source);
 Check(Directory.GetDirectories(store.Root).Length==1,"repeated import retains one snapshot");

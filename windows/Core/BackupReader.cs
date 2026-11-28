@@ -11,6 +11,21 @@ namespace AnbarPayroll;
 internal static class BackupReader
 {
     private static InvalidDataException Invalid()=>new("تعذّر التحقق من محتوى نسخة الآيفون.");
+    internal const string TrustFile = "salary-trust.plist";
+    internal static byte[]? ReadTrust(ZipArchive archive,int version,byte[]? embedded)
+    {
+        var entry=archive.GetEntry(TrustFile);
+        if(version!=15){
+            if(entry!=null)throw Invalid();
+            return embedded;
+        }
+        if(embedded!=null || entry==null || entry.Length is <=0 or >64_000_000)throw Invalid();
+        var bytes=new byte[checked((int)entry.Length)];
+        using var stream=entry.Open();
+        stream.ReadExactly(bytes);
+        if(stream.ReadByte()!=-1)throw Invalid();
+        return bytes;
+    }
     private static string Text(JsonElement r,string key)=>r.GetProperty(key).GetString()??throw Invalid();
     private static byte[]? Data(JsonElement r,string key)=>r.TryGetProperty(key,out var v)&&v.ValueKind!=JsonValueKind.Null?v.GetBytesFromBase64():null;
     private static int Count(JsonElement r,string key)=>r.TryGetProperty(key,out var v)&&v.ValueKind!=JsonValueKind.Null?v.GetInt32():0;
@@ -40,7 +55,7 @@ internal static class BackupReader
         var entries=zip.Entries.ToDictionary(e=>e.FullName,StringComparer.Ordinal);
         ZipArchiveEntry Entry(string name)=>entries.GetValueOrDefault(name)??throw Invalid();
         using var manifest=Read(Entry("manifest.json"),1_000_000);var m=manifest.RootElement;var version=Count(m,"version");
-        if(version is <1 or 7 or >14)throw new InvalidDataException("صيغة النسخة غير مدعومة في هذه النسخة.");
+        if(version is <1 or 7 or >15)throw new InvalidDataException("صيغة النسخة غير مدعومة في هذه النسخة.");
         if(version>=12 && Count(m,"contentVersion") is not (5 or 6 or 8 or 9 or 10 or 11))throw Invalid();
         bool hasData=m.GetProperty("months").GetArrayLength()>0||new[]{"employees","deductions","staff","accounts","books","salaryTrustEntries","contractBatchCount","refundBatchCount"}.Any(key=>Count(m,key)>0)||m.TryGetProperty("hasRefundDraft",out var draftFlag)&&draftFlag.ValueKind==JsonValueKind.True;
         if(!hasData)throw new InvalidDataException("النسخة فارغة.");
@@ -113,7 +128,9 @@ internal static class BackupReader
         },token);
         if(cuts!=Count(m,"deductions")||Lines(Entry("staff.jsonl"),r=>{profiles.Staff(r);Person("ملاك",Text(r,"name"),"",Text(r,"rank")+" · "+Text(r,"workplace"),Text(r,"mother")+" "+Text(r,"stat")+" "+Text(r,"unified"));},token)!=Count(m,"staff"))throw Invalid();
         if(version>=2&&Lines(Entry("accounts.jsonl"),_=>{},token)!=Count(m,"accounts"))throw Invalid();
-        if(version==14){
+        bool hasRefunds=version==14 || (version==15 && m.TryGetProperty("refundBatchCount",out _));
+        if(version==15 && (hasRefunds!=entries.ContainsKey("refunds.jsonl") || hasRefunds!=m.TryGetProperty("hasRefundDraft",out _)))throw Invalid();
+        if(hasRefunds){
             bool draft=false;var ids=new HashSet<string>();
             Lines(Entry("refunds.jsonl"),r=>{var id=Text(r,"id");if(id=="draft"){if(draft)throw Invalid();draft=true;}else if(!ids.Add(id))throw Invalid();
                 using var payload=JsonDocument.Parse(r.GetProperty("contents").GetBytesFromBase64());payload.RootElement.GetProperty("batchID");},token);
@@ -126,10 +143,19 @@ internal static class BackupReader
             byte[] bank=PlistData.Unwrap(wrapped.GetBytesFromBase64());
             if(bank.Length>0){using var ledger=JsonDocument.Parse(bank);if(Count(ledger.RootElement,"version")!=1)throw Invalid();Insert(meta,"bank",Encoding.UTF8.GetString(bank));}
         }
-        if(settings.RootElement.TryGetProperty("salaryTrustLedgerV1",out var trust)){
-            var data=PlistData.Unwrap(trust.GetBytesFromBase64());
+        var trust=ReadTrust(zip,version,Data(settings.RootElement,SalaryDesktop.Core.SalaryTrust.SettingsKey));
+        if(trust!=null){
+            var data=PlistData.Unwrap(trust);
+            var ledger=data.Length==0 ? SalaryDesktop.Core.SalaryTrust.Empty : SalaryDesktop.Core.SalaryTrust.Decode(data);
+            if(version==15){
+                if(m.GetProperty("salaryTrustEntries").GetInt32()!=ledger.Entries.Count ||
+                    (ledger.Version==2)!=(Count(m,"contentVersion")==11))throw Invalid();
+                using var bookIndex=Read(Entry("books/index.json"),10_000_000);
+                var books=bookIndex.RootElement.Deserialize<List<SalaryDesktop.Core.ArchiveBook>>(new JsonSerializerOptions{PropertyNameCaseInsensitive=true})!;
+                SalaryDesktop.Core.SalaryTrust.ValidateBooks(ledger,books);
+            }
             if(data.Length>0){
-                var ledger=SalaryDesktop.Core.SalaryTrust.Decode(data);profiles.Trust(ledger);
+                profiles.Trust(ledger);
                 foreach(var item in ledger.Entries)
                     Person("أمانات",item.Name,SalaryDesktop.Core.SalaryTrust.MonthLabel(item.Year,item.Month),Arabic.Money(item.Amount)+" · "+item.ImportedStatus+" · "+item.ImportedPaymentDate);
             }

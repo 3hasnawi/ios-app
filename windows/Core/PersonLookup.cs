@@ -62,7 +62,7 @@ public sealed partial class Store
         // ترقية الفهرس السابق في معاملة واحدة وبقاء النسخة وتخصيصاتها في موضعها.
         using var zip=ZipFile.OpenRead(Path.Combine(dir,BackupName));using var writer=new PersonIndexWriter(db,tx);
         Records(zip,"employees.jsonl",writer.Payroll);Records(zip,"staff.jsonl",writer.Staff);
-        var settings=ReadJson<Dictionary<string,byte[]>>(zip,"settings.json");
+        var settings=ReadLedgerSettings(zip,ReadJson<JsonElement>(zip,"manifest.json").GetProperty("version").GetInt32());
         if(settings?.TryGetValue(A.SalaryTrust.SettingsKey,out var raw)==true && PlistData.Unwrap(raw) is {Length:>0} data)
             writer.Trust(A.SalaryTrust.Decode(data));
         writer.Finish();tx.Commit();

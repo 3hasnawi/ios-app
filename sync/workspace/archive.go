@@ -16,6 +16,8 @@ import (
 )
 
 const rowLimit = 64 << 20
+const trustFile = "salary-trust.plist"
+const trustKey = "salaryTrustLedgerV1"
 
 var b64 = base64.StdEncoding
 
@@ -135,7 +137,7 @@ func archiveIndex(i *index, path string) {
 	var manifest Object
 	must(decode(readEntry(&z.Reader, "manifest.json", 1000000), &manifest))
 	ver := number(manifest["version"])
-	check(ver >= 1 && (ver <= 14 && ver != 7), "Unsupported payroll archive")
+	check(ver >= 1 && (ver <= 15 && ver != 7), "Unsupported payroll archive")
 	w := &batchWriter{index: i}
 	defer w.stop()
 	headers := []string{}
@@ -239,7 +241,7 @@ func archiveIndex(i *index, path string) {
 			}
 		}
 	}
-	if ver == 14 {
+	if ver == 14 || (ver == 15 && manifest["refundBatchCount"] != nil) {
 		counts := map[string]int{}
 		readLines(&z.Reader, "refunds.jsonl", func(m Object) {
 			if str(m, "id") != "draft" {
@@ -266,6 +268,11 @@ func archiveIndex(i *index, path string) {
 	}
 	var settings map[string][]byte
 	must(decode(readEntry(&z.Reader, "settings.json", 64_000_000), &settings))
+	if ver == 15 {
+		_, duplicate := settings[trustKey]
+		check(!duplicate, "Duplicate salary trust ledger")
+		settings[trustKey] = readEntry(&z.Reader, trustFile, 64_000_000)
+	}
 	for k, raw := range settings {
 		if k == appearanceKey {
 			continue

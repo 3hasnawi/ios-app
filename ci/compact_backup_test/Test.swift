@@ -52,6 +52,11 @@ import CoreGraphics
                 guard let data = settings[key] else { return nil }
                 return try PropertyListSerialization.propertyList(from: data, format: nil)
             }
+            let separateTrust = try Data(contentsOf: folder.appendingPathComponent(BackupFormat.trustFile))
+            let onDisk = try JSONDecoder().decode([String: Data].self, from: Data(contentsOf: folder.appendingPathComponent("settings.json")))
+            precondition(onDisk[SalaryTrust.settingsKey] == nil && separateTrust == settings[SalaryTrust.settingsKey])
+            let trust = try SalaryTrust.decode(try value(SalaryTrust.settingsKey) as! Data)
+            precondition(trust.entries.count == 1 && trust.entries[0].amount == 3600 && trust.entries[0].importedPaymentDate == "2026/11/12")
             let theme = try value("appAppearance") as? String
             let pins = try value("homePinnedWorkItems") as? String
             let digits = try value("appNumerals") as? String
@@ -100,6 +105,34 @@ import CoreGraphics
             } catch {
                 FileHandle.standardError.write(Data("Merged archive \(stage) failed: \(error) · \(error.localizedDescription)\n".utf8))
                 exit(1)
+            }
+            let dir = URL(fileURLWithPath: fixture).deletingLastPathComponent()
+            let target = try database()
+            let actor = BackupActor(modelContainer: target)
+            for name in ["embedded-trust", "separate-trust", "merged-separate-trust"] {
+                let input = dir.appendingPathComponent(name + ".zip")
+                let folder = try await Restore.extractForRestore(input)
+                defer { try? FileManager.default.removeItem(at: folder) }
+                let restored = try await actor.restore(from: folder, progress: nil)
+                let raw = try PropertyListSerialization.propertyList(from: restored[SalaryTrust.settingsKey]!, format: nil) as! Data
+                let ledger = try SalaryTrust.decode(raw)
+                precondition(ledger.entries.count == 1 && ledger.entries[0].amount == 4800 && ledger.entries[0].bookIds?.count == 1)
+                let (exported, manifest) = try await actor.export(settings: restored, progress: nil)
+                defer { BackupFormat.removeExport(exported) }
+                let measured = try BackupSizes.read(exported)
+                precondition(manifest.version == 15 && (measured.trust ?? 0) > 0)
+                let checked = try await Restore.extractForRestore(exported)
+                defer { try? FileManager.default.removeItem(at: checked) }
+                let reread = try await actor.restore(from: checked, progress: nil, validateOnly: true)
+                precondition(reread[SalaryTrust.settingsKey] == restored[SalaryTrust.settingsKey])
+            }
+            for name in ["duplicate-trust", "missing-trust", "wrong-trust-count"] {
+                do {
+                    let folder = try await Restore.extractForRestore(dir.appendingPathComponent(name + ".zip"))
+                    defer { try? FileManager.default.removeItem(at: folder) }
+                    _ = try await actor.restore(from: folder, progress: nil, validateOnly: true)
+                    preconditionFailure("Accepted damaged trust archive: " + name)
+                } catch {}
             }
             print("PASS native Apple restore of merged payroll, deductions, books, refunds and reconciliation")
             // The isolated restore above installs settings/files. Run the remaining reference cases in a fresh invocation.

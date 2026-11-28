@@ -18,6 +18,8 @@ internal static class PreferenceExchange
                 A.Employee row=new(month,"اسم تجريبي","موظف","قسم تجريبي",15000,null,details,null);
                 A.Deduction deduction=new(month,row.Name,"جهة تجريبية",250,"١ / ٢٠٢٦",row.Rank);
                 store.ApplyExcel(new(month,[row],[deduction],[]),null);
+                var trust=new A.SalaryTrustEntry(Guid.NewGuid().ToString(),"منتسب أمانة تجريبي","موظف","قسم",2026,11,3600,"","ملاحظة","صرف",true,false,[],null,"2026/11/12");
+                store.ImportTrust(new(2,[trust],true),store.Active);
                 store.SaveRefund(new RefundBatch(refundId,"جهة تجريبية",new(2026,11,1),"قسم الحسابات",AccountingTests.Iban("RAFB",9),[payee]),store.Active);
                 var draft=new RefundBatch(Guid.NewGuid().ToString(),"جهة تجريبية",new(2026,11,1),"","",[]);
                 var candidate=RefundBatch.Employee(row);
@@ -29,6 +31,9 @@ internal static class PreferenceExchange
                 store.ExportBackup(file);
             }else{
                 store.Import(file);
+                var ledger=A.SalaryTrust.ReadFromBackup(store.Snapshot());
+                if(ledger.Entries.Single().Amount!=3600 || ledger.Entries[0].ImportedPaymentDate!="2026/11/12" ||
+                    BackupDetails.Read(store.Active!).Trust is not >0)throw new InvalidDataException("لم يُسترجع ملف الأمانات المستقل.");
                 var history=store.Refunds();
                 var draft=history.Single(b=>b.ArchiveId=="draft");
                 if(draft.People.Single().Amount!=2100||draft.People[0].Bic!=payee.Bic||draft.Account!="")

@@ -116,3 +116,19 @@ duplicated = dict(entries)
 duplicated["employees.jsonl"] = lines([employee, employee])
 full_row = b"".join(field(employee[k].encode()) for k in ("month","name","rank","workplace")) + u64(1) + struct.pack(">d",employee["net"]) + field(None) + field(None) + field(raw[:offset]+header+raw[offset:])
 write_variant("duplicate", duplicated, dict(manifest, employees=2, payrollDigest=b64(hashlib.sha256(full_row*2).digest())))
+
+
+# نفس دفتر الأمانات في الصيغتين، ونسخ تالفة ببصمات محسوبة بعد التغيير.
+trust_row = dict(id=str(uuid.UUID(int=212)), name="اسم أمانة تجريبي", rank="موظف", workplace="قسم",
+                 year=2026, month=11, amount=4800, caseStatus="", note="تجربة", importedStatus="",
+                 legacyPaid=False, reviewPending=False, payments=[], bookIds=[book_id])
+trust_plist = plistlib.dumps(pack(dict(version=2, openingImported=True, entries=[trust_row])), fmt=plistlib.FMT_BINARY)
+legacy_settings = dict(json.loads(entries["settings.json"]), salaryTrustLedgerV1=b64(trust_plist))
+trust_manifest = dict(manifest, contentVersion=11, salaryTrustEntries=1)
+legacy_trust = dict(entries, **{"settings.json": pack(legacy_settings)})
+write_variant("embedded-trust", legacy_trust, trust_manifest)
+split_trust = dict(entries, **{"salary-trust.plist": trust_plist})
+write_variant("separate-trust", split_trust, dict(trust_manifest, version=15))
+write_variant("duplicate-trust", dict(split_trust, **{"settings.json": pack(legacy_settings)}), dict(trust_manifest, version=15))
+write_variant("missing-trust", entries, dict(trust_manifest, version=15))
+write_variant("wrong-trust-count", split_trust, dict(trust_manifest, version=15, salaryTrustEntries=2))

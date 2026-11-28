@@ -517,7 +517,7 @@ func TestPortableRoundTrip(t *testing.T) {
 	if dir == "" {
 		t.Skip("set PAYROLL_TEST_FIXTURES to the generated accounting fixtures")
 	}
-	for _, name := range []string{"refunds", "duplicate"} {
+	for _, name := range []string{"refunds", "duplicate", "embedded-trust", "separate-trust"} {
 		t.Run(name, func(t *testing.T) {
 			dirDB := t.TempDir()
 			a, e := openIndex(filepath.Join(dirDB, "a"))

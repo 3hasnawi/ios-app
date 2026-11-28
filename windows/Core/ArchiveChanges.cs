@@ -18,6 +18,13 @@ public sealed partial class Store
         var entry=archive?.GetEntry(name);if(entry==null)return default;
         using var stream=entry.Open();return JsonSerializer.Deserialize<T>(stream,IosJson);
     }
+    static Dictionary<string,byte[]> ReadLedgerSettings(ZipArchive? source,int version)
+    {
+        var settings=ReadJson<Dictionary<string,byte[]>>(source,"settings.json")??[];
+        if(source!=null && BackupReader.ReadTrust(source,version,settings.GetValueOrDefault(A.SalaryTrust.SettingsKey)) is {} trust)
+            settings[A.SalaryTrust.SettingsKey]=trust;
+        return settings;
+    }
     static void Records(ZipArchive? archive,string name,Action<JsonElement> handle)
     {
         if(archive?.GetEntry(name) is {} entry)BackupReader.Lines(entry,handle,default);
@@ -59,7 +66,7 @@ public sealed partial class Store
         Records(zip,"accounts.jsonl",r=>accounts.Add(r.Deserialize<A.ExecutionAccount>(IosJson)!));
         Records(zip,"months.jsonl",r=>months.Add(r.Deserialize<A.PayrollMonth>(IosJson)!));
         return new(file,File.ReadAllText(Path.Combine(Path.GetDirectoryName(file)!,"archive.sha256")),manifest["version"]!.GetValue<int>(),months,emps,deductions,
-            manifest["staff"]!.GetValue<int>(),accounts,ReadJson<List<A.ArchiveBook>>(zip,"books/index.json")??[],ReadJson<Dictionary<string,byte[]>>(zip,"settings.json")??[]);
+            manifest["staff"]!.GetValue<int>(),accounts,ReadJson<List<A.ArchiveBook>>(zip,"books/index.json")??[],ReadLedgerSettings(zip,(int)manifest["version"]!));
     }
     public A.PayrollImportPreview PreviewExcel(string file,string month)
     {
@@ -99,7 +106,7 @@ public sealed partial class Store
             using(var target=ZipFile.Open(output,ZipArchiveMode.Create)){
                 var manifest=ReadJson<JsonObject>(source,"manifest.json")??new JsonObject{["version"]=12,["contentVersion"]=5,["staff"]=0,["accounts"]=0,["books"]=0};
                 int version=(int)manifest["version"]!;
-                var settings=ReadJson<Dictionary<string,byte[]>>(source,"settings.json")??[];
+                var settings=ReadLedgerSettings(source,version);
                 foreach(var (key,bytes) in Changes(pending)) settings[key]=bytes;
                 if(changes!=null)foreach(var (key,bytes) in changes){if(bytes.Length==0)settings.Remove(key);else settings[key]=bytes;}
                 var content=(int?)manifest["contentVersion"]??Math.Max(5,version);
@@ -129,7 +136,7 @@ public sealed partial class Store
                 }
                 void Json(string name,object value,bool supporting=true)=>Entry(name,s=>JsonSerializer.Serialize(s,value,IosJson),supporting);
                 void Line(Stream stream,JsonElement row){using(var writer=new Utf8JsonWriter(stream))row.WriteTo(writer);stream.WriteByte(10);}
-                var replaced=new HashSet<string>{"settings.json","employees.jsonl","payroll-headers.json","months.jsonl","deductions.jsonl","manifest.json"};
+                var replaced=new HashSet<string>{BackupReader.TrustFile,"settings.json","employees.jsonl","payroll-headers.json","months.jsonl","deductions.jsonl","manifest.json"};
                 if(staff!=null)replaced.Add("staff.jsonl");
                 if(book!=null)replaced.Add("books/index.json");
                 foreach(var entry in source?.Entries.AsEnumerable()??Enumerable.Empty<ZipArchiveEntry>()){
@@ -202,6 +209,14 @@ public sealed partial class Store
                     manifest["version"]=14;manifest["refundBatchCount"]=history;manifest["hasRefundDraft"]=draft;
                 }
                 changeManifest?.Invoke(manifest);
+                if(settings.Remove(A.SalaryTrust.SettingsKey,out var trust)){
+                    var data=PlistData.Unwrap(trust);
+                    var ledger=data.Length==0 ? A.SalaryTrust.Empty : A.SalaryTrust.Decode(data);
+                    manifest["version"]=15;
+                    manifest["salaryTrustEntries"]=ledger.Entries.Count;
+                    if(ledger.Version==2)manifest["contentVersion"]=11;
+                    Entry(BackupReader.TrustFile,s=>s.Write(trust));
+                }
                 Json("settings.json",settings);
                 using var combined=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                 foreach(var (name,digest) in digests){combined.AppendData(Encoding.UTF8.GetBytes(name));combined.AppendData([0]);combined.AppendData(digest);}
