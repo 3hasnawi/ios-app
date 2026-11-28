@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Automation;
 using A=SalaryDesktop.Core;
 
@@ -36,17 +37,21 @@ public partial class MainWindow
         CanvasArea.Children.Clear();PageTitle.Text=RefundTransfers;
         subpageBack=null;UpdateBackButton();
         saved??=store.Refunds().Where(b=>b.ArchiveId!="draft").ToArray();
-        var picker=Choices(saved.Select(b=>b.Date.ToString("yyyy/MM/dd")+"　·　"+b.Source+"　·　"+Arabic.Money(b.People.Sum(p=>(decimal)p.Amount))));
+        var picker=Choices(saved.Select(b=>string.Join(" · ",new[]{b.Date.ToString("yyyy/MM/dd"),b.Source,Arabic.Money(b.People.Sum(p=>(decimal)p.Amount))}.Where(v=>!string.IsNullOrWhiteSpace(v)))));
         picker.SelectedIndex=Array.FindIndex(saved.ToArray(),b=>b.Id==batch.Id);
         picker.SelectionChanged+=(_,_)=>{if(picker.SelectedIndex>=0)RefundFiles(source,month,saved[picker.SelectedIndex],saved);};
-        var start=ButtonFor("دفعة جديدة",()=>_=OpenRefundEditor(source,month,null,latestDraft:true),"\uE710");
-        var actions=Bar(Labeled("الدفعات المحفوظة",picker,270),start,ButtonFor("تعديل الدفعة",()=>_=OpenRefundEditor(source,month,batch),"\uE70F"),
-            ButtonFor("حذف الدفعة",()=>{if(Form("حذف الدفعة المحفوظة",Text(batch.Source+"　·　"+batch.Date)))
-                _=Working(()=>store.SaveRefund(batch,Path.GetDirectoryName(source.SourcePath),true),"حُذفت الدفعة.",()=>ShowPage(RefundTransfers),"delete");},"\uE74D"));
-        CanvasArea.Children.Add(RefundDocumentPanel(batch,raf=>RefundStyle(batch,raf,source),actions,this));
+        var actions=new UniformGrid();
+        AddBatchAction(actions,ButtonFor("دفعة جديدة",()=>_=OpenRefundEditor(source,month,null,latestDraft:true),"\uE710",true));
+        AddBatchAction(actions,ButtonFor("تعديل الدفعة",()=>_=OpenRefundEditor(source,month,batch),"\uE70F"),"تعديل");
+        var delete=ButtonFor("حذف الدفعة",()=>{if(Form("حذف الدفعة المحفوظة",Text(batch.Source+"　·　"+batch.Date)))
+                _=Working(()=>store.SaveRefund(batch,Path.GetDirectoryName(source.SourcePath),true),"حُذفت الدفعة.",()=>ShowPage(RefundTransfers),"delete");},"\uE74D");
+        if(delete.Content is StackPanel label && label.Children[0] is TextBlock icon)
+            icon.SetResourceReference(TextBlock.ForegroundProperty,"SystemFillColorCriticalBrush");
+        AddBatchAction(actions,delete,"حذف");
+        CanvasArea.Children.Add(RefundDocumentPanel(batch,raf=>RefundStyle(batch,raf,source),picker,actions,this));
     }
 
-    Grid RefundDocumentPanel(RefundBatch batch,Func<bool,A.GroupLetterSettings> style,Panel actions,Window owner)
+    Grid RefundDocumentPanel(RefundBatch batch,Func<bool,A.GroupLetterSettings> style,ComboBox picker,UniformGrid actions,Window owner)
     {
         var layout=new Grid();
         layout.RowDefinitions.Add(new(){Height=GridLength.Auto});
@@ -57,11 +62,11 @@ public partial class MainWindow
         var files=new Dictionary<string,Func<byte[]>>();
         var exportAll=ButtonFor("تصدير جميع الملفات",()=>_=SaveFile("إعادة مبالغ "+batch.Date.ToString("yyyy-MM-dd"),"zip",
             ()=>Package(files.ToDictionary(x=>x.Key,x=>x.Value())),owner:owner),"\uE74E");
-        actions.Children.Add(exportAll);
-        var summary=TransferSummary(("مبلغ الدفعة",Arabic.Money(batch.People.Sum(p=>(decimal)p.Amount))+" د.ع"),
+        AddBatchAction(actions,exportAll,"تصدير الكل");
+        var summary=BatchMetrics(("مبلغ الدفعة",Arabic.Money(batch.People.Sum(p=>(decimal)p.Amount))+" د.ع"),
             ("عدد المنتسبين",Arabic.Money(batch.People.Count)),
             ("المصارف",Arabic.Money(batch.People.Select(p=>A.TransferPreparation.NormalizeAccount(p.Iban)).Where(A.TransferPreparation.ValidIban).Select(iban=>iban.Substring(4,4)).Distinct().Count())));
-        layout.Children.Add(Column(summary,actions));
+        layout.Children.Add(BatchToolbar(BatchField("الدفعات المحفوظة",picker),summary,actions,180,265));
 
         var sections=new Grid();
         sections.ColumnDefinitions.Add(new(){Width=new GridLength(2,GridUnitType.Star)});

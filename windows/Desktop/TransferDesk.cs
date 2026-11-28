@@ -52,12 +52,6 @@ public partial class MainWindow
         }
     }
 
-    static Border TransferSummary(params (string Label,string Value)[] values){
-        var metrics=new UniformGrid{Columns=values.Length};
-        foreach(var (label,value) in values)metrics.Children.Add(Column(Text(label,13),Text(value,18,true)));
-        var card=Box(metrics);card.Padding=new Thickness(12,6,12,6);return card;
-    }
-
     static Button OptionsButton(Action<ContextMenu> populate)
     {
         var menu=new ContextMenu{FlowDirection=FlowDirection.RightToLeft};
@@ -84,14 +78,17 @@ public partial class MainWindow
         var dock=new DockPanel();
         DockPanel.SetDock(head,Dock.Top);dock.Children.Add(head);CanvasArea.Children.Add(dock);
         var split=batch??proposal;
+        Grid summary;
         if(split!=null){
             var before=split.Parts.Sum(p=>p.Entity.Group.Total)+split.Guarantee;
-            head.Children.Add(TransferSummary(("قيود التحويل وضمان العقود قبل الفصل",Arabic.Money(before)),
+            summary=BatchMetrics(("قبل الفصل مع الضمان",Arabic.Money(before)+" د.ع"),
                 (batch==null?"الحالية بعد الاعتماد":"الحصة الحالية",Arabic.Money(before-split.Held)),
-                (batch==null?"المقترح تأجيله":"حصة العقود المؤجلة",Arabic.Money(split.Held))));
-        }else head.Children.Add(TransferSummary(("مجموع قيود التحويل",Arabic.Money(plan.Entries.Sum(e=>e.Amount))),
-            ("المجموعات ذات المبالغ",Arabic.Money(plan.Entries.Where(e=>e.Amount>0).Select(e=>e.Group).Distinct().Count())),
-            ("الجهات والبنود ذات المبالغ",Arabic.Money(plan.Entries.Count(e=>e.Amount>0)))));
+                (batch==null?"المقترح تأجيله":"المؤجل المعتمد",Arabic.Money(split.Held)));
+        }else summary=BatchMetrics(("مجموع قيود التحويل",Arabic.Money(plan.Entries.Sum(e=>e.Amount))+" د.ع"),
+            ("مجموعات بمبالغ",Arabic.Money(plan.Entries.Where(e=>e.Amount>0).Select(e=>e.Group).Distinct().Count())),
+            ("جهات وبنود بمبالغ",Arabic.Money(plan.Entries.Count(e=>e.Amount>0))));
+        var actions=new UniformGrid();
+        Button? change=null;
         if(held && cancelled.Count>0){
             var history=GridView(("شهر الاستحقاق","Month",1.5),("المبلغ المؤجل","Amount",1.2),("تاريخ الإلغاء","Date",1.4),
                 ("ملفات مجهّزة","Prepared",1),("تحويلات مؤكدة","Confirmed",1));
@@ -128,10 +125,12 @@ public partial class MainWindow
                     Text("استقطاعات الجهات والصندوق　"+Arabic.Money(split.Held-split.Guarantee)),Text("ضمان العقود　"+Arabic.Money(split.Guarantee))))return;
                 _=Working(()=>store.UpdateBatch(s,month,proposal),"حُفظت حالة الشهر.",()=>ShowPage(batch==null?DeferredTransfers:CurrentTransfers));
             }
-            var change=ButtonFor(batch==null?"تأجيل استقطاعات العقود":"إلغاء التأجيل",()=>Guard(ChangeDeferral));
+            change=ButtonFor(batch==null?"تأجيل استقطاعات العقود":"إلغاء التأجيل",()=>Guard(ChangeDeferral),"\uE823",batch==null);
             change.IsEnabled=split!=null;
-            head.Children.Add(Bar(Text(batch==null?"الفصل غير معتمد":"الفصل معتمد",14,true),change));
             if(batch==null){
+                AddBatchAction(actions,change);
+                var state=Column(Text("شهر الاستحقاق · الفصل غير معتمد",12),Text(month,15,true));
+                head.Children.Insert(0,BatchToolbar(state,summary,actions,175,300));
                 if(proposal!=null)ShowSplitReview(dock,head,proposal);
                 else head.Children.Add(Text(issue??"لا توجد حصة عقود قابلة للفصل."));
                 return;
@@ -146,21 +145,14 @@ public partial class MainWindow
         var date=new DatePicker{SelectedDate=transferDates.GetValueOrDefault(month,DateTime.Today)};
         bool restoringDate=false;
         date.SelectedDateChanged+=(_,_)=>{if(!restoringDate && date.IsEnabled && date.SelectedDate is {} selected)transferDates[month]=selected;};
-        group.MinWidth=210*(1+appearance.Level*.05);
-        date.MinWidth=132*(1+appearance.Level*.05);
-        var filter=FilterBar(("المجموعة",group,0),("تاريخ التحويل",date,0));
-        group.Height=date.Height=36;
-        var row=(Grid)filter.Child;
-        var actions=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Bottom};
-        void AddCommand(Button button){
-            button.Height=group.Height;button.Margin=new Thickness(3,0,3,0);button.Padding=new Thickness(8,2,8,2);
-            actions.Children.Add(button);
-        }
-        Grid.SetColumn(actions,row.ColumnDefinitions.Count);
-        row.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
-        row.Children.Add(actions);
-        head.Children.Add(new ScrollViewer{Content=filter,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,
-            VerticalScrollBarVisibility=ScrollBarVisibility.Disabled});
+        var fields=new Grid();
+        fields.ColumnDefinitions.Add(new(){Width=new GridLength(1.4,GridUnitType.Star)});
+        fields.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
+        var groupField=BatchField("المجموعة",group);
+        groupField.Margin=new Thickness(0,0,5,0);
+        var dateField=BatchField("تاريخ التحويل",date);
+        fields.Children.Add(groupField);Grid.SetColumn(dateField,1);fields.Children.Add(dateField);
+        head.Children.Insert(0,BatchToolbar(fields,summary,actions,307,split==null?255:315));
         var info=Text("",13,true);var footer=Box(info);footer.Padding=new Thickness(10,5,10,5);
         DockPanel.SetDock(footer,Dock.Bottom);dock.Children.Add(footer);
         var body=new Grid();dock.Children.Add(body);
@@ -207,6 +199,7 @@ public partial class MainWindow
             if(!branch)table.Columns.RemoveAt(1);
             previousTable=table;body.Children.Add(table);
             actions.Children.Clear();
+            if(change!=null)AddBatchAction(actions,change);
 
             Action<DataGridRow,PlacementMode>? openBookActions=null;
             if(branch){
@@ -333,22 +326,22 @@ public partial class MainWindow
                 var export=ButtonFor("الكتاب وملف CSV",()=>Guard(()=>{
                     CheckSource();ExportGroup(s,month,plan,g,batch,held,date.SelectedDate??throw new InvalidDataException("حدد تاريخ التحويل."));
                 }),"\uE74E",true);
-                export.IsEnabled=rows.Length>0;AddCommand(export);
+                export.IsEnabled=rows.Length>0;AddBatchAction(actions,export,"الكتاب وCSV");
             }
             if(batch!=null && g!=A.TransferGroup.Unresolved){
                 var parts=batch.Parts.Where(p=>p.Portion(held)?.Group==g).ToList();
                 var entities=parts.Where(p=>p.Entity.PayrollRecipient==null).ToList();
                 if(entities.Count>0){
-                    AddCommand(PreviewButton("كشوف جهات التنفيذ - "+month,()=>{
+                    AddBatchAction(actions,PreviewButton("كشوف جهات التنفيذ - "+month,()=>{
                         CheckSource();
                         return Task.Run(()=>ExecutionSheetsPdf(s,entities,held));
-                    },caption:"معاينة كشوف جهات التنفيذ"));
+                    },caption:"معاينة كشوف جهات التنفيذ"),"كشوف الجهات");
                 }
                 if(parts.FirstOrDefault(p=>p.Entity.PayrollRecipient=="fundDonations") is {} fund)
-                    AddCommand(PreviewButton("كشف صندوق الشهداء - "+month,()=>{
+                    AddBatchAction(actions,PreviewButton("كشف صندوق الشهداء - "+month,()=>{
                         CheckSource();
                         return Task.Run(()=>SplitFundPdf(s,month,fund,held));
-                    },caption:"معاينة كشف الصندوق"));
+                    },caption:"معاينة كشف الصندوق"),"كشف الصندوق");
             }
             if(branch)return;
             var options=OptionsButton(menu=>{
@@ -361,7 +354,7 @@ public partial class MainWindow
                 });
                 if(!held)MenuAction(menu,"الكتب المخصصة",()=>TemplatesDesk(s,month));
             });
-            if(!held||g is A.TransferGroup.Rafidain or A.TransferGroup.OtherBanks)AddCommand(options);
+            if(!held||g is A.TransferGroup.Rafidain or A.TransferGroup.OtherBanks)AddBatchAction(actions,options);
         }
         group.SelectionChanged+=(_,_)=>Guard(Draw);
         Draw();

@@ -415,6 +415,17 @@ public partial class MainWindow : Window
         Button FindAction(DependencyObject root,string label)=>Controls<Button>(root).FirstOrDefault(b=>AutomationProperties.GetName(b)==label)
             ??throw new InvalidDataException("زر غير موجود في مسار الاختبار: "+label);
         void Click(DependencyObject root,string label)=>FindAction(root,label).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        BatchToolbarGrid CheckBatchToolbar(params string[] requiredActions){
+            UpdateLayout();
+            var toolbar=Controls<BatchToolbarGrid>(CanvasArea).Single();
+            foreach(string name in requiredActions)FindAction(toolbar,name);
+            var group=toolbar.Children.OfType<System.Windows.Controls.Primitives.UniformGrid>().Single();
+            var buttons=group.Children.Cast<Button>().ToArray();
+            if(buttons.Any(b=>b.ActualWidth<=0 || Math.Abs(b.ActualWidth-buttons[0].ActualWidth)>1 ||
+                Math.Abs(b.ActualHeight-buttons[0].ActualHeight)>1))
+                throw new InvalidDataException("أبعاد أزرار شريط الدفعة غير متساوية.");
+            return toolbar;
+        }
         async Task CheckPreview(string caption="معاينة الكشف",bool refund=false){
             var finished=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var probe=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(100)};
@@ -548,6 +559,7 @@ public partial class MainWindow : Window
                     group.SelectedIndex=(int)SalaryDesktop.Core.TransferGroup.Rafidain;
                     UpdateLayout();
                     var date=Controls<DatePicker>(CanvasArea).Single();
+                    CheckBatchToolbar("الكتاب وملف CSV","خيارات");
                     var exportButton=FindAction(CanvasArea,"الكتاب وملف CSV");
                     var options=FindAction(CanvasArea,"خيارات");
                     var y=group.TranslatePoint(new Point(),CanvasArea).Y;
@@ -614,9 +626,9 @@ public partial class MainWindow : Window
                     group.SelectedIndex=(int)SalaryDesktop.Core.TransferGroup.Rafidain;
                     await ChooseMonth(202611);
                 }else{
-                    FindAction(CanvasArea,"إلغاء التأجيل");
+                    CheckBatchToolbar("إلغاء التأجيل");
                     await ChooseMonth(202610);
-                    FindAction(CanvasArea,"تأجيل استقطاعات العقود");
+                    CheckBatchToolbar("تأجيل استقطاعات العقود");
                     if(FindAction(CanvasArea,"تأجيل استقطاعات العقود").IsEnabled && !Controls<DataGrid>(CanvasArea).Any(c=>AutomationProperties.GetName(c)=="الكتب المتأثرة بفصل العقود"))throw new InvalidDataException("تعذرت مراجعة الكتب قبل اعتماد الفصل.");
                     await ChooseMonth(202611);
                 }
@@ -625,6 +637,9 @@ public partial class MainWindow : Window
                 var saved=store.Refunds().First(b=>b.ArchiveId!="draft");
                 var picker=Controls<ComboBox>(CanvasArea).Single(c=>AutomationProperties.GetName(c)=="الدفعات المحفوظة");
                 if(picker.SelectedIndex!=0)throw new InvalidDataException("لم تفتح أحدث دفعة محفوظة.");
+                var toolbar=CheckBatchToolbar("دفعة جديدة","تعديل الدفعة","حذف الدفعة","تصدير جميع الملفات");
+                if(!Controls<TextBlock>(toolbar).Any(t=>t.Text==DisplayNumerals.Format(Arabic.Money(saved.People.Sum(p=>(decimal)p.Amount))+" د.ع")))
+                    throw new InvalidDataException("مبلغ الشريط لا يطابق الدفعة المختارة.");
                 var banks=saved.Groups();
                 var commands=Controls<Button>(CanvasArea).Select(AutomationProperties.GetName).ToArray();
                 var letters=commands.Where(n=>n.StartsWith("معاينة كتاب إعادة مبالغ")).ToArray();
