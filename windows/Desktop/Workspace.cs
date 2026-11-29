@@ -63,25 +63,57 @@ public partial class MainWindow
     string? auditFilter;
     void SearchAll(Grid? overlay=null)
     {
-        var dock=new DockPanel();var input=new TextBox();var title=Text("ابحث بالاسم أو اسم الأم أو الرقم الإحصائي أو الجهة أو الإضبارة",15);
+        const string prompt="ابحث بالاسم أو اسم الأم أو الرقم الإحصائي أو الجهة أو الإضبارة";
+        var dock=new DockPanel();var input=new TextBox();var title=Text(prompt,15);
         var top=Column(title,FilterBar(("بحث في الرواتب والملاك والاستقطاعات والأمانات",input,1)));DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
-        var list=GridView(("اسم المنتسب","Name",1.4),("مصادر المطابقة","Sources",1.6));dock.Children.Add(list);
+        var list=GridView(("اسم المنتسب","Name",1.4),("مصادر المطابقة","Sources",1.6));
+        var results=new Grid();
+        results.Children.Add(list);
+        var icon=Glyph("\uE721");
+        icon.HorizontalAlignment=HorizontalAlignment.Center;
+        var message=Text("",16,true);
+        message.TextAlignment=TextAlignment.Center;
+        message.Margin=new Thickness(0,6,0,0);
+        var progress=new ProgressBar{Height=4,Width=96,Margin=new Thickness(0,8,0,0)};
+        var feedback=Column(icon,message,progress);
+        feedback.HorizontalAlignment=HorizontalAlignment.Center;
+        feedback.VerticalAlignment=VerticalAlignment.Center;
+        feedback.IsHitTestVisible=false;
+        feedback.Visibility=Visibility.Collapsed;
+        results.Children.Add(feedback);
+        dock.Children.Add(results);
+        void ShowFeedback(string text,bool searching=false){
+            message.Text=text;
+            progress.IsIndeterminate=searching;
+            progress.Visibility=searching?Visibility.Visible:Visibility.Collapsed;
+            feedback.Visibility=text.Length==0?Visibility.Collapsed:Visibility.Visible;
+        }
         var host=overlay??CanvasArea;
         host.Children.Add(dock);
         int serial=0;
         input.TextChanged+=async (_,_)=>{
             var q=input.Text;int current=++serial;
             list.ItemsSource=null;
+            title.Text=prompt;
+            if(string.IsNullOrWhiteSpace(q)){
+                ShowFeedback("");
+                return;
+            }
+            ShowFeedback("جارٍ البحث…",true);
             await Task.Delay(180);
             if(serial!=current||!dock.IsLoaded)return;
             try{
                 var hits=await Task.Run(()=>store.SearchPeople(q));
                 if(current!=serial||!dock.IsLoaded)return;
                 list.ItemsSource=hits.Take(300);
-                var note=string.IsNullOrWhiteSpace(q)?"ابحث بالاسم أو اسم الأم أو الرقم الإحصائي أو الجهة أو الإضبارة":
-                    hits.Count>300?"تظهر أسماء أول 300 منتسب. ضيّق البحث.":$"عدد المنتسبين　{hits.Count}";
-                title.Text=note;
-            }catch(Exception e){if(current==serial&&dock.IsLoaded)Error(e);}
+                ShowFeedback(hits.Count==0?"لا توجد نتائج":"");
+                if(hits.Count>0)
+                    title.Text=hits.Count>300?"تظهر أسماء أول 300 منتسب. ضيّق البحث.":$"عدد المنتسبين　{hits.Count}";
+            }catch(Exception e){
+                if(current!=serial||!dock.IsLoaded)return;
+                ShowFeedback("تعذّر البحث");
+                Error(e);
+            }
         };
         bool opening=false;
         async Task Open(Store.SearchResult hit){

@@ -944,6 +944,36 @@ public partial class MainWindow : Window
             if(BodyViewport.VerticalOffset<=0)throw new InvalidDataException("تعذّر تمرير المحتوى.");
         }finally{Width=savedWidth;Height=savedHeight;UpdateLayout();}
         ShowPage(SearchName);
+        await Dispatcher.InvokeAsync(UpdateLayout,DispatcherPriority.ApplicationIdle);
+        var queryBox=Controls<TextBox>(CanvasArea).Single();
+        var searchProgress=Controls<ProgressBar>(CanvasArea).Single();
+        var searchList=Controls<DataGrid>(CanvasArea).Single();
+        bool ShowsSearchMessage(string text)=>Controls<TextBlock>(CanvasArea).Any(t=>t.Text==text && t.IsVisible);
+        async Task FinishSearch(){
+            var timeout=Task.Delay(TimeSpan.FromSeconds(10));
+            while(searchProgress.IsIndeterminate){
+                if(timeout.IsCompleted)throw new InvalidDataException("لم يكتمل البحث التجريبي.");
+                await Task.Delay(20);
+            }
+        }
+        queryBox.Text="اسم تجريبي غير موجود 987654321";
+        UpdateLayout();
+        if(!searchProgress.IsVisible || !ShowsSearchMessage("جارٍ البحث…"))
+            throw new InvalidDataException("لم يظهر مؤشر البحث.");
+        CaptureWindow((FrameworkElement)Content,"search-busy");
+        await FinishSearch();
+        if(searchList.Items.Count!=0 || !ShowsSearchMessage("لا توجد نتائج"))
+            throw new InvalidDataException("لم تظهر رسالة البحث الفارغ.");
+        UpdateLayout();CaptureWindow((FrameworkElement)Content,"search-empty");
+        queryBox.Text="بحث تجريبي آخر";
+        queryBox.Text=sample.Name;
+        await FinishSearch();
+        if(!searchList.Items.OfType<Store.SearchResult>().Any(r=>r.Name==sample.Name) || ShowsSearchMessage("لا توجد نتائج"))
+            throw new InvalidDataException("لم تظهر نتائج آخر عبارة بحث.");
+        queryBox.Text="بحث قبل المسح";
+        queryBox.Clear();
+        if(searchProgress.IsIndeterminate || ShowsSearchMessage("لا توجد نتائج") || searchList.Items.Count!=0)
+            throw new InvalidDataException("لم تُصفّر حالة البحث عند مسح العبارة.");
         var hit=store.SearchPeople(sample.Name).First(r=>r.Name==sample.Name);
         await OpenPerson(hit,target=>CaptureWindow(target,"employee-profile"));
         var editorMonth="تشرين الثاني 2026";
