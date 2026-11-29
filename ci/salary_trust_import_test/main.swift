@@ -72,7 +72,11 @@ let octoberReplay = try SalaryTrust.addingCash([november], period: 202610, to: l
 precondition(octoberReplay == legacy)
 let added = try SalaryTrust.addingCash([november], period: 202611, to: legacy)
 precondition(added.entries.count == 2 && added.entries[0] == old)
-var edited = added; edited.entries[1].payments = old.payments; edited.entries[1].note = "اختبار"
+var partialCashPayment = old.payments[0]
+partialCashPayment.id = UUID().uuidString
+var edited = added
+edited.entries[1].payments = [partialCashPayment]
+edited.entries[1].note = "اختبار"
 let replay = try SalaryTrust.addingCash([november], period: 202611, to: edited)
 precondition(replay == edited && replay.entries[1].remaining == 1700)
 rejected { _ = try SalaryTrust.addingCash([november,november], period: 202611, to: edited) }
