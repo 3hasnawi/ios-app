@@ -82,12 +82,14 @@ public partial class MainWindow
     {
         readonly UniformGrid actions;
         readonly double fieldWidth,metricsWidth;
+        readonly bool fitField;
 
-        public BatchToolbarGrid(FrameworkElement fields,Grid metrics,UniformGrid actions,double fieldWidth,double metricsWidth)
+        public BatchToolbarGrid(FrameworkElement fields,Grid metrics,UniformGrid actions,double fieldWidth,double metricsWidth,bool fitField=false)
         {
-            this.actions=actions;this.fieldWidth=fieldWidth;this.metricsWidth=metricsWidth;
+            this.fitField=fitField;this.actions=actions;this.fieldWidth=fieldWidth;this.metricsWidth=metricsWidth;
             for(int i=0;i<3;i++)ColumnDefinitions.Add(new());
             RowDefinitions.Add(new(){Height=GridLength.Auto});RowDefinitions.Add(new(){Height=GridLength.Auto});
+            if(fitField)RowDefinitions.Add(new(){Height=GridLength.Auto});
             fields.VerticalAlignment=actions.VerticalAlignment=VerticalAlignment.Bottom;
             Children.Add(fields);SetColumn(metrics,1);Children.Add(metrics);Children.Add(actions);
         }
@@ -101,21 +103,32 @@ public partial class MainWindow
             }
             int count=actions.Children.Count;
             double commandWidth=count*buttonWidth;
-            bool stacked=available.Width<fieldWidth+metricsWidth+commandWidth && count>0;
-            ColumnDefinitions[0].Width=new GridLength(fieldWidth,GridUnitType.Star);
+            double requiredField=fieldWidth;
+            if(fitField){
+                Children[0].Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
+                requiredField=Math.Max(fieldWidth,Math.Ceiling(Children[0].DesiredSize.Width)+6);
+            }
+            bool stacked=available.Width<requiredField+metricsWidth+commandWidth && count>0;
+            bool separateField=fitField && available.Width<requiredField+metricsWidth;
+            ColumnDefinitions[0].Width=new GridLength(requiredField,GridUnitType.Star);
             ColumnDefinitions[1].Width=new GridLength(metricsWidth,GridUnitType.Star);
             ColumnDefinitions[2].Width=new GridLength(stacked?0:commandWidth,GridUnitType.Star);
-            SetRow(actions,stacked?1:0);SetColumn(actions,stacked?0:2);SetColumnSpan(actions,stacked?3:1);
+            if(fitField){
+                SetColumnSpan(Children[0],separateField?3:1);
+                SetRow(Children[1],separateField?1:0);SetColumn(Children[1],separateField?0:1);SetColumnSpan(Children[1],separateField?3:1);
+                ((FrameworkElement)Children[1]).Margin=new Thickness(4,separateField?7:0,4,0);
+            }
+            SetRow(actions,separateField?2:stacked?1:0);SetColumn(actions,stacked?0:2);SetColumnSpan(actions,stacked?3:1);
             actions.Margin=new Thickness(0,stacked?7:0,0,0);
             actions.Columns=stacked && buttonWidth>0 ? Math.Max(1,(int)Math.Min(count,available.Width/buttonWidth)) : Math.Max(count,1);
             return base.MeasureOverride(available);
         }
     }
 
-    Border BatchToolbar(FrameworkElement fields,Grid metrics,UniformGrid actions,double fieldWidth,double metricsWidth)
+    Border BatchToolbar(FrameworkElement fields,Grid metrics,UniformGrid actions,double fieldWidth,double metricsWidth,bool fitField=false)
     {
         double scale=1+appearance.Level*.05;
-        var grid=new BatchToolbarGrid(fields,metrics,actions,fieldWidth*scale,metricsWidth*scale);
+        var grid=new BatchToolbarGrid(fields,metrics,actions,fieldWidth*scale,metricsWidth*scale,fitField);
         AutomationProperties.SetAutomationId(grid,"BatchToolbar");
         var card=Box(grid);card.Padding=new Thickness(10,7,10,7);
         return card;

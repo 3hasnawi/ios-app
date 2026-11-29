@@ -2,6 +2,24 @@
 <Application.Resources>
   <FontFamily x:Key="InterfaceFontFamily">Segoe UI</FontFamily>
   <local:DisplayNumberConverter x:Key="NumeralConverter"/>
+  <DataTemplate x:Key="SavedBankPeriodItem">
+    <StackPanel Margin="1,2">
+      <WrapPanel>
+        <TextBlock Text="{Binding Month, Converter={StaticResource NumeralConverter}}" FontWeight="SemiBold"/>
+        <TextBlock Text="{Binding Status}" Margin="8,0,8,0">
+          <TextBlock.Style><Style TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
+            <Style.Triggers><DataTrigger Binding="{Binding Confirmed}" Value="True">
+              <Setter Property="Foreground" Value="{DynamicResource SystemFillColorSuccessBrush}"/>
+              <Setter Property="FontWeight" Value="SemiBold"/>
+            </DataTrigger></Style.Triggers>
+          </Style></TextBlock.Style>
+        </TextBlock>
+      </WrapPanel>
+      <TextBlock Text="{Binding Range, Converter={StaticResource NumeralConverter}}" FlowDirection="LeftToRight"
+                 HorizontalAlignment="Right" Margin="0,2,0,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+    </StackPanel>
+  </DataTemplate>
   <DataTemplate x:Key="DisplayNumberItem"><TextBlock TextTrimming="CharacterEllipsis" Text="{Binding Converter={StaticResource NumeralConverter}}"/></DataTemplate>
   <DataTemplate x:Key="NumeralExamples">
     <TextBlock Text="{Binding}" Language="en-US" NumberSubstitution.CultureSource="Override" NumberSubstitution.CultureOverride="en-US" NumberSubstitution.Substitution="European"/>

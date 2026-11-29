@@ -1,182 +1,186 @@
 using System.Diagnostics;
-using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using Microsoft.Win32;
 using Windows.Security.Credentials.UI;
 
 namespace AnbarPayroll.Desktop;
 
-// يبقى اختيار القفل للحساب الحالي على هذه الحاسبة، خارج مجلد البيانات والنسخة المحمولة.
 internal sealed class DeviceLock
 {
-    const string Key=@"HKEY_CURRENT_USER\Software\AnbarPayroll", Value="DeviceLockSeconds";
     internal static readonly int[] Delays=[-1,0,60,300,900];
-    internal int Delay {get;private set;}
+    LockSettings settings;
+    internal int Delay=>settings.Delay;
     readonly Dictionary<Window,(UIElement Body,Visibility Visibility,string Title)> covered=[];
+    readonly Action<LockSettings> save;
+    readonly Func<Window,Task<bool>> verifyLegacy;
     Window? gate;
-    bool verifying, foreground, running, forced;
+    Action? resetFields;
+    bool foreground,running,forced,sessionLocked;
     long? leftAt;
     int session;
+    HwndSource? listener;
+    const int SessionChange=0x02B1,Lock=7,Unlock=8;
+    [DllImport("wtsapi32.dll")] static extern bool WTSRegisterSessionNotification(IntPtr window,int flags);
+    [DllImport("wtsapi32.dll")] static extern bool WTSUnRegisterSessionNotification(IntPtr window);
 
-    readonly Func<Window,Task<string?>> verify;
-    readonly Action<int> save;
-    internal bool SyncLocked => gate!=null || verifying || covered.Count!=0;
-    public DeviceLock():this(ReadDelay(),Verify,seconds=>Registry.SetValue(Key,Value,seconds,RegistryValueKind.DWord)) {}
-    internal DeviceLock(int delay,Func<Window,Task<string?>> verify,Action<int> save)
-    {
-        Delay=delay;
-        this.verify=verify;
-        this.save=save;
+    internal bool SyncLocked=>gate!=null || leftAt.HasValue || (sessionLocked && Delay>=0);
+    public DeviceLock():this(LockSettings.Read(),s=>s.Save(),VerifyLegacy){}
+    internal DeviceLock(LockSettings settings,Action<LockSettings> save,Func<Window,Task<bool>> verifyLegacy)
+        =>(this.settings,this.save,this.verifyLegacy)=(settings,save,verifyLegacy);
+
+    static async Task<bool> VerifyLegacy(Window owner){
+        if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,22000))return false;
+        return await UserConsentVerifierInterop.RequestVerificationForWindowAsync(new WindowInteropHelper(owner).EnsureHandle(),
+            "تحقّق مرة واحدة لنقل القفل السابق إلى رمز PIN خاص بالتطبيق.")==UserConsentVerificationResult.Verified;
     }
+    void Store(LockSettings next){save(next);settings=next;}
 
-    static int ReadDelay()
-    {
-        var stored=Registry.GetValue(Key,Value,null);
-        return stored switch {null=>-1,int n when Delays.Contains(n)=>n,_=>throw new InvalidDataException("تعذرت قراءة إعداد قفل التطبيق.")};
-    }
-
-    static async Task<string?> Verify(Window owner)
-    {
-        if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,22000))
-            return "يتطلب قفل Windows Hello داخل التطبيق ويندوز 11 أو أحدث.";
-        try {
-            var result=await UserConsentVerifierInterop.RequestVerificationForWindowAsync(
-                new WindowInteropHelper(owner).EnsureHandle(),"تحقق برمز الجهاز PIN أو البصمة لفتح تطبيق الرواتب أو تغيير إعداد القفل.");
-            return result switch {
-                UserConsentVerificationResult.Verified=>null,
-                UserConsentVerificationResult.Canceled=>"أُلغي التحقق.",
-                UserConsentVerificationResult.NotConfiguredForUser or UserConsentVerificationResult.DeviceNotPresent=>
-                    "أعدّ رمز PIN أو البصمة من إعدادات ويندوز ← الحسابات ← خيارات تسجيل الدخول.",
-                UserConsentVerificationResult.DisabledByPolicy=>"عطّلت سياسة الجهاز التحقق عبر Windows Hello.",
-                _=>"تعذّر التحقق. أعد المحاولة من Windows Hello."
-            };
-        }catch(Exception){return "تعذّر فتح Windows Hello. تحقّق من خيارات تسجيل الدخول في ويندوز.";}
-    }
-
-    public async Task<string?> Change(Window owner,int seconds)
-    {
-        if(!Delays.Contains(seconds))throw new ArgumentOutOfRangeException(nameof(seconds));
-        if(gate!=null || verifying || covered.Count!=0)return "افتح التطبيق أولاً.";
-        verifying=true;
-        int started=session;
-        try {
-            var error=await verify(owner);
-            if(error!=null || started!=session)return error??"أعد التحقق بعد فتح جلسة ويندوز.";
-            save(seconds);
-            Delay=seconds;
-            forced=false;
-            if(foreground || seconds<0)Reveal();
-            else Conceal();
-            return null;
-        }finally{
-            verifying=false;
-            ResumeSoon();
-        }
-    }
-
-    public bool Start()
-    {
+    public bool Start(){
         var app=Application.Current;
-        SystemEvents.SessionSwitch+=SessionChanged;
-        app.Exit+=(_,_)=>SystemEvents.SessionSwitch-=SessionChanged;
-        if(Delay>=0 && !Prompt(null))return false;
-        foreground=true;
+        listener=new HwndSource(new HwndSourceParameters("AnbarPayroll.Session"){Width=0,Height=0,WindowStyle=0});
+        listener.AddHook(SessionMessage);
+        bool registered=WTSRegisterSessionNotification(listener.Handle,0); // NOTIFY_FOR_THIS_SESSION
+        if(!registered)SystemEvents.SessionSwitch+=SessionChanged;
+        void Stop(){
+            if(registered)WTSUnRegisterSessionNotification(listener.Handle);
+            else SystemEvents.SessionSwitch-=SessionChanged;
+            listener.Dispose();
+        }
+        if(Delay>=0 && !Prompt(null,Delay)){Stop();return false;}
+        app.Exit+=(_,_)=>Stop();
+        foreground=true;running=true;
         app.Deactivated+=(_,_)=>LeftApplication();
         app.Activated+=(_,_)=>ReturnedToApplication();
-        EventManager.RegisterClassHandler(typeof(Window),FrameworkElement.LoadedEvent,
-            new RoutedEventHandler((sender,e)=>{
-                if(sender is Window w && ReferenceEquals(e.OriginalSource,w) && leftAt.HasValue)Cover(w);
-            }));
-        running=true;
+        EventManager.RegisterClassHandler(typeof(Window),FrameworkElement.LoadedEvent,new RoutedEventHandler((sender,e)=>{
+            if(sender is Window w && ReferenceEquals(w,e.OriginalSource) && leftAt.HasValue)Cover(w);
+        }));
         return true;
     }
 
-    internal void LeftApplication()
-    {
-        foreground=false;
-        if(Delay>=0)Conceal();
+    IntPtr SessionMessage(IntPtr hwnd,int msg,IntPtr reason,IntPtr data,ref bool handled){
+        if(msg==SessionChange && reason.ToInt32() is Lock or Unlock)SessionTransition(reason.ToInt32()==Lock);
+        return IntPtr.Zero;
     }
-
-    internal void ReturnedToApplication()
-    {
-        foreground=true;
-        ResumeSoon();
+    void SessionChanged(object sender,SessionSwitchEventArgs e){
+        if(e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.SessionUnlock)
+            Application.Current?.Dispatcher.InvokeAsync(()=>SessionTransition(e.Reason==SessionSwitchReason.SessionLock),DispatcherPriority.Send);
     }
-
-    void SessionChanged(object sender,SessionSwitchEventArgs args)
-    {
-        if(args.Reason!=SessionSwitchReason.SessionLock)return;
-        Application.Current?.Dispatcher.InvokeAsync(()=>{
-            session++;
-            if(Delay>=0){forced=true;Conceal();}
-        });
+    internal void SessionTransition(bool locked){
+        session++;sessionLocked=locked;
+        resetFields?.Invoke();
+        if(Delay<0)return;
+        forced=true;Conceal();
+        if(!locked){
+            foreground=foreground || Application.Current.Windows.OfType<Window>().Any(w=>w.IsActive);
+            ResumeSoon();
+        }
     }
-
-    void Cover(Window window)
-    {
+    internal void LeftApplication(){foreground=false;if(Delay>=0)Conceal();}
+    internal void ReturnedToApplication(){foreground=true;ResumeSoon();}
+    void Cover(Window window){
         if(window==gate || covered.ContainsKey(window) || window.Content is not UIElement body)return;
         covered.Add(window,(body,body.Visibility,window.Title));
         body.SetCurrentValue(UIElement.VisibilityProperty,Visibility.Hidden);
         window.SetCurrentValue(Window.TitleProperty,"تطبيق الرواتب مقفل");
     }
-
-    void Conceal()
-    {
+    void Conceal(){
         leftAt??=Stopwatch.GetTimestamp();
         foreach(Window w in Application.Current.Windows)Cover(w);
     }
-
-    void Reveal()
-    {
+    void Reveal(){
         foreach(var (window,saved) in covered){
             saved.Body.SetCurrentValue(UIElement.VisibilityProperty,saved.Visibility);
             window.SetCurrentValue(Window.TitleProperty,saved.Title);
         }
         covered.Clear();leftAt=null;
     }
-
-    void ResumeSoon()
-    {
-        if(running && leftAt.HasValue)
-            Application.Current.Dispatcher.InvokeAsync(Resume,System.Windows.Threading.DispatcherPriority.Input);
+    void ResumeSoon(){
+        if(running && leftAt.HasValue && !sessionLocked)
+            Application.Current.Dispatcher.InvokeAsync(Resume,DispatcherPriority.Input);
     }
-
-    void Resume()
-    {
-        if(!foreground || verifying || gate!=null || leftAt is not {} since)return;
+    void Resume(){
+        if(!foreground || sessionLocked || gate!=null || leftAt is not {} since)return;
         if(Delay>=0 && (forced || Stopwatch.GetElapsedTime(since)>=TimeSpan.FromSeconds(Delay))){
             var windows=Application.Current.Windows.OfType<Window>();
-            var owner=windows.FirstOrDefault(w=>w.IsActive)??windows.LastOrDefault(w=>w.IsVisible && w.IsEnabled);
+            var owner=windows.FirstOrDefault(w=>w.IsActive && w.IsEnabled)??windows.LastOrDefault(w=>w.IsVisible && w.IsEnabled);
             if(owner==null)return;
-            if(!Prompt(owner)){Application.Current.Shutdown();return;}
+            if(!Prompt(owner,Delay)){Application.Current.Shutdown();return;}
         }
-        forced=false;
-        if(foreground)Reveal();
+        if(!sessionLocked && foreground){forced=false;Reveal();}
     }
 
-    bool Prompt(Window? owner)
-    {
-        var message=new TextBlock{Text="استخدم رمز الجهاز PIN أو البصمة المسجّلة في Windows Hello.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,10,0,16)};
-        var unlock=new Button{Content="فتح باستخدام Windows Hello",IsDefault=true,Padding=new Thickness(14,8,14,8)};
-        var panel=new StackPanel{Margin=new Thickness(20)};
-        panel.Children.Add(new TextBlock{Text="تطبيق الرواتب مقفل",FontSize=20,FontWeight=FontWeights.Bold});
-        panel.Children.Add(message);panel.Children.Add(unlock);
-        var dialog=new Window{Title="قفل التطبيق",Owner=owner,Width=360,SizeToContent=SizeToContent.Height,
-            ResizeMode=ResizeMode.NoResize,WindowStartupLocation=owner==null?WindowStartupLocation.CenterScreen:WindowStartupLocation.CenterOwner,Content=panel};
-        gate=dialog;
+    public bool Change(Window owner,int seconds,bool replace=false){
+        if(!Delays.Contains(seconds))throw new ArgumentOutOfRangeException(nameof(seconds));
+        if(SyncLocked)return false;
+        bool ok=Prompt(owner,seconds,replace);
+        if(ok && !sessionLocked && foreground){forced=false;Reveal();}
+        ResumeSoon();
+        return ok;
+    }
+
+    bool Prompt(Window? owner,int seconds,bool replace=false){
+        bool legacy=Delay>=0 && settings.Pin==null;
+        bool enrolling=Delay<0 || replace || legacy;
+        bool existing=settings.Pin!=null;
+        var panel=new StackPanel{Margin=new Thickness(22)};
+        var dialog=new Window{Owner=owner,Title="قفل التطبيق",Content=panel,FlowDirection=FlowDirection.RightToLeft,
+            Width=364,SizeToContent=SizeToContent.Height,ResizeMode=ResizeMode.NoResize,ShowInTaskbar=owner==null,
+            WindowStartupLocation=owner==null?WindowStartupLocation.CenterScreen:WindowStartupLocation.CenterOwner};
+        string heading=enrolling?"تعيين رمز التطبيق":seconds==Delay?"تطبيق الرواتب مقفل":"تأكيد تغيير إعداد القفل";
+        panel.Children.Add(new TextBlock{Text=heading,FontSize=20,FontWeight=FontWeights.Bold});
+        PasswordBox Field(string label){
+            panel.Children.Add(new TextBlock{Text=label,Margin=new Thickness(0,12,0,3)});
+            var box=new PasswordBox{MaxLength=12,MinHeight=34,FlowDirection=FlowDirection.LeftToRight,
+                HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center};
+            System.Windows.Automation.AutomationProperties.SetName(box,label);
+            panel.Children.Add(box);return box;
+        }
+        var current=existing?Field("رمز التطبيق PIN"):null;
+        var next=enrolling?Field("الرمز الجديد (6 إلى 12 رقماً)"):null;
+        var repeat=enrolling?Field("تأكيد الرمز الجديد"):null;
+        var message=new TextBlock{Text=legacy?"قفل Windows Hello مفعّل. أكّد هويتك مرة واحدة لاعتماد الرمز الجديد.":"",
+            TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,7,0,7)};
+        var submit=new Button{Content=enrolling?"حفظ الرمز":seconds==Delay?"فتح التطبيق":"تأكيد",IsDefault=true,MinHeight=36};
+        panel.Children.Add(message);panel.Children.Add(submit);
         bool approved=false;
-        unlock.Click+=async (_,_)=>{
-            unlock.IsEnabled=false;
-            int started=session;
-            var error=await verify(dialog);
-            if(!dialog.IsVisible)return;
-            if(error==null && started==session){approved=true;dialog.DialogResult=true;return;}
-            message.Text=error??"أعد التحقق بعد فتح جلسة ويندوز.";
-            unlock.IsEnabled=true;
+        void Clear(){current?.Clear();next?.Clear();repeat?.Clear();}
+        gate=dialog;
+        resetFields=()=>{Clear();message.Text="أدخل الرمز بعد العودة إلى جلسة ويندوز.";};
+        dialog.ContentRendered+=(_,_)=>{(current??next)?.Focus();};
+        submit.Click+=async (_,_)=>{
+            if(sessionLocked || !submit.IsEnabled)return;
+            submit.IsEnabled=false;
+            try {
+                int started=session;
+                if(existing){
+                    var pin=settings.Pin!;
+                    long now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                    if(pin.RetryAfter>now){message.Text=$"أعد المحاولة بعد {pin.RetryAfter-now} ثانية.";return;}
+                    if(!pin.Matches(AppPin.Digits(current!.Password))){
+                        Store(settings with{Pin=pin.Rejected(now)});current.Clear();current.Focus();message.Text="رمز التطبيق غير صحيح.";return;
+                    }
+                }
+                var credential=settings.Pin;
+                if(enrolling){
+                    var digits=AppPin.Digits(next!.Password);
+                    if(!AppPin.Valid(digits)){message.Text="أدخل رمزاً من 6 إلى 12 رقماً.";return;}
+                    if(digits!=AppPin.Digits(repeat!.Password)){message.Text="تأكيد الرمز غير مطابق.";repeat.Clear();return;}
+                    if(legacy && !await verifyLegacy(dialog)){message.Text="يلزم التحقق من القفل السابق لحفظ الرمز.";return;}
+                    if(!dialog.IsVisible || started!=session || sessionLocked)return;
+                    credential=AppPin.Create(digits);
+                }else if(credential is {Failures:>0})credential=credential with{Failures=0,RetryAfter=0};
+                if(seconds<0)credential=null;
+                var accepted=new LockSettings(seconds,credential);
+                if(accepted!=settings)Store(accepted);
+                Clear();approved=true;dialog.DialogResult=true;
+            }catch(Exception){message.Text="تعذّر إكمال التحقق أو حفظ إعداد القفل.";}
+            finally{submit.IsEnabled=true;}
         };
-        try {return dialog.ShowDialog()==true && approved;}
-        finally{gate=null;}
+        try{return dialog.ShowDialog()==true && approved;}
+        finally{Clear();resetFields=null;gate=null;}
     }
 }

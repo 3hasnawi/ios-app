@@ -792,6 +792,29 @@ public partial class MainWindow : Window
                     throw new InvalidDataException("يجب أن تبقى حركات المطابقة بترتيب احتساب الرصيد.");
                 var toolbar=CheckBatchToolbar("خيارات");
                 CheckBankIcons(toolbar);
+                var savedPeriod=Controls<ComboBox>(toolbar).Single();
+                if(savedPeriod.SelectedItem is SavedBankPeriodItem shown){
+                    static IEnumerable<TextBlock> VisualLabels(DependencyObject node){
+                        if(node is TextBlock label)yield return label;
+                        for(int i=0;i<VisualTreeHelper.GetChildrenCount(node);i++)
+                            foreach(var child in VisualLabels(VisualTreeHelper.GetChild(node,i)))yield return child;
+                    }
+                    var originalMax=CanvasArea.MaxWidth;
+                    try{
+                        foreach(var width in new[]{628d,840d,originalMax}){
+                            CanvasArea.MaxWidth=width;UpdateLayout();
+                            var label=VisualLabels(savedPeriod).Single(t=>t.Text==DisplayNumerals.Format(shown.Range));
+                            var bounds=label.TransformToAncestor(savedPeriod).TransformBounds(new Rect(label.RenderSize));
+                            var arrow=VisualLabels(savedPeriod).Single(t=>t.Text=="\uE70D");
+                            var arrowBounds=arrow.TransformToAncestor(savedPeriod).TransformBounds(new Rect(arrow.RenderSize));
+                            if(bounds.Left<0 || bounds.Right>savedPeriod.ActualWidth+1 || bounds.IntersectsWith(arrowBounds) || label.ActualWidth+1<label.DesiredSize.Width)
+                                throw new InvalidDataException("مدى الفترة المحفوظة لا يظهر كاملاً في حقل الاختيار.");
+                            var state=VisualLabels(savedPeriod).Single(t=>t.Text==shown.Status);
+                            if(shown.Confirmed && !Equals(state.Foreground,savedPeriod.FindResource("SystemFillColorSuccessBrush")))
+                                throw new InvalidDataException("حالة الفترة المعتمدة لا تستخدم لون الاعتماد.");
+                        }
+                    }finally{CanvasArea.MaxWidth=originalMax;UpdateLayout();}
+                }
                 var options=FindAction(toolbar,"خيارات");
                 options.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 var menu=options.ContextMenu!;

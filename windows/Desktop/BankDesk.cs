@@ -151,19 +151,30 @@ public partial class MainWindow
         dock.Children.Add(table);
     }
 
+    sealed record SavedBankPeriodItem(string Month,string Range,bool Confirmed)
+    {
+        public string Status=>Confirmed?"معتمدة":"قيد المطابقة";
+        public override string ToString()=>$"{Month} · {Range} · {Status}";
+    }
+
     void Reconciliation(Grid host,A.BackupSnapshot source,string month,Func<bool> current)
     {
         var periods=A.BankReconciliation.ReadFromBackup(source).OrderByDescending(p=>p.Start).ToList();
         var dock=new DockPanel();host.Children.Add(dock);
-        var picker=Choices(periods.Select(p=>$"{p.Month}　·　{p.Start:yyyy/MM/dd} – {p.End:yyyy/MM/dd}　·　{(p.IsConfirmed?"معتمدة":"قيد المطابقة")}"));
+        var picker=new ComboBox{
+            ItemsSource=periods.Select(p=>new SavedBankPeriodItem(p.Month,
+                FormattableString.Invariant($"{p.Start:yyyy/MM/dd} – {p.End:yyyy/MM/dd}"),p.IsConfirmed)).ToList(),
+            ItemTemplate=(DataTemplate)FindResource("SavedBankPeriodItem"),Padding=new Thickness(7,3,7,3)
+        };
         var match=periods.FindIndex(p=>p.Id==bankPeriodId);if(match<0)match=periods.FindIndex(p=>p.Month==month);picker.SelectedIndex=match<0?(periods.Count>0?0:-1):match;
         A.BankPeriod? Period()=>picker.SelectedIndex>=0?periods[picker.SelectedIndex]:null;
         var detail=Text("",13);
         var statusIcon=Glyph("");AlignBatchIcon(statusIcon);
-        var periodDetail=Bar(statusIcon,detail);
+        var statusText=Text("",13,true);statusText.Margin=new Thickness(4,0,4,0);
+        var periodDetail=Bar(statusIcon,statusText,detail);
         var ops=new UniformGrid();
         var metrics=new Grid();
-        var head=Column(BatchToolbar(BatchField("الفترة المحفوظة",picker),metrics,ops,200,410),periodDetail);
+        var head=Column(BatchToolbar(BatchField("الفترة المحفوظة",picker),metrics,ops,240,410,fitField:true),periodDetail);
         DockPanel.SetDock(head,Dock.Top);dock.Children.Add(head);
         var table=GridView(("تاريخ المصرف","Date",1),("البيان","Description",2),("الحركة","Direction",.85),("المبلغ","Value",1),("الرصيد","Balance",1));
         table.CanUserSortColumns=false;
@@ -187,7 +198,9 @@ public partial class MainWindow
             var totals=A.BankReconciliation.Calculate(p);
             periodDetail.Visibility=Visibility.Visible;statusIcon.Text=p.IsConfirmed?"\uE73E":"\uE823";
             statusIcon.SetResourceReference(TextBlock.ForegroundProperty,p.IsConfirmed?"SystemFillColorSuccessBrush":"SystemFillColorCautionBrush");
-            detail.Text=(p.IsConfirmed?"معتمدة":"قيد المطابقة")+"　·　تمويل الفترة　"+Arabic.Money(totals.Funding)+"　·　عدد الحركات　"+p.Movements.Count;
+            statusText.Text=p.IsConfirmed?"معتمدة":"قيد المطابقة";
+            statusText.SetResourceReference(TextBlock.ForegroundProperty,p.IsConfirmed?"SystemFillColorSuccessBrush":"TextFillColorSecondaryBrush");
+            detail.Text="تمويل الفترة　"+Arabic.Money(totals.Funding)+"　·　عدد الحركات　"+p.Movements.Count;
             if(totals.Balance!=0 && totals.OutstandingRefunds.Count>0)
                 detail.Text+="　·　المتبقي من المبالغ المسترجعة　"+Arabic.Money(totals.OutstandingRefunds.Sum(r=>r.Remaining));
             if(p.Movements.Count==0)detail.Text+="　·　أضف حركة لمعاينة الكشف وتصديره.";

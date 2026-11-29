@@ -89,19 +89,26 @@ public partial class MainWindow
         var lockTime=Choices(["متوقف","فوراً","بعد دقيقة","بعد 5 دقائق","بعد 15 دقيقة"]);
         AutomationProperties.SetName(lockTime,"قفل التطبيق");
         lockTime.SelectedIndex=Array.IndexOf(DeviceLock.Delays,deviceLock.Delay);
-        var lockStatus=Text("فتح برمز الجهاز PIN أو البصمة عبر Windows Hello.",14);
-        lockTime.SelectionChanged+=async (_,_)=>{
-            if(lockTime.SelectedIndex<0)return;
+        string LockHelp()=>deviceLock.Delay<0?"اختر مدة لتفعيل القفل وتعيين رمز PIN خاص بالتطبيق.":
+            "يتطلب فتح التطبيق والعودة بعد Win+L رمز التطبيق. المدة تخص الانتقال إلى تطبيق آخر.";
+        var lockStatus=Text(LockHelp(),14);
+        var changePin=ButtonFor("تغيير رمز التطبيق",()=>Guard(()=>deviceLock.Change(this,deviceLock.Delay,true)),"\uE72E");
+        changePin.IsEnabled=deviceLock.Delay>=0;
+        lockTime.SelectionChanged+=(_,_)=>{
+            if(lockTime.SelectedIndex<0 || !lockTime.IsEnabled)return;
             int seconds=DeviceLock.Delays[lockTime.SelectedIndex];
-            if(seconds==deviceLock.Delay || !lockTime.IsEnabled)return;
+            if(seconds==deviceLock.Delay)return;
             lockTime.IsEnabled=false;
             try{
-                string? error=await deviceLock.Change(this,seconds);
-                lockStatus.Text=error??(seconds<0?"قفل التطبيق متوقف.":"القفل مفعّل عند الفتح وعند العودة بعد المدة المختارة.");
+                deviceLock.Change(this,seconds);
+                lockStatus.Text=LockHelp();
             }catch(Exception){lockStatus.Text="تعذّر حفظ إعداد القفل على هذا الجهاز.";}
-            finally{lockTime.SelectedIndex=Array.IndexOf(DeviceLock.Delays,deviceLock.Delay);lockTime.IsEnabled=true;}
+            finally{
+                lockTime.SelectedIndex=Array.IndexOf(DeviceLock.Delays,deviceLock.Delay);
+                changePin.IsEnabled=deviceLock.Delay>=0;lockTime.IsEnabled=true;
+            }
         };
-        var security=SettingsCard(titles[3],"\uE72E",lockTime,lockStatus);
+        var security=SettingsCard(titles[3],"\uE72E",lockTime,changePin,lockStatus);
         var update=SettingsCard(titles[4],"\uE895",StorageRow("الإصدار المثبّت",WindowsRelease.DisplayVersion(InstalledVersion)),
             SettingsActions(ButtonFor("التحقق من تحديث",()=>_=CheckForUpdate(true),"\uE895")));
         Border[] cards=[backup,AppearanceSettings(),storage,security,update];
