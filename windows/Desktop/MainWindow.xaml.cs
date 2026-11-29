@@ -39,7 +39,7 @@ public partial class MainWindow : Window
         (TransfersName,"كتب المصارف ودفعات الشهر","\uE8AB"),(AuditName,"حالات المراجعة والتغييرات","\uEA8F"),
         (TrustName,"المنتسبون وحالات الصرف","\uE77B"),(FundingName,"تفصيل المبالغ ومطابقتها","\uE825"),
         (CommandName,"استقطاعات القيادة للشهر","\uE8A5"),(HealthName,"المشتركون والمبالغ غير المنتظمة","\uE95E"),(FundName,"الاستقطاعات حسب الفئة","\uE8A5"),
-        (FoodName,"عقد الإطعام وتفاصيل النسبة","\uE8EA")];
+        (GroupAgencyName,"قوائم الجهات ومجاميعها حسب كتاب التحويل","\uE8A5"),(FoodName,"عقد الإطعام وتفاصيل النسبة","\uE8EA")];
     private List<string> pins=Cards.Take(4).Select(x=>x.Name).ToList();
     private readonly DispatcherTimer debounce=new(){Interval=TimeSpan.FromMilliseconds(220)};
     private int generation,offset;private const int PageSize=150;

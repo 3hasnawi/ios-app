@@ -9,7 +9,7 @@ public partial class MainWindow
 {
     const string FundingName="المصروفات والتمويل", CommandName="استقطاعات القيادة", TrustName="أمانات الرواتب", HealthName="الرعاية الصحية", FundName="صندوق الشهداء", AuditName="تدقيق الرواتب", SearchName="البحث الشامل", TransfersName="ملفات التحويل";
     const string FoodName="شركة عراق الجوال";
-    static readonly string[] WorkPages=[FundingName,CommandName,TrustName,HealthName,FundName,FoodName,AuditName,SearchName,TransfersName];
+    static readonly string[] WorkPages=[GroupAgencyName,FundingName,CommandName,TrustName,HealthName,FundName,FoodName,AuditName,SearchName,TransfersName];
     static A.ReportAssets Fonts()
     {
         string dir=Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
@@ -142,6 +142,13 @@ public partial class MainWindow
                 var history=saved.Batches.Where(b=>b.ArchiveId!="draft").ToArray();
                 if(history.Length>0)RefundFiles(saved.Source,month,history[0],history);
                 else await OpenRefundEditor(saved.Source,month,saved.Batches.FirstOrDefault(b=>b.ArchiveId=="draft"),hasHistory:false);
+                return;
+            }
+            if(key==GroupAgencyName){
+                var data=await LoadTransferMonth(revision!,month);
+                if(requestGeneration!=generation || revision!=store.Active)return;
+                CanvasArea.Children.Remove(loading);
+                AgencyBookDesk(data);
                 return;
             }
             if(key is CurrentTransfers or DeferredTransfers){

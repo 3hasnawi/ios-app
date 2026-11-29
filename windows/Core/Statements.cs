@@ -61,6 +61,7 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
             reference!=""?reference:string.Join(" | ",rows.Select(r=>r.Reference).Where(s=>s!="").Distinct()),paid,partial);
     }
     static string Display(object? v)=>WebUtility.HtmlEncode(v switch{decimal d=>Arabic.Money(d),_=>v?.ToString()??""});
+    public string? GroupBookTitle { get; init; }
     public bool Landscape=>Person!=""||Sheets.Count==1&&Sheets[0].Command;
     public string Html()
     {
@@ -78,7 +79,9 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
         string footer=Person==""?"( قيادة شرطة محافظة الانبار - قسم الحسابات )":"كشف الاستقطاعات";
         var stamp=Arabic.Eastern(DateTime.Now.ToString("yyyy/MM/dd HH:mm",CultureInfo.InvariantCulture));
         b.Append("; @bottom-right{content:'"+footer+"';font:bold 8.5pt Arial;color:#444}@bottom-center{content:'صفحة ' counter(page,arabic-indic) ' من ' counter(pages,arabic-indic);font:8.5pt Arial;color:#444}@bottom-left{content:'"+stamp+"';font:8.5pt Arial;color:#444}");
-        b.Append("}@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}body,section{background:white;margin:0;padding:0;max-width:none}}</style>");
+        b.Append("}@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}body,section{background:white;margin:0;padding:0;max-width:none}}");
+        if(GroupBookTitle!=null)b.Append("section{break-after:auto;margin-bottom:8pt}.grand{break-inside:avoid;background:#deebf7;padding:7pt;font-weight:bold}.agency tbody tr:nth-last-child(2){break-after:avoid}");
+        b.Append("</style>");
         void Table(Sheet s,bool entity){
             bool agency=entity && s.Columns.Length==5 && s.AmountColumn==3;
             b.Append(agency?"<table class='agency'>":"<table>");
@@ -99,7 +102,7 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
                 b.Append("</colgroup>");
             }
             b.Append("<thead>");
-            if(entity)b.Append($"<tr><th class='org' colspan='{s.Columns.Length}'>{Display(Header)}</th></tr><tr><th class='title' colspan='{s.Columns.Length}'>{Display(s.Title)}</th></tr>");
+            if(entity)b.Append($"<tr><th class='org' colspan='{s.Columns.Length}'>{Display(Header)}{(GroupBookTitle==null?"":" · "+Display(GroupBookTitle))}</th></tr><tr><th class='title' colspan='{s.Columns.Length}'>{Display(s.Title)}</th></tr>");
             b.Append("<tr>");foreach(var c in s.Columns)b.Append("<th>"+Display(c)+"</th>");b.Append("</tr></thead><tbody>");
             foreach(var row in s.Rows){b.Append("<tr>");foreach(var value in row)b.Append((value is decimal?"<td class=num>":"<td>")+Display(value)+"</td>");b.Append("</tr>");}
             if(!s.ShowTotal){b.Append("</tbody></table>");return;}
@@ -113,6 +116,7 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
             foreach(var s in Sheets.Skip(i).Take(4))Table(s,false);b.Append("</div>");
             if(i+4>=Sheets.Count){b.Append($"<div class='banner'>{(Partial?"مجموع القيود المتوفرة":"المجموع الكلي للاستقطاعات")}　{Display(Sheets.Sum(s=>s.Total))}</div>");if(Partial)b.Append("<p class='warn'>توجد أشهر غير متحققة؛ المجموع للقيود المتوفرة فقط.</p>");b.Append("<p>التدقيق</p>");}b.Append("</section>");
         }
+        if(GroupBookTitle!=null)b.Append("<div class=grand>المجموع العام للجهات المحددة　"+Display(Sheets.Sum(s=>s.Total))+"</div>");
         return b.Append("</html>").ToString();
     }
     public void Excel(string file)

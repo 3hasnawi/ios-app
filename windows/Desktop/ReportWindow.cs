@@ -22,7 +22,7 @@ internal sealed class ReportWindow : Window
     string PdfPath=>Path.Combine(folder,fileName+".pdf");
 
     public ReportWindow(Statement report)
-        :this("معاينة الكشف",report.Person==""?(report.Sheets.FirstOrDefault()?.Name??"الكشف"):"كشف استقطاعات "+report.Person)
+        :this("معاينة الكشف",report.GroupBookTitle??(report.Person==""?(report.Sheets.FirstOrDefault()?.Name??"الكشف"):"كشف استقطاعات "+report.Person))
     {
         AddWorkbook(report.Excel);
         Loaded+=async (_,_)=>await LoadPreview(report,null);
