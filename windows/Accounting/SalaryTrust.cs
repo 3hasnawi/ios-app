@@ -8,7 +8,7 @@ namespace SalaryDesktop.Core;
 // صيغة JSON نفسها في الآيفون داخل قيمة بيانات plist في settings.json.
 public sealed record SalaryTrustPayment(string Id, long Amount, string BookNumber, string BookDate, string Note);
 public sealed record SalaryTrustEntry(string Id, string Name, string Rank, string Workplace, int Year, int Month,
-    long Amount, string CaseStatus, string Note, string ImportedStatus, bool LegacyPaid, bool ReviewPending, IReadOnlyList<SalaryTrustPayment> Payments, IReadOnlyList<string>? BookIds = null, string? ImportedPaymentDate = null);
+    long Amount, string CaseStatus, string Note, string ImportedStatus, bool LegacyPaid, bool ReviewPending, IReadOnlyList<SalaryTrustPayment> Payments, IReadOnlyList<string>? BookIds = null, string? ImportedPaymentDate = null, bool? LocallyManaged = null);
 public sealed record SalaryTrustLedger(int Version, IReadOnlyList<SalaryTrustEntry> Entries, bool OpeningImported);
 public enum SalaryTrustFilter { All, Unfinished, Unpaid, Partial, Paid, Review }
 
@@ -16,7 +16,7 @@ public static class SalaryTrust
 {
     public const string SettingsKey = "salaryTrustLedgerV1";
     public const long Maximum = 9_007_199_254_740_991;
-    public const int OpeningCutoff = 202609;
+    public const int FirstCashMonth = 202611;
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     public static SalaryTrustLedger Empty => new(1, [], false);
 
@@ -34,7 +34,7 @@ public static class SalaryTrust
                 !keys.Add($"{e.Year}-{e.Month}|{PersonProfiles.Key(e.Name)}") || (e.LegacyPaid && e.Payments.Count != 0) || (e.ReviewPending && (e.LegacyPaid || e.Payments.Count != 0)))
                 throw new InvalidDataException("سجل أمانة غير صالح أو مكرر؛ لم تُحفظ التغييرات.");
             if(e.ImportedPaymentDate?.Length>300)throw new InvalidDataException("تاريخ صرف الأمانة طويل.");
-            if(ledger.Version==2){
+            if(ledger.Version==2 && e.LocallyManaged != true){
                 var key=PersonProfiles.Key(e.ImportedStatus);bool paidState=new[]{"صرف","مصروف","مصروف بالكامل","تم الصرف"}.Select(PersonProfiles.Key).Contains(key);
                 bool unpaid=new[]{"","غير مصروف","لم يصرف","لم يتم الصرف"}.Select(PersonProfiles.Key).Contains(key);
                 if(e.Payments.Count!=0||e.LegacyPaid!=paidState||e.ReviewPending!=( !unpaid && !paidState))throw new InvalidDataException("حالة الأمانة لا تطابق ملف الاستيراد.");
@@ -56,6 +56,54 @@ public static class SalaryTrust
             total += e.Amount;
         }
     }
+    public static string Key(SalaryTrustEntry entry) => $"{entry.Year}-{entry.Month}|{PersonProfiles.Key(entry.Name)}";
+
+    public static SalaryTrustLedger AddPayrollCash(SalaryTrustLedger ledger, int period, IEnumerable<Employee> employees)
+    {
+        if (period < FirstCashMonth) return ledger;
+        var previous = ledger.Entries.ToDictionary(Key);
+        var seen = new HashSet<string>();
+        var additions = new List<SalaryTrustEntry>();
+        foreach (var person in employees)
+        {
+            var details = person.Details == null ? null : JsonSerializer.Deserialize<Dictionary<string,string>>(person.Details);
+            var method = PayrollAnalysis.Normalize(details?.GetValueOrDefault("طريقة الدفع") ?? "");
+            if (!method.Contains("كاش") && !method.Contains("نقد")) continue;
+            if (new[] { "بطاق", "كارت", "ماستر" }.Any(method.Contains) || person.Net is not decimal amount ||
+                amount < 0 || amount > Maximum || decimal.Truncate(amount) != amount)
+                throw new InvalidDataException("تحقّق من طريقة الدفع وصافي راتب الكاش.");
+            if (amount == 0) continue;
+            var entry = new SalaryTrustEntry(Guid.NewGuid().ToString(), person.Name, person.Rank, person.Workplace,
+                period / 100, period % 100, (long)amount, CashSalaryListPreparation.CaseStatus(person) ?? "",
+                "", "", false, false, [], LocallyManaged:true);
+            var key = Key(entry);
+            if (!seen.Add(key)) throw new InvalidDataException("توجد قيود كاش مكررة في الشهر.");
+            if (previous.TryGetValue(key, out var prior)) {
+                if (prior.Amount != entry.Amount) throw new InvalidDataException("اختلف صافي الكاش عن الأمانة المحفوظة. راجع كشف الشهر.");
+            } else additions.Add(entry);
+        }
+        if (additions.Count == 0) return ledger;
+        var result = ledger with { Entries = ledger.Entries.Concat(additions).ToArray() };
+        Validate(result);
+        return result;
+    }
+
+    public static SalaryTrustLedger ReplaceSpreadsheet(SalaryTrustLedger incoming, SalaryTrustLedger old)
+    {
+        var previous = old.Entries.ToDictionary(Key);
+        bool Managed(SalaryTrustEntry e) => e.LocallyManaged == true || e.Payments.Count > 0;
+        var rows = new List<SalaryTrustEntry>();
+        foreach (var entry in incoming.Entries) {
+            if (previous.Remove(Key(entry), out var prior))
+                rows.Add(Managed(prior) ? prior with { LocallyManaged = true } : entry with { Id = prior.Id, BookIds = prior.BookIds });
+            else rows.Add(entry);
+        }
+        rows.AddRange(previous.Values.Where(Managed).Select(e => e with { LocallyManaged = true }));
+        var result = incoming with { Entries = rows };
+        Validate(result);
+        return result;
+    }
+
     /// تاريخ ميلادي مدني yyyy-MM-dd بين 1900 و2200 (مطابق لـ validDate في الآيفون).
     public static bool ValidDate(string text) =>
         text.Length == 10 && DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) && date.Year is >= 1900 and <= 2200;
@@ -104,6 +152,7 @@ public static class SalaryTrust
         if (ledger.Entries.SelectMany(e => e.BookIds ?? []).Any(id => !Guid.TryParse(id, out var bookId) || !ids.Contains(bookId)))
             throw new InvalidDataException("كتاب مرتبط بأحد قيود الأمانات غير موجود في الأرشيف؛ لم تُحفظ النسخة.");
     }
+    public static string PaymentDates(SalaryTrustEntry e) => string.Join("، ", new[]{e.ImportedPaymentDate}.Concat(e.Payments.Select(p=>p.BookDate)).Where(x=>!string.IsNullOrWhiteSpace(x)).Distinct());
     public static long Paid(SalaryTrustEntry e) => e.LegacyPaid ? e.Amount : e.Payments.Sum(p => p.Amount);
     public static long Remaining(SalaryTrustEntry e) => e.Amount - Paid(e);
     public static byte[] Encode(SalaryTrustLedger ledger) { Validate(ledger); return JsonSerializer.SerializeToUtf8Bytes(ledger, Json); }

@@ -36,7 +36,37 @@ static class AccountingTests
         Console.WriteLine($"Indexed person lookup: {elapsed.Elapsed.TotalMilliseconds:F1} ms");
         Console.WriteLine($"Fictional stress archive {size:N0} bytes; {clock.Elapsed.TotalSeconds:F1} seconds");
     }
+    static void TrustCashCycle(string dir,Action<bool,string> check) {
+        var store=new Store(Path.Combine(dir,"trust-cash-cycle"));
+        const string october="تشرين الأول 2026", november="تشرين الثاني 2026";
+        var prior=new A.SalaryTrustEntry(Guid.NewGuid().ToString(),"اسم سابق","رتبة","قسم",2026,10,2000,"","","غير مصروف",false,false,[]);
+        store.ImportTrust(new(2,[prior],true),null);
+        A.Employee Person(string month,string method,string name)=>new(month,name,"رتبة","قسم",1000,null,
+            JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string,string>{{"طريقة الدفع",method}}),null);
+        A.PayrollImportPreview Payroll(string month)=>new(month,[Person(month,"كاش","اسم تجريبي"),Person(month,"بطاقة","اسم آخر")],[],[]);
+        store.ApplyExcel(Payroll(october),store.Active);
+        check(A.SalaryTrust.ReadFromBackup(store.Snapshot()).Entries.Single().Id==prior.Id,"October payroll leaves existing trust intact");
+        store.ApplyExcel(Payroll(november),store.Active);
+        var snapshot=store.Snapshot(); var rows=A.SalaryTrust.ReadFromBackup(snapshot).Entries;
+        var cash=rows.Single(e=>e.Month==11);
+        check(rows.Count==2 && cash.Name=="اسم تجريبي" && cash.Amount==1000,"November adds only cash net");
+        var payment=new A.SalaryTrustPayment(Guid.NewGuid().ToString(),300,"","2026-11-29","اختبار");
+        store.EditTrust(snapshot,cash with {Payments=[payment],Note="اختبار"});
+        store.ApplyExcel(Payroll(november),store.Active);
+        check(store.AddSavedTrustCash(store.Snapshot(),november)==0,"manual recovery and payroll reimport are idempotent");
+        store.ImportTrust(new(2,[prior],true),store.Active);
+        var reopened=new Store(Path.Combine(dir,"trust-cash-portable"));reopened.Import(store.Archive);
+        var recovered=A.SalaryTrust.ReadFromBackup(reopened.Snapshot()).Entries.Single(e=>e.Month==11);
+        check(recovered.Id==cash.Id && recovered.Payments.Single()==payment && A.SalaryTrust.Remaining(recovered)==700,"partial payment survives Excel and backup round trip");
+        var rest=payment with {Id=Guid.NewGuid().ToString(),Amount=700};
+        reopened.EditTrust(reopened.Snapshot(),recovered with {Payments=[payment,rest]});
+        check(A.SalaryTrust.Remaining(A.SalaryTrust.ReadFromBackup(reopened.Snapshot()).Entries.Single(e=>e.Month==11))==0,"second payment settles the balance");
+        var revision=reopened.Active;
+        try { reopened.EditTrust(reopened.Snapshot(),recovered with {Payments=[payment,rest with {Amount=701}]});throw new Exception("overpayment accepted"); }
+        catch(InvalidDataException){check(reopened.Active==revision,"overpayment rejected atomically");}
+    }
     public static void Run(string dir, Action<bool,string> check){
+        TrustCashCycle(dir,check);
         string[] periods=["أيلول 2026","تشرين الأول 2026","تشرين الثاني 2026"];
 
         {

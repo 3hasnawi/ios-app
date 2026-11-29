@@ -64,8 +64,21 @@ let legacyRestored=try SalaryTrust.decode(oldData)
 precondition(legacyRestored==legacy)
 let replacement=try SalaryTrust.replacing(with:ledger,existing:SalaryTrust.decode(oldData))
 precondition(replacement.entries[1].id==old.id && replacement.entries[1].bookIds==[book])
-precondition(replacement.entries[1].payments.isEmpty && replacement.entries[1].note.isEmpty && replacement.entries[1].caseStatus==unpaid.caseStatus)
-precondition(replacement.entries[1].remaining==2000 && old.payments.count==1)
+precondition(replacement.entries[1].payments==old.payments && replacement.entries[1].note==old.note && replacement.entries[1].caseStatus==old.caseStatus)
+precondition(replacement.entries[1].remaining==1700 && old.payments.count==1)
+var november = unpaid
+november.id = UUID().uuidString; november.year = 2026; november.month = 11
+let octoberReplay = try SalaryTrust.addingCash([november], period: 202610, to: legacy)
+precondition(octoberReplay == legacy)
+let added = try SalaryTrust.addingCash([november], period: 202611, to: legacy)
+precondition(added.entries.count == 2 && added.entries[0] == old)
+var edited = added; edited.entries[1].payments = old.payments; edited.entries[1].note = "اختبار"
+let replay = try SalaryTrust.addingCash([november], period: 202611, to: edited)
+precondition(replay == edited && replay.entries[1].remaining == 1700)
+rejected { _ = try SalaryTrust.addingCash([november,november], period: 202611, to: edited) }
+rejected { var changed = november; changed.amount += 1; _ = try SalaryTrust.addingCash([changed], period: 202611, to: edited) }
+let preserved = try SalaryTrust.replacing(with: ledger, existing: edited)
+precondition(preserved.entries.contains(edited.entries[1]))
 rejected {var bad=ledger;bad.entries[0].payments=old.payments;try SalaryTrust.validate(bad)}
 rejected {_ = try SalaryTrustSpreadsheet.read(root.appendingPathComponent("bad.xlsx"))}
 rejected {_ = try SalaryTrustSpreadsheet.read(root.appendingPathComponent("duplicate.xlsx"))}

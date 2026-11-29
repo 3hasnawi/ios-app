@@ -274,7 +274,19 @@ public partial class MainWindow
         }
         g.SelectionMode=DataGridSelectionMode.Extended;g.SelectionUnit=DataGridSelectionUnit.FullRow;
         var link=ButtonFor("ربط القيود الظاهرة للمحددين بكتاب",()=>Guard(()=>TrustDocument(s,SelectedPeople())),"\uE71B");link.IsEnabled=false;
-        g.SelectionChanged+=(_,_)=>link.IsEnabled=g.SelectedItems.Count>0;top.Children.Add(Bar(pdf,excel,link));
+        g.SelectionChanged+=(_,_)=>link.IsEnabled=g.SelectedItems.Count>0;var cashMonths=s.Months.Where(m=>m.EmployeeCount>0 && Arabic.Period(m.Name)>=A.SalaryTrust.FirstCashMonth)
+            .OrderByDescending(m=>Arabic.Period(m.Name)).Select(m=>m.Name).ToArray();
+        var cash=ButtonFor("إضافة كاش شهر محفوظ",()=>Guard(()=>{
+            var picker=Choices(cashMonths);
+            if(!Form("إضافة كاش شهر محفوظ",Labeled("شهر الرواتب",picker,330)))return;
+            var selected=(string)picker.SelectedItem;
+            int added=0;
+            _=Working(()=>{ added=store.AddSavedTrustCash(s,selected); },"",()=>{
+                ShowPage(TrustName);MessageBox.Show(this,"عدد قيود الكاش الجديدة: "+added,TrustName);
+            });
+        }));
+        cash.IsEnabled=cashMonths.Length>0;
+        top.Children.Add(Bar(pdf,excel,link,cash));
         g.MouseDoubleClick+=(_,e)=>{if(e.OriginalSource is DependencyObject el && ItemsControl.ContainerFromElement(g,el) is DataGridRow{Item:TrustPerson person}){
             var entries=Visible().Where(row=>Arabic.Match(row.Name)==person.Key).ToArray();
             TrustDetails(s,person.Name,entries,Sheet(entries,person.Name));

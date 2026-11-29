@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 import UniformTypeIdentifiers
 import VisionKit
 
@@ -41,7 +42,36 @@ import VisionKit
 
 }
 
+extension SalaryTrustStore {
+    static func addSavedCash(month: String) async throws -> Int {
+        let period = MonthName.sortKey(month)
+        guard period >= SalaryTrust.firstCashMonth else { return 0 }
+        let expected = UserDefaults.standard.data(forKey: SalaryTrust.settingsKey) ?? Data()
+        let container = SharedModel.container
+        let query = FetchDescriptor<PayrollMonth>(predicate: #Predicate { $0.name == month })
+        let before = try ModelContext(container).fetch(query)
+        guard before.count == 1 else { throw SalaryTrust.invalid(tr("تحقّق من شهر الرواتب.", "Check the payroll month.")) }
+        let stamp = before[0].importedAt
+        let rows = try await TransferCashListEngine(modelContainer: container).trustRows(month: month)
+        let after = try ModelContext(container).fetch(query)
+        guard after.count == 1, after[0].importedAt == stamp else {
+            throw SalaryTrust.invalid(tr("تغيّرت رواتب الشهر؛ أعد المحاولة.", "Payroll changed; try again."))
+        }
+        let old = try SalaryTrust.decode(expected)
+        let ledger = try SalaryTrust.addingCash(rows, period: period, to: old)
+        let count = ledger.entries.count - old.entries.count
+        if count > 0 { try save(ledger, expected: expected) }
+        return count
+    }
+
+    static func commitCash(_ ledger: SalaryTrust.Ledger, expected: Data) throws {
+        guard ImportCenter.shared.isBusy else { throw SalaryTrust.invalid(tr("أعد استيراد الشهر.", "Retry the payroll import.")) }
+        try persist(ledger, expected: expected)
+    }
+}
+
 struct SalaryTrustView: View {
+    @Query private var payrollMonths: [PayrollMonth]
     @AppStorage(SalaryTrust.settingsKey) private var stored = Data()
     @State private var search = ""
     @State private var filterMonth = 0
@@ -81,12 +111,23 @@ struct SalaryTrustView: View {
                 Section {
                     Button(tr("استيراد أو تحديث ملف الأمانات", "Import or update trust spreadsheet"), systemImage: "square.and.arrow.down") { pickOpening() }
                         .disabled(loading)
-                    Text(tr("الملاحظات والحالة وتاريخ الصرف من Excel حصراً. لتعديلها حدّث الملف وأعد استيراده.", "Notes, status and payment date come only from Excel. Update and reimport the file to change them."))
-                        .font(.caption).foregroundStyle(.secondary)
-                    if ledger.version == 1 && !ledger.entries.isEmpty {
-                        Text(tr("الدفتر الحالي محفوظ من نسخة سابقة؛ يبقى كما هو حتى تؤكد استيراد ملف بديل.", "The existing ledger is from an earlier version and stays intact until you confirm a replacement spreadsheet."))
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
+                    Menu(tr("إضافة كاش شهر محفوظ", "Add cash from saved payroll")) {
+                        ForEach(payrollMonths.filter { $0.employeeCount > 0 && MonthName.sortKey($0.name) >= SalaryTrust.firstCashMonth }
+                            .sorted { MonthName.sortKey($0.name) > MonthName.sortKey($1.name) }) { month in
+                            Button(month.name) {
+                                let name = month.name
+                                Task {
+                                    loading = true
+                                    defer { loading = false }
+                                    do {
+                                        let added = try await SalaryTrustStore.addSavedCash(month: name)
+                                        problem = tr("عدد قيود الكاش الجديدة: \(Num.format(added))", "New cash entries: \(added)")
+                                    } catch { problem = error.localizedDescription }
+                                }
+                            }
+                        }
+                    }.disabled(loading || !payrollMonths.contains { $0.employeeCount > 0 && MonthName.sortKey($0.name) >= SalaryTrust.firstCashMonth })
+
                 }
                 if selectingBooks {
                     Section {
@@ -194,8 +235,8 @@ struct SalaryTrustView: View {
             Button(tr("إلغاء", "Cancel"), role: .cancel) { preview = nil }
         } message: {
             if let preview {
-                let oldCount = (try? SalaryTrust.decode(previewBase).entries.count) ?? 0
-                Text(tr("\(Num.format(preview.entries.count)) سجل · \(Num.format(preview.entries.filter(\.legacyPaid).count)) مصروف بالكامل · \(Num.format(preview.entries.filter(\.reviewPending).count)) للمراجعة. سيحل الملف محل معلومات \(Num.format(oldCount)) سجل حالي في دفتر الأمانات. تبقى الكتب في الأرشيف وروابط السجلات المطابقة محفوظة. لن يتغير الدفتر قبل التأكيد.", "\(preview.entries.count) entries · \(preview.entries.filter(\.legacyPaid).count) paid · \(preview.entries.filter(\.reviewPending).count) need review. Replaces financial information for \(oldCount) existing entries after confirmation. Archived documents and links for matching entries are kept."))
+
+                Text(tr("بعد الاستيراد يحتوي الدفتر على \(Num.format(preview.entries.count)) قيد. تُحفظ قيود الكاش والصرف والتعديلات المحلية.", "After import the ledger contains \(preview.entries.count) entries. Cash entries, payments and local edits are preserved."))
             }
         }
         .alert(tr("أمانات الرواتب", "Salary trust"), isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
@@ -297,84 +338,178 @@ private struct SalaryTrustEntryView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var archive = OfficialBookStore.shared
     @State private var showBookPicker = false
+    @Query private var months: [PayrollMonth]
+    @State private var amount = ""
+    @State private var bookNumber = ""
+    @State private var paymentNote = ""
+    @State private var entryNote = ""
+    @State private var confirmPaid = false
+    @State private var caseStatus = ""
+    @State private var date = Date()
+    @State private var hasBookDate = false
+    @State private var editPayment: SalaryTrust.Payment?
     @State private var problem: String?
     init(entry: SalaryTrust.Entry, stored: Binding<Data>) {
-        _entry = State(initialValue: entry); _stored = stored
+        _entry = State(initialValue: entry)
+        _stored = stored
     }
     var body: some View {
         Form {
             Section {
                 LabeledContent(tr("الاسم", "Name"), value: entry.name).privacySensitive()
                 LabeledContent(tr("الرتبة", "Rank"), value: entry.rank.orDash)
-                LabeledContent(tr("الفوج أو المديرية", "Workplace"), value: entry.workplace.orDash).privacySensitive()
-                LabeledContent(tr("الشهر", "Month"), value: SalaryTrust.monthLabel(entry.year * 100 + entry.month))
-                LabeledContent(tr("المبلغ", "Amount"), value: Money.format(Double(entry.amount)))
+                LabeledContent(tr("محل العمل", "Workplace"), value: entry.workplace.orDash)
                 LabeledContent(tr("حالة الصرف", "Payment status"), value: SalaryTrust.paymentStatus(entry))
-                if !entry.reviewPending {
-                    LabeledContent(tr("المصروف", "Paid"), value: Money.format(Double(entry.paid)))
-                    LabeledContent(tr("المتبقي", "Remaining"), value: Money.format(Double(entry.remaining)))
-                }
+                LabeledContent(tr("تاريخ الصرف المستورد", "Imported payment date"), value: (entry.importedPaymentDate ?? "").orDash)
+                LabeledContent(tr("الشهر", "Month"), value: "\(entry.month)/\(entry.year)")
+                LabeledContent(tr("المبلغ", "Amount"), value: Money.format(Double(entry.amount)))
+                if !entry.reviewPending { LabeledContent(tr("المتبقي", "Remaining"), value: Money.format(Double(entry.remaining))) }
+                 if !entry.importedStatus.isEmpty { LabeledContent(tr("حالة الملف الأصلي", "Original file status"), value: entry.importedStatus) }
             }
-            Section(tr("المعلومات المستوردة", "Imported information")) {
-                LabeledContent(tr("الحالة بالملف", "File status"), value: entry.importedStatus.orDash).privacySensitive()
-                LabeledContent(tr("تاريخ الصرف", "Payment date"), value: entry.displayPaymentDate.orDash).privacySensitive()
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(tr("الملاحظات", "Notes")).font(.caption).foregroundStyle(.secondary)
-                    Text(entry.displayNotes.orDash).privacySensitive().textSelection(.enabled)
-                }
-                Text(tr("تحديث هذه المعلومات يكون باستيراد ملف Excel جديد فقط.", "Update this information by importing a new Excel spreadsheet."))
-                    .font(.caption).foregroundStyle(.secondary)
-                if entry.reviewPending {
-                    Text(tr("الحالة تحتاج مراجعة في ملف Excel؛ هذا القيد مستبعد من المتبقي حتى تحديث الملف.", "Review the status in Excel. This entry is excluded from the balance until the spreadsheet is updated."))
-                        .font(.caption).foregroundStyle(.orange)
-                }
+            Section(tr("الحالة وملاحظات القيد", "Status and entry notes")) {
+                TextField(tr("الحالة", "Status"), text: $caseStatus, axis: .vertical).privacySensitive()
+                TextField(tr("أضف ملاحظات", "Add notes"), text: $entryNote, axis: .vertical).privacySensitive()
+                Button(tr("حفظ الحالة والملاحظات", "Save status and notes")) { change { $0.caseStatus = caseStatus; $0.note = entryNote } }
             }
-            if !entry.payments.isEmpty {
-                Section(tr("دفعات محفوظة من نسخة سابقة", "Payments saved by an earlier version")) {
-                    ForEach(entry.payments) { p in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(Money.format(Double(p.amount)))
-                            if !p.bookNumber.isEmpty { Text(p.bookNumber).font(.caption) }
-                            if !p.bookDate.isEmpty { Text(p.bookDate).font(.caption) }
-                            if !p.note.isEmpty { Text(p.note).font(.caption).privacySensitive() }
-                        }
-                    }
-                }
-            }
-            Section(tr("الكتب المرتبطة", "Linked documents")) {
+            Section(tr("كتب الصرف المرتبطة", "Linked payment documents")) {
                 Button(tr("ربط بكتاب من الأرشيف أو مسحه", "Link an archived document or scan one"), systemImage: "link") { showBookPicker = true }
                 ForEach(entry.bookIds ?? [], id: \.self) { rawID in
                     if let uuid = UUID(uuidString: rawID), let book = archive.books.first(where: { $0.id == uuid }) {
                         NavigationLink { OfficialBookDetailView(id: uuid) } label: { Text(book.title) }
-                        Button(tr("إزالة ارتباط الكتاب", "Unlink document"), role: .destructive) { unlink(uuid) }
+                        Button(tr("إزالة ارتباط الكتاب", "Unlink document"), role: .destructive) {
+                            change { $0.bookIds = ($0.bookIds ?? []).filter { UUID(uuidString: $0) != uuid } }
+                        }
                     } else { Text(tr("كتاب مرتبط غير موجود؛ راجع الأرشيف.", "A linked document is missing; check the archive.")).foregroundStyle(.red) }
                 }
-                Text(tr("ربط الكتاب لا يغيّر الحالة أو تاريخ الصرف أو الرصيد.", "Linking a document does not change status, payment date or balance."))
-                    .font(.caption).foregroundStyle(.secondary)
+                Text(tr("ربط الكتاب لا يسجّل صرفاً ولا يغيّر الرصيد.", "Linking a document does not record payment or change the balance.")).font(.caption).foregroundStyle(.secondary)
+            }
+            if entry.reviewPending {
+                Section {
+                    Text(tr("هذا السجل مستبعد من الرصيد حتى تحدد حالته.", "This entry is excluded from the balance until reviewed."))
+                    Button(tr("اعتمادها غير مصروفة", "Mark outstanding")) { resolve(paid: false) }
+                    Button(tr("اعتمادها مصروفة بالكامل", "Mark fully paid"), role: .destructive) { confirmPaid = true }
+                }
+            } else {
+                if !entry.payments.isEmpty {
+                    Section(tr("دفعات الصرف", "Payments")) {
+                        ForEach(entry.payments) { p in
+                            VStack(alignment: .leading) {
+                                Text(([Money.format(Double(p.amount)), p.bookNumber, p.bookDate].filter { !$0.isEmpty }).joined(separator: " · "))
+                                Button(tr("تعديل بيانات الكتاب", "Edit document details")) { editPayment = p }.font(.caption)
+                                if !p.note.isEmpty { Text(p.note).font(.caption).privacySensitive() }
+                            }
+                        }
+                    }
+                }
+                if entry.remaining > 0 {
+                    Section(tr("تسجيل صرف", "Record payment")) {
+                        TextField(tr("المبلغ", "Amount"), text: $amount).keyboardType(.numberPad)
+                        TextField(tr("رقم الكتاب (اختياري)", "Book number (optional)"), text: $bookNumber)
+                        Toggle(tr("إضافة تاريخ الكتاب (اختياري)", "Add book date (optional)"), isOn: $hasBookDate)
+                        if hasBookDate { DatePicker(tr("تاريخ الكتاب", "Book date"), selection: $date, displayedComponents: .date).environment(\.timeZone, TimeZone(identifier: "Asia/Baghdad") ?? .current) }
+                        TextField(tr("ملاحظات الصرف (اختياري)", "Payment notes (optional)"), text: $paymentNote, axis: .vertical)
+                        Button(tr("حفظ الصرف", "Save payment")) { savePayment() }
+                    }
+                }
+            }
+        }
+        .onAppear { entryNote = entry.note; caseStatus = entry.caseStatus }
+        .sheet(item: $editPayment) { payment in
+            SalaryTrustPaymentEditor(payment: payment) { updated in
+                let expected = stored
+                var ledger = try SalaryTrust.decode(expected)
+                guard let index = ledger.entries.firstIndex(where: { $0.id == entry.id }), ledger.entries[index] == entry,
+                      let paymentIndex = ledger.entries[index].payments.firstIndex(where: { $0.id == payment.id }),
+                      ledger.entries[index].payments[paymentIndex] == payment else {
+                    throw SalaryTrust.invalid(tr("تغيّرت الدفعة؛ أعد فتح القيد.", "The payment changed; reopen the entry."))
+                }
+                ledger.entries[index].payments[paymentIndex] = updated
+                ledger.entries[index].locallyManaged = true
+                try SalaryTrustStore.save(ledger, expected: expected)
+                entry = ledger.entries[index]
             }
         }
         .sheet(isPresented: $showBookPicker) {
-            SalaryTrustBookPicker(ids: [entry.id], months: [SalaryTrust.monthLabel(entry.year * 100 + entry.month)]) {
+            SalaryTrustBookPicker(ids: [entry.id], months: Array(Set(months.map(\.name) + ["\(entry.month) \(entry.year)"])).sorted()) {
                 if let updated = try? SalaryTrust.decode(stored).entries.first(where: { $0.id == entry.id }) { entry = updated }
             }
         }
         .navigationTitle(tr("تفاصيل الأمانة", "Trust details"))
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button(tr("إغلاق", "Close")) { dismiss() } } }
-        .alert(tr("تحقق من البيانات", "Check data"), isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
-            Button(tr("حسناً", "OK"), role: .cancel) {}
-        } message: { Text(problem ?? "") }
+        .alert(tr("تأكيد الصرف الكامل", "Confirm full payment"), isPresented: $confirmPaid) {
+            Button(tr("تأكيد", "Confirm"), role: .destructive) { resolve(paid: true) }
+            Button(tr("إلغاء", "Cancel"), role: .cancel) {}
+        } message: { Text(tr("هل تؤكد أن مبلغ الأمانة صُرف بالكامل؟", "Confirm that the entire trust amount was paid?")) }
+        .alert(tr("تحقق من البيانات", "Check data"), isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) { Button(tr("حسناً", "OK"), role: .cancel) {} } message: { Text(problem ?? "") }
     }
-    private func unlink(_ uuid: UUID) {
+    private func change(_ body: (inout SalaryTrust.Entry) throws -> Void) {
         do {
-            let expected = stored
-            var ledger = try SalaryTrust.decode(expected)
-            guard let index = ledger.entries.firstIndex(where: { $0.id == entry.id }), ledger.entries[index] == entry else {
-                throw SalaryTrust.invalid(tr("تغيّر السجل؛ أعد فتحه.", "The entry changed; reopen it."))
-            }
-            ledger.entries[index].bookIds = (entry.bookIds ?? []).filter { UUID(uuidString: $0) != uuid }
-            try SalaryTrustStore.save(ledger, expected: expected)
-            entry = ledger.entries[index]
+            let expected = stored; var ledger = try SalaryTrust.decode(expected)
+            guard let index = ledger.entries.firstIndex(where: { $0.id == entry.id }), ledger.entries[index] == entry else { throw SalaryTrust.invalid(tr("تغيّر السجل؛ أعد فتحه.", "The entry changed; reopen it.")) }
+            try body(&ledger.entries[index]); ledger.entries[index].locallyManaged = true; try SalaryTrustStore.save(ledger, expected: expected); dismiss()
         } catch { problem = error.localizedDescription }
+    }
+    private func resolve(paid: Bool) { change { $0.reviewPending = false; $0.legacyPaid = paid; $0.caseStatus = caseStatus; $0.note = entryNote } }
+    private func savePayment() {
+        guard let number = ArabicText.number(from: amount), number.isFinite, number > 0, number.rounded() == number,
+              number <= Double(entry.remaining) else {
+            problem = tr("أدخل مبلغاً لا يتجاوز المتبقي.", "Enter an amount no greater than the balance."); return
+        }
+        var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(identifier: "Asia/Baghdad") ?? .current
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        let stamp = String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+        change { $0.caseStatus = caseStatus; $0.note = entryNote; $0.payments.append(.init(id: UUID().uuidString, amount: Int64(number), bookNumber: bookNumber.trimmingCharacters(in: .whitespacesAndNewlines), bookDate: hasBookDate ? stamp : "", note: paymentNote.trimmingCharacters(in: .whitespacesAndNewlines))) }
+    }
+}
+
+
+/// تعديل بيانات الكتاب والملاحظة دون تغيير مبلغ الدفعة.
+private struct SalaryTrustPaymentEditor: View {
+    let payment: SalaryTrust.Payment
+    let save: (SalaryTrust.Payment) throws -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var number: String
+    @State private var note: String
+    @State private var hasDate: Bool
+    @State private var date: Date
+    @State private var error: String?
+    init(payment: SalaryTrust.Payment, save: @escaping (SalaryTrust.Payment) throws -> Void) {
+        self.payment = payment; self.save = save
+        _number = State(initialValue: payment.bookNumber)
+        _note = State(initialValue: payment.note)
+        _hasDate = State(initialValue: !payment.bookDate.isEmpty)
+        let formatter = DateFormatter(); formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX"); formatter.timeZone = TimeZone(identifier: "Asia/Baghdad")
+        formatter.dateFormat = "yyyy-MM-dd"
+        _date = State(initialValue: formatter.date(from: payment.bookDate) ?? Date())
+    }
+    var body: some View {
+        NavigationStack {
+            Form {
+                LabeledContent(tr("مبلغ الصرف", "Payment"), value: Money.format(Double(payment.amount)))
+                TextField(tr("رقم الكتاب (اختياري)", "Book number (optional)"), text: $number)
+                Toggle(tr("إضافة تاريخ الكتاب (اختياري)", "Add book date (optional)"), isOn: $hasDate)
+                if hasDate { DatePicker(tr("تاريخ الكتاب", "Book date"), selection: $date, displayedComponents: .date).environment(\.timeZone, TimeZone(identifier: "Asia/Baghdad") ?? .current) }
+                TextField(tr("ملاحظات الصرف (اختياري)", "Payment notes (optional)"), text: $note, axis: .vertical)
+            }
+            .navigationTitle(tr("بيانات كتاب الصرف", "Payment document details"))
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(tr("إلغاء", "Cancel")) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button(tr("حفظ", "Save")) { persist() } }
+            }
+            .alert(tr("تعذّر الحفظ", "Could not save"), isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+                Button(tr("حسناً", "OK"), role: .cancel) { error = nil }
+            } message: { Text(error ?? "") }
+        }
+    }
+    private func persist() {
+        var updated = payment
+        updated.bookNumber = number.trimmingCharacters(in: .whitespacesAndNewlines)
+        updated.note = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(identifier: "Asia/Baghdad") ?? .current
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        updated.bookDate = hasDate ? String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0) : ""
+        do { try save(updated); dismiss() } catch { self.error = error.localizedDescription }
     }
 }
 

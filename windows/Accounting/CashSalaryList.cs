@@ -7,7 +7,7 @@ public sealed record CashSalaryList(string Month, IReadOnlyList<CashSalaryPerson
 
 public static class CashSalaryListPreparation
 {
-    private static string? CaseStatus(Employee employee)
+    internal static string? CaseStatus(Employee employee)
     {
         if (employee.RawColumns is null) return null;
         try

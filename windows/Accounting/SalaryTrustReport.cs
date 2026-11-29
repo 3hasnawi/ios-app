@@ -24,7 +24,7 @@ public static class SalaryTrustReports
         var rows = entries.Select((e, i) => new[]
         {
             (i + 1).ToString(CultureInfo.InvariantCulture), Clean(e.Name), SalaryTrust.MonthLabel(e.Year, e.Month), SalaryTrust.PaymentStatus(e), Clean(e.ImportedStatus),
-            Amount(e.Amount), e.ReviewPending ? "—" : Amount(SalaryTrust.Paid(e)), e.ReviewPending ? "—" : Amount(SalaryTrust.Remaining(e)),string.Join(" · ",new[]{e.CaseStatus,e.Note}.Where(x=>!string.IsNullOrWhiteSpace(x)).Distinct()),e.ImportedPaymentDate??string.Join("، ",e.Payments.Select(p=>p.BookDate)),
+            Amount(e.Amount), e.ReviewPending ? "—" : Amount(SalaryTrust.Paid(e)), e.ReviewPending ? "—" : Amount(SalaryTrust.Remaining(e)),string.Join(" · ",new[]{e.CaseStatus,e.Note}.Where(x=>!string.IsNullOrWhiteSpace(x)).Distinct()),SalaryTrust.PaymentDates(e),
         }).ToList();
         var review = entries.Count(e => e.ReviewPending);
         rows.Add(["", "المتبقي المؤكد", "", review > 0 ? $"للمراجعة: {review.ToString("N0", CultureInfo.GetCultureInfo("en-US"))}" : "", "", "", "", Amount(SalaryTrust.Outstanding(entries)),"",""]);

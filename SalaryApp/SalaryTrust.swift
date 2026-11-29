@@ -3,6 +3,7 @@ import Foundation
 /// دفتر الأمانات المشترك؛ المبالغ أعداد دينار صحيحة ولا تُحسب القيود المختلف عليها بصمت.
 nonisolated enum SalaryTrust {
     static let settingsKey = "salaryTrustLedgerV1"
+    static let firstCashMonth = 202611
     static let maximum: Int64 = 9_007_199_254_740_991
 
     enum PaymentFilter: String, CaseIterable, Identifiable, Sendable {
@@ -82,14 +83,14 @@ nonisolated enum SalaryTrust {
         var bookIds: [String]? = nil
         /// قيمة عمود تاريخ الصرف كما وردت في الملف؛ غيابها في النسخ القديمة مقبول.
         var importedPaymentDate: String? = nil
+        /// Cash entries and local edits survive subsequent spreadsheet imports.
+        var locallyManaged: Bool? = nil
         var displayNotes: String {
             [caseStatus, note].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .filter { !$0.isEmpty }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.joined(separator: "\n")
         }
         var displayPaymentDate: String {
-            if let date = importedPaymentDate, !date.isEmpty { return date }
-            // تظهر تواريخ الدفعات القديمة للقراءة فقط حتى يُعتمد ملف جديد.
-            return payments.map(\.bookDate).filter { !$0.isEmpty }
+            return ([importedPaymentDate ?? ""] + payments.map(\.bookDate)).filter { !$0.isEmpty }
                 .reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.joined(separator: "، ")
         }
         var paid: Int64 { legacyPaid ? amount : payments.reduce(0) { $0 + $1.amount } }
@@ -147,7 +148,7 @@ nonisolated enum SalaryTrust {
                   (1900...2200).contains(e.year), (1...12).contains(e.month),
                   e.amount > 0, e.amount <= maximum, keys.insert(key(e)).inserted,
                   (!e.legacyPaid || e.payments.isEmpty), (!e.reviewPending || (!e.legacyPaid && e.payments.isEmpty)) else { throw invalid(tr("سجل أمانة غير صالح أو مكرر؛ لم تُحفظ التغييرات.", "A trust entry is invalid or duplicated; changes were not saved.")) }
-            if ledger.version == 2 {
+            if ledger.version == 2 && e.locallyManaged != true {
                 let state = importedDisposition(e.importedStatus)
                 guard e.payments.isEmpty, e.legacyPaid == (state == .paid), e.reviewPending == (state == .review) else {
                     throw invalid(tr("حالة الأمانة لا تطابق الملف المستورد.", "The trust status does not match the imported file."))
@@ -187,14 +188,47 @@ nonisolated enum SalaryTrust {
         }
         let old = Dictionary(uniqueKeysWithValues: existing.entries.map { (key($0), $0) })
         var result = incoming
+        var protected = old.filter { $0.value.locallyManaged == true || !$0.value.payments.isEmpty }
         for index in result.entries.indices {
+            if var managed = protected.removeValue(forKey: key(result.entries[index])) {
+                managed.locallyManaged = true
+                result.entries[index] = managed
+                continue
+            }
             if let saved = old[key(result.entries[index])] {
                 result.entries[index].id = saved.id
                 result.entries[index].bookIds = saved.bookIds
             }
         }
+        for var entry in existing.entries where protected[key(entry)] != nil {
+            entry.locallyManaged = true
+            result.entries.append(entry)
+        }
         try validate(result); return result
     }
+    static func addingCash(_ rows: [Entry], period: Int, to ledger: Ledger) throws -> Ledger {
+        guard period >= firstCashMonth else { return ledger }
+        let existing = Dictionary(uniqueKeysWithValues: ledger.entries.map { (key($0), $0) })
+        var seen = Set<String>()
+        var result = ledger
+        for var entry in rows {
+            let id = key(entry)
+            guard entry.year * 100 + entry.month == period, seen.insert(id).inserted else {
+                throw invalid(tr("توجد قيود كاش مكررة أو من شهر مختلف.", "Duplicate cash entries or mismatched payroll month."))
+            }
+            if let prior = existing[id] {
+                guard prior.amount == entry.amount else {
+                    throw invalid(tr("اختلف صافي الكاش عن الأمانة المحفوظة. راجع كشف الشهر.", "Cash net differs from the saved trust. Review the payroll month."))
+                }
+                continue
+            }
+            entry.locallyManaged = true
+            result.entries.append(entry)
+        }
+        try validate(result)
+        return result
+    }
+
     /// يربط كتاباً بمجموعة في عملية واحدة دون تغيير المبالغ أو حالة الصرف.
     static func linking(_ ledger: Ledger, bookID: UUID, entries ids: Set<String>) throws -> Ledger {
         try validate(ledger)

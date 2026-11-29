@@ -365,7 +365,7 @@ final class ImportCenter {
                 break // تُحدَّث الجهات الموجودة ولا تُحذف الجهات الغائبة من الملف.
             case .salaryTrust:
                 if let data = c.trustBaseData, let ledger = try? SalaryTrust.decode(data), !ledger.entries.isEmpty {
-                    lines.append(tr("دفتر الأمانات كاملاً (\(Num.format(ledger.entries.count)) قيد)", "the entire trust ledger (\(ledger.entries.count) entries)"))
+                    lines.append(tr("القيود المستوردة من ملف الأمانات (\(Num.format(ledger.entries.count)) قيد)", "the spreadsheet trust entries (\(ledger.entries.count) entries)"))
                 }
             case .skip:
                 break
@@ -415,14 +415,14 @@ final class ImportCenter {
             // الملف الجامع أولاً حتى لا يمحو ملفاً منفصلاً لنفس الشهر.
             .sorted { Self.order($0.kind) < Self.order($1.kind) }
         guard jobs.filter({ $0.kind == .salaryTrust }).count <= 1 else {
-            message = tr("اختر ملف أمانات واحداً فقط؛ الملف الجديد يستبدل دفتر الأمانات كاملاً.", "Choose only one trust spreadsheet; the new file replaces the entire trust ledger.")
+            message = tr("اختر ملف أمانات واحداً فقط؛ الملف الجديد يحدّث القيود المستوردة من ملف الأمانات.", "Choose only one trust spreadsheet; the new file updates the spreadsheet trust entries.")
             return
         }
         if jobs.filter({ $0.kind == .payroll || $0.kind == .payrollAndDeductions }).count > 1 {
             message = tr("اختر ملف رواتب واحداً فقط؛ يحتفظ التطبيق بآخر شهرين من الرواتب. تبقى الاستقطاعات محفوظة.", "Choose only one payroll file; the app retains the latest two payroll months. Deductions are preserved.")
             return
         }
-        // لم تعد الأمانات مرتبطة باستيراد الرواتب؛ نزيل انتظار الإكمال القديم فقط.
+        // إزالة علامات الاستيراد الخاصة بالإصدارات القديمة.
         UserDefaults.standard.removeObject(forKey: "pendingTrustPayrollMonths")
         UserDefaults.standard.removeObject(forKey: "pendingTrustPayrollStarted")
         let annualMonths = Set(jobs.filter(\.annualSource).map(\.month))
@@ -462,7 +462,7 @@ final class ImportCenter {
                     }
                     try SalaryTrustStore.replaceFromImport(incoming, expected: expected)
                     sink(1)
-                    lines.append(tr("أمانات الرواتب: استُبدل الدفتر كاملاً بـ \(Num.format(incoming.entries.count)) قيد من الملف، دون ربطه بشهر استيراد.", "Salary trust: replaced the whole ledger with \(incoming.entries.count) entries from the file, without an import month."))
+                    lines.append(tr("أمانات الرواتب: أصبح عدد قيود الدفتر \(Num.format(incoming.entries.count)) قيداً بعد حفظ القيود المحلية.", "Salary trust: the ledger now contains \(incoming.entries.count) entries, including local entries."))
                 case .staff:
                     StaffImportState.shared.isImporting = true
                     let url = job.url
@@ -495,6 +495,21 @@ final class ImportCenter {
                     let kind = job.kind
                     let expectedCount = job.annualExpectedCount
                     let expectedDate = job.annualExpectedImportDate
+                    let base = UserDefaults.standard.data(forKey: SalaryTrust.settingsKey) ?? Data()
+                    let period = MonthName.sortKey(month)
+                    var updatedTrust: SalaryTrust.Ledger?
+                    if kind != .deductions, period >= SalaryTrust.firstCashMonth {
+                        let rows = try await Task.detached(priority: .userInitiated) {
+                            try result.employees.compactMap { person in
+                                try SalaryTrustCash.entry(period: period, payment: person.details["طريقة الدفع"] ?? "", name: person.name,
+                                                          rank: person.rank, workplace: person.workplace, net: person.netSalary,
+                                                          columns: PayrollColumnSnapshot.decode(person.rawColumnsData))
+                            }
+                        }.value
+                        let prior = try SalaryTrust.decode(base)
+                        let ledger = try SalaryTrust.addingCash(rows, period: period, to: prior)
+                        if ledger.entries.count > prior.entries.count { updatedTrust = ledger }
+                    }
                     try await Task.detached(priority: .userInitiated) {
                         let importer = DataImporter(modelContainer: container)
                         switch kind {
@@ -508,6 +523,7 @@ final class ImportCenter {
                         default: try await importer.replace(month: month, with: result, progress: sink)
                         }
                     }.value
+                    if let updatedTrust { try SalaryTrustStore.commitCash(updatedTrust, expected: base) }
                     let e = kind == .deductions ? 0 : result.employees.count
                     let d = kind == .payroll ? 0 : result.deductions.count
                     totals.employees += e

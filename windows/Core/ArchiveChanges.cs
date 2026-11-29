@@ -109,6 +109,12 @@ public sealed partial class Store
                 var settings=ReadLedgerSettings(source,version);
                 foreach(var (key,bytes) in Changes(pending)) settings[key]=bytes;
                 if(changes!=null)foreach(var (key,bytes) in changes){if(bytes.Length==0)settings.Remove(key);else settings[key]=bytes;}
+                if (payroll?.Employees.Count > 0 && Arabic.Period(payroll.Month) >= A.SalaryTrust.FirstCashMonth) {
+                    var ledger = settings.TryGetValue(A.SalaryTrust.SettingsKey,out var encoded)
+                        ? A.SalaryTrust.Decode(PlistData.Unwrap(encoded)) : A.SalaryTrust.Empty;
+                    var merged = A.SalaryTrust.AddPayrollCash(ledger,Arabic.Period(payroll.Month),payroll.Employees);
+                    if (merged.Entries.Count > ledger.Entries.Count) settings[A.SalaryTrust.SettingsKey] = A.SalaryTrust.Plist(merged);
+                }
                 var content=(int?)manifest["contentVersion"]??Math.Max(5,version);
                 if(version<12){manifest["contentVersion"]=content;manifest["version"]=12;}
                 var schemas=ReadJson<List<byte[]>>(source,"payroll-headers.json")??[];

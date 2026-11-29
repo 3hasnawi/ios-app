@@ -12,11 +12,28 @@ public sealed partial class Store
         // Preserve document links for the same employee and month when replacing Excel input.
         var snapshot=revision==null?null:Snapshot();
         var old=snapshot==null?A.SalaryTrust.Empty:A.SalaryTrust.ReadFromBackup(snapshot);
-        string Key(A.SalaryTrustEntry e)=>e.Year+"|"+e.Month+"|"+A.PersonProfiles.Key(e.Name);
-        var previous=old.Entries.ToDictionary(Key);
-        var ledger=incoming with{Entries=incoming.Entries.Select(e=>previous.TryGetValue(Key(e),out var prior)?e with{Id=prior.Id,BookIds=prior.BookIds}:e).ToArray()};
+        var ledger=A.SalaryTrust.ReplaceSpreadsheet(incoming,old);
         A.SalaryTrust.ValidateBooks(ledger,snapshot?.Books??[]);
         Rewrite(revision,null,new Dictionary<string,byte[]>{{A.SalaryTrust.SettingsKey,A.SalaryTrust.Plist(ledger)}},m=>{m["contentVersion"]=11;m["salaryTrustEntries"]=ledger.Entries.Count;});
+    }
+    public int AddSavedTrustCash(A.BackupSnapshot source, string month) {
+        var snapshot = Snapshot(month);
+        if (snapshot.SourcePath != source.SourcePath) throw new IOException("تغيّرت النسخة. افتح الأمانات من جديد.");
+        var old = A.SalaryTrust.ReadFromBackup(snapshot);
+        var ledger = A.SalaryTrust.AddPayrollCash(old,Arabic.Period(month),snapshot.Employees);
+        var count = ledger.Entries.Count - old.Entries.Count;
+        if (count > 0) SaveTrustChanges(snapshot,ledger);
+        return count;
+    }
+    public void EditTrust(A.BackupSnapshot source,A.SalaryTrustEntry entry) {
+        var old = A.SalaryTrust.ReadFromBackup(source);
+        if (!old.Entries.Any(e=>e.Id==entry.Id)) throw new InvalidDataException("أعد فتح القيد.");
+        var ledger = old with { Entries = old.Entries.Select(e=>e.Id==entry.Id ? entry with {LocallyManaged=true} : e).ToArray() };
+        SaveTrustChanges(source,ledger);
+    }
+    void SaveTrustChanges(A.BackupSnapshot source,A.SalaryTrustLedger ledger) {
+        A.SalaryTrust.ValidateBooks(ledger,source.Books);
+        Rewrite(Path.GetDirectoryName(source.SourcePath),null,new Dictionary<string,byte[]>{{A.SalaryTrust.SettingsKey,A.SalaryTrust.Plist(ledger)}});
     }
     public void ImportStaff(IReadOnlyList<A.StaffMember> members,string file,string? revision){
         if(members.Count is 0 or >500000||members.Any(r=>string.IsNullOrWhiteSpace(r.Name)||r.Details==null))throw new InvalidDataException("راجع أسماء الملاك وتفاصيلهم.");
