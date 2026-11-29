@@ -20,13 +20,16 @@ public partial class MainWindow
     }
 
     static Grid BatchMetrics(params (string Label,string Value)[] metrics)
+        => BatchMetrics(0,metrics);
+
+    static Grid BatchMetrics(int emphasis,params (string Label,string Value)[] metrics)
     {
         var grid=new Grid{VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(4,0,4,0)};
         foreach(var (label,value) in metrics){
             int column=grid.ColumnDefinitions.Count;
-            grid.ColumnDefinitions.Add(new(){Width=new GridLength(column==0?1.35:1,GridUnitType.Star)});
-            var number=Text(value,column==0?17:15,true);
-            if(column==0)number.SetResourceReference(TextBlock.ForegroundProperty,"SystemFillColorSuccessBrush");
+            grid.ColumnDefinitions.Add(new(){Width=new GridLength(column==emphasis?1.35:1,GridUnitType.Star)});
+            var number=Text(value,column==emphasis?17:15,true);
+            if(column==emphasis)number.SetResourceReference(TextBlock.ForegroundProperty,"SystemFillColorSuccessBrush");
             number.TextWrapping=TextWrapping.NoWrap;
             var fittedNumber=new Viewbox{
                 Child=number, Stretch=Stretch.Uniform, StretchDirection=StretchDirection.DownOnly,
@@ -80,28 +83,29 @@ public partial class MainWindow
     // نحسب عرض الأوامر بعد اختيار المجموعة لأن عددها يتغير بين المصارف والكتب المنفردة.
     sealed class BatchToolbarGrid : Grid
     {
-        readonly UniformGrid actions;
+        readonly UniformGrid? actions;
         readonly double fieldWidth,metricsWidth;
         readonly bool fitField;
 
-        public BatchToolbarGrid(FrameworkElement fields,Grid metrics,UniformGrid actions,double fieldWidth,double metricsWidth,bool fitField=false)
+        public BatchToolbarGrid(FrameworkElement fields,Grid metrics,UniformGrid? actions,double fieldWidth,double metricsWidth,bool fitField=false)
         {
             this.fitField=fitField;this.actions=actions;this.fieldWidth=fieldWidth;this.metricsWidth=metricsWidth;
             for(int i=0;i<3;i++)ColumnDefinitions.Add(new());
             RowDefinitions.Add(new(){Height=GridLength.Auto});RowDefinitions.Add(new(){Height=GridLength.Auto});
             if(fitField)RowDefinitions.Add(new(){Height=GridLength.Auto});
-            fields.VerticalAlignment=actions.VerticalAlignment=VerticalAlignment.Bottom;
-            Children.Add(fields);SetColumn(metrics,1);Children.Add(metrics);Children.Add(actions);
+            fields.VerticalAlignment=VerticalAlignment.Bottom;
+            Children.Add(fields);SetColumn(metrics,1);Children.Add(metrics);
+            if(actions!=null){actions.VerticalAlignment=VerticalAlignment.Bottom;Children.Add(actions);}
         }
 
         protected override Size MeasureOverride(Size available)
         {
             double buttonWidth=0;
-            foreach(Button button in actions.Children){
+            if(actions!=null)foreach(Button button in actions.Children){
                 button.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
                 buttonWidth=Math.Max(buttonWidth,Math.Ceiling(button.DesiredSize.Width));
             }
-            int count=actions.Children.Count;
+            int count=actions?.Children.Count??0;
             double commandWidth=count*buttonWidth;
             double requiredField=fieldWidth;
             if(fitField){
@@ -118,6 +122,7 @@ public partial class MainWindow
                 SetRow(Children[1],separateField?1:0);SetColumn(Children[1],separateField?0:1);SetColumnSpan(Children[1],separateField?3:1);
                 ((FrameworkElement)Children[1]).Margin=new Thickness(4,separateField?7:0,4,0);
             }
+            if(actions==null)return base.MeasureOverride(available);
             SetRow(actions,separateField?2:stacked?1:0);SetColumn(actions,stacked?0:2);SetColumnSpan(actions,stacked?3:1);
             actions.Margin=new Thickness(0,stacked?7:0,0,0);
             actions.Columns=stacked && buttonWidth>0 ? Math.Max(1,(int)Math.Min(count,available.Width/buttonWidth)) : Math.Max(count,1);
@@ -125,7 +130,7 @@ public partial class MainWindow
         }
     }
 
-    Border BatchToolbar(FrameworkElement fields,Grid metrics,UniformGrid actions,double fieldWidth,double metricsWidth,bool fitField=false)
+    Border BatchToolbar(FrameworkElement fields,Grid metrics,UniformGrid? actions,double fieldWidth,double metricsWidth,bool fitField=false)
     {
         double scale=1+appearance.Level*.05;
         var grid=new BatchToolbarGrid(fields,metrics,actions,fieldWidth*scale,metricsWidth*scale,fitField);

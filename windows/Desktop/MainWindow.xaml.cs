@@ -786,16 +786,26 @@ public partial class MainWindow : Window
             if(name=="كشف البنك"){
                 await bankLoad;
                 if(bankLedgerSelected)throw new InvalidDataException("لم يفتح كشف الشهر أولاً.");
-                void CheckBankIcons(BatchToolbarGrid toolbar){
+                System.Windows.Controls.Primitives.UniformGrid CheckBankRail(params string[] names){
+                    UpdateLayout();
+                    var actions=Controls<System.Windows.Controls.Primitives.UniformGrid>(CanvasArea)
+                        .Single(g=>AutomationProperties.GetAutomationId(g)=="BankSectionActions");
+                    foreach(string label in names)FindAction(actions,label);
+                    var tab=FindAction(CanvasArea,BankLedger);
+                    static Rect ScreenBounds(FrameworkElement item)=>new(item.PointToScreen(new Point()),item.PointToScreen(new Point(item.ActualWidth,item.ActualHeight)));
+                    var tabBounds=ScreenBounds(tab);
                     Point? first=null;
-                    foreach(var button in toolbar.Children.OfType<System.Windows.Controls.Primitives.UniformGrid>().Single().Children.Cast<Button>()){
+                    foreach(Button button in actions.Children){
+                        var bounds=ScreenBounds(button);
                         var icon=(TextBlock)((Grid)button.Content).Children[0];
                         var offset=icon.TranslatePoint(new Point(),button);first??=offset;
-                        if(Math.Abs(offset.X-first.Value.X)>1 || Math.Abs(offset.Y-first.Value.Y)>1 || Math.Abs(icon.ActualWidth-22)>1 || Math.Abs(icon.ActualHeight-22)>1 || icon.FontSize!=16)
-                            throw new InvalidDataException("لم تتساوَ أيقونات شريط البنك.");
+                        if(Math.Abs(bounds.Top-tabBounds.Top)>1 || Math.Abs(bounds.Height-tabBounds.Height)>1 || bounds.Right>tabBounds.Left+1 ||
+                            Math.Abs(offset.X-first.Value.X)>1 || Math.Abs(offset.Y-first.Value.Y)>1 || Math.Abs(icon.ActualWidth-22)>1 || Math.Abs(icon.ActualHeight-22)>1)
+                            throw new InvalidDataException("اختلت محاذاة أوامر كشف البنك وتبويباته.");
                     }
+                    return actions;
                 }
-                CheckBankIcons(CheckBatchToolbar("معاينة الكشف","إعدادات الكشف"));
+                CheckBankRail("معاينة الكشف","إعدادات الكشف");
                 CaptureWindow((FrameworkElement)Content,"bank-month");
                 await CheckPreview(expectExcel:true);
                 Click(CanvasArea,BankLedger);
@@ -803,9 +813,8 @@ public partial class MainWindow : Window
                 var movements=Controls<DataGrid>(CanvasArea).Single();
                 if(movements.CanUserSortColumns || !movements.Items.Cast<MovementView>().SequenceEqual(movements.ItemsSource.Cast<MovementView>()))
                     throw new InvalidDataException("يجب أن تبقى حركات المطابقة بترتيب احتساب الرصيد.");
-                var toolbar=CheckBatchToolbar("خيارات");
-                CheckBankIcons(toolbar);
-                var savedPeriod=Controls<ComboBox>(toolbar).Single();
+                var toolbar=CheckBankRail("خيارات","معاينة الكشف");
+                var savedPeriod=Controls<ComboBox>(CanvasArea).Single();
                 if(savedPeriod.SelectedItem is SavedBankPeriodItem shown){
                     static IEnumerable<TextBlock> VisualLabels(DependencyObject node){
                         if(node is TextBlock label)yield return label;
@@ -816,6 +825,7 @@ public partial class MainWindow : Window
                     try{
                         foreach(var width in new[]{628d,840d,originalMax}){
                             CanvasArea.MaxWidth=width;UpdateLayout();
+                            CheckBankRail("خيارات");
                             var label=VisualLabels(savedPeriod).Single(t=>t.Text==DisplayNumerals.Format(shown.Range));
                             var bounds=label.TransformToAncestor(savedPeriod).TransformBounds(new Rect(label.RenderSize));
                             var arrow=VisualLabels(savedPeriod).Single(t=>t.Text=="\uE70D");
@@ -838,12 +848,7 @@ public partial class MainWindow : Window
                     items.Values.Any(item=>item.Icon is not TextBlock { Width:22,Height:22,FontSize:16 }))
                     throw new InvalidDataException("أوامر المطابقة أو أيقوناتها لا تطابق حالة الفترة.");
                 menu.IsOpen=false;
-                if(editable)await CheckPreview(open:()=>{
-                    options.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    var preview=menu.Items.OfType<MenuItem>().Single(item=>(string)item.Header=="معاينة الكشف");
-                    menu.IsOpen=false;preview.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-                });
-                else await CheckPreview();
+                await CheckPreview();
             }
             if(grid!=null&&name!=EmployeePage)await LoadGrid();
             await Task.Delay(280);await Dispatcher.InvokeAsync(()=>UpdateLayout(),DispatcherPriority.ApplicationIdle);

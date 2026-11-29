@@ -30,8 +30,15 @@ public partial class MainWindow
             var menu=new UniformGrid{Rows=1,Columns=2,HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(4)};
             AddBatchAction(menu,ButtonFor(MonthlyBank,()=>Select(false),"\uE825",!bankLedgerSelected));
             AddBatchAction(menu,ButtonFor(BankLedger,()=>Select(true),"\uE73E",bankLedgerSelected));
-            DockPanel.SetDock(menu,Dock.Top);
-            dock.Children.Add(menu);
+            var actions=new UniformGrid{Rows=1,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(4)};
+            var rail=new Grid();
+            rail.ColumnDefinitions.Add(new(){Width=new GridLength(2,GridUnitType.Star)});
+            rail.ColumnDefinitions.Add(new(){Width=new GridLength(3,GridUnitType.Star)});
+            rail.Children.Add(menu);
+            Grid.SetColumn(actions,1);rail.Children.Add(actions);
+            System.Windows.Automation.AutomationProperties.SetAutomationId(actions,"BankSectionActions");
+            DockPanel.SetDock(rail,Dock.Top);
+            dock.Children.Add(rail);
             dock.Children.Add(content);
             // Each request owns a separate host: even a quick round trip cannot display stale results.
             var host = new Grid();
@@ -51,7 +58,7 @@ public partial class MainWindow
                         var snapshot = await Task.Run(() => store.Snapshot());
                         if (!Current()) return;
                         host.Children.Clear();
-                        Reconciliation(host,snapshot,month,Current);
+                        Reconciliation(host,actions,snapshot,month,Current);
                     }
                     else
                     {
@@ -59,12 +66,14 @@ public partial class MainWindow
                         if (!Current()) return;
                         host.Children.Clear();
                         if (data.summary == null)
-                            host.Children.Add(Column(Text("لا توجد رواتب محفوظة للشهر المختار. " + month),
-                                BankSettingsButton(data.snapshot,month,null,Current)));
-                        else MonthlyStatement(host,data.snapshot,data.summary,Current);
+                        {
+                            host.Children.Add(Text("لا توجد رواتب محفوظة للشهر المختار. " + month));
+                            AddBatchAction(actions,BankSettingsButton(data.snapshot,month,null,Current));
+                        }
+                        else MonthlyStatement(host,actions,data.snapshot,data.summary,Current);
                     }
                 }
-                catch (Exception ex) { if (Current()) { host.Children.Clear(); host.Children.Add(Text(ex.Message)); } }
+                catch (Exception ex) { if (Current()) { actions.Children.Clear(); host.Children.Clear(); host.Children.Add(Text(ex.Message)); } }
             }
         }
         BankPage();
@@ -117,7 +126,7 @@ public partial class MainWindow
         }),"\uE713");
     }
 
-    void MonthlyStatement(Grid host,A.BackupSnapshot source,A.BankSummary summary,Func<bool> current)
+    void MonthlyStatement(Grid host,UniformGrid actions,A.BackupSnapshot source,A.BankSummary summary,Func<bool> current)
     {
         var sheet = A.MonthlyBankReport.Sheet(source,summary);
         var dock = new DockPanel();
@@ -127,10 +136,7 @@ public partial class MainWindow
         picker.SelectionChanged+=(_,_)=>{if(current() && picker.SelectedIndex>=0)Period.SelectedIndex=picker.SelectedIndex;};
         var figures=BatchMetrics(("مجموع كشف البنك (د.ع)",Arabic.Money(summary.BankTotal)),
             ("صافي الرواتب",Arabic.Money(summary.Net)),("استقطاعات المصارف",Arabic.Money(summary.BankDeductions)));
-        var actions=new UniformGrid();
-        AddBatchAction(actions,PreviewButton(MonthlyBank+" - "+summary.Month,()=>Task.Run(()=>A.ReportPdf.Generate([sheet],Fonts(),DateTime.Now)),current,excel:()=>A.XlsxReport.Generate(sheet),primary:true));
-        AddBatchAction(actions,BankSettingsButton(source,summary.Month,summary.Manual,current));
-        var head=Column(BatchToolbar(BatchField("شهر الكشف",picker),figures,actions,155,360));
+        var head=Column(BatchToolbar(BatchField("شهر الكشف",picker),figures,null,155,360));
         if(!summary.ExecutionMatched || summary.ContractOverrideStale || summary.MissingNet>0)
             head.Children.Add(Text(string.Join("　·　", new[]{
                 !summary.ExecutionMatched?"مطابقة استقطاعات المصارف مع ملف التنفيذ غير مكتملة":null,
@@ -146,6 +152,8 @@ public partial class MainWindow
                 await Working(()=>store.ApproveContract(source,summary.Month,total),"اعتُمد ضمان العقود لهذا الشهر.",()=>ShowPage("كشف البنك"));
             }catch(Exception ex){Error(ex);}
         },"\uEA18"),"ضمان العقود");
+        AddBatchAction(actions,BankSettingsButton(source,summary.Month,summary.Manual,current));
+        AddBatchAction(actions,PreviewButton(MonthlyBank+" - "+summary.Month,()=>Task.Run(()=>A.ReportPdf.Generate([sheet],Fonts(),DateTime.Now)),current,excel:()=>A.XlsxReport.Generate(sheet),primary:true));
         DockPanel.SetDock(head,Dock.Top);
         dock.Children.Add(head);
         var table = GridView(("القسم","Section",1.25),("البيان","Label",1.8),("المبلغ (دينار)","Amount",1));
@@ -159,7 +167,7 @@ public partial class MainWindow
         public override string ToString()=>$"{Month} · {Range} · {Status}";
     }
 
-    void Reconciliation(Grid host,A.BackupSnapshot source,string month,Func<bool> current)
+    void Reconciliation(Grid host,UniformGrid ops,A.BackupSnapshot source,string month,Func<bool> current)
     {
         var periods=A.BankReconciliation.ReadFromBackup(source).OrderByDescending(p=>p.Start).ToList();
         var dock=new DockPanel();host.Children.Add(dock);
@@ -171,12 +179,8 @@ public partial class MainWindow
         var match=periods.FindIndex(p=>p.Id==bankPeriodId);if(match<0)match=periods.FindIndex(p=>p.Month==month);picker.SelectedIndex=match<0?(periods.Count>0?0:-1):match;
         A.BankPeriod? Period()=>picker.SelectedIndex>=0?periods[picker.SelectedIndex]:null;
         var detail=Text("",13);
-        var statusIcon=Glyph("");AlignBatchIcon(statusIcon);
-        var statusText=Text("",13,true);statusText.Margin=new Thickness(4,0,4,0);
-        var periodDetail=Bar(statusIcon,statusText,detail);
-        var ops=new UniformGrid();
         var metrics=new Grid();
-        var head=Column(BatchToolbar(BatchField("الفترة المحفوظة",picker),metrics,ops,240,410,fitField:true),periodDetail);
+        var head=Column(BatchToolbar(BatchField("الفترة المحفوظة",picker),metrics,null,240,410,fitField:true),detail);
         DockPanel.SetDock(head,Dock.Top);dock.Children.Add(head);
         var table=GridView(("تاريخ المصرف","Date",1),("البيان","Description",2),("الحركة","Direction",.85),("المبلغ","Value",1),("الرصيد","Balance",1));
         table.CanUserSortColumns=false;
@@ -194,20 +198,17 @@ public partial class MainWindow
             if(p==null){
                 AddBatchAction(ops,ButtonFor("فترة جديدة",NewPeriod,"\uE710",true));
                 metrics.Children.Add(Text("لا توجد فترات مطابقة محفوظة."));
-                periodDetail.Visibility=Visibility.Collapsed;table.ItemsSource=null;return;
+                detail.Visibility=Visibility.Collapsed;table.ItemsSource=null;return;
             }
             bankPeriodId=p.Id;
             var totals=A.BankReconciliation.Calculate(p);
-            periodDetail.Visibility=Visibility.Visible;statusIcon.Text=p.IsConfirmed?"\uE73E":"\uE823";
-            statusIcon.SetResourceReference(TextBlock.ForegroundProperty,p.IsConfirmed?"SystemFillColorSuccessBrush":"SystemFillColorCautionBrush");
-            statusText.Text=p.IsConfirmed?"معتمدة":"قيد المطابقة";
-            statusText.SetResourceReference(TextBlock.ForegroundProperty,p.IsConfirmed?"SystemFillColorSuccessBrush":"TextFillColorSecondaryBrush");
+            detail.Visibility=Visibility.Visible;
             detail.Text="تمويل الفترة　"+Arabic.Money(totals.Funding)+"　·　عدد الحركات　"+p.Movements.Count;
             if(totals.Balance!=0 && totals.OutstandingRefunds.Count>0)
                 detail.Text+="　·　المتبقي من المبالغ المسترجعة　"+Arabic.Money(totals.OutstandingRefunds.Sum(r=>r.Remaining));
             if(p.Movements.Count==0)detail.Text+="　·　أضف حركة لمعاينة الكشف وتصديره.";
-            metrics.Children.Add(BatchMetrics(("الختامي (د.ع)",Arabic.Money(totals.Balance)),("الافتتاحي",Arabic.Money(p.OpeningBalance)),
-                ("الدائن",Arabic.Money(totals.Credits)),("المدين",Arabic.Money(totals.Debits))));
+            metrics.Children.Add(BatchMetrics(3,("الافتتاحي",Arabic.Money(p.OpeningBalance)),
+                ("الدائن",Arabic.Money(totals.Credits)),("المدين",Arabic.Money(totals.Debits)),("الختامي",Arabic.Money(totals.Balance))));
             table.ItemsSource=totals.Lines.Select(l=>new MovementView(l.Movement,l.Movement.Date.ToString("yyyy/MM/dd"),l.Movement.Description,l.Movement.Direction==A.MovementDirection.Credit?"دائن":"مدين",Arabic.Money(l.Movement.Amount),Arabic.Money(l.Balance))).ToArray();
             void Edit(A.BankMovement? old){
                 var e=new ReconciliationEditor(p,old){Owner=this};if(e.ShowDialog()!=true)return;
@@ -236,22 +237,12 @@ public partial class MainWindow
             Task<byte[]> Prepare()=>Task.Run(()=>A.ReconciliationPdf.Statement(p,A.TransferPreparation.Account(source),
                 p.IsConfirmed||totals.Funding>0&&totals.Balance==0,Fonts()));
             bool StillSelected()=>current()&&Period()?.Id==p.Id;
-            if(!p.IsConfirmed)AddBatchAction(ops,ButtonFor("إضافة حركة",()=>Edit(null),"\uE710",true));
-            else if(p.Movements.Count>0)AddBatchAction(ops,PreviewButton(title,Prepare,StillSelected,primary:true));
-            bool previewing=false;
             AddBatchAction(ops,OptionsButton(menu=>{
                 void Item(string label,string symbol,Action action,bool enabled=true){
                     var icon=Glyph(symbol);AlignBatchIcon(icon);
                     var item=new MenuItem{Header=label,Icon=icon,IsEnabled=enabled};
                     item.Click+=(_,_)=>{if(StillSelected())Guard(action);};menu.Items.Add(item);
                 }
-                if(!p.IsConfirmed && p.Movements.Count>0)
-                    Item("معاينة الكشف","\uE890",async ()=>{
-                        if(previewing)return;
-                        previewing=true;
-                        try{await ShowPreparedPreview(host,title,Prepare,StillSelected);}
-                        finally{previewing=false;}
-                    },!previewing);
                 Item("فترة جديدة","\uE787",NewPeriod);
                 if(!p.IsConfirmed){
                     Item("تعديل الفترة","\uE70F",()=>{
@@ -263,6 +254,8 @@ public partial class MainWindow
                 }
                 Item(p.IsConfirmed?"إلغاء الاعتماد":"اعتماد الفترة",p.IsConfirmed?"\uE7A7":"\uE73E",Confirm);
             },"\uE712"));
+            if(!p.IsConfirmed)AddBatchAction(ops,ButtonFor("إضافة حركة",()=>Edit(null),"\uE710",p.Movements.Count==0));
+            if(p.Movements.Count>0)AddBatchAction(ops,PreviewButton(title,Prepare,StillSelected,primary:true));
         }
         picker.SelectionChanged+=(_,_)=>Guard(Draw);Draw();
 
