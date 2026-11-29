@@ -131,6 +131,10 @@ struct SalaryTrustView: View {
                 }
                 if selectingBooks {
                     Section {
+                        Button(tr("معاينة المحدد PDF", "Preview selected PDF"), systemImage: "doc.richtext") {
+                            let entries = visible.filter { selectedIDs.contains($0.id) }
+                            reportRequest = .init(entries: entries, month: tr("القيود المحددة", "Selected entries"), status: filterStatus.title, query: search, ledgerData: stored, preview: true)
+                        }.disabled(selectedIDs.isEmpty)
                         Button(tr("ربط المحدد بكتاب صرف (\(Num.format(selectedIDs.count)))", "Link selected entries (\(selectedIDs.count))"), systemImage: "link") { showBookPicker = true }
                             .disabled(selectedIDs.isEmpty)
                         Text(tr("ربط الكتاب لا يسجّل صرفاً ولا يغيّر الرصيد.", "Linking a document does not record payment or change the balance.")).font(.caption).foregroundStyle(.secondary)
@@ -138,13 +142,7 @@ struct SalaryTrustView: View {
                 }
                 Section(tr("الأسماء", "People")) {
                     ForEach(people) { person in
-                        Button {
-                            if selectingBooks {
-                                if person.entryIDs.isSubset(of: selectedIDs) { selectedIDs.subtract(person.entryIDs) }
-                                else { selectedIDs.formUnion(person.entryIDs) }
-                            } else { selectedPerson = person }
-                        } label: {
-                            HStack(alignment: .top) {
+                        let row = HStack(alignment: .top) {
                                 if selectingBooks {
                                     Image(systemName: person.entryIDs.isSubset(of: selectedIDs) ? "checkmark.circle.fill" : selectedIDs.isDisjoint(with: person.entryIDs) ? "circle" : "minus.circle.fill")
                                         .foregroundStyle(.teal)
@@ -159,15 +157,20 @@ struct SalaryTrustView: View {
                                         Text(tr("توجد قيود للمراجعة مستبعدة من المتبقي.", "Entries needing review are excluded from outstanding."))
                                             .font(.caption).foregroundStyle(.orange)
                                     }
-                                    Text(tr("افتح الاسم لعرض كل الأشهر وتفاصيلها", "Open to view every month and its details"))
-                                        .font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer(minLength: 0)
-                                Image(systemName: "chevron.forward").font(.caption).foregroundStyle(.secondary)
-                            }
+                            }.contentShape(Rectangle())
+                        Group {
+                            if selectingBooks {
+                                Button {
+                                    if person.entryIDs.isSubset(of: selectedIDs) { selectedIDs.subtract(person.entryIDs) }
+                                    else { selectedIDs.formUnion(person.entryIDs) }
+                                } label: { row }
+                            } else { row.accessibilityAction(named: Text(tr("تعديل", "Edit"))) { selectedPerson = person } }
+
                         }
                         .contextMenu {
-                            Button(tr("تفاصيل كل الأشهر", "All monthly details"), systemImage: "calendar") { selectedPerson = person }
+                            Button(tr("تعديل", "Edit"), systemImage: "pencil") { selectedPerson = person }
                             Button(tr("تحديد الأشهر الظاهرة للربط بكتاب", "Select visible months for linking"), systemImage: "checkmark.circle") {
                                 selectingBooks = true; selectedIDs.formUnion(person.entryIDs)
                             }
@@ -207,8 +210,12 @@ struct SalaryTrustView: View {
                 .accessibilityLabel(tr("فلترة الشهر وحالة الصرف", "Filter month and payment status"))
                 Menu {
                     Button(tr("معاينة الكشف", "Preview report"), systemImage: "doc.text.magnifyingglass") { prepareReport(preview: true) }.disabled(visible.isEmpty)
+                    Button(tr("تصدير كل الأمانات إلى Excel", "Export all trusts to Excel"), systemImage: "tablecells") {
+                        guard let ledger else { return }
+                        reportRequest = .init(entries: SalaryTrust.filtered(ledger.entries, month: 0, status: .all, search: ""), month: tr("كل الأشهر", "All months"), status: SalaryTrust.PaymentFilter.all.title, query: "", ledgerData: stored, preview: false, fullExcel: true, bookTitles: Dictionary(uniqueKeysWithValues: OfficialBookStore.shared.books.map { ($0.id, $0.title) }))
+                    }.disabled(ledger?.entries.isEmpty != false)
                     Button(tr("تصدير الكشف", "Export report"), systemImage: "square.and.arrow.up") { prepareReport(preview: false) }.disabled(visible.isEmpty)
-                    Button(selectingBooks ? tr("إلغاء التحديد", "Cancel selection") : tr("تحديد للربط بكتاب", "Select for document linking"), systemImage: selectingBooks ? "xmark.circle" : "checkmark.circle") {
+                    Button(selectingBooks ? tr("إلغاء التحديد", "Cancel selection") : tr("تحديد للتصدير أو الربط بكتاب", "Select for export or document linking"), systemImage: selectingBooks ? "xmark.circle" : "checkmark.circle") {
                         selectingBooks.toggle(); selectedIDs.removeAll()
                     }.disabled(ledger?.entries.isEmpty != false)
                 } label: { Image(systemName: "ellipsis").rotationEffect(.degrees(90)) }
@@ -221,7 +228,7 @@ struct SalaryTrustView: View {
             }
         }
         .sheet(item: $selectedPerson) { person in
-            NavigationStack { SalaryTrustPersonView(personID: person.id, stored: $stored) }
+            NavigationStack { SalaryTrustPersonView(personID: person.id, stored: $stored) }.presentationDragIndicator(.visible)
         }
         .alert(tr("اعتماد ملف الأمانات", "Confirm trust spreadsheet"), isPresented: $showingPreview) {
             Button(tr("استيراد", "Import")) {
@@ -271,6 +278,9 @@ struct SalaryTrustPersonView: View {
     let personID: String
     @Binding var stored: Data
     @Environment(\.dismiss) private var dismiss
+    @State private var reportMonths = Set<String>()
+    @State private var selectingPDF = false
+    @State private var monthReport: SalaryTrustReportRequest?
     private var person: SalaryTrust.Person? {
         guard let ledger = try? SalaryTrust.decode(stored) else { return nil }
         return SalaryTrust.people(ledger.entries).first { $0.id == personID }
@@ -293,8 +303,16 @@ struct SalaryTrustPersonView: View {
                     Text(tr("كل أشهر هذا الاسم، بغض النظر عن فلاتر القائمة السابقة.", "Every month for this name, regardless of the previous list filters."))
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                Section(tr("تفاصيل الأشهر", "Monthly details")) {
+                SalaryTrustMonthlyPayout(person: person, stored: $stored)
+                Section(tr("تفاصيل الأشهر وتحرير القيود", "Monthly details and entry editing")) {
                     ForEach(person.entries) { entry in
+                        if selectingPDF {
+                            Button {
+                                if reportMonths.contains(entry.id) { reportMonths.remove(entry.id) } else { reportMonths.insert(entry.id) }
+                            } label: {
+                                Label(SalaryTrust.monthLabel(entry.year * 100 + entry.month), systemImage: reportMonths.contains(entry.id) ? "checkmark.circle.fill" : "circle")
+                            }
+                        } else {
                         NavigationLink {
                             SalaryTrustEntryView(entry: entry, stored: $stored)
                         } label: {
@@ -319,11 +337,31 @@ struct SalaryTrustPersonView: View {
                                 }
                             }
                         }
+                        }
                     }
                 }
             } else {
                 Text(tr("تعذّر العثور على قيود هذا الاسم؛ أعد فتح القائمة.", "This person's entries are unavailable; reopen the list."))
                     .foregroundStyle(.secondary)
+            }
+        }
+        .sheet(item: $monthReport) { SalaryTrustPreviewSheet(request: $0) }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    Button(selectingPDF ? tr("إلغاء تحديد الأشهر", "Cancel month selection") : tr("تحديد أشهر للتصدير PDF", "Select months for PDF")) {
+                        selectingPDF.toggle(); reportMonths.removeAll()
+                    }
+                    if selectingPDF {
+                        Button(tr("معاينة المحدد PDF", "Preview selected PDF")) {
+                            guard let person else { return }
+                            let entries = person.entries.filter { reportMonths.contains($0.id) }
+                            guard !entries.isEmpty else { return }
+                            monthReport = .init(entries: entries, month: tr("الأشهر المحددة", "Selected months"), status: person.name, query: "", ledgerData: stored, preview: true)
+                        }.disabled(reportMonths.isEmpty)
+                    }
+                } label: { Image(systemName: "doc.richtext") }
+                .accessibilityLabel(tr("تصدير أشهر المنتسب", "Export selected months"))
             }
         }
         .navigationTitle(tr("أمانات المنتسب", "Person’s salary trust"))

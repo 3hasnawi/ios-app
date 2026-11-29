@@ -206,6 +206,24 @@ nonisolated enum SalaryTrust {
         }
         try validate(result); return result
     }
+    static func recordingPayments(in ledger: Ledger, personID: String, amounts: [String: Int64]) throws -> Ledger {
+        var result = ledger
+        var pending = amounts
+        guard !pending.isEmpty else { throw invalid(tr("أدخل مبلغ صرف.", "Enter a payment.")) }
+        for index in result.entries.indices {
+            let entry = result.entries[index]
+            guard let amount = pending.removeValue(forKey: entry.id) else { continue }
+            guard ArabicText.matchKey(entry.name) == personID, !entry.reviewPending, amount > 0, amount <= entry.remaining else {
+                throw invalid(tr("راجع مبالغ الصرف وأرصدة الأشهر.", "Check payment amounts and monthly balances."))
+            }
+            result.entries[index].payments.append(.init(id: UUID().uuidString, amount: amount, bookNumber: "", bookDate: "", note: ""))
+            result.entries[index].locallyManaged = true
+        }
+        guard pending.isEmpty else { throw invalid(tr("تغيّرت القيود؛ أعد مراجعة الصرف.", "The entries changed; review the payout again.")) }
+        try validate(result)
+        return result
+    }
+
     static func addingCash(_ rows: [Entry], period: Int, to ledger: Ledger) throws -> Ledger {
         guard period >= firstCashMonth else { return ledger }
         let existing = Dictionary(uniqueKeysWithValues: ledger.entries.map { (key($0), $0) })

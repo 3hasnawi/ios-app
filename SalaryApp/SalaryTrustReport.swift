@@ -11,6 +11,8 @@ nonisolated struct SalaryTrustReportRequest: Identifiable, Sendable {
     let query: String
     let ledgerData: Data
     let preview: Bool
+    var fullExcel: Bool = false
+    var bookTitles: [UUID: String] = [:]
 }
 
 nonisolated enum SalaryTrustReport {
@@ -56,6 +58,29 @@ nonisolated enum SalaryTrustReport {
     static func makePDF(_ request: SalaryTrustReportRequest) async throws -> URL {
         try await PDFWork.run { try SalaryTrustPDF.write(sheet(request)) }
     }
+    static func detailWorksheet(_ entries: [SalaryTrust.Entry], bookTitles: [UUID: String]) throws -> String {
+        let headers = ["الاسم", "الشهر", "الرتبة", "محل العمل", "حالة القيد / ملاحظات الملف", "ملاحظة القيد", "حالة الصرف الأصلية", "تاريخ الصرف المستورد", "الكتب المرتبطة", "مبلغ الدفعة", "رقم الكتاب", "تاريخ الكتاب", "ملاحظة الصرف"]
+        func row(_ number: Int, _ values: [String], payment: Int64? = nil) -> String {
+            let cells = values.enumerated().map { col, text in
+                let ref = XLSXWriter.letter(col) + String(number)
+                if col == 9, let payment { return "<c r=\"\(ref)\" s=\"6\"><v>\(payment)</v></c>" }
+                return XLSXWriter.textCell(ref, text, style: number == 1 ? 3 : 4)
+            }.joined()
+            return "<row r=\"\(number)\">" + cells + "</row>"
+        }
+        var xml = "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetViews><sheetView rightToLeft=\"1\" workbookViewId=\"0\"><pane ySplit=\"1\" topLeftCell=\"A2\" state=\"frozen\"/></sheetView></sheetViews><cols><col min=\"1\" max=\"13\" width=\"24\" customWidth=\"1\"/></cols><sheetData>" + row(1, headers)
+        var number = 1
+        for entry in entries {
+            let info = [entry.name, SalaryTrust.monthLabel(entry.year * 100 + entry.month), entry.rank, entry.workplace, entry.caseStatus, entry.note, entry.importedStatus, entry.importedPaymentDate ?? "", (entry.bookIds ?? []).map { id in UUID(uuidString: id).flatMap { bookTitles[$0] } ?? id }.joined(separator: "، ")]
+            guard max(1,entry.payments.count) <= 1_048_576 - number else { throw SalaryTrust.invalid(tr("تفاصيل الدفعات تتجاوز سعة ورقة Excel.", "Payment details exceed the Excel sheet limit.")) }
+            if entry.payments.isEmpty { number += 1; xml += row(number, info + ["", "", "", ""]) }
+            for payment in entry.payments {
+                number += 1
+                xml += row(number, info + ["", payment.bookNumber, payment.bookDate, payment.note], payment: payment.amount)
+            }
+        }
+        return xml + "</sheetData></worksheet>"
+    }
     static func makeExcel(_ request: SalaryTrustReportRequest) async throws -> URL {
         try await PDFWork.run {
             let report = try sheet(request)
@@ -93,7 +118,10 @@ nonisolated enum SalaryTrustReport {
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent("trust-report-\(UUID().uuidString)", isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let file = folder.appendingPathComponent("كشف أمانات الرواتب.xlsx")
-            do { try XLSXWriter.package(worksheet: xml, styles: XLSXWriter.styles, printTitles: "$1:$3", to: file); return file }
+            do {
+                var sheets = [(name: "الأمانات", xml: xml)]
+                if request.fullExcel { sheets.append(("تفاصيل القيود والصرف", try detailWorksheet(request.entries, bookTitles: request.bookTitles))) }
+                try XLSXWriter.package(sheets: sheets, styles: XLSXWriter.styles, printTitles: "$1:$3", to: file); return file }
             catch { try? FileManager.default.removeItem(at: folder); throw error }
         }
     }
@@ -174,11 +202,12 @@ struct SalaryTrustExportSheet: View {
                     Text(tr("تغيّرت بيانات الأمانات؛ أغلق التصدير وأعد فتحه.", "Trust data changed; close and reopen export."))
                         .foregroundStyle(.orange)
                 }
-                Button { export(excel: false) } label: { Label(tr("تصدير PDF", "Export PDF"), systemImage: "doc.richtext") }
+                if !request.fullExcel { Button { export(excel: false) } label: { Label(tr("تصدير PDF", "Export PDF"), systemImage: "doc.richtext") } }
                 Button { export(excel: true) } label: { Label(tr("تصدير Excel", "Export Excel"), systemImage: "tablecells") }
                 if busy { ProgressView(tr("جارٍ تجهيز الكشف…", "Preparing report…")) }
             }
             .disabled(busy || stored != request.ledgerData)
+            .task { if request.fullExcel { export(excel: true) } }
             .navigationTitle(tr("تصدير الأمانات", "Export trust"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(tr("إغلاق", "Close")) { dismiss() } } }

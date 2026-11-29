@@ -19,9 +19,23 @@ internal static class PreferenceExchange
                 A.Deduction deduction=new(month,row.Name,"جهة تجريبية",250,"١ / ٢٠٢٦",row.Rank);
                 store.ApplyExcel(new(month,[row],[deduction],[]),null);
                 var trust=new A.SalaryTrustEntry(Guid.NewGuid().ToString(),"منتسب أمانة تجريبي","موظف","قسم",2026,11,3600,"","ملاحظة","غير مصروف",false,false,[],null,"2026/11/12");
-                store.ImportTrust(new(2,[trust],true),store.Active);
-                var firstPayment=new A.SalaryTrustPayment(Guid.NewGuid().ToString(),1200,"اختبار","2026-11-20","");
-                store.EditTrust(store.Snapshot(),trust with {Payments=[firstPayment]});
+                var october=trust with {Id=Guid.NewGuid().ToString(),Month=10,Amount=800,ImportedPaymentDate=null};
+                var key=A.PersonProfiles.Key(trust.Name);
+                store.ImportTrust(new(2,[trust,october],true),store.Active);
+                var snapshot=store.Snapshot();
+                try { store.PayTrustMonths(snapshot,key,new Dictionary<string,long>{{trust.Id,1200},{october.Id,801}});throw new Exception("Accepted invalid monthly allocation"); }
+                catch(InvalidDataException){ if(store.Snapshot().SourcePath!=snapshot.SourcePath)throw new Exception("Partial payout was saved"); }
+                store.PayTrustMonths(snapshot,key,new Dictionary<string,long>{{trust.Id,1200},{october.Id,200}});
+                try { store.PayTrustMonths(snapshot,key,new Dictionary<string,long>{{trust.Id,100}});throw new Exception("Replayed stale payout"); }
+                catch(IOException){}
+                var ledger=A.SalaryTrust.ReadFromBackup(store.Snapshot());
+                var report=A.SalaryTrustReports.Sheet(ledger,ledger.Entries,"اختبار","كل الأشهر","كل الحالات","");
+                var fileBytes=A.SalaryTrustReports.Excel(report,ledger.Entries,true);
+                using(var wb=new ClosedXML.Excel.XLWorkbook(new MemoryStream(fileBytes))){
+                    var detailsSheet=wb.Worksheet("تفاصيل القيود والصرف");
+                    if(detailsSheet.LastRowUsed()?.RowNumber()!=3 || detailsSheet.Cell(2,10).GetValue<long>()!=1200 ||
+                        detailsSheet.Cell(3,10).GetValue<long>()!=200)throw new InvalidDataException("Missing monthly payment details in Excel.");
+                }
                 store.SaveRefund(new RefundBatch(refundId,"جهة تجريبية",new(2026,11,1),"قسم الحسابات",AccountingTests.Iban("RAFB",9),[payee]),store.Active);
                 var draft=new RefundBatch(Guid.NewGuid().ToString(),"جهة تجريبية",new(2026,11,1),"","",[]);
                 var candidate=RefundBatch.Employee(row);
@@ -34,9 +48,10 @@ internal static class PreferenceExchange
             }else{
                 store.Import(file);
                 var ledger=A.SalaryTrust.ReadFromBackup(store.Snapshot());
-                if(ledger.Entries.Single().Amount!=3600 || ledger.Entries[0].ImportedPaymentDate!="2026/11/12" ||
+                if(ledger.Entries.Count!=2 || ledger.Entries[0].Amount!=3600 || ledger.Entries[0].ImportedPaymentDate!="2026/11/12" ||
                     ledger.Entries[0].LocallyManaged!=true || !ledger.Entries[0].Payments.Select(p=>p.Amount).SequenceEqual(new long[]{1200,2400}) ||
-                    A.SalaryTrust.Remaining(ledger.Entries[0])!=0 || BackupDetails.Read(store.Active!).Trust is not >0)throw new InvalidDataException("لم يُسترجع ملف الأمانات المستقل.");
+                    A.SalaryTrust.Remaining(ledger.Entries[0])!=0 || ledger.Entries[1].Month!=10 || A.SalaryTrust.Remaining(ledger.Entries[1])!=500 ||
+                    !ledger.Entries[1].Payments.Select(p=>p.Amount).SequenceEqual(new long[]{200,100}) || BackupDetails.Read(store.Active!).Trust is not >0)throw new InvalidDataException("لم يُسترجع ملف الأمانات المستقل.");
                 var history=store.Refunds();
                 var draft=history.Single(b=>b.ArchiveId=="draft");
                 if(draft.People.Single().Amount!=2100||draft.People[0].Bic!=payee.Bic||draft.Account!="")

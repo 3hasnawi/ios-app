@@ -56,9 +56,11 @@ import CoreGraphics
             let onDisk = try JSONDecoder().decode([String: Data].self, from: Data(contentsOf: folder.appendingPathComponent("settings.json")))
             precondition(onDisk[SalaryTrust.settingsKey] == nil && separateTrust == settings[SalaryTrust.settingsKey])
             var trust = try SalaryTrust.decode(try value(SalaryTrust.settingsKey) as! Data)
-            precondition(trust.entries.count == 1 && trust.entries[0].amount == 3600 && trust.entries[0].importedPaymentDate == "2026/11/12")
+            precondition(trust.entries.count == 2 && trust.entries[0].amount == 3600 && trust.entries[0].importedPaymentDate == "2026/11/12")
             precondition(trust.entries[0].locallyManaged == true && trust.entries[0].paid == 1200 && trust.entries[0].remaining == 2400)
-            trust.entries[0].payments.append(.init(id: UUID().uuidString, amount: 2400, bookNumber: "", bookDate: "2026-11-29", note: "اختبار"))
+            precondition(trust.entries[1].month == 10 && trust.entries[1].remaining == 600)
+            trust = try SalaryTrust.recordingPayments(in: trust, personID: ArabicText.matchKey(trust.entries[0].name),
+                amounts: [trust.entries[0].id: 2400, trust.entries[1].id: 100])
             settings[SalaryTrust.settingsKey] = try PropertyListSerialization.data(fromPropertyList: SalaryTrust.encode(trust), format: .binary, options: 0)
             let theme = try value("appAppearance") as? String
             let pins = try value("homePinnedWorkItems") as? String

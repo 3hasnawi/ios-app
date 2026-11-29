@@ -52,8 +52,10 @@ public partial class MainWindow
     }
     bool Form(string title,params FrameworkElement[] fields)=>ConfirmForm(title,"متابعة",fields);
     bool ConfirmForm(string title,string accept,params FrameworkElement[] fields)
+        => ConfirmFormFor(this,title,accept,fields);
+    bool ConfirmFormFor(Window owner,string title,string accept,params FrameworkElement[] fields)
     {
-        var dialog=new Window{Title=title,Owner=this,SizeToContent=SizeToContent.WidthAndHeight,WindowStartupLocation=WindowStartupLocation.CenterOwner,FlowDirection=FlowDirection.RightToLeft};
+        var dialog=new Window{Title=title,Owner=owner,MaxHeight=SystemParameters.WorkArea.Height*.9,SizeToContent=SizeToContent.WidthAndHeight,WindowStartupLocation=WindowStartupLocation.CenterOwner,FlowDirection=FlowDirection.RightToLeft};
         var stack=Column(Text(title,19,true));foreach(var f in fields)stack.Children.Add(f);
         stack.Children.Add(Bar(ButtonFor(accept,()=>dialog.DialogResult=true,"\uE73E",true),ButtonFor("إلغاء",()=>dialog.DialogResult=false)));
         dialog.Content=new ScrollViewer{Content=Box(stack),HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};return dialog.ShowDialog()==true;
@@ -255,11 +257,10 @@ public partial class MainWindow
             return ledger.Entries.Where(e=>Arabic.Match(e.Name).Contains(key)&&A.SalaryTrust.Includes(filter,e)&&
                 (month.SelectedIndex==0 || (e.Year,e.Month)==periods[month.SelectedIndex-1])).OrderByDescending(e=>e.Year).ThenByDescending(e=>e.Month).ToArray();
         }
-        A.ReportSheet Sheet(A.SalaryTrustEntry[] entries,string query)=>A.SalaryTrustReports.Sheet(ledger,entries,A.ReportSheet.HeaderFor(s),month.SelectedItem.ToString()!,status.SelectedItem.ToString()!,query);
         var pdf=new ContentControl();
         void Draw(){
             var entries=Visible();
-            g.ItemsSource=entries.GroupBy(e=>Arabic.Match(e.Name)).Select(group=>new TrustPerson(group.Key,group.First().Name,group.Count(),
+            g.ItemsSource=entries.GroupBy(e=>A.PersonProfiles.Key(e.Name)).Select(group=>new TrustPerson(group.Key,group.First().Name,group.Count(),
                 Arabic.Money(group.Sum(e=>e.Amount)),Arabic.Money(A.SalaryTrust.Outstanding(group)))).ToList();
             string period=(string)month.SelectedItem, state=(string)status.SelectedItem, query=q.Text;
             var sheet=new Lazy<A.ReportSheet>(()=>A.SalaryTrustReports.Sheet(ledger,entries,A.ReportSheet.HeaderFor(s),period,state,query));
@@ -267,14 +268,28 @@ public partial class MainWindow
                 excel:()=>A.SalaryTrustReports.Excel(sheet.Value,entries));
         }
         q.TextChanged+=(_,_)=>Draw();month.SelectionChanged+=(_,_)=>Draw();status.SelectionChanged+=(_,_)=>Draw();Draw();
-        var excel=ButtonFor("تصدير Excel",()=>{var entries=Visible();var sheet=Sheet(entries,q.Text);_=SaveFile(TrustName,"xlsx",()=>A.SalaryTrustReports.Excel(sheet,entries));});
+        var excel=ButtonFor("تصدير كل الأمانات إلى Excel",()=>{
+            var all=A.SalaryTrustReports.Filtered(ledger.Entries,0,A.SalaryTrustFilter.All,"");
+            var header=A.ReportSheet.HeaderFor(s);var current=ledger;var books=s.Books;
+            _=SaveFile(TrustName,"xlsx",()=>A.SalaryTrustReports.Excel(A.SalaryTrustReports.Sheet(current,all,header,"كل الأشهر","كل الحالات",""),all,true,books));
+        });
+        excel.IsEnabled=ledger.Entries.Count>0;
         A.SalaryTrustEntry[] SelectedPeople(){
             var keys=g.SelectedItems.Cast<TrustPerson>().Select(p=>p.Key).ToHashSet();
-            return Visible().Where(e=>keys.Contains(Arabic.Match(e.Name))).ToArray();
+            return Visible().Where(e=>keys.Contains(A.PersonProfiles.Key(e.Name))).ToArray();
         }
         g.SelectionMode=DataGridSelectionMode.Extended;g.SelectionUnit=DataGridSelectionUnit.FullRow;
         var link=ButtonFor("ربط القيود الظاهرة للمحددين بكتاب",()=>Guard(()=>TrustDocument(s,SelectedPeople())),"\uE71B");link.IsEnabled=false;
-        g.SelectionChanged+=(_,_)=>link.IsEnabled=g.SelectedItems.Count>0;var cashMonths=s.Months.Where(m=>m.EmployeeCount>0 && Arabic.Period(m.Name)>=A.SalaryTrust.FirstCashMonth)
+        var selectedPdf=new ContentControl();
+        void UpdateSelection(){
+            var entries=SelectedPeople();
+            link.IsEnabled=entries.Length>0;
+            var selectedLedger=ledger;var header=A.ReportSheet.HeaderFor(s);
+            var button=PreviewButton("الأمانات المحددة",()=>Task.Run(()=>A.SalaryTrustReports.Pdf(
+                A.SalaryTrustReports.Sheet(selectedLedger,entries,header,"القيود المحددة","",""),Fonts(),DateTime.Now)),caption:"معاينة المحدد PDF");
+            button.IsEnabled=entries.Length>0;selectedPdf.Content=button;
+        }
+        g.SelectionChanged+=(_,_)=>UpdateSelection();UpdateSelection();var cashMonths=s.Months.Where(m=>m.EmployeeCount>0 && Arabic.Period(m.Name)>=A.SalaryTrust.FirstCashMonth)
             .OrderByDescending(m=>Arabic.Period(m.Name)).Select(m=>m.Name).ToArray();
         var cash=ButtonFor("إضافة كاش شهر محفوظ",()=>Guard(()=>{
             var picker=Choices(cashMonths);
@@ -286,10 +301,16 @@ public partial class MainWindow
             });
         }));
         cash.IsEnabled=cashMonths.Length>0;
-        top.Children.Add(Bar(pdf,excel,link,cash));
+        top.Children.Add(Bar(pdf,selectedPdf,excel,link,cash));
         g.MouseDoubleClick+=(_,e)=>{if(e.OriginalSource is DependencyObject el && ItemsControl.ContainerFromElement(g,el) is DataGridRow{Item:TrustPerson person}){
-            var entries=Visible().Where(row=>Arabic.Match(row.Name)==person.Key).ToArray();
-            TrustDetails(s,person.Name,entries,Sheet(entries,person.Name));
+            TrustDetails(s,person.Key,person.Name,updated=>{
+                s=updated;ledger=A.SalaryTrust.ReadFromBackup(s);
+                var scroller=g.Template.FindName("DG_ScrollViewer",g) as ScrollViewer;
+                var offset=scroller?.VerticalOffset??0;
+                Draw();
+                g.SelectedItem=g.Items.Cast<TrustPerson>().FirstOrDefault(p=>p.Key==person.Key);
+                g.UpdateLayout();scroller?.ScrollToVerticalOffset(offset);
+            });
         }};
 
     }

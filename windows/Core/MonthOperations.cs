@@ -31,6 +31,22 @@ public sealed partial class Store
         var ledger = old with { Entries = old.Entries.Select(e=>e.Id==entry.Id ? entry with {LocallyManaged=true} : e).ToArray() };
         SaveTrustChanges(source,ledger);
     }
+    public void PayTrustMonths(A.BackupSnapshot source,string personKey,IReadOnlyDictionary<string,long> amounts) {
+        var ledger=A.SalaryTrust.ReadFromBackup(source);
+        var pending=amounts.ToDictionary(p=>p.Key,p=>p.Value,StringComparer.Ordinal);
+        if(pending.Count==0)throw new InvalidDataException("أدخل مبلغ صرف.");
+        var entries=ledger.Entries.ToArray();
+        for(int i=0;i<entries.Length;i++){
+            var entry=entries[i];
+            if(!pending.Remove(entry.Id,out var value))continue;
+            if(A.PersonProfiles.Key(entry.Name)!=personKey || entry.ReviewPending || value<=0 || value>A.SalaryTrust.Remaining(entry))
+                throw new InvalidDataException("راجع مبالغ الصرف وأرصدة الأشهر.");
+            var payment=new A.SalaryTrustPayment(Guid.NewGuid().ToString(),value,"","","");
+            entries[i]=entry with {Payments=entry.Payments.Append(payment).ToArray(),LocallyManaged=true};
+        }
+        if(pending.Count!=0)throw new InvalidDataException("تغيّرت القيود؛ أعد مراجعة الصرف.");
+        SaveTrustChanges(source,ledger with {Entries=entries});
+    }
     void SaveTrustChanges(A.BackupSnapshot source,A.SalaryTrustLedger ledger) {
         A.SalaryTrust.ValidateBooks(ledger,source.Books);
         Rewrite(Path.GetDirectoryName(source.SourcePath),null,new Dictionary<string,byte[]>{{A.SalaryTrust.SettingsKey,A.SalaryTrust.Plist(ledger)}});

@@ -44,7 +44,7 @@ public static class SalaryTrustReports
     }
 
     /// Excel: المبالغ أرقام حقيقية والنصوص كما هي، بنفس رأس الكشف وتجميد الصفوف الثلاثة الأولى.
-    public static byte[] Excel(ReportSheet sheet, IReadOnlyList<SalaryTrustEntry> entries)
+    public static byte[] Excel(ReportSheet sheet, IReadOnlyList<SalaryTrustEntry> entries,bool fullExcel=false,IReadOnlyList<ArchiveBook>? books=null)
     {
         sheet.Validate();
         var last = XlsxReport.Letter(sheet.Columns.Count - 1);
@@ -75,6 +75,30 @@ public static class SalaryTrustReports
             "<sheetPr><pageSetUpPr fitToPage=\"1\"/></sheetPr><sheetViews><sheetView rightToLeft=\"true\" workbookViewId=\"0\"><pane ySplit=\"3\" topLeftCell=\"A4\" activePane=\"bottomLeft\" state=\"frozen\"/></sheetView></sheetViews>" +
             $"<cols>{widths}</cols><sheetData>{body}</sheetData><mergeCells count=\"2\"><mergeCell ref=\"A1:{last}1\"/><mergeCell ref=\"A2:{last}2\"/></mergeCells>" +
             "<pageMargins left=\"0.4\" right=\"0.4\" top=\"0.5\" bottom=\"0.5\" header=\"0.3\" footer=\"0.3\"/><pageSetup paperSize=\"9\" orientation=\"landscape\" fitToWidth=\"1\" fitToHeight=\"0\"/></worksheet>";
-        return XlsxReport.Package([("الأمانات", xml)], XlsxReport.Styles, "$1:$3");
+        var sheets = new List<(string,string)>{("الأمانات",xml)};
+        if(fullExcel) sheets.Add(("تفاصيل القيود والصرف",DetailWorksheet(entries,books)));
+        return XlsxReport.Package(sheets, XlsxReport.Styles, "$1:$3");
+    }
+
+    static string DetailWorksheet(IReadOnlyList<SalaryTrustEntry> entries,IReadOnlyList<ArchiveBook>? books){
+        var titles=(books??[]).ToDictionary(b=>b.Id,b=>b.Title);
+        var xml=new StringBuilder("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetViews><sheetView rightToLeft=\"1\" workbookViewId=\"0\"><pane ySplit=\"1\" topLeftCell=\"A2\" state=\"frozen\"/></sheetView></sheetViews><cols><col min=\"1\" max=\"13\" width=\"24\" customWidth=\"1\"/></cols><sheetData>");
+        int row=0;
+        void Write(string[] values,long? payment=null){
+            if(++row>1048576)throw new InvalidDataException("تفاصيل الدفعات تتجاوز سعة ورقة Excel.");
+            xml.Append($"<row r=\"{row}\">");
+            for(int i=0;i<values.Length;i++){
+                string cell=XlsxReport.Letter(i)+row.ToString(CultureInfo.InvariantCulture);
+                xml.Append(i==9 && payment.HasValue ? $"<c r=\"{cell}\" s=\"6\"><v>{payment.Value.ToString(CultureInfo.InvariantCulture)}</v></c>" : XlsxReport.Text(cell,values[i],row==1?3:4));
+            }
+            xml.Append("</row>");
+        }
+        Write(["الاسم","الشهر","الرتبة","محل العمل","حالة القيد / ملاحظات الملف","ملاحظة القيد","حالة الصرف الأصلية","تاريخ الصرف المستورد","الكتب المرتبطة","مبلغ الدفعة","رقم الكتاب","تاريخ الكتاب","ملاحظة الصرف"]);
+        foreach(var e in entries){
+            string[] info=[e.Name,SalaryTrust.MonthLabel(e.Year,e.Month),e.Rank,e.Workplace,e.CaseStatus,e.Note,e.ImportedStatus,e.ImportedPaymentDate??"",string.Join("، ",(e.BookIds??[]).Select(id=>Guid.TryParse(id,out var guid) && titles.TryGetValue(guid,out var title)?title:id))];
+            if(e.Payments.Count==0)Write([..info,"","","",""]);
+            foreach(var p in e.Payments)Write([..info,"",p.BookNumber,p.BookDate,p.Note],p.Amount);
+        }
+        return xml.Append("</sheetData></worksheet>").ToString();
     }
 }
