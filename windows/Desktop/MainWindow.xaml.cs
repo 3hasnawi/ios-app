@@ -70,6 +70,7 @@ public partial class MainWindow : Window
         SearchLayer.Visibility=Visibility.Visible;
         UpdateBackButton();
         SearchAll(SearchLayer);
+        InterfaceMotion.Reveal(SearchLayer);
     }
 
     void CloseKeyboardSearch()
@@ -78,6 +79,7 @@ public partial class MainWindow : Window
         SearchLayer.Children.Clear();SearchLayer.Visibility=Visibility.Collapsed;
         BodyViewport.Visibility=PageTitle.Visibility=Visibility.Visible;UpdateTransferTabs(page);
         UpdateBackButton();
+        InterfaceMotion.Reveal(BodyViewport);
         if(focusBeforeSearch is UIElement {IsVisible:true,IsEnabled:true} target)target.Focus();
         focusBeforeSearch=null;
     }
@@ -105,7 +107,7 @@ public partial class MainWindow : Window
         };
     }
     void Guard(Action work){try{work();}catch(Exception e){Error(e);}}
-    void Error(Exception e){Status.Text="تعذّر إكمال العملية. "+e.Message;MessageBox.Show(this,e.Message,"قسم الحسابات",MessageBoxButton.OK,MessageBoxImage.Warning);}
+    void Error(Exception e){Status.Text="تعذّر إكمال العملية. "+e.Message;DeskMessage.Show(this,e.Message,"قسم الحسابات",MessageBoxButton.OK,MessageBoxImage.Warning);}
     void Reload(){LoadWorkPreferences();initializing=true;months=store.Months();agencies=store.Agencies();Period.ItemsSource=months;Period.SelectedIndex=months.Count>0?0:-1;initializing=false;}
     static Brush BrushOf(string c)=>new SolidColorBrush((Color)ColorConverter.ConvertFromString(c));
     static TextBlock Text(string s,double size=15,bool bold=false){
@@ -196,7 +198,7 @@ public partial class MainWindow : Window
         AdaptNavigation();
         Status.Text=store.Active==null?"استورد نسخة احتياطية أو ملف بيانات من الإعدادات لبدء العمل.":"تُعرض البيانات من النسخة المحفوظة محلياً";
         if(name=="الرئيسية")homeLoad=Home();else if(name=="الإعدادات")Settings();else if(name==DirectoryName)workPageLoad=ShowAccountDirectory();else if(name=="كشف البنك")Bank();else if(WorkPages.Contains(name)||name is CurrentTransfers or DeferredTransfers or RefundTransfers)workPageLoad=WorkPage(name);else if(name==ArchiveName)Books();else if(name==AgencyPage)DeductionGrid(review);
-        if(SystemParameters.ClientAreaAnimation&&!SystemParameters.HighContrast){CanvasArea.BeginAnimation(OpacityProperty,new DoubleAnimation(.84,1,TimeSpan.FromMilliseconds(140)){FillBehavior=FillBehavior.Stop,EasingFunction=new QuadraticEase{EasingMode=EasingMode.EaseOut}});}
+        InterfaceMotion.Reveal(CanvasArea);
     }
     void AdaptNavigation()
     {
@@ -252,7 +254,7 @@ public partial class MainWindow : Window
         if(busy || syncing)return;
         var d=new OpenFileDialog{Filter="نسخة احتياطية مشتركة (*.zip)|*.zip",Title="استيراد نسخة"};
         if(d.ShowDialog(this)!=true)return;
-        if(store.Active!=null && MessageBox.Show(this,
+        if(store.Active!=null && DeskMessage.Show(this,
             "سيستبدل استيراد «"+Path.GetFileName(d.FileName)+"» بيانات هذه الحاسبة، بما فيها الدفعات المحفوظة. هل تريد المتابعة؟",
             "استيراد نسخة",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
         busy=true;IsEnabled=false;try{await MarkWorkspacePoint("import");var progress=new Progress<string>(s=>Status.Text=s);await Task.Run(()=>store.Import(d.FileName,progress));Reload();busy=false;ShowPage("الرئيسية");Status.Text="تم التحقق من النسخة واستيراد بياناتها.";}catch(Exception e){Error(e);}finally{busy=false;IsEnabled=true;}

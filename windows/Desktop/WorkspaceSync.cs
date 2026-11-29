@@ -90,7 +90,7 @@ public partial class MainWindow
             foreach(var point in historyPoints){
                 var label=point.id==historyHead?"أحدث نسخة":"النسخة السابقة";
                 syncPanel.Children.Add(ButtonFor(label+"　·　"+point.DateLabel,()=>{
-                    if(MessageBox.Show(syncDialog!,"ستُستبدل بيانات هذه الحاسبة، بما فيها الدفعات، ببيانات نسخة "+point.DateLabel+"، هل تريد المتابعة؟",
+                    if(DeskMessage.Show(syncDialog!,"ستُستبدل بيانات هذه الحاسبة، بما فيها الدفعات، ببيانات نسخة "+point.DateLabel+"، هل تريد المتابعة؟",
                         "استيراد نسخة",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes)
                         _=WorkspaceRun("backup-download",point);
                 },"\uE896"));
@@ -136,7 +136,7 @@ public partial class MainWindow
                 ShowSyncProgress();
                 if(!active)SetSyncStatus("جارٍ إكمال النقل…");
                 SyncTransferIndicator.Visibility=active?Visibility.Visible:Visibility.Hidden;
-                var rotation=active && SystemParameters.ClientAreaAnimation
+                var rotation=active && InterfaceMotion.Enabled
                     ? new DoubleAnimation(0,360,TimeSpan.FromSeconds(1.3)){RepeatBehavior=RepeatBehavior.Forever}
                     : null;
                 SyncTransferRotation.BeginAnimation(RotateTransform.AngleProperty,rotation);

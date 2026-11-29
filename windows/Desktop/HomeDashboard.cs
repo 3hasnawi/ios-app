@@ -151,13 +151,13 @@ public partial class MainWindow
             if(cases.Count<2)return;
             index=(index+step+cases.Count)%cases.Count;
             Display();
-            if(SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast){
+            if(InterfaceMotion.Enabled){
                 var offset=new TranslateTransform();
                 content.RenderTransform=offset;
-                var duration=TimeSpan.FromMilliseconds(220);
+                var duration=TimeSpan.FromMilliseconds(140);
                 var ease=new CubicEase{EasingMode=EasingMode.EaseOut};
-                offset.BeginAnimation(TranslateTransform.XProperty,new DoubleAnimation(step*16,0,duration){EasingFunction=ease,FillBehavior=FillBehavior.Stop});
-                content.BeginAnimation(OpacityProperty,new DoubleAnimation(.35,1,duration){EasingFunction=ease,FillBehavior=FillBehavior.Stop});
+                offset.BeginAnimation(TranslateTransform.XProperty,new DoubleAnimation(step*6,0,duration){EasingFunction=ease,FillBehavior=FillBehavior.Stop});
+                content.BeginAnimation(OpacityProperty,new DoubleAnimation(.86,1,duration){EasingFunction=ease,FillBehavior=FillBehavior.Stop});
             }
             Restart();
         }

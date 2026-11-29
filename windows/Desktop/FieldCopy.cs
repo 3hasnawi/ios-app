@@ -116,8 +116,8 @@ internal static class FieldCopy
         try { Clipboard.SetText(value, TextDataFormat.UnicodeText); }
         catch (ExternalException) {
             const string message = "تعذّر النسخ إلى الحافظة. أعد المحاولة.";
-            if (owner != null) MessageBox.Show(owner, message, CopyField);
-            else MessageBox.Show(message, CopyField);
+            if (owner != null) DeskMessage.Show(owner, message, CopyField);
+            else DeskMessage.Show(message, CopyField);
         }
     }
 }

@@ -18,8 +18,10 @@ public partial class MainWindow
         CanvasArea.Children.Add(dock);
         void Select(bool ledger)
         {
+            if (bankLedgerSelected == ledger) return;
             bankLedgerSelected = ledger;
             BankPage();
+            InterfaceMotion.Reveal(content);
         }
         void BankPage()
         {

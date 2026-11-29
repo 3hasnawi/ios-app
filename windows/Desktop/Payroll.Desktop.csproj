@@ -6,6 +6,7 @@
     <Version>3.3</Version><ApplicationIcon>AppIcon.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="DocumentChecks"/>
     <Content Include="../../SalaryApp/Assets.xcassets/IraqEmblem.imageset/IraqEmblem.png" Link="IraqEmblem.png" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../Core/Payroll.Core.csproj" />
   </ItemGroup>

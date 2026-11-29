@@ -12,6 +12,7 @@ internal static class Program
 
     [STAThread]
     static void Main(string[] args){
+        InterfaceChecks.Run();
         var folder=args.Single();Directory.CreateDirectory(folder);
         const string month="تشرين الثاني 2026";
         A.Employee employee=new(month,"نور الاختبار","موظف","قسم تجريبي",15000,null,null,null);

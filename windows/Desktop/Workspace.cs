@@ -297,7 +297,7 @@ public partial class MainWindow
             var selected=(string)picker.SelectedItem;
             int added=0;
             _=Working(()=>{ added=store.AddSavedTrustCash(s,selected); },"",()=>{
-                ShowPage(TrustName);MessageBox.Show(this,"عدد قيود الكاش الجديدة: "+added,TrustName);
+                ShowPage(TrustName);DeskMessage.Show(this,"عدد قيود الكاش الجديدة: "+added,TrustName);
             });
         }));
         cash.IsEnabled=cashMonths.Length>0;

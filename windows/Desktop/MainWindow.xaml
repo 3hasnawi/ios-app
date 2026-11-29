@@ -36,8 +36,8 @@
               <Setter TargetName="IconSlot" Property="HorizontalAlignment" Value="Center"/>
               <Setter TargetName="IconSlot" Property="Margin" Value="0"/>
             </Trigger>
-            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hover" Property="Opacity" Value="0.10"/></Trigger>
-            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Hover" Property="Opacity" Value="0.14"/></Trigger>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hover" Property="local:InterfaceMotion.Tint" Value="0.10"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Hover" Property="local:InterfaceMotion.Tint" Value="0.14"/></Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="FocusRing" Property="Visibility" Value="Visible"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>

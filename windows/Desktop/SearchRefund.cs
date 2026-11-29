@@ -52,6 +52,6 @@ public partial class MainWindow
                 Labeled("مبلغ الإعادة بالدينار",value,335),note,Bar(save,ButtonFor("إلغاء",()=>dialog.DialogResult=false))));
             dialog.Loaded+=(_,_)=>{value.Focus();value.SelectAll();};
             if(dialog.ShowDialog()==true && owner!=this)owner.Close();
-        }catch(Exception ex){if(owner.IsVisible)MessageBox.Show(owner,ex.Message,"إعادة المبالغ",MessageBoxButton.OK,MessageBoxImage.Information);}
+        }catch(Exception ex){if(owner.IsVisible)DeskMessage.Show(owner,ex.Message,"إعادة المبالغ",MessageBoxButton.OK,MessageBoxImage.Information);}
     }
 }

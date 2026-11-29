@@ -70,7 +70,7 @@ internal sealed class ReportWindow : Window
             actions.IsEnabled=false;
             try{
                 await Task.Run(()=>{write(temp);File.Move(temp,dialog.FileName,true);});
-            }catch(Exception ex){if(!lifetime.IsCancellationRequested)MessageBox.Show(this,ex.Message,"تعذّر حفظ Excel");}
+            }catch(Exception ex){if(!lifetime.IsCancellationRequested)DeskMessage.Show(this,ex.Message,"تعذّر حفظ Excel");}
             finally{
                 actions.IsEnabled=true;
                 try{File.Delete(temp);}catch(IOException){}catch(UnauthorizedAccessException){}

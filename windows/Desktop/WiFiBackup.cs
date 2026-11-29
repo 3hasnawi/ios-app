@@ -39,7 +39,7 @@ public partial class MainWindow
     {
         if(busy || syncing)return;
         var addresses=WiFiAddresses().ToArray();
-        if(addresses.Length==0){MessageBox.Show(this,"اربط الحاسبة والآيفون بنفس الراوتر باستخدام الواي فاي أو الكيبل.","عبر الواي فاي");return;}
+        if(addresses.Length==0){DeskMessage.Show(this,"اربط الحاسبة والآيفون بنفس الراوتر باستخدام الواي فاي أو الكيبل.","عبر الواي فاي");return;}
         var panel=Column();
         var window=new Window{Owner=this,Title=send?"رفع نسخة عبر الواي فاي":"استيراد نسخة عبر الواي فاي",Content=Box(panel),
             FlowDirection=FlowDirection.RightToLeft,WindowStartupLocation=WindowStartupLocation.CenterOwner,
@@ -96,7 +96,7 @@ public partial class MainWindow
                     created=new DateTime(2001,1,1,0,0,0,DateTimeKind.Utc).AddSeconds(manifest.RootElement.GetProperty("createdAt").GetDouble()).ToLocalTime();
                 }
                 var details=DisplayNumerals.Format($"تاريخ النسخة {created:g} · حجمها {new FileInfo(temp).Length/1048576d:N2} ميغابايت.\nهل تريد استبدال بيانات هذه الحاسبة بالنسخة المستلمة؟");
-                if(MessageBox.Show(window,details,"استيراد نسخة",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes){status.Text="أُلغي الاستيراد.";return;}
+                if(DeskMessage.Show(window,details,"استيراد نسخة",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes){status.Text="أُلغي الاستيراد.";return;}
                 token.ThrowIfCancellationRequested();
                 if(((App)Application.Current).DeviceLock.SyncLocked)throw new IOException("افتح التطبيق ثم أعد الاستيراد.");
                 installing=true;status.Text="جارٍ استيراد النسخة…";

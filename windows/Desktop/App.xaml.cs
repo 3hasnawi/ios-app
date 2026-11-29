@@ -24,6 +24,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        InterfaceMotion.Register(this);
         FieldCopy.Register();
         EventManager.RegisterClassHandler(typeof(Window),FrameworkElement.LoadedEvent,new RoutedEventHandler(WindowPlacement.OnLoaded));
         EventManager.RegisterClassHandler(typeof(System.Windows.Controls.TextBox),System.Windows.Controls.TextBox.TextChangedEvent,
@@ -33,13 +34,13 @@ public partial class App : Application
         EventManager.RegisterClassHandler(typeof(Window),Keyboard.KeyDownEvent,new KeyEventHandler(CloseOnEscape));
         bool capture=e.Args.Length==3&&e.Args[0]=="--capture";
         string root=capture?e.Args[1]:Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AnbarPayroll");
-        if(!capture){mutex=new Mutex(true,@"Local\AnbarPayroll.Desktop",out var created);if(!created){MessageBox.Show("برنامج الحسابات مفتوح بالفعل.");Shutdown();return;}}
+        if(!capture){mutex=new Mutex(true,@"Local\AnbarPayroll.Desktop",out var created);if(!created){DeskMessage.Show("برنامج الحسابات مفتوح بالفعل.");Shutdown();return;}}
         ShutdownMode=ShutdownMode.OnExplicitShutdown;
         try {
             DeviceLock=new DeviceLock();
             if(!DeviceLock.Start()){Shutdown();return;}
         }catch(Exception){
-            MessageBox.Show("تعذّر التحقق من إعداد قفل التطبيق.","قفل التطبيق");
+            DeskMessage.Show("تعذّر التحقق من إعداد قفل التطبيق.","قفل التطبيق");
             Shutdown(1);return;
         }
         var window=new MainWindow(new Store(root));MainWindow=window;

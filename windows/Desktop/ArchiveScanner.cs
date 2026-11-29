@@ -26,7 +26,7 @@ internal static class ArchiveScanner
         }
     }
 
-    public static byte[]? Scan(Window owner)=>Scan(Acquire,()=>MessageBox.Show(owner,"هل تريد مسح صفحة أخرى لهذا الكتاب؟","سكنر الأرشيف",MessageBoxButton.YesNoCancel,MessageBoxImage.Question));
+    public static byte[]? Scan(Window owner)=>Scan(Acquire,()=>DeskMessage.Show(owner,"هل تريد مسح صفحة أخرى لهذا الكتاب؟","سكنر الأرشيف",MessageBoxButton.YesNoCancel,MessageBoxImage.Question));
 
     internal static byte[]? Scan(Func<byte[]?> acquire,Func<MessageBoxResult> ask){
         using var output=new MemoryStream();using var pdf=A.PdfOutput.Create(output);

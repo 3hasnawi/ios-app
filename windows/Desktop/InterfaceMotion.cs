@@ -1,0 +1,75 @@
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls.Primitives;
+using System.Windows.Interop;
+using System.Windows.Media.Animation;
+
+namespace AnbarPayroll.Desktop;
+
+internal static class InterfaceMotion
+{
+    internal static bool Enabled => SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
+
+    // Animate the tinted layer only. Keep the hit target, label and keyboard focus in place.
+    public static readonly DependencyProperty TintProperty = DependencyProperty.RegisterAttached(
+        "Tint", typeof(double), typeof(InterfaceMotion), new PropertyMetadata(0d, TintChanged));
+    public static double GetTint(UIElement element) => (double)element.GetValue(TintProperty);
+    public static void SetTint(UIElement element, double value) => element.SetValue(TintProperty, value);
+
+    static void TintChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
+    {
+        var element = (UIElement)sender;
+        var from = element.Opacity;
+        var to = (double)args.NewValue;
+        element.SetCurrentValue(UIElement.OpacityProperty, to);
+        Transition(element, from, to, 75);
+    }
+
+    internal static void Reveal(UIElement element) => Transition(element, .86, 1, 120);
+
+    static void Transition(UIElement element, double from, double to, int milliseconds)
+    {
+        var animation = Enabled && element.IsVisible
+            ? new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(milliseconds)) {
+                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
+                FillBehavior = FillBehavior.Stop
+            }
+            : null;
+        element.BeginAnimation(UIElement.OpacityProperty, animation);
+    }
+
+    internal static void Register(Application app)
+    {
+        void Update()
+        {
+            app.Resources[SystemParameters.MenuPopupAnimationKey] = Enabled && SystemParameters.MenuAnimation ? PopupAnimation.Fade : PopupAnimation.None;
+            app.Resources["DeskPopupAnimation"] = Enabled && SystemParameters.ComboBoxAnimation ? PopupAnimation.Fade : PopupAnimation.None;
+            foreach (Window window in app.Windows) ConfigureFrame(window);
+        }
+        Update();
+        SystemParameters.StaticPropertyChanged += (_, args) => {
+            if (args.PropertyName is nameof(SystemParameters.ClientAreaAnimation) or nameof(SystemParameters.HighContrast) or nameof(SystemParameters.ComboBoxAnimation) or nameof(SystemParameters.MenuAnimation))
+                app.Dispatcher.InvokeAsync(Update);
+        };
+        EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler((sender, args) => {
+            if (!ReferenceEquals(sender, args.OriginalSource)) return;
+            var window = (Window)sender;
+            ConfigureFrame(window);
+            if (window.Owner != null && window.Content is UIElement content) Reveal(content);
+        }));
+    }
+
+    // Windows animates the frame on show and close. DialogResult, Closing cancellation
+    // and the privacy lock can all finish immediately, including inside nested dialogs.
+    static void ConfigureFrame(Window window)
+    {
+        var handle = new WindowInteropHelper(window).Handle;
+        if (handle == IntPtr.Zero) return;
+        const int transitionsForcedDisabled = 3;
+        int disabled = Enabled ? 0 : 1;
+        DwmSetWindowAttribute(handle, transitionsForcedDisabled, ref disabled, sizeof(int));
+    }
+
+    [DllImport("dwmapi.dll")]
+    static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+}

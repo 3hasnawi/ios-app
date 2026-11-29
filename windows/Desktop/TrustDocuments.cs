@@ -57,7 +57,7 @@ public partial class MainWindow
                 await Task.Run(work);changed=true;
                 source=await Task.Run(()=>store.Snapshot());
                 Display();Status.Text=message;
-            }catch(Exception ex){MessageBox.Show(dialog,ex.Message,"تعذّر الحفظ");}
+            }catch(Exception ex){DeskMessage.Show(dialog,ex.Message,"تعذّر الحفظ");}
             finally{saving=false;dialog.IsEnabled=true;}
         }
         void Display(){
