@@ -76,6 +76,18 @@ import SwiftData
         precondition(contracts.map(\.amount) == [60000,60000] && Set(contracts.map(\.id)).count == 2)
         precondition(regular.map(\.amount) == [225000,225000] && Set(regular.map(\.id)).count == 2)
     }
+    let grouped = GroupedExecutionBook(batch: batch)
+    let firstBook = grouped.sections(.rafidain, phase: .current)
+    let secondBook = grouped.sections(.otherBanks, phase: .deferred)
+    precondition(firstBook.map(\.entity.group.title) == ["أ"] && firstBook[0].detailTotal == 800000)
+    precondition(secondBook.map(\.entity.group.title) == ["ب"] && secondBook[0].detailTotal == 150000)
+    precondition(firstBook[0].matches && secondBook[0].matches && secondBook[0].rows.map(\.name) == [p])
+    let liveRows = Dictionary(uniqueKeysWithValues: batch.parts.map { ($0.entity.group.title, $0.current + $0.deferred) })
+    let live = GroupedExecutionBook(entities: entities, rows: liveRows)
+    precondition(live.sections(.otherBanks, phase: .current).map(\.detailTotal) == [600000])
+    precondition(live.sections(.otherBanks, phase: .deferred).isEmpty)
+    let broken = GroupedExecutionBook(entities: entities, rows: [:])
+    precondition(broken.sections(.rafidain, phase: .current).allSatisfy { !$0.matches })
     checkRepeatedRows(batch)
     var references = Set<String>()
     for phase in ContractTransferPhase.allCases {

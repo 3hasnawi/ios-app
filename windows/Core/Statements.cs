@@ -80,7 +80,7 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
         var stamp=Arabic.Eastern(DateTime.Now.ToString("yyyy/MM/dd HH:mm",CultureInfo.InvariantCulture));
         b.Append("; @bottom-right{content:'"+footer+"';font:bold 8.5pt Arial;color:#444}@bottom-center{content:'صفحة ' counter(page,arabic-indic) ' من ' counter(pages,arabic-indic);font:8.5pt Arial;color:#444}@bottom-left{content:'"+stamp+"';font:8.5pt Arial;color:#444}");
         b.Append("}@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}body,section{background:white;margin:0;padding:0;max-width:none}}");
-        if(GroupBookTitle!=null)b.Append("section{break-after:auto;margin-bottom:8pt}.grand{break-inside:avoid;background:#deebf7;padding:7pt;font-weight:bold}.agency tbody tr:nth-last-child(2){break-after:avoid}");
+        if(GroupBookTitle!=null)b.Append("section{break-after:auto;margin-bottom:8pt}.agency tbody tr:nth-last-child(2){break-after:avoid}");
         b.Append("</style>");
         void Table(Sheet s,bool entity){
             bool agency=entity && s.Columns.Length==5 && s.AmountColumn==3;
@@ -116,7 +116,6 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
             foreach(var s in Sheets.Skip(i).Take(4))Table(s,false);b.Append("</div>");
             if(i+4>=Sheets.Count){b.Append($"<div class='banner'>{(Partial?"مجموع القيود المتوفرة":"المجموع الكلي للاستقطاعات")}　{Display(Sheets.Sum(s=>s.Total))}</div>");if(Partial)b.Append("<p class='warn'>توجد أشهر غير متحققة؛ المجموع للقيود المتوفرة فقط.</p>");b.Append("<p>التدقيق</p>");}b.Append("</section>");
         }
-        if(GroupBookTitle!=null)b.Append("<div class=grand>المجموع العام للجهات المحددة　"+Display(Sheets.Sum(s=>s.Total))+"</div>");
         return b.Append("</html>").ToString();
     }
     public void Excel(string file)

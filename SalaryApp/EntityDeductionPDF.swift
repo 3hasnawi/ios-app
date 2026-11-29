@@ -113,7 +113,52 @@ nonisolated enum EntityDeductionPDF {
                       columnsHeight: columnsHeight, rowHeights: rowHeights, pages: pages)
     }
 
+    struct BookBlock {
+        let section: Int
+        let range: Range<Int>
+        let top: CGFloat
+        let newPage: Bool
+    }
+
+    /// Keep each agency total with its last member. A short section shares the preceding page.
+    static func bookBlocks(_ layouts: [Layout]) throws -> [BookBlock] {
+        var blocks: [BookBlock] = []
+        var y = margin
+        for (section, layout) in layouts.enumerated() {
+            let heights = layout.rowHeights
+            let header = layout.headerHeight + layout.titleHeight + layout.columnsHeight
+            let bottom = layout.page.height - margin - 18
+            var start = 0
+            while start < heights.count {
+                try Task.checkCancellation()
+                let first = header + heights[start] + (start == heights.count - 1 ? layout.columnsHeight : 0)
+                guard first <= bottom - margin else { throw invalid("أحد صفوف الكشف أطول من الصفحة.") }
+                if y + first > bottom { y = margin }
+                var used = header, end = start
+                while end < heights.count {
+                    let next = heights[end] + (end == heights.count - 1 ? layout.columnsHeight : 0)
+                    guard y + used + next <= bottom else { break }
+                    used += next
+                    end += 1
+                }
+                guard end > start else { throw invalid("تعذّر احتواء سطر الكشف.") }
+                blocks.append(BookBlock(section: section, range: start..<end, top: y, newPage: y == margin))
+                y = end < heights.count ? margin : y + used + 8
+                start = end
+            }
+        }
+        return blocks
+    }
+
     static func render(_ sheet: ReportSheet, layout: Layout, in context: UIGraphicsPDFRendererContext) {
+        for range in layout.pages { autoreleasepool {
+            context.beginPage(withBounds: layout.page, pageInfo: [:])
+            renderBlock(sheet, layout: layout, range: range, top: margin, in: context)
+        } }
+    }
+
+    static func renderBlock(_ sheet: ReportSheet, layout: Layout, range: Range<Int>,
+                            top: CGFloat, in context: UIGraphicsPDFRendererContext) {
         let page = layout.page
         let dark = UIColor(red: 0.12, green: 0.31, blue: 0.47, alpha: 1)
         let light = UIColor(red: 0.87, green: 0.92, blue: 0.97, alpha: 1)
@@ -125,41 +170,38 @@ nonisolated enum EntityDeductionPDF {
         func text(_ value: String, _ rect: CGRect, _ font: UIFont, _ color: UIColor = .black, _ alignment: NSTextAlignment = .center, wrap: Bool = false) {
             PDFText.draw(value, in: rect.insetBy(dx: 4, dy: 0), font: font, color: color, align: alignment, wrap: wrap)
         }
-        for (pageIndex, range) in layout.pages.enumerated() { autoreleasepool {
-            context.beginPage(withBounds: page, pageInfo: [:])
-            let cg = context.cgContext
-            text(sheet.header, CGRect(x: margin, y: margin, width: tableWidth, height: layout.headerHeight), ReportFont.bold(14), wrap: true)
-            let title = CGRect(x: margin, y: margin + layout.headerHeight, width: tableWidth, height: layout.titleHeight)
-            dark.setFill(); cg.fill(title); text(sheet.title, title, ReportFont.bold(14), .white, wrap: true)
-            let columnsY = title.maxY
+        let cg = context.cgContext
+        text(sheet.header, CGRect(x: margin, y: top, width: tableWidth, height: layout.headerHeight), ReportFont.bold(14), wrap: true)
+        let title = CGRect(x: margin, y: top + layout.headerHeight, width: tableWidth, height: layout.titleHeight)
+        dark.setFill(); cg.fill(title); text(sheet.title, title, ReportFont.bold(14), .white, wrap: true)
+        let columnsY = title.maxY
+        for c in sheet.columns.indices {
+            let rect = cell(c, columnsY, layout.columnsHeight); light.setFill(); cg.fill(rect); line.setStroke(); cg.stroke(rect, width: borderWidth)
+            text(sheet.columns[c].title, rect, headingFont, wrap: true)
+        }
+        var y = columnsY + layout.columnsHeight
+        for index in range {
+            let height = layout.rowHeights[index]
             for c in sheet.columns.indices {
-                let rect = cell(c, columnsY, layout.columnsHeight); light.setFill(); cg.fill(rect); line.setStroke(); cg.stroke(rect, width: borderWidth)
-                text(sheet.columns[c].title, rect, headingFont, wrap: true)
-            }
-            var y = columnsY + layout.columnsHeight
-            for index in range {
-                let height = layout.rowHeights[index]
-                for c in sheet.columns.indices {
-                    let rect = cell(c, y, height)
-                    if index % 2 == 1 { zebra.setFill(); cg.fill(rect) }
-                    line.setStroke(); cg.stroke(rect, width: borderWidth)
-                    switch sheet.columns[c].kind {
-                    case .serial: text(String(index + 1), rect, dataFont(sheet.columns[c], sheet: sheet))
-                    case .amount: text(money(sheet.amounts[index]), rect, dataFont(sheet.columns[c], sheet: sheet))
-                    case .text: text(sheet.rows[index][c], rect, dataFont(sheet.columns[c], sheet: sheet), .black, .right, wrap: true)
-                    }
+                let rect = cell(c, y, height)
+                if index % 2 == 1 { zebra.setFill(); cg.fill(rect) }
+                line.setStroke(); cg.stroke(rect, width: borderWidth)
+                switch sheet.columns[c].kind {
+                case .serial: text(String(index + 1), rect, dataFont(sheet.columns[c], sheet: sheet))
+                case .amount: text(money(sheet.amounts[index]), rect, dataFont(sheet.columns[c], sheet: sheet))
+                case .text: text(sheet.rows[index][c], rect, dataFont(sheet.columns[c], sheet: sheet), .black, .right, wrap: true)
                 }
-                y += height
             }
-            if pageIndex == layout.pages.count - 1, sheet.showTotal, sheet.amountColumn > 0 {
-                let amount = sheet.amountColumn
-                let label = (0..<amount).map { cell($0, y, layout.columnsHeight) }.reduce(CGRect.null) { $0.union($1) }
-                for c in sheet.columns.indices { light.setFill(); cg.fill(cell(c, y, layout.columnsHeight)) }
-                line.setStroke(); cg.stroke(label, width: borderWidth)
-                for c in amount..<sheet.columns.count { cg.stroke(cell(c, y, layout.columnsHeight), width: borderWidth) }
-                text("المجموع", label, ReportFont.bold(11.5))
-                text(money(sheet.total), cell(amount, y, layout.columnsHeight), ReportFont.bold(11.5))
-            }
-        } }
+            y += height
+        }
+        if range.upperBound == sheet.rows.count, sheet.showTotal, sheet.amountColumn > 0 {
+            let amount = sheet.amountColumn
+            let label = (0..<amount).map { cell($0, y, layout.columnsHeight) }.reduce(CGRect.null) { $0.union($1) }
+            for c in sheet.columns.indices { light.setFill(); cg.fill(cell(c, y, layout.columnsHeight)) }
+            line.setStroke(); cg.stroke(label, width: borderWidth)
+            for c in amount..<sheet.columns.count { cg.stroke(cell(c, y, layout.columnsHeight), width: borderWidth) }
+            text("المجموع", label, ReportFont.bold(11.5))
+            text(money(sheet.total), cell(amount, y, layout.columnsHeight), ReportFont.bold(11.5))
+        }
     }
 }

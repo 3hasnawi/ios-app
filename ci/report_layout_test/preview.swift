@@ -46,3 +46,21 @@ let genericSheet = ReportSheet(header: "قيادة شرطة محافظة الا�
     columns: genericColumns, rows: genericRows, amounts: previewNames.indices.map { Double(473000 + $0 * 10000) }).fitted()
 try exportPreview(genericSheet, stem: "general-report-preview")
 print("Production CoreText previews exported for deduction and general reports with unified table borders")
+
+let groupedURL = previewDirectory.appendingPathComponent("grouped-executions.pdf")
+var groupedBounds = shortLayout.page
+let groupedContext = CGContext(groupedURL as CFURL, mediaBox: &groupedBounds, nil)!
+let groupedRenderer = UIGraphicsPDFRendererContext(groupedContext)
+let chosenSheets = [shortAgency, previewSheet]
+let chosenLayouts = try chosenSheets.map(EntityDeductionPDF.prepare)
+for block in try EntityDeductionPDF.bookBlocks(chosenLayouts) {
+    if block.newPage { groupedRenderer.beginPage(withBounds: groupedBounds, pageInfo: [:]) }
+    EntityDeductionPDF.renderBlock(chosenSheets[block.section], layout: chosenLayouts[block.section],
+        range: block.range, top: block.top, in: groupedRenderer)
+}
+groupedRenderer.finishPage()
+groupedContext.closePDF()
+let groupedPDF = PDFDocument(url: groupedURL)!
+precondition(groupedPDF.pageCount == 1)
+let printedText = groupedPDF.string ?? ""
+precondition(printedText.contains("123") && !printedText.contains("المجموع العام"))

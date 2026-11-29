@@ -126,7 +126,11 @@ struct UnifiedSearchView: View {
     @ViewBuilder private var workActions: some View {
         if let month = workMonth {
             ForEach(matchingReports) { report in
-                if report == .commandDeductions {
+                if report == .transferGroupAgencies {
+                    NavigationLink { GroupedExecutionsView(initialMonth: month.name) } label: {
+                        Label(report.title + " · " + month.name, systemImage: report.icon)
+                    }
+                } else if report == .commandDeductions {
                     NavigationLink {
                         CommandDeductionReportView(month: month)
                     } label: {

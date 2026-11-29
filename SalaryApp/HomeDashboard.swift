@@ -191,7 +191,7 @@ enum HomeCard: String, CaseIterable, Identifiable {
 enum HomeRoute: Hashable, Identifiable {
     case audit, salary, deductions, backup, reports, transferFiles, payrollBreakdown
     case salaryTrust, fundingExpenses, employeeDeductions, payrollItems, refunds(String), refundDraft(String)
-    case commandDeductions
+    case commandDeductions, transferGroupAgencies
     case entityAlert(DeductionEntityAlertKind)
     case salaryChange(SalaryChangeKind), deductionChange(DeductionGroupKind)
     case salaryCheck(String), deductionCheck(String)
@@ -293,6 +293,8 @@ struct HomeDashboard: View {
             switch route {
             case .reports: ReportsView(pushedFromHome: true, homePath: $navigationPath)
             case .transferFiles: TransferFilesView()
+            case .transferGroupAgencies:
+                if let current { GroupedExecutionsView(initialMonth: current.name) }
             case .commandDeductions:
                 if let current { CommandDeductionReportView(month: current) }
             case .salaryTrust: SalaryTrustView(initialStatus: .all)
@@ -363,6 +365,7 @@ struct HomeDashboard: View {
                     let group = report.group(month: month?.name ?? "", summary: summary)
                     Button {
                         switch report {
+                        case .transferGroupAgencies: open(.transferGroupAgencies)
                         case .commandDeductions: open(.commandDeductions)
                         case .salaryTrust: open(.salaryTrust)
                         case .fundingExpenses: open(.fundingExpenses)

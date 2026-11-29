@@ -37,7 +37,9 @@ static class GroupAgencyReportChecks
         var longSection=new AgencyBookSection(first with{Amount=12000},Enumerable.Repeat(selected[1].Rows[0],100).ToArray());
         var printable=GroupAgencyReport.StatementFor("قسم تجريبي","تنفيذات مجمعة · كتاب الرافدين",[selected[0],longSection]);
         Directory.CreateDirectory(folder);
-        File.WriteAllText(Path.Combine(folder,"group-agencies.html"), printable.Html());
+        var html=printable.Html();
+        if(html.Contains("المجموع العام") || html.Split("class='sum'").Length!=3)throw new Exception("Expected only two agency subtotals");
+        File.WriteAllText(Path.Combine(folder,"group-agencies.html"),html);
         Console.WriteLine("PASS group report book isolation, posting order, selected total, mismatch rejection and frozen portions");
     }
 }

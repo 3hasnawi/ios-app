@@ -72,3 +72,10 @@ do {
     fatalError("Oversized health row was accepted")
 } catch { }
 print("Health care layout wraps names and paginates all rows")
+
+let shortAgency = ReportSheet(header: "قسم تجريبي", title: "جهة تجريبية", columns: deductionColumns,
+    rows: [["1","رقيب","اسم وهمي","","101"]], amounts: [123], entityDeduction: true, deductionList: true)
+let shortLayout = try EntityDeductionPDF.prepare(shortAgency)
+let flow = try EntityDeductionPDF.bookBlocks([shortLayout, shortLayout, compactLayout])
+precondition(flow.count >= 3 && flow[0].newPage && !flow[1].newPage && flow[1].top > flow[0].top)
+precondition(flow.filter { $0.section == 2 }.flatMap { Array($0.range) } == Array(compact.rows.indices))
