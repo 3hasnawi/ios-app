@@ -7,12 +7,6 @@ using AnbarPayroll.Desktop;
 
 internal static class InterfaceChecks
 {
-    // Reuse the application resources without launching the payroll workspace or its startup lock.
-    sealed class TestApp : App
-    {
-        protected override void OnStartup(StartupEventArgs e) { }
-    }
-
     static void Require(bool result, string detail)
     {
         if (!result) throw new InvalidOperationException(detail);
@@ -29,8 +23,13 @@ internal static class InterfaceChecks
 
     public static void Run()
     {
-        var app = new TestApp { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        app.InitializeComponent();
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+#pragma warning disable WPF0001
+        app.ThemeMode = ThemeMode.System;
+#pragma warning restore WPF0001
+        app.Resources.MergedDictionaries.Add(new ResourceDictionary {
+            Source = new Uri("/AnbarPayroll;component/DeskTheme.xaml", UriKind.Relative)
+        });
         InterfaceMotion.Register(app);
 
         var buttons = new StackPanel();

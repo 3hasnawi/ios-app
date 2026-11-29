@@ -6,7 +6,7 @@ using System.Windows.Media.Animation;
 
 namespace AnbarPayroll.Desktop;
 
-internal static class InterfaceMotion
+public static class InterfaceMotion
 {
     internal static bool Enabled => SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
 
