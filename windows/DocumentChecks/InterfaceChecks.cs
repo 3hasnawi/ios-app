@@ -18,6 +18,15 @@ internal static class InterfaceChecks
         if (!result) throw new InvalidOperationException(detail);
     }
 
+    static IEnumerable<T> Descendants<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++) {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T match) yield return match;
+            foreach (var item in Descendants<T>(child)) yield return item;
+        }
+    }
+
     public static void Run()
     {
         var app = new TestApp { ShutdownMode = ShutdownMode.OnExplicitShutdown };
@@ -28,11 +37,12 @@ internal static class InterfaceChecks
         var check = new CheckBox { Content = "تحديد", IsThreeState = true };
         var combo = new ComboBox { ItemsSource = new[] {"اسم تجريبي"} };
         var password = new PasswordBox();
+        var date = new DatePicker { DisplayDate = new DateTime(2026, 11, 15), SelectedDate = new DateTime(2026, 11, 15) };
         var menu = new ContextMenu();
         var action = new MenuItem { Header = "نسخ", IsCheckable = true, IsChecked = true };
         menu.Items.Add(action);
         var trigger = new Button { Content = "خيارات", ContextMenu = menu };
-        foreach (var control in new Control[]{trigger, check, combo, password}) buttons.Children.Add(control);
+        foreach (var control in new Control[]{trigger, check, combo, password, date}) buttons.Children.Add(control);
         var owner = new Window { Content = buttons, Width = 360, Height = 240 };
         owner.Show();
         try {
@@ -45,6 +55,14 @@ internal static class InterfaceChecks
             var popup = (Popup)combo.Template.FindName("PART_Popup", combo);
             Require(popup.IsOpen && popup.PopupAnimation.Equals(app.Resources["DeskPopupAnimation"]), "Chooser did not use the current motion preference");
             combo.IsDropDownOpen = false;
+            date.IsDropDownOpen = true;
+            var calendarPopup = (Popup)date.Template.FindName("PART_Popup", date);
+            var calendar = (Calendar)calendarPopup.Child;
+            calendar.UpdateLayout();
+            var day = Descendants<CalendarDayButton>(calendar).First(b => b.IsSelected);
+            day.ApplyTemplate();
+            Require(day.Template.FindName("Tint", day) is Border && day.Content != null, "Selected calendar day lost its glass action");
+            date.IsDropDownOpen = false;
             menu.PlacementTarget = trigger;
             menu.IsOpen = true;
             menu.UpdateLayout();

@@ -25,6 +25,8 @@
     <TextBlock Text="{Binding}" Language="en-US" NumberSubstitution.CultureSource="Override" NumberSubstitution.CultureOverride="en-US" NumberSubstitution.Substitution="European"/>
   </DataTemplate>
   <Style TargetType="Window"><Setter Property="NumberSubstitution.Substitution" Value="European"/><Setter Property="Background" Value="{DynamicResource ApplicationBackgroundBrush}"/><Setter Property="FontFamily" Value="{StaticResource InterfaceFontFamily}"/><Setter Property="FontSize" Value="{DynamicResource UiFont15}"/><Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/><Setter Property="FlowDirection" Value="RightToLeft"/></Style>
+  <SolidColorBrush x:Key="DeskPrimaryFill" Color="#1B5945"/>
+  <SolidColorBrush x:Key="DeskPrimaryText" Color="White"/>
   <CornerRadius x:Key="GlassButtonRadius">10</CornerRadius>
   <LinearGradientBrush x:Key="GlassSheen" StartPoint="0,0" EndPoint="1,1">
     <GradientStop Color="#22FFFFFF" Offset="0"/>
@@ -155,7 +157,37 @@
       </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
+  <Style x:Key="GlassCalendarCell" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+    <Setter Property="Padding" Value="3,2"/><Setter Property="Margin" Value="1"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    <Setter Property="MinWidth" Value="27"/><Setter Property="MinHeight" Value="26"/>
+  </Style>
+  <Style x:Key="DeskCalendar" TargetType="Calendar">
+    <Setter Property="CalendarDayButtonStyle"><Setter.Value>
+      <Style TargetType="CalendarDayButton" BasedOn="{StaticResource GlassCalendarCell}">
+        <Style.Triggers>
+          <Trigger Property="IsInactive" Value="True"><Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/></Trigger>
+          <MultiDataTrigger><MultiDataTrigger.Conditions>
+            <Condition Binding="{Binding IsToday,RelativeSource={RelativeSource Self}}" Value="True"/>
+            <Condition Binding="{Binding IsTodayHighlighted,RelativeSource={RelativeSource AncestorType=Calendar}}" Value="True"/>
+          </MultiDataTrigger.Conditions><Setter Property="FontWeight" Value="Bold"/><Setter Property="BorderBrush" Value="{DynamicResource AccentTextFillColorPrimaryBrush}"/></MultiDataTrigger>
+          <Trigger Property="IsHighlighted" Value="True"><Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/></Trigger>
+          <Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="{DynamicResource DeskPrimaryFill}"/><Setter Property="Foreground" Value="{DynamicResource DeskPrimaryText}"/></Trigger>
+          <Trigger Property="IsBlackedOut" Value="True"><Setter Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}"/><Setter Property="TextBlock.TextDecorations" Value="Strikethrough"/></Trigger>
+        </Style.Triggers>
+      </Style>
+    </Setter.Value></Setter>
+    <Setter Property="CalendarButtonStyle"><Setter.Value>
+      <Style TargetType="CalendarButton" BasedOn="{StaticResource GlassCalendarCell}">
+        <Style.Triggers>
+          <Trigger Property="IsInactive" Value="True"><Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/></Trigger>
+          <Trigger Property="HasSelectedDays" Value="True"><Setter Property="Background" Value="{DynamicResource DeskPrimaryFill}"/><Setter Property="Foreground" Value="{DynamicResource DeskPrimaryText}"/></Trigger>
+        </Style.Triggers>
+      </Style>
+    </Setter.Value></Setter>
+  </Style>
   <Style TargetType="DatePicker" BasedOn="{StaticResource FieldControl}">
+    <Setter Property="CalendarStyle" Value="{StaticResource DeskCalendar}"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="DatePicker">
       <Grid>
         <Border x:Name="Surface" Style="{StaticResource FieldSurface}" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" Padding="4,1">

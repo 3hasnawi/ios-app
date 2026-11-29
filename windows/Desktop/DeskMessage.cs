@@ -49,8 +49,8 @@ internal static class DeskMessage
             bool preferred = defaultResult == choice || defaultResult == MessageBoxResult.None && actions.Children.Count == 0;
             var button = new Button { Content = caption, IsDefault = preferred, MinWidth = 76, Margin = new Thickness(3) };
             if (preferred) {
-                button.SetResourceReference(Control.BackgroundProperty, "AccentFillColorDefaultBrush");
-                button.SetResourceReference(Control.ForegroundProperty, "TextOnAccentFillColorPrimaryBrush");
+                button.SetResourceReference(Control.BackgroundProperty, "DeskPrimaryFill");
+                button.SetResourceReference(Control.ForegroundProperty, "DeskPrimaryText");
                 window.ContentRendered += (_,_) => button.Focus();
             }
             button.Click += (_,_) => { result = choice; window.DialogResult = true; };

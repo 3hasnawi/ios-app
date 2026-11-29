@@ -40,8 +40,12 @@ internal static class InterfaceMotion
 
     internal static void Register(Application app)
     {
+        var primaryFill = app.Resources["DeskPrimaryFill"];
+        var primaryText = app.Resources["DeskPrimaryText"];
         void Update()
         {
+            app.Resources["DeskPrimaryFill"] = SystemParameters.HighContrast ? SystemColors.HighlightBrush : primaryFill;
+            app.Resources["DeskPrimaryText"] = SystemParameters.HighContrast ? SystemColors.HighlightTextBrush : primaryText;
             app.Resources[SystemParameters.MenuPopupAnimationKey] = Enabled && SystemParameters.MenuAnimation ? PopupAnimation.Fade : PopupAnimation.None;
             app.Resources["DeskPopupAnimation"] = Enabled && SystemParameters.ComboBoxAnimation ? PopupAnimation.Fade : PopupAnimation.None;
             foreach (Window window in app.Windows) ConfigureFrame(window);

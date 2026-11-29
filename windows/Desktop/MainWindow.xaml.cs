@@ -121,8 +121,13 @@ public partial class MainWindow : Window
     }
     static Button ButtonFor(string title,Action click,string glyph="",bool primary=false)
     {
-        var label=new StackPanel{Orientation=Orientation.Horizontal};if(glyph!="")label.Children.Add(Glyph(glyph,primary?"#FFFFFF":null));label.Children.Add(Text(title,14,true));
-        var b=new Button{Content=label,Margin=new Thickness(3),HorizontalContentAlignment=HorizontalAlignment.Center};if(primary){b.Background=BrushOf("#1B5945");b.Foreground=Brushes.White;}
+        var label=new StackPanel{Orientation=Orientation.Horizontal};if(glyph!=""){
+            var symbol=Glyph(glyph);
+            if(primary)symbol.SetResourceReference(TextBlock.ForegroundProperty,"DeskPrimaryText");
+            label.Children.Add(symbol);
+        }
+        label.Children.Add(Text(title,14,true));
+        var b=new Button{Content=label,Margin=new Thickness(3),HorizontalContentAlignment=HorizontalAlignment.Center};if(primary){b.SetResourceReference(BackgroundProperty,"DeskPrimaryFill");b.SetResourceReference(ForegroundProperty,"DeskPrimaryText");}
         AutomationProperties.SetName(b,title);b.Click+=(_,_)=>click();return b;
     }
     static Border Box(UIElement content,string background="ControlSolidFillColorDefaultBrush"){
