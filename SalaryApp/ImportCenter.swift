@@ -737,7 +737,7 @@ private struct CandidateRow: View {
                 }
                 if item.error == nil {
                     if item.trustLedger != nil {
-                        Text(tr("ملف أمانات مستقل، لا يحتاج اختيار شهر. عند التأكيد يستبدل الملف الجديد الدفتر القديم كاملاً، وتُقرأ أشهر القيود من داخل الملف. تبقى الكتب وروابط القيود المطابقة محفوظة.", "A standalone trust file; no import month is needed. Confirmation replaces the entire old ledger, with entry months read from the file. Archived documents and matching entry links are kept."))
+                        Text(tr("تُقرأ أشهر الأمانات من الملف. عند التأكيد تُحدّث قيود الملف وتُحفظ أمانات الكاش والقيود المعدّلة والصرفيات وروابط الكتب المطابقة.", "Months are read from the file. Import updates spreadsheet entries and keeps cash entries, local edits, payments and matching document links."))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     HStack(spacing: 6) {

@@ -55,8 +55,11 @@ import CoreGraphics
             let separateTrust = try Data(contentsOf: folder.appendingPathComponent(BackupFormat.trustFile))
             let onDisk = try JSONDecoder().decode([String: Data].self, from: Data(contentsOf: folder.appendingPathComponent("settings.json")))
             precondition(onDisk[SalaryTrust.settingsKey] == nil && separateTrust == settings[SalaryTrust.settingsKey])
-            let trust = try SalaryTrust.decode(try value(SalaryTrust.settingsKey) as! Data)
+            var trust = try SalaryTrust.decode(try value(SalaryTrust.settingsKey) as! Data)
             precondition(trust.entries.count == 1 && trust.entries[0].amount == 3600 && trust.entries[0].importedPaymentDate == "2026/11/12")
+            precondition(trust.entries[0].locallyManaged == true && trust.entries[0].paid == 1200 && trust.entries[0].remaining == 2400)
+            trust.entries[0].payments.append(.init(id: UUID().uuidString, amount: 2400, bookNumber: "", bookDate: "2026-11-29", note: "اختبار"))
+            settings[SalaryTrust.settingsKey] = try PropertyListSerialization.data(fromPropertyList: SalaryTrust.encode(trust), format: .binary, options: 0)
             let theme = try value("appAppearance") as? String
             let pins = try value("homePinnedWorkItems") as? String
             let digits = try value("appNumerals") as? String

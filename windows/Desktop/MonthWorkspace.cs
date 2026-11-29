@@ -54,7 +54,8 @@ public partial class MainWindow
                 var (bytes,count)=await Task.Run(()=>{if(new FileInfo(file).Length>10_000_000)throw new InvalidDataException("حزمة المراجع كبيرة جداً.");var raw=File.ReadAllBytes(file);return (raw,A.LetterReferencePack.ReadArchive(raw).Count);});
                 review=count+" نموذج كتاب";save=()=>store.ImportReferences(bytes,revision);
             }else throw new InvalidDataException("صيغة الملف غير مدعومة.");
-            if(!Form("استبدال "+kind,Text(Path.GetFileName(file)),Text(review,17,true),Text("سيحل محتوى هذا الملف محل "+kind+" المحفوظة.")))return;
+            var impact=kind=="الأمانات"?"تُحدّث قيود الملف وتُحفظ أمانات الكاش والقيود المعدّلة والصرفيات وروابط الكتب المطابقة.":"سيحل محتوى هذا الملف محل "+kind+" المحفوظة.";
+            if(!Form("استيراد "+kind,Text(Path.GetFileName(file)),Text(review,17,true),Text(impact)))return;
             await Working(save,"حُفظت "+kind+" في النسخة المحلية.",()=>{Reload();ShowPage("الإعدادات");},"import");
         }catch(Exception e){Error(e);}
     }
