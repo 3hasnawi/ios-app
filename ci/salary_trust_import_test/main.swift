@@ -146,6 +146,28 @@ precondition(monthlyPeople.count==1 && monthlyPeople[0].entries.count==1 && mont
 precondition(people.first{$0.id==monthlyPeople[0].id}!.entries.count==3)
 let groupedRoundTrip=try SalaryTrust.decode(groupedData)
 precondition(groupedRoundTrip==groupedLedger)
+// Read the actual two-sheet export, including an unpaid month without a receipt.
+let exportLedger = SalaryTrust.Ledger(entries: [old, priorUnpaid], openingImported: true)
+let exportData = try SalaryTrust.encode(exportLedger)
+let fullRequest = SalaryTrustReportRequest(entries: exportLedger.entries, month: "", status: "", query: "", ledgerData: exportData, preview: false, fullExcel: true, bookTitles: [UUID(uuidString: book)!: "كتاب تجريبي"])
+let exported = try await SalaryTrustReport.makeExcel(fullRequest)
+defer { try? FileManager.default.removeItem(at: exported.deletingLastPathComponent()) }
+let exportedArchive = try Archive(url: exported, accessMode: .read)
+let exportedParts = try CheckedArchive.Index(exportedArchive)
+func sheetXML(_ path: String) throws -> String {
+    let element = exportedParts[path]!
+    return String(decoding: try CheckedArchive.data(element, from: exportedArchive, limit: element.uncompressedSize), as: UTF8.self)
+}
+let workbook = try sheetXML("xl/workbook.xml")
+let summaryXML = try sheetXML("xl/worksheets/sheet1.xml")
+let detailXML = try sheetXML("xl/worksheets/sheet2.xml")
+precondition(workbook.contains("تفاصيل القيود والصرف") && summaryXML.contains(old.name))
+precondition(detailXML.contains("كتاب تجريبي") && detailXML.contains(old.payments[0].bookDate))
+precondition(detailXML.contains(#"r="J2" s="6"><v>300</v>"#) && detailXML.contains(priorUnpaid.name))
+let selectedRequest = SalaryTrustReportRequest(entries: [old], month: "", status: "", query: "", ledgerData: exportData, preview: true)
+let selectedStatement = try SalaryTrustReport.sheet(selectedRequest)
+precondition(selectedStatement.rows.count == 2 && selectedStatement.rows[0][1] == old.name && selectedStatement.rows[0][7] == "1,700")
+print("Full Apple trust workbook and selected statement verified with partial and unpaid entries")
 let legacyPerson=SalaryTrust.people(legacy.entries)[0]
 precondition(legacyPerson.paid==300 && legacyPerson.remaining==1700)
 precondition(SalaryTrust.people([]).isEmpty)

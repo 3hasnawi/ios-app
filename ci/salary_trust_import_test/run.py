@@ -1,6 +1,6 @@
 """Exercise the production XLSX importer, ledger and backup contract with fictional fixtures."""
 from pathlib import Path
-import argparse,json,os,subprocess,tempfile,zipfile
+import argparse,json,os,re,subprocess,tempfile,zipfile
 from xml.sax.saxutils import escape
 root=Path(__file__).resolve().parents[2]
 p=argparse.ArgumentParser();p.add_argument('--prepare',type=Path);opt=p.parse_args()
@@ -30,10 +30,17 @@ def prepare(work):
  models=(root/'SalaryApp/Models.swift').read_text();month=models[models.index('nonisolated enum MonthName'):models.index('extension PayrollMonth {')]
  arabic=(root/'SalaryApp/ArabicText.swift').read_text().split('\nenum Money')[0]
  backup=(root/'SalaryApp/Backup.swift').read_text()
- report=(root/'SalaryApp/SalaryTrustReport.swift').read_text();report=report[report.index('nonisolated struct SalaryTrustReportRequest'):report.index('    static func makePDF')]+'\n}\n'
+ report_source=(root/'SalaryApp/SalaryTrustReport.swift').read_text()
+ report=report_source[report_source.index('nonisolated struct SalaryTrustReportRequest'):report_source.index('    static func makePDF')]
+ report+=block(report_source,'    static func detailWorksheet(')+'\n'+block(report_source,'    static func makeExcel(')+'\n}\n'
+ writer=(root/'SalaryApp/ReportExport.swift').read_text()
+ methods=[block(writer,'    static func '+name+'(') for name in ('letter','esc','textCell')]
+ methods.append(block(writer,'    static func package(sheets:'))
+ methods.extend(re.search(r'    static let '+name+r' = """.*?\n    """',writer,re.S).group() for name in ('styles','rootRels'))
+ writer='enum XLSXWriter {\n'+'\n'.join(methods)+'\n}'
  center=(root/'SalaryApp/ImportCenter.swift').read_text()
  parts=[importer,month,arabic,block(models,'nonisolated struct PayrollColumnSnapshot'),block(center,'nonisolated enum ImportKind'),block(center,'struct ImportCandidate')]+[(root/f'SalaryApp/{name}.swift').read_text() for name in ['SalaryTrust','SalaryTrustImport','SalaryTrustSpreadsheet','CheckedArchive','BoundedFile']]
- parts+=[block((root/'SalaryApp/SalaryTrustView.swift').read_text(),'@MainActor enum SalaryTrustStore'),block(backup,'nonisolated enum BackupFormat'),'enum BackupReplacement {\n'+block(backup,'    nonisolated static func checkMissingData(')+'\n}',report]
+ parts+=[block((root/'SalaryApp/SalaryTrustView.swift').read_text(),'@MainActor enum SalaryTrustStore'),block(backup,'nonisolated enum BackupFormat'),'enum BackupReplacement {\n'+block(backup,'    nonisolated static func checkMissingData(')+'\n}',report,writer]
  production='import Foundation\nimport CoreFoundation\n#if canImport(FoundationXML)\nimport FoundationXML\n#endif\n'+'\n'.join(parts)
  (src/'Production.swift').write_text(production.replace('nonisolated ',''))
  for name in ['Stubs.swift','main.swift']:(src/name).write_text((root/'ci/salary_trust_import_test'/name).read_text())

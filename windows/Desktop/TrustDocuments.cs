@@ -33,7 +33,15 @@ public partial class MainWindow
         commit(()=>store.ArchivePdf(source,name,period,entity.Length==0?null:entity,pdf,ids),"حُفظ الكتاب ورُبط بالقيود المحددة.");
     }
 
-    sealed record TrustMonthRow(A.SalaryTrustEntry Entry,string Month,string Amount,string Remaining,string Status,string FileStatus,string Date,string Note) {
+    sealed class TrustMonthRow(A.SalaryTrustEntry entry,string month,string amount,string remaining,string status,string fileStatus,string date,string note) {
+        public A.SalaryTrustEntry Entry { get; }=entry;
+        public string Month { get; }=month;
+        public string Amount { get; }=amount;
+        public string Remaining { get; }=remaining;
+        public string Status { get; }=status;
+        public string FileStatus { get; }=fileStatus;
+        public string Date { get; }=date;
+        public string Note { get; }=note;
         public bool Payable=>!Entry.ReviewPending && A.SalaryTrust.Remaining(Entry)>0;
         public string Payment { get; set; }="";
     }
@@ -118,7 +126,7 @@ public partial class MainWindow
                 var selected=Selected();
                 if(selected.Length==0)return;
                 var report=A.SalaryTrustReports.Sheet(ledger,selected,A.ReportSheet.HeaderFor(source),"الأشهر المحددة","",name);
-                _=ShowPreparedPreview(grid,TrustName+" - "+name,()=>Task.Run(()=>A.SalaryTrustReports.Pdf(report,Fonts(),DateTime.Now)));
+                _=ShowPreparedPreview(grid,TrustName+" - "+name,()=>Task.Run(()=>A.SalaryTrustReports.Pdf(report,Fonts(),DateTime.Now)),null);
             }));
             selectedPreview.IsEnabled=Selected().Length>0;
             grid.SelectionChanged+=(_,_)=>selectedPreview.IsEnabled=Selected().Length>0;

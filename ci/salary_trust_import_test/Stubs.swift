@@ -45,3 +45,5 @@ extension URL {
 struct OfficialBook { let id:UUID }
 @MainActor final class OfficialBookStore { static let shared=OfficialBookStore();var books:[OfficialBook]=[] }
 enum OfficialBookFiles { static func validate(_ book:OfficialBook)throws{} }
+
+enum PDFWork { static func run<T>(_ work: () throws -> T) async rethrows -> T { try work() } }
