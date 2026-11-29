@@ -15,18 +15,20 @@ nonisolated enum PayrollReplacementError: LocalizedError {
         case .emptyPayroll: tr("لم يتضمن الملف رواتب صالحة؛ بقيت الرواتب السابقة كما هي.", "The file contained no valid payroll records; existing payroll was preserved.")
         case .unknownMonth: tr("تعذّر تحديد تاريخ أحد أشهر الرواتب؛ لم تُحذف أي بيانات. راجع أسماء الأشهر أولاً.", "A payroll month could not be dated; no data was deleted. Check month names first.")
         case .ambiguousMonth: tr("يوجد اسمان مختلفان لشهر الرواتب نفسه؛ لم تُحذف أي بيانات. راجع الأشهر أولاً.", "Different names identify the same payroll month; no data was deleted. Check the months first.")
-        case .olderMonth: tr("الشهر المختار أقدم من آخر شهرين محفوظين؛ لم تُستبدل الرواتب.", "The selected month is older than the latest two; payroll was not replaced.")
+        case .olderMonth: tr("الشهر المختار أقدم من آخر ١٢ شهراً محفوظاً من الرواتب؛ لم تُستبدل الرواتب.", "The selected month is older than the latest 12 payroll months; payroll was not replaced.")
         }
     }
 }
 
 nonisolated enum PayrollRetention {
+    static let monthLimit = 12
+
     static func monthsToKeep(existing: [String], incoming: String) throws -> Set<String> {
         let names = Set(existing + [incoming])
         let keyed = names.map { (name: $0, key: MonthName.sortKey($0)) }
         guard keyed.allSatisfy({ $0.key > 0 }) else { throw PayrollReplacementError.unknownMonth }
         guard Set(keyed.map(\.key)).count == keyed.count else { throw PayrollReplacementError.ambiguousMonth }
-        let keep = Set(keyed.sorted { $0.key > $1.key }.prefix(2).map(\.name))
+        let keep = Set(keyed.sorted { $0.key > $1.key }.prefix(monthLimit).map(\.name))
         guard keep.contains(incoming) else { throw PayrollReplacementError.olderMonth }
         return keep
     }
@@ -183,7 +185,7 @@ final class Deduction {
 /// يحفظ نتيجة الاستيراد في الخلفية حتى لا تتجمد الواجهة مع عشرات آلاف الصفوف.
 @ModelActor
 actor DataImporter {
-    /// يحتفظ بآخر شهرين رواتب ويستبدل استقطاعات الشهر المستورد فقط.
+    /// يحتفظ بآخر ١٢ شهراً من الرواتب ويستبدل استقطاعات الشهر المستورد فقط.
     func replace(month: String, with imported: ImportResult, progress: ProgressSink? = nil) throws {
         guard !imported.employees.isEmpty else { throw PayrollReplacementError.emptyPayroll }
         // لا يُحفظ الحذف منفرداً؛ أي فشل يعيد التغييرات غير المحفوظة.
@@ -215,7 +217,7 @@ actor DataImporter {
         progress?(1)
     }
 
-    /// ملف رواتب فقط: يحتفظ بآخر شهرين وتبقى الاستقطاعات لكل الأشهر.
+    /// ملف رواتب فقط: يحتفظ بآخر ١٢ شهراً وتبقى الاستقطاعات لكل الأشهر.
     func replacePayroll(month: String, with employees: [ImportedEmployee], progress: ProgressSink? = nil) throws {
         guard !employees.isEmpty else { throw PayrollReplacementError.emptyPayroll }
         // لا يُحفظ الحذف منفرداً؛ أي فشل يعيد التغييرات غير المحفوظة.

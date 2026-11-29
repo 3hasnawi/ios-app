@@ -419,7 +419,7 @@ final class ImportCenter {
             return
         }
         if jobs.filter({ $0.kind == .payroll || $0.kind == .payrollAndDeductions }).count > 1 {
-            message = tr("اختر ملف رواتب واحداً فقط؛ يحتفظ التطبيق بآخر شهرين من الرواتب. تبقى الاستقطاعات محفوظة.", "Choose only one payroll file; the app retains the latest two payroll months. Deductions are preserved.")
+            message = tr("اختر ملف رواتب واحداً فقط؛ يحتفظ التطبيق بآخر ١٢ شهراً من الرواتب. تبقى الاستقطاعات محفوظة.", "Choose only one payroll file; the app retains the latest 12 payroll months. Deductions are preserved.")
             return
         }
         // إزالة علامات الاستيراد الخاصة بالإصدارات القديمة.

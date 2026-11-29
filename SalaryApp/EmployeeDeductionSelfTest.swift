@@ -94,18 +94,25 @@ enum EmployeeDeductionSelfTest {
             seed.insert(Employee(month: month, name: "قديم وهمي", rank: "", workplace: "", netSalary: 1))
             seed.insert(Deduction(month: month, employeeName: "قديم وهمي", title: "استقطاع وهمي", amount: 10, note: ""))
         }
+        let extraMonths = (3...12).map { "2024-\($0)" }
+        for month in extraMonths {
+            seed.insert(PayrollMonth(name: month, employeeCount: 1, deductionCount: 0))
+            seed.insert(Employee(month: month, name: "اسم تجريبي", rank: "", workplace: "", netSalary: 1))
+        }
+        let nextJanuary = "كانون الثاني 2025"
+        let expectedMonths = Set(extraMonths + [feb, nextJanuary])
         try seed.save()
         let replacement = DataImporter(modelContainer: replacementContainer)
         do {
-            try await replacement.replacePayroll(month: april, with: [])
+            try await replacement.replacePayroll(month: nextJanuary, with: [])
             throw Failure(message: "Empty payroll erased existing records")
         } catch PayrollReplacementError.emptyPayroll { }
-        try await replacement.replacePayroll(month: april, with: [ImportedEmployee(name: "جديد وهمي", rank: "", workplace: "", netSalary: 2)])
+        try await replacement.replacePayroll(month: nextJanuary, with: [ImportedEmployee(name: "جديد وهمي", rank: "", workplace: "", netSalary: 2)])
         let verify = ModelContext(replacementContainer)
         let remaining = try verify.fetch(FetchDescriptor<Employee>())
         let deductionsAfter = try verify.fetch(FetchDescriptor<Deduction>())
         let savedMonths = try verify.fetch(FetchDescriptor<PayrollMonth>())
-        try require(remaining.count == 2 && Set(remaining.map(\.month)) == Set([feb, april]) && remaining.contains { $0.month == april && $0.name == "جديد وهمي" }, "Latest two payroll months were not preserved")
+        try require(remaining.count == 12 && Set(remaining.map(\.month)) == expectedMonths && remaining.contains { $0.month == nextJanuary && $0.name == "جديد وهمي" }, "Latest twelve payroll months were not preserved")
         try require(deductionsAfter.count == 2 && Set(deductionsAfter.map(\.month)) == Set([jan, feb]), "Previous deductions were not preserved")
         try require(savedMonths.contains { $0.name == jan && $0.employeeCount == 0 && $0.itemSummaryData == nil && $0.deductionCount == 1 } && savedMonths.contains { $0.name == feb && $0.employeeCount == 1 && $0.deductionCount == 1 }, "Previous payroll month metadata is stale")
         do {
@@ -115,12 +122,12 @@ enum EmployeeDeductionSelfTest {
         var combined = ImportResult()
         combined.employees = [ImportedEmployee(name: "مشترك وهمي", rank: "", workplace: "", netSalary: 4)]
         combined.deductions = [ImportedDeduction(employeeName: "مشترك وهمي", title: "استقطاع جديد", amount: 15, note: "")]
-        try await replacement.replace(month: april, with: combined)
+        try await replacement.replace(month: nextJanuary, with: combined)
         let afterCombined = ModelContext(replacementContainer)
         let finalEmployees = try afterCombined.fetch(FetchDescriptor<Employee>())
         let finalDeductions = try afterCombined.fetch(FetchDescriptor<Deduction>())
-        try require(Set(finalEmployees.map(\.month)) == Set([feb, april]), "Combined import changed the two retained months")
-        try require(finalDeductions.count == 3 && Set(finalDeductions.map(\.month)) == Set([jan, feb, april]), "Combined import lost earlier deductions")
+        try require(Set(finalEmployees.map(\.month)) == expectedMonths, "Combined import changed the retained months")
+        try require(finalDeductions.count == 3 && Set(finalDeductions.map(\.month)) == Set([jan, feb, nextJanuary]), "Combined import lost earlier deductions")
         return "employeeDeduction=ok sums=ok missing=ok duplicates=ok pdfPages=2"
     }
 }

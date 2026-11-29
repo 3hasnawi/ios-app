@@ -10,6 +10,7 @@ namespace AnbarPayroll;
 
 public sealed partial class Store
 {
+    const int PayrollMonthLimit = 12;
     static readonly JsonSerializerOptions IosJson=new(){PropertyNamingPolicy=JsonNamingPolicy.CamelCase,PropertyNameCaseInsensitive=true,
         DefaultIgnoreCondition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull};
     static double NowIos=>(DateTime.UtcNow-new DateTime(2001,1,1,0,0,0,DateTimeKind.Utc)).TotalSeconds;
@@ -131,8 +132,8 @@ public sealed partial class Store
                 }
                 var payCounts=new Dictionary<string,int>();var cutCounts=new Dictionary<string,int>();
                 var retained=months.Where(p=>(int)p.Value["employeeCount"]!>0||p.Key==replacing&&payroll?.Employees.Count>0)
-                    .OrderByDescending(p=>Arabic.Period(p.Key)).Take(2).Select(p=>p.Key).ToHashSet();
-                if(payroll?.Employees.Count>0&&!retained.Contains(replacing!))throw new InvalidDataException("شهر الرواتب أقدم من شهري الرواتب المحتفظ بهما.");
+                    .OrderByDescending(p=>Arabic.Period(p.Key)).Take(PayrollMonthLimit).Select(p=>p.Key).ToHashSet();
+                if(payroll?.Employees.Count>0&&!retained.Contains(replacing!))throw new InvalidDataException("الشهر المختار أقدم من آخر ١٢ شهراً محفوظاً من الرواتب.");
                 var digests=new SortedDictionary<string,byte[]>(StringComparer.Ordinal);
                 void Entry(string name,Action<Stream> write,bool supporting=true){
                     using var dest=target.CreateEntry(name,CompressionLevel.Optimal).Open();

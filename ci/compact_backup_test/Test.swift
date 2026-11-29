@@ -151,7 +151,7 @@ import CoreGraphics
             let state = try Snapshot(container)
             let archive = try ContractTransferArchive.fromSettings(settings)
             let batch = try archive.records.first!.batch()
-            precondition(state.payroll.count == 6 && state.deductions.values.reduce(0, +) == 1500)
+            precondition(state.payroll.count == 9 && state.deductions.values.reduce(0, +) == 1500)
             precondition(batch.held == 21_447_110 && batch.parts.flatMap(\.deferred).map(\.amount).reduce(0,+) == 300)
             if let raw = settings[FundingApproval.settingsKey] {
                 let data = try PropertyListSerialization.propertyList(from: raw, format: nil) as! Data

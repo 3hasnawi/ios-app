@@ -15,8 +15,15 @@ func expectFailure(_ expected: PayrollReplacementError, _ action: () throws -> V
 
 let current = ["أيلول ٢٠٢٦", "تشرين الاول ٢٠٢٦"]
 let retained = try PayrollRetention.monthsToKeep(existing: current, incoming: "تشرين الثاني ٢٠٢٦")
-precondition(retained == Set(["تشرين الاول ٢٠٢٦", "تشرين الثاني ٢٠٢٦"]))
-expectFailure(.olderMonth) { _ = try PayrollRetention.monthsToKeep(existing: current, incoming: "آب ٢٠٢٦") }
+precondition(retained == Set(current + ["تشرين الثاني ٢٠٢٦"]))
+let year = (1...12).map { "2026-\($0)" }
+let filled = try PayrollRetention.monthsToKeep(existing: Array(year.dropFirst().reversed()), incoming: year[0])
+precondition(filled == Set(year))
+let replacement = try PayrollRetention.monthsToKeep(existing: year, incoming: year[4])
+precondition(replacement == Set(year))
+let rolled = try PayrollRetention.monthsToKeep(existing: year, incoming: "2027-1")
+precondition(rolled == Set(Array(year.dropFirst()) + ["2027-1"]))
+expectFailure(.olderMonth) { _ = try PayrollRetention.monthsToKeep(existing: Array(rolled), incoming: year[0]) }
 expectFailure(.ambiguousMonth) { _ = try PayrollRetention.monthsToKeep(existing: ["تشرين الاول 2026"], incoming: "أكتوبر 2026") }
 expectFailure(.unknownMonth) { _ = try PayrollRetention.monthsToKeep(existing: current, incoming: "أيلول 99999999999999999999") }
 precondition(MonthName.sortKey("أيلول 99999999999999999999") == 0)

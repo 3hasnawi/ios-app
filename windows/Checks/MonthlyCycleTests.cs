@@ -53,7 +53,7 @@ static class MonthlyCycleTests
         check(hits[0].Name==name&&hits.Where(h=>h.Name==name).ToArray() is [{Payroll:true,Staff:true,Deductions:true,Trust:true}],"single result across four sources and multiple periods");
         check(store.SearchPeople("والدة تجريبية") is [{Staff:true} mother]&&mother.Name==name,"mother search leads to the same person");
         var details=store.EmployeeDetails(name);
-        check(details.Staff.Single().Stat=="900123"&&details.Months.Length==2&&details.Trust.Entries.Sum(e=>e.Amount)==201&&details.Deductions.All(e=>e.Name==name),
+        check(details.Staff.Single().Stat=="900123"&&details.Months.Length==3&&details.Trust.Entries.Sum(e=>e.Amount)==201&&details.Deductions.All(e=>e.Name==name),
             "profile links the salary, roster, deductions and imported trusts of one employee");
         var beforeMigration=SHA256.HashData(File.ReadAllBytes(store.Archive));
         var originalDir=store.Active;
@@ -65,9 +65,9 @@ static class MonthlyCycleTests
         }
         var upgraded=store.EmployeeDetails(name);
         check(store.Active==originalDir&&beforeMigration.SequenceEqual(SHA256.HashData(File.ReadAllBytes(store.Archive)))&&
-            upgraded.Months.Length==2&&upgraded.Staff.Single().Stat==staff.Stat&&upgraded.Trust.Entries.Select(e=>e.Id).SequenceEqual(details.Trust.Entries.Select(e=>e.Id)),
+            upgraded.Months.Length==details.Months.Length&&upgraded.Staff.Single().Stat==staff.Stat&&upgraded.Trust.Entries.Select(e=>e.Id).SequenceEqual(details.Trust.Entries.Select(e=>e.Id)),
             "older index upgrades in place with original archive and person data intact");
-        var person=store.PersonSnapshot(name);check(person.Employees.Count==2&&person.Employees.All(e=>e.Name==name)&&person.Deductions.All(d=>d.Name==name),"unified profile only expands matching employee rows");
+        var person=store.PersonSnapshot(name);check(person.Employees.Count==details.Months.Length&&person.Employees.All(e=>e.Name==name)&&person.Deductions.All(d=>d.Name==name),"unified profile only expands matching employee rows");
         var slip=A.PersonProfiles.Payslip(A.PersonProfiles.Build(person,name,[staff]).Months[0]);check(slip.Net==5000&&slip.Info.Any(i=>i.Title=="طريقة الدفع"&&i.Value=="بطاقة"),"profile payslip shows payment method from payroll");
         var signed=File.ReadAllBytes(Path.Combine(dir,"original-book.pdf"));var beforeLink=store.Snapshot();
         var trustEntries=A.SalaryTrust.ReadFromBackup(beforeLink).Entries;
@@ -121,7 +121,10 @@ static class MonthlyCycleTests
         var restored=archived.Snapshot(month);
         string outPdf=Path.Combine(dir,"restored-book.pdf");archived.SaveBook(archived.Books().Single(b=>b.Title=="كتاب تجريبي"),outPdf);
         check(File.ReadAllBytes(outPdf).SequenceEqual(signed)&&archived.Refunds().Count==store.Refunds().Count&&A.SalaryTrust.ReadFromBackup(restored).Entries.Count==2&&WorkReports.FundingData(restored,month).BankTotal==claim.BankTotal&&Store.ActiveBatch(restored,month)!.Held==Store.ActiveBatch(src,month)!.Held,"backup round trip preserves PDF, trusts, transfers, refunds and totals");
-        foreach(var m in new[]{"كانون الأول 2026","كانون الثاني 2027"})archived.ApplyExcel(archived.PreviewExcel(Path.Combine(dir,"monthly.xlsx"),m),archived.Active);
+        for (var date = new DateOnly(2026,12,1); date <= new DateOnly(2027,11,1); date = date.AddMonths(1)) {
+            var payrollMonth = Arabic.Months[date.Month-1] + " " + date.Year;
+            archived.ApplyExcel(archived.PreviewExcel(Path.Combine(dir,"monthly.xlsx"),payrollMonth),archived.Active);
+        }
         var historical=archived.Snapshot(month);var approved=Store.FundingHistory(historical,month).Single();
         check(!historical.Employees.Any()&&approved.Snapshot.Report(approved.Header,true).Sheets[0].Total==claim.Rows.Sum(r=>r.Amount),"historical approval exports after payroll ages out");
         archived.ChangeFunding(historical,month,true);check(Store.FundingHistory(archived.Snapshot(),month).Single().RevokedAt.HasValue,"revocation preserves archived approval");

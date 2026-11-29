@@ -65,7 +65,35 @@ static class AccountingTests
         try { reopened.EditTrust(reopened.Snapshot(),recovered with {Payments=[payment,rest with {Amount=701}]});throw new Exception("overpayment accepted"); }
         catch(InvalidDataException){check(reopened.Active==revision,"overpayment rejected atomically");}
     }
+    public static void PayrollRetention(string dir, Action<bool,string> check)
+    {
+        var store = new Store(Path.Combine(dir, "payroll-year"));
+        var year = Arabic.Months.Select(name => name + " 2025").ToArray();
+        const string nextMonth = "كانون الثاني 2026";
+        void Import(string month, decimal net, bool includeDeduction)
+        {
+            store.ApplyExcel(new(month, [new(month,"اسم تجريبي","موظف","قسم تجريبي",net,null,null,null)],
+                includeDeduction ? [new(month,"اسم تجريبي","جهة تجريبية",10,"","موظف")] : [], []), store.Active);
+        }
+        foreach (var month in year.Reverse()) Import(month, 100, true);
+        Import(year[4], 125, false);
+        var full = store.Snapshot(year);
+        check(full.Employees.Count == 12 && full.Employees.Single(e => e.Month == year[4]).Net == 125
+            && full.Deductions.Count == 12, "backfill and replace within twelve payroll months");
+        Import(nextMonth, 150, true);
+        var revision = store.Active;
+        try { Import(year[0], 200, false); throw new Exception("Accepted an expired salary month"); }
+        catch (InvalidDataException) { check(store.Active == revision, "older payroll rejected atomically"); }
+        var recovered = new Store(Path.Combine(dir, "restored-payroll-year"));
+        recovered.Import(store.Archive);
+        var restored = recovered.Snapshot([.. year, nextMonth]);
+        check(restored.Employees.Count == 12 && restored.Employees.Select(e => e.Month).ToHashSet().SetEquals(year.Skip(1).Append(nextMonth))
+            && restored.Deductions.Count == 13 && restored.Deductions.Any(e => e.Month == year[0]),
+            "thirteenth month evicts only oldest payroll and preserves deductions through backup restore");
+    }
+
     public static void Run(string dir, Action<bool,string> check){
+        PayrollRetention(dir,check);
         TrustCashCycle(dir,check);
         string[] periods=["أيلول 2026","تشرين الأول 2026","تشرين الثاني 2026"];
 
@@ -137,10 +165,10 @@ static class AccountingTests
         }
         var s=new Store(Path.Combine(dir,"work"));foreach(var m in periods){var preview=s.PreviewExcel(xlsx,m);check(preview.Employees.Count==3&&preview.Deductions.Count==4,"mixed Excel with zero-value rows skipped "+m);s.ApplyExcel(preview,s.Active);}
         string month=periods[^1];var snapshot=s.Snapshot(periods);
-        check(snapshot.Employees.Count==6&&snapshot.Deductions.Count==12,"third payroll replaces oldest without deleting historical deductions");
+        check(snapshot.Employees.Count==9&&snapshot.Deductions.Count==12,"third payroll preserves all salaries and deductions");
         var employee=snapshot.Employees[0];var items=JsonSerializer.Deserialize<Dictionary<string,decimal>>(employee.Items!)!;
         check(items["بند ثانٍ"]==15&&items["تضمين"]==9&&items["رسم طابع"]==11,"paired and named deduction columns retain actual values");
-        using(var zip=ZipFile.OpenRead(s.Archive)){using var schemas=JsonDocument.Parse(zip.GetEntry("payroll-headers.json")!.Open());check(schemas.RootElement.GetArrayLength()==1,"one shared header for two payroll months");}
+        using(var zip=ZipFile.OpenRead(s.Archive)){using var schemas=JsonDocument.Parse(zip.GetEntry("payroll-headers.json")!.Open());check(schemas.RootElement.GetArrayLength()==1,"one shared header for all payroll months");}
         var payer=Iban("RAFB",42);s.SaveAccounts(snapshot,"جهة دافعة تجريبية",payer,[new(bank,Iban("RDBA",31),bank,"RDBAIQBA111",null),new(other,Iban("RAFB",32),"مصرف الرافدين / فرع تجريبي","RAFBIQBA111",null)]);
         var snap=s.Snapshot(month);
         check(new[]{"ر.ع","ر . ع","ر ع","ع.م","ن.ع","ش١.م","عقد"}.All(rank=>A.RankOrder.IsDeferredContract(rank)==false)
