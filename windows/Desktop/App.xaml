@@ -25,7 +25,45 @@
     <TextBlock Text="{Binding}" Language="en-US" NumberSubstitution.CultureSource="Override" NumberSubstitution.CultureOverride="en-US" NumberSubstitution.Substitution="European"/>
   </DataTemplate>
   <Style TargetType="Window"><Setter Property="NumberSubstitution.Substitution" Value="European"/><Setter Property="Background" Value="{DynamicResource ApplicationBackgroundBrush}"/><Setter Property="FontFamily" Value="{StaticResource InterfaceFontFamily}"/><Setter Property="FontSize" Value="{DynamicResource UiFont15}"/><Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/><Setter Property="FlowDirection" Value="RightToLeft"/></Style>
-  <Style TargetType="Button"><Setter Property="FontFamily" Value="{StaticResource InterfaceFontFamily}"/><Setter Property="Padding" Value="14,9"/><Setter Property="Background" Value="{DynamicResource ControlSolidFillColorDefaultBrush}"/><Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource ControlStrokeColorDefaultBrush}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border x:Name="surface" CornerRadius="7" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"><ContentPresenter VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" RecognizesAccessKey="True"/></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="surface" Property="BorderBrush" Value="#91AB9A"/><Setter TargetName="surface" Property="Opacity" Value=".90"/></Trigger><Trigger Property="IsPressed" Value="True"><Setter TargetName="surface" Property="Opacity" Value=".75"/></Trigger><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="surface" Property="BorderBrush" Value="#BB852D"/><Setter TargetName="surface" Property="BorderThickness" Value="2"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
+  <CornerRadius x:Key="GlassButtonRadius">10</CornerRadius>
+  <LinearGradientBrush x:Key="GlassSheen" StartPoint="0,0" EndPoint="1,1">
+    <GradientStop Color="#22FFFFFF" Offset="0"/>
+    <GradientStop Color="#00FFFFFF" Offset=".55"/>
+    <GradientStop Color="#1774AC93" Offset="1"/>
+  </LinearGradientBrush>
+  <Style TargetType="Button">
+    <Setter Property="FontFamily" Value="{StaticResource InterfaceFontFamily}"/>
+    <Setter Property="Padding" Value="14,9"/>
+    <Setter Property="Background" Value="{DynamicResource ControlSolidFillColorDefaultBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource ControlStrokeColorDefaultBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="Button">
+        <Grid>
+          <Border CornerRadius="{DynamicResource GlassButtonRadius}" Background="{TemplateBinding Background}"/>
+          <Border CornerRadius="{DynamicResource GlassButtonRadius}" Background="{StaticResource GlassSheen}" IsHitTestVisible="False"/>
+          <Border x:Name="Tint" CornerRadius="{DynamicResource GlassButtonRadius}" Background="#6586A894" Opacity="0" IsHitTestVisible="False"/>
+          <Border x:Name="Edge" CornerRadius="{DynamicResource GlassButtonRadius}" BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
+            <ContentPresenter RecognizesAccessKey="True" VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+          </Border>
+          <Border x:Name="FocusRing" CornerRadius="{DynamicResource GlassButtonRadius}" Margin="1" BorderThickness="2"
+                  BorderBrush="{DynamicResource TextFillColorPrimaryBrush}" Visibility="Collapsed" IsHitTestVisible="False"/>
+        </Grid>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True">
+            <Setter TargetName="Tint" Property="Opacity" Value=".24"/>
+            <Setter TargetName="Edge" Property="BorderBrush" Value="#849C8F"/>
+          </Trigger>
+          <Trigger Property="IsPressed" Value="True"><Setter TargetName="Tint" Property="Opacity" Value=".65"/></Trigger>
+          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="FocusRing" Property="Visibility" Value="Visible"/></Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate>
+    </Setter.Value></Setter>
+  </Style>
   <Style x:Key="FieldSurface" TargetType="Border">
     <Setter Property="Background" Value="{DynamicResource ControlSolidFillColorDefaultBrush}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource ControlStrongStrokeColorDefaultBrush}"/>
@@ -147,9 +185,11 @@
   <Style TargetType="TabItem"><Setter Property="FontFamily" Value="{StaticResource InterfaceFontFamily}"/>
     <Setter Property="Padding" Value="12,6"/><Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TabItem">
-      <Border x:Name="TabSurface" Style="{StaticResource FieldSurface}" Padding="{TemplateBinding Padding}" Margin="2">
-        <ContentPresenter ContentSource="Header" RecognizesAccessKey="True"/>
-      </Border>
+      <Grid Margin="2">
+        <Border x:Name="TabSurface" Style="{StaticResource FieldSurface}" CornerRadius="{StaticResource GlassButtonRadius}"/>
+        <Border Background="{StaticResource GlassSheen}" CornerRadius="{StaticResource GlassButtonRadius}" IsHitTestVisible="False"/>
+        <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center" HorizontalAlignment="Center" ContentSource="Header" RecognizesAccessKey="True"/>
+      </Grid>
       <ControlTemplate.Triggers>
         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="TabSurface" Property="BorderBrush" Value="{DynamicResource TextFillColorSecondaryBrush}"/></Trigger>
         <Trigger Property="IsSelected" Value="True"><Setter TargetName="TabSurface" Property="BorderBrush" Value="{DynamicResource AccentTextFillColorPrimaryBrush}"/><Setter TargetName="TabSurface" Property="Background" Value="{DynamicResource SolidBackgroundFillColorTertiaryBrush}"/></Trigger>

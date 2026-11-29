@@ -2,7 +2,7 @@
  FontFamily="{StaticResource InterfaceFontFamily}" FlowDirection="RightToLeft" NumberSubstitution.Substitution="European" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Title="قسم الحسابات | الرواتب والاستقطاعات" Width="1366" Height="840" MinWidth="540" MinHeight="360" WindowStyle="SingleBorderWindow" ResizeMode="CanResize" WindowStartupLocation="CenterScreen" Background="{DynamicResource ApplicationBackgroundBrush}" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
 <Window.Resources>
   <Style x:Key="NavigationRow" TargetType="Button">
-    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Background" Value="#254B41"/>
     <Setter Property="Foreground" Value="#F4FBF7"/>
     <Setter Property="BorderBrush" Value="Transparent"/>
     <Setter Property="Margin" Value="0,0,0,5"/>
@@ -14,12 +14,13 @@
       <Setter.Value>
         <ControlTemplate TargetType="Button">
           <Grid>
-            <Border Background="{TemplateBinding Background}" CornerRadius="8"/>
-            <Border x:Name="Hover" Background="{TemplateBinding Foreground}" Opacity="0" CornerRadius="8"/>
+            <Border Background="{TemplateBinding Background}" CornerRadius="10"/>
+            <Border Background="{StaticResource GlassSheen}" BorderBrush="#345C8977" BorderThickness="1" CornerRadius="10" IsHitTestVisible="False"/>
+            <Border x:Name="Hover" Background="{TemplateBinding Foreground}" Opacity="0" CornerRadius="10"/>
             <Grid>
               <Grid.ColumnDefinitions><ColumnDefinition Width="3"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
               <Border Background="{TemplateBinding BorderBrush}" Height="20" CornerRadius="1.5"/>
-              <Border x:Name="IconSlot" Grid.ColumnSpan="2" Width="24" Margin="10,0" HorizontalAlignment="Left">
+              <Border x:Name="IconSlot" Grid.ColumnSpan="2" Width="32" Height="32" CornerRadius="16" Background="#158ED6AC" BorderBrush="#3966A48A" BorderThickness="1" VerticalAlignment="Center" Margin="6,0" HorizontalAlignment="Left">
                 <TextBlock Text="{Binding}" FlowDirection="LeftToRight" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                            FontSize="20" TextAlignment="Center" VerticalAlignment="Center"/>
               </Border>
@@ -35,7 +36,7 @@
               <Setter TargetName="IconSlot" Property="HorizontalAlignment" Value="Center"/>
               <Setter TargetName="IconSlot" Property="Margin" Value="0"/>
             </Trigger>
-            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hover" Property="Opacity" Value="0.07"/></Trigger>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hover" Property="Opacity" Value="0.10"/></Trigger>
             <Trigger Property="IsPressed" Value="True"><Setter TargetName="Hover" Property="Opacity" Value="0.14"/></Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="FocusRing" Property="Visibility" Value="Visible"/></Trigger>
           </ControlTemplate.Triggers>

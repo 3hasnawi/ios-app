@@ -655,6 +655,12 @@ public partial class MainWindow : Window
                     if(BodyViewport.ScrollableHeight>1 || BodyViewport.ScrollableWidth>1 ||
                         visiblePins.Count>pins.Count || (pins.Count>0 && visiblePins.Count==0))
                         throw new InvalidDataException("لم تتكيف الرئيسية مع مساحة النافذة.");
+                    foreach(var pin in visiblePins){
+                        var title=Controls<TextBlock>(pin).Single(t=>t.Text==AutomationProperties.GetName(pin));
+                        var center=title.TranslatePoint(new Point(title.ActualWidth/2,0),pin).X;
+                        if(Math.Abs(center-pin.ActualWidth/2)>1 || title.TextAlignment!=TextAlignment.Center)
+                            throw new InvalidDataException("اختل توسيط اسم الكشف داخل البطاقة.");
+                    }
                     foreach(var control in visiblePins.Concat(HomeButtons("HomeReview-"))){
                         var bounds=control.TransformToAncestor(CanvasArea).TransformBounds(new Rect(control.RenderSize));
                         if(bounds.Top< -1 || bounds.Bottom>CanvasArea.ActualHeight+1 || bounds.Height<16 ||
