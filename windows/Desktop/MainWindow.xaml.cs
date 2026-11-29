@@ -487,8 +487,8 @@ public partial class MainWindow : Window
                     group.SelectedIndex=(int)SalaryDesktop.Core.TransferGroup.Rafidain;
                     UpdateLayout();
                     var date=Controls<DatePicker>(CanvasArea).Single();
-                    CheckBatchToolbar("الكتاب وملف CSV","خيارات");
-                    var exportButton=FindAction(CanvasArea,"الكتاب وملف CSV");
+                    CheckBatchToolbar("CSV","خيارات");
+                    var exportButton=FindAction(CanvasArea,"CSV");
                     var options=FindAction(CanvasArea,"خيارات");
                     var transferTable=Controls<DataGrid>(CanvasArea).Single();
                     if(transferTable.Parent is not Grid tableArea || transferTable.ActualWidth<tableArea.ActualWidth-3)
@@ -516,6 +516,7 @@ public partial class MainWindow : Window
                     BackButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     if(SearchIsOpen || !group.IsVisible || page!=CurrentTransfers)throw new InvalidDataException("تعذّر الرجوع إلى الدفعة من البحث.");
                     group.SelectedIndex=(int)SalaryDesktop.Core.TransferGroup.Anbar;
+                    if(Controls<Button>(CanvasArea).Any(b=>AutomationProperties.GetName(b)=="CSV"))throw new InvalidDataException("ظهر زر CSV لمجموعة الكتب المنفردة.");
                     var books=Controls<DataGrid>(CanvasArea).Single(c=>AutomationProperties.GetName(c)=="كتب فرع الأنبار والكتب المنفردة");
                     var letters=books.Items.Cast<TransferRow>().ToArray();
                     if(!BookTitles.Keys.Where(id=>!id.EndsWith("_group")).All(id=>letters.Count(row=>row.Book?.Id==id)==1))

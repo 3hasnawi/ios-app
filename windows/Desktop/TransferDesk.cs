@@ -272,11 +272,17 @@ public partial class MainWindow
                 empty.IsHitTestVisible=false;
                 body.Children.Add(empty);
             }
-            if(!branch && g!=A.TransferGroup.Unresolved){
-                var export=ButtonFor("الكتاب وملف CSV",()=>Guard(()=>{
-                    CheckSource();ExportGroup(s,month,plan,g,batch,held,date.SelectedDate??throw new InvalidDataException("حدد تاريخ التحويل."));
+            if(bankGroup && rows.Length>0){
+                var export=ButtonFor("CSV",()=>Guard(()=>{
+                    CheckSource();
+                    var day=prepared??date.SelectedDate??throw new InvalidDataException("حدد تاريخ التحويل.");
+                    var portion=held?DeferredTransfers:batch==null?CurrentTransfers:"الدفعة الحالية";
+                    var filename=$"تحويل {group.SelectedItem} - {portion} - {month}";
+                    _=SaveFile(filename,"csv",()=>A.GroupLetterPreparation.Prepare(plan,g,DateOnly.FromDateTime(day)).Csv,
+                        batch==null?null:()=>store.UpdateBatch(s,month,prepared:marker,date:day),
+                        batch==null?null:()=>ShowPage(route));
                 }),"\uE74E",true);
-                export.IsEnabled=rows.Length>0;AddBatchAction(actions,export,"الكتاب وCSV");
+                AddBatchAction(actions,export);
             }
             if(batch!=null && g!=A.TransferGroup.Unresolved){
                 var parts=batch.Parts.Where(p=>p.Portion(held)?.Group==g).ToList();
@@ -383,31 +389,5 @@ public partial class MainWindow
         var amounts=(held?fund.Deferred:fund.Current).ToLookup(r=>A.FundReport.CategoryOf(r.Rank));
         var data=A.FundReport.Categories.Select((cat,i)=>new A.FundReport.Row(cat,amounts[i].Count(),amounts[i].Sum(r=>r.Amount))).ToList();
         return A.FundReport.Pdf(data,A.FundReport.Title(source,month),Fonts(),DateTime.Now);
-    }
-
-    void ExportGroup(A.BackupSnapshot s,string month,A.TransferSnapshot plan,A.TransferGroup g,ContractBatch? batch,bool held,DateTime day)
-    {
-        string marker=(held?"deferred":"current")+"|group|"+System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(g.ToString());
-        if(batch!=null)day=Store.PreparedDate(s,month,marker)??day;
-        var letter=A.GroupLetterPreparation.Prepare(plan,g,DateOnly.FromDateTime(day));
-        var bookId=g==A.TransferGroup.Rafidain?"rafidain_group":"other_banks_group";
-        var edited=EditLetter(Builtin(s,bookId),bookId,s,month,render:t=>A.GroupLetterPdf.Generate(letter,t.Style(),LetterFont(),Fonts().Bold,Logo()));
-        if(edited==null)return;
-        store.SaveLetterTemplate(s,bookId,edited);s=store.Snapshot(month);var style=edited.Style();
-        ShowPage(held?DeferredTransfers:CurrentTransfers);
-        var filename=BookTitles[bookId]+" - "+(held?DeferredTransfers:batch==null?CurrentTransfers:"الدفعة الحالية")+" - "+month;
-        _=SaveFile(filename,"zip",()=>{
-            var pdf=A.GroupLetterPdf.Generate(letter,style,LetterFont(),Fonts().Bold,Logo());
-            var files=new Dictionary<string,byte[]>{{"كتاب التحويل.pdf",pdf},{"التحويل.csv",letter.Csv}};
-            if(batch!=null){
-                var parts=batch.Parts.Where(p=>p.Portion(held)?.Group==g).ToList();
-                var entities=parts.Where(p=>p.Entity.PayrollRecipient==null).ToList();
-                if(entities.Count>0)files["كشوف جهات التنفيذ.pdf"]=ExecutionSheetsPdf(s,entities,held);
-                var fund=parts.FirstOrDefault(p=>p.Entity.PayrollRecipient=="fundDonations");
-                if(fund!=null)files["كشف صندوق الشهداء.pdf"]=SplitFundPdf(s,month,fund,held);
-            }
-            var bytes=Package(files);
-            return bytes;
-        },batch==null?null:()=>store.UpdateBatch(s,month,prepared:marker,date:day),batch==null?null:()=>ShowPage(held?DeferredTransfers:CurrentTransfers));
     }
 }
