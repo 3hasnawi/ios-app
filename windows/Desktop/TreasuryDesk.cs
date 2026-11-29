@@ -77,7 +77,12 @@ public partial class MainWindow
         var pdf=new Lazy<byte[]>(()=>Render(template));
         void Export()=>_=SaveFile(BookTitles[id],"pdf",()=>pdf.Value,
             ()=>store.SaveLetterTemplate(s,id,template),()=>ShowPage(CurrentTransfers));
-        if(command==BookCommand.Preview)_=PreviewTransferLetter(BookTitles[id],()=>pdf.Value,Export);
+        if(command==BookCommand.Preview)_=PreviewTransferLetter(BookTitles[id],()=>pdf.Value,Export,async ()=>{
+            var saved=await SaveEditedLetter(s,month,id,template);
+            if(saved==null)return;
+            s=saved;template=Builtin(s,id);
+            pdf=new Lazy<byte[]>(()=>Render(template));
+        });
         else Export();
     }
 }

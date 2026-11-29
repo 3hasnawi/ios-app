@@ -18,7 +18,8 @@ public partial class MainWindow
     }
     static byte[] Logo()=>File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,"IraqEmblem.png"));
     static byte[] LetterFont()=>File.ReadAllBytes(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts),"timesbd.ttf"));
-    const string CurrentTransfers="الدفعة الشاملة",DeferredTransfers="الدفعات المؤجلة",RefundTransfers="إعادة المبالغ";
+    const string CurrentTransfers="الدفعة الشاملة",DeferredTransfers="الدفعات المؤجلة",RefundTransfers="إعادة المبالغ",CustomBooks="كتب مخصصة";
+    static bool IsTransferPage(string route)=>route is CurrentTransfers or DeferredTransfers or RefundTransfers or CustomBooks;
     readonly Dictionary<string,DateTime> transferDates=new();
     A.TransferGroup currentGroup=A.TransferGroup.Rafidain,deferredGroup=A.TransferGroup.Rafidain;
 
@@ -43,13 +44,42 @@ public partial class MainWindow
     void UpdateTransferTabs(string route)
     {
         TransferTabs.Children.Clear();
-        bool visible=route is CurrentTransfers or DeferredTransfers or RefundTransfers;
-        TransferTabs.Visibility=visible?Visibility.Visible:Visibility.Collapsed;
+        TransferActions.Children.Clear();TransferIcons.Children.Clear();
+        bool visible=IsTransferPage(route);
+        TransferRail.Visibility=visible?Visibility.Visible:Visibility.Collapsed;
         if(!visible)return;
-        foreach(var (name,icon) in new[]{(CurrentTransfers,"\uE8A5"),(DeferredTransfers,"\uE823"),(RefundTransfers,"\uE8AB")}){
+        foreach(var (name,icon) in new[]{(CurrentTransfers,"\uE8A5"),(DeferredTransfers,"\uE823"),(RefundTransfers,"\uE8AB"),(CustomBooks,"\uE8F1")}){
             var tab=ButtonFor(name,()=>{if(page!=name || subpageBack!=null)ShowPage(name);},icon,route==name);
-            TransferTabs.Children.Add(tab);
+            AddBatchAction(TransferTabs,tab);
         }
+        FitTransferTabs();
+    }
+
+    void TransferRailResized(object sender,SizeChangedEventArgs e)=>FitTransferTabs();
+    void FitTransferTabs(){
+        if(TransferTabs==null)return;
+        bool compact=TransferRail.ActualWidth<880;
+        foreach(Button tab in TransferTabs.Children){
+            var content=(Grid)tab.Content;
+            var title=System.Windows.Automation.AutomationProperties.GetName(tab);
+            content.Children[0].Visibility=compact?Visibility.Collapsed:Visibility.Visible;
+            content.ColumnDefinitions[0].Width=new GridLength(compact?0:26);
+            ((TextBlock)content.Children[1]).Text=compact?title switch{
+                CurrentTransfers=>"الشاملة",DeferredTransfers=>"المؤجلة",RefundTransfers=>"الإعادة",_=>"الكتب"
+            }:title;
+        }
+    }
+
+    Button TransferIcon(string title,string symbol,Action action){
+        var button=ButtonFor(title,()=>Guard(action));
+        var icon=Glyph(symbol);
+        AlignBatchIcon(icon);
+        button.Content=icon;
+        button.Width=38;button.Padding=new Thickness(2);
+        button.ToolTip=title;
+        button.MinHeight=36;
+        button.Margin=new Thickness(2,0,2,0);
+        return button;
     }
 
     static Button OptionsButton(Action<ContextMenu> populate,string glyph="\uE70D")
@@ -87,7 +117,7 @@ public partial class MainWindow
         }else summary=BatchMetrics(("مجموع قيود التحويل",Arabic.Money(plan.Entries.Sum(e=>e.Amount))),
             ("مجموعات بمبالغ",Arabic.Money(plan.Entries.Where(e=>e.Amount>0).Select(e=>e.Group).Distinct().Count())),
             ("جهات وبنود بمبالغ",Arabic.Money(plan.Entries.Count(e=>e.Amount>0))));
-        var actions=new UniformGrid();
+        var actions=TransferActions;
         Button? change=null;
         if(held && cancelled.Count>0){
             var history=GridView(("شهر الاستحقاق","Month",1.5),("المبلغ المؤجل","Amount",1.2),("تاريخ الإلغاء","Date",1.4),
@@ -130,7 +160,7 @@ public partial class MainWindow
             if(batch==null){
                 AddBatchAction(actions,change);
                 var state=Column(Text("شهر الاستحقاق · الفصل غير معتمد",12),Text(month,15,true));
-                head.Children.Insert(0,BatchToolbar(state,summary,actions,175,300));
+                head.Children.Insert(0,BatchToolbar(state,summary,null,175,300));
                 if(proposal!=null)ShowSplitReview(dock,head,proposal);
                 else head.Children.Add(Text(issue??"لا توجد حصة عقود قابلة للفصل."));
                 return;
@@ -152,7 +182,7 @@ public partial class MainWindow
         groupField.Margin=new Thickness(0,0,5,0);
         var dateField=BatchField("تاريخ التحويل",date);
         fields.Children.Add(groupField);Grid.SetColumn(dateField,1);fields.Children.Add(dateField);
-        head.Children.Insert(0,BatchToolbar(fields,summary,actions,307,split==null?255:315));
+        head.Children.Insert(0,BatchToolbar(fields,summary,null,307,split==null?255:315));
         var info=Text("",13,true);var footer=Box(info);footer.Padding=new Thickness(10,5,10,5);
         DockPanel.SetDock(footer,Dock.Bottom);dock.Children.Add(footer);
         var body=new Grid();dock.Children.Add(body);
@@ -182,7 +212,7 @@ public partial class MainWindow
             if(batch==null)table.Columns.RemoveAt(3);
             if(!branch)table.Columns.RemoveAt(1);
             body.Children.Add(table);
-            actions.Children.Clear();
+            actions.Children.Clear();TransferIcons.Children.Clear();
             if(change!=null)AddBatchAction(actions,change);
 
             if(branch){
@@ -299,27 +329,36 @@ public partial class MainWindow
                         return Task.Run(()=>SplitFundPdf(s,month,fund,held));
                     },caption:"معاينة كشف الصندوق"),"كشف الصندوق");
             }
-            if(branch)return;
-            var options=OptionsButton(menu=>{
-                if(bankGroup){
-                    var id=g==A.TransferGroup.Rafidain?"rafidain_group":"other_banks_group";
-                    MenuAction(menu,"معاينة كتاب المجموعة",()=>_ = ShowPreparedPreview(table,BookTitles[id],()=>{
-                        CheckSource();
-                        var day=prepared??date.SelectedDate??throw new InvalidDataException("حدد تاريخ التحويل.");
-                        var style=Builtin(s,id).Style();
-                        return Task.Run(()=>A.GroupLetterPdf.Generate(A.GroupLetterPreparation.Prepare(plan,g,DateOnly.FromDateTime(day)),
-                            style,LetterFont(),Fonts().Bold,Logo()));
-                    },null),rows.Length>0);
-                    MenuAction(menu,"تعديل كتاب المجموعة",()=>EditTransferTemplate(s,month,id));
-                }
-                if(!held)MenuAction(menu,batch==null?"تعديل الحساب وربط الجهة":"حسابات وربط التحويلات اللاحقة",()=>{
+            if(!held){
+                string label=batch==null?"تعديل الحساب وربط الجهة":"حسابات وربط التحويلات اللاحقة";
+                var gear=TransferIcon(label,"\uE713",()=>{
                     var live=batch==null?plan:A.TransferPreparation.Prepare(s,month);
                     var selected=(table.SelectedItem as TransferRow)?.Entry;
                     TransferAccounts(s,live,live.Entries.FirstOrDefault(e=>e.Id==selected?.Id),batch!=null);
                 });
-                if(!held)MenuAction(menu,"الكتب المخصصة",()=>TemplatesDesk(s,month));
-            });
-            if(!held||g is A.TransferGroup.Rafidain or A.TransferGroup.OtherBanks)AddBatchAction(actions,options);
+                TransferIcons.Children.Add(gear);
+            }
+            if(bankGroup){
+                var id=g==A.TransferGroup.Rafidain?"rafidain_group":"other_banks_group";
+                var preview=TransferIcon("معاينة كتاب المجموعة","\uE890",()=>{
+                    CheckSource();
+                    var day=prepared??date.SelectedDate??throw new InvalidDataException("حدد تاريخ التحويل.");
+                    var source=s;
+                    byte[] Render()=>A.GroupLetterPdf.Generate(A.GroupLetterPreparation.Prepare(plan,g,DateOnly.FromDateTime(day)),
+                        Builtin(source,id).Style(),LetterFont(),Fonts().Bold,Logo());
+                    _=PreviewTransferLetter(BookTitles[id],Render,edit:async ()=>{
+                        source=await SaveEditedLetter(source,month,id)??source;
+                    });
+                });
+                preview.IsEnabled=rows.Length>0;TransferIcons.Children.Add(preview);
+            }else if(branch){
+                var preview=TransferIcon("معاينة الكتاب المحدد","\uE890",()=>{
+                    CheckSource();
+                    if(table.SelectedItem is TransferRow {Book:{} book})OpenIndividual(s,plan,batch,held,book,BookCommand.Preview);
+                });
+                void UpdatePreview()=>preview.IsEnabled=table.SelectedItem is TransferRow {Book:{NeedsLink:false} book} && book.Id!="entry_only";
+                table.SelectionChanged+=(_,_)=>UpdatePreview();UpdatePreview();TransferIcons.Children.Add(preview);
+            }
         }
         group.SelectionChanged+=(_,_)=>Guard(Draw);
         Draw();

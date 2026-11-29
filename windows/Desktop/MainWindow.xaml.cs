@@ -66,7 +66,7 @@ public partial class MainWindow : Window
     {
         if(SearchIsOpen || busy)return;
         focusBeforeSearch=Keyboard.FocusedElement;
-        BodyViewport.Visibility=PageTitle.Visibility=Visibility.Hidden;TransferTabs.Visibility=Visibility.Collapsed;
+        BodyViewport.Visibility=PageTitle.Visibility=Visibility.Hidden;TransferRail.Visibility=Visibility.Collapsed;
         SearchLayer.Visibility=Visibility.Visible;
         UpdateBackButton();
         SearchAll(SearchLayer);
@@ -77,7 +77,7 @@ public partial class MainWindow : Window
     {
         if(!SearchIsOpen)return;
         SearchLayer.Children.Clear();SearchLayer.Visibility=Visibility.Collapsed;
-        BodyViewport.Visibility=PageTitle.Visibility=Visibility.Visible;UpdateTransferTabs(page);
+        BodyViewport.Visibility=PageTitle.Visibility=Visibility.Visible;TransferRail.Visibility=IsTransferPage(page)?Visibility.Visible:Visibility.Collapsed;
         UpdateBackButton();
         InterfaceMotion.Reveal(BodyViewport);
         if(focusBeforeSearch is UIElement {IsVisible:true,IsEnabled:true} target)target.Focus();
@@ -194,7 +194,7 @@ public partial class MainWindow : Window
         CanvasArea.MinWidth=fitViewport?0:628;
         CanvasArea.MinHeight=fitViewport?0:400;
         UpdateTransferTabs(name);
-        string active=name switch{AgencyPage=>DeductionsName,TransfersName or CurrentTransfers or DeferredTransfers or RefundTransfers=>"التحويلات",_=>name};
+        string active=name switch{AgencyPage=>DeductionsName,TransfersName or CurrentTransfers or DeferredTransfers or RefundTransfers or CustomBooks=>"التحويلات",_=>name};
         foreach(var button in Nav.Children.OfType<Button>()){
             bool current=Equals(button.Content,active);
             button.Style=(Style)FindResource(current?"CurrentNavigationRow":"NavigationRow");
@@ -202,7 +202,7 @@ public partial class MainWindow : Window
         }
         AdaptNavigation();
         Status.Text=store.Active==null?"استورد نسخة احتياطية أو ملف بيانات من الإعدادات لبدء العمل.":"تُعرض البيانات من النسخة المحفوظة محلياً";
-        if(name=="الرئيسية")homeLoad=Home();else if(name=="الإعدادات")Settings();else if(name==DirectoryName)workPageLoad=ShowAccountDirectory();else if(name=="كشف البنك")Bank();else if(WorkPages.Contains(name)||name is CurrentTransfers or DeferredTransfers or RefundTransfers)workPageLoad=WorkPage(name);else if(name==ArchiveName)Books();else if(name==AgencyPage)DeductionGrid(review);
+        if(name=="الرئيسية")homeLoad=Home();else if(name=="الإعدادات")Settings();else if(name==DirectoryName)workPageLoad=ShowAccountDirectory();else if(name=="كشف البنك")Bank();else if(WorkPages.Contains(name)||IsTransferPage(name))workPageLoad=WorkPage(name);else if(name==ArchiveName)Books();else if(name==AgencyPage)DeductionGrid(review);
         InterfaceMotion.Reveal(CanvasArea);
     }
     void AdaptNavigation()
@@ -328,12 +328,13 @@ public partial class MainWindow : Window
         BatchToolbarGrid CheckBatchToolbar(params string[] requiredActions){
             UpdateLayout();
             var toolbar=Controls<BatchToolbarGrid>(CanvasArea).Single();
-            foreach(string name in requiredActions)FindAction(toolbar,name);
-            var group=toolbar.Children.OfType<System.Windows.Controls.Primitives.UniformGrid>().Single();
-            var buttons=group.Children.Cast<Button>().ToArray();
-            if(buttons.Any(b=>b.ActualWidth<=0 || Math.Abs(b.ActualWidth-buttons[0].ActualWidth)>1 ||
-                Math.Abs(b.ActualHeight-buttons[0].ActualHeight)>1))
-                throw new InvalidDataException("أبعاد أزرار شريط الدفعة غير متساوية.");
+            foreach(string name in requiredActions)FindAction(TransferRail,name);
+            var tab=TransferTabs.Children.OfType<Button>().First();
+            var leftEdge=TransferTabs.PointToScreen(new Point(TransferTabs.ActualWidth,0)).X;
+            var rightEdge=TransferActions.PointToScreen(new Point(0,0)).X;
+            if(rightEdge>leftEdge+1 || TransferActions.Children.OfType<Button>().Any(b=>
+                Math.Abs(b.PointToScreen(new Point()).Y-tab.PointToScreen(new Point()).Y)>1))
+                throw new InvalidDataException("اختلت محاذاة تبويبات التحويلات وأوامرها.");
             return toolbar;
         }
         static void CheckNativePreview(ReportWindow preview,bool expectExcel){
@@ -478,7 +479,13 @@ public partial class MainWindow : Window
             }else if(name=="التحويلات"){
                 Click(Nav,name);await workPageLoad;
                 var names=Controls<Button>(TransferTabs).Select(AutomationProperties.GetName).ToArray();
-                if(page!=CurrentTransfers||!names.SequenceEqual(new[]{CurrentTransfers,DeferredTransfers,RefundTransfers})||!Controls<DataGrid>(CanvasArea).Any())throw new InvalidDataException("لم تفتح الدفعة الشاملة مع جدول الشهر وتبويبات التحويلات.");
+                if(page!=CurrentTransfers||!names.SequenceEqual(new[]{CurrentTransfers,DeferredTransfers,RefundTransfers,CustomBooks})||!Controls<DataGrid>(CanvasArea).Any())throw new InvalidDataException("لم تفتح الدفعة الشاملة مع جدول الشهر وتبويبات التحويلات.");
+                Click(TransferTabs,CustomBooks);await workPageLoad;
+                FindAction(TransferActions,"إنشاء كتاب مخصص");
+                if(page!=CustomBooks || !Controls<DataGrid>(CanvasArea).Any() ||
+                    !Controls<Button>(TransferIcons).Any(b=>AutomationProperties.GetName(b)=="معاينة الكتاب المحدد"))
+                    throw new InvalidDataException("لم يُفتح قسم الكتب المخصصة في صفحة التحويلات.");
+                Click(TransferTabs,CurrentTransfers);await workPageLoad;
             }else if(name is CurrentTransfers or DeferredTransfers){
                 ShowPage(TransfersName);Click(TransferTabs,name);await workPageLoad;
                 if(name==CurrentTransfers){
@@ -487,20 +494,13 @@ public partial class MainWindow : Window
                     group.SelectedIndex=(int)SalaryDesktop.Core.TransferGroup.Rafidain;
                     UpdateLayout();
                     var date=Controls<DatePicker>(CanvasArea).Single();
-                    CheckBatchToolbar("CSV","خيارات");
-                    var exportButton=FindAction(CanvasArea,"CSV");
-                    var options=FindAction(CanvasArea,"خيارات");
+                    CheckBatchToolbar("CSV","معاينة كتاب المجموعة","تعديل الحساب وربط الجهة");
+                    if(FindAction(TransferIcons,"معاينة كتاب المجموعة").Content is not TextBlock {Text:"\uE890"} ||
+                        FindAction(TransferIcons,"تعديل الحساب وربط الجهة").Content is not TextBlock {Text:"\uE713"})
+                        throw new InvalidDataException("لم تظهر العين والترس في شريط الدفعة.");
                     var transferTable=Controls<DataGrid>(CanvasArea).Single();
                     if(transferTable.Parent is not Grid tableArea || transferTable.ActualWidth<tableArea.ActualWidth-3)
                         throw new InvalidDataException("جدول التحويلات لا يشغل مساحة العرض المتاحة.");
-                    options.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    var optionItems=options.ContextMenu.Items.OfType<MenuItem>().Select(item=>item.Header?.ToString()).ToArray();
-                    options.ContextMenu.IsOpen=false;
-                    if(!optionItems.Contains("معاينة كتاب المجموعة")||!optionItems.Contains("تعديل الحساب وربط الجهة"))
-                        throw new InvalidDataException("خيارات الدفعة لا تعرض معاينة الكتاب وتعديل حساب الجهة.");
-                    var y=group.TranslatePoint(new Point(),CanvasArea).Y;
-                    if(new Control[]{date,exportButton,options}.Any(c=>Math.Abs(c.TranslatePoint(new Point(),CanvasArea).Y-y)>1 || Math.Abs(c.ActualHeight-group.ActualHeight)>1))
-                        throw new InvalidDataException("حقول التحويل وأوامره ليست في صف واحد.");
                     await Dispatcher.InvokeAsync(()=>UpdateLayout(),DispatcherPriority.ApplicationIdle);
                     if(!date.IsEnabled || !date.IsLoaded || date.Template.FindName("PART_Button",date) is not Button openDate)
                         throw new InvalidDataException($"تقويم التحويل غير جاهز. الشهر {SelectedMonth?.Key}، متاح {date.IsEnabled}، محمل {date.IsLoaded}.");
@@ -516,7 +516,8 @@ public partial class MainWindow : Window
                     BackButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     if(SearchIsOpen || !group.IsVisible || page!=CurrentTransfers)throw new InvalidDataException("تعذّر الرجوع إلى الدفعة من البحث.");
                     group.SelectedIndex=(int)SalaryDesktop.Core.TransferGroup.Anbar;
-                    if(Controls<Button>(CanvasArea).Any(b=>AutomationProperties.GetName(b)=="CSV"))throw new InvalidDataException("ظهر زر CSV لمجموعة الكتب المنفردة.");
+                    if(Controls<Button>(TransferActions).Any(b=>AutomationProperties.GetName(b)=="CSV"))throw new InvalidDataException("ظهر زر CSV لمجموعة الكتب المنفردة.");
+                    var branchPreview=FindAction(TransferIcons,"معاينة الكتاب المحدد");
                     var books=Controls<DataGrid>(CanvasArea).Single(c=>AutomationProperties.GetName(c)=="كتب فرع الأنبار والكتب المنفردة");
                     var letters=books.Items.Cast<TransferRow>().ToArray();
                     if(!BookTitles.Keys.Where(id=>!id.EndsWith("_group")).All(id=>letters.Count(row=>row.Book?.Id==id)==1))
@@ -557,6 +558,10 @@ public partial class MainWindow : Window
                     }
                     await CheckActions(letters.Single(row=>row.Book?.Id=="ramadi"),true);
                     await CheckActions(letters.Single(row=>row.Book?.Id=="cash_salary"),false);
+                    if(!branchPreview.IsEnabled)throw new InvalidDataException("تعذرت معاينة كتاب الرواتب النقدية المحدد.");
+                    books.SelectedIndex=-1;
+                    if(branchPreview.IsEnabled)throw new InvalidDataException("ظهرت معاينة كتاب دون تحديد.");
+                    books.SelectedIndex=0;
                     UpdateLayout();
                     await Dispatcher.InvokeAsync(()=>UpdateLayout(),DispatcherPriority.ApplicationIdle);
                     CaptureWindow((FrameworkElement)Content,"anbar-letters");
@@ -566,7 +571,7 @@ public partial class MainWindow : Window
                     CheckBatchToolbar("إلغاء التأجيل");
                     await ChooseMonth(202610);
                     CheckBatchToolbar("تأجيل استقطاعات العقود");
-                    if(FindAction(CanvasArea,"تأجيل استقطاعات العقود").IsEnabled && !Controls<DataGrid>(CanvasArea).Any(c=>AutomationProperties.GetName(c)=="الكتب المتأثرة بفصل العقود"))throw new InvalidDataException("تعذرت مراجعة الكتب قبل اعتماد الفصل.");
+                    if(FindAction(TransferActions,"تأجيل استقطاعات العقود").IsEnabled && !Controls<DataGrid>(CanvasArea).Any(c=>AutomationProperties.GetName(c)=="الكتب المتأثرة بفصل العقود"))throw new InvalidDataException("تعذرت مراجعة الكتب قبل اعتماد الفصل.");
                     await ChooseMonth(202611);
                 }
             }else if(name=="إعادة المبالغ"){
@@ -574,7 +579,7 @@ public partial class MainWindow : Window
                 var saved=store.Refunds().First(b=>b.ArchiveId!="draft");
                 var picker=Controls<ComboBox>(CanvasArea).Single(c=>AutomationProperties.GetName(c)=="الدفعات المحفوظة");
                 if(picker.SelectedIndex!=0)throw new InvalidDataException("لم تفتح أحدث دفعة محفوظة.");
-                var toolbar=CheckBatchToolbar("دفعة جديدة","تعديل الدفعة","حذف الدفعة","تصدير جميع الملفات");
+                var toolbar=CheckBatchToolbar("دفعة جديدة","خيارات","تصدير جميع الملفات");
                 var expectedTotal=DisplayNumerals.Format(Arabic.Money(saved.People.Sum(p=>(decimal)p.Amount)));
                 if(Controls<Viewbox>(toolbar).FirstOrDefault()?.Child is not TextBlock total || total.Text!=expectedTotal)
                     throw new InvalidDataException("مبلغ الشريط لا يطابق الدفعة المختارة.");

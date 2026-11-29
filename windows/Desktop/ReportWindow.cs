@@ -10,6 +10,7 @@ namespace AnbarPayroll.Desktop;
 
 internal sealed class ReportWindow : Window
 {
+    internal bool EditRequested {get;private set;}
     readonly WebView2 viewer=new();
     readonly TextBlock status=new(){Text="جارٍ إعداد المعاينة…",Margin=new Thickness(12),TextWrapping=TextWrapping.Wrap};
     readonly WrapPanel actions=new(){Margin=new Thickness(8),Visibility=Visibility.Collapsed};
@@ -28,11 +29,12 @@ internal sealed class ReportWindow : Window
         Loaded+=async (_,_)=>await LoadPreview(report,null);
     }
 
-    public ReportWindow(byte[] pdf,string? title=null,bool exportLetter=false,Func<byte[]>? excel=null)
+    public ReportWindow(byte[] pdf,string? title=null,bool exportLetter=false,Func<byte[]>? excel=null,bool editable=false)
         :this(title==null?"معاينة الكتاب":"معاينة "+title,title??"الكتاب")
     {
         if(excel!=null)AddWorkbook(path=>File.WriteAllBytes(path,excel()));
         if(title==null)AddAction("العودة إلى التحرير",(_,_)=>Close());
+        if(editable)AddAction("تعديل الكتاب",(_,_)=>{EditRequested=true;Close();});
         if(exportLetter){
             exportAction=AddAction("تصدير الكتاب",(_,_)=>DialogResult=true);
             exportAction.IsEnabled=false;

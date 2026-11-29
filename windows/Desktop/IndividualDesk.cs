@@ -70,16 +70,22 @@ public partial class MainWindow
 
     enum BookCommand { Preview, Export, EditForExport }
 
-    async Task PreviewTransferLetter(string title,Func<byte[]> generate,Action export)
+    async Task PreviewTransferLetter(string title,Func<byte[]> generate,Action? export=null,Func<Task>? edit=null,Func<bool>? prepare=null)
     {
-        if(busy)return;
-        byte[] pdf;
-        busy=true;IsEnabled=false;
-        try{pdf=await Task.Run(generate);}
-        catch(Exception ex){Error(ex);return;}
-        finally{busy=false;IsEnabled=true;}
-        var preview=new ReportWindow(pdf,title,exportLetter:true){Owner=this};
-        if(preview.ShowDialog()==true)export();
+        while(!busy){
+            byte[] pdf;
+            try{
+                if(prepare!=null && !prepare())return;
+                busy=true;IsEnabled=false;
+                pdf=await Task.Run(generate);
+            }
+            catch(Exception ex){Error(ex);return;}
+            finally{busy=false;IsEnabled=true;}
+            var preview=new ReportWindow(pdf,title,exportLetter:export!=null,editable:edit!=null){Owner=this};
+            if(preview.ShowDialog()==true){export?.Invoke();return;}
+            if(!preview.EditRequested || edit==null)return;
+            try{await edit();}catch(Exception ex){Error(ex);return;}
+        }
     }
 
     void OpenIndividual(A.BackupSnapshot s,A.TransferSnapshot transfer,ContractBatch? split,bool held,IndividualBook selected,BookCommand command){
@@ -134,7 +140,19 @@ public partial class MainWindow
         void Export()=>_=SaveFile(title,"zip",()=>Package(files.Value),
             mark?()=>store.UpdateBatch(s,transfer.Month,prepared:marker,date:DateTime.Today):null,
             mark?()=>ShowPage(held?DeferredTransfers:CurrentTransfers):null);
-        if(command==BookCommand.Preview)_=PreviewTransferLetter(title,()=>files.Value["الكتاب.pdf"],Export);
+        if(command==BookCommand.Preview)_=PreviewTransferLetter(title,()=>files.Value["الكتاب.pdf"],Export,async ()=>{
+            if(id=="split"){
+                var draft=EditLetter(initial,book,s,transfer.Month,render:t=>Generate(t.Style())["الكتاب.pdf"]);
+                if(draft==null)return;
+                initial=draft;
+            }else{
+                var saved=await SaveEditedLetter(s,transfer.Month,book);
+                if(saved==null)return;
+                s=saved;initial=Builtin(s,book);
+            }
+            style=initial.Style();
+            files=new Lazy<Dictionary<string,byte[]>>(()=>Generate(style));
+        });
         else Export();
     }
 }

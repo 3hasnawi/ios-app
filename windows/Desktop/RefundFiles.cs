@@ -40,14 +40,15 @@ public partial class MainWindow
         var picker=Choices(saved.Select(b=>string.Join(" · ",new[]{b.Date.ToString("yyyy/MM/dd"),b.Source,Arabic.Money(b.People.Sum(p=>(decimal)p.Amount))}.Where(v=>!string.IsNullOrWhiteSpace(v)))));
         picker.SelectedIndex=Array.FindIndex(saved.ToArray(),b=>b.Id==batch.Id);
         picker.SelectionChanged+=(_,_)=>{if(picker.SelectedIndex>=0)RefundFiles(source,month,saved[picker.SelectedIndex],saved);};
-        var actions=new UniformGrid();
+        var actions=TransferActions;actions.Children.Clear();
         AddBatchAction(actions,ButtonFor("دفعة جديدة",()=>_=OpenRefundEditor(source,month,null,latestDraft:true),"\uE710",true));
-        AddBatchAction(actions,ButtonFor("تعديل الدفعة",()=>_=OpenRefundEditor(source,month,batch),"\uE70F"),"تعديل");
-        var delete=ButtonFor("حذف الدفعة",()=>{if(Form("حذف الدفعة المحفوظة",Text(batch.Source+"　·　"+batch.Date)))
-                _=Working(()=>store.SaveRefund(batch,Path.GetDirectoryName(source.SourcePath),true),"حُذفت الدفعة.",()=>ShowPage(RefundTransfers),"delete");},"\uE74D");
-        if(delete.Content is StackPanel label && label.Children[0] is TextBlock icon)
-            icon.SetResourceReference(TextBlock.ForegroundProperty,"SystemFillColorCriticalBrush");
-        AddBatchAction(actions,delete,"حذف");
+        AddBatchAction(actions,OptionsButton(menu=>{
+            MenuAction(menu,"تعديل الدفعة",()=>_=OpenRefundEditor(source,month,batch));
+            MenuAction(menu,"حذف الدفعة",()=>{
+                if(Form("حذف الدفعة المحفوظة",Text(batch.Source+"　·　"+batch.Date)))
+                    _=Working(()=>store.SaveRefund(batch,Path.GetDirectoryName(source.SourcePath),true),"حُذفت الدفعة.",()=>ShowPage(RefundTransfers),"delete");
+            });
+        }));
         CanvasArea.Children.Add(RefundDocumentPanel(batch,raf=>RefundStyle(batch,raf,source),picker,actions,this));
     }
 
@@ -66,7 +67,7 @@ public partial class MainWindow
         var summary=BatchMetrics(("مبلغ الدفعة",Arabic.Money(batch.People.Sum(p=>(decimal)p.Amount))),
             ("عدد المنتسبين",Arabic.Money(batch.People.Count)),
             ("المصارف",Arabic.Money(batch.People.Select(p=>A.TransferPreparation.NormalizeAccount(p.Iban)).Where(A.TransferPreparation.ValidIban).Select(iban=>iban.Substring(4,4)).Distinct().Count())));
-        layout.Children.Add(BatchToolbar(BatchField("الدفعات المحفوظة",picker),summary,actions,180,265));
+        layout.Children.Add(BatchToolbar(BatchField("الدفعات المحفوظة",picker),summary,null,180,265));
 
         var sections=new Grid();
         sections.ColumnDefinitions.Add(new(){Width=new GridLength(2,GridUnitType.Star)});

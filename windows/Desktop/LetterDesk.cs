@@ -44,29 +44,58 @@ public partial class MainWindow
         if(render==null)dialog.PreviewCaption="معاينة تنسيق القالب";
         return dialog.ShowDialog()==true?dialog.Result:null;
     }
+    Guid? selectedCustomBook;
     void TemplatesDesk(A.BackupSnapshot s,string month){
         var custom=Store.LetterLibrary(s);
-        var picker=Choices(custom.Select(t=>t.Title));
-        var command=Choices(custom.Count==0?["إنشاء كتاب مخصص"]:["تعديل الكتاب","إنشاء كتاب مخصص","نسخ الكتاب","حذف الكتاب","تصدير الكتاب"]);
-        if(!Form("الكتب المخصصة",FilterBar(("الكتاب",picker,1),("الإجراء",command,0))))return;
-        bool fresh=custom.Count==0||command.SelectedIndex==1;
-        var template=fresh?new A.LetterTemplate{Title="كتاب مخصص"}:custom[picker.SelectedIndex];
-        var title=template.Title;
-        if(command.SelectedIndex==3){
-            if(Form("حذف القالب",Text(title)))_=Working(()=>store.SaveLetterTemplate(s,null,template!,true),"حُذف القالب.",()=>ShowPage(page));return;
-        }
-        if(command.SelectedIndex==4){
+        var table=GridView(("الكتاب المخصص","Title",1));
+        table.ItemsSource=custom;
+        A.LetterTemplate? Selected()=>table.SelectedItem as A.LetterTemplate;
+        void Preview(){
+            if(Selected() is not {} template)return;
             decimal? amount=null;
-            if(template!.Source=="manual"){
-                var field=new TextBox();if(!Form("مبلغ الكتاب",Labeled("المبلغ بالدينار",field)))return;
-                if(field.Text.Any(c=>!char.IsDigit(c)&&c!=','&&c!='٬')||!decimal.TryParse(A.TransferPreparation.NormalizeAccount(field.Text.Replace(",","").Replace("٬","")),out var n))throw new InvalidDataException("أدخل مبلغاً صحيحاً.");amount=n;
+            bool AmountReady(){
+                if(template.Source!="manual" || amount.HasValue)return true;
+                var field=new TextBox();
+                if(!Form("مبلغ الكتاب",Labeled("المبلغ بالدينار",field)))return false;
+                if(field.Text.Any(c=>!char.IsDigit(c)&&c!=','&&c!='٬')||!decimal.TryParse(A.TransferPreparation.NormalizeAccount(field.Text.Replace(",","").Replace("٬","")),out var n))
+                    throw new InvalidDataException("أدخل مبلغاً صحيحاً.");
+                amount=n;
+                return true;
             }
-            var bytes=A.TemplateLetterPdf.Custom(template,s,month,amount,DocumentFonts());new ReportWindow(bytes,title){Owner=this}.ShowDialog();return;
+            var source=s;
+            _=PreviewTransferLetter(template.Title,()=>A.TemplateLetterPdf.Custom(template,source,month,amount,DocumentFonts()),edit:async ()=>{
+                var saved=await SaveEditedLetter(source,month,"custom",template);
+                if(saved==null)return;
+                source=saved;template=Store.LetterLibrary(saved).Single(t=>t.Id==template.Id);
+            },prepare:AmountReady);
         }
-        if(command.SelectedIndex==2)template=template! with{Id=Guid.NewGuid(),Title=title+" (نسخة)"};
-        EditTransferTemplate(s,month,"custom",template);
+        var create=ButtonFor("إنشاء كتاب مخصص",()=>EditTransferTemplate(s,month,"custom",new A.LetterTemplate{Title="كتاب مخصص"}),"\uE710",true);
+        AddBatchAction(TransferActions,create,"كتاب جديد");
+        var options=OptionsButton(menu=>{
+            if(Selected() is not {} t)return;
+            MenuAction(menu,"تعديل الكتاب",()=>EditTransferTemplate(s,month,"custom",t));
+            MenuAction(menu,"نسخ الكتاب",()=>EditTransferTemplate(s,month,"custom",t with{Id=Guid.NewGuid(),Title=t.Title+" (نسخة)"}));
+            MenuAction(menu,"حذف الكتاب",()=>{
+                if(Form("حذف القالب",Text(t.Title)))_=Working(()=>store.SaveLetterTemplate(s,null,t,true),"حُذف القالب.",()=>ShowPage(CustomBooks));
+            });
+        });
+        AddBatchAction(TransferActions,options);
+        var preview=TransferIcon("معاينة الكتاب المحدد","\uE890",Preview);
+        TransferIcons.Children.Add(preview);
+        void Selection(){
+            var selected=Selected();
+            options.IsEnabled=preview.IsEnabled=selected!=null;
+            selectedCustomBook=selected?.Id;
+        }
+        table.SelectionChanged+=(_,_)=>Selection();
+        if(custom.Count>0)table.SelectedItem=custom.FirstOrDefault(t=>t.Id==selectedCustomBook)??custom[0];
+        Selection();CanvasArea.Children.Add(table);
+        if(custom.Count==0){var empty=Text("لا توجد كتب مخصصة.");empty.HorizontalAlignment=HorizontalAlignment.Center;empty.IsHitTestVisible=false;CanvasArea.Children.Add(empty);}
     }
-    void EditTransferTemplate(A.BackupSnapshot s,string month,string kind,A.LetterTemplate? initial=null){
+    async void EditTransferTemplate(A.BackupSnapshot s,string month,string kind,A.LetterTemplate? initial=null){
+        try{await SaveEditedLetter(s,month,kind,initial);}catch(Exception ex){Error(ex);}
+    }
+    async Task<A.BackupSnapshot?> SaveEditedLetter(A.BackupSnapshot s,string month,string kind,A.LetterTemplate? initial=null){
         var t=initial??Builtin(s,kind);
         var binding=BookAccount(s,kind,month);
         if(binding!=null)t=t with{Account=A.IndividualAccountCustomization.Read(s,kind)?.Value??binding.Original};
@@ -87,7 +116,16 @@ public partial class MainWindow
                 update=binding with{Value=value};
             }
         });
-        if(edited!=null)_=Working(()=>store.SaveLetterTemplate(s,kind=="custom"?null:kind,edited,account:update),"حُفظ القالب ضمن النسخة الاحتياطية.",()=>ShowPage(page));
+        if(edited==null)return null;
+        A.BackupSnapshot? saved=null;
+        await Working(()=>{
+            store.SaveLetterTemplate(s,kind=="custom"?null:kind,edited,account:update);
+            saved=store.Snapshot(month);
+        },"حُفظ القالب ضمن النسخة الاحتياطية.",()=>{
+            if(kind=="custom")selectedCustomBook=edited.Id;
+            ShowPage(page);
+        });
+        return saved;
     }
     static A.IndividualAccountOverride? BookAccount(A.BackupSnapshot s,string id,string month){
         bool entity=id is "ramadi" or "water" or "housing";

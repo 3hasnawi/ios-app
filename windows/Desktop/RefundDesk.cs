@@ -8,7 +8,7 @@ public partial class MainWindow
 {
     void RefundDesk(A.BackupSnapshot source,string month,RefundBatch? editing=null,bool hasHistory=true)
     {
-        CanvasArea.Children.Clear();PageTitle.Text="إعادة المبالغ";var revision=Path.GetDirectoryName(source.SourcePath);
+        TransferActions.Children.Clear();CanvasArea.Children.Clear();PageTitle.Text="إعادة المبالغ";var revision=Path.GetDirectoryName(source.SourcePath);
         var pay=A.TransferPreparation.Payer(source);var rows=editing?.People.ToList()??[];
         var id=editing?.Id??Guid.NewGuid().ToString().ToUpperInvariant();
         var styles=new Dictionary<bool,A.GroupLetterSettings>();
@@ -73,20 +73,23 @@ public partial class MainWindow
             }),"\uE710");
         PageTitle.Text=editing?.ArchiveId is null or "draft"?"دفعة جديدة":"تعديل الدفعة";
         if(hasHistory)SetSubpageBack(()=>{if(editing?.ArchiveId is null or "draft")ShowPage(RefundTransfers);else RefundFiles(source,month,editing);});
-        var savedButton=ButtonFor("الدفعات المحفوظة",()=>ShowPage(RefundTransfers),"\uE8B7");
-        savedButton.IsEnabled=hasHistory;
-        var head=Column(Bar(savedButton,ButtonFor("استرجاع دفعة من CSV",()=>_=RecoverRefund(source,month,rows.Count>0))),
+        var head=Column(
             FilterBar(("ابحث في رواتب "+month,searchBox,1),("المنتسب",results,1.2),("المبلغ",amounts,.75),("",add,0)),
             FilterBar(("جهة الإعادة",agency,1),("تاريخ الدفعة",date,0),("الجهة الدافعة",payer,1),("آيبان الجهة الدافعة",account,1.5)),note);
-        var actions=Bar(ButtonFor("تعديل مبلغ المنتسب",()=>Guard(()=>{if(selected.SelectedItem is RefundPayee p){rows[rows.IndexOf(p)]=p with{Amount=Value()};Redraw();}})),ButtonFor("إزالة المنتسب",()=>{if(selected.SelectedItem is RefundPayee p){rows.Remove(p);Redraw();}}),
-            ButtonFor("قالب الرافدين",()=>Guard(()=>EditTemplate(true))),
-            ButtonFor("قالب الرشيد والمصارف الأخرى",()=>Guard(()=>EditTemplate(false))),
-            ButtonFor("حفظ وفتح ملفات الدفعة",()=>Guard(Save),"\uE74E",true));
-        if(reader!=null)actions.Children.Insert(0,ButtonFor("حفظ المسودة",()=>Guard(()=>{
+        AddBatchAction(TransferActions,ButtonFor("حفظ وفتح ملفات الدفعة",()=>Guard(Save),"\uE74E",true),"حفظ الدفعة");
+        if(reader!=null)AddBatchAction(TransferActions,ButtonFor("حفظ المسودة",()=>Guard(()=>{
             var draft=reader() with{ArchiveId="draft"};
             var expected=revision;string? updated=null;
             _=Working(()=>{updated=store.SaveRefund(draft,expected,asDraft:true);},"حُفظت مسودة الإعادة.",()=>apply(draft,updated!));
         }),"\uE74E"));
-        head.Children.Add(actions);DockPanel.SetDock(head,Dock.Top);dock.Children.Add(head);dock.Children.Add(selected);CanvasArea.Children.Add(dock);Redraw();
+        AddBatchAction(TransferActions,OptionsButton(menu=>{
+            MenuAction(menu,"الدفعات المحفوظة",()=>ShowPage(RefundTransfers),hasHistory);
+            MenuAction(menu,"استرجاع دفعة من CSV",()=>_=RecoverRefund(source,month,rows.Count>0));
+            MenuAction(menu,"تعديل مبلغ المنتسب",()=>{if(selected.SelectedItem is RefundPayee p){rows[rows.IndexOf(p)]=p with{Amount=Value()};Redraw();}},selected.SelectedItem!=null);
+            MenuAction(menu,"إزالة المنتسب",()=>{if(selected.SelectedItem is RefundPayee p){rows.Remove(p);Redraw();}},selected.SelectedItem!=null);
+            MenuAction(menu,"قالب الرافدين",()=>EditTemplate(true));
+            MenuAction(menu,"قالب الرشيد والمصارف الأخرى",()=>EditTemplate(false));
+        }));
+        DockPanel.SetDock(head,Dock.Top);dock.Children.Add(head);dock.Children.Add(selected);CanvasArea.Children.Add(dock);Redraw();
     }
 }

@@ -170,6 +170,13 @@ public partial class MainWindow
                 var buttons=Bar(preview);DockPanel.SetDock(buttons,Dock.Top);dock.Children.Add(buttons);
                 filter.SelectionChanged+=(_,_)=>Draw();Draw();dock.Children.Add(list);CanvasArea.Children.Add(dock);Status.Text=string.Join("　·　",result.Notes.Prepend(result.Rows.Count+" حالة"));return;
             }
+            if(key==CustomBooks){
+                var source=await Task.Run(()=>store.Snapshot(month));
+                if(!CanvasArea.Children.Contains(loading)||requestGeneration!=generation || revision!=store.Active)return;
+                CanvasArea.Children.Remove(loading);
+                TemplatesDesk(source,month);
+                return;
+            }
             if(key==RefundTransfers){
                 var saved=await Task.Run(()=>(Source:store.Snapshot(),Batches:store.Refunds()));
                 if(page!=key || revision!=store.Active || !CanvasArea.Children.Contains(loading))return;
