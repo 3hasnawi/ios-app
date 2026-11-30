@@ -8,7 +8,7 @@ public partial class MainWindow
 {
     enum ReviewSection { Payroll, Deductions, Agencies }
     enum ReviewPriority { High, Attention, Information }
-    sealed record HomeReview(ReviewSection Section,string Key,string Title,string Detail,ReviewPriority Priority,Action Open);
+    sealed record HomeReview(ReviewSection Section,string Key,string Title,ReviewPriority Priority,Action Open,int? Count=null,string Note="");
     static ReviewPriority PayrollPriority(string kind)
     {
         if(A.SalaryReviewDiagnosis.Severe.Contains(kind))return ReviewPriority.High;
@@ -64,23 +64,22 @@ public partial class MainWindow
         var items=new List<HomeReview>();
         foreach(var group in alerts.GroupBy(r=>r.Title)){
             var entities=group.ToArray();
-            var detail="عدد الجهات "+Arabic.Money(entities.Length);
-            items.Add(new(ReviewSection.Agencies,"agency|"+group.Key,group.Key,detail,ReviewPriority.Attention,()=>AgencyReview(entities)));
+            items.Add(new(ReviewSection.Agencies,"agency|"+group.Key,group.Key,ReviewPriority.Attention,()=>AgencyReview(entities),Count:entities.Length));
         }
         if(deductions.Blocked)
-            items.Add(new(ReviewSection.Deductions,"deduction-check","مقارنة الاستقطاعات تحتاج مراجعة","تحتاج المقارنة إلى شهرين متحققين من الاستقطاعات.",ReviewPriority.Attention,()=>Activate(AgencyPage)));
+            items.Add(new(ReviewSection.Deductions,"deduction-check","مقارنة الاستقطاعات تحتاج مراجعة",ReviewPriority.Attention,()=>Activate(AgencyPage),Note:"تحتاج المقارنة إلى شهرين متحققين من الاستقطاعات."));
         foreach(var (title,rows) in deductions.Rows)
-            items.Add(new(ReviewSection.Deductions,"deduction|"+title,title,"عدد الحالات "+Arabic.Money(rows.Count),
+            items.Add(new(ReviewSection.Deductions,"deduction|"+title,title,
                 title=="تكرار محتمل في الاستقطاعات"?ReviewPriority.High:title=="الاستقطاعات الجديدة"?ReviewPriority.Information:ReviewPriority.Attention,
-                ()=>DeductionReviewDetails(title,rows)));
+                ()=>DeductionReviewDetails(title,rows),Count:rows.Count));
         if(!hasSalary)
-            items.Add(new(ReviewSection.Payroll,"salary-missing","تدقيق الرواتب غير مكتمل",month.Name+"　·　فتح إعدادات الاستيراد",ReviewPriority.Attention,()=>Activate("الإعدادات")));
+            items.Add(new(ReviewSection.Payroll,"salary-missing","تدقيق الرواتب غير مكتمل",ReviewPriority.Attention,()=>Activate("الإعدادات"),Note:month.Name+"　·　فتح إعدادات الاستيراد"));
         else if(audit==null||audit.EmployeeCount==0||audit.PreviousMonth==null)
-            items.Add(new(ReviewSection.Payroll,"salary-check","تدقيق الرواتب غير مكتمل",month.Name+"　·　فتح تدقيق الرواتب",ReviewPriority.Attention,()=>Activate(AuditName)));
+            items.Add(new(ReviewSection.Payroll,"salary-check","تدقيق الرواتب غير مكتمل",ReviewPriority.Attention,()=>Activate(AuditName),Note:month.Name+"　·　فتح تدقيق الرواتب"));
         if(audit!=null){
             foreach(var group in audit.Rows.GroupBy(r=>ReviewTitle(r.Kind)).OrderByDescending(g=>g.Count()).ThenBy(g=>g.Key,StringComparer.Ordinal)){
                 var kind=group.Key;
-                items.Add(new(ReviewSection.Payroll,"salary|"+kind,kind,"عدد الحالات "+Arabic.Money(group.Count()),PayrollPriority(group.First().Kind),()=>{auditFilter=kind;Activate(AuditName);}));
+                items.Add(new(ReviewSection.Payroll,"salary|"+kind,kind,PayrollPriority(group.First().Kind),()=>{auditFilter=kind;Activate(AuditName);},Count:group.Count()));
             }
         }
 

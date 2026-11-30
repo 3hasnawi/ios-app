@@ -90,35 +90,63 @@ public partial class MainWindow
         frame.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
         frame.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
         var title=Text("",16,true);
-        var detail=Text("",13);
-        var position=Text("",12);position.FlowDirection=FlowDirection.LeftToRight;
+        var position=Text("",12);
+        position.SetResourceReference(TextBlock.ForegroundProperty,"TextFillColorSecondaryBrush");
         var header=new DockPanel();
         DockPanel.SetDock(position,Dock.Right);
         header.Children.Add(position);
-        var priorityLabel=Text("",12,true);
         var headingIcon=Glyph(icon);AlignBatchIcon(headingIcon);
         header.Children.Add(Bar(headingIcon,Text(section,14,true)));
-        var content=Column(priorityLabel,title,detail);
-        priorityLabel.Visibility=Visibility.Collapsed;
+
+        var priorityLabel=Text("",12);
+        var dot=new Border{Width=6,Height=6,CornerRadius=new CornerRadius(3),Margin=new Thickness(0,0,5,0),
+            VerticalAlignment=VerticalAlignment.Center};
+        var priority=Bar(dot,priorityLabel);
+        priority.Visibility=Visibility.Collapsed;
+        var note=Text("",12);
+        note.Visibility=Visibility.Collapsed;
+        var count=Text("",21,true);
+        var unit=Text("",12);
+        count.TextAlignment=unit.TextAlignment=TextAlignment.Center;
+        unit.SetResourceReference(TextBlock.ForegroundProperty,"TextFillColorSecondaryBrush");
+        var total=Column(count,unit);
+        total.Margin=new Thickness(6,0,0,0);
+        total.VerticalAlignment=VerticalAlignment.Center;
+        total.Visibility=Visibility.Collapsed;
+        var content=new Grid();
+        content.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
+        content.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+        var labels=Column(title,priority,note);
+        labels.VerticalAlignment=VerticalAlignment.Center;
+        content.Children.Add(labels);
+        Grid.SetColumn(total,1);content.Children.Add(total);
         var subject=HomeAction(section,()=>{if(cases.Count>0)Guard(cases[index].Open);});
         subject.HorizontalContentAlignment=HorizontalAlignment.Stretch;
         subject.Background=Brushes.Transparent;
         subject.BorderThickness=new Thickness(0);
         subject.Content=content;
-        var viewport=new Border{Child=subject,ClipToBounds=true,CornerRadius=new CornerRadius(5),
-            BorderThickness=new Thickness(3,0,0,0),Margin=new Thickness(3,3,3,0)};
-        viewport.SetResourceReference(Border.BackgroundProperty,"SolidBackgroundFillColorTertiaryBrush");
-        Grid.SetColumn(viewport,1);
-        frame.Children.Add(viewport);
+        Grid.SetColumn(subject,1);frame.Children.Add(subject);
+
         var body=Column(header,frame);body.VerticalAlignment=VerticalAlignment.Center;
-        var card=Box(body);
-        card.Padding=new Thickness(9,6,9,6);
+        var surface=new Grid();
+        var sheen=new Border{CornerRadius=new CornerRadius(14),IsHitTestVisible=false};
+        if(!SystemParameters.HighContrast)sheen.SetResourceReference(Border.BackgroundProperty,"GlassSheen");
+        surface.Children.Add(sheen);
+        body.Margin=new Thickness(8,4,8,4);
+        surface.Children.Add(body);
+        var card=Box(surface);
+        card.Padding=new Thickness(0);
+        card.CornerRadius=new CornerRadius(15);
         var previous=HomeIcon("السابق · "+section,FluentIcons.ChevronRight,()=>Move(-1));
         var next=HomeIcon("التالي · "+section,FluentIcons.ChevronLeft,()=>Move(1));
+        foreach(var arrow in new[]{previous,next}){
+            arrow.Width=arrow.Height=30;
+            arrow.Resources["GlassButtonRadius"]=new CornerRadius(15);
+        }
         Grid.SetColumn(next,2);
         frame.Children.Add(previous);frame.Children.Add(next);
         previous.VerticalAlignment=next.VerticalAlignment=VerticalAlignment.Center;
-        previous.Visibility=next.Visibility=cases.Count>1?Visibility.Visible:Visibility.Collapsed;
+        previous.Visibility=next.Visibility=cases.Count>1?Visibility.Visible:cases.Count==1?Visibility.Hidden:Visibility.Collapsed;
 
         void Restart(){
             timer.Stop();
@@ -136,16 +164,26 @@ public partial class MainWindow
                 ReviewPriority.Attention=>("تحتاج مراجعة","SystemFillColorCautionBrush"),
                 _=>("للاطلاع","AccentTextFillColorPrimaryBrush")
             };
-            priorityLabel.Visibility=Visibility.Visible;
-            viewport.SetResourceReference(Border.BorderBrushProperty,tone);
+            priority.Visibility=Visibility.Visible;
+            dot.SetResourceReference(Border.BackgroundProperty,tone);
             priorityLabel.SetResourceReference(TextBlock.ForegroundProperty,tone);
             priorityLabel.Text=caption;
-            title.Text=item.Title;detail.Text=item.Detail;
-            position.Text=$"{index+1} / {cases.Count}";
+            title.Text=item.Title;
+            note.Text=item.Note;
+            note.Visibility=item.Note.Length>0?Visibility.Visible:Visibility.Collapsed;
+            total.Visibility=item.Count.HasValue?Visibility.Visible:Visibility.Collapsed;
+            string detail=item.Note;
+            if(item.Count is int number){
+                count.Text=Arabic.Money(number);
+                bool plural=number%100 is >=3 and <=10;
+                unit.Text=item.Section==ReviewSection.Agencies?(plural?"جهات":"جهة"):(plural?"حالات":"حالة");
+                detail=count.Text+" "+unit.Text;
+            }
+            position.Text=$"{index+1} من {cases.Count}";
             AutomationProperties.SetName(subject,item.Title);
             AutomationProperties.SetAutomationId(subject,"HomeReview-"+item.Key);
-            AutomationProperties.SetHelpText(subject,caption+" · "+item.Detail);
-            subject.ToolTip=item.Title+" · "+item.Detail;
+            AutomationProperties.SetHelpText(subject,caption+" · "+detail);
+            subject.ToolTip=item.Title+" · "+detail;
         }
         void Move(int step){
             if(cases.Count<2)return;
