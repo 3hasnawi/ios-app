@@ -17,6 +17,31 @@ nonisolated enum ArchivePageReader {
             engine = handle
         }
         deinit { TessBaseAPIDelete(engine) }
+        // احتفظ بسياق الصفحة لقراءة الأرقام، ولا تُرجع الكلمات المجاورة للتحديد.
+        private func recognizedWords(in rect: CGRect) -> String? {
+            guard TessBaseAPIRecognize(engine,nil) == 0,
+                  let iterator = TessBaseAPIGetIterator(engine) else { return nil }
+            defer { TessResultIteratorDelete(iterator) }
+            guard let layout = TessResultIteratorGetPageIterator(iterator) else { return nil }
+            var text = ""
+            repeat {
+                var left:Int32 = 0, top:Int32 = 0, right:Int32 = 0, bottom:Int32 = 0
+                guard TessPageIteratorBoundingBox(layout,RIL_WORD,&left,&top,&right,&bottom) != 0 else { continue }
+                let box = CGRect(x:Int(left),y:Int(top),width:Int(right-left),height:Int(bottom-top))
+                let overlap = rect.intersection(box)
+                guard !overlap.isEmpty, !box.isEmpty else { continue }
+                let fraction = overlap.width*overlap.height / (box.width*box.height)
+                guard fraction >= 0.1 else { continue }
+                guard fraction >= 0.9 else { return nil }
+                if let word = TessResultIteratorGetUTF8Text(iterator,RIL_WORD) {
+                    defer { TessDeleteText(word) }
+                    if !text.isEmpty { text += TessPageIteratorIsAtBeginningOf(layout,RIL_TEXTLINE) != 0 ? "\n" : " " }
+                    text += String(cString:word)
+                }
+            } while TessResultIteratorNext(iterator,RIL_WORD) != 0
+            return text.isEmpty ? nil : text
+        }
+
         func read(_ page: CGPDFPage, region: CGRect? = nil) throws -> String {
             let box = page.getBoxRect(.cropBox)
             let rotated = page.rotationAngle % 180 != 0
@@ -34,14 +59,16 @@ nonisolated enum ArchivePageReader {
             context.drawPDFPage(page)
             return try withExtendedLifetime(context) {
                 TessBaseAPISetImage(engine, bytes.assumingMemoryBound(to:UInt8.self), Int32(width), Int32(height), 1, Int32(width))
+                TessBaseAPISetSourceResolution(engine, 300)
+                defer { TessBaseAPIClear(engine) }
                 if let region {
                     let rect = region.applying(transform).integral.intersection(bounds)
                     guard !rect.isEmpty else { return "" }
+                    let top = bounds.height-rect.maxY
+                    if let words = recognizedWords(in:CGRect(x:rect.minX,y:top,width:rect.width,height:rect.height)) { return words }
                     TessBaseAPISetPageSegMode(engine,PSM_SINGLE_BLOCK)
                     TessBaseAPISetRectangle(engine,Int32(rect.minX),Int32(bounds.height-rect.maxY),Int32(rect.width),Int32(rect.height))
                 }
-                TessBaseAPISetSourceResolution(engine, 300)
-                defer { TessBaseAPIClear(engine) }
                 guard let result = TessBaseAPIGetUTF8Text(engine) else { throw CocoaError(.fileReadCorruptFile) }
                 defer { TessDeleteText(result) }
                 return String(cString: result)

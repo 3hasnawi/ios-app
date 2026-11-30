@@ -40,6 +40,27 @@ internal sealed class ArchivePageReader : IDisposable
     TesseractEngine Engine=>engine??=new TesseractEngine(Path.Combine(AppContext.BaseDirectory,"tessdata"),"ara+eng",EngineMode.LstmOnly);
     internal string ReadRegion(byte[] image,Rect area)
     {
+        // قراءة الصفحة كاملة توفّر سياق الرقم، ثم نأخذ الكلمات المحاطة بالتحديد فقط.
+        using(var whole=Pix.LoadFromMemory(image))
+        using(var page=Engine.Process(whole,PageSegMode.Auto))
+        using(var words=page.GetIterator()){
+            words.Begin();
+            var selected=new System.Text.StringBuilder();
+            bool partial=false;
+            do{
+                if(!words.TryGetBoundingBox(PageIteratorLevel.Word,out var box))continue;
+                int w=Math.Max(0,Math.Min(area.X2,box.X2)-Math.Max(area.X1,box.X1));
+                int h=Math.Max(0,Math.Min(area.Y2,box.Y2)-Math.Max(area.Y1,box.Y1));
+                double coverage=(double)w*h/Math.Max(1,box.Width*box.Height);
+                if(coverage<.1)continue;
+                if(coverage<.9){partial=true;break;}
+                var word=words.GetText(PageIteratorLevel.Word)?.Trim();
+                if(string.IsNullOrEmpty(word))continue;
+                if(selected.Length>0)selected.Append(words.IsAtBeginningOf(PageIteratorLevel.TextLine)?'\n':' ');
+                selected.Append(word);
+            }while(words.Next(PageIteratorLevel.Word));
+            if(!partial && selected.Length>0)return selected.ToString();
+        }
         // الهامش الأبيض يمنع القارئ من إهمال رقم قريب من حافة التحديد.
         using var original=SKBitmap.Decode(image);
         const int pad=12;
