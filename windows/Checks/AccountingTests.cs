@@ -92,9 +92,41 @@ static class AccountingTests
             "thirteenth month evicts only oldest payroll and preserves deductions through backup restore");
     }
 
+    static void CaseReferenceCycle(string dir,Action<bool,string> check)
+    {
+        const string sep="أيلول 2026", oct="تشرين الأول 2026", name="منتسب تجريبي", agency="جهة تجريبية";
+        var store=new Store(Path.Combine(dir,"case-reference"));
+        A.Deduction Cut(string month,string person,string entity,string note,decimal? amount=125)
+            =>new(month,person,entity,amount,note,"رتبة");
+        store.ApplyExcel(new(sep,[],[
+            Cut(sep,name,agency,"١٢ / ٢٠٢٥"),Cut(sep,"منتسب آخر",agency,"12/2025"),
+            Cut(sep,name,"جهة أخرى","12/2025"),Cut(sep,name,agency,"12/2026"),
+            Cut(sep,name,agency,""),Cut(sep,name,agency,"34/2025")],[]),null);
+        store.ApplyExcel(new(oct,[],[Cut(oct,name,agency,"⟦حالة الاستقطاع:موقوف⟧ 12/2025",null)],[]),store.Active);
+        var before=store.Find(new()).ToArray();
+        var selected=before.Single(r=>r.Reference=="١٢ / ٢٠٢٥");
+        var original=store.Active!;
+        store.UnifyCaseReference(original,selected,"34/2025");
+        var restored=new Store(Path.Combine(dir,"case-reference-restored"));
+        restored.Import(store.Archive);
+        var after=restored.Find(new()).ToArray();
+        check(after.Length==before.Length && after.Sum(r=>r.Amount)==before.Sum(r=>r.Amount) &&
+            after.Count(r=>r.Name==name && r.Agency==agency && r.Reference=="34/2025")==3 &&
+            after.Single(r=>r.Month==oct) is {Status:"موقوف",Reference:"34/2025",Amount:null},
+            "case unification spans months, preserves payment and status rows and survives backup restore");
+        foreach(var row in before.Where(r=>r.Name!=name || r.Agency!=agency || Arabic.CaseKey(r.Reference)!="12/2025"))
+            check(after.Contains(row),"other employee, agency and unrelated or blank case remain unchanged");
+        var saved=store.Active!;
+        try{store.UnifyCaseReference(original,selected,"99");throw new Exception("Accepted stale case edit");}
+        catch(IOException){check(store.Active==saved,"stale case edit preserves saved revision");}
+        try{store.UnifyCaseReference(saved,selected,"99");throw new Exception("Accepted missing case");}
+        catch(InvalidDataException){check(store.Active==saved,"missing source reference cannot change any rows");}
+    }
+
     public static void Run(string dir, Action<bool,string> check){
         PayrollRetention(dir,check);
         BookCoverageChecks.Run(check);
+        CaseReferenceCycle(dir,check);
         TrustCashCycle(dir,check);
         string[] periods=["أيلول 2026","تشرين الأول 2026","تشرين الثاني 2026"];
 

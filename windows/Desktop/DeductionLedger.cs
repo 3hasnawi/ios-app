@@ -94,7 +94,7 @@ public partial class MainWindow
             columns[nameof(Deduction.Month)].Visibility=filters.Year>0 && filters.Month>0?Visibility.Collapsed:Visibility.Visible;
         }
         PeriodLabel();
-        BindLedgerActions(gridView,nameColumn,columns[nameof(Deduction.Agency)]);
+        BindLedgerActions(gridView,nameColumn,columns[nameof(Deduction.Agency)],columns[nameof(Deduction.Reference)]);
         var rename=new MenuItem{Header="توحيد تسمية جهة التنفيذ"};
         rename.Click+=(_,_)=>Guard(()=>RenameAgency());
         agency.ContextMenu=new ContextMenu{Items={rename}};
@@ -134,7 +134,7 @@ public partial class MainWindow
     [DllImport("user32.dll")]
     static extern uint GetDoubleClickTime();
 
-    void BindLedgerActions(DataGrid ledger,DataGridColumn nameColumn,DataGridColumn agencyColumn)
+    void BindLedgerActions(DataGrid ledger,DataGridColumn nameColumn,DataGridColumn agencyColumn,DataGridColumn referenceColumn)
     {
         DataGridCell? Cell(object? source){
             for(var node=source as DependencyObject;node!=null && node!=ledger;node=ElementTree.Parent(node))
@@ -150,6 +150,9 @@ public partial class MainWindow
             }
             if(cell.Column==nameColumn)Add("كشف استقطاع منتسب",()=>OpenEmployee(row));
             if(cell.Column==agencyColumn)Add("توحيد تسمية جهة التنفيذ",()=>RenameAgency(row.Agency));
+            if(cell.Column==referenceColumn && !string.IsNullOrWhiteSpace(row.Reference) &&
+                !string.IsNullOrWhiteSpace(row.Name) && !string.IsNullOrWhiteSpace(row.Agency))
+                Add("توحيد رقم الإضبارة",()=>UnifyCaseReference(row));
             if(cell.Content is TextBlock text)Add("نسخ قيمة الحقل",()=>Clipboard.SetText(text.Text));
             menu.IsOpen=true;
         }
@@ -166,7 +169,7 @@ public partial class MainWindow
         ledger.ContextMenuOpening+=(_,e)=>{
             singleClick.Stop();
             var cell=Cell(e.OriginalSource);
-            if(cell!=null && (cell.Column==nameColumn||cell.Column==agencyColumn)){e.Handled=true;Menu(cell);}
+            if(cell!=null && (cell.Column==nameColumn||cell.Column==agencyColumn||cell.Column==referenceColumn)){e.Handled=true;Menu(cell);}
         };
         ledger.PreviewMouseLeftButtonDown+=(_,e)=>{
             singleClick.Stop();
@@ -180,6 +183,28 @@ public partial class MainWindow
                 e.Handled=true;Guard(()=>OpenEmployee(row));
             }
         };
+    }
+
+    void UnifyCaseReference(Deduction row)
+    {
+        if(store.Active is not {} revision)return;
+        var records=store.Find(new(Person:row.Name,Agency:row.Agency)).Where(r=>r.Name==row.Name).ToList();
+        var key=Arabic.CaseKey(row.Reference);
+        var matching=records.Where(r=>Arabic.CaseKey(r.Reference)==key).ToArray();
+        var target=Choices(records.Select(r=>r.Reference).Where(r=>r.Length>0).Distinct());
+        target.IsEditable=true;target.SelectedIndex=-1;
+        target.Text=row.Reference;
+        if(!ConfirmForm("توحيد رقم الإضبارة","مراجعة التغيير",Text(row.Name+"　·　"+row.Agency),
+            Text("الرقم الحالي　"+row.Reference),Labeled("الرقم المعتمد",target,370),
+            Text("اختر رقماً محفوظاً أو اكتب الرقم الصحيح. يشمل التوحيد جميع الأشهر المحفوظة لهذا المنتسب لدى هذه الجهة.")))return;
+        var approved=target.Text.Trim();
+        if(approved.Length==0)throw new System.IO.InvalidDataException("أدخل رقم الإضبارة المعتمد.");
+        var affected=matching.Where(r=>r.Reference!=approved).ToArray();
+        if(affected.Length==0){Status.Text="رقم الإضبارة موحّد بالفعل.";return;}
+        if(!ConfirmForm("تأكيد توحيد الإضبارة","حفظ التوحيد",Text(row.Name+"　·　"+row.Agency),
+            Text("الرقم الحالي　"+row.Reference),Text("الرقم المعتمد　"+approved,16,true),
+            Text($"عدد القيود التي سيتغيّر رقمها　{affected.Length:N0}　·　عدد الأشهر　{affected.DistinctBy(r=>r.Month).Count()}")))return;
+        _=Working(()=>store.UnifyCaseReference(revision,row,approved),"حُفظ رقم الإضبارة المعتمد.",()=>{offset=0;_=LoadGrid();});
     }
 
     async Task LoadGrid()

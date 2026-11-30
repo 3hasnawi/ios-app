@@ -27,6 +27,19 @@ internal static class BackupReader
         return bytes;
     }
     private static string Text(JsonElement r,string key)=>r.GetProperty(key).GetString()??throw Invalid();
+    internal const string StatusPrefix="⟦حالة الاستقطاع:";
+    internal static (string Reference,string Status,string Marker) ReadReference(string note,bool withoutAmount)
+    {
+        note=note.Trim();
+        if(withoutAmount && note.StartsWith(StatusPrefix,StringComparison.Ordinal)){
+            int end=note.IndexOf('⟧');
+            if(end>=StatusPrefix.Length){
+                var status=Arabic.Key(note[StatusPrefix.Length..end]);
+                if(status is "موقوف" or "هارب" or "محكوم")return (note[(end+1)..].Trim(),status,note[..(end+1)]);
+            }
+        }
+        return (note,"","");
+    }
     private static byte[]? Data(JsonElement r,string key)=>r.TryGetProperty(key,out var v)&&v.ValueKind!=JsonValueKind.Null?v.GetBytesFromBase64():null;
     private static int Count(JsonElement r,string key)=>r.TryGetProperty(key,out var v)&&v.ValueKind!=JsonValueKind.Null?v.GetInt32():0;
     private static JsonDocument Read(ZipArchiveEntry entry,int limit)
@@ -122,9 +135,8 @@ internal static class BackupReader
             var person=Text(r,"name");var rank=Text(r,"rank");var agency=Text(r,"title");var note=Text(r,"note").Trim();
             decimal? amount=r.TryGetProperty("amount",out var a)&&a.ValueKind!=JsonValueKind.Null?a.GetDecimal():null;
             if(amount<0)throw Invalid();
-            string status="";const string prefix="⟦حالة الاستقطاع:";int end=note.IndexOf('⟧');
-            if(amount==null&&note.StartsWith(prefix)&&end>=prefix.Length){var label=Arabic.Key(note[prefix.Length..end]);if(label is "موقوف" or "هارب" or "محكوم"){status=label;note=note[(end+1)..].Trim();}}
-            Insert(deduct,mo,Arabic.Period(mo),person,rank,agency,note,Arabic.CaseKey(note),amount?.ToString(CultureInfo.InvariantCulture),status,Arabic.Key(person+" "+agency+" "+note));
+            var (reference,status,_)=ReadReference(note,amount==null);
+            Insert(deduct,mo,Arabic.Period(mo),person,rank,agency,reference,Arabic.CaseKey(reference),amount?.ToString(CultureInfo.InvariantCulture),status,Arabic.Key(person+" "+agency+" "+reference));
         },token);
         if(cuts!=Count(m,"deductions")||Lines(Entry("staff.jsonl"),r=>{profiles.Staff(r);Person("ملاك",Text(r,"name"),"",Text(r,"rank")+" · "+Text(r,"workplace"),Text(r,"mother")+" "+Text(r,"stat")+" "+Text(r,"unified"));},token)!=Count(m,"staff"))throw Invalid();
         if(version>=2&&Lines(Entry("accounts.jsonl"),_=>{},token)!=Count(m,"accounts"))throw Invalid();

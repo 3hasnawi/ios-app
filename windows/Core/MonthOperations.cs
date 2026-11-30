@@ -97,6 +97,30 @@ public sealed partial class Store
         var changes=ledger==null?null:new Dictionary<string,byte[]>{{A.SalaryTrust.SettingsKey,A.SalaryTrust.Plist(A.SalaryTrust.Link(ledger,book.Id,trustRows!))}};
         Rewrite(Path.GetDirectoryName(s.SourcePath),null,changes,book:(book,pdf));
     }
+    public void UnifyCaseReference(string revision,Deduction selected,string input)
+    {
+        var target=input.Trim();
+        if(string.IsNullOrWhiteSpace(selected.Name) || string.IsNullOrWhiteSpace(selected.Agency))
+            throw new InvalidDataException("يجب أن يكون اسم المنتسب وجهة التنفيذ محدّدين.");
+        var key=Arabic.CaseKey(selected.Reference);
+        if(key.Length==0 || target.Length==0 || target.StartsWith(BackupReader.StatusPrefix,StringComparison.Ordinal) ||
+            target.Any(char.IsControl))throw new InvalidDataException("أدخل رقم إضبارة صالحاً.");
+        bool changed=false;
+        JsonElement Edit(JsonElement row){
+            if(row.GetProperty("name").GetString()!=selected.Name || row.GetProperty("title").GetString()!=selected.Agency)return row;
+            bool withoutAmount=!row.TryGetProperty("amount",out var value) || value.ValueKind==JsonValueKind.Null;
+            var (reference,_,marker)=BackupReader.ReadReference(row.GetProperty("note").GetString()!,withoutAmount);
+            if(reference==target || Arabic.CaseKey(reference)!=key)return row;
+            var updated=row.Deserialize<JsonObject>()!;
+            updated["note"]=marker.Length==0?target:marker+" "+target;
+            changed=true;
+            return JsonSerializer.SerializeToElement(updated);
+        }
+        Rewrite(revision,null,null,changeManifest:_=>{
+            if(!changed)throw new InvalidDataException("لا توجد قيود تحتاج إلى تغيير رقم الإضبارة.");
+        },editDeduction:Edit);
+    }
+
     public void RenameAgency(A.BackupSnapshot s,string from,string input){
         var names=Agencies();string target=input.Trim();
         if(!names.Contains(from)||target.Length is 0 or >300||target.Any(char.IsControl))throw new InvalidDataException("راجع تسمية الجهة.");
