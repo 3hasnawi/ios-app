@@ -1,6 +1,10 @@
 name: iOS logic checks (no app build)
 'on':
   workflow_call:
+    inputs:
+      intel_mac:
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       large_backup:
@@ -15,7 +19,7 @@ permissions:
   contents: read
 jobs:
   logic:
-    runs-on: macos-26
+    runs-on: ${{ inputs.intel_mac && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 15
     steps:
       - uses: actions/setup-go@v5
@@ -125,7 +129,7 @@ jobs:
         timeout-minutes: 8
         run: '"$RUNNER_TEMP/backup-reader-test" --large'
   compact-backup:
-    runs-on: macos-26
+    runs-on: ${{ inputs.intel_mac && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -141,7 +145,7 @@ jobs:
       - name: SwiftData payroll archive migration and accounting round trip
         run: python3 ci/compact_backup_test/run.py
   interface-types:
-    runs-on: macos-26
+    runs-on: ${{ inputs.intel_mac && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4

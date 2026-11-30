@@ -3,6 +3,11 @@ name: Build iOS app
 on:
   # البناء يدوي فقط (بأمر من صاحب المشروع)، لا يعمل تلقائياً عند الدمج.
   workflow_dispatch:
+    inputs:
+      intel_mac:
+        description: Use the Intel macOS 26 host when arm64 runners are unavailable
+        type: boolean
+        default: false
 
 permissions:
   contents: write   # لنشر ملف التطبيق في صفحة الإصدارات
@@ -10,12 +15,14 @@ permissions:
 jobs:
   safety:
     uses: ./.github/workflows/ios-logic-check.yml
+    with:
+      intel_mac: ${{ inputs.intel_mac }}
   build:
     concurrency:
       group: publish-ios-release
       cancel-in-progress: false
     needs: safety
-    runs-on: macos-26
+    runs-on: ${{ inputs.intel_mac && 'macos-26-intel' || 'macos-26' }}
     steps:
       - uses: actions/setup-go@v5
         with:

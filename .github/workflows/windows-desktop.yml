@@ -2,6 +2,10 @@ name: Windows accounting desktop
 on:
   workflow_dispatch:
     inputs:
+      intel_mac:
+        description: Use the Intel macOS 26 host when arm64 runners are unavailable
+        type: boolean
+        default: false
       publish_installer:
         description: Publish the tested EXE as a Windows release
         type: boolean
@@ -115,7 +119,7 @@ jobs:
   apple-readback:
     if: always() && !cancelled()
     needs: desktop
-    runs-on: macos-26
+    runs-on: ${{ inputs.intel_mac && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
