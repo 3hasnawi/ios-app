@@ -296,9 +296,9 @@ public partial class MainWindow : Window
         var scan=ButtonFor("مسح كتاب بالسكنر",()=>Guard(()=>{
             if(ArchiveScanner.Scan(this) is {} pdf)ArchiveSigned("كتاب موقّع",()=>pdf);
         }),FluentIcons.Scan);scan.IsEnabled=add.IsEnabled;
-        var top=FilterBar(("بحث بالاسم أو الرقم أو الجهة أو الشهر",searchBook,1),("شهر الكتاب",picker,0),("",add,0),("",scan,0));
+        var top=FilterBar(("بحث في بيانات الكتاب ونص صفحاته",searchBook,1),("شهر الكتاب",picker,0),("",add,0),("",scan,0));
         DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
-        var list=GridView(("اسم الكتاب","Title",2.3),("رقم الكتاب","Number",1),("الجهة","Agency",1.5),("الشهر","Month",1),("الصفحات","Pages",.6));
+        var list=GridView(("اسم الكتاب","Title",2.3),("رقم الكتاب","Number",1),("الجهة","Agency",1.5),("الشهر","Month",1),("الصفحات","Pages",.6),("الصفحة المطابقة","MatchPage",.8),("من نص الصفحة","Snippet",2));
         var save=ButtonFor("حفظ PDF الأصلي",()=>Guard(()=>{
             if(list.SelectedItem is not ArchivedBook book)return;
             var name=string.Concat(book.Title.Select(c=>Path.GetInvalidFileNameChars().Contains(c)?' ':c)).Trim();
@@ -314,7 +314,7 @@ public partial class MainWindow : Window
             try{
                 var bytes=await Task.Run(()=>store.ReadBook(book));
                 if(preview.IsLoaded && store.Active==revision && Equals(list.SelectedItem,book))
-                    new ReportWindow(bytes,book.Title){Owner=this}.ShowDialog();
+                    new ReportWindow(bytes,book.Title,initialPage:(book as ArchiveResult)?.MatchPage){Owner=this}.ShowDialog();
             }catch(Exception ex){if(preview.IsLoaded)Error(ex);}
             finally{opening=false;preview.IsEnabled=list.SelectedItem is ArchivedBook;}
         };
@@ -324,16 +324,9 @@ public partial class MainWindow : Window
         };
         var hint=Text("",14);var bottom=Box(Bar(hint,preview,save));DockPanel.SetDock(bottom,Dock.Bottom);dock.Children.Add(bottom);
         dock.Children.Add(list);save.IsEnabled=preview.IsEnabled=false;
-        void Draw(){
-            string term=Arabic.Match(searchBook.Text);
-            var rows=entries.Where(b=>(picker.SelectedIndex==0||b.Month==(string?)picker.SelectedItem) &&
-                (term.Length==0||Arabic.Match(b.Title+" "+b.Month+" "+b.Agency+" "+b.Number).Contains(term))).ToList();
-            list.ItemsSource=rows;hint.Text=entries.Count==0?"اسحب صور JPG أو ملف PDF هنا لإضافة كتاب.":
-                rows.Count==0?"لا توجد كتب ضمن هذا الاختيار.":rows.Count+" كتاب محفوظ";
-        }
-        searchBook.TextChanged+=(_,_)=>Draw();
         list.SelectionChanged+=(_,_)=>{save.IsEnabled=list.SelectedItem is ArchivedBook;preview.IsEnabled=save.IsEnabled && !opening;};
-        picker.SelectionChanged+=(_,_)=>Draw();Draw();
+        BindArchiveSearch(dock,entries,picker,searchBook,list,hint);
+
     }
     static string BankDate(JsonElement e,string key)=>new DateTimeOffset(2001,1,1,0,0,0,TimeSpan.Zero).AddSeconds(e.GetProperty(key).GetDouble()).ToOffset(TimeSpan.FromHours(3)).ToString("yyyy/MM/dd");
     public async Task Capture(string directory)

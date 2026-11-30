@@ -734,6 +734,12 @@ jobs:
           # النسخ التلقائي إلى مجلد التطبيق (نسخة واحدة تُستبدل)
           xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
           rm -f "$DATA/Documents/import-report.txt"
+          cp ci/archive_content_search/mixed.pdf "$DATA/Documents/archive-search-fixture.pdf"
+          xcrun simctl launch "$UDID" "$BUNDLE" -AppleLanguages "(ar)" -archiveSearchTest YES
+          for i in $(seq 1 120); do grep -q 'archiveContent=' "$DATA/Documents/import-report.txt" 2>/dev/null && break; sleep 1; done
+          grep -q 'archiveContent=true' "$DATA/Documents/import-report.txt" || { echo "::error::Archive text/OCR page search failed"; exit 1; }
+          xcrun simctl terminate "$UDID" "$BUNDLE"
+          rm -f "$DATA/Documents/archive-search-fixture.pdf" "$DATA/Documents/import-report.txt"
           xcrun simctl launch "$UDID" "$BUNDLE" -AppleLanguages "(ar)" -autoBackupTest YES
           for i in $(seq 1 300); do grep -q autobackup "$DATA/Documents/import-report.txt" 2>/dev/null && break; sleep 1; done
           { cat "$DATA/Documents/import-report.txt" 2>/dev/null || echo "autobackup=failed no report"; } | tee ci-output/autobackup-report.txt

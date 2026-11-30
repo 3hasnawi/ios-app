@@ -1,0 +1,4 @@
+Arabic and English LSTM language data from tesseract-ocr/tessdata_fast,
+revision 87416418657359cb625c412a48b6e1d6d41c29bd (Apache License 2.0).
+https://github.com/tesseract-ocr/tessdata_fast/tree/87416418657359cb625c412a48b6e1d6d41c29bd
+See tessdata/LICENSE.

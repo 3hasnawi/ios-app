@@ -14,6 +14,28 @@ internal static class Program
     static void Main(string[] args){
         InterfaceChecks.Run();
         var folder=args.Single();Directory.CreateDirectory(folder);
+        // WinRT renders the scanned page on a worker thread, just as in the archive.
+        Task.Run(async ()=>{
+            using var index=new ArchivePageIndex(Path.Combine(folder,"page-search"));
+            var id=Guid.NewGuid();
+            var book=new AnbarPayroll.ArchivedBook(id,"Scan 001","2026","",2);
+            var bytes=File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,"mixed.pdf"));
+            var digest=await index.Prepare(book,bytes,default,(_,_)=>{});
+            void Page(string query,int page)=>Check(index.Search(ArchivePageIndex.Fold(query),default)
+                .Any(h=>h.Id==id && h.Digest==digest && h.Page==page),"archive page "+page+" · "+query);
+            Page("المخصصات",1);Page("٤٨١٦",1);Page("المصارف",2);Page("٩٣٧٥",2);
+            Check(index.Search("غيرموجود",default).Count==0,"unknown archive term");
+            await index.Prepare(book,bytes,default,(_,_)=>throw new Exception("Repeated OCR on cached book"));
+            using(var original=PdfDocument.Open(bytes)){
+                var single=new UglyToad.PdfPig.Writer.PdfDocumentBuilder();
+                single.AddPage(original,1);
+                var changed=await index.Prepare(book with{Pages=1},single.Build(),default,(_,_)=>{});
+                Check(changed!=digest && index.Search("9375",default).Count==0 && index.Search("4816",default).Single().Page==1,
+                    "replaced PDF invalidates scanned text for the same book id");
+            }
+            index.Prune([]);
+            Check(index.Search("4816",default).Count==0,"deleted archive text removed");
+        }).GetAwaiter().GetResult();
         const string month="تشرين الثاني 2026";
         A.Employee employee=new(month,"نور الاختبار","موظف","قسم تجريبي",15000,null,null,null);
         var line=new A.Deduction(month,employee.Name,"جهة تجريبية",250,"ملاحظة تجريبية",employee.Rank);

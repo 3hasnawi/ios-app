@@ -29,6 +29,7 @@ struct OfficialBooksView: View {
     @State private var store = OfficialBookStore.shared
     @State private var selectedMonth = ""
     @State private var search = ""
+    @State private var contents = ArchiveContentSearch()
     @State private var showingScanner = false
     @State private var draft: ScannedBookDraft?
     @State private var editing: OfficialBook?
@@ -44,14 +45,33 @@ struct OfficialBooksView: View {
     @State private var replacing: OfficialBook?
 
     private var monthNames: [String] { months.map(\.name) }
+    private var scoped: [OfficialBook] {
+        store.books.filter { book in
+            (linkedEntity.map { ArabicText.normalize(book.entity ?? "") == ArabicText.normalize($0) } ?? true) &&
+                (selectedMonth.isEmpty || book.month == selectedMonth)
+        }
+    }
     private var visible: [OfficialBook] {
         let query = AutomaticSearchQuery(search)
-        return store.books.filter { book in
-            if let linkedEntity, ArabicText.normalize(book.entity ?? "") != ArabicText.normalize(linkedEntity) { return false }
-            if !selectedMonth.isEmpty && book.month != selectedMonth { return false }
+        return scoped.filter { book in
             return query.isEmpty || query.matches(anyOf: book.searchFields)
         }
     }
+
+    private struct PageResult: Identifiable {
+        let book: OfficialBook
+        let hit: ArchivePageHit
+        var id: String { hit.id }
+    }
+    private var pageMatches: [PageResult] {
+        guard !search.isEmpty, contents.term == search else { return [] }
+        let books = Dictionary(uniqueKeysWithValues: scoped.map { ($0.id,$0) })
+        return contents.hits.compactMap { hit in
+            guard let book = books[hit.book], contents.ready[hit.book] == hit.digest else { return nil }
+            return PageResult(book:book,hit:hit)
+        }
+    }
+    private struct SearchKey: Equatable { let text: String; let checked: Int; let revision: Int }
 
     var body: some View {
         List {
@@ -89,10 +109,31 @@ struct OfficialBooksView: View {
                 .accessibilityIdentifier("addOfficialBook")
             }
 
+            if !contents.progress.isEmpty || !contents.failure.isEmpty {
+                Section {
+                    if !contents.progress.isEmpty { HStack { ProgressView(); Text(contents.progress).font(.footnote) } }
+                    if !contents.failure.isEmpty { Text(contents.failure).font(.footnote).foregroundStyle(.secondary) }
+                }
+            }
+            if !search.isEmpty, contents.term == search, !pageMatches.isEmpty {
+                Section(tr("من داخل الكتب", "Inside documents")) {
+                    ForEach(pageMatches) { row in
+                        NavigationLink {
+                            OfficialBookDetailView(id: row.book.id, initialPage: row.hit.page)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(row.book.title).font(.body.weight(.semibold))
+                                Text(tr("الصفحة", "Page") + " " + Num.format(row.hit.page)).font(.caption).foregroundStyle(.secondary)
+                                Text(row.hit.snippet).lineLimit(2).font(.subheadline)
+                            }
+                        }
+                    }
+                }
+            }
             Section(tr("الكتب المحفوظة", "Saved documents")) {
                 if let loadError = store.loadError {
                     Text(loadError).foregroundStyle(.red)
-                } else if visible.isEmpty {
+                } else if visible.isEmpty && pageMatches.isEmpty && (search.isEmpty || (!contents.searching && contents.progress.isEmpty && contents.term == search)) {
                     ContentUnavailableView(search.isEmpty ? tr("لا توجد كتب لهذا الشهر", "No documents for this month")
                                                           : tr("لا توجد نتائج", "No results"), systemImage: "doc.text.magnifyingglass")
                         .listRowBackground(Color.clear)
@@ -142,7 +183,9 @@ struct OfficialBooksView: View {
         }
         .disabled(reading)
         .overlay { if reading { ProgressView(tr("تجهيز الكتاب…", "Preparing document…")).padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14)) } }
-        .searchable(text: $search, prompt: tr("ابحث بالاسم أو رقم الكتاب أو الجهة أو الشهر", "Search by name, number, entity or month"))
+        .task(id:store.revision) { await contents.index(store.books) }
+        .task(id:SearchKey(text:search,checked:contents.ready.count,revision:store.revision)) { await contents.find(search) }
+        .searchable(text: $search, prompt: tr("ابحث في بيانات الكتاب ونص صفحاته", "Search document details and page text"))
         .navigationTitle(tr("الأرشيف", "Archive"))
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showingScanner) {
@@ -547,6 +590,7 @@ private struct OfficialBookScanPreview: View {
 /// معاينة PDF ومشاركته من ملفه الأصلي عبر طريقة المشاركة المعتمدة في التطبيق.
 struct OfficialBookDetailView: View {
     let id: UUID
+    var initialPage: Int? = nil
     @State private var store = OfficialBookStore.shared
     @State private var error: String?
 
@@ -556,7 +600,7 @@ struct OfficialBookDetailView: View {
     var body: some View {
         Group {
             if let book, FileManager.default.fileExists(atPath: url.path) {
-                PDFPreview(url: url)
+                PDFPreview(url: url, initialPage: initialPage)
                     .navigationTitle(book.title)
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {

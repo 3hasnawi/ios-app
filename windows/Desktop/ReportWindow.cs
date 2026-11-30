@@ -22,6 +22,7 @@ internal sealed class ReportWindow : Window
     internal Task<bool> Ready=>ready.Task;
     string? renderFolder;
     Uri? permitted;
+    readonly int? initialPage;
     string PdfPath=>Path.Combine(renderFolder??folder,fileName+".pdf");
 
     readonly Func<Task<Statement>>? prepareComparison;
@@ -65,9 +66,10 @@ internal sealed class ReportWindow : Window
         Loaded+=async (_,_)=>await LoadPreview(report,null);
     }
 
-    public ReportWindow(byte[] pdf,string? title=null,bool exportLetter=false,Func<byte[]>? excel=null,bool editable=false)
+    public ReportWindow(byte[] pdf,string? title=null,bool exportLetter=false,Func<byte[]>? excel=null,bool editable=false,int? initialPage=null)
         :this(title==null?"معاينة الكتاب":"معاينة "+title,title??"الكتاب")
     {
+        this.initialPage=initialPage;
         if(excel!=null)AddWorkbook(path=>File.WriteAllBytes(path,excel()));
         if(title==null)AddAction("العودة إلى التحرير",(_,_)=>Close());
         if(editable)AddAction("تعديل الكتاب",(_,_)=>{EditRequested=true;Close();});
@@ -168,6 +170,7 @@ internal sealed class ReportWindow : Window
             }else{
                 await File.WriteAllBytesAsync(PdfPath,pdf!,token);
             }
+            if(initialPage is >1)pdfUri=new UriBuilder(pdfUri){Fragment="page="+initialPage}.Uri;
             permitted=pdfUri;
             await Navigate(web,pdfUri,token);
             token.ThrowIfCancellationRequested();

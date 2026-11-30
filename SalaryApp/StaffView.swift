@@ -177,6 +177,15 @@ struct RootView: View {
             await StaffReportSelfTest.runIfRequested()
             #endif
             if UserDefaults.standard.bool(forKey: "backupTest") { await BackupManager.shared.selfTest() }
+            #if targetEnvironment(simulator)
+            if UserDefaults.standard.bool(forKey: "archiveSearchTest") {
+                let fixture = URL.documentsDirectory.appendingPathComponent("archive-search-fixture.pdf")
+                do {
+                    let ok = try await ArchivePageReader.checkFixture(fixture)
+                    LaunchOptions.writeReport("archiveContent=\(ok)")
+                } catch { LaunchOptions.writeReport("archiveContent=failed \(error.localizedDescription)") }
+            }
+            #endif
             if UserDefaults.standard.bool(forKey: "autoBackupTest") { await BackupManager.shared.autoBackupSelfTest() }
             await BackupManager.shared.checkServerNotification()
             await BackupManager.shared.autoBackupIfNeeded()

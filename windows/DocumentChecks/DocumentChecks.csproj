@@ -4,6 +4,7 @@
     <UseWPF>true</UseWPF><OutputType>Exe</OutputType><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <None Include="../../ci/archive_content_search/mixed.pdf" Link="mixed.pdf" CopyToOutputDirectory="PreserveNewest"/>
     <ProjectReference Include="../Desktop/Payroll.Desktop.csproj"/>
   </ItemGroup>
 </Project>

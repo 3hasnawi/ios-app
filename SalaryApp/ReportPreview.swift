@@ -98,6 +98,7 @@ struct ReportPreviewSheet: View {
 /// عرض PDF بكل صفحاته، مع التكبير بالأصابع.
 struct PDFPreview: UIViewRepresentable {
     let url: URL
+    var initialPage: Int? = nil
 
     func makeUIView(context: Context) -> PDFView {
         let view = PDFView()
@@ -106,14 +107,14 @@ struct PDFPreview: UIViewRepresentable {
         view.displayDirection = .vertical
         view.backgroundColor = .systemGray5
         view.pageShadowsEnabled = true
-        context.coordinator.load(url, into: view)
+        context.coordinator.load(url, initialPage: initialPage, into: view)
         return view
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func updateUIView(_ view: PDFView, context: Context) {
-        context.coordinator.load(url, into: view)
+        context.coordinator.load(url, initialPage: initialPage, into: view)
     }
 
     static func dismantleUIView(_ view: PDFView, coordinator: Coordinator) {
@@ -124,10 +125,12 @@ struct PDFPreview: UIViewRepresentable {
     @MainActor final class Coordinator {
         var task: Task<Void, Never>?
         private var loadedURL: URL?
+        private var requestedPage: Int?
 
-        func load(_ url: URL, into view: PDFView) {
-            guard loadedURL != url else { return }
+        func load(_ url: URL, initialPage: Int?, into view: PDFView) {
+            guard loadedURL != url || requestedPage != initialPage else { return }
             loadedURL = url
+            requestedPage = initialPage
             task?.cancel()
             // فتح ملف متعدد الصفحات لا يحجز خيط التنقل واللمس.
             task = Task {
@@ -135,6 +138,7 @@ struct PDFPreview: UIViewRepresentable {
                 let document = await Task.detached(priority: .userInitiated) { PDFDocument(url: url) }.value
                 guard !Task.isCancelled else { return }
                 view.document = document
+                if let initialPage, initialPage > 1, let target = document?.page(at: initialPage-1) { view.go(to: target) }
                 PerfLog.record("pdfOpen", since: started)
             }
         }

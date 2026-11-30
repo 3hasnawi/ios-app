@@ -50,6 +50,16 @@ jobs:
           path: ${{ runner.temp }}/fixture/exchange
       - name: Publish desktop
         run: dotnet publish windows/Desktop/Payroll.Desktop.csproj -c Release -r win-x64 --self-contained true -o "$env:RUNNER_TEMP/app"
+      - name: Include the x64 Visual C++ runtime required by archive OCR
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$crt) { throw "Missing redistributable Visual C++ runtime" }
+          Copy-Item "$($crt.FullName)\*.dll" "$env:RUNNER_TEMP/app" -Force
+          foreach ($file in 'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll','x64/tesseract50.dll','x64/leptonica-1.82.0.dll','tessdata/ara.traineddata','tessdata/eng.traineddata') {
+            if (!(Test-Path "$env:RUNNER_TEMP/app/$file")) { throw "Missing OCR resource $file" }
+          }
       - name: Build and install single setup
         id: installer
         run: |
