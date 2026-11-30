@@ -7,9 +7,9 @@ public partial class MainWindow
 {
     static readonly Dictionary<string,string> BookTitles=new(){
         ["rafidain_group"]="مجموعة الرافدين",["other_banks_group"]="مجموعة الرشيد والمصارف الأخرى",["food_company"]="شركة عراق الجوال",
-        ["food_tax"]="ضريبة عقد الإطعام",["tax_social"]="الضريبة والحماية الاجتماعية",["cash_salary"]="رواتب الكاش",["contracts"]="الضمان الاجتماعي للعقود",
-        ["ramadi"]="تنفيذ الرمادي",["housing"]="الإسكان",["water"]="الموارد المائية",["rafidain_anbar"]="الرافدين / فرع الأنبار",
-        ["treasury_guarantee"]="خزينة الأنبار · التضمين",["treasury_schools"]="خزينة الأنبار · رسم الطابع وبناء المدارس"};
+        ["food_tax"]="ضريبة عقد الإطعام",["tax_social"]="الضريبة والحماية الاجتماعية",["cash_salary"]="أمانات رواتب",["contracts"]="ضمان العقود",
+        ["ramadi"]="تنفيذ الرمادي",["housing"]="صندوق الإسكان",["water"]="الموارد المائية",["rafidain_anbar"]="الرافدين فرع الأنبار",
+        ["treasury_guarantee"]="كتاب التضمين",["treasury_schools"]="رسم الطابع وبناء المدارس"};
     static A.LetterFonts DocumentFonts()=>A.LetterFonts.Resolve(LetterFont(),Fonts().Bold,Logo());
     static string DefaultBody(string id)=>id.EndsWith("_group")?A.GroupLetterPdf.DefaultBodyTemplate:A.IndividualLetterBody.Default(id);
     static A.LetterTemplate Builtin(A.BackupSnapshot s,string id){
@@ -134,7 +134,7 @@ public partial class MainWindow
         var refs=A.LetterReferencePack.Read(s);if(refs.Count==0)return null;
         var reference=A.LetterReferencePack.IndividualAccount(refs,id,payer);if(reference==null)return null;
         if(!entity)return new(reference,id,reference,reference);
-        var entry=A.IndividualLetterLinks.Resolve(s,id,A.TransferPreparation.Prepare(s,month).Entries.Where(e=>e.Group==A.TransferGroup.Anbar).ToArray());
+        var entry=A.IndividualLetterLinks.Resolve(s,id,A.TransferPreparation.Prepare(s,month).Entries.Where(e=>e.Group==A.TransferGroup.Anbar).ToArray(),()=>reference);
         if(entry?.Account==null)return null;
         var original=id=="ramadi"?entry.Account.Iban:A.TransferPreparation.LocalAccount(entry.Account);
         return string.IsNullOrEmpty(original)?null:new(original,entry.Title,original,reference);

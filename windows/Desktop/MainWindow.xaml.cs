@@ -520,9 +520,9 @@ public partial class MainWindow : Window
                     var branchPreview=FindAction(TransferIcons,"معاينة الكتاب المحدد");
                     var books=Controls<DataGrid>(CanvasArea).Single(c=>AutomationProperties.GetName(c)=="كتب فرع الأنبار والكتب المنفردة");
                     var letters=books.Items.Cast<TransferRow>().ToArray();
-                    if(!BookTitles.Keys.Where(id=>!id.EndsWith("_group")).All(id=>letters.Count(row=>row.Book?.Id==id)==1))
+                    if(!BookTitles.Keys.Where(id=>!id.EndsWith("_group") && !LinkableBooks.Contains(id)).All(id=>letters.Count(row=>row.Book?.Id==id)==1))
                         throw new InvalidDataException("جدول فرع الأنبار يفتقد كتاباً منفرداً أو يعرضه مرتين.");
-                    if(letters.Any(row=>row.Entry!=null && row.Value!=row.Entry.Amount || row.Book?.NeedsLink==true && row.Value!=null))
+                    if(letters.Any(row=>row.Entry!=null && (row.Value!=row.Entry.Amount || row.Title!=row.Entry.Title) || row.Book?.NeedsLink==true))
                         throw new InvalidDataException("مبلغ الجهة في جدول الكتب لا يطابق الربط.");
                     var selectedMonth=SelectedMonth!.Name;
                     var snapshot=store.Snapshot(selectedMonth);
@@ -556,7 +556,8 @@ public partial class MainWindow : Window
                                 throw new InvalidDataException("قائمة الأوامر لا تطابق الكتاب المحدد.");
                         }finally{menu.IsOpen=false;}
                     }
-                    await CheckActions(letters.Single(row=>row.Book?.Id=="ramadi"),true);
+                    if(letters.FirstOrDefault(row=>row.Book!=null && LinkableBooks.Contains(row.Book.Id)) is {} linkedBook)
+                        await CheckActions(linkedBook,true);
                     await CheckActions(letters.Single(row=>row.Book?.Id=="cash_salary"),false);
                     if(!branchPreview.IsEnabled)throw new InvalidDataException("تعذرت معاينة كتاب الرواتب النقدية المحدد.");
                     books.SelectedIndex=-1;

@@ -194,6 +194,7 @@ public partial class MainWindow
         var bank=new Lazy<A.BankSummary>(()=>A.BankStatementCalculator.Calculate(s,month));
         var items=new Lazy<Dictionary<string,A.TemplateLetterPdf.ItemSummary>>(()=>A.TemplateLetterPdf.Summary(s,month));
         var hasPayroll=s.Employees.Any(e=>e.Month==month);
+        var branchBooks=new Lazy<List<IndividualBook>>(()=>BranchBooks(s,plan,batch,held));
         void Draw(){
             var g=(A.TransferGroup)group.SelectedIndex;
             if(held)deferredGroup=g;else currentGroup=g;
@@ -216,7 +217,7 @@ public partial class MainWindow
             if(change!=null)AddBatchAction(actions,change);
 
             if(branch){
-                var list=BranchBooks(s,plan,batch,held).Select(book=>BookRow(book,s,month,batch,originals,hasPayroll,bank,items)).ToArray();
+                var list=branchBooks.Value.Select(book=>BookRow(book,s,month,batch,originals,hasPayroll,bank,items)).ToArray();
                 table.ItemsSource=list;
                 System.Windows.Automation.AutomationProperties.SetName(table,"كتب فرع الأنبار والكتب المنفردة");
                 info.Text="عدد الجهات والكتب　"+list.Length+"　·　مجموع قيود التحويل　"+Arabic.Money(rows.Sum(e=>e.Amount));
@@ -233,7 +234,7 @@ public partial class MainWindow
                     }
                     if(batch==null && LinkableBooks.Contains(book.Id))
                         MenuAction(menu,"ربط جهة بالكتاب",()=>LinkBook(s,book,rows,book.Entry));
-                    if(batch==null && book.Id=="entry_only" && book.Entry is {} entry && entry.Id.StartsWith("deduction|"))
+                    if(batch==null && book.Entry is {} entry && entry.Id.StartsWith("deduction|"))
                         MenuAction(menu,"ربط الجهة بكتاب",()=>{
                             var ids=LinkableBooks.Where(id=>id!="rafidain_anbar"||A.TransferPreparation.IsDirectAnbar(entry.Title)).ToArray();
                             var choices=Choices(ids.Select(id=>BookTitles[id]));choices.SelectedIndex=-1;

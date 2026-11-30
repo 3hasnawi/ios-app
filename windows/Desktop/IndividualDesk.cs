@@ -20,13 +20,17 @@ public partial class MainWindow
         var books=new List<IndividualBook>();
         var entities=transfer.Entries.Where(e=>e.Group==A.TransferGroup.Anbar).ToArray();
         if(split!=null)books.AddRange(entities.Select(e=>new IndividualBook(e.Title,e.Id.StartsWith("deduction|")?"split":"entry_only",e)));
-        else foreach(var id in LinkableBooks){
-            var entry=A.IndividualLetterLinks.Resolve(source,id,entities);
-            if(id=="rafidain_anbar"&&entry==null){
-                var matches=entities.Where(e=>A.TransferPreparation.IsDirectAnbar(e.Title)).Take(2).ToArray();
-                if(matches.Length==1)entry=matches[0];
+        else {
+            var references = new Lazy<IReadOnlyDictionary<string,byte[]>>(() => A.LetterReferencePack.Read(source));
+            string? Reference(string id) {
+                if(!source.SettingsPlists.ContainsKey("transferReferenceArchiveData"))return null;
+                try { return A.LetterReferencePack.IndividualAccount(references.Value,id,transfer.PayerAccount); }
+                catch(System.IO.InvalidDataException) { return null; }
             }
-            books.Add(new(BookTitles[id],id,entry));
+            foreach(var id in LinkableBooks){
+                var entry=A.IndividualLetterLinks.Resolve(source,id,entities,()=>Reference(id));
+                if(entry!=null)books.Add(new(entry.Title,id,entry));
+            }
         }
         if(split==null){
             var linked=books.Select(b=>b.Entry?.Id).ToHashSet();

@@ -104,8 +104,18 @@ static class AccountingTests
             var original=directory.Snapshot();
             check(original.Accounts.Single()==account && original.Months.Count==0,"create beneficiary directory before importing a payroll month");
             var entry=new A.TransferEntry("deduction|تجريبي","تشرين الثاني 2026","تجريبي",10,1,0,account,A.TransferGroup.Anbar,null,false);
+            var housing=entry with {Id="deduction|صندوق الإسكان/فرع تجريبي",Title="صندوق الإسكان/فرع تجريبي"};
+            var otherBranch=housing with {Id="deduction|فرع آخر",Title="فرع آخر"};
+            string? Reference()=>account.LocalAccount;
+            check(A.IndividualLetterLinks.Resolve(original,"housing",[housing],Reference)==housing,
+                "individual letter resolves actual monthly source by unique reference account");
+            check(A.IndividualLetterLinks.Resolve(original,"housing",[housing,otherBranch],Reference)==null &&
+                A.IndividualLetterLinks.Resolve(original,"housing",[housing],()=>"000000000000099")==null,
+                "ambiguous account or similar title never selects a beneficiary");
             directory.LinkIndividual(original,"housing",entry);
             var linked=directory.Snapshot();
+            check(A.IndividualLetterLinks.Resolve(linked,"housing",[otherBranch],Reference)==null,
+                "missing saved beneficiary cannot silently switch to another source sharing its account");
             var updated=account with{Entity="اسم محدث",Iban=Iban("RAFB",32),LocalAccount="000000000000032"};
             directory.SaveDirectoryAccount(linked,account,updated);
             var after=directory.Snapshot();
