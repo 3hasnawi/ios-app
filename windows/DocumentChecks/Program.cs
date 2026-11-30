@@ -82,13 +82,16 @@ internal static class Program
             using var image=SKImage.FromBitmap(bitmap);using var encoded=image.Encode(SKEncodedImageFormat.Png,100);return encoded.ToArray();
         }
         var portrait=Page(120,160);var landscape=Page(160,120);
-        var pages=new Queue<byte[]>([portrait,landscape,portrait]);
-        var pdf=ArchiveScanner.Scan(pages.Dequeue,()=>MessageBoxResult.Yes)!;
+        var pages=new Queue<byte[]>([portrait,landscape,portrait,landscape,landscape,portrait]);
+        var pdf=ArchiveScanner.Scan(pages.Dequeue,()=>pages.Count>0?MessageBoxResult.Yes:MessageBoxResult.No)!;
         using(var doc=PdfDocument.Open(pdf)){
-            Check(doc.NumberOfPages==3 && doc.GetPage(1).Height>doc.GetPage(1).Width && doc.GetPage(2).Width>doc.GetPage(2).Height,"three scanned pages with portrait and landscape orientation");
+            Check(doc.GetPages().Select(p=>p.Height>p.Width).SequenceEqual(new[]{true,false,true,false,false,true}),
+                "six scanned pages in acquisition order in one PDF");
         }
         using(var doc=PdfDocument.Open(ArchiveScanner.Scan(()=>portrait,()=>MessageBoxResult.No)!))Check(doc.NumberOfPages==1,"finish after first page");
-        Check(ArchiveScanner.Scan(()=>portrait,()=>MessageBoxResult.Cancel)==null,"cancel discards all pages");
+        int scanned=0;
+        Check(ArchiveScanner.Scan(()=>portrait,()=>++scanned==5?MessageBoxResult.Cancel:MessageBoxResult.Yes)==null,
+            "cancel after the fifth scan discards all pages");
         Check(ArchiveScanner.Scan(()=>null,()=>throw new InvalidOperationException())==null,"device cancellation");
     }
 }

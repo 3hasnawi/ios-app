@@ -30,7 +30,7 @@ internal static class ArchiveScanner
 
     internal static byte[]? Scan(Func<byte[]?> acquire,Func<MessageBoxResult> ask){
         using var output=new MemoryStream();using var pdf=A.PdfOutput.Create(output);
-        for(int page=1;page<=3;page++){
+        while(true){
             var bytes=acquire();
             if(bytes==null)return null;
             using var bitmap=SKBitmap.Decode(bytes)??throw new IOException("تعذّرت قراءة الصورة من السكنر.");
@@ -38,13 +38,17 @@ internal static class ArchiveScanner
             var canvas=pdf.BeginPage(w,h);canvas.Clear(SKColors.White);
             float scale=Math.Min(w/bitmap.Width,h/bitmap.Height),width=bitmap.Width*scale,height=bitmap.Height*scale;
             canvas.DrawBitmap(bitmap,SKRect.Create((w-width)/2,(h-height)/2,width,height));pdf.EndPage();
-            if(page==3)break;
+            CheckSize(output.Length);
             var next=ask();
-            if(next==MessageBoxResult.Cancel)return null;
             if(next==MessageBoxResult.No)break;
+            if(next!=MessageBoxResult.Yes)return null;
         }
         pdf.Close();
-        if(output.Length>60_000_000)throw new IOException("تجاوز حجم الكتاب 60 ميغابايت. اختر دقة أقل في السكنر.");
+        CheckSize(output.Length);
         return output.ToArray();
+    }
+
+    static void CheckSize(long length){
+        if(length>60_000_000)throw new IOException("تجاوز حجم الكتاب 60 ميغابايت. اختر دقة أقل في السكنر.");
     }
 }
