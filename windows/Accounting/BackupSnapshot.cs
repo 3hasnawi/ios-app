@@ -12,7 +12,7 @@ public sealed record Employee(string Month, string Name, string Rank, string Wor
 public sealed record Deduction(string Month, string Name, string Title, decimal? Amount, string Note, string Rank);
 public sealed record ExecutionAccount(string Entity, string Iban, string Branch, string Swift, string? LocalAccount);
 /// CreatedAt بثواني الآيفون (منذ ٢٠٠١) كما في books/index.json؛ يُحفظ كما هو عند إعادة كتابة الفهرس.
-public sealed record ArchiveBook(Guid Id, string Title, string Month, int Pages, string? Entity, double? CreatedAt = null);
+public sealed record ArchiveBook(Guid Id, string Title, string Month, int Pages, string? Entity, double? CreatedAt = null, string? Number = null);
 public sealed record BackupSnapshot(string SourcePath, string SourceDigest, int Version, IReadOnlyList<PayrollMonth> Months,
     IReadOnlyList<Employee> Employees, IReadOnlyList<Deduction> Deductions, int StaffCount,
     IReadOnlyList<ExecutionAccount> Accounts, IReadOnlyList<ArchiveBook> Books, IReadOnlyDictionary<string, byte[]> SettingsPlists)

@@ -61,19 +61,33 @@ public partial class MainWindow
     }
     void ImportSigned()
     {
-        var file=new OpenFileDialog{Filter="كتاب موقّع|*.pdf"};if(file.ShowDialog(this)!=true)return;
-        string path=file.FileName;
-        ArchiveSigned(Path.GetFileNameWithoutExtension(path),()=>{
-            if(new FileInfo(path).Length>60000000)throw new InvalidDataException("حجم الكتاب كبير جداً.");
-            return File.ReadAllBytes(path);
-        });
+        var dialog=new OpenFileDialog{Title="إضافة كتاب",Multiselect=true,
+            Filter="كتاب PDF أو صور JPEG|*.pdf;*.jpg;*.jpeg|ملف PDF|*.pdf|صور JPEG|*.jpg;*.jpeg"};
+        if(dialog.ShowDialog(this)==true)ImportSignedFiles(dialog.FileNames);
     }
-    void ArchiveSigned(string initialTitle,Func<byte[]> read){
-        var snapshot=store.Snapshot();var period=Choices(months.Select(m=>m.Name));period.SelectedItem=SelectedMonth?.Name;
-        var title=new TextBox{Text=initialTitle};var entity=Choices(agencies);entity.IsEditable=true;entity.SelectedIndex=-1;
-        if(!Form("أرشفة كتاب موقّع",Labeled("العنوان",title,370),Labeled("شهر الكتاب",period,370),Labeled("الجهة (اختياري)",entity,370)))return;
-        string name=title.Text,agencyName=entity.Text,month=(string?)period.SelectedItem??"";
-        _=Working(()=>store.ArchivePdf(snapshot,name,month,agencyName.Length==0?null:agencyName,read()),"أُضيف الكتاب إلى الأرشيف.",()=>ShowPage(ArchiveName));
+    void ImportSignedFiles(string[] paths)
+    {
+        if(!BookImport.Accepts(paths))throw new InvalidDataException("اختر ملف PDF واحداً أو مجموعة صور JPG للكتاب.");
+        var ordered=BookImport.PageOrder(paths);
+        var pages=new ListBox{MaxHeight=114,Focusable=false,ItemsSource=ordered.Select((path,index)=>$"{index+1}　{Path.GetFileName(path)}")};
+        ArchiveSigned(Path.GetFileNameWithoutExtension(ordered[0]),()=>BookImport.Read(ordered),
+            ordered.Length>1?Labeled("ترتيب صفحات الكتاب",pages,370):null);
+    }
+    void ArchiveSigned(string initialTitle,Func<byte[]> read,FrameworkElement? pages=null){
+        var revision=store.Active;
+        var period=Choices(months.Select(m=>m.Name));period.SelectedItem=SelectedMonth?.Name;
+        var title=new TextBox{Text=initialTitle};var number=new TextBox();
+        var entity=Choices(agencies);entity.IsEditable=true;entity.SelectedIndex=-1;
+        var fields=new List<FrameworkElement>{Labeled("اسم الكتاب",title,370),Labeled("رقم الكتاب",number,370),
+            Labeled("شهر الكتاب",period,370),Labeled("الجهة (اختياري)",entity,370)};
+        if(pages!=null)fields.Add(pages);
+        if(!ConfirmForm("إضافة كتاب إلى الأرشيف","حفظ الكتاب",fields.ToArray()))return;
+        string name=title.Text,bookNumber=number.Text,agencyName=entity.Text,month=(string?)period.SelectedItem??"";
+        _=Working(()=>{
+            var snapshot=store.Snapshot();
+            if(Path.GetDirectoryName(snapshot.SourcePath)!=revision)throw new IOException("تغيّرت النسخة. أعد فتح الأرشيف.");
+            store.ArchivePdf(snapshot,name,month,agencyName.Length==0?null:agencyName,read(),number:bookNumber);
+        },"أُضيف الكتاب إلى الأرشيف.",()=>ShowPage(ArchiveName));
     }
     void RenameAgency(string? selected=null)
     {

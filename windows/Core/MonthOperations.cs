@@ -86,14 +86,16 @@ public sealed partial class Store
         }else ledger=A.SalaryTrust.Link(ledger,bookId,rows);
         Rewrite(Path.GetDirectoryName(s.SourcePath),null,new Dictionary<string,byte[]>{{A.SalaryTrust.SettingsKey,A.SalaryTrust.Plist(ledger)}});
     }
-    public void ArchivePdf(A.BackupSnapshot s,string title,string month,string? entity,byte[] pdf,IReadOnlySet<string>? trustRows=null){
+    public void ArchivePdf(A.BackupSnapshot s,string title,string month,string? entity,byte[] pdf,IReadOnlySet<string>? trustRows=null,string? number=null){
         var ledger=trustRows==null?null:A.SalaryTrust.ReadFromBackup(s);
         bool knownMonth=s.Months.Any(m=>m.Name==month)||ledger?.Entries.Any(e=>trustRows!.Contains(e.Id)&&A.SalaryTrust.MonthLabel(e.Year,e.Month)==month)==true;
         title=title.Trim();if(title.Length is 0 or >300||title.Any(char.IsControl)||!knownMonth||pdf.Length is <6 or >60000000||!pdf.AsSpan(0,5).SequenceEqual("%PDF-"u8))throw new InvalidDataException("راجع عنوان الكتاب والشهر وملف PDF.");
         using var document=UglyToad.PdfPig.PdfDocument.Open(pdf);
-        if(document.NumberOfPages is <1 or >3)throw new InvalidDataException("يقبل أرشيف الكتب من صفحة إلى ثلاث صفحات.");
+        if(document.NumberOfPages<1)throw new InvalidDataException("ملف الكتاب لا يحتوي على صفحات.");
         foreach(var page in document.GetPages())if(page.Width<=0||page.Height<=0)throw new InvalidDataException("صفحة غير صالحة.");
-        var book=new A.ArchiveBook(Guid.NewGuid(),title,month,document.NumberOfPages,entity,NowIos);
+        number=number?.Trim();
+        if(number?.Any(char.IsControl)==true)throw new InvalidDataException("راجع رقم الكتاب.");
+        var book=new A.ArchiveBook(Guid.NewGuid(),title,month,document.NumberOfPages,entity,NowIos,string.IsNullOrEmpty(number)?null:number);
         var changes=ledger==null?null:new Dictionary<string,byte[]>{{A.SalaryTrust.SettingsKey,A.SalaryTrust.Plist(A.SalaryTrust.Link(ledger,book.Id,trustRows!))}};
         Rewrite(Path.GetDirectoryName(s.SourcePath),null,changes,book:(book,pdf));
     }

@@ -13,6 +13,7 @@ nonisolated struct OfficialBook: Codable, Sendable, Identifiable, Hashable {
     var createdAt: Date
     /// اسم الجهة محفوظ الآن ليسهل ربطه بكشفها لاحقًا.
     var entity: String?
+    var number: String?
     var entityKey: String? { entity.map(ArabicText.normalize) }
 }
 
@@ -59,7 +60,7 @@ nonisolated enum OfficialBookFiles {
     }
     static func validate(_ book: OfficialBook, in directory: URL = root) throws {
         guard !book.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              !book.month.isEmpty, (1...3).contains(book.pages) else { throw OfficialBookError.damagedPDF }
+              !book.month.isEmpty, book.pages > 0 else { throw OfficialBookError.damagedPDF }
         let url = file(book.id, in: directory)
         guard FileManager.default.fileExists(atPath: url.path) else { throw OfficialBookError.missingFile }
         guard let pdf = CGPDFDocument(url as CFURL), pdf.numberOfPages == book.pages else { throw OfficialBookError.damagedPDF }
@@ -140,12 +141,12 @@ nonisolated enum OfficialBookPDF {
 }
 
 extension OfficialBookPDF {
-    /// ملف PDF جاهز (من «الملفات» أو ويندوز): يُقبل من صفحة إلى ثلاث صفحات، غير محمي بكلمة سر.
+    /// ملف PDF جاهز (من «الملفات» أو ويندوز): يُحفظ بجميع صفحاته، غير محمي بكلمة سر.
     nonisolated static func pageCount(_ data: Data) throws -> Int {
         guard data.count > 5, data.prefix(5) == Data("%PDF-".utf8), data.count <= 60_000_000,
               let provider = CGDataProvider(data: data as CFData), let pdf = CGPDFDocument(provider),
               !pdf.isEncrypted || pdf.isUnlocked else { throw OfficialBookError.damagedPDF }
-        guard (1...3).contains(pdf.numberOfPages) else { throw OfficialBookError.invalidPages }
+        guard pdf.numberOfPages > 0 else { throw OfficialBookError.damagedPDF }
         return pdf.numberOfPages
     }
     /// صور الماسح إلى بيانات PDF في ملف مؤقت (لاستبدال ملف كتاب موجود).

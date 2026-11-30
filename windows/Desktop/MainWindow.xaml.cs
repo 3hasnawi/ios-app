@@ -275,17 +275,30 @@ public partial class MainWindow : Window
     }
     void Books()
     {
-        var entries=store.Books();var dock=new DockPanel();CanvasArea.Children.Add(dock);
+        var entries=store.Books();var dock=new DockPanel{Background=Brushes.Transparent};CanvasArea.Children.Add(dock);
         var picker=Choices(new[]{"كل الأشهر"}.Concat(entries.Select(b=>b.Month).Distinct()));
         var searchBook=new TextBox();
-        var add=ButtonFor("إضافة كتاب موقّع",()=>Guard(ImportSigned),FluentIcons.Add);
+        var add=ButtonFor("إضافة كتاب",()=>Guard(ImportSigned),FluentIcons.Add);
+        add.ToolTip="اختر ملف PDF أو صور JPG لكتاب واحد، أو اسحبها إلى الأرشيف.";
         add.IsEnabled=store.Active!=null && months.Count>0;
+        dock.AllowDrop=add.IsEnabled;
+        dock.PreviewDragOver+=(_,e)=>{
+            if(!e.Data.GetDataPresent(DataFormats.FileDrop))return;
+            e.Effects=!busy && !syncing && e.Data.GetData(DataFormats.FileDrop) is string[] paths &&
+                BookImport.Accepts(paths)?e.AllowedEffects & DragDropEffects.Copy:DragDropEffects.None;
+            e.Handled=true;
+        };
+        dock.PreviewDrop+=(_,e)=>{
+            if(e.Data.GetData(DataFormats.FileDrop) is not string[] paths)return;
+            e.Handled=true;
+            if(!busy && !syncing)Guard(()=>ImportSignedFiles(paths));
+        };
         var scan=ButtonFor("مسح كتاب بالسكنر",()=>Guard(()=>{
             if(ArchiveScanner.Scan(this) is {} pdf)ArchiveSigned("كتاب موقّع",()=>pdf);
         }),FluentIcons.Scan);scan.IsEnabled=add.IsEnabled;
-        var top=FilterBar(("ابحث عن كتاب أو جهة أو شهر",searchBook,1),("شهر الكتاب",picker,0),("",add,0),("",scan,0));
+        var top=FilterBar(("بحث بالاسم أو الرقم أو الجهة أو الشهر",searchBook,1),("شهر الكتاب",picker,0),("",add,0),("",scan,0));
         DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
-        var list=GridView(("اسم الكتاب","Title",2.3),("الجهة","Agency",1.5),("الشهر","Month",1),("الصفحات","Pages",.6));
+        var list=GridView(("اسم الكتاب","Title",2.3),("رقم الكتاب","Number",1),("الجهة","Agency",1.5),("الشهر","Month",1),("الصفحات","Pages",.6));
         var save=ButtonFor("حفظ PDF الأصلي",()=>Guard(()=>{
             if(list.SelectedItem is not ArchivedBook book)return;
             var name=string.Concat(book.Title.Select(c=>Path.GetInvalidFileNameChars().Contains(c)?' ':c)).Trim();
@@ -314,8 +327,9 @@ public partial class MainWindow : Window
         void Draw(){
             string term=Arabic.Match(searchBook.Text);
             var rows=entries.Where(b=>(picker.SelectedIndex==0||b.Month==(string?)picker.SelectedItem) &&
-                (term.Length==0||Arabic.Match(b.Title+" "+b.Month+" "+b.Agency).Contains(term))).ToList();
-            list.ItemsSource=rows;hint.Text=rows.Count==0?"لا توجد كتب ضمن هذا الاختيار.":rows.Count+" كتاب محفوظ";
+                (term.Length==0||Arabic.Match(b.Title+" "+b.Month+" "+b.Agency+" "+b.Number).Contains(term))).ToList();
+            list.ItemsSource=rows;hint.Text=entries.Count==0?"اسحب صور JPG أو ملف PDF هنا لإضافة كتاب.":
+                rows.Count==0?"لا توجد كتب ضمن هذا الاختيار.":rows.Count+" كتاب محفوظ";
         }
         searchBook.TextChanged+=(_,_)=>Draw();
         list.SelectionChanged+=(_,_)=>{save.IsEnabled=list.SelectedItem is ArchivedBook;preview.IsEnabled=save.IsEnabled && !opening;};

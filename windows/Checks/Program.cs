@@ -51,7 +51,7 @@ if(args is ["--check-accounting-exchange",var exchangeFolder]){
 if(args is ["--check-refund-layout",var pdfFolder]){RefundLayoutChecks.Run(pdfFolder);return;}
 if(args is [("--write-preference-archive" or "--read-preference-archive"), var archivePath]) { PreferenceExchange.Run(args[0],archivePath); return; }
 if(args is ["--group-agency-report",var groupOutput]){GroupAgencyReportChecks.Run(groupOutput);return;}
-var path=args.Single();GroupAgencyReportChecks.Run(path);var store=new Store(Path.Combine(path,"store"));
+var path=args.Single();ArchiveBookChecks.Run(path,Check);GroupAgencyReportChecks.Run(path);var store=new Store(Path.Combine(path,"store"));
 void Check(bool condition,string name){if(!condition)throw new Exception(name);Console.WriteLine("PASS "+name);}
 var trustStore=new Store(Path.Combine(path,"trust-storage"));
 trustStore.Import(Path.Combine(path,"embedded-trust.zip"));

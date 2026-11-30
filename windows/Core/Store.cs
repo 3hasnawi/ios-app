@@ -249,7 +249,8 @@ public sealed partial class Store(string root)
         using var stream=index.Open();using var data=JsonDocument.Parse(stream);
         return data.RootElement.EnumerateArray().Select(e=>new ArchivedBook(
             e.GetProperty("id").GetGuid(),e.GetProperty("title").GetString()!,e.GetProperty("month").GetString()!,
-            e.TryGetProperty("entity",out var agency)?agency.GetString()??"":"",e.GetProperty("pages").GetInt32()))
+            e.TryGetProperty("entity",out var agency)?agency.GetString()??"":"",e.GetProperty("pages").GetInt32(),
+            e.TryGetProperty("number",out var number)?number.GetString():null))
             .OrderByDescending(b=>Arabic.Period(b.Month)).ThenBy(b=>b.Title).ToList();
     }
     static ZipArchiveEntry BookEntry(ZipArchive zip,ArchivedBook book)
