@@ -449,10 +449,19 @@ struct TransferFilesView: View {
                         categoryRow(category)
                     }
                 } header: { Text(month?.name ?? "") }
-                Section {
-                    categoryRow(.unresolved)
-                } header: { Text(tr("مراجعة الجهات", "Entity review")) }
                 }
+                Section {
+                    if let key = calculationKey, let figures, loadedRevision == key.revision, categoriesValid, linksValid {
+                        NavigationLink {
+                            TransferBookCoverageView(month: key, revision: draftRevision, figures: figures,
+                                entities: entities, record: splitRecord) {
+                                categoryRow(.anbar)
+                                categoryRow(.unresolved)
+                            }
+                        } label: { Label(tr("مطابقة كتب التحويل", "Transfer letter coverage"), systemImage: "checklist") }
+                    } else if let figuresError { Text(figuresError).foregroundStyle(.orange) }
+                    if splitRecord == nil { categoryRow(.unresolved) }
+                } header: { Text(tr("مراجعة الجهات", "Entity review")) }
             }
         }
         .refreshable {

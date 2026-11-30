@@ -1,0 +1,160 @@
+import SwiftUI
+
+struct TransferBookCoverageView<ReviewLinks: View>: View {
+    let month: BankStatementCache.Key
+    let revision: TransferDraftRevision
+    let figures: TransferLetterFigures
+    let entities: [TransferEntity]
+    let record: ContractTransferArchive.Record?
+    @ViewBuilder var reviewLinks: () -> ReviewLinks
+    @AppStorage(TransferLetterEntityLinks.settingsKey) private var links = Data()
+    @AppStorage("bankStatementManualAmounts") private var manualData = Data()
+    @State private var result: Result?
+    @State private var failure: String?
+    @State private var all = false
+    @State private var pending: LinkChoice?
+    @State private var linkError: String?
+
+    private struct LinkChoice: Identifiable {
+        let entity: TransferEntity
+        let source: Inputs
+        var id: String { entity.id }
+    }
+
+    private struct Inputs: Equatable {
+        let key: BankStatementCache.Key
+        let revision: TransferDraftRevision
+        let record: UUID?
+        let links: Data
+        let manual: Data
+    }
+    private struct Result {
+        let report: TransferBookCoverage
+        let bank: BankStatementSummary
+        let manual: BankManualAmounts
+        let inputs: Inputs
+    }
+    private var inputs: Inputs { Inputs(key: month, revision: revision, record: record?.id, links: links, manual: manualData) }
+
+    var body: some View {
+        List {
+            if let value = result, value.inputs == inputs {
+                let report = value.report
+                Section {
+                    Label(report.complete ? tr("جميع المبالغ مغطّاة", "All amounts covered") : tr("تحتاج المطابقة إلى مراجعة", "Review required"),
+                          systemImage: report.complete ? "checkmark.circle.fill" : "exclamationmark.circle")
+                        .foregroundStyle(report.complete ? Color.green : Color.orange)
+                    metric(tr("المطلوب حسب كشف البنك", "Required by bank statement"), report.required)
+                    metric(tr("موزّع على الكتب", "Allocated to letters"), report.covered)
+                    metric(tr("متبقٍ بلا تغطية", "Uncovered"), report.missing)
+                    if report.excess > 0 { metric(tr("زيادة في التوزيع", "Excess allocation"), report.excess) }
+                    DisclosureGroup(tr("تفاصيل الاحتساب", "Calculation details")) {
+                        metric(tr("مجموع كشف البنك", "Bank statement total"), value.bank.bankTotal + value.manual.total)
+                        metric(tr("رواتب البطاقة", "Card salaries"), value.bank.cardNet)
+                        metric(tr("الإجازات المتراكمة", "Accumulated leave"), value.manual.accumulatedLeave)
+                        metric(tr("المكافآت", "Rewards"), value.manual.employeeRewards)
+                        metric(tr("القائمة المنفردة", "Individual list"), value.manual.singleList)
+                    }
+                    ForEach(report.warnings, id: \.self) { Text($0).foregroundStyle(.orange) }
+                } header: { Text(month.name) } footer: {
+                    Text(tr("تبيّن المطابقة المبالغ المدرجة في الكتب. يُتابع تنفيذ التحويل بصورة مستقلة.", "Coverage shows amounts allocated to letters. Execution is tracked separately."))
+                }
+                Section {
+                    Picker(tr("عرض البنود", "Items"), selection: $all) {
+                        Text(tr("تحتاج مراجعة", "Needs review")).tag(false)
+                        Text(tr("كل البنود", "All items")).tag(true)
+                    }.pickerStyle(.segmented)
+                    ForEach(report.rows.filter { all || $0.needsReview }) { row in
+                        DisclosureGroup {
+                            metric(tr("مبلغ كشف البنك", "Bank amount"), row.expected)
+                            metric(tr("الشاملة", "Current batch"), row.current)
+                            metric(tr("المؤجلة", "Deferred batch"), row.deferred)
+                            if !row.books.isEmpty { Text(row.books.joined(separator: "، ")) }
+                            if row.needsReview, record == nil,
+                               let entity = entities.first(where: { $0.payrollRecipient == nil && row.id == "deduction|" + $0.group.title }),
+                               entity.category == .anbar, TransferRules.issues(entity).isEmpty {
+                                Button(tr("ربط الجهة بكتاب", "Link entity to a letter"), systemImage: "link") {
+                                    pending = LinkChoice(entity: entity, source: inputs)
+                                }
+                            }
+                            ForEach(row.notes, id: \.self) { Text($0).foregroundStyle(.orange) }
+                        } label: {
+                            VStack(alignment: .leading) {
+                                Text(row.title)
+                                if row.difference != 0 {
+                                    Text((row.difference > 0 ? tr("متبقٍ", "Remaining") : tr("زيادة", "Excess")) + "  " + Money.format(abs(row.difference)))
+                                        .font(.footnote).foregroundStyle(.orange)
+                                }
+                            }
+                        }
+                    }
+                }
+                if !report.complete && record == nil { Section { reviewLinks() } }
+            } else if let failure {
+                Text(failure).foregroundStyle(.red)
+            } else { ProgressView().frame(maxWidth: .infinity) }
+        }
+        .navigationTitle(tr("مطابقة كتب التحويل", "Transfer letter coverage"))
+        .sheet(item: $pending) { choice in
+            NavigationStack {
+                List {
+                    Section {
+                        ForEach(TransferLetterDraftKind.allCases.filter { $0.requiresEntity &&
+                            ($0 != .anbar || TransferRules.isAnbarBankSource(choice.entity.group.title)) }) { book in
+                            Button(book.title) { saveLink(choice, book: book) }
+                        }
+                    } header: { Text(choice.entity.group.title) }
+                }
+                .navigationTitle(tr("ربط الجهة بكتاب", "Link entity to a letter"))
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button(tr("إلغاء", "Cancel")) { pending = nil } } }
+            }
+            .presentationDetents([.medium, .large])
+        }
+        .alert(tr("تعذّر حفظ الربط", "Could not save link"), isPresented: Binding(get: { linkError != nil }, set: { if !$0 { linkError = nil } })) {
+            Button(tr("حسناً", "OK")) { linkError = nil }
+        } message: { Text(linkError ?? "") }
+        .task(id: inputs) { await load() }
+    }
+
+    private func saveLink(_ choice: LinkChoice, book: TransferLetterDraftKind) {
+        pending = nil
+        do {
+            guard inputs == choice.source, record == nil,
+                  BankStatementCache.shared.revision(for: month.name) == month.revision,
+                  !BackupManager.shared.isWorking, !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting,
+                  !ContractBatchStore.busy else { throw TransferWordDraftGenerator.Failure.sourceChanged }
+            let link = TransferLetterEntityLinks.Link(choice.entity)
+            guard TransferLetterEntityLinks.resolve(link, candidates: entities.filter { $0.payrollRecipient == nil },
+                      accountLinks: revision.payrollLinks)?.id == choice.id else { throw TransferWordDraftGenerator.Failure.sourceChanged }
+            var saved = try TransferLetterEntityLinks.decode(links)
+            saved[book.rawValue] = link
+            links = try JSONEncoder().encode(saved)
+            BackupManager.shared.markChanged()
+        } catch { linkError = error.localizedDescription }
+    }
+
+    private func metric(_ title: String, _ value: Double) -> some View { LabeledContent(title, value: Money.format(value)) }
+
+    private func load() async {
+        let source = inputs
+        failure = nil
+        do {
+            let bank = try await BankStatementCache.shared.summary(for: source.key)
+            try Task.checkCancellation()
+            let manual = try source.manual.isEmpty ? [:] : JSONDecoder().decode([String: BankManualAmounts].self, from: source.manual)
+            let task = Task.detached(priority: .userInitiated) { [record, entities, figures] in
+                let batch = try record?.batch()
+                let books = try batch == nil ? TransferBookCoverage.individualBooks(entities, revision: source.revision, saved: source.links) : [:]
+                return TransferBookCoverage.calculate(bank: bank, figures: figures, entities: entities, batch: batch, individual: books,
+                    stale: batch.map { $0.importedAt != source.key.importedAt } ?? false)
+            }
+            let report = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+            guard !Task.isCancelled, inputs == source else { return }
+            result = Result(report: report, bank: bank, manual: manual[bank.month] ?? BankManualAmounts(), inputs: source)
+        } catch {
+            guard !Task.isCancelled, inputs == source else { return }
+            result = nil
+            failure = error.localizedDescription
+        }
+    }
+}

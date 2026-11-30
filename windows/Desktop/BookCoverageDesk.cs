@@ -1,0 +1,66 @@
+using System.Windows;
+using System.Windows.Controls;
+using A=SalaryDesktop.Core;
+
+namespace AnbarPayroll.Desktop;
+
+public partial class MainWindow
+{
+    void CoverageDesk(Grid body,Grid metrics,TextBlock footer,A.BackupSnapshot source,string month,ContractBatch? batch,
+        A.BankSummary bank,List<IndividualBook> books,A.TransferSnapshot plan,bool hasPayroll)
+    {
+        var links=books.Where(b=>b.Entry!=null && LinkableBooks.Contains(b.Id)).GroupBy(b=>b.Entry!.Id)
+            .ToDictionary(g=>g.Key,g=>g.Select(b=>BookTitles[b.Id]).ToArray());
+        var staleSplit=batch!=null && source.Months.Single(m=>m.Name==month).ImportedAt!=batch.ImportedAt;
+        var report=BookCoverage.Calculate(bank,plan,batch,hasPayroll,staleSplit,links);
+        var panel=new DockPanel();body.Children.Add(panel);
+        var summary=BatchMetrics(("المطلوب حسب كشف البنك",Arabic.Money(report.Required)),("موزّع على الكتب",Arabic.Money(report.Covered)),
+            ("متبقٍ بلا تغطية",Arabic.Money(report.Missing)));
+        metrics.Children.Add(summary);
+        var table=GridView(("البند / الجهة","Title",1.5),("مبلغ كشف البنك","Expected",1),("الكتاب","Book",1.4),
+            ("الشاملة","Current",1),("المؤجلة","Deferred",1),("المتبقي","Difference",1),("المراجعة","Note",1.5));
+        panel.Children.Add(table);
+        var all=false;
+        void DrawRows(){
+            table.ItemsSource=report.Rows.Where(r=>all||r.NeedsReview).Select(r=>new{
+                Line=r,r.Title,Expected=Arabic.Money(r.Expected),Book=string.Join("، ",r.Books),Current=Arabic.Money(r.Current),
+                Deferred=Arabic.Money(r.Deferred),Difference=Arabic.Money(r.Difference),Note=string.Join("، ",r.Notes.Distinct())}).ToArray();
+            if(table.Items.Count>0)table.SelectedIndex=0;
+        }
+        var filter=ButtonFor("كل البنود",()=>{},"");
+        filter.Click+=(_,_)=>{
+            all=!all;
+            var title=all?"تحتاج مراجعة":"كل البنود";
+            if(filter.Content is Grid label && label.Children[1] is TextBlock caption)caption.Text=title;
+            System.Windows.Automation.AutomationProperties.SetName(filter,title);
+            filter.ToolTip=title;
+            DrawRows();
+        };
+        AddBatchAction(TransferActions,filter);
+        var detail=ButtonFor("تفاصيل الاحتساب",()=>DeskMessage.Show(this,string.Join("\n",new[]{
+            "مجموع كشف البنك　"+Arabic.Money(bank.BankTotal),"رواتب البطاقة　− "+Arabic.Money(bank.Card),
+            "الإجازات المتراكمة　− "+Arabic.Money(bank.Manual.AccumulatedLeave),"المكافآت　− "+Arabic.Money(bank.Manual.EmployeeRewards),
+            "القائمة المنفردة　− "+Arabic.Money(bank.Manual.SingleList),"المطلوب تغطيته　"+Arabic.Money(report.Required)}),"تفاصيل الاحتساب"),"");
+        AddBatchAction(TransferActions,detail);
+        var fix=ButtonFor("مراجعة الجهة",()=>{},"");AddBatchAction(TransferActions,fix);
+        A.TransferEntry? Selected(){
+            if(table.SelectedValue is not BookCoverage.Line line)return null;
+            return plan.Entries.FirstOrDefault(e=>e.Id==line.Key);
+        }
+        table.SelectedValuePath="Line";
+        void Update()=>fix.IsEnabled=batch==null && Selected()!=null;
+        table.SelectionChanged+=(_,_)=>Update();
+        fix.Click+=(_,_)=>Guard(()=>{
+            if(Selected() is not {} entry)return;
+            if(entry.Group!=A.TransferGroup.Anbar || entry.Account==null || !entry.Id.StartsWith("deduction|")){
+                TransferAccounts(source,plan,entry,false);return;
+            }
+            ChooseBookForEntry(source,entry,plan.Entries.Where(e=>e.Group==A.TransferGroup.Anbar).ToArray());
+        });
+        DrawRows();Update();
+        footer.Text=report.Complete?"✓ جميع المبالغ مغطّاة":string.Join("　·　",new[]{"تحتاج المطابقة إلى مراجعة",
+            report.Excess>0?"زيادة "+Arabic.Money(report.Excess):""}.Concat(report.Warnings).Where(x=>x.Length>0));
+        footer.ToolTip="تعرض المطابقة توزيع المبالغ على الكتب. يُتابع تنفيذ الحوالات بصورة مستقلة.";
+        if(report.Complete)footer.Foreground=System.Windows.Media.Brushes.ForestGreen;
+    }
+}

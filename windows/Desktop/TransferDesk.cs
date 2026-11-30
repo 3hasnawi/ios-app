@@ -101,6 +101,15 @@ public partial class MainWindow
         var item=new MenuItem{Header=title,IsEnabled=enabled};item.Click+=(_,_)=>Guard(action);menu.Items.Add(item);
     }
 
+    void ChooseBookForEntry(A.BackupSnapshot s,A.TransferEntry entry,A.TransferEntry[] rows)
+    {
+        var ids=LinkableBooks.Where(id=>id!="rafidain_anbar"||A.TransferPreparation.IsDirectAnbar(entry.Title)).ToArray();
+        var choices=Choices(ids.Select(id=>BookTitles[id]));choices.SelectedIndex=-1;
+        if(!ConfirmForm("ربط الجهة بكتاب","حفظ الربط",Text(entry.Title),Labeled("الكتاب",choices,300)))return;
+        if(choices.SelectedIndex<0)throw new InvalidDataException("اختر الكتاب أولاً.");
+        SaveBookLink(s,ids[choices.SelectedIndex],entry,rows);
+    }
+
     void TransferDesk(A.BackupSnapshot s,string month,bool held,ContractBatch? batch,A.TransferSnapshot plan,ContractBatch? proposal,string? issue,IReadOnlyList<Store.CancelledContract> cancelled)
     {
         PageTitle.Text="التحويلات";
@@ -171,7 +180,7 @@ public partial class MainWindow
             if(batch!=null&&s.Months.Single(m=>m.Name==month).ImportedAt!=batch.ImportedAt)
                 throw new InvalidDataException("تغير استيراد الشهر بعد اعتماد الفصل. راجع المبالغ في الدفعات المؤجلة.");
         }
-        var group=Choices(["الرافدين","الرشيد والمصارف الأخرى","فرع الأنبار والكتب المنفردة","جهات تحتاج مراجعة"]);
+        var group=Choices(["الرافدين","الرشيد والمصارف الأخرى","فرع الأنبار والكتب المنفردة",held?"جهات تحتاج مراجعة":"جهات تحتاج مراجعة · مطابقة الكتب"]);
         group.SelectedIndex=(int)(held?deferredGroup:currentGroup);
         var date=new DatePicker{SelectedDate=transferDates.GetValueOrDefault(month,DateTime.Today)};
         bool restoringDate=false;
@@ -183,7 +192,8 @@ public partial class MainWindow
         groupField.Margin=new Thickness(0,0,5,0);
         var dateField=BatchField("تاريخ التحويل",date);
         fields.Children.Add(groupField);Grid.SetColumn(dateField,1);fields.Children.Add(dateField);
-        head.Children.Insert(0,BatchToolbar(fields,summary,null,307,split==null?255:315));
+        var summaryHost=new Grid();summaryHost.Children.Add(summary);
+        head.Children.Insert(0,BatchToolbar(fields,summaryHost,null,307,split==null?255:315));
         var info=Text("",13,true);var footer=Box(info);footer.Padding=new Thickness(10,5,10,5);
         DockPanel.SetDock(footer,Dock.Bottom);dock.Children.Add(footer);
         var body=new Grid();dock.Children.Add(body);
@@ -217,6 +227,17 @@ public partial class MainWindow
             actions.Children.Clear();TransferIcons.Children.Clear();
             if(change!=null)AddBatchAction(actions,change);
 
+            bool coverage=!held && g==A.TransferGroup.Unresolved;
+            if(summaryHost.Children.Count>1)summaryHost.Children.RemoveAt(1);
+            summary.Visibility=dateField.Visibility=coverage?Visibility.Collapsed:Visibility.Visible;
+            Grid.SetColumnSpan(groupField,coverage?2:1);
+            info.ClearValue(TextBlock.ForegroundProperty);
+            if(coverage){
+                body.Children.Clear();
+                CoverageDesk(body,summaryHost,info,s,month,batch,bank.Value,branchBooks.Value,
+                    batch==null?plan:A.TransferPreparation.Prepare(s,month),hasPayroll);
+                return;
+            }
             if(branch){
                 var list=branchBooks.Value.Select(book=>BookRow(book,s,month,batch,originals,hasPayroll,bank,items)).ToArray();
                 table.ItemsSource=list;
@@ -236,15 +257,7 @@ public partial class MainWindow
                     if(batch==null && LinkableBooks.Contains(book.Id))
                         MenuAction(menu,"ربط جهة بالكتاب",()=>LinkBook(s,book,rows,book.Entry));
                     if(batch==null && book.Entry is {} entry && entry.Id.StartsWith("deduction|"))
-                        MenuAction(menu,"ربط الجهة بكتاب",()=>{
-                            var ids=LinkableBooks.Where(id=>id!="rafidain_anbar"||A.TransferPreparation.IsDirectAnbar(entry.Title)).ToArray();
-                            var choices=Choices(ids.Select(id=>BookTitles[id]));choices.SelectedIndex=-1;
-                            if(ConfirmForm("ربط الجهة بكتاب","حفظ الربط",Text(book.Title),Labeled("الكتاب",choices,300))){
-                                if(choices.SelectedIndex<0)throw new InvalidDataException("اختر الكتاب أولاً.");
-                                var id=ids[choices.SelectedIndex];
-                                SaveBookLink(s,id,entry,rows);
-                            }
-                        });
+                        MenuAction(menu,"ربط الجهة بكتاب",()=>ChooseBookForEntry(s,entry,rows));
                     if(!held && book.Entry is {} accountEntry)
                         MenuAction(menu,batch==null?"تعديل الحساب وربط الجهة":"حساب الجهة للتحويلات اللاحقة",()=>{
                             var live=batch==null?plan:A.TransferPreparation.Prepare(s,month);

@@ -94,6 +94,7 @@ static class AccountingTests
 
     public static void Run(string dir, Action<bool,string> check){
         PayrollRetention(dir,check);
+        BookCoverageChecks.Run(check);
         TrustCashCycle(dir,check);
         string[] periods=["أيلول 2026","تشرين الأول 2026","تشرين الثاني 2026"];
 

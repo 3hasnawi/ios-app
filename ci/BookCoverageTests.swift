@@ -1,0 +1,57 @@
+import Foundation
+
+func tr(_ arabic: String, _ english: String) -> String { arabic }
+enum Num { static func format(_ value: Int) -> String { String(value) } }
+enum MonthName { static func sortKey(_ month: String) -> Int { 202611 } }
+struct CustomTransferTemplate: Codable, Equatable {}
+// These cases use explicit links and have no Word reference pack.
+enum TransferWordReferenceAccounts {
+    static func individualBeneficiary(bookID: String, references: Data, payerIBAN: String) throws -> String? { nil }
+}
+
+let month = "تشرين الثاني 2026"
+var bank = BankStatementSummary(month: month)
+bank.payrollCount = 2
+bank.bankDeductions = 100
+bank.executionDeductions = 100
+bank.executionCount = 2
+bank.cashNet = 120
+bank.cardNet = 800
+let manual = BankManualAmounts(accumulatedLeave: 10, employeeRewards: 20, singleList: 30)
+let figures = try TransferLetterFigureRules.make(summary: bank, available: ["الرعاية الصحية", "صندوق شهداء الشرطة", "النشاط الرياضي", "الضريبة", "الحماية الاجتماعية", "شركة عراق الجوال", "طريقة الدفع"])
+func entity(_ title: String, _ account: String) -> TransferEntity {
+    TransferEntity(group: ReportGroup(kind: .deductions, month: month, title: title, count: 2, total: 50, byEntity: false),
+        account: SavedExecutionAccount(entity: title, iban: "", branch: "الرافدين / فرع الأنبار", swift: "", localAccount: account),
+        category: .anbar, missingAmounts: 0)
+}
+let a = entity("جهة تجريبية أ", "000000000000031")
+let b = entity("جهة تجريبية ب", "000000000000032")
+let revision = TransferDraftRevision(sourceKey: month, accounts: Data(), categories: Data(), payrollLinks: Data(), customization: Data(),
+                                     references: Data(), payerName: "", payerIBAN: "")
+var links = ["housing": TransferLetterEntityLinks.Link(a), "water": TransferLetterEntityLinks.Link(b)]
+func match(_ batch: ContractTransferBatch? = nil, stale: Bool = false) throws -> TransferBookCoverage {
+    let routes = try TransferBookCoverage.individualBooks([a, b], revision: revision, saved: JSONEncoder().encode(links))
+    return TransferBookCoverage.calculate(bank: bank, figures: figures, entities: [a, b], batch: batch, individual: routes, stale: stale)
+}
+let all = try match()
+precondition(all.complete && all.covered == 220 && all.required == bank.bankTotal + manual.total - 800 - 10 - 20 - 30)
+precondition(all.rows.first { $0.id == "cash" }?.current == 120)
+links.removeValue(forKey: "water")
+let missing = try match()
+precondition(!missing.complete && missing.missing == 50)
+links["water"] = TransferLetterEntityLinks.Link(a)
+let offset = try match()
+precondition(!offset.complete && offset.covered == offset.required && offset.missing == 50 && offset.excess == 50)
+precondition(offset.rows.filter { $0.needsReview }.count == 2)
+func part(_ entity: TransferEntity, _ n: Int) -> ContractTransferPart {
+    func row(_ id: Int, _ value: Double) -> ReportRow {
+        ReportRow(id: id, name: "اسم تجريبي", rank: "رتبة", workplace: "", amount: value, note: "", entity: entity.group.title)
+    }
+    return ContractTransferPart(entity: entity, current: [row(n, 30)], deferred: [row(n + 1, 20)])
+}
+let batch = ContractTransferBatch(id: UUID(), month: month, importedAt: .now, created: .now, figures: figures, payer: "", iban: "", links: Data(), parts: [part(a, 1), part(b, 3)])
+let split = try match(batch)
+precondition(split.complete && split.rows.first { $0.title == a.group.title }?.current == 30 && split.rows.first { $0.title == a.group.title }?.deferred == 20)
+let stale = try match(batch, stale: true)
+precondition(!stale.complete)
+print("Passed cash and exclusions, explicit links, missing and duplicate with zero net difference, split and stale revision")
