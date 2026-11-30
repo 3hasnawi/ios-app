@@ -24,7 +24,21 @@ internal static class Program
                 var rendered=await Windows.Data.Pdf.PdfDocument.LoadFromStreamAsync(stream);
                 var png=await ArchivePageReader.RenderPage(rendered,1,default);
                 using var reader=new ArchivePageReader();
-                Check(reader.ReadRegion(png,new Tesseract.Rect(610,374,185,83))=="9375","copy just the selected scanned book number");
+                using var bitmap=SKBitmap.Decode(png);
+                var region=new Tesseract.Rect(214*bitmap.Width/595,131*bitmap.Height/842,
+                    65*bitmap.Width/595,29*bitmap.Height/842);
+                string copied=reader.ReadRegion(png,region);
+                if(copied!="9375"){
+                    using var debugEngine=new Tesseract.TesseractEngine(Path.Combine(AppContext.BaseDirectory,"tessdata"),"ara+eng",Tesseract.EngineMode.LstmOnly);
+                    using var image=Tesseract.Pix.LoadFromMemory(png);
+                    using var recognized=debugEngine.Process(image);
+                    using var words=recognized.GetIterator();
+                    words.Begin();
+                    do{if(words.TryGetBoundingBox(Tesseract.PageIteratorLevel.Word,out var box))
+                        Console.WriteLine($"fixture word {words.GetText(Tesseract.PageIteratorLevel.Word)} {box}");}
+                    while(words.Next(Tesseract.PageIteratorLevel.Word));
+                }
+                Check(copied=="9375",$"copy just the selected scanned book number ({bitmap.Width}x{bitmap.Height}, {region}, '{copied}')");
             }
             var digest=await index.Prepare(book,bytes,default,(_,_)=>{});
             void Page(string query,int page)=>Check(index.Search(ArchivePageIndex.Fold(query),default)

@@ -5,6 +5,7 @@ using Windows.Data.Pdf;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
 using Tesseract;
+using SkiaSharp;
 
 namespace AnbarPayroll.Desktop;
 
@@ -39,9 +40,20 @@ internal sealed class ArchivePageReader : IDisposable
     TesseractEngine Engine=>engine??=new TesseractEngine(Path.Combine(AppContext.BaseDirectory,"tessdata"),"ara+eng",EngineMode.LstmOnly);
     internal string ReadRegion(byte[] image,Rect area)
     {
-        using var pix=Pix.LoadFromMemory(image);
-        using var result=Engine.Process(pix,area,PageSegMode.SingleBlock);
-        return result.GetText().Trim();
+        // الهامش الأبيض يمنع القارئ من إهمال رقم قريب من حافة التحديد.
+        using var original=SKBitmap.Decode(image);
+        const int pad=12;
+        using var part=new SKBitmap(area.Width+2*pad,area.Height+2*pad);
+        using(var canvas=new SKCanvas(part)){
+            canvas.Clear(SKColors.White);
+            canvas.DrawBitmap(original,SKRect.Create(area.X1,area.Y1,area.Width,area.Height),
+                SKRect.Create(pad,pad,area.Width,area.Height));
+        }
+        using var crop=SKImage.FromBitmap(part);
+        using var data=crop.Encode(SKEncodedImageFormat.Png,100);
+        using var pix=Pix.LoadFromMemory(data.ToArray());
+        using var result=Engine.Process(pix,PageSegMode.SingleBlock);
+        return result.GetText().Trim().Trim('\u200e','\u200f','\u061c').Trim();
     }
     internal static async Task<byte[]> RenderPage(PdfRaster raster,int pageIndex,CancellationToken token)
     {

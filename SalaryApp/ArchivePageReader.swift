@@ -53,7 +53,8 @@ nonisolated enum ArchivePageReader {
         guard let document = PDFDocument(url:url), let page = document.page(at:index),
               let reference = page.pageRef else { throw OfficialBookError.damagedPDF }
         guard document.allowsCopying else { throw CocoaError(.fileReadNoPermission) }
-        if let native = page.selection(for:region)?.string?.trimmingCharacters(in:.whitespacesAndNewlines),
+        if let selection = page.selection(for:region), selection.bounds(for:page).intersects(region),
+           let native = selection.string?.trimmingCharacters(in:.whitespacesAndNewlines),
            !native.isEmpty { return native }
         return try Reader().read(reference,region:region).trimmingCharacters(in:.whitespacesAndNewlines)
     }
