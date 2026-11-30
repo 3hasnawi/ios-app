@@ -6,6 +6,8 @@
     <Version>3.6</Version><ApplicationIcon>AppIcon.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <Resource Include="FluentSystemIcons-*.ttf" Link="Fonts/%(Filename)%(Extension)" />
+    <Content Include="FluentSystemIcons-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <InternalsVisibleTo Include="DocumentChecks"/>
     <Content Include="../../SalaryApp/Assets.xcassets/IraqEmblem.imageset/IraqEmblem.png" Link="IraqEmblem.png" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../Core/Payroll.Core.csproj" />

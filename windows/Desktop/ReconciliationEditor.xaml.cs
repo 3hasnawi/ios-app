@@ -39,7 +39,7 @@ public partial class ReconciliationEditor : Window
     public ReconciliationEditor(BankPeriod selected, BankMovement? movement)
     {
         InitializeComponent(); period = selected; old = movement; TitleText.Text = movement is null ? "حركة جديدة" : "تعديل الحركة";
-        HintText.Text = $"{selected.Month} · {selected.Start.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture)} — {selected.End.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture)}"; HeadIcon.Text = "\uE8C7"; Height = 600;
+        HintText.Text = $"{selected.Month} · {selected.Start.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture)} — {selected.End.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture)}"; HeadIcon.Text = FluentIcons.Money; Height = 600;
         FirstLabel.Text = "البيان"; First.Text = movement?.Description ?? ""; DateLabel.Text = "تاريخ الحركة";
         Date.SelectedDate = (movement?.Date ?? selected.Start).ToDateTime(TimeOnly.MinValue);
         Amount.Text = movement?.Amount.ToString(CultureInfo.InvariantCulture) ?? ""; Direction.SelectedIndex = movement?.Direction == MovementDirection.Debit ? 1 : 0;

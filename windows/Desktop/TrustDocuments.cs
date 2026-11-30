@@ -70,7 +70,7 @@ public partial class MainWindow
                 e.ImportedStatus,A.SalaryTrust.PaymentDates(e),
                 string.Join(" · ",new[]{e.CaseStatus,e.Note}.Where(x=>x.Length>0).Distinct()))).ToList();
             A.SalaryTrustEntry[] Selected()=>grid.SelectedItems.Cast<TrustMonthRow>().Select(r=>r.Entry).ToArray();
-            var link=ButtonFor("ربط الأشهر المحددة بكتاب",()=>Guard(()=>TrustDocument(source,Selected(),dialog,Commit)),"\uE71B");
+            var link=ButtonFor("ربط الأشهر المحددة بكتاب",()=>Guard(()=>TrustDocument(source,Selected(),dialog,Commit)),FluentIcons.Link);
             var linked=new ComboBox{DisplayMemberPath="Title",MinWidth=160};
             var preview=PreviewButton("الكتاب المرتبط",()=>{
                 var b=(A.ArchiveBook)linked.SelectedItem;

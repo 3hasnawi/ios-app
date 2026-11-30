@@ -17,7 +17,7 @@ public partial class MainWindow
     }
     Button PreviewButton(string title,Func<Task<byte[]>> prepare,Func<bool>? current=null,string caption="معاينة الكشف",Func<byte[]>? excel=null,bool primary=false)
     {
-        Button button = ButtonFor(caption,()=>{}, "\uE890",primary);
+        Button button = ButtonFor(caption,()=>{}, FluentIcons.Eye,primary);
         button.Click += async (_,_) => {
             button.IsEnabled = false;
             try {
@@ -57,7 +57,7 @@ public partial class MainWindow
     {
         var dialog=new Window{Title=title,Owner=owner,MaxHeight=SystemParameters.WorkArea.Height*.9,SizeToContent=SizeToContent.WidthAndHeight,WindowStartupLocation=WindowStartupLocation.CenterOwner,FlowDirection=FlowDirection.RightToLeft};
         var stack=Column(Text(title,19,true));foreach(var f in fields)stack.Children.Add(f);
-        stack.Children.Add(Bar(ButtonFor(accept,()=>dialog.DialogResult=true,"\uE73E",true),ButtonFor("إلغاء",()=>dialog.DialogResult=false)));
+        stack.Children.Add(Bar(ButtonFor(accept,()=>dialog.DialogResult=true,FluentIcons.Checkmark,true),ButtonFor("إلغاء",()=>dialog.DialogResult=false)));
         dialog.Content=new ScrollViewer{Content=Box(stack),HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};return dialog.ShowDialog()==true;
     }
     string? auditFilter;
@@ -69,7 +69,7 @@ public partial class MainWindow
         var list=GridView(("اسم المنتسب","Name",1.4),("مصادر المطابقة","Sources",1.6));
         var results=new Grid();
         results.Children.Add(list);
-        var icon=Glyph("\uE721");
+        var icon=Glyph(FluentIcons.Search);
         icon.HorizontalAlignment=HorizontalAlignment.Center;
         var message=Text("",16,true);
         message.TextAlignment=TextAlignment.Center;
@@ -166,7 +166,7 @@ public partial class MainWindow
                     var rows = list.ItemsSource.Cast<A.SalaryReviewRow>().Select(r=>new object?[]{r.Kind,r.Name,r.Detail,r.Before,r.After}).ToList();
                     var sheet = new Sheet(AuditName,AuditName+" · "+month+" · "+filter.SelectedItem,["الحالة","المنتسب","التفاصيل","السابق","الحالي"],rows,4,0,ShowTotal:false);
                     new ReportWindow(new Statement(ReportHeader(),[sheet])){Owner=this}.ShowDialog();
-                }),"\uE890");
+                }),FluentIcons.Eye);
                 var buttons=Bar(preview);DockPanel.SetDock(buttons,Dock.Top);dock.Children.Add(buttons);
                 filter.SelectionChanged+=(_,_)=>Draw();Draw();dock.Children.Add(list);CanvasArea.Children.Add(dock);Status.Text=string.Join("　·　",result.Notes.Prepend(result.Rows.Count+" حالة"));return;
             }
@@ -225,7 +225,7 @@ public partial class MainWindow
             var report=funding?.Report(A.ReportSheet.HeaderFor(snapshot),Store.IsFundingApproved(snapshot,funding))??await Task.Run(()=>WorkReports.Command(snapshot,month));
             if(page!=key||revision!=store.Active||(SelectedMonth?.Name??"")!=month)return;
             var panel=new DockPanel();
-            var reportBar=Bar(Text(month,18,true),ButtonFor("معاينة الكشف",()=>new ReportWindow(report){Owner=this}.ShowDialog(),"\uE890",true));
+            var reportBar=Bar(Text(month,18,true),ButtonFor("معاينة الكشف",()=>new ReportWindow(report){Owner=this}.ShowDialog(),FluentIcons.Eye,true));
             if(key==FundingName)FundingActions(snapshot,month,reportBar,funding);
             DockPanel.SetDock(reportBar,Dock.Top);panel.Children.Add(reportBar);
             var tabs=new TabControl();
@@ -318,7 +318,7 @@ public partial class MainWindow
             return Visible().Where(e=>keys.Contains(A.PersonProfiles.Key(e.Name))).ToArray();
         }
         g.SelectionMode=DataGridSelectionMode.Extended;g.SelectionUnit=DataGridSelectionUnit.FullRow;
-        var link=ButtonFor("ربط القيود الظاهرة للمحددين بكتاب",()=>Guard(()=>TrustDocument(s,SelectedPeople())),"\uE71B");link.IsEnabled=false;
+        var link=ButtonFor("ربط القيود الظاهرة للمحددين بكتاب",()=>Guard(()=>TrustDocument(s,SelectedPeople())),FluentIcons.Link);link.IsEnabled=false;
         var selectedPdf=new ContentControl();
         void UpdateSelection(){
             var entries=SelectedPeople();

@@ -29,8 +29,8 @@ internal static class DeskMessage
         var content = new DockPanel();
         if (image != MessageBoxImage.None) {
             var glyph = new TextBlock {
-                Text = image == MessageBoxImage.Warning ? "\uE7BA" : image == MessageBoxImage.Question ? "\uE897" : "\uE946",
-                FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+                Text = image == MessageBoxImage.Warning ? FluentIcons.Warning : image == MessageBoxImage.Question ? FluentIcons.QuestionCircle : FluentIcons.Info,
+                FontFamily = (FontFamily)Application.Current.FindResource("FluentRegular"),
                 FontSize = 19, Margin = new Thickness(0,0,10,0)
             };
             glyph.SetResourceReference(TextBlock.ForegroundProperty, image == MessageBoxImage.Warning ? "SystemFillColorCautionBrush" : "TextFillColorSecondaryBrush");

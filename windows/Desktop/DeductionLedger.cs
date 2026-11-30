@@ -45,7 +45,7 @@ public partial class MainWindow
         if(key>0){year.SelectedItem=(key/100).ToString();monthFilter.SelectedIndex=key%100;}
         if(review!=null)agency.SelectedItem=review.Agency;
 
-        export=HomeAction("معاينة",()=>_=EntityReport(),"\uE890",true);
+        export=HomeAction("معاينة",()=>_=EntityReport(),FluentIcons.Eye,true);
         export.IsEnabled=false;
         var tools=new Grid();
         AutomationProperties.SetAutomationId(tools,"ReportFilterRow");
@@ -59,10 +59,10 @@ public partial class MainWindow
             field.Margin=new Thickness(3,0,3,0);
             Grid.SetColumn(field,index);tools.Children.Add(field);
         }
-        Field("بحث في جميع الحقول","\uE721",search,1.9);
-        Field("جهة التنفيذ","\uE825",agency,1.3);
-        Field("السنة","\uE787",year,.75);
-        Field("الشهر","\uE8BF",monthFilter,1);
+        Field("بحث في جميع الحقول",FluentIcons.Search,search,1.9);
+        Field("جهة التنفيذ",FluentIcons.BuildingBank,agency,1.3);
+        Field("السنة",FluentIcons.CalendarLtr,year,.75);
+        Field("الشهر",FluentIcons.CalendarMonth,monthFilter,1);
         tools.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
         export.Height=38;export.MinWidth=76;export.VerticalAlignment=VerticalAlignment.Bottom;export.Margin=new Thickness(3,0,3,0);
         Grid.SetColumn(export,4);tools.Children.Add(export);
@@ -98,8 +98,8 @@ public partial class MainWindow
         var rename=new MenuItem{Header="توحيد تسمية جهة التنفيذ"};
         rename.Click+=(_,_)=>Guard(()=>RenameAgency());
         agency.ContextMenu=new ContextMenu{Items={rename}};
-        previous=HomeAction("السابق",()=>{offset=Math.Max(0,offset-PageSize);_=LoadGrid();},"\uE76C");
-        next=HomeAction("التالي",()=>{offset+=PageSize;_=LoadGrid();},"\uE76B");
+        previous=HomeAction("السابق",()=>{offset=Math.Max(0,offset-PageSize);_=LoadGrid();},FluentIcons.ChevronRight);
+        next=HomeAction("التالي",()=>{offset+=PageSize;_=LoadGrid();},FluentIcons.ChevronLeft);
         previous.IsEnabled=next.IsEnabled=false;
         previous.Visibility=next.Visibility=Visibility.Collapsed;
         footer=Text("",12);
@@ -112,9 +112,9 @@ public partial class MainWindow
             cell.Children.Add(value);cell.Margin=new Thickness(4,0,6,0);metrics.Children.Add(cell);
             return value;
         }
-        ledgerTotal=Metric("مجموع الاستقطاعات","\uE8C7");
-        ledgerPeople=Metric("المنتسبون","\uE716");
-        ledgerCount=Metric("القيود","\uE8FD");
+        ledgerTotal=Metric("مجموع الاستقطاعات",FluentIcons.Money);
+        ledgerPeople=Metric("المنتسبون",FluentIcons.People);
+        ledgerCount=Metric("القيود",FluentIcons.TextBulletListLtr);
         var band=new DockPanel();DockPanel.SetDock(pager,Dock.Left);band.Children.Add(pager);band.Children.Add(metrics);
         var bottom=Box(band,"SystemFillColorSuccessBackgroundBrush");bottom.Padding=new Thickness(5,2,5,2);
         DockPanel.SetDock(bottom,Dock.Bottom);dock.Children.Add(bottom);
@@ -255,7 +255,7 @@ public partial class MainWindow
         var refs=Choices([]);var start=Choices([]);var end=Choices([]);
         var dialog=new Window{Owner=owner??this,Title="كشف استقطاع منتسب",FlowDirection=FlowDirection.RightToLeft,Width=Math.Min(800,SystemParameters.WorkArea.Width*.94),
             SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner};
-        var preview=ButtonFor("معاينة الكشف",()=>dialog.DialogResult=true,"\uE890",true);
+        var preview=ButtonFor("معاينة الكشف",()=>dialog.DialogResult=true,FluentIcons.Eye,true);
         string Reference()=>refs.SelectedIndex>0?(string)refs.SelectedItem:"";
         void SetPeriods(){
             var keys=Statement.EmployeeRows(records,row.Name,entities.SelectedItem as string??"",Reference())

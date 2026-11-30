@@ -32,14 +32,20 @@ public partial class MainWindow : Window
     private MonthInfo? SelectedMonth=>Period.SelectedItem as MonthInfo;
     private const string DeductionsName="الاستقطاعات", AgencyPage="جهات التنفيذ", EmployeePage="كشف استقطاعات منتسب", HistoryPage="بحث الاستقطاعات";
     const string ArchiveName="الأرشيف";
-    private static readonly (string Name,string Icon)[] Sections=[("الرئيسية","\uE80F"),(DeductionsName,"\uE8FD"),("التحويلات","\uE8AB"),("كشف البنك","\uE825"),(ArchiveName,"\uE8B7"),("الإعدادات","\uE713")];
+    private static readonly (string Name,string Icon,string Filled)[] Sections=[
+        ("الرئيسية",FluentIcons.Home,FluentIcons.HomeFilled),
+        (DeductionsName,FluentIcons.TextBulletListLtr,FluentIcons.TextBulletListLtrFilled),
+        ("التحويلات",FluentIcons.ArrowSwap,FluentIcons.ArrowSwapFilled),
+        ("كشف البنك",FluentIcons.BuildingBank,FluentIcons.BuildingBankFilled),
+        (ArchiveName,FluentIcons.FolderOpen,FluentIcons.FolderOpenFilled),
+        ("الإعدادات",FluentIcons.Settings,FluentIcons.SettingsFilled)];
     private static readonly (string Name,string Desc,string Icon)[] Cards=[
-        ("جهات التنفيذ","القيود والمبالغ حسب الجهة","\uEC06"),("كشف استقطاعات منتسب","الجهة والإضبارة والفترة","\uE77B"),
-        ("بحث الاستقطاعات","البحث والتصفية في سجل القيود","\uE721"),("كشف البنك","فترات المطابقة المحفوظة","\uE825"),
-        (TransfersName,"كتب المصارف ودفعات الشهر","\uE8AB"),(AuditName,"حالات المراجعة والتغييرات","\uEA8F"),
-        (TrustName,"المنتسبون وحالات الصرف","\uE77B"),(FundingName,"تفصيل المبالغ ومطابقتها","\uE825"),
-        (CommandName,"استقطاعات القيادة للشهر","\uE8A5"),(HealthName,"المشتركون والمبالغ غير المنتظمة","\uE95E"),(FundName,"الاستقطاعات حسب الفئة","\uE8A5"),
-        (GroupAgencyName,"قوائم الجهات ومجاميعها حسب كتاب التحويل","\uE8A5"),(FoodName,"عقد الإطعام وتفاصيل النسبة","\uE8EA")];
+        ("جهات التنفيذ","القيود والمبالغ حسب الجهة",FluentIcons.Building),("كشف استقطاعات منتسب","الجهة والإضبارة والفترة",FluentIcons.Person),
+        ("بحث الاستقطاعات","البحث والتصفية في سجل القيود",FluentIcons.Search),("كشف البنك","فترات المطابقة المحفوظة",FluentIcons.BuildingBank),
+        (TransfersName,"كتب المصارف ودفعات الشهر",FluentIcons.ArrowSwap),(AuditName,"حالات المراجعة والتغييرات",FluentIcons.Alert),
+        (TrustName,"المنتسبون وحالات الصرف",FluentIcons.Person),(FundingName,"تفصيل المبالغ ومطابقتها",FluentIcons.BuildingBank),
+        (CommandName,"استقطاعات القيادة للشهر",FluentIcons.Document),(HealthName,"المشتركون والمبالغ غير المنتظمة",FluentIcons.HeartPulse),(FundName,"الاستقطاعات حسب الفئة",FluentIcons.Document),
+        (GroupAgencyName,"قوائم الجهات ومجاميعها حسب كتاب التحويل",FluentIcons.Document),(FoodName,"عقد الإطعام وتفاصيل النسبة",FluentIcons.Phone)];
     private List<string> pins=Cards.Take(4).Select(x=>x.Name).ToList();
     private readonly DispatcherTimer debounce=new(){Interval=TimeSpan.FromMilliseconds(220)};
     private int generation,offset;private const int PageSize=150;
@@ -87,7 +93,7 @@ public partial class MainWindow : Window
     {
         store=source;appearance=Appearance.Read(store.Root);appearance.Apply();InitializeComponent();
         foreach(var section in Sections){
-            var button=new Button{Content=section.Name,DataContext=section.Icon};
+            var button=new Button{Content=section.Name,DataContext=new { section.Icon, section.Filled }};
             AutomationProperties.SetName(button,section.Name);
             button.Click+=(_,_)=>ShowPage(section.Name);
             Nav.Children.Add(button);
@@ -115,7 +121,7 @@ public partial class MainWindow : Window
         text.SetResourceReference(TextBlock.FontSizeProperty,Appearance.FontKey(size));return text;
     }
     static TextBlock Glyph(string s,string? color=null){
-        var glyph=new TextBlock{Text=s,FontFamily=new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),FontSize=20,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(5,0,6,0)};
+        var glyph=new TextBlock{Text=s,FlowDirection=FlowDirection.LeftToRight,FontWeight=FontWeights.Normal,FontFamily=(FontFamily)Application.Current.FindResource("FluentRegular"),FontSize=20,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(5,0,6,0)};
         if(color!=null)glyph.Foreground=BrushOf(color);else glyph.SetResourceReference(TextBlock.ForegroundProperty,"TextFillColorSecondaryBrush");
         return glyph;
     }
@@ -229,9 +235,9 @@ public partial class MainWindow : Window
         void Draw(){body.Children.Clear();foreach(var name in pending.Concat(Cards.Select(c=>c.Name).Except(pending)).ToArray()){
             var check=new CheckBox{Content=name,IsChecked=pending.Contains(name),Width=200,VerticalAlignment=VerticalAlignment.Center};
             check.Click+=(_,_)=>{if(check.IsChecked==true)pending.Add(name);else pending.Remove(name);Draw();};
-            var up=ButtonFor("↑",()=>{var i=pending.IndexOf(name);(pending[i-1],pending[i])=(pending[i],pending[i-1]);Draw();});up.IsEnabled=pending.IndexOf(name)>0;
-            var down=ButtonFor("↓",()=>{var i=pending.IndexOf(name);(pending[i+1],pending[i])=(pending[i],pending[i+1]);Draw();});down.IsEnabled=pending.Contains(name)&&pending.IndexOf(name)<pending.Count-1;body.Children.Add(Bar(check,up,down));}
-            body.Children.Add(ButtonFor("حفظ التخصيص",()=>dialog.DialogResult=true,"\uE74E",true));}
+            var up=ButtonFor("تحريك لأعلى",()=>{var i=pending.IndexOf(name);(pending[i-1],pending[i])=(pending[i],pending[i-1]);Draw();});up.Content=Glyph(FluentIcons.ArrowUp);up.ToolTip="تحريك لأعلى";up.IsEnabled=pending.IndexOf(name)>0;
+            var down=ButtonFor("تحريك لأسفل",()=>{var i=pending.IndexOf(name);(pending[i+1],pending[i])=(pending[i],pending[i+1]);Draw();});down.Content=Glyph(FluentIcons.ArrowDown);down.ToolTip="تحريك لأسفل";down.IsEnabled=pending.Contains(name)&&pending.IndexOf(name)<pending.Count-1;body.Children.Add(Bar(check,up,down));}
+            body.Children.Add(ButtonFor("حفظ التخصيص",()=>dialog.DialogResult=true,FluentIcons.Save,true));}
         Draw();if(dialog.ShowDialog()==true)Guard(()=>{SavePins(pending);ShowPage(page);});
     }
     Button BackupLocationButton(bool upload)
@@ -240,7 +246,7 @@ public partial class MainWindow : Window
         MenuAction(menu,"OneDrive",()=>OpenWorkspaceSync(upload));
         MenuAction(menu,"محلي",()=>{if(upload)ExportBackup();else _=ImportBackup();});
         MenuAction(menu,"عبر الواي فاي",()=>OpenWiFiBackup(upload));
-        var button=ButtonFor(upload?"رفع نسخة":"استيراد نسخة",()=>menu.IsOpen=true,upload?"\uE898":"\uE896",upload);
+        var button=ButtonFor(upload?"رفع نسخة":"استيراد نسخة",()=>menu.IsOpen=true,upload?FluentIcons.ArrowUpload:FluentIcons.ArrowDownload,upload);
         menu.PlacementTarget=button;
         button.ContextMenu=menu;
         button.IsEnabled=!upload || store.Active!=null;
@@ -269,11 +275,11 @@ public partial class MainWindow : Window
         var entries=store.Books();var dock=new DockPanel();CanvasArea.Children.Add(dock);
         var picker=Choices(new[]{"كل الأشهر"}.Concat(entries.Select(b=>b.Month).Distinct()));
         var searchBook=new TextBox();
-        var add=ButtonFor("إضافة كتاب موقّع",()=>Guard(ImportSigned),"\uE710");
+        var add=ButtonFor("إضافة كتاب موقّع",()=>Guard(ImportSigned),FluentIcons.Add);
         add.IsEnabled=store.Active!=null && months.Count>0;
         var scan=ButtonFor("مسح كتاب بالسكنر",()=>Guard(()=>{
             if(ArchiveScanner.Scan(this) is {} pdf)ArchiveSigned("كتاب موقّع",()=>pdf);
-        }),"\uE8FE");scan.IsEnabled=add.IsEnabled;
+        }),FluentIcons.Scan);scan.IsEnabled=add.IsEnabled;
         var top=FilterBar(("ابحث عن كتاب أو جهة أو شهر",searchBook,1),("شهر الكتاب",picker,0),("",add,0),("",scan,0));
         DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
         var list=GridView(("اسم الكتاب","Title",2.3),("الجهة","Agency",1.5),("الشهر","Month",1),("الصفحات","Pages",.6));
@@ -282,9 +288,9 @@ public partial class MainWindow : Window
             var name=string.Concat(book.Title.Select(c=>Path.GetInvalidFileNameChars().Contains(c)?' ':c)).Trim();
             var dialog=new SaveFileDialog{Filter="ملف الكتاب|*.pdf",FileName=name};
             if(dialog.ShowDialog(this)==true){store.SaveBook(book,dialog.FileName);Status.Text="تم حفظ ملف الكتاب الأصلي.";}
-        }),"\uE74E",true);
+        }),FluentIcons.Save,true);
         bool opening=false;
-        var preview=ButtonFor("معاينة الكتاب",()=>{},"\uE890");
+        var preview=ButtonFor("معاينة الكتاب",()=>{},FluentIcons.Eye);
         preview.Click+=async (_,_)=>{
             if(opening || list.SelectedItem is not ArchivedBook book)return;
             opening=true;preview.IsEnabled=false;
@@ -393,6 +399,14 @@ public partial class MainWindow : Window
             foreach(var button in buttons){
                 var label=(TextBlock)button.Template.FindName("Label",button);
                 var icon=(Border)button.Template.FindName("IconSlot",button);
+                var glyph=(TextBlock)icon.Child;
+                var section=Sections.Single(row=>row.Name==(string)button.Content);
+                bool selected=AutomationProperties.GetItemStatus(button)=="القسم الحالي";
+                var family=(FontFamily)FindResource(selected?"FluentFilled":"FluentRegular");
+                if(!glyph.FontFamily.Equals(family) || glyph.Text!=(selected?section.Filled:section.Icon) ||
+                    !new Typeface(glyph.FontFamily,FontStyles.Normal,FontWeights.Normal,FontStretches.Normal).TryGetGlyphTypeface(out var face) ||
+                    !face.CharacterToGlyphMap.ContainsKey(char.ConvertToUtf32(glyph.Text,0)))
+                    throw new InvalidDataException("تعذّر تحميل أيقونة القسم من حزمة Fluent.");
                 static double Center(FrameworkElement e)=>e.PointToScreen(new Point(e.ActualWidth/2,e.ActualHeight/2)).X;
                 double mid=Center(button),iconX=Center(icon),tolerance=VisualTreeHelper.GetDpi(button).DpiScaleX;
                 if(label.IsVisible==compact || (compact?Math.Abs(iconX-mid)>tolerance:
@@ -495,8 +509,8 @@ public partial class MainWindow : Window
                     UpdateLayout();
                     var date=Controls<DatePicker>(CanvasArea).Single();
                     CheckBatchToolbar("CSV","معاينة كتاب المجموعة","تعديل الحساب وربط الجهة");
-                    if(FindAction(TransferIcons,"معاينة كتاب المجموعة").Content is not TextBlock {Text:"\uE890"} ||
-                        FindAction(TransferIcons,"تعديل الحساب وربط الجهة").Content is not TextBlock {Text:"\uE713"})
+                    if(FindAction(TransferIcons,"معاينة كتاب المجموعة").Content is not TextBlock {Text:FluentIcons.Eye} ||
+                        FindAction(TransferIcons,"تعديل الحساب وربط الجهة").Content is not TextBlock {Text:FluentIcons.Settings})
                         throw new InvalidDataException("لم تظهر العين والترس في شريط الدفعة.");
                     var transferTable=Controls<DataGrid>(CanvasArea).Single();
                     if(transferTable.Parent is not Grid tableArea || transferTable.ActualWidth<tableArea.ActualWidth-3)
@@ -847,7 +861,7 @@ public partial class MainWindow : Window
                             CheckBankRail("خيارات");
                             var label=VisualLabels(savedPeriod).Single(t=>t.Text==DisplayNumerals.Format(shown.Range));
                             var bounds=label.TransformToAncestor(savedPeriod).TransformBounds(new Rect(label.RenderSize));
-                            var arrow=VisualLabels(savedPeriod).Single(t=>t.Text=="\uE70D");
+                            var arrow=VisualLabels(savedPeriod).Single(t=>t.Text==FluentIcons.ChevronDown);
                             var arrowBounds=arrow.TransformToAncestor(savedPeriod).TransformBounds(new Rect(arrow.RenderSize));
                             if(bounds.Left<0 || bounds.Right>savedPeriod.ActualWidth+1 || bounds.IntersectsWith(arrowBounds) || label.ActualWidth+1<label.DesiredSize.Width)
                                 throw new InvalidDataException("مدى الفترة المحفوظة لا يظهر كاملاً في حقل الاختيار.");
@@ -864,7 +878,7 @@ public partial class MainWindow : Window
                 bool editable=items.ContainsKey("اعتماد الفترة");
                 if(editable!=Controls<Button>(toolbar).Any(btn=>AutomationProperties.GetName(btn)=="إضافة حركة") ||
                     editable!=items.ContainsKey("تعديل الفترة") || editable==items.ContainsKey("إلغاء الاعتماد") ||
-                    items.Values.Any(item=>item.Icon is not TextBlock { Width:22,Height:22,FontSize:16 }))
+                    items.Values.Any(item=>item.Icon is not TextBlock { Width:22,Height:22,FontSize:20 }))
                     throw new InvalidDataException("أوامر المطابقة أو أيقوناتها لا تطابق حالة الفترة.");
                 menu.IsOpen=false;
                 await CheckPreview();

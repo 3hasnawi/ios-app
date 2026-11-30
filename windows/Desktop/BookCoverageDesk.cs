@@ -27,7 +27,7 @@ public partial class MainWindow
                 Deferred=Arabic.Money(r.Deferred),Difference=Arabic.Money(r.Difference),Note=string.Join("، ",r.Notes.Distinct())}).ToArray();
             if(table.Items.Count>0)table.SelectedIndex=0;
         }
-        var filter=ButtonFor("كل البنود",()=>{},"");
+        var filter=ButtonFor("كل البنود",()=>{},FluentIcons.Filter);
         filter.Click+=(_,_)=>{
             all=!all;
             var title=all?"تحتاج مراجعة":"كل البنود";
@@ -40,9 +40,9 @@ public partial class MainWindow
         var detail=ButtonFor("تفاصيل الاحتساب",()=>DeskMessage.Show(this,string.Join("\n",new[]{
             "مجموع كشف البنك　"+Arabic.Money(bank.BankTotal),"رواتب البطاقة　− "+Arabic.Money(bank.Card),
             "الإجازات المتراكمة　− "+Arabic.Money(bank.Manual.AccumulatedLeave),"المكافآت　− "+Arabic.Money(bank.Manual.EmployeeRewards),
-            "القائمة المنفردة　− "+Arabic.Money(bank.Manual.SingleList),"المطلوب تغطيته　"+Arabic.Money(report.Required)}),"تفاصيل الاحتساب"),"");
+            "القائمة المنفردة　− "+Arabic.Money(bank.Manual.SingleList),"المطلوب تغطيته　"+Arabic.Money(report.Required)}),"تفاصيل الاحتساب"),FluentIcons.Calculator);
         AddBatchAction(TransferActions,detail);
-        var fix=ButtonFor("مراجعة الجهة",()=>{},"");AddBatchAction(TransferActions,fix);
+        var fix=ButtonFor("مراجعة الجهة",()=>{},FluentIcons.Link);AddBatchAction(TransferActions,fix);
         A.TransferEntry? Selected(){
             if(table.SelectedValue is not BookCoverage.Line line)return null;
             return plan.Entries.FirstOrDefault(e=>e.Id==line.Key);
@@ -58,9 +58,14 @@ public partial class MainWindow
             ChooseBookForEntry(source,entry,plan.Entries.Where(e=>e.Group==A.TransferGroup.Anbar).ToArray());
         });
         DrawRows();Update();
-        footer.Text=report.Complete?"✓ جميع المبالغ مغطّاة":string.Join("　·　",new[]{"تحتاج المطابقة إلى مراجعة",
+        footer.Text=report.Complete?"جميع المبالغ مغطّاة":string.Join("　·　",new[]{"تحتاج المطابقة إلى مراجعة",
             report.Excess>0?"زيادة "+Arabic.Money(report.Excess):""}.Concat(report.Warnings).Where(x=>x.Length>0));
         footer.ToolTip="تعرض المطابقة توزيع المبالغ على الكتب. يُتابع تنفيذ الحوالات بصورة مستقلة.";
-        if(report.Complete)footer.Foreground=System.Windows.Media.Brushes.ForestGreen;
+        if(report.Complete){
+            footer.SetResourceReference(TextBlock.ForegroundProperty,"SystemFillColorSuccessBrush");
+            var mark=new System.Windows.Documents.Run(FluentIcons.Checkmark+" "){
+                FontFamily=(System.Windows.Media.FontFamily)FindResource("FluentRegular"),FontWeight=FontWeights.Normal};
+            footer.Inlines.InsertBefore(footer.Inlines.FirstInline!,mark);
+        }
     }
 }

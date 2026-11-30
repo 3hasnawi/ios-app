@@ -69,7 +69,7 @@ public partial class MainWindow
                 source=saved;template=Store.LetterLibrary(saved).Single(t=>t.Id==template.Id);
             },prepare:AmountReady);
         }
-        var create=ButtonFor("إنشاء كتاب مخصص",()=>EditTransferTemplate(s,month,"custom",new A.LetterTemplate{Title="كتاب مخصص"}),"\uE710",true);
+        var create=ButtonFor("إنشاء كتاب مخصص",()=>EditTransferTemplate(s,month,"custom",new A.LetterTemplate{Title="كتاب مخصص"}),FluentIcons.Add,true);
         AddBatchAction(TransferActions,create,"كتاب جديد");
         var options=OptionsButton(menu=>{
             if(Selected() is not {} t)return;
@@ -80,7 +80,7 @@ public partial class MainWindow
             });
         });
         AddBatchAction(TransferActions,options);
-        var preview=TransferIcon("معاينة الكتاب المحدد","\uE890",Preview);
+        var preview=TransferIcon("معاينة الكتاب المحدد",FluentIcons.Eye,Preview);
         TransferIcons.Children.Add(preview);
         void Selection(){
             var selected=Selected();

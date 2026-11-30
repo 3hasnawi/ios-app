@@ -53,7 +53,7 @@ public partial class MainWindow
         var dialog=new Window{Owner=this,Title="تحديث برنامج الحسابات",Width=490,Height=370,MinWidth=320,MinHeight=230,WindowStartupLocation=WindowStartupLocation.CenterOwner,FlowDirection=FlowDirection.RightToLeft};
         var notes=Text(release.Notes.Trim(),15);var status=Text("احفظ تعديلاتك قبل التثبيت. سيُغلق التطبيق بعد اكتمال التنزيل.",14);
         var progress=new ProgressBar{Minimum=0,Maximum=100,Height=8,Visibility=Visibility.Collapsed,Margin=new Thickness(2,8,2,8)};
-        var install=ButtonFor("تنزيل وتثبيت",()=>{},"\uE896",true);var back=ButtonFor("لاحقاً",dialog.Close);
+        var install=ButtonFor("تنزيل وتثبيت",()=>{},FluentIcons.ArrowDownload,true);var back=ButtonFor("لاحقاً",dialog.Close);
         var dock=new DockPanel{Margin=new Thickness(14)};
         var header=Text("إصدار ويندوز "+WindowsRelease.DisplayVersion(release.Version)+"　·　"+(release.Bytes/1048576d).ToString("N1")+" ميغابايت",18,true);
         DockPanel.SetDock(header,Dock.Top);dock.Children.Add(header);

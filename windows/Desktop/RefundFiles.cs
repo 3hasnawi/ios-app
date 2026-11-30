@@ -41,7 +41,7 @@ public partial class MainWindow
         picker.SelectedIndex=Array.FindIndex(saved.ToArray(),b=>b.Id==batch.Id);
         picker.SelectionChanged+=(_,_)=>{if(picker.SelectedIndex>=0)RefundFiles(source,month,saved[picker.SelectedIndex],saved);};
         var actions=TransferActions;actions.Children.Clear();
-        AddBatchAction(actions,ButtonFor("دفعة جديدة",()=>_=OpenRefundEditor(source,month,null,latestDraft:true),"\uE710",true));
+        AddBatchAction(actions,ButtonFor("دفعة جديدة",()=>_=OpenRefundEditor(source,month,null,latestDraft:true),FluentIcons.Add,true));
         AddBatchAction(actions,OptionsButton(menu=>{
             MenuAction(menu,"تعديل الدفعة",()=>_=OpenRefundEditor(source,month,batch));
             MenuAction(menu,"حذف الدفعة",()=>{
@@ -62,7 +62,7 @@ public partial class MainWindow
 
         var files=new Dictionary<string,Func<byte[]>>();
         var exportAll=ButtonFor("تصدير جميع الملفات",()=>_=SaveFile("إعادة مبالغ "+batch.Date.ToString("yyyy-MM-dd"),"zip",
-            ()=>Package(files.ToDictionary(x=>x.Key,x=>x.Value())),owner:owner),"\uE74E");
+            ()=>Package(files.ToDictionary(x=>x.Key,x=>x.Value())),owner:owner),FluentIcons.Save);
         AddBatchAction(actions,exportAll,"تصدير الكل");
         var summary=BatchMetrics(("مبلغ الدفعة",Arabic.Money(batch.People.Sum(p=>(decimal)p.Amount))),
             ("عدد المنتسبين",Arabic.Money(batch.People.Count)),
@@ -106,7 +106,7 @@ public partial class MainWindow
         }
         Button Preview(string name,Func<byte[]> create,Func<byte[]>? excel=null){
             files.Add(name+".pdf",create);
-            return Icon(PreviewButton(name,()=>Task.Run(create),caption:"معاينة "+name,excel:excel),"\uE890","معاينة "+name);
+            return Icon(PreviewButton(name,()=>Task.Run(create),caption:"معاينة "+name,excel:excel),FluentIcons.Eye,"معاينة "+name);
         }
 
         var rosterActions=Bar(Text("منتسبو الدفعة",16,true));
@@ -138,14 +138,14 @@ public partial class MainWindow
             files.Add(fileName+".csv",Create);
             var export=ButtonFor("تصدير CSV",()=>_=SaveFile(fileName,"csv",Create,owner:owner));
             AddRow(banks,bank.Name,Arabic.Money(bank.Total)+" د.ع　·　"+Arabic.Money(bank.People.Count)+" منتسب",
-                Icon(export,"\uE74E","تصدير CSV · "+bank.Name+" ("+bank.Code+")"));
+                Icon(export,FluentIcons.Save,"تصدير CSV · "+bank.Name+" ("+bank.Code+")"));
         }
         const string rosterName="قائمة منتسبي إعادة المبالغ";
         var sheet=batch.ListSheet(batch.Payer);
         rosterActions.Children.Add(Preview(rosterName,()=>A.ReportPdf.Generate([sheet],Fonts(),DateTime.Now),Excel));
         byte[] Excel()=>A.XlsxReport.Generate(sheet);
         files.Add(rosterName+".xlsx",Excel);
-        rosterActions.Children.Add(Icon(ButtonFor("تصدير Excel",()=>_=SaveFile(rosterName,"xlsx",Excel,owner:owner)),"\uE8A5","تصدير قائمة المنتسبين إلى Excel"));
+        rosterActions.Children.Add(Icon(ButtonFor("تصدير Excel",()=>_=SaveFile(rosterName,"xlsx",Excel,owner:owner)),FluentIcons.Document,"تصدير قائمة المنتسبين إلى Excel"));
         return layout;
     }
 }

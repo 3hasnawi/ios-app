@@ -52,7 +52,7 @@ public partial class MainWindow
         panel.Children.Add(picture);
         var progress=new ProgressBar{Minimum=0,Maximum=1,Height=6,Margin=new Thickness(0,8,0,6),Visibility=Visibility.Collapsed};
         panel.Children.Add(progress);
-        var start=ButtonFor("إظهار رمز الاقتران",()=>{},"\uE8EF");panel.Children.Add(start);
+        var start=ButtonFor("إظهار رمز الاقتران",()=>{},FluentIcons.QrCode);panel.Children.Add(start);
         var stop=new CancellationTokenSource();
         bool running=false,closed=false,installing=false;
         async Task Run()

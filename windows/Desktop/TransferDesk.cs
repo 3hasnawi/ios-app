@@ -49,7 +49,7 @@ public partial class MainWindow
         bool visible=IsTransferPage(route);
         TransferRail.Visibility=visible?Visibility.Visible:Visibility.Collapsed;
         if(!visible)return;
-        foreach(var (name,icon) in new[]{(CurrentTransfers,"\uE8A5"),(DeferredTransfers,"\uE823"),(RefundTransfers,"\uE8AB"),(CustomBooks,"\uE8F1")}){
+        foreach(var (name,icon) in new[]{(CurrentTransfers,FluentIcons.Document),(DeferredTransfers,FluentIcons.Clock),(RefundTransfers,FluentIcons.ArrowSwap),(CustomBooks,FluentIcons.Library)}){
             var tab=ButtonFor(name,()=>{if(page!=name || subpageBack!=null)ShowPage(name);},icon,route==name);
             AddBatchAction(TransferTabs,tab);
         }
@@ -83,7 +83,7 @@ public partial class MainWindow
         return button;
     }
 
-    static Button OptionsButton(Action<ContextMenu> populate,string glyph="\uE70D")
+    static Button OptionsButton(Action<ContextMenu> populate,string glyph=FluentIcons.ChevronDown)
     {
         var menu=new ContextMenu{FlowDirection=FlowDirection.RightToLeft};
         var button=ButtonFor("خيارات",()=>{
@@ -165,7 +165,7 @@ public partial class MainWindow
                     Text("استقطاعات الجهات والصندوق　"+Arabic.Money(split.Held-split.Guarantee)),Text("ضمان العقود　"+Arabic.Money(split.Guarantee))))return;
                 _=Working(()=>store.UpdateBatch(s,month,proposal),"حُفظت حالة الشهر.",()=>ShowPage(batch==null?DeferredTransfers:CurrentTransfers));
             }
-            change=ButtonFor(batch==null?"تأجيل استقطاعات العقود":"إلغاء التأجيل",()=>Guard(ChangeDeferral),"\uE823",batch==null);
+            change=ButtonFor(batch==null?"تأجيل استقطاعات العقود":"إلغاء التأجيل",()=>Guard(ChangeDeferral),FluentIcons.Clock,batch==null);
             change.IsEnabled=split!=null;
             if(batch==null){
                 AddBatchAction(actions,change);
@@ -350,7 +350,7 @@ public partial class MainWindow
                     _=SaveFile(filename,"csv",()=>A.GroupLetterPreparation.Prepare(plan,g,DateOnly.FromDateTime(day)).Csv,
                         batch==null?null:()=>store.UpdateBatch(s,month,prepared:marker,date:day),
                         batch==null?null:()=>ShowPage(route));
-                }),"\uE74E",true);
+                }),FluentIcons.Save,true);
                 AddBatchAction(actions,export);
             }
             if(batch!=null && g!=A.TransferGroup.Unresolved){
@@ -370,7 +370,7 @@ public partial class MainWindow
             }
             if(!held){
                 string label=batch==null?"تعديل الحساب وربط الجهة":"حسابات وربط التحويلات اللاحقة";
-                var gear=TransferIcon(label,"\uE713",()=>{
+                var gear=TransferIcon(label,FluentIcons.Settings,()=>{
                     var live=batch==null?plan:A.TransferPreparation.Prepare(s,month);
                     var selected=(table.SelectedItem as TransferRow)?.Entry;
                     TransferAccounts(s,live,live.Entries.FirstOrDefault(e=>e.Id==selected?.Id),batch!=null);
@@ -379,7 +379,7 @@ public partial class MainWindow
             }
             if(bankGroup){
                 var id=g==A.TransferGroup.Rafidain?"rafidain_group":"other_banks_group";
-                var preview=TransferIcon("معاينة كتاب المجموعة","\uE890",()=>{
+                var preview=TransferIcon("معاينة كتاب المجموعة",FluentIcons.Eye,()=>{
                     CheckSource();
                     var day=prepared??date.SelectedDate??throw new InvalidDataException("حدد تاريخ التحويل.");
                     var source=s;
@@ -391,7 +391,7 @@ public partial class MainWindow
                 });
                 preview.IsEnabled=rows.Length>0;TransferIcons.Children.Add(preview);
             }else if(branch){
-                var preview=TransferIcon("معاينة الكتاب المحدد","\uE890",()=>{
+                var preview=TransferIcon("معاينة الكتاب المحدد",FluentIcons.Eye,()=>{
                     CheckSource();
                     if(table.SelectedItem is TransferRow {Book:{} book})OpenIndividual(s,plan,batch,held,book,BookCommand.Preview);
                 });

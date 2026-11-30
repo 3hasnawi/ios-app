@@ -14,11 +14,10 @@ public partial class MainWindow
     static StackPanel SettingsHeading(string title,string glyph)
     {
         var icon=Glyph(glyph);AlignBatchIcon(icon);
-        icon.SetResourceReference(TextBlock.ForegroundProperty,"SystemFillColorSuccessBrush");
-        var tile=new Border{Child=icon,Width=28,Height=28,CornerRadius=new CornerRadius(6),Margin=new Thickness(0,0,6,0)};
-        tile.SetResourceReference(Border.BackgroundProperty,"SystemFillColorSuccessBackgroundBrush");
+        icon.FontSize=icon.Width=icon.Height=icon.LineHeight=24;
+        icon.Margin=new Thickness(0,0,6,0);
         var heading=new StackPanel{Orientation=Orientation.Horizontal};
-        heading.Children.Add(tile);heading.Children.Add(Text(title,16,true));
+        heading.Children.Add(icon);heading.Children.Add(Text(title,16,true));
         return heading;
     }
 
@@ -57,16 +56,16 @@ public partial class MainWindow
         AutomationProperties.SetName(section,"قسم الإعدادات");
         section.Margin=new Thickness(4,0,4,3);
         var metrics=new Grid();
-        var backup=BatchToolbar(SettingsHeading(titles[0],"\uE8B7"),metrics,
+        var backup=BatchToolbar(SettingsHeading(titles[0],FluentIcons.FolderOpen),metrics,
             SettingsActions(BackupLocationButton(true),BackupLocationButton(false)),150,335);
         AutomationProperties.SetName(backup,titles[0]);
         BackupDetails? details=null;
-        var space=ButtonFor("تفصيل المساحة",()=>{if(details!=null)ShowStorageBreakdown(details);},"\uE9F9");
+        var space=ButtonFor("تفصيل المساحة",()=>{if(details!=null)ShowStorageBreakdown(details);},FluentIcons.DataPie);
         space.IsEnabled=false;
         var archiveSize=active==null?"—":BackupSize(new FileInfo(store.Archive).Length);
         var lookup=active==null?"—":BackupSize(new FileInfo(Path.Combine(active,"lookup.db")).Length);
-        var storage=SettingsCard(titles[2],"\uEDA2",StorageRow("ملف النسخة الاحتياطية",archiveSize),
-            StorageRow("فهرس البحث المحلي",lookup),SettingsActions(space,ButtonFor("استيراد ملف بيانات",()=>_=ImportDataFile(),"\uE8B5")));
+        var storage=SettingsCard(titles[2],FluentIcons.Database,StorageRow("ملف النسخة الاحتياطية",archiveSize),
+            StorageRow("فهرس البحث المحلي",lookup),SettingsActions(space,ButtonFor("استيراد ملف بيانات",()=>_=ImportDataFile(),FluentIcons.DocumentArrowDown)));
         space.ToolTip="تفصيل حجم محتويات النسخة الاحتياطية";
         async Task ReadDetails(string revision){
             try{
@@ -92,7 +91,7 @@ public partial class MainWindow
         string LockHelp()=>deviceLock.Delay<0?"اختر مدة لتفعيل القفل وتعيين رمز PIN خاص بالتطبيق.":
             "يتطلب فتح التطبيق والعودة بعد Win+L رمز التطبيق. المدة تخص الانتقال إلى تطبيق آخر.";
         var lockStatus=Text(LockHelp(),14);
-        var changePin=ButtonFor("تغيير رمز التطبيق",()=>Guard(()=>deviceLock.Change(this,deviceLock.Delay,true)),"\uE72E");
+        var changePin=ButtonFor("تغيير رمز التطبيق",()=>Guard(()=>deviceLock.Change(this,deviceLock.Delay,true)),FluentIcons.LockClosed);
         changePin.IsEnabled=deviceLock.Delay>=0;
         lockTime.SelectionChanged+=(_,_)=>{
             if(lockTime.SelectedIndex<0 || !lockTime.IsEnabled)return;
@@ -108,9 +107,9 @@ public partial class MainWindow
                 changePin.IsEnabled=deviceLock.Delay>=0;lockTime.IsEnabled=true;
             }
         };
-        var security=SettingsCard(titles[3],"\uE72E",lockTime,changePin,lockStatus);
-        var update=SettingsCard(titles[4],"\uE895",StorageRow("الإصدار المثبّت",WindowsRelease.DisplayVersion(InstalledVersion)),
-            SettingsActions(ButtonFor("التحقق من تحديث",()=>_=CheckForUpdate(true),"\uE895")));
+        var security=SettingsCard(titles[3],FluentIcons.LockClosed,lockTime,changePin,lockStatus);
+        var update=SettingsCard(titles[4],FluentIcons.ArrowSync,StorageRow("الإصدار المثبّت",WindowsRelease.DisplayVersion(InstalledVersion)),
+            SettingsActions(ButtonFor("التحقق من تحديث",()=>_=CheckForUpdate(true),FluentIcons.ArrowSync)));
         Border[] cards=[backup,AppearanceSettings(),storage,security,update];
         var layout=new Grid();
         layout.ColumnDefinitions.Add(new(){Width=new GridLength(1.15,GridUnitType.Star)});
@@ -145,14 +144,14 @@ public partial class MainWindow
         Add("الكتب والمرفقات",details.Books);Add("حسابات الجهات",details.Accounts);Add("دفعات إعادة المبالغ",details.Refunds);
         Add("بيانات الأشهر",details.Months);Add("الإعدادات والدفاتر",details.Settings);Add("فهرس النسخة وبنية ZIP",details.Other);
         if(details.Trust is {} trust)Add("أمانات الرواتب",trust);
-        var content=Column(SettingsHeading("تفصيل المساحة","\uE9F9"),StorageRow("حجم النسخة الحالية",BackupSize(details.Total)),rows);
+        var content=Column(SettingsHeading("تفصيل المساحة",FluentIcons.DataPie),StorageRow("حجم النسخة الحالية",BackupSize(details.Total)),rows);
         if(details.Trust==null && details.TrustBeforeCompression>0)
             content.Children.Add(Text("من الإعدادات · أمانات الرواتب قبل الضغط   "+BackupSize(details.TrustBeforeCompression),13));
         content.Children.Add(Text("يُنقل ملف النسخة عند الحفظ. يُنشأ فهرس البحث محلياً عند فتح النسخة.",13));
         var dialog=new Window{Title="تفصيل المساحة",Owner=this,FlowDirection=FlowDirection.RightToLeft,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,SizeToContent=SizeToContent.Height,
             Width=Math.Min(580,Math.Min(ActualWidth-24,SystemParameters.WorkArea.Width)),ResizeMode=ResizeMode.NoResize};
-        var close=ButtonFor("إغلاق",()=>dialog.Close(),"\uE8BB");close.IsCancel=true;
+        var close=ButtonFor("إغلاق",()=>dialog.Close(),FluentIcons.Dismiss);close.IsCancel=true;
         content.Children.Add(SettingsActions(close));dialog.Content=Box(content);dialog.ShowDialog();
     }
 }

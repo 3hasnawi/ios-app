@@ -34,7 +34,7 @@ public partial class MainWindow
                 WindowStartupLocation=WindowStartupLocation.CenterOwner,FlowDirection=FlowDirection.RightToLeft};
             bool saving=false;
             var note=Text(A.TransferPreparation.ValidSwift(candidate.Bic)&&candidate.Bic.StartsWith(candidate.Iban.Substring(4,4)+"IQ") ? "" : "راجع عمود الرفرنس في الرواتب قبل إصدار ملفات المصرف.",14);
-            var save=ButtonFor("حفظ في المسودة",()=>{},"\uE74E",true);
+            var save=ButtonFor("حفظ في المسودة",()=>{},FluentIcons.Save,true);
             save.Click+=async (_,_)=>{
                 if(saving)return;
                 try{

@@ -1,0 +1,70 @@
+namespace AnbarPayroll.Desktop;
+
+// Microsoft Fluent UI System Icons, subset of fonts at revision a3de63245b4fa49c30e20d9838593a105affe774.
+// https://github.com/microsoft/fluentui-system-icons (MIT, see FluentSystemIcons-LICENSE.txt).
+public static class FluentIcons
+{
+    public const string Add = "\uF109";
+    public const string Alert = "\uF114";
+    public const string ArrowDown = "\uF148";
+    public const string ArrowDownload = "\uF150";
+    public const string ArrowLeft = "\uF15B";
+    public const string ArrowSwap = "\uF18E";
+    public const string ArrowSync = "\uF190";
+    public const string ArrowUp = "\uF19B";
+    public const string ArrowUpload = "\uF1A4";
+    public const string BookOpen = "\uE179";
+    public const string Briefcase = "\uF1FC";
+    public const string Building = "\uE20B";
+    public const string BuildingBank = "\uE20E";
+    public const string Calculator = "\uF20A";
+    public const string CalendarLtr = "\uE24E";
+    public const string CalendarMonth = "\uF22A";
+    public const string Checkmark = "\uF294";
+    public const string ChevronDoubleUp = "\uE32D";
+    public const string ChevronDown = "\uF2A3";
+    public const string ChevronLeft = "\uF2AA";
+    public const string ChevronRight = "\uF2B0";
+    public const string ChevronUp = "\uF2B6";
+    public const string Clock = "\uF2DD";
+    public const string Color = "\uF2F6";
+    public const string DataPie = "\uF344";
+    public const string Database = "\uE466";
+    public const string Dismiss = "\uF369";
+    public const string Document = "\uF378";
+    public const string DocumentArrowDown = "\uE4E0";
+    public const string Edit = "\uF3DD";
+    public const string Eye = "\uE5F2";
+    public const string Filter = "\uF406";
+    public const string FolderOpen = "\uF42F";
+    public const string HeartPulse = "\uE701";
+    public const string Home = "\uF481";
+    public const string Image = "\uF488";
+    public const string Info = "\uF4A3";
+    public const string Library = "\uE762";
+    public const string Link = "\uF4E4";
+    public const string LockClosed = "\uE78F";
+    public const string LockOpen = "\uE795";
+    public const string Money = "\uF54F";
+    public const string MoreHorizontal = "\uE824";
+    public const string Navigation = "\uF560";
+    public const string People = "\uF5A8";
+    public const string Person = "\uF5BD";
+    public const string Phone = "\uF5E1";
+    public const string QrCode = "\uE9EC";
+    public const string QuestionCircle = "\uF63D";
+    public const string Save = "\uF67F";
+    public const string Scan = "\uEA54";
+    public const string Search = "\uF68F";
+    public const string Settings = "\uF6AA";
+    public const string Shield = "\uF6BE";
+    public const string Star = "\uF70F";
+    public const string TextBulletListLtr = "\uECDA";
+    public const string Warning = "\uF869";
+    public const string HomeFilled = "\uF488";
+    public const string TextBulletListLtrFilled = "\uECD8";
+    public const string ArrowSwapFilled = "\uF18E";
+    public const string BuildingBankFilled = "\uE222";
+    public const string FolderOpenFilled = "\uF433";
+    public const string SettingsFilled = "\uF6B3";
+}

@@ -101,6 +101,6 @@ public partial class MainWindow
         }
         var example=new Border{Child=sample,Padding=new Thickness(8,3,8,3),Margin=new Thickness(2,6,2,0),CornerRadius=new CornerRadius(4)};
         example.SetResourceReference(Border.BackgroundProperty,"SystemFillColorSuccessBackgroundBrush");
-        return SettingsCard("المظهر والأرقام","\uE790",fields,example);
+        return SettingsCard("المظهر والأرقام",FluentIcons.Color,fields,example);
     }
 }

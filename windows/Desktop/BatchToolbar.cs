@@ -46,7 +46,7 @@ public partial class MainWindow
     static void AlignBatchIcon(TextBlock icon)
     {
         icon.Width=icon.Height=22;
-        icon.FontSize=16;
+        icon.FontSize=20;
         icon.LineHeight=22;
         icon.LineStackingStrategy=LineStackingStrategy.BlockLineHeight;
         icon.TextAlignment=TextAlignment.Center;

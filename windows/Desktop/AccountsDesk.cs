@@ -34,13 +34,13 @@ public partial class MainWindow
                 if(EditDirectoryAccount(snapshot,original) is {} saved)
                     workPageLoad=ShowAccountDirectory(searchBox.Text,saved);
             }
-            var add=ButtonFor("إضافة حساب",()=>Edit(null),"\uE710",true);
-            var edit=ButtonFor("تعديل الحساب",()=>{if(table.SelectedItem is A.ExecutionAccount row)Edit(row);},"\uE70F");
+            var add=ButtonFor("إضافة حساب",()=>Edit(null),FluentIcons.Add,true);
+            var edit=ButtonFor("تعديل الحساب",()=>{if(table.SelectedItem is A.ExecutionAccount row)Edit(row);},FluentIcons.Edit);
             var exportButton=ButtonFor("تصدير Excel",()=>{
                 var exportRows=visible;
                 string header=snapshot==null?A.ReportSheet.DefaultHeader:A.ReportSheet.HeaderFor(snapshot);
                 _=SaveFile(DirectoryName,"xlsx",()=>AccountDirectory.Excel(exportRows,header));
-            },"\uE74E");
+            },FluentIcons.Save);
             void Filter(){
                 var term=Arabic.Match(searchBox.Text);
                 var identifier=A.TransferPreparation.NormalizeAccount(searchBox.Text);
@@ -83,7 +83,7 @@ public partial class MainWindow
                 result=account;saving=false;dialog.DialogResult=true;
             }catch(Exception ex){feedback.Text=ex.Message;}
             finally{saving=false;if(dialog.IsVisible)dialog.IsEnabled=true;}
-        },"\uE74E",true);
+        },FluentIcons.Save,true);
         dialog.Closing+=(_,args)=>{if(saving)args.Cancel=true;};
         dialog.Content=new ScrollViewer{VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Content=Box(Column(
             Labeled("الجهة المستفيدة",entity,320),Labeled("المصرف والفرع",branch,320),Labeled("IBAN",iban,320),

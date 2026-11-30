@@ -20,9 +20,9 @@
             <Grid>
               <Grid.ColumnDefinitions><ColumnDefinition Width="3"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
               <Border Background="{TemplateBinding BorderBrush}" Height="20" CornerRadius="1.5"/>
-              <Border x:Name="IconSlot" Grid.ColumnSpan="2" Width="32" Height="32" CornerRadius="16" Background="#158ED6AC" BorderBrush="#3966A48A" BorderThickness="1" VerticalAlignment="Center" Margin="6,0" HorizontalAlignment="Left">
-                <TextBlock Text="{Binding}" FlowDirection="LeftToRight" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                           FontSize="20" TextAlignment="Center" VerticalAlignment="Center"/>
+              <Border x:Name="IconSlot" Grid.ColumnSpan="2" Width="32" Height="32" VerticalAlignment="Center" Margin="6,0" HorizontalAlignment="Left">
+                <TextBlock x:Name="NavigationGlyph" Text="{Binding Icon}" FontWeight="Normal" FlowDirection="LeftToRight" FontFamily="{StaticResource FluentRegular}"
+                           FontSize="24" TextAlignment="Center" VerticalAlignment="Center"/>
               </Border>
               <TextBlock x:Name="Label" Grid.ColumnSpan="2" Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}"
                          Margin="38,5" TextAlignment="Center" TextWrapping="Wrap" VerticalAlignment="Center"/>
@@ -31,6 +31,10 @@
                     BorderBrush="{TemplateBinding Foreground}" IsHitTestVisible="False"/>
           </Grid>
           <ControlTemplate.Triggers>
+            <Trigger Property="AutomationProperties.ItemStatus" Value="القسم الحالي">
+              <Setter TargetName="NavigationGlyph" Property="FontFamily" Value="{StaticResource FluentFilled}"/>
+              <Setter TargetName="NavigationGlyph" Property="Text" Value="{Binding Filled}"/>
+            </Trigger>
             <Trigger Property="Tag" Value="Compact">
               <Setter TargetName="Label" Property="Visibility" Value="Collapsed"/>
               <Setter TargetName="IconSlot" Property="HorizontalAlignment" Value="Center"/>
@@ -56,8 +60,8 @@
   <DockPanel>
     <Border x:Name="Brand" DockPanel.Dock="Top" BorderThickness="0,0,0,1" BorderBrush="#3F6157" Padding="0,0,0,16" Margin="0,0,0,12">
       <StackPanel>
-        <Border Width="30" Height="30" CornerRadius="8" BorderThickness="1" BorderBrush="#56766B" HorizontalAlignment="Center">
-          <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE736;" FontSize="18" Foreground="#D6E9DE"
+        <Border Width="30" Height="30" HorizontalAlignment="Center">
+          <TextBlock FontFamily="{StaticResource FluentRegular}" Text="{x:Static local:FluentIcons.BookOpen}" FontSize="18" Foreground="#D6E9DE"
                      VerticalAlignment="Center" TextAlignment="Center"/>
         </Border>
         <TextBlock Text="قسم الحسابات" FontSize="{DynamicResource UiFont23}" FontWeight="Bold" Foreground="White" TextAlignment="Center" Margin="0,7,0,0"/>
@@ -74,7 +78,7 @@
   <Grid.ColumnDefinitions><ColumnDefinition Width="40"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
   <Button x:Name="BackButton" Grid.Column="0" Height="40" Padding="0" Click="BackClick" IsEnabled="False"
           VerticalAlignment="Center" HorizontalContentAlignment="Center" ToolTip="الرجوع" AutomationProperties.Name="الرجوع">
-    <TextBlock FlowDirection="LeftToRight" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE72B;" FontSize="17"/>
+    <TextBlock FlowDirection="LeftToRight" FontFamily="{StaticResource FluentRegular}" Text="{x:Static local:FluentIcons.ArrowLeft}" FontSize="17"/>
   </Button>
 </Grid>
 <TextBlock Foreground="{DynamicResource TextFillColorPrimaryBrush}" x:Name="PageTitle" Grid.Column="1" FontWeight="Bold" FontSize="{DynamicResource UiFont19}" TextAlignment="Center" VerticalAlignment="Center"/>
@@ -83,11 +87,7 @@
          HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Hidden" IsHitTestVisible="False"
          RenderTransformOrigin=".5,.5" AutomationProperties.Name="جارٍ نقل بيانات OneDrive">
   <Viewbox.RenderTransform><RotateTransform x:Name="SyncTransferRotation"/></Viewbox.RenderTransform>
-  <Canvas Width="24" Height="24" FlowDirection="LeftToRight">
-    <Path Stroke="{DynamicResource SystemFillColorSuccessBrush}" StrokeThickness="2" StrokeStartLineCap="Round"
-          StrokeEndLineCap="Round" StrokeLineJoin="Round"
-          Data="M3,10 A9,9 0 0 1 18.2,5.5 L21,8 M21,3 V8 H16 M21,14 A9,9 0 0 1 5.8,18.5 L3,16 M3,21 V16 H8"/>
-  </Canvas>
+  <TextBlock Text="{x:Static local:FluentIcons.ArrowSync}" FontFamily="{StaticResource FluentRegular}" FontSize="24" Foreground="{DynamicResource SystemFillColorSuccessBrush}" FlowDirection="LeftToRight"/>
 </Viewbox>
 <ComboBox Grid.Column="2" x:Name="Period" Tag="WorkingMonth" ItemTemplate="{StaticResource DisplayNumberItem}" Height="40" HorizontalAlignment="Left" VerticalAlignment="Center"
           ToolTip="شهر العمل" AutomationProperties.Name="شهر العمل" SelectionChanged="PeriodChanged"/>

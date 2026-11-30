@@ -28,8 +28,8 @@ public partial class MainWindow
             dock.Children.Clear();
             content.Children.Clear();
             var menu=new UniformGrid{Rows=1,Columns=2,HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(4)};
-            AddBatchAction(menu,ButtonFor(MonthlyBank,()=>Select(false),"\uE825",!bankLedgerSelected));
-            AddBatchAction(menu,ButtonFor(BankLedger,()=>Select(true),"\uE73E",bankLedgerSelected));
+            AddBatchAction(menu,ButtonFor(MonthlyBank,()=>Select(false),FluentIcons.BuildingBank,!bankLedgerSelected));
+            AddBatchAction(menu,ButtonFor(BankLedger,()=>Select(true),FluentIcons.Checkmark,bankLedgerSelected));
             var actions=new UniformGrid{Rows=1,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(4)};
             var rail=new Grid();
             rail.ColumnDefinitions.Add(new(){Width=new GridLength(2,GridUnitType.Star)});
@@ -123,7 +123,7 @@ public partial class MainWindow
             string payerName=name.Text,accountNumber=iban.Text;
             _=Working(()=>store.SaveBankStatementSettings(source,month,edited,payerName,accountNumber),
                 "حُفظت إعدادات كشف حساب البنك.",()=>ShowPage("كشف البنك"));
-        }),"\uE713");
+        }),FluentIcons.Settings);
     }
 
     void MonthlyStatement(Grid host,UniformGrid actions,A.BackupSnapshot source,A.BankSummary summary,Func<bool> current)
@@ -151,7 +151,7 @@ public partial class MainWindow
                 var total=A.PayrollSpreadsheet.ParseMoney(amount.Text)??throw new InvalidDataException("راجع المبلغ النهائي.");
                 await Working(()=>store.ApproveContract(source,summary.Month,total),"اعتُمد ضمان العقود لهذا الشهر.",()=>ShowPage("كشف البنك"));
             }catch(Exception ex){Error(ex);}
-        },"\uEA18"),"ضمان العقود");
+        },FluentIcons.Shield),"ضمان العقود");
         AddBatchAction(actions,BankSettingsButton(source,summary.Month,summary.Manual,current));
         AddBatchAction(actions,PreviewButton(MonthlyBank+" - "+summary.Month,()=>Task.Run(()=>A.ReportPdf.Generate([sheet],Fonts(),DateTime.Now)),current,excel:()=>A.XlsxReport.Generate(sheet),primary:true));
         DockPanel.SetDock(head,Dock.Top);
@@ -196,7 +196,7 @@ public partial class MainWindow
                 if(editor.ShowDialog()==true)_=Save(editor.ResultPeriod!);
             }
             if(p==null){
-                AddBatchAction(ops,ButtonFor("فترة جديدة",NewPeriod,"\uE710",true));
+                AddBatchAction(ops,ButtonFor("فترة جديدة",NewPeriod,FluentIcons.Add,true));
                 metrics.Children.Add(Text("لا توجد فترات مطابقة محفوظة."));
                 detail.Visibility=Visibility.Collapsed;table.ItemsSource=null;return;
             }
@@ -243,18 +243,18 @@ public partial class MainWindow
                     var item=new MenuItem{Header=label,Icon=icon,IsEnabled=enabled};
                     item.Click+=(_,_)=>{if(StillSelected())Guard(action);};menu.Items.Add(item);
                 }
-                Item("فترة جديدة","\uE787",NewPeriod);
+                Item("فترة جديدة",FluentIcons.CalendarLtr,NewPeriod);
                 if(!p.IsConfirmed){
-                    Item("تعديل الفترة","\uE70F",()=>{
+                    Item("تعديل الفترة",FluentIcons.Edit,()=>{
                         var editor=new ReconciliationEditor(p,month){Owner=this};
                         if(editor.ShowDialog()==true)_=Save(editor.ResultPeriod!);
                     });
-                    Item("المبالغ المقترحة","\uE8FD",()=>_=AddSuggestion());
-                    Item("تعديل الحركة","\uE70F",()=>{if(table.SelectedItem is MovementView row)Edit(row.Item);},table.SelectedItem is MovementView);
+                    Item("المبالغ المقترحة",FluentIcons.TextBulletListLtr,()=>_=AddSuggestion());
+                    Item("تعديل الحركة",FluentIcons.Edit,()=>{if(table.SelectedItem is MovementView row)Edit(row.Item);},table.SelectedItem is MovementView);
                 }
-                Item(p.IsConfirmed?"إلغاء الاعتماد":"اعتماد الفترة",p.IsConfirmed?"\uE7A7":"\uE73E",Confirm);
-            },"\uE712"));
-            if(!p.IsConfirmed)AddBatchAction(ops,ButtonFor("إضافة حركة",()=>Edit(null),"\uE710",p.Movements.Count==0));
+                Item(p.IsConfirmed?"إلغاء الاعتماد":"اعتماد الفترة",p.IsConfirmed?FluentIcons.LockOpen:FluentIcons.Checkmark,Confirm);
+            },FluentIcons.MoreHorizontal));
+            if(!p.IsConfirmed)AddBatchAction(ops,ButtonFor("إضافة حركة",()=>Edit(null),FluentIcons.Add,p.Movements.Count==0));
             if(p.Movements.Count>0)AddBatchAction(ops,PreviewButton(title,Prepare,StillSelected,primary:true));
         }
         picker.SelectionChanged+=(_,_)=>Guard(Draw);Draw();

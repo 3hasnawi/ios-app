@@ -37,13 +37,13 @@ public partial class MainWindow
                     var month=salaries[months.SelectedIndex];
                     return Task.Run(()=>A.SalaryReportPdf.Generate([A.SalaryReports.Make(month,true,false)],Fonts(),Logo(),DateTime.Now));
                 },caption:"معاينة تقرير الراتب");
-                var image=ButtonFor("صورة القسيمة",()=>{},"\uEB9F");
+                var image=ButtonFor("صورة القسيمة",()=>{},FluentIcons.Image);
                 var menu=new ContextMenu{PlacementTarget=image,Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom,FlowDirection=FlowDirection.RightToLeft};
                 var saveImage=new MenuItem{Header="حفظ الصورة PNG"};var copyImage=new MenuItem{Header="نسخ الصورة"};
                 saveImage.Click+=(_,_)=>Guard(()=>PayslipImage.Save(salaries[months.SelectedIndex],window));
                 copyImage.Click+=(_,_)=>Guard(()=>Clipboard.SetImage(PayslipImage.Render(salaries[months.SelectedIndex])));
                 menu.Items.Add(saveImage);menu.Items.Add(copyImage);image.Click+=(_,_)=>menu.IsOpen=true;
-                var refund=ButtonFor("مبلغ الإعادة",()=>{},"\uE710");
+                var refund=ButtonFor("مبلغ الإعادة",()=>{},FluentIcons.Add);
                 refund.Click+=async (_,_)=>{refund.IsEnabled=false;try{await SearchRefund(profile.Name,salaries[months.SelectedIndex].Month,window);}finally{refund.IsEnabled=true;}};
                 var actions=Bar(months,preview,image,refund);DockPanel.SetDock(actions,Dock.Top);pane.Children.Add(actions);
                 var table=ProfileGrid(("البيان","Title",1),("القيمة","Value",1.4));pane.Children.Add(table);
@@ -62,7 +62,7 @@ public partial class MainWindow
             if(deductions.Count>0){
                 var grid=ProfileGrid(("الشهر","Month",1),("جهة التنفيذ","Agency",1.3),("المبلغ","Value",.7),("رقم وتاريخ الإضبارة","Reference",1.4));
                 grid.ItemsSource=deductions;
-                var preview=ButtonFor("كشف استقطاعات المنتسب",()=>Guard(()=>OpenEmployee(grid.SelectedItem as Deduction??deductions[0],Window.GetWindow(grid),deductions)),"\uE890");
+                var preview=ButtonFor("كشف استقطاعات المنتسب",()=>Guard(()=>OpenEmployee(grid.SelectedItem as Deduction??deductions[0],Window.GetWindow(grid),deductions)),FluentIcons.Eye);
                 var pane=new DockPanel();DockPanel.SetDock(preview,Dock.Top);pane.Children.Add(preview);pane.Children.Add(grid);
                 Tab("الاستقطاعات",pane);
             }

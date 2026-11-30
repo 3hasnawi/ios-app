@@ -93,13 +93,13 @@ public partial class MainWindow
                     if(DeskMessage.Show(syncDialog!,"ستُستبدل بيانات هذه الحاسبة، بما فيها الدفعات، ببيانات نسخة "+point.DateLabel+"، هل تريد المتابعة؟",
                         "استيراد نسخة",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes)
                         _=WorkspaceRun("backup-download",point);
-                },"\uE896"));
+                },FluentIcons.ArrowDownload));
             }
         }
         if(cloudFailed){
             string action=cloudUpload?"backup-upload":"history";
-            syncPanel.Children.Add(ButtonFor("إعادة المحاولة",()=>_=WorkspaceRun(action),"\uE895"));
-            syncPanel.Children.Add(ButtonFor("إعادة ربط الحساب",()=>_=WorkspaceRun(action,reconnect:true),"\uE77B"));
+            syncPanel.Children.Add(ButtonFor("إعادة المحاولة",()=>_=WorkspaceRun(action),FluentIcons.ArrowSync));
+            syncPanel.Children.Add(ButtonFor("إعادة ربط الحساب",()=>_=WorkspaceRun(action,reconnect:true),FluentIcons.Person));
         }
     }
     void SetSyncStatus(string message)

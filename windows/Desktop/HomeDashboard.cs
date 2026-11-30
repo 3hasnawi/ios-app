@@ -41,7 +41,7 @@ public partial class MainWindow
             if(step==1)bar.Children.Add(Text($"{page+1} / {pages}",12));
             string label=(step<0?"السابق":"التالي")+" · "+section;
             var button=HomeAction(label,()=>change(page+step));
-            button.Content=step<0?"❯":"❮";button.ToolTip=label;
+            button.Content=Glyph(step<0?FluentIcons.ChevronRight:FluentIcons.ChevronLeft);button.ToolTip=label;
             button.IsEnabled=page+step>=0 && page+step<pages;
             bar.Children.Add(button);
         }
@@ -113,8 +113,8 @@ public partial class MainWindow
         var body=Column(header,frame);body.VerticalAlignment=VerticalAlignment.Center;
         var card=Box(body);
         card.Padding=new Thickness(9,6,9,6);
-        var previous=HomeIcon("السابق · "+section,"\uE76C",()=>Move(-1));
-        var next=HomeIcon("التالي · "+section,"\uE76B",()=>Move(1));
+        var previous=HomeIcon("السابق · "+section,FluentIcons.ChevronRight,()=>Move(-1));
+        var next=HomeIcon("التالي · "+section,FluentIcons.ChevronLeft,()=>Move(1));
         Grid.SetColumn(next,2);
         frame.Children.Add(previous);frame.Children.Add(next);
         previous.VerticalAlignment=next.VerticalAlignment=VerticalAlignment.Center;
@@ -194,12 +194,12 @@ public partial class MainWindow
             Grid.SetColumn(cell,metrics.Children.Count);metrics.Children.Add(cell);
             return value;
         }
-        var deduction=Metric("إجمالي الاستقطاعات","\uE8FD");
-        var bank=Metric("مجموع كشف البنك","\uE825");
-        var employees=Metric("عدد المنتسبين","\uE716");
+        var deduction=Metric("إجمالي الاستقطاعات",FluentIcons.TextBulletListLtr);
+        var bank=Metric("مجموع كشف البنك",FluentIcons.BuildingBank);
+        var employees=Metric("عدد المنتسبين",FluentIcons.People);
         AutomationProperties.SetAutomationId(employees,"HomeEmployeeCount");
         string[] labels=["ضباط","مفوضون","مراتب","موظفون","عقود"];
-        string[] icons=["\uE734","","","\uE8D4","\uE8A5"];
+        string[] icons=[FluentIcons.Star,FluentIcons.ChevronDoubleUp,FluentIcons.ChevronUp,FluentIcons.Briefcase,FluentIcons.Document];
         var ranks=new UniformGrid{Columns=labels.Length,Rows=1};
         var rankMenus=new ContextMenu[labels.Length];
         var counts=labels.Select((label,i)=>{
@@ -209,16 +209,7 @@ public partial class MainWindow
             var chip=HomeAction("الرتب · "+label,()=>{if(menu.HasItems)menu.IsOpen=true;});
             chip.Background=bandFill;
             chip.BorderThickness=new Thickness(0);chip.Foreground=onBand;
-            FrameworkElement symbol;
-            if(i is 1 or 2){
-                var stripe=new System.Windows.Shapes.Path{
-                    Data=Geometry.Parse(i==1?"M1,6 L7,1 L13,6 M1,12 L7,7 L13,12":"M1,6 L7,1 L13,6"),
-                    Stroke=onBand,StrokeThickness=1.5,StrokeLineJoin=PenLineJoin.Round,
-                    HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
-                symbol=new Border{Width=22,Height=22,Child=stripe};
-            }else{
-                var glyph=Glyph(icons[i]);AlignBatchIcon(glyph);glyph.Foreground=onBand;symbol=glyph;
-            }
+            var symbol=Glyph(icons[i]);AlignBatchIcon(symbol);symbol.Foreground=onBand;
             var caption=Text(label,13);caption.Foreground=onBand;
             count.Foreground=onBand;count.Margin=new Thickness(4,0,4,0);
             var line=new StackPanel{Orientation=Orientation.Horizontal};
@@ -245,7 +236,7 @@ public partial class MainWindow
         panes.RowDefinitions.Add(new(){Height=new GridLength(0)});
         var pinArea=new DockPanel();
         var pinActions=new StackPanel{Orientation=Orientation.Horizontal};
-        var directory=HomeIcon("دليل الكشوف وتخصيصها","\uE700",()=>{});
+        var directory=HomeIcon("دليل الكشوف وتخصيصها",FluentIcons.Navigation,()=>{});
         directory.Click+=(_,_)=>OpenHomeDirectory(directory);
         pinActions.Children.Add(directory);
         var pager=new ContentControl();pinActions.Children.Add(pager);
@@ -283,15 +274,12 @@ public partial class MainWindow
                 button.Resources["GlassButtonRadius"]=new CornerRadius(15);
                 var label=Text(name,14,true);label.TextAlignment=TextAlignment.Center;label.TextWrapping=TextWrapping.NoWrap;label.TextTrimming=TextTrimming.CharacterEllipsis;
                 var icon=Glyph(card.Icon);AlignBatchIcon(icon);
-                icon.SetResourceReference(TextBlock.ForegroundProperty,"SystemFillColorSuccessBrush");
-                var mark=Box(icon,"SystemFillColorSuccessBackgroundBrush");mark.Width=mark.Height=29;mark.VerticalAlignment=VerticalAlignment.Center;
-                mark.Padding=new Thickness(1);mark.Margin=new Thickness(0);mark.CornerRadius=new CornerRadius(15);
-                mark.BorderThickness=new Thickness(1);mark.SetResourceReference(Border.BorderBrushProperty,"ControlStrokeColorDefaultBrush");
+                icon.FontSize=icon.Width=icon.Height=icon.LineHeight=24;
                 var row=new Grid();
                 row.ColumnDefinitions.Add(new(){Width=new GridLength(32)});
                 row.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
                 row.ColumnDefinitions.Add(new(){Width=new GridLength(32)});
-                Grid.SetColumn(label,1);row.Children.Add(mark);row.Children.Add(label);
+                Grid.SetColumn(label,1);row.Children.Add(icon);row.Children.Add(label);
                 button.Content=row;button.Height=tileHeight;button.ToolTip=name+" · "+card.Desc;
                 AutomationProperties.SetAutomationId(button,"HomePin-"+PinIds[name]);
                 int at=tiles.Children.Count;
@@ -314,9 +302,9 @@ public partial class MainWindow
             reviews.Children.Clear();
             void Add(ReviewSection section,string title,string icon,string? hint=null)=>reviews.Children.Add(
                 ReviewCard(title,icon,items.Where(item=>item.Section==section).ToArray(),hint??empty));
-            Add(ReviewSection.Payroll,"الرواتب","\uE8C7");
-            Add(ReviewSection.Deductions,"الاستقطاعات","\uE8FD");
-            Add(ReviewSection.Agencies,"جهات التنفيذ","\uEC06",agencyEmpty);
+            Add(ReviewSection.Payroll,"الرواتب",FluentIcons.Money);
+            Add(ReviewSection.Deductions,"الاستقطاعات",FluentIcons.TextBulletListLtr);
+            Add(ReviewSection.Agencies,"جهات التنفيذ",FluentIcons.Building,agencyEmpty);
         }
         DrawReviews([],month is {Key:>0}?"جارٍ تحميل الحالات…":"اختر شهراً لعرض الحالات.");
         // تظل اللوحتان قابلتين للوصول حتى عند تصغير نافذة ويندوز وتكبير خط النظام.
