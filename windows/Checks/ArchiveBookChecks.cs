@@ -20,11 +20,18 @@ static class ArchiveBookChecks
             }
             var order=BookImport.PageOrder(paths);
             check(order.SequenceEqual(new[]{paths[3],paths[1],paths[0],paths[2]}),"numeric archive page order");
+            // Put the landscape scan first, as if the user moved it above the cover.
+            (order[0],order[1])=(order[1],order[0]);
+            using(var wide=SKBitmap.Decode(BookImport.Thumbnail(order[0])))
+            using(var tall=SKBitmap.Decode(BookImport.Thumbnail(order[1])))
+                check(wide.GetPixel(4,71).Alpha>0 && wide.GetPixel(71,4).Alpha==0 &&
+                    tall.GetPixel(4,71).Alpha==0 && tall.GetPixel(71,4).Alpha>0,
+                    "thumbnail orientation follows the reordered landscape and portrait pages");
             var pdf=BookImport.Read(order);
             using(var document=PdfDocument.Open(pdf))
                 check(document.NumberOfPages==4 && document.GetPages().All(p=>p.GetImages().Count()==1) &&
-                    document.GetPage(2).Width>document.GetPage(2).Height && document.GetPage(1).Width<document.GetPage(1).Height,
-                    "four photos produce four ordered pages with portrait and landscape preserved");
+                    document.GetPage(1).Width>document.GetPage(1).Height && document.GetPage(2).Width<document.GetPage(2).Height,
+                    "four photos produce four manually reordered pages with portrait and landscape preserved");
             string ready=FileAt("ready.PDF");
             File.WriteAllBytes(ready,pdf);
             check(BookImport.Read([ready]).SequenceEqual(pdf) && !BookImport.Accepts([ready,paths[0]]) &&

@@ -69,9 +69,8 @@ public partial class MainWindow
     {
         if(!BookImport.Accepts(paths))throw new InvalidDataException("اختر ملف PDF واحداً أو مجموعة صور JPG للكتاب.");
         var ordered=BookImport.PageOrder(paths);
-        var pages=new ListBox{MaxHeight=114,Focusable=false,ItemsSource=ordered.Select((path,index)=>$"{index+1}　{Path.GetFileName(path)}")};
-        ArchiveSigned(Path.GetFileNameWithoutExtension(ordered[0]),()=>BookImport.Read(ordered),
-            ordered.Length>1?Labeled("ترتيب صفحات الكتاب",pages,370):null);
+        var pages=ordered.Length>1?Labeled("ترتيب الصفحات · اسحب المقبض للأعلى أو للأسفل",ArchivePageOrder(ordered),370):null;
+        ArchiveSigned(Path.GetFileNameWithoutExtension(ordered[0]),()=>BookImport.Read(ordered),pages);
     }
     void ArchiveSigned(string initialTitle,Func<byte[]> read,FrameworkElement? pages=null){
         var revision=store.Active;
