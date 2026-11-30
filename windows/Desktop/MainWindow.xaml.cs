@@ -340,6 +340,8 @@ public partial class MainWindow : Window
     {
         Directory.CreateDirectory(directory);
         var sample=store.Find(new()).First();
+        static Rect ScreenBounds(FrameworkElement item)=>new(item.PointToScreen(new Point()),
+            item.PointToScreen(new Point(item.ActualWidth,item.ActualHeight)));
         static IEnumerable<T> Controls<T>(DependencyObject root) where T:DependencyObject{
             if(root is T match)yield return match;
             foreach(var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
@@ -632,6 +634,15 @@ public partial class MainWindow : Window
                 var commands=Controls<Button>(CanvasArea).Select(AutomationProperties.GetName).ToArray();
                 var letters=commands.Where(n=>n.StartsWith("معاينة كتاب إعادة مبالغ")).ToArray();
                 var roster=Controls<DataGrid>(CanvasArea).Single(t=>AutomationProperties.GetName(t)=="منتسبو الدفعة");
+                UpdateLayout();
+                var cards=Controls<Border>(CanvasArea);
+                var letterBounds=ScreenBounds(cards.Single(c=>AutomationProperties.GetName(c)=="كتب الدفعة"));
+                var csvBounds=ScreenBounds(cards.Single(c=>AutomationProperties.GetName(c)=="ملفات المصارف · CSV"));
+                var rosterBounds=ScreenBounds(roster);
+                if(letterBounds.Height<=0 || csvBounds.Height<=0 || rosterBounds.Width<=0 ||
+                    csvBounds.Top<letterBounds.Bottom || rosterBounds.Right>Math.Min(letterBounds.Left,csvBounds.Left) ||
+                    rosterBounds.Top>=csvBounds.Top || rosterBounds.Bottom<csvBounds.Bottom-2)
+                    throw new InvalidDataException("يجب أن تكون كتب الدفعة فوق الملفات، وجدول المنتسبين إلى يسارهما بطول العمود.");
                 if(banks.Any(bank=>!commands.Contains("تصدير CSV · "+bank.Name+" ("+bank.Code+")")) ||
                     letters.Length!=banks.GroupBy(g=>g.Code=="RAFB").Count() || roster.Items.Count!=saved.People.Count ||
                     commands.Count(n=>n.StartsWith("تصدير CSV"))!=banks.Count)
@@ -846,7 +857,6 @@ public partial class MainWindow : Window
                         .Single(g=>AutomationProperties.GetAutomationId(g)=="BankSectionActions");
                     foreach(string label in names)FindAction(actions,label);
                     var tab=FindAction(CanvasArea,BankLedger);
-                    static Rect ScreenBounds(FrameworkElement item)=>new(item.PointToScreen(new Point()),item.PointToScreen(new Point(item.ActualWidth,item.ActualHeight)));
                     var tabBounds=ScreenBounds(tab);
                     Point? first=null;
                     foreach(Button button in actions.Children){

@@ -55,8 +55,8 @@ public partial class MainWindow
     Grid RefundDocumentPanel(RefundBatch batch,Func<bool,A.GroupLetterSettings> style,ComboBox picker,UniformGrid actions,Window owner)
     {
         var layout=new Grid();
-        layout.RowDefinitions.Add(new(){Height=GridLength.Auto});
-        layout.RowDefinitions.Add(new(){Height=GridLength.Auto});
+        layout.ColumnDefinitions.Add(new(){Width=new GridLength(2,GridUnitType.Star)});
+        layout.ColumnDefinitions.Add(new(){Width=new GridLength(3,GridUnitType.Star)});
         layout.RowDefinitions.Add(new(){Height=GridLength.Auto});
         layout.RowDefinitions.Add(new(){Height=new GridLength(1,GridUnitType.Star)});
 
@@ -67,16 +67,17 @@ public partial class MainWindow
         var summary=BatchMetrics(("مبلغ الدفعة",Arabic.Money(batch.People.Sum(p=>(decimal)p.Amount))),
             ("عدد المنتسبين",Arabic.Money(batch.People.Count)),
             ("المصارف",Arabic.Money(batch.People.Select(p=>A.TransferPreparation.NormalizeAccount(p.Iban)).Where(A.TransferPreparation.ValidIban).Select(iban=>iban.Substring(4,4)).Distinct().Count())));
-        layout.Children.Add(BatchToolbar(BatchField("الدفعات المحفوظة",picker),summary,null,180,265));
+        var toolbar=BatchToolbar(BatchField("الدفعات المحفوظة",picker),summary,null,180,265);
+        Grid.SetColumnSpan(toolbar,2);
+        layout.Children.Add(toolbar);
 
         var sections=new Grid();
-        sections.ColumnDefinitions.Add(new(){Width=new GridLength(2,GridUnitType.Star)});
-        sections.ColumnDefinitions.Add(new(){Width=new GridLength(3,GridUnitType.Star)});
+        sections.RowDefinitions.Add(new(){Height=GridLength.Auto});
+        sections.RowDefinitions.Add(new(){Height=new GridLength(1,GridUnitType.Star)});
         Grid.SetRow(sections,1);layout.Children.Add(sections);
-        sections.MaxHeight=180;
-        layout.SizeChanged+=(_,_)=>sections.MaxHeight=Math.Max(100,layout.ActualHeight*.44);
+        sections.SizeChanged+=(_,_)=>sections.RowDefinitions[0].MaxHeight=sections.ActualHeight/2;
 
-        StackPanel Section(int column,string title){
+        StackPanel Section(int rowIndex,string title){
             var body=new StackPanel();
             var content=new DockPanel();
             var heading=Text(title,16,true);DockPanel.SetDock(heading,Dock.Top);
@@ -84,7 +85,8 @@ public partial class MainWindow
             content.Children.Add(new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
             var card=Box(content);card.Padding=new Thickness(10,6,10,6);
-            Grid.SetColumn(card,column);sections.Children.Add(card);
+            AutomationProperties.SetName(card,title);
+            Grid.SetRow(card,rowIndex);sections.Children.Add(card);
             return body;
         }
         var letters=Section(0,"كتب الدفعة");
@@ -110,11 +112,16 @@ public partial class MainWindow
         }
 
         var rosterActions=Bar(Text("منتسبو الدفعة",16,true));
-        Grid.SetRow(rosterActions,2);layout.Children.Add(rosterActions);
+        var roster=new DockPanel{Margin=new Thickness(4)};
+        Grid.SetRow(roster,1);
+        Grid.SetColumn(roster,1);
+        layout.Children.Add(roster);
+        DockPanel.SetDock(rosterActions,Dock.Top);
+        roster.Children.Add(rosterActions);
         var table=GridView(("اسم المنتسب","Name",1.4),("المبلغ (د.ع)","Value",.85),("المصرف","Bank",1.55));
         AutomationProperties.SetName(table,"منتسبو الدفعة");
         table.Columns[1].SortMemberPath="Amount";
-        Grid.SetRow(table,3);layout.Children.Add(table);
+        roster.Children.Add(table);
 
         List<RefundBank> groups;
         try{groups=batch.Groups();}
