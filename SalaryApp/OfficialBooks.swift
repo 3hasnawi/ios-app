@@ -14,6 +14,7 @@ nonisolated struct OfficialBook: Codable, Sendable, Identifiable, Hashable {
     /// اسم الجهة محفوظ الآن ليسهل ربطه بكشفها لاحقًا.
     var entity: String?
     var number: String?
+    var searchFields: [String] { [title, number ?? "", month, entity ?? ""] }
     var entityKey: String? { entity.map(ArabicText.normalize) }
 }
 
@@ -21,7 +22,7 @@ enum OfficialBookError: LocalizedError {
     case invalidPages, invalidTitle, invalidMonth, damagedPDF, missingFile, unavailableCamera
     var errorDescription: String? {
         switch self {
-        case .invalidPages: tr("اختر كتابًا من صفحة إلى ثلاث صفحات.", "Scan one to three pages.")
+        case .invalidPages: tr("أضف صفحة واحدة على الأقل.", "Add at least one page.")
         case .invalidTitle: tr("اكتب اسمًا للكتاب.", "Enter a document name.")
         case .invalidMonth: tr("اختر شهر الكتاب من الأشهر المحفوظة.", "Choose a saved month for the document.")
         case .damagedPDF: tr("ملف الكتاب غير صالح أو عدد صفحاته غير مطابق.", "The PDF is invalid or has the wrong page count.")
@@ -113,27 +114,32 @@ nonisolated enum OfficialBookFiles {
 /// يُنشأ PDF مصوّر من صور الماسح بعيدًا عن خيط الواجهة، صفحة A4 لكل صورة.
 nonisolated enum OfficialBookPDF {
     static func create(_ images: [Data], at url: URL) throws {
-        guard (1...3).contains(images.count) else { throw OfficialBookError.invalidPages }
+        guard !images.isEmpty else { throw OfficialBookError.invalidPages }
         var page = CGRect(x: 0, y: 0, width: 595, height: 842)
         guard let pdf = CGContext(url as CFURL, mediaBox: &page, nil) else { throw OfficialBookError.damagedPDF }
         for imageData in images {
             try Task.checkCancellation()
-            guard let source = CGImageSourceCreateWithData(imageData as CFData, nil),
-                  let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                    kCGImageSourceCreateThumbnailFromImageAlways: true,
-                    kCGImageSourceCreateThumbnailWithTransform: true,
-                    kCGImageSourceThumbnailMaxPixelSize: 3000
-                  ] as CFDictionary) else { throw OfficialBookError.damagedPDF }
-            pdf.beginPDFPage(nil)
-            let margin: CGFloat = 18
-            let scale = min((page.width - margin * 2) / CGFloat(image.width),
-                            (page.height - margin * 2) / CGFloat(image.height))
-            let width = CGFloat(image.width) * scale, height = CGFloat(image.height) * scale
-            pdf.draw(image, in: CGRect(x: (page.width - width) / 2, y: (page.height - height) / 2,
-                                       width: width, height: height))
-            pdf.endPDFPage()
+            try autoreleasepool {
+                guard let source = CGImageSourceCreateWithData(imageData as CFData, nil),
+                      let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                        kCGImageSourceCreateThumbnailFromImageAlways: true,
+                        kCGImageSourceCreateThumbnailWithTransform: true,
+                        kCGImageSourceThumbnailMaxPixelSize: 3000
+                      ] as CFDictionary) else { throw OfficialBookError.damagedPDF }
+                var bounds = image.width > image.height ? CGRect(x: 0, y: 0, width: 842, height: 595) : page
+                let mediaBox = Data(bytes: &bounds, count: MemoryLayout<CGRect>.size)
+                pdf.beginPDFPage([kCGPDFContextMediaBox as String: mediaBox] as CFDictionary)
+                let margin: CGFloat = 18
+                let scale = min((bounds.width - margin * 2) / CGFloat(image.width),
+                                (bounds.height - margin * 2) / CGFloat(image.height))
+                let width = CGFloat(image.width) * scale, height = CGFloat(image.height) * scale
+                pdf.draw(image, in: CGRect(x: (bounds.width - width) / 2, y: (bounds.height - height) / 2,
+                                           width: width, height: height))
+                pdf.endPDFPage()
+            }
         }
         pdf.closePDF()
+        guard let bytes = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, bytes <= 60_000_000 else { throw BoundedFile.TooLarge() }
         guard let document = CGPDFDocument(url as CFURL), document.numberOfPages == images.count else {
             throw OfficialBookError.damagedPDF
         }
@@ -196,15 +202,15 @@ final class OfficialBookStore {
     }
 
     @discardableResult
-    func save(title rawTitle: String, month: String, entity rawEntity: String, images: [Data], scheduleBackup: Bool = true) async throws -> OfficialBook {
+    func save(title rawTitle: String, month: String, entity rawEntity: String, number: String = "", images: [Data], scheduleBackup: Bool = true) async throws -> OfficialBook {
         let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         let entity = rawEntity.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { throw OfficialBookError.invalidTitle }
         guard !month.isEmpty else { throw OfficialBookError.invalidMonth }
-        guard (1...3).contains(images.count) else { throw OfficialBookError.invalidPages }
+        guard !images.isEmpty else { throw OfficialBookError.invalidPages }
         if let loadError { throw NSError(domain: "OfficialBooks", code: 1, userInfo: [NSLocalizedDescriptionKey: loadError]) }
         let book = OfficialBook(id: UUID(), title: title, month: month, pages: images.count,
-                                createdAt: .now, entity: entity.isEmpty ? nil : entity)
+                                createdAt: .now, entity: entity.isEmpty ? nil : entity, number: Self.cleanNumber(number))
         let destination = OfficialBookFiles.file(book.id)
         try FileManager.default.createDirectory(at: OfficialBookFiles.root, withIntermediateDirectories: true)
         do {
@@ -228,14 +234,14 @@ final class OfficialBookStore {
 
     /// حفظ ملف PDF جاهز من «الملفات» كتاباً جديداً (مثل ويندوز).
     @discardableResult
-    func save(title rawTitle: String, month: String, entity rawEntity: String, pdf: Data) async throws -> OfficialBook {
+    func save(title rawTitle: String, month: String, entity rawEntity: String, number: String = "", pdf: Data) async throws -> OfficialBook {
         let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         let entity = rawEntity.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { throw OfficialBookError.invalidTitle }
         guard !month.isEmpty else { throw OfficialBookError.invalidMonth }
         if let loadError { throw NSError(domain: "OfficialBooks", code: 1, userInfo: [NSLocalizedDescriptionKey: loadError]) }
         let pages = try OfficialBookPDF.pageCount(pdf)
-        let book = OfficialBook(id: UUID(), title: title, month: month, pages: pages, createdAt: .now, entity: entity.isEmpty ? nil : entity)
+        let book = OfficialBook(id: UUID(), title: title, month: month, pages: pages, createdAt: .now, entity: entity.isEmpty ? nil : entity, number: Self.cleanNumber(number))
         let destination = OfficialBookFiles.file(book.id)
         try FileManager.default.createDirectory(at: OfficialBookFiles.root, withIntermediateDirectories: true)
         do {
@@ -296,13 +302,19 @@ final class OfficialBookStore {
         try replaceFile(book, pdf: pdf)
     }
 
-    func rename(_ book: OfficialBook, to rawTitle: String, month rawMonth: String? = nil, entity rawEntity: String) throws {
+    private static func cleanNumber(_ value: String) -> String? {
+        let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
+    }
+
+    func rename(_ book: OfficialBook, to rawTitle: String, month rawMonth: String? = nil, entity rawEntity: String, number: String) throws {
         let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         let entity = rawEntity.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { throw OfficialBookError.invalidTitle }
         if let loadError { throw NSError(domain: "OfficialBooks", code: 1, userInfo: [NSLocalizedDescriptionKey: loadError]) }
         guard let index = books.firstIndex(where: { $0.id == book.id }) else { throw OfficialBookError.missingFile }
         var next = books
+        next[index].number = Self.cleanNumber(number)
         next[index].title = title
         next[index].entity = entity.isEmpty ? nil : entity
         // تعديل الشهر (مثل ويندوز): يبقى الملف والمعرّف كما هما.
@@ -353,7 +365,7 @@ final class OfficialBookStore {
 
 /// ماسح iOS الأصلي: يحسن حواف الورقة ويعيد الصور دون طلب الوصول إلى الصور الشخصية.
 struct OfficialBookScanner: UIViewControllerRepresentable {
-    var maxPages = 3
+    var maxPages = Int.max
     let onComplete: ([Data]) -> Void
     let onFailure: (String) -> Void
     let onCancel: () -> Void
@@ -384,7 +396,8 @@ struct OfficialBookScanner: UIViewControllerRepresentable {
             }
             var images: [Data] = []
             for index in 0..<scan.pageCount {
-                guard let data = scan.imageOfPage(at: index).jpegData(compressionQuality: 0.94) else {
+                let data = autoreleasepool { scan.imageOfPage(at: index).jpegData(compressionQuality: 0.94) }
+                guard let data else {
                     controller.dismiss(animated: true) { self.onFailure(OfficialBookError.damagedPDF.localizedDescription) }
                     return
                 }

@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import PhotosUI
 import VisionKit
 import UniformTypeIdentifiers
 
@@ -7,12 +8,15 @@ struct ScannedBookDraft: Identifiable {
     let id = UUID()
     let images: [Data]
     var replacing: OfficialBook? = nil
+    var suggestedTitle = ""
+    var importedPhotos = false
 }
 
 /// ملف PDF مختار من «الملفات» قبل تسميته وربطه بشهر.
 struct ImportedBookDraft: Identifiable {
     let id = UUID()
     let pdf: Data
+    let pageCount: Int
     let suggestedTitle: String
 }
 
@@ -31,20 +35,21 @@ struct OfficialBooksView: View {
     @State private var deleting: OfficialBook?
     @State private var error: String?
     @State private var showingImporter = false
-    @State private var readingPDF = false
+    @State private var reading = false
+    @State private var showingPhotos = false
+    @State private var selection: [PhotosPickerItem] = []
+    @State private var importTask: Task<Void, Never>?
     @State private var imported: ImportedBookDraft?
     /// الكتاب الذي يُستبدل ملفه (بالمسح أو من «الملفات») مع إبقاء معرّفه وارتباطاته.
     @State private var replacing: OfficialBook?
 
     private var monthNames: [String] { months.map(\.name) }
     private var visible: [OfficialBook] {
-        let tokens = ArabicText.normalize(ArabicText.cleanQuery(search)).split(separator: " ").map(String.init)
+        let query = AutomaticSearchQuery(search)
         return store.books.filter { book in
             if let linkedEntity, ArabicText.normalize(book.entity ?? "") != ArabicText.normalize(linkedEntity) { return false }
             if !selectedMonth.isEmpty && book.month != selectedMonth { return false }
-            if tokens.isEmpty { return true }
-            let text = ArabicText.normalize([book.title, book.month, book.entity ?? ""].joined(separator: " "))
-            return tokens.allSatisfy { text.contains($0) }
+            return query.isEmpty || query.matches(anyOf: book.searchFields)
         }
     }
 
@@ -63,24 +68,25 @@ struct OfficialBooksView: View {
                         Text(selectedMonth.isEmpty ? tr("كل الأشهر", "All months") : selectedMonth)
                     }
                 }
-                Button {
-                    if VNDocumentCameraViewController.isSupported { showingScanner = true }
-                    else { error = OfficialBookError.unavailableCamera.localizedDescription }
+                Menu {
+                    Button(tr("مسح بالكاميرا", "Scan with camera"), systemImage: "doc.viewfinder") {
+                        replacing = nil
+                        if VNDocumentCameraViewController.isSupported { showingScanner = true }
+                        else { error = OfficialBookError.unavailableCamera.localizedDescription }
+                    }
+                    Button(tr("اختيار من الصور", "Choose from Photos"), systemImage: "photo.on.rectangle") {
+                        replacing = nil
+                        showingPhotos = true
+                    }
+                    Button(tr("صور أو PDF من الملفات", "Photos or PDF from Files"), systemImage: "folder") {
+                        replacing = nil
+                        showingImporter = true
+                    }
                 } label: {
-                    Label(tr("مسح كتاب جديد", "Scan a document"), systemImage: "doc.viewfinder")
+                    Label(tr("إضافة كتاب", "Add document"), systemImage: "doc.badge.plus")
                 }
                 .disabled(monthNames.isEmpty)
-                .accessibilityIdentifier("scanOfficialBook")
-                Button {
-                    replacing = nil
-                    showingImporter = true
-                } label: {
-                    Label(tr("استيراد PDF من الملفات", "Import PDF from Files"), systemImage: "doc.badge.plus")
-                }
-                .disabled(monthNames.isEmpty)
-            } footer: {
-                Text(tr("يحدد الماسح حواف الورقة ويلتقطها تلقائيًا. صوّر الكتاب وإشعاره ضمن ١–٣ صفحات، ثم راجع الصفحات وعدّلها قبل الحفظ.",
-                        "The scanner detects edges and captures automatically. Scan the letter and its notice as 1–3 pages, then review and edit before saving."))
+                .accessibilityIdentifier("addOfficialBook")
             }
 
             Section(tr("الكتب المحفوظة", "Saved documents")) {
@@ -104,6 +110,9 @@ struct OfficialBooksView: View {
                                 Text(book.title).font(.body.weight(.semibold)).lineLimit(2)
                                 Text("\(book.month) · \(tr("\(Num.format(book.pages)) صفحات", "\(book.pages) pages"))")
                                     .font(.caption).foregroundStyle(.secondary)
+                                if let number = book.number {
+                                    Text(tr("رقم الكتاب", "Document number") + " " + number).font(.caption).foregroundStyle(.secondary)
+                                }
                                 if let entity = book.entity { Text(entity).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                             }
                         }
@@ -112,22 +121,28 @@ struct OfficialBooksView: View {
                         Button(tr("مشاركة PDF", "Share PDF"), systemImage: "square.and.arrow.up") {
                             do { try OfficialBookShare.present(book) } catch { self.error = error.localizedDescription }
                         }
-                        Button(tr("تعديل الاسم والشهر والجهة", "Edit name, month and entity"), systemImage: "pencil") { editing = book }
+                        Button(tr("تعديل بيانات الكتاب", "Edit document details"), systemImage: "pencil") { editing = book }
                         Menu(tr("استبدال الملف", "Replace file")) {
                             Button(tr("مسح صفحات جديدة", "Scan new pages"), systemImage: "doc.viewfinder") {
                                 if VNDocumentCameraViewController.isSupported { replacing = book; showingScanner = true }
                                 else { error = OfficialBookError.unavailableCamera.localizedDescription }
                             }
-                            Button(tr("ملف PDF من الملفات", "PDF from Files"), systemImage: "doc.badge.plus") { replacing = book; showingImporter = true }
+                            Button(tr("اختيار من الصور", "Choose from Photos"), systemImage: "photo.on.rectangle") { replacing = book; showingPhotos = true }
+                            Button(tr("صور أو PDF من الملفات", "Photos or PDF from Files"), systemImage: "folder") { replacing = book; showingImporter = true }
                         }
                         Button(tr("حذف الكتاب", "Delete document"), systemImage: "trash", role: .destructive) { deleting = book }
                     }
                 }
             }
         }
-        .disabled(readingPDF)
-        .overlay { if readingPDF { ProgressView() } }
-        .searchable(text: $search, prompt: tr("ابحث عن كتاب أو جهة أو شهر", "Search documents, entities or months"))
+        .onDrop(of: [.pdf, .image], isTargeted: nil) { providers in
+            guard !reading, !monthNames.isEmpty else { return false }
+            load(for: nil) { try await OfficialBookImport.dropped(providers) }
+            return true
+        }
+        .disabled(reading)
+        .overlay { if reading { ProgressView(tr("تجهيز الكتاب…", "Preparing document…")).padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14)) } }
+        .searchable(text: $search, prompt: tr("ابحث بالاسم أو رقم الكتاب أو الجهة أو الشهر", "Search by name, number, entity or month"))
         .navigationTitle(tr("الأرشيف", "Archive"))
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showingScanner) {
@@ -145,35 +160,32 @@ struct OfficialBooksView: View {
                 error = message
             }, onCancel: { showingScanner = false; replacing = nil })
         }
-        .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.pdf]) { result in
+        .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.pdf, .jpeg], allowsMultipleSelection: true) { result in
             let target = replacing
             replacing = nil
-            guard !readingPDF else { return }
-            readingPDF = true
-            Task { @MainActor in
-                defer { readingPDF = false }
-                do {
-                    let url = try result.get()
-                    let data = try await Task.detached(priority: .userInitiated) {
-                        let access = url.startAccessingSecurityScopedResource()
-                        defer { if access { url.stopAccessingSecurityScopedResource() } }
-                        let data = try BoundedFile.read(url, limit: 60_000_000)
-                        _ = try OfficialBookPDF.pageCount(data)
-                        return data
-                    }.value
-                    if let target { try store.replaceFile(target, pdf: data) }
-                    else { imported = ImportedBookDraft(pdf: data, suggestedTitle: Self.meaningfulName(url.deletingPathExtension().lastPathComponent)) }
-                } catch { self.error = error.localizedDescription }
+            load(for: target) {
+                let urls = try result.get()
+                return try await Task.detached(priority: .userInitiated) { try OfficialBookImport.files(urls) }.value
             }
         }
+        .photosPicker(isPresented: $showingPhotos, selection: $selection, maxSelectionCount: nil,
+                      selectionBehavior: .ordered, matching: .images)
+        .onChange(of: selection) { _, items in
+            guard !items.isEmpty else { return }
+            let target = replacing
+            replacing = nil
+            selection = []
+            load(for: target) { try await OfficialBookImport.library(items) }
+        }
+        .onDisappear { importTask?.cancel() }
         .sheet(item: $imported) { file in
             OfficialBookEditor(months: monthNames, initialMonth: selectedMonth.isEmpty ? (monthNames.contains(suggestedMonth) ? suggestedMonth : monthNames.first ?? "") : selectedMonth,
-                               images: nil, existing: nil, pdf: file.pdf, suggestedTitle: file.suggestedTitle, suggestedEntity: linkedEntity)
+                               images: nil, existing: nil, pdf: file.pdf, pdfPageCount: file.pageCount, suggestedTitle: file.suggestedTitle, suggestedEntity: linkedEntity)
         }
         .sheet(item: $draft) { draft in
             OfficialBookEditor(months: draft.replacing.map { book in monthNames.contains(book.month) ? monthNames : [book.month] + monthNames } ?? monthNames,
                                initialMonth: draft.replacing?.month ?? (selectedMonth.isEmpty ? (monthNames.contains(suggestedMonth) ? suggestedMonth : monthNames.first ?? "") : selectedMonth),
-                               images: draft.images, existing: draft.replacing, suggestedEntity: linkedEntity)
+                               images: draft.images, existing: draft.replacing, suggestedTitle: draft.suggestedTitle, suggestedEntity: linkedEntity, importedPhotos: draft.importedPhotos)
         }
         .sheet(item: $editing) { book in
             OfficialBookEditor(months: monthNames.contains(book.month) ? monthNames : [book.month] + monthNames, initialMonth: book.month, images: nil, existing: book)
@@ -196,6 +208,29 @@ struct OfficialBooksView: View {
         } message: { Text(error ?? "") }
     }
 
+    private func load(for target: OfficialBook?, _ operation: @escaping () async throws -> OfficialBookImport) {
+        guard !reading else { return }
+        reading = true
+        importTask = Task { @MainActor in
+            defer { reading = false; importTask = nil }
+            do {
+                let result = try await operation()
+                try Task.checkCancellation()
+                switch result {
+                case let .pdf(data, name, count):
+                    if let target { try store.replaceFile(target, pdf: data) }
+                    else { imported = ImportedBookDraft(pdf: data, pageCount: count, suggestedTitle: Self.meaningfulName(name)) }
+                case let .photos(pages, name):
+                    draft = ScannedBookDraft(images: pages, replacing: target, suggestedTitle: Self.meaningfulName(name), importedPhotos: true)
+                }
+            } catch {
+                if !Task.isCancelled && (error as NSError).code != NSUserCancelledError {
+                    self.error = error.localizedDescription
+                }
+            }
+        }
+    }
+
     /// أسماء ملفات الماسح والكاميرا (Scan_0001، IMG_1234…) ليست اسماً للكتاب؛ يُطلب من المستخدم كتابة اسم.
     static func meaningfulName(_ name: String) -> String {
         let value = name.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -211,7 +246,12 @@ struct OfficialBookEditor: View {
     let months: [String]
     let existing: OfficialBook?
     private let onSaved: ((OfficialBook) -> Void)?
-    @State private var images: [Data]?
+    private struct Page: Identifiable {
+        let id = UUID()
+        var data: Data
+    }
+    @State private var images: [Page]?
+    @State private var number: String
     @State private var title: String
     @State private var month: String
     @State private var entity: String
@@ -228,12 +268,16 @@ struct OfficialBookEditor: View {
 
     /// ملف PDF من «الملفات» بدل صور الماسح.
     private let pdf: Data?
-    init(months: [String], initialMonth: String, images: [Data]?, existing: OfficialBook?, pdf: Data? = nil, suggestedTitle: String = "", suggestedEntity: String? = nil, onSaved: ((OfficialBook) -> Void)? = nil) {
+    private let pdfPageCount: Int?
+    init(months: [String], initialMonth: String, images: [Data]?, existing: OfficialBook?, pdf: Data? = nil, pdfPageCount: Int? = nil, suggestedTitle: String = "", suggestedEntity: String? = nil, importedPhotos: Bool = false, onSaved: ((OfficialBook) -> Void)? = nil) {
         self.months = months
         self.existing = existing
         self.onSaved = onSaved
+        self.pdfPageCount = pdfPageCount
         self.pdf = pdf
-        _images = State(initialValue: images)
+        _images = State(initialValue: images?.map { Page(data: $0) })
+        _number = State(initialValue: existing?.number ?? "")
+        _scanMode = State(initialValue: importedPhotos ? .original : .gentle)
         _title = State(initialValue: existing?.title ?? suggestedTitle)
         _month = State(initialValue: initialMonth)
         _entity = State(initialValue: existing?.entity ?? suggestedEntity ?? "")
@@ -245,11 +289,13 @@ struct OfficialBookEditor: View {
                 Section(tr("بيانات الكتاب", "Document details")) {
                     TextField(tr("اسم الكتاب", "Document name"), text: $title)
                         .textInputAutocapitalization(.sentences)
+                    TextField(tr("رقم الكتاب (اختياري)", "Document number (optional)"), text: $number)
+                        .autocorrectionDisabled()
                     Picker(tr("الشهر", "Month"), selection: $month) {
                         ForEach(months, id: \.self) { Text($0).tag($0) }
                     }
                     if existing == nil {
-                        LabeledContent(tr("عدد الصفحات", "Pages"), value: Num.format(pdf.flatMap { try? OfficialBookPDF.pageCount($0) } ?? images?.count ?? 0))
+                        LabeledContent(tr("عدد الصفحات", "Pages"), value: Num.format(pdfPageCount ?? images?.count ?? 0))
                     }
                     TextField(tr("جهة التنفيذ المرتبطة (اختياري)", "Related entity (optional)"), text: $entity)
                 }
@@ -267,48 +313,48 @@ struct OfficialBookEditor: View {
                     } header: { Text(tr("تحسين المسح", "Scan enhancement")) }
                     .disabled(saving || rotatingPage != nil)
                     Section {
-                        ForEach(images.indices, id: \.self) { index in
+                        ForEach(Array(images.enumerated()), id: \.element.id) { index, page in
                             HStack(spacing: 12) {
-                                OfficialBookScanThumbnail(data: images[index])
-                                    .frame(width: 72, height: 92)
-                                    .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
+                                OfficialBookScanThumbnail(data: page.data)
+                                    .frame(width: 54, height: 68)
                                     .accessibilityHidden(true)
-                                VStack(alignment: .leading, spacing: 10) {
-                                    Text(tr("الصفحة \(Num.format(index + 1))", "Page \(index + 1)"))
-                                        .font(.subheadline.weight(.semibold))
-                                    VStack(alignment: .leading, spacing: 8) {
-                                        Button(tr("معاينة", "Preview"), systemImage: "doc.text.magnifyingglass") { reviewPage = index }
-                                            .disabled(rotatingPage != nil || saving)
-                                        HStack(spacing: 14) {
-                                            Button(tr("تدوير", "Rotate"), systemImage: "rotate.right") { rotate(index) }
-                                                .disabled(rotatingPage != nil || saving)
-                                            Button(tr("إعادة التصوير", "Retake"), systemImage: "camera") {
-                                                retakePage = index
-                                                showingRetake = true
-                                            }
-                                            .disabled(rotatingPage != nil || saving)
-                                        }
-                                    }
-                                    .font(.caption)
-                                    .buttonStyle(.borderless)
-                                }
+                                Text(tr("الصفحة \(Num.format(index + 1))", "Page \(index + 1)"))
+                                    .font(.subheadline.weight(.semibold))
                                 Spacer(minLength: 0)
+                                Menu {
+                                    Button(tr("معاينة", "Preview"), systemImage: "eye") { reviewPage = index }
+                                    Button(tr("تدوير", "Rotate"), systemImage: "rotate.right") { rotate(index) }
+                                    Button(tr("إعادة التصوير", "Retake"), systemImage: "camera") {
+                                        retakePage = index
+                                        showingRetake = true
+                                    }
+                                    .disabled(!VNDocumentCameraViewController.isSupported)
+                                } label: {
+                                    Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
+                                }
+                                .accessibilityLabel(tr("خيارات الصفحة", "Page options"))
+                                .disabled(rotatingPage != nil || saving)
                             }
-                            .padding(.vertical, 5)
+                            .moveDisabled(images.count < 2 || rotatingPage != nil || showingRetake || saving)
+                        }
+                        .onMove { source, destination in
+                            guard rotatingPage == nil, !saving, !showingRetake else { return }
+                            self.images?.move(fromOffsets: source, toOffset: destination)
                         }
                     } header: {
                         Text(tr("مراجعة الصفحات", "Review pages"))
                     } footer: {
-                        Text(tr("يمكن تعديل القصّ من معاينة الماسح، أو تدوير أي صفحة وإعادة تصويرها هنا. الإشعار يبقى صفحة من الكتاب نفسه.",
-                                "Adjust cropping in the scanner preview, or rotate and retake a page here. The notice stays a page of the same document."))
+                        Text(tr("اسحب مقبض الصفحة لتغيير ترتيبها في ملف PDF.",
+                                "Drag a page handle to change its position in the PDF."))
                     }
                 }
                 Section {
-                    Text(tr("الاسم والشهر يظهران في البحث. الجهة المرتبطة تُحفظ لربط الكتاب بكشفها لاحقًا.",
-                            "The name and month appear in search. The related entity is saved for future report links."))
+                    Text(tr("يظهر الاسم ورقم الكتاب والشهر في البحث. الجهة المرتبطة تُحفظ لربط الكتاب بكشفها لاحقًا.",
+                            "You can search by document name, number or month. The related entity is saved for future report links."))
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
+            .environment(\.editMode, .constant((images?.count ?? 0) > 1 ? .active : .inactive))
             .disabled(saving)
             .navigationTitle(existing == nil ? tr("حفظ الكتاب", "Save document") : (images == nil ? tr("تعديل الكتاب", "Edit document") : tr("استبدال صفحات الكتاب", "Replace document pages")))
             // الكتاب بلا اسم (مسح أو ملف باسم عام): يُكتب اسم يسهل البحث عنه.
@@ -325,14 +371,14 @@ struct OfficialBookEditor: View {
             }
             .sheet(isPresented: Binding(get: { reviewPage != nil }, set: { if !$0 { reviewPage = nil } })) {
                 if let index = reviewPage, let pages = images, pages.indices.contains(index) {
-                    OfficialBookScanPreview(data: pages[index], page: index + 1, mode: $scanMode)
+                    OfficialBookScanPreview(data: pages[index].data, page: index + 1, mode: $scanMode)
                 }
             }
             .sheet(isPresented: $showingRetake) {
                 OfficialBookScanner(maxPages: 1, onComplete: { replacement in
                     showingRetake = false
                     if let index = retakePage, let page = replacement.first, images?.indices.contains(index) == true {
-                        images?[index] = page
+                        images?[index].data = page
                     }
                     retakePage = nil
                 }, onFailure: { message in
@@ -352,14 +398,14 @@ struct OfficialBookEditor: View {
     }
 
     private func rotate(_ index: Int) {
-        guard let data = images?[index] else { return }
+        guard let data = images?[index].data else { return }
         rotatingPage = index
         Task {
             do {
                 let rotated = try await Task.detached(priority: .userInitiated) {
                     try OfficialBookImage.rotateClockwise(data)
                 }.value
-                images?[index] = rotated
+                images?[index].data = rotated
             } catch {
                 self.error = error.localizedDescription
             }
@@ -373,20 +419,21 @@ struct OfficialBookEditor: View {
             do {
                 if let images {
                     let mode = scanMode, quality = scanQuality
+                    let pages = images.map(\.data)
                     let processed = try await Task.detached(priority: .userInitiated) {
-                        try OfficialBookScanEnhancement.prepare(images, mode: mode, quality: quality)
+                        try OfficialBookScanEnhancement.prepare(pages, mode: mode, quality: quality)
                     }.value
                     if let existing {
                         try await store.replaceFile(existing, images: processed)
                     } else {
-                        let book = try await store.save(title: title, month: month, entity: entity, images: processed, scheduleBackup: onSaved == nil)
+                        let book = try await store.save(title: title, month: month, entity: entity, number: number, images: processed, scheduleBackup: onSaved == nil)
                         onSaved?(book)
                         if onSaved != nil { Task { _ = await BackupManager.shared.autoBackup() } }
                     }
                 } else if let existing {
-                    try store.rename(existing, to: title, month: month, entity: entity)
+                    try store.rename(existing, to: title, month: month, entity: entity, number: number)
                 } else if let pdf {
-                    let book = try await store.save(title: title, month: month, entity: entity, pdf: pdf)
+                    let book = try await store.save(title: title, month: month, entity: entity, number: number, pdf: pdf)
                     onSaved?(book)
                 }
                 saving = false

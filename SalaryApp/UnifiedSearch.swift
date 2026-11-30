@@ -274,6 +274,9 @@ struct UnifiedSearchView: View {
                                     } label: {
                                         VStack(alignment: .leading, spacing: 3) {
                                             Text(book.title).font(.body.weight(.semibold))
+                                            if let number = book.number {
+                                                Text(tr("رقم الكتاب", "Document number") + " " + number).font(.caption)
+                                            }
                                             Text("\(book.month) · \(tr("\(Num.format(book.pages)) صفحات", "\(book.pages) pages"))")
                                                 .font(.caption).foregroundStyle(.secondary)
                                         }

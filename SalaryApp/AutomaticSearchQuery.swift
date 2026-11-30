@@ -30,5 +30,8 @@ nonisolated struct AutomaticSearchQuery: Sendable {
         guard tokens.allSatisfy({ combined.contains($0) }) else { return nil }
         return fields.indices.first(where: { i in tokens.contains { normalized[i].contains($0) } }).map { fields[$0].label }
     }
+    func matches(anyOf values: [String]) -> Bool {
+        match(values.map { Field(label: "value", value: $0) }) != nil
+    }
     func matches(_ value: String) -> Bool { match([Field(label: "value", value: value)]) != nil }
 }

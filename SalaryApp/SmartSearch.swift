@@ -288,7 +288,7 @@ enum SmartSearch {
         }.prefix(30))
         let matchedMonths = Array(monthNames.filter(text.matches).prefix(12))
         let books = Array(OfficialBookStore.shared.books.filter { book in
-            text.matches([book.title, book.month, book.entity ?? ""].joined(separator: " "))
+            text.matches(anyOf: book.searchFields)
         }.prefix(30))
         var groups: [ReportGroup] = []
         func result() -> SmartSearchResults {

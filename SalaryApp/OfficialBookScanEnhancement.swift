@@ -66,7 +66,7 @@ nonisolated enum OfficialBookScanEnhancement {
     }
 
     static func prepare(_ originals: [Data], mode: Mode, quality: Quality) throws -> [Data] {
-        guard (1...3).contains(originals.count) else { throw OfficialBookError.invalidPages }
+        guard !originals.isEmpty else { throw OfficialBookError.invalidPages }
         for data in originals {
             try Task.checkCancellation()
             // ImageIO can create a source object for bytes that contain no decodable image.
@@ -102,6 +102,16 @@ nonisolated enum OfficialBookScanEnhancement {
         }
         guard let original = sample.pngData() else { return false }
         guard try prepare([original], mode: .original, quality: .high) == [original] else { return false }
+        let landscape = try OfficialBookImage.rotateClockwise(original)
+        let ordered = [landscape, original, original, landscape]
+        let prepared = try prepare(ordered, mode: .original, quality: .high)
+        let data = try OfficialBookPDF.data(from: prepared)
+        guard let provider = CGDataProvider(data: data as CFData), let pdf = CGPDFDocument(provider),
+              pdf.numberOfPages == ordered.count else { return false }
+        for index in ordered.indices {
+            guard let bounds = pdf.page(at: index + 1)?.getBoxRect(.mediaBox),
+                  (bounds.width > bounds.height) == (ordered[index] == landscape) else { return false }
+        }
         for mode in Mode.allCases {
             for quality in Quality.allCases {
                 let pages = try prepare([original], mode: mode, quality: quality)

@@ -228,11 +228,16 @@ import CoreGraphics
         let draftPeriod = BankReconciliation.Period(month: months[1], start: day, end: day)
         phone.set(try encoder.encode(BankReconciliation.Ledger(periods: [period, draftPeriod])), forKey: BankReconciliation.settingsKey)
         let settings = try BackupFormat.captureSettings(from: phone)
-        let book = OfficialBook(id: UUID(), title: "كتاب تجريبي", month: months[0], pages: 1, createdAt: .now)
+        let book = OfficialBook(id: UUID(), title: "كتاب تجريبي", month: months[0], pages: 4, createdAt: .now, number: "ت/٠٠٧")
         try OfficialBookFiles.write([book])
         var box = CGRect(x: 0, y: 0, width: 200, height: 200)
         let pdf = CGContext(OfficialBookFiles.file(book.id) as CFURL, mediaBox: &box, nil)!
-        pdf.beginPDFPage(nil); pdf.fill(box); pdf.endPDFPage(); pdf.closePDF()
+        for _ in 0..<book.pages {
+            pdf.beginPDFPage(nil)
+            pdf.fill(box)
+            pdf.endPDFPage()
+        }
+        pdf.closePDF()
         let bookData = try Data(contentsOf: OfficialBookFiles.file(book.id))
         let actor = BackupActor(modelContainer: destination)
         let (url, manifest) = try await BackupActor(modelContainer: source).export(settings: settings, progress: nil)
@@ -255,6 +260,8 @@ import CoreGraphics
         let restoredSettings = try await actor.restore(from: folder, progress: nil)
         let restored = try Snapshot(destination)
         let restoredPDF = try Data(contentsOf: OfficialBookFiles.file(book.id))
+        let restoredBooks = try OfficialBookFiles.read()
+        precondition(restoredBooks == [book])
         precondition(restored == original && restoredSettings == settings && bookData == restoredPDF)
         let preview = try BankBackupContents(settings: restoredSettings)
         precondition(preview.hasPayer && preview.hasIBAN && preview.manualMonths == 2 && preview.periods == 2 && preview.confirmedPeriods == 1)
