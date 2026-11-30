@@ -50,7 +50,7 @@ final class NavigationTests: XCTestCase {
         XCTAssertTrue(trust.waitForExistence(timeout: 30))
         XCTAssertTrue(funding.exists)
         XCTAssertEqual(trust.frame.minY, funding.frame.minY, accuracy: 2)
-        for (button, title) in [(trust, "أمانات الرواتب"), (funding, "المصروفات والتمويل")] {
+        for (button, title) in [(trust, "أمانات الرواتب"), (funding, "المصروفات")] {
             button.tap()
             let detail = app.navigationBars[title]
             XCTAssertTrue(detail.waitForExistence(timeout: 15))
@@ -589,10 +589,12 @@ final class NavigationTests: XCTestCase {
                 app.navigationBars.buttons.element(boundBy: 0).tap()
             }
             let expenses = element("fundingExpensesCard")
-            if wait(expenses, "بطاقة المصروفات والتمويل") {
+            if wait(expenses, "بطاقة المصروفات") {
                 if !expenses.isHittable { app.swipeUp() }
                 expenses.tap()
-                wait(app.navigationBars["المصروفات والتمويل"], "المصروفات والتمويل")
+                wait(app.navigationBars["المصروفات"], "المصروفات")
+                wait(element("expensesPDFPreview"), "معاينة مصروفات الشهر")
+                wait(element("fundingExpensesExcel"), "زر حفظ Excel")
                 app.navigationBars.buttons.element(boundBy: 0).tap()
                 app.swipeDown()
             }

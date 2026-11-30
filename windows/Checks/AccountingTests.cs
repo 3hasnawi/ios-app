@@ -270,7 +270,18 @@ static class AccountingTests
             var file=A.GroupLetterPreparation.Prepare(plan,A.TransferGroup.OtherBanks,day);var rows=System.Text.Encoding.UTF8.GetString(file.Csv).Split("\r\n").Skip(1).Select(r=>r.Split('|')).ToArray();
             check(rows.All(r=>refs.Add(r[0]))&&rows.Sum(r=>long.Parse(r[4]))==file.Total,"phase reference and letter equal CSV "+plan.ReferenceScope);
         }
-        var funding=WorkReports.Funding(snap,month);check(funding.Sheets[1].Rows[^1][2] is decimal diff&&diff==0,"expense details equal bank funding");
+        var expenseStatement=WorkReports.Expenses(snap,month);
+        var expenses=expenseStatement.Sheets.Single();
+        check(expenses.Name=="المصروفات" && expenses.Total==WorkReports.FundingData(snap,month).BankTotal &&
+            expenses.Rows.Sum(r=>(decimal)r[2]!)==expenses.Total,"single expense sheet itemizes the bank total");
+        var expenseFile=Path.Combine(dir,"expenses.xlsx");
+        expenseStatement.Excel(expenseFile);
+        using(var workbook=new XLWorkbook(expenseFile)){
+            var sheet=workbook.Worksheets.Single();
+            check(sheet.Name==expenses.Name && expenses.Rows.Select((row,i)=>sheet.Cell(i+4,2).GetString()==(string)row[1]! &&
+                sheet.Cell(i+4,3).GetValue<decimal>()==(decimal)row[2]!).All(matches=>matches),"expenses workbook matches all preview rows");
+        }
+        File.WriteAllText(Path.Combine(dir,"expenses.html"),expenseStatement.Html());
         check(WorkReports.Command(snap,month).Sheets[0].Rows.Count==3,"three command deductions from same period");
         var duplicate=JsonSerializer.SerializeToUtf8Bytes(new{headers=new[]{"صندوق الشهداء","صندوق الشهداء","نشاط رياضي","رعاية صحية"},values=new[]{"10","20","0","0"}});
         try{WorkReports.Command(snap with{Employees=[snap.Employees[0] with{RawColumns=duplicate}]},month);throw new Exception("conflicting command columns");}catch(InvalidDataException){check(true,"command report rejects conflicting duplicate payroll columns");}

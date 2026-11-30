@@ -43,7 +43,7 @@ public partial class MainWindow : Window
         ("جهات التنفيذ","القيود والمبالغ حسب الجهة",FluentIcons.Building),("كشف استقطاعات منتسب","الجهة والإضبارة والفترة",FluentIcons.Person),
         ("بحث الاستقطاعات","البحث والتصفية في سجل القيود",FluentIcons.Search),("كشف البنك","فترات المطابقة المحفوظة",FluentIcons.BuildingBank),
         (TransfersName,"كتب المصارف ودفعات الشهر",FluentIcons.ArrowSwap),(AuditName,"حالات المراجعة والتغييرات",FluentIcons.Alert),
-        (TrustName,"المنتسبون وحالات الصرف",FluentIcons.Person),(FundingName,"تفصيل المبالغ ومطابقتها",FluentIcons.BuildingBank),
+        (TrustName,"المنتسبون وحالات الصرف",FluentIcons.Person),(FundingName,"مصروفات الشهر حسب الجهة أو البند",FluentIcons.BuildingBank),
         (CommandName,"استقطاعات القيادة للشهر",FluentIcons.Document),(HealthName,"المشتركون والمبالغ غير المنتظمة",FluentIcons.HeartPulse),(FundName,"الاستقطاعات حسب الفئة",FluentIcons.Document),
         (GroupAgencyName,"قوائم الجهات ومجاميعها حسب كتاب التحويل",FluentIcons.Document),(FoodName,"عقد الإطعام وتفاصيل النسبة",FluentIcons.Phone)];
     private List<string> pins=Cards.Take(4).Select(x=>x.Name).ToList();
@@ -187,6 +187,7 @@ public partial class MainWindow : Window
     void ShowPage(string name,Review? review=null,bool goingBack=false)
     {
         if(busy)return;
+        if(name==FundingName){workPageLoad=OpenExpenses();return;}
         if(name is "التحويلات" or TransfersName)name=CurrentTransfers;
         if(name is DeductionsName or EmployeePage or HistoryPage)name=AgencyPage;
         Period.Visibility=name==AgencyPage?Visibility.Hidden:Visibility.Visible;
@@ -353,7 +354,7 @@ public partial class MainWindow : Window
                 (expectExcel ? buttons.Length!=1 || !buttons[0].IsEnabled || !Equals(buttons[0].Content,"حفظ Excel") : buttons.Length!=0))
                 throw new InvalidDataException("أوامر معاينة الكشف لا تطابق نوع المستند.");
         }
-        async Task CheckPreview(string caption="معاينة الكشف",bool expectExcel=false,Action? open=null){
+        async Task CheckPreview(string caption="معاينة الكشف",bool expectExcel=false,Action? open=null,Action<ReportWindow>? capture=null){
             var finished=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var probe=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(100)};
             probe.Tick+=async (_,_)=>{
@@ -365,6 +366,7 @@ public partial class MainWindow : Window
                         throw new InvalidDataException("أُغلقت نافذة المعاينة قبل تحميل الملف.");
                     await Dispatcher.InvokeAsync(()=>preview.Activate(),DispatcherPriority.ApplicationIdle);
                     CheckNativePreview(preview,expectExcel);
+                    capture?.Invoke(preview);
                     var escape=new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(preview)!,Environment.TickCount,Key.Escape){RoutedEvent=Keyboard.KeyDownEvent};
                     preview.RaiseEvent(escape);
                     await Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
@@ -620,6 +622,9 @@ public partial class MainWindow : Window
                     throw new InvalidDataException("ملفات الدفعة أو جدول المنتسبين لا يطابقان الدفعة المحفوظة.");
                 foreach(var letter in letters)await CheckPreview(letter);
 
+            }else if(name==FundingName){
+                await CheckPreview(expectExcel:true,open:()=>Activate(FundingName),capture:w=>CaptureWindow((FrameworkElement)w.Content,file));
+                continue;
             }else{
                 if(name is HealthName or FundName or FoodName){
                     initializing=true;Period.SelectedItem=months.Single(m=>m.Key==202610);initializing=false;

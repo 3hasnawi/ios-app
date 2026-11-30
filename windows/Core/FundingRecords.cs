@@ -7,14 +7,13 @@ namespace AnbarPayroll;
 public sealed record FundingRow(int Id,string Title,decimal Amount);
 public sealed record FundingSnapshot(string Month,List<FundingRow> Rows,decimal BankTotal,int UnclassifiedCount,bool HasExecutionRows,int MissingNet,int MissingContractNominal,int MissingExecutionAmount,bool ContractOverrideStale)
 {
-    public Statement Report(string header,bool approved){
-        decimal total=Rows.Sum(r=>r.Amount);
-        bool incomplete=!HasExecutionRows||UnclassifiedCount+MissingNet+MissingContractNominal+MissingExecutionAmount>0||ContractOverrideStale;
-        string state=approved?"معتمد يدوياً":"غير معتمد";
-        if(incomplete)state+=" · بيانات تحتاج مراجعة";
-        var details=new Sheet("المصروفات",state+" · المصروفات والتمويل · "+Month,["ت","البيان","المبلغ"],Rows.Select(r=>new object?[]{r.Id+1,r.Title.StartsWith("جهة تنفيذ: ")?r.Title["جهة تنفيذ: ".Length..]:r.Title,r.Amount}).ToList(),2,total);
-        var totals=new Sheet("المطابقة",state+" · "+(BankTotal==total?"تطابق المبالغ":"يوجد فرق"),["ت","البيان","المبلغ"],[[1,"مجموع المصروفات",total],[2,"مجموع كشف البنك",BankTotal],[3,"الفرق",BankTotal-total]],2,0,ShowTotal:false);
-        return new(header,[details,totals]);
+    public Statement Report(string header,bool archived=false)
+    {
+        var rows=Rows.Select(row=>new object?[]{row.Id+1,row.Title.StartsWith("جهة تنفيذ: ")?row.Title["جهة تنفيذ: ".Length..]:row.Title,row.Amount}).ToList();
+        decimal total=Rows.Sum(row=>row.Amount);
+        bool partial=!HasExecutionRows||UnclassifiedCount+MissingNet+MissingContractNominal+MissingExecutionAmount>0||ContractOverrideStale||total!=BankTotal;
+        string title="المصروفات · "+Month+(archived?" · نسخة محفوظة":"")+(partial?" · بيانات تحتاج مراجعة":"");
+        return new(header,[new Sheet("المصروفات",title,["ت","الجهة أو البند","المبلغ"],rows,2,total)]);
     }
 }
 public sealed record FundingRecord(Guid Id,double ConfirmedAt,FundingSnapshot Snapshot,string SourceRevision,string Header,double? RevokedAt=null);

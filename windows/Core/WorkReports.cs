@@ -4,7 +4,12 @@ using A=SalaryDesktop.Core;
 namespace AnbarPayroll;
 public static class WorkReports
 {
-    public static Statement Funding(A.BackupSnapshot snapshot,string month)=>FundingData(snapshot,month).Report(A.ReportSheet.HeaderFor(snapshot),false);
+    public static Statement Expenses(A.BackupSnapshot snapshot,string month)
+    {
+        if(!snapshot.Employees.Any(e=>e.Month==month) && Store.FundingHistory(snapshot,month).LastOrDefault() is { RevokedAt:null } saved)
+            return saved.Snapshot.Report(saved.Header,archived:true);
+        return FundingData(snapshot,month).Report(A.ReportSheet.HeaderFor(snapshot));
+    }
     public static FundingSnapshot FundingData(A.BackupSnapshot snapshot,string month)
     {
         if(!snapshot.Employees.Any(p=>p.Month==month))throw new InvalidDataException("لا توجد رواتب لهذا الشهر.");

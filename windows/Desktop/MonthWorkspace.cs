@@ -84,28 +84,6 @@ public partial class MainWindow
         if(!Form("تأكيد توحيد الجهة",Text(old+"　←　"+name)))return;
         _=Working(()=>store.RenameAgency(snapshot,old,name),"حُدّثت تسمية الجهة.",()=>{Reload();ShowPage(AgencyPage);});
     }
-    void FundingActions(A.BackupSnapshot s,string month,Panel bar,FundingSnapshot? current)
-    {
-        var records=Store.FundingHistory(s,null);
-        if(current!=null&&!Store.IsFundingApproved(s,current))bar.Children.Add(ButtonFor("اعتماد الكشف",()=>Guard(()=>{
-            decimal difference=current.BankTotal-current.Rows.Sum(r=>r.Amount);
-            bool incomplete=!current.HasExecutionRows||current.MissingNet+current.MissingContractNominal+current.MissingExecutionAmount+current.UnclassifiedCount>0||current.ContractOverrideStale;
-            if(!Form("تأكيد صحة كشف المصروفات واعتماده",Text(month+"　·　فرق المطابقة "+Arabic.Money(difference),16,true),
-                Text(incomplete||difference!=0?"تنبيه: توجد بيانات تحتاج مراجعة أو فرق في المبالغ. المتابعة تعتمد الكشف يدوياً بالقيم المعروضة.":"راجعت تفاصيل الكشف ومجموع التمويل.")))return;
-            _=Working(()=>store.ChangeFunding(s,month,false),"حُفظت نسخة الكشف المعتمدة.",()=>ShowPage(FundingName));
-        })));
-        if(records.Count==0)return;
-        var ordered=records.AsEnumerable().Reverse().ToList();
-        bar.Children.Add(ButtonFor("الاعتمادات المحفوظة",()=>{
-            var picker=Choices(ordered.Select(r=>r.Snapshot.Month+"　·　"+StoreDate(r.ConfirmedAt)+"　·　"+Arabic.Money(r.Snapshot.BankTotal)+(r.RevokedAt!=null?"　· ملغى":"")));
-            if(Form("اختيار نسخة محفوظة للتصدير",Labeled("تاريخ الاعتماد والمبلغ",picker,420))&&picker.SelectedIndex>=0){
-                var record=ordered[picker.SelectedIndex];new ReportWindow(record.Snapshot.Report(record.Header,record.RevokedAt==null)){Owner=this}.ShowDialog();
-            }
-        }));
-        var latest=ordered.FirstOrDefault(r=>r.Snapshot.Month==month);
-        if(latest!=null&&latest.RevokedAt==null)bar.Children.Add(ButtonFor("إلغاء الاعتماد الأخير",()=>{if(Form("إلغاء الاعتماد",Text(month+"　·　"+StoreDate(latest.ConfirmedAt))))_=Working(()=>store.ChangeFunding(s,month,true),"أُلغي الاعتماد مع حفظ تاريخه.",()=>ShowPage(FundingName));}));
-    }
-    static string StoreDate(double value)=>new DateTimeOffset(2001,1,1,0,0,0,TimeSpan.Zero).AddSeconds(value).ToLocalTime().ToString("yyyy/MM/dd HH:mm");
     async Task RecoverRefund(A.BackupSnapshot source,string month,bool hasRows)
     {
         var dialog=new OpenFileDialog{Multiselect=true,Filter="ملفات إعادة المبالغ|*.csv"};

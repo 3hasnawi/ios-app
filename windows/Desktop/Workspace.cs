@@ -7,9 +7,26 @@ using A=SalaryDesktop.Core;
 namespace AnbarPayroll.Desktop;
 public partial class MainWindow
 {
-    const string FundingName="المصروفات والتمويل", CommandName="استقطاعات القيادة", TrustName="أمانات الرواتب", HealthName="الرعاية الصحية", FundName="صندوق الشهداء", AuditName="تدقيق الرواتب", SearchName="البحث الشامل", TransfersName="ملفات التحويل";
+    const string FundingName="المصروفات", CommandName="استقطاعات القيادة", TrustName="أمانات الرواتب", HealthName="الرعاية الصحية", FundName="صندوق الشهداء", AuditName="تدقيق الرواتب", SearchName="البحث الشامل", TransfersName="ملفات التحويل";
     const string FoodName="شركة عراق الجوال";
-    static readonly string[] WorkPages=[GroupAgencyName,FundingName,CommandName,TrustName,HealthName,FundName,FoodName,AuditName,SearchName,TransfersName];
+    static readonly string[] WorkPages=[GroupAgencyName,CommandName,TrustName,HealthName,FundName,FoodName,AuditName,SearchName,TransfersName];
+    int expenseRequest;
+    async Task OpenExpenses()
+    {
+        if(SelectedMonth?.Name is not {} month || store.Active is not {} revision){
+            Status.Text="اختر شهراً محفوظاً لعرض المصروفات.";
+            return;
+        }
+        int request=++expenseRequest,origin=generation;
+        bool Current()=>IsLoaded && request==expenseRequest && generation==origin && store.Active==revision && SelectedMonth?.Name==month;
+        Status.Text="جارٍ تجهيز كشف المصروفات…";
+        try{
+            var report=await Task.Run(()=>WorkReports.Expenses(store.Snapshot(month),month));
+            if(!Current())return;
+            Status.Text="المصروفات · "+month;
+            new ReportWindow(report){Owner=this}.ShowDialog();
+        }catch(Exception ex){if(Current())Error(ex);}
+    }
     static A.ReportAssets Fonts()
     {
         string dir=Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
@@ -217,16 +234,10 @@ public partial class MainWindow
             CanvasArea.Children.Remove(loading);
             if(key==TrustName){TrustDesk(snapshot);return;}
             if(key==HealthName||key==FundName){SpecialDesk(snapshot,month,key==HealthName);return;}
-            var funding=key==FundingName&&snapshot.Employees.Count>0?await Task.Run(()=>WorkReports.FundingData(snapshot,month)):null;
-            if(key==FundingName&&funding==null){
-                var history=Bar();FundingActions(snapshot,month,history,null);
-                CanvasArea.Children.Add(Column(Text("لا توجد رواتب محفوظة لهذه الفترة."),history));return;
-            }
-            var report=funding?.Report(A.ReportSheet.HeaderFor(snapshot),Store.IsFundingApproved(snapshot,funding))??await Task.Run(()=>WorkReports.Command(snapshot,month));
+            var report=await Task.Run(()=>WorkReports.Command(snapshot,month));
             if(page!=key||revision!=store.Active||(SelectedMonth?.Name??"")!=month)return;
             var panel=new DockPanel();
             var reportBar=Bar(Text(month,18,true),ButtonFor("معاينة الكشف",()=>new ReportWindow(report){Owner=this}.ShowDialog(),FluentIcons.Eye,true));
-            if(key==FundingName)FundingActions(snapshot,month,reportBar,funding);
             DockPanel.SetDock(reportBar,Dock.Top);panel.Children.Add(reportBar);
             var tabs=new TabControl();
             foreach(var sheet in report.Sheets){

@@ -461,7 +461,7 @@ struct ReportsView: View {
                     .background(Color.teal.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 5) {
                     Text(WorkReport.fundingExpenses.title).font(.headline).foregroundStyle(.primary)
-                    Text(tr("الرواتب والاستقطاعات والجهات مع مطابقة كشف البنك", "Payroll, deductions and entities compared with the bank statement"))
+                    Text(tr("مصروفات الشهر حسب الجهة أو البند", "Monthly expenses by entity or item"))
                         .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 0)

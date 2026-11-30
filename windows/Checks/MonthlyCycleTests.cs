@@ -125,8 +125,8 @@ static class MonthlyCycleTests
             var payrollMonth = Arabic.Months[date.Month-1] + " " + date.Year;
             archived.ApplyExcel(archived.PreviewExcel(Path.Combine(dir,"monthly.xlsx"),payrollMonth),archived.Active);
         }
-        var historical=archived.Snapshot(month);var approved=Store.FundingHistory(historical,month).Single();
-        check(!historical.Employees.Any()&&approved.Snapshot.Report(approved.Header,true).Sheets[0].Total==claim.Rows.Sum(r=>r.Amount),"historical approval exports after payroll ages out");
+        var historical=archived.Snapshot(month);
+        check(!historical.Employees.Any()&&WorkReports.Expenses(historical,month).Sheets.Single().Total==claim.Rows.Sum(r=>r.Amount),"historical approval exports after payroll ages out");
         archived.ChangeFunding(historical,month,true);check(Store.FundingHistory(archived.Snapshot(),month).Single().RevokedAt.HasValue,"revocation preserves archived approval");
     }
 }
