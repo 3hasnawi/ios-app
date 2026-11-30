@@ -10,7 +10,7 @@ internal sealed record ArchiveResult(ArchivedBook Book,int? MatchPage,string Sni
 
 public partial class MainWindow
 {
-    void BindArchiveSearch(DockPanel dock,List<ArchivedBook> entries,ComboBox picker,TextBox search,DataGrid list,TextBlock hint)
+    void BindArchiveSearch(DockPanel dock,List<ArchivedBook> entries,ComboBox picker,TextBox search,DataGrid list,TextBlock hint,ResultFeedback feedback)
     {
         var root=Path.Combine(store.Root,"LocalSearch");
         var revision=store.Active;
@@ -42,9 +42,15 @@ public partial class MainWindow
                 list.ItemsSource=rows;
                 if(selection!=null)list.SelectedItem=rows.FirstOrDefault(r=>r.Id==selection.Id && r.MatchPage==selection.MatchPage);
             }
-            var message=term.Length==0?entries.Count==0?"اسحب صور JPG أو ملف PDF هنا لإضافة كتاب.":$"{rows.Count} كتاب محفوظ":
-                rows.Count>0?$"عدد النتائج {rows.Count}":progress!="" || searching?"جارٍ البحث في الصفحات المفهرسة…":"لا توجد نتائج في الصفحات المفهرسة.";
-            hint.Text=string.Join("　·　",new[]{message,progress,failure}.Where(s=>s.Length>0));
+            bool waiting=searching || progress.Length>0;
+            string state="";
+            if(term.Length>0 && rows.Count==0)
+                state=waiting?"جارٍ البحث…":failure.Length>0?"تعذّر إكمال البحث":"لا توجد نتائج";
+            feedback(state,state.Length>0 && waiting);
+            string count=term.Length==0
+                ? entries.Count==0?"اسحب صور JPG أو ملف PDF هنا لإضافة كتاب.":$"{rows.Count} كتاب محفوظ"
+                : rows.Count>0?$"عدد النتائج {rows.Count}":"";
+            hint.Text=string.Join("　·　",new[]{count,progress,failure}.Where(s=>s.Length>0));
         }
         void QueueSearch(){
             if(search.Text.Trim().Length==0)return;
@@ -91,7 +97,7 @@ public partial class MainWindow
                 },token);
             }catch(OperationCanceledException){}
             catch(Exception ex){failure="تعذّرت فهرسة الأرشيف: "+ex.Message;}
-            if(!token.IsCancellationRequested){progress="";Draw();QueueSearch();}
+            if(!token.IsCancellationRequested){progress="";QueueSearch();Draw();}
         };
         progress=entries.Count>0?"جارٍ تجهيز فهرس الصفحات…":"";
         Draw();

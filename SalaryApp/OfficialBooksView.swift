@@ -73,7 +73,18 @@ struct OfficialBooksView: View {
     }
     private struct SearchKey: Equatable { let text: String; let checked: Int; let revision: Int }
 
+    @ScaledMetric(relativeTo: .body) private var symbolWidth: CGFloat = 26
+
+    private func archiveSymbol(_ name: String) -> some View {
+        Image(systemName: name).font(.title3).foregroundStyle(.tint)
+            .frame(width: symbolWidth).accessibilityHidden(true)
+    }
+
     var body: some View {
+        let books = visible
+        let matches = pageMatches
+        let hasQuery = !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let waiting = hasQuery && (contents.searching || contents.term != search)
         List {
             Section {
                 HStack {
@@ -109,22 +120,36 @@ struct OfficialBooksView: View {
                 .accessibilityIdentifier("addOfficialBook")
             }
 
-            if !contents.progress.isEmpty || !contents.failure.isEmpty {
+            if !contents.progress.isEmpty || !contents.failure.isEmpty || (waiting && matches.isEmpty && books.isEmpty) {
                 Section {
-                    if !contents.progress.isEmpty { HStack { ProgressView(); Text(contents.progress).font(.footnote) } }
-                    if !contents.failure.isEmpty { Text(contents.failure).font(.footnote).foregroundStyle(.secondary) }
+                    if !contents.progress.isEmpty || (waiting && matches.isEmpty && books.isEmpty) {
+                        ProgressView {
+                            Text(contents.progress.isEmpty ? tr("جارٍ البحث…", "Searching…") : contents.progress)
+                        }
+                        .progressViewStyle(.circular)
+                        .frame(maxWidth: .infinity)
+                        .font(.footnote)
+                    }
+                    if !contents.failure.isEmpty {
+                        Label(contents.failure, systemImage: "exclamationmark.triangle")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
             }
-            if !search.isEmpty, contents.term == search, !pageMatches.isEmpty {
+            if !matches.isEmpty {
                 Section(tr("من داخل الكتب", "Inside documents")) {
-                    ForEach(pageMatches) { row in
+                    ForEach(matches) { row in
                         NavigationLink {
                             OfficialBookDetailView(id: row.book.id, initialPage: row.hit.page)
                         } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(row.book.title).font(.body.weight(.semibold))
-                                Text(tr("الصفحة", "Page") + " " + Num.format(row.hit.page)).font(.caption).foregroundStyle(.secondary)
-                                Text(row.hit.snippet).lineLimit(2).font(.subheadline)
+                            HStack(spacing: 12) {
+                                archiveSymbol("doc.text.magnifyingglass")
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(row.book.title).font(.body.weight(.semibold)).lineLimit(2)
+                                    Text(tr("الصفحة", "Page") + " " + Num.format(row.hit.page))
+                                        .font(.caption).foregroundStyle(.secondary)
+                                    Text(row.hit.snippet).lineLimit(2).font(.subheadline)
+                                }
                             }
                         }
                     }
@@ -133,20 +158,17 @@ struct OfficialBooksView: View {
             Section(tr("الكتب المحفوظة", "Saved documents")) {
                 if let loadError = store.loadError {
                     Text(loadError).foregroundStyle(.red)
-                } else if visible.isEmpty && pageMatches.isEmpty && (search.isEmpty || (!contents.searching && contents.progress.isEmpty && contents.term == search)) {
-                    ContentUnavailableView(search.isEmpty ? tr("لا توجد كتب لهذا الشهر", "No documents for this month")
+                } else if books.isEmpty && matches.isEmpty && !waiting && (!hasQuery || (contents.progress.isEmpty && contents.failure.isEmpty)) {
+                    ContentUnavailableView(!hasQuery ? tr("لا توجد كتب لهذا الشهر", "No documents for this month")
                                                           : tr("لا توجد نتائج", "No results"), systemImage: "doc.text.magnifyingglass")
                         .listRowBackground(Color.clear)
                 }
-                ForEach(visible) { book in
+                ForEach(books) { book in
                     NavigationLink {
                         OfficialBookDetailView(id: book.id)
                     } label: {
                         HStack(spacing: 12) {
-                            Image(systemName: "doc.richtext")
-                                .font(.title3).foregroundStyle(.teal)
-                                .frame(width: 38, height: 38)
-                                .background(.teal.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+                            archiveSymbol("doc.richtext")
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(book.title).font(.body.weight(.semibold)).lineLimit(2)
                                 Text("\(book.month) · \(tr("\(Num.format(book.pages)) صفحات", "\(book.pages) pages"))")

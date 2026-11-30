@@ -304,9 +304,9 @@ public partial class MainWindow : Window
             var name=string.Concat(book.Title.Select(c=>Path.GetInvalidFileNameChars().Contains(c)?' ':c)).Trim();
             var dialog=new SaveFileDialog{Filter="ملف الكتاب|*.pdf",FileName=name};
             if(dialog.ShowDialog(this)==true){store.SaveBook(book,dialog.FileName);Status.Text="تم حفظ ملف الكتاب الأصلي.";}
-        }),FluentIcons.Save,true);
+        }),FluentIcons.Save);
         bool opening=false;
-        var preview=ButtonFor("معاينة الكتاب",()=>{},FluentIcons.Eye);
+        var preview=ButtonFor("معاينة الكتاب",()=>{},FluentIcons.Eye,true);
         preview.Click+=async (_,_)=>{
             if(opening || list.SelectedItem is not ArchivedBook book)return;
             opening=true;preview.IsEnabled=false;
@@ -322,10 +322,20 @@ public partial class MainWindow : Window
             if(e.OriginalSource is DependencyObject hit && ItemsControl.ContainerFromElement(list,hit) is DataGridRow)
                 preview.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         };
-        var hint=Text("",14);var bottom=Box(Bar(hint,preview,save));DockPanel.SetDock(bottom,Dock.Bottom);dock.Children.Add(bottom);
-        dock.Children.Add(list);save.IsEnabled=preview.IsEnabled=false;
+        var hint=Text("",14);
+        var commands=new System.Windows.Controls.Primitives.UniformGrid{Rows=1};
+        AddBatchAction(commands,preview);
+        AddBatchAction(commands,save);
+        var footer=new DockPanel();
+        DockPanel.SetDock(commands,Dock.Right);
+        footer.Children.Add(commands);
+        footer.Children.Add(hint);
+        var bottom=Box(footer);bottom.Padding=new Thickness(8);
+        DockPanel.SetDock(bottom,Dock.Bottom);dock.Children.Add(bottom);
+        var feedback=AddSearchResults(dock,list);
+        save.IsEnabled=preview.IsEnabled=false;
         list.SelectionChanged+=(_,_)=>{save.IsEnabled=list.SelectedItem is ArchivedBook;preview.IsEnabled=save.IsEnabled && !opening;};
-        BindArchiveSearch(dock,entries,picker,searchBook,list,hint);
+        BindArchiveSearch(dock,entries,picker,searchBook,list,hint,feedback);
 
     }
     static string BankDate(JsonElement e,string key)=>new DateTimeOffset(2001,1,1,0,0,0,TimeSpan.Zero).AddSeconds(e.GetProperty(key).GetDouble()).ToOffset(TimeSpan.FromHours(3)).ToString("yyyy/MM/dd");

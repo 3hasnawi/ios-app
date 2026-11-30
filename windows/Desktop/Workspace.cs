@@ -105,12 +105,9 @@ public partial class MainWindow
         dialog.Content=new ScrollViewer{Content=Box(stack),HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};return dialog.ShowDialog()==true;
     }
     string? auditFilter;
-    void SearchAll(Grid? overlay=null)
+    delegate void ResultFeedback(string text,bool searching=false);
+    static ResultFeedback AddSearchResults(DockPanel dock,DataGrid list)
     {
-        const string prompt="ابحث بالاسم أو اسم الأم أو الرقم الإحصائي أو الجهة أو الإضبارة";
-        var dock=new DockPanel();var input=new TextBox();var title=Text(prompt,15);
-        var top=Column(title,FilterBar(("بحث في الرواتب والملاك والاستقطاعات والأمانات",input,1)));DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
-        var list=GridView(("اسم المنتسب","Name",1.4),("مصادر المطابقة","Sources",1.6));
         var results=new Grid();
         results.Children.Add(list);
         var icon=Glyph(FluentIcons.Search);
@@ -126,12 +123,20 @@ public partial class MainWindow
         feedback.Visibility=Visibility.Collapsed;
         results.Children.Add(feedback);
         dock.Children.Add(results);
-        void ShowFeedback(string text,bool searching=false){
+        return (text,searching)=>{
             message.Text=text;
             progress.IsIndeterminate=searching;
             progress.Visibility=searching?Visibility.Visible:Visibility.Collapsed;
             feedback.Visibility=text.Length==0?Visibility.Collapsed:Visibility.Visible;
-        }
+        };
+    }
+    void SearchAll(Grid? overlay=null)
+    {
+        const string prompt="ابحث بالاسم أو اسم الأم أو الرقم الإحصائي أو الجهة أو الإضبارة";
+        var dock=new DockPanel();var input=new TextBox();var title=Text(prompt,15);
+        var top=Column(title,FilterBar(("بحث في الرواتب والملاك والاستقطاعات والأمانات",input,1)));DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
+        var list=GridView(("اسم المنتسب","Name",1.4),("مصادر المطابقة","Sources",1.6));
+        var showFeedback=AddSearchResults(dock,list);
         var host=overlay??CanvasArea;
         host.Children.Add(dock);
         int serial=0;
@@ -140,22 +145,22 @@ public partial class MainWindow
             list.ItemsSource=null;
             title.Text=prompt;
             if(string.IsNullOrWhiteSpace(q)){
-                ShowFeedback("");
+                showFeedback("");
                 return;
             }
-            ShowFeedback("جارٍ البحث…",true);
+            showFeedback("جارٍ البحث…",true);
             await Task.Delay(180);
             if(serial!=current||!dock.IsLoaded)return;
             try{
                 var hits=await Task.Run(()=>store.SearchPeople(q));
                 if(current!=serial||!dock.IsLoaded)return;
                 list.ItemsSource=hits.Take(300);
-                ShowFeedback(hits.Count==0?"لا توجد نتائج":"");
+                showFeedback(hits.Count==0?"لا توجد نتائج":"");
                 if(hits.Count>0)
                     title.Text=hits.Count>300?"تظهر أسماء أول 300 منتسب. ضيّق البحث.":$"عدد المنتسبين　{hits.Count}";
             }catch(Exception e){
                 if(current!=serial||!dock.IsLoaded)return;
-                ShowFeedback("تعذّر البحث");
+                showFeedback("تعذّر البحث");
                 Error(e);
             }
         };
