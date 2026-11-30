@@ -8,7 +8,7 @@ DefaultGroupName=Anbar Payroll
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-Compression=lzma2/fast
+Compression=lzma2/max
 SolidCompression=yes
 OutputDir={#InstallerDir}
 OutputBaseFilename=AnbarPayroll-Setup
@@ -17,7 +17,7 @@ WizardStyle=modern
 
 [Files]
 Source: "{#WebBootstrapper}"; DestName: "MicrosoftEdgeWebview2Setup.exe"; Flags: dontcopy
-Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#PublishDir}\*"; DestDir: "{app}"; Excludes: "x86\tesseract50.dll,x86\leptonica-1.82.0.dll"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Code]
 function HasRuntime(Root: Integer): Boolean;

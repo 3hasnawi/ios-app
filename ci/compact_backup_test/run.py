@@ -18,7 +18,7 @@ with tempfile.TemporaryDirectory(prefix="payroll-backup-test-") as folder:
     work = Path(folder)
     src = work / "Sources" / "BackupTests"
     src.mkdir(parents=True)
-    revision = re.search(r'revision: "([a-f0-9]+)"', (root / "project.yml").read_text()).group(1)
+    revision = re.search(r'(?m)^  ZIPFoundation:\n(?:    [^\n]+\n)*?    revision: "([a-f0-9]{40})"', (root / "project.yml").read_text()).group(1)
     (work / "Package.swift").write_text('// swift-tools-version:6.2\nimport PackageDescription\n' +
         'let package = Package(name:"BackupTests", platforms:[.macOS(.v26)], dependencies:[.package(url:"https://github.com/weichsel/ZIPFoundation.git",revision:"' +
         revision + '")], targets:[.executableTarget(name:"BackupTests",dependencies:[.product(name:"ZIPFoundation",package:"ZIPFoundation")])], swiftLanguageModes:[.v5])')
