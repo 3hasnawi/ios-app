@@ -66,10 +66,14 @@ internal sealed class ReportWindow : Window
         Loaded+=async (_,_)=>await LoadPreview(report,null);
     }
 
-    public ReportWindow(byte[] pdf,string? title=null,bool exportLetter=false,Func<byte[]>? excel=null,bool editable=false,int? initialPage=null)
+    public ReportWindow(byte[] pdf,string? title=null,bool exportLetter=false,Func<byte[]>? excel=null,bool editable=false,int? initialPage=null,bool archiveCopy=false)
         :this(title==null?"معاينة الكتاب":"معاينة "+title,title??"الكتاب")
     {
         this.initialPage=initialPage;
+        if(archiveCopy){
+            var copy=MainWindow.ButtonFor("نسخ من الصفحة",()=>new ArchiveCopyWindow(pdf,initialPage??1){Owner=this}.ShowDialog(),FluentIcons.Scan);
+            actions.Children.Add(copy);actions.Visibility=Visibility.Visible;
+        }
         if(excel!=null)AddWorkbook(path=>File.WriteAllBytes(path,excel()));
         if(title==null)AddAction("العودة إلى التحرير",(_,_)=>Close());
         if(editable)AddAction("تعديل الكتاب",(_,_)=>{EditRequested=true;Close();});

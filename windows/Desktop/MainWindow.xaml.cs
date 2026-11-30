@@ -126,7 +126,7 @@ public partial class MainWindow : Window
         if(color!=null)glyph.Foreground=BrushOf(color);else glyph.SetResourceReference(TextBlock.ForegroundProperty,"TextFillColorSecondaryBrush");
         return glyph;
     }
-    static Button ButtonFor(string title,Action click,string glyph="",bool primary=false)
+    internal static Button ButtonFor(string title,Action click,string glyph="",bool primary=false)
     {
         var label=new StackPanel{Orientation=Orientation.Horizontal};if(glyph!=""){
             var symbol=Glyph(glyph);
@@ -314,7 +314,7 @@ public partial class MainWindow : Window
             try{
                 var bytes=await Task.Run(()=>store.ReadBook(book));
                 if(preview.IsLoaded && store.Active==revision && Equals(list.SelectedItem,book))
-                    new ReportWindow(bytes,book.Title,initialPage:(book as ArchiveResult)?.MatchPage){Owner=this}.ShowDialog();
+                    new ReportWindow(bytes,book.Title,initialPage:(book as ArchiveResult)?.MatchPage,archiveCopy:true){Owner=this}.ShowDialog();
             }catch(Exception ex){if(preview.IsLoaded)Error(ex);}
             finally{opening=false;preview.IsEnabled=list.SelectedItem is ArchivedBook;}
         };

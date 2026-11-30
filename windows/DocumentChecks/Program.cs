@@ -20,6 +20,12 @@ internal static class Program
             var id=Guid.NewGuid();
             var book=new AnbarPayroll.ArchivedBook(id,"Scan 001","2026","",2);
             var bytes=File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,"mixed.pdf"));
+            using(var stream=new MemoryStream(bytes,false).AsRandomAccessStream()){
+                var rendered=await Windows.Data.Pdf.PdfDocument.LoadFromStreamAsync(stream);
+                var png=await ArchivePageReader.RenderPage(rendered,1,default);
+                using var reader=new ArchivePageReader();
+                Check(reader.ReadRegion(png,new Tesseract.Rect(610,374,185,83))=="9375","copy just the selected scanned book number");
+            }
             var digest=await index.Prepare(book,bytes,default,(_,_)=>{});
             void Page(string query,int page)=>Check(index.Search(ArchivePageIndex.Fold(query),default)
                 .Any(h=>h.Id==id && h.Digest==digest && h.Page==page),"archive page "+page+" · "+query);

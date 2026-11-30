@@ -17,7 +17,7 @@ nonisolated enum ArchivePageReader {
             engine = handle
         }
         deinit { TessBaseAPIDelete(engine) }
-        func read(_ page: CGPDFPage) throws -> String {
+        func read(_ page: CGPDFPage, region: CGRect? = nil) throws -> String {
             let box = page.getBoxRect(.cropBox)
             let rotated = page.rotationAngle % 180 != 0
             let w = rotated ? box.height : box.width, h = rotated ? box.width : box.height
@@ -29,10 +29,17 @@ nonisolated enum ArchivePageReader {
             let bounds = CGRect(x:0,y:0,width:width,height:height)
             context.setFillColor(gray:1,alpha:1)
             context.fill(bounds)
-            context.concatenate(page.getDrawingTransform(.cropBox, rect:bounds, rotate:0, preserveAspectRatio:true))
+            let transform = page.getDrawingTransform(.cropBox, rect:bounds, rotate:0, preserveAspectRatio:true)
+            context.concatenate(transform)
             context.drawPDFPage(page)
             return try withExtendedLifetime(context) {
                 TessBaseAPISetImage(engine, bytes.assumingMemoryBound(to:UInt8.self), Int32(width), Int32(height), 1, Int32(width))
+                if let region {
+                    let rect = region.applying(transform).integral.intersection(bounds)
+                    guard !rect.isEmpty else { return "" }
+                    TessBaseAPISetPageSegMode(engine,PSM_SINGLE_BLOCK)
+                    TessBaseAPISetRectangle(engine,Int32(rect.minX),Int32(bounds.height-rect.maxY),Int32(rect.width),Int32(rect.height))
+                }
                 TessBaseAPISetSourceResolution(engine, 300)
                 defer { TessBaseAPIClear(engine) }
                 guard let result = TessBaseAPIGetUTF8Text(engine) else { throw CocoaError(.fileReadCorruptFile) }
@@ -40,6 +47,15 @@ nonisolated enum ArchivePageReader {
                 return String(cString: result)
             }
         }
+    }
+
+    static func selectedText(url: URL, page index: Int, region: CGRect) throws -> String {
+        guard let document = PDFDocument(url:url), let page = document.page(at:index),
+              let reference = page.pageRef else { throw OfficialBookError.damagedPDF }
+        guard document.allowsCopying else { throw CocoaError(.fileReadNoPermission) }
+        if let native = page.selection(for:region)?.string?.trimmingCharacters(in:.whitespacesAndNewlines),
+           !native.isEmpty { return native }
+        return try Reader().read(reference,region:region).trimmingCharacters(in:.whitespacesAndNewlines)
     }
 
     private static func hasPageImage(_ page: CGPDFPage) -> Bool {
@@ -151,6 +167,12 @@ nonisolated enum ArchivePageReader {
                 return false
             }
         }
+        // بيانات وهمية: تحديد الرقم وحده في صفحة نصية ثم رقم آخر داخل صورة.
+        guard let document = PDFDocument(url:url), let page = document.page(at:0),
+              let number = document.findString("4816",withOptions:[]).first,
+              try selectedText(url:url,page:0,region:number.bounds(for:page)).contains("4816"),
+              try selectedText(url:url,page:1,region:CGRect(x:214,y:682,width:65,height:29)) == "9375"
+        else { return false }
         return true
     }
     #endif

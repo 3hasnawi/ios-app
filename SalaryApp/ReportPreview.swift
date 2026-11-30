@@ -99,9 +99,11 @@ struct ReportPreviewSheet: View {
 struct PDFPreview: UIViewRepresentable {
     let url: URL
     var initialPage: Int? = nil
+    var onCreate: ((PDFView) -> Void)? = nil
 
     func makeUIView(context: Context) -> PDFView {
         let view = PDFView()
+        onCreate?(view)
         view.autoScales = true
         view.displayMode = .singlePageContinuous
         view.displayDirection = .vertical

@@ -27,25 +27,37 @@ internal sealed class ArchivePageReader : IDisposable
             if(string.IsNullOrWhiteSpace(body) || page.GetImages().Any(image=>
                 Math.Abs(image.Bounds.Area)>.20*page.Width*page.Height || Math.Max(image.WidthInSamples,image.HeightInSamples)>=600)){
                 raster??=await PdfRaster.LoadFromStreamAsync(stream);
-                using var scanned=raster.GetPage((uint)n-1);
-                double scale=2400/Math.Max(scanned.Size.Width,scanned.Size.Height);
-                using var pixels=new InMemoryRandomAccessStream();
-                await scanned.RenderToStreamAsync(pixels,new PdfPageRenderOptions{
-                    DestinationWidth=(uint)Math.Max(1,Math.Round(scanned.Size.Width*scale)),
-                    DestinationHeight=(uint)Math.Max(1,Math.Round(scanned.Size.Height*scale)),
-                    BitmapEncoderId=BitmapEncoder.PngEncoderId});
-                token.ThrowIfCancellationRequested();
-                pixels.Seek(0);
-                using var buffer=new MemoryStream();
-                using(var input=pixels.AsStreamForRead())await input.CopyToAsync(buffer,token);
-                engine??=new TesseractEngine(Path.Combine(AppContext.BaseDirectory,"tessdata"),"ara+eng",EngineMode.LstmOnly);
-                using var pix=Pix.LoadFromMemory(buffer.ToArray());
-                using var result=engine.Process(pix);
+                var image=await RenderPage(raster,n-1,token);
+                using var pix=Pix.LoadFromMemory(image);
+                using var result=Engine.Process(pix);
                 body=(body+"\n"+result.GetText()).Trim();
             }
             pages.Add(ArchivePageIndex.SearchablePdfText(body));
         }
         return pages;
     }
+    TesseractEngine Engine=>engine??=new TesseractEngine(Path.Combine(AppContext.BaseDirectory,"tessdata"),"ara+eng",EngineMode.LstmOnly);
+    internal string ReadRegion(byte[] image,Rect area)
+    {
+        using var pix=Pix.LoadFromMemory(image);
+        using var result=Engine.Process(pix,area,PageSegMode.SingleBlock);
+        return result.GetText().Trim();
+    }
+    internal static async Task<byte[]> RenderPage(PdfRaster raster,int pageIndex,CancellationToken token)
+    {
+        using var scanned=raster.GetPage((uint)pageIndex);
+        double scale=2400/Math.Max(scanned.Size.Width,scanned.Size.Height);
+        using var pixels=new InMemoryRandomAccessStream();
+        await scanned.RenderToStreamAsync(pixels,new PdfPageRenderOptions{
+            DestinationWidth=(uint)Math.Max(1,Math.Round(scanned.Size.Width*scale)),
+            DestinationHeight=(uint)Math.Max(1,Math.Round(scanned.Size.Height*scale)),
+            BitmapEncoderId=BitmapEncoder.PngEncoderId});
+        token.ThrowIfCancellationRequested();
+        pixels.Seek(0);
+        using var buffer=new MemoryStream();
+        using(var input=pixels.AsStreamForRead())await input.CopyToAsync(buffer,token);
+        return buffer.ToArray();
+    }
+
     public void Dispose()=>engine?.Dispose();
 }

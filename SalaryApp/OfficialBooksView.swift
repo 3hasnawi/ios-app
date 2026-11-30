@@ -631,7 +631,7 @@ struct OfficialBookDetailView: View {
     var body: some View {
         Group {
             if let book, FileManager.default.fileExists(atPath: url.path) {
-                PDFPreview(url: url, initialPage: initialPage)
+                ArchiveCopyPreview(url: url, initialPage: initialPage)
                     .navigationTitle(book.title)
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {

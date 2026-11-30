@@ -59,25 +59,25 @@ public partial class MainWindow
         string dir=Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
         return new(File.ReadAllBytes(Path.Combine(dir,"arial.ttf")),File.ReadAllBytes(Path.Combine(dir,"arialbd.ttf")),null);
     }
-    Button PreviewButton(string title,Func<Task<byte[]>> prepare,Func<bool>? current=null,string caption="معاينة الكشف",Func<byte[]>? excel=null,bool primary=false)
+    Button PreviewButton(string title,Func<Task<byte[]>> prepare,Func<bool>? current=null,string caption="معاينة الكشف",Func<byte[]>? excel=null,bool primary=false,bool archiveCopy=false)
     {
         Button button = ButtonFor(caption,()=>{}, FluentIcons.Eye,primary);
         button.Click += async (_,_) => {
             button.IsEnabled = false;
             try {
-                await ShowPreparedPreview(button,title,prepare,current,excel);
+                await ShowPreparedPreview(button,title,prepare,current,excel,archiveCopy);
             } finally {
                 button.IsEnabled = true;
             }
         };
         return button;
     }
-    async Task ShowPreparedPreview(FrameworkElement anchor,string title,Func<Task<byte[]>> prepare,Func<bool>? current,Func<byte[]>? excel=null)
+    async Task ShowPreparedPreview(FrameworkElement anchor,string title,Func<Task<byte[]>> prepare,Func<bool>? current,Func<byte[]>? excel=null,bool archiveCopy=false)
     {
         try{
             var bytes=await prepare();
             if(anchor.IsLoaded && (current?.Invoke()??true))
-                new ReportWindow(bytes,title,excel:excel){Owner=Window.GetWindow(anchor)}.ShowDialog();
+                new ReportWindow(bytes,title,excel:excel,archiveCopy:archiveCopy){Owner=Window.GetWindow(anchor)}.ShowDialog();
         }catch(Exception ex){if(anchor.IsLoaded && (current?.Invoke()??true))Error(ex);}
     }
     async Task SaveFile(string name,string ext,Func<byte[]> generate,Action? record=null,Action? finish=null,Window? owner=null)
