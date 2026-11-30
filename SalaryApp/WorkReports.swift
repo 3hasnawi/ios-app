@@ -8,6 +8,7 @@ extension WorkReport {
         case .deductionAudit: tr("تدقيق الاستقطاعات", "Deduction audit")
         case .salaryAudit: tr("تدقيق الرواتب", "Payroll audit")
         case .salaryTrust: tr("أمانات الرواتب", "Salary trust")
+        case .expenseVariance: tr("فروقات المصروفات", "Expense comparison")
         case .fundingExpenses: tr("المصروفات", "Expenses")
         case .employeeDeductions: tr("كشف استقطاعات موظف", "Employee deduction statement")
         case .payrollItems: tr("بنود الرواتب", "Payroll items")
@@ -27,6 +28,7 @@ extension WorkReport {
         case .deductionAudit: "checkmark.shield"
         case .salaryAudit: "checklist"
         case .salaryTrust: "tray.full"
+        case .expenseVariance: "chart.bar.xaxis"
         case .fundingExpenses: "list.bullet.rectangle.portrait"
         case .employeeDeductions: "person.text.rectangle"
         case .payrollItems: "list.bullet.rectangle"

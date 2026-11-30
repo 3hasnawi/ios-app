@@ -83,8 +83,9 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
         if(GroupBookTitle!=null)b.Append("section{break-after:auto;margin-bottom:8pt}.agency tbody tr:nth-last-child(2){break-after:avoid}");
         b.Append("</style>");
         void Table(Sheet s,bool entity){
-            bool agency=entity && s.Columns.Length==5 && s.AmountColumn==3;
-            b.Append(agency?"<table class='agency'>":"<table>");
+            bool variance=s.Name=="فروقات المصروفات" && s.Columns.Length==5 && s.Columns[0]=="الجهة أو البند";
+            bool agency=entity && !variance && s.Columns.Length==5 && s.AmountColumn==3;
+            b.Append(agency?"<table class='agency'>":variance?"<table><colgroup><col style='width:34%'><col style='width:18%'><col style='width:18%'><col style='width:18%'><col style='width:12%'></colgroup>":"<table>");
             if(agency){
                 const double available=539;
                 var widths=new double[5];int digits=Arabic.Money(s.Total).Length;
@@ -104,7 +105,7 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
             b.Append("<thead>");
             if(entity)b.Append($"<tr><th class='org' colspan='{s.Columns.Length}'>{Display(Header)}{(GroupBookTitle==null?"":" · "+Display(GroupBookTitle))}</th></tr><tr><th class='title' colspan='{s.Columns.Length}'>{Display(s.Title)}</th></tr>");
             b.Append("<tr>");foreach(var c in s.Columns)b.Append("<th>"+Display(c)+"</th>");b.Append("</tr></thead><tbody>");
-            foreach(var row in s.Rows){b.Append("<tr>");foreach(var value in row)b.Append((value is decimal?"<td class=num>":"<td>")+Display(value)+"</td>");b.Append("</tr>");}
+            foreach(var row in s.Rows){b.Append(variance && ReferenceEquals(row,s.Rows[^1])?"<tr class='sum'>":"<tr>");foreach(var value in row)b.Append((value is decimal?"<td class=num>":"<td>")+Display(value)+"</td>");b.Append("</tr>");}
             if(!s.ShowTotal){b.Append("</tbody></table>");return;}
             b.Append($"<tr class='sum'><td colspan='{s.AmountColumn}'>المجموع</td><td class='num'>{Display(s.Total)}</td>");
             for(int i=s.AmountColumn+1;i<s.Columns.Length;i++)b.Append("<td></td>");b.Append("</tr></tbody></table>");
@@ -147,6 +148,11 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
             w.Range(2,1,2,width).Style.Fill.BackgroundColor=XLColor.FromHtml("#1F4F78");w.Range(2,1,2,width).Style.Font.FontColor=XLColor.White;
             w.Range(head,1,head,width).Style.Fill.BackgroundColor=XLColor.FromHtml("#DEEBF7");w.Column(s.AmountColumn+1).Style.NumberFormat.Format="#,##0.###############";
             for(int j=1;j<=width;j++)w.Column(j).Width=s.Annual?34:j==1?7:j==3||j==5?39:20;
+            if(s.Name=="فروقات المصروفات" && width==5 && s.Columns[0]=="الجهة أو البند"){
+                w.Column(1).Width=42;w.Columns(2,4).Width=23;w.Column(5).Width=18;
+                w.Columns(2,4).Style.NumberFormat.Format="#,##0";
+                w.Range(row,1,row,width).Style.Fill.BackgroundColor=XLColor.FromHtml("#DEEBF7");
+            }
             if(s.Command){
                 w.Range(1,1,1,width).FirstCell().Clear();w.Range(2,1,2,width).Style.Fill.BackgroundColor=XLColor.White;w.Range(2,1,2,width).Style.Font.FontColor=XLColor.Black;
                 w.Range(head,1,head,width).Style.Fill.BackgroundColor=XLColor.Yellow;w.Range(head+1,1,row,1).Style.Fill.BackgroundColor=XLColor.Yellow;

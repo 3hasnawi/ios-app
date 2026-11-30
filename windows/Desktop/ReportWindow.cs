@@ -20,7 +20,43 @@ internal sealed class ReportWindow : Window
     readonly CancellationTokenSource lifetime=new();
     readonly TaskCompletionSource<bool> ready=new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal Task<bool> Ready=>ready.Task;
-    string PdfPath=>Path.Combine(folder,fileName+".pdf");
+    string? renderFolder;
+    Uri? permitted;
+    string PdfPath=>Path.Combine(renderFolder??folder,fileName+".pdf");
+
+    readonly Func<Task<Statement>>? prepareComparison;
+    readonly Button? saveComparison;
+    Statement? displayedComparison;
+    bool refreshing;
+
+    public ReportWindow(string title,FrameworkElement fields,Func<Task<Statement>> prepare):this(title,title)
+    {
+        prepareComparison=prepare;
+        actions.Children.Add(fields);
+        saveComparison=AddWorkbook(path=>displayedComparison!.Excel(path));
+        saveComparison.IsEnabled=false;
+        Loaded+=(_,_)=>RefreshComparison();
+    }
+    internal async void RefreshComparison()
+    {
+        if(!IsLoaded || refreshing || prepareComparison==null)return;
+        refreshing=true;
+        actions.IsEnabled=false;saveComparison!.IsEnabled=false;
+        viewer.Visibility=Visibility.Hidden;
+        status.Visibility=Visibility.Visible;status.Text="جارٍ تجهيز المقارنة…";
+        displayedComparison=null;
+        try{
+            var report=await prepareComparison();
+            if(lifetime.IsCancellationRequested)return;
+            if(renderFolder!=null)try{Directory.Delete(renderFolder,true);}catch(IOException){}catch(UnauthorizedAccessException){}
+            renderFolder=Path.Combine(folder,Guid.NewGuid().ToString("N"));
+            if(await LoadPreview(report,null)){
+                displayedComparison=report;
+                saveComparison.IsEnabled=true;
+            }
+        }catch(Exception ex){if(!lifetime.IsCancellationRequested)status.Text=ex.Message;}
+        finally{refreshing=false;actions.IsEnabled=true;}
+    }
 
     public ReportWindow(Statement report)
         :this("معاينة الكشف",report.GroupBookTitle??(report.Person==""?(report.Sheets.FirstOrDefault()?.Name??"الكشف"):"كشف استقطاعات "+report.Person))
@@ -63,9 +99,9 @@ internal sealed class ReportWindow : Window
         return button;
     }
 
-    void AddWorkbook(Action<string> write)
+    Button AddWorkbook(Action<string> write)
     {
-        AddAction("حفظ Excel",async (_,_)=>{
+        return AddAction("حفظ Excel",async (_,_)=>{
             var dialog=new SaveFileDialog{FileName=fileName,Filter="Excel|*.xlsx",DefaultExt=".xlsx"};
             if(dialog.ShowDialog(this)!=true)return;
             var temp=Path.Combine(Path.GetDirectoryName(dialog.FileName)!,"."+Guid.NewGuid().ToString("N")+".xlsx");
@@ -97,24 +133,27 @@ internal sealed class ReportWindow : Window
         }finally{if(!token.IsCancellationRequested)web.NavigationCompleted-=Completed;}
     }
 
-    async Task LoadPreview(Statement? report,byte[]? pdf)
+    async Task<bool> LoadPreview(Statement? report,byte[]? pdf)
     {
         var token=lifetime.Token;
         try{
-            Directory.CreateDirectory(folder);
+            Directory.CreateDirectory(renderFolder??folder);
             var profile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AnbarPayroll","WebView");
-            var env=await CoreWebView2Environment.CreateAsync(userDataFolder:profile);
-            token.ThrowIfCancellationRequested();
-            await viewer.EnsureCoreWebView2Async(env);
-            token.ThrowIfCancellationRequested();
-            var web=viewer.CoreWebView2;
+            if(viewer.CoreWebView2==null){
+                var env=await CoreWebView2Environment.CreateAsync(userDataFolder:profile);
+                token.ThrowIfCancellationRequested();
+                await viewer.EnsureCoreWebView2Async(env);
+                token.ThrowIfCancellationRequested();
+                var initialized=viewer.CoreWebView2??throw new IOException("تعذّر تشغيل عارض PDF.");
+                initialized.NavigationStarting+=(_,e)=>e.Cancel=permitted==null||!permitted.Equals(new Uri(e.Uri));
+                initialized.NewWindowRequested+=(_,e)=>e.Handled=true;
+            }
+            var web=viewer.CoreWebView2??throw new IOException("تعذّر تشغيل عارض PDF.");
             web.Settings.AreDevToolsEnabled=false;web.Settings.IsWebMessageEnabled=false;
             web.Settings.HiddenPdfToolbarItems=CoreWebView2PdfToolbarItems.None;
             var pdfUri=new Uri(PdfPath);
             var htmlUri=new Uri(Path.ChangeExtension(PdfPath,".html"));
-            Uri permitted=pdfUri;
-            web.NavigationStarting+=(_,e)=>e.Cancel=!permitted.Equals(new Uri(e.Uri));
-            web.NewWindowRequested+=(_,e)=>e.Handled=true;
+            permitted=pdfUri;
             if(report!=null){
                 web.Settings.IsScriptEnabled=false;
                 await File.WriteAllTextAsync(htmlUri.LocalPath,await Task.Run(report.Html,token),token);
@@ -132,15 +171,18 @@ internal sealed class ReportWindow : Window
             permitted=pdfUri;
             await Navigate(web,pdfUri,token);
             token.ThrowIfCancellationRequested();
+            viewer.Visibility=Visibility.Visible;
             status.Visibility=Visibility.Collapsed;
             if(exportAction!=null)exportAction.IsEnabled=true;
             ready.TrySetResult(true);
+            return true;
         }catch(Exception ex){
             if(!token.IsCancellationRequested){
                 viewer.Visibility=Visibility.Collapsed;
                 status.Text="تعذّر فتح المعاينة. "+ex.Message;
             }
             ready.TrySetResult(false);
+            return false;
         }finally{if(token.IsCancellationRequested)Cleanup();}
     }
 

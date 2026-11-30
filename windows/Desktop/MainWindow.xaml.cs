@@ -44,6 +44,7 @@ public partial class MainWindow : Window
         ("بحث الاستقطاعات","البحث والتصفية في سجل القيود",FluentIcons.Search),("كشف البنك","فترات المطابقة المحفوظة",FluentIcons.BuildingBank),
         (TransfersName,"كتب المصارف ودفعات الشهر",FluentIcons.ArrowSwap),(AuditName,"حالات المراجعة والتغييرات",FluentIcons.Alert),
         (TrustName,"المنتسبون وحالات الصرف",FluentIcons.Person),(FundingName,"مصروفات الشهر حسب الجهة أو البند",FluentIcons.BuildingBank),
+        (VarianceName,"مقارنة مصروفات شهرين",FluentIcons.ArrowSwap),
         (CommandName,"استقطاعات القيادة للشهر",FluentIcons.Document),(HealthName,"المشتركون والمبالغ غير المنتظمة",FluentIcons.HeartPulse),(FundName,"الاستقطاعات حسب الفئة",FluentIcons.Document),
         (GroupAgencyName,"قوائم الجهات ومجاميعها حسب كتاب التحويل",FluentIcons.Document),(FoodName,"عقد الإطعام وتفاصيل النسبة",FluentIcons.Phone)];
     private List<string> pins=Cards.Take(4).Select(x=>x.Name).ToList();
@@ -187,6 +188,7 @@ public partial class MainWindow : Window
     void ShowPage(string name,Review? review=null,bool goingBack=false)
     {
         if(busy)return;
+        if(name==VarianceName){OpenExpenseVariance();return;}
         if(name==FundingName){workPageLoad=OpenExpenses();return;}
         if(name is "التحويلات" or TransfersName)name=CurrentTransfers;
         if(name is DeductionsName or EmployeePage or HistoryPage)name=AgencyPage;

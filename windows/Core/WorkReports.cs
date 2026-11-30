@@ -6,9 +6,25 @@ public static class WorkReports
 {
     public static Statement Expenses(A.BackupSnapshot snapshot,string month)
     {
-        if(!snapshot.Employees.Any(e=>e.Month==month) && Store.FundingHistory(snapshot,month).LastOrDefault() is { RevokedAt:null } saved)
-            return saved.Snapshot.Report(saved.Header,archived:true);
-        return FundingData(snapshot,month).Report(A.ReportSheet.HeaderFor(snapshot));
+        var source=ExpenseSource(snapshot,month);
+        return source.Data.Report(source.Header,source.Archived);
+    }
+
+    static (FundingSnapshot Data,string Header,bool Archived) ExpenseSource(A.BackupSnapshot snapshot,string month)
+    {
+        if(snapshot.Employees.Any(e=>e.Month==month))
+            return (FundingData(snapshot,month),A.ReportSheet.HeaderFor(snapshot),false);
+        if(Store.FundingHistory(snapshot,month).LastOrDefault() is { RevokedAt:null } saved)
+            return (saved.Snapshot,saved.Header,true);
+        throw new InvalidDataException("لا توجد بيانات مصروفات محفوظة لشهر "+month+".");
+    }
+
+    public static Statement ExpenseVariance(A.BackupSnapshot snapshot,string from,string to,bool all)
+    {
+        if(from==to)throw new InvalidDataException("اختر شهرين مختلفين للمقارنة.");
+        var previous=ExpenseSource(snapshot,from);
+        var current=ExpenseSource(snapshot,to);
+        return previous.Data.Compare(current.Data,current.Header,all,previous.Archived,current.Archived);
     }
     public static FundingSnapshot FundingData(A.BackupSnapshot snapshot,string month)
     {

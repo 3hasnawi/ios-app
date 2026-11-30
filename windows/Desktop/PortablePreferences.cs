@@ -8,7 +8,7 @@ public partial class MainWindow
     static readonly Dictionary<string,string> PinIds = new() {
         [AgencyPage]="entities", [EmployeePage]="employeeDeductions", [HistoryPage]="deductionSearch",
         ["كشف البنك"]="bankStatement", [TransfersName]="transferFiles", [AuditName]="salaryAudit",
-        [TrustName]="salaryTrust", [FundingName]="fundingExpenses", [CommandName]="commandDeductions",
+        [TrustName]="salaryTrust", [FundingName]="fundingExpenses", [VarianceName]="expenseVariance", [CommandName]="commandDeductions",
         [GroupAgencyName]="transferGroupAgencies", [HealthName]="health", [FundName]="fund", [FoodName]="food"
     };
 

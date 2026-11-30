@@ -69,21 +69,105 @@ nonisolated struct FundingExpenses: Sendable, Equatable, Codable {
                            title: title, columns: columns, rows: rows.map { [String($0.id + 1), $0.displayTitle, ""] },
                            amounts: rows.map(\.amount), entityDeduction: true).fitted()
     }
+
+    func varianceSheet(to current: Self, all: Bool, previousArchive: Bool, currentArchive: Bool) -> ReportSheet {
+        func amounts(_ report: Self) -> [String: Double] {
+            Dictionary(report.rows.map { ($0.title, $0.amount) }, uniquingKeysWith: +)
+        }
+        let before = amounts(self), after = amounts(current)
+        let incomplete = isProvisional || difference != 0
+        let currentIncomplete = current.isProvisional || current.difference != 0
+        let keys = Set(before.keys).union(after.keys)
+        func delta(_ key: String) -> Double { (after[key] ?? 0) - (before[key] ?? 0) }
+        let ordered = keys.sorted {
+            let a = abs(delta($0)), b = abs(delta($1))
+            return a == b ? $0 < $1 : a > b
+        }
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.locale = Locale(identifier: "en_US")
+        func formatted(_ amount: Double?) -> String {
+            amount.flatMap { formatter.string(from: NSNumber(value: $0)) } ?? "—"
+        }
+        var rows: [[String]] = [], differences: [Double] = []
+        var oldAmounts: [Double?] = [], newAmounts: [Double?] = []
+        func append(_ title: String, _ old: Double?, _ new: Double?, _ status: String) {
+            rows.append([title, formatted(old), formatted(new), "", status])
+            oldAmounts.append(old); newAmounts.append(new)
+            differences.append((new ?? 0) - (old ?? 0))
+        }
+        for key in ordered where all || delta(key) != 0 {
+            let name = Row(id: 0, title: key, amount: 0).displayTitle
+            let status: String
+            if delta(key) == 0 { status = "ثابت" }
+            else if incomplete || currentIncomplete { status = "للمراجعة" }
+            else if before[key] == nil { status = "ظهرت" }
+            else if after[key] == nil { status = "توقفت" }
+            else { status = delta(key) > 0 ? "زيادة" : "انخفاض" }
+            append(name != key && keys.contains(name) ? key : name, before[key], after[key], status)
+        }
+        var title = "فروقات المصروفات"
+        if rows.isEmpty { title += " · لا توجد فروقات في البيانات المتوفرة" }
+        let issues = [(month, incomplete), (current.month, currentIncomplete)].filter { $0.1 }.map { $0.0 }
+        if !issues.isEmpty { title += " · بيانات غير مكتملة: " + issues.joined(separator: "، ") }
+        append("صافي التغيّر", total, current.total, issues.isEmpty ? "" : "حسب المتوفر")
+        let columns: [ReportSheet.Column] = [
+            .init(title: "الجهة أو البند", width: 35, kind: .text),
+            .init(title: month + (previousArchive ? " (محفوظ)" : ""), width: 20, kind: .text),
+            .init(title: current.month + (currentArchive ? " (محفوظ)" : ""), width: 20, kind: .text),
+            .init(title: "الفرق", width: 20, kind: .amount), .init(title: "الحالة", width: 15, kind: .text)]
+        return ReportSheet(header: UserDefaults.standard.string(forKey: ReportSheet.headerKey) ?? ReportSheet.defaultHeader,
+                           title: title, columns: columns, rows: rows, amounts: differences, showTotal: false,
+                           workbookNumbers: [1: oldAmounts, 2: newAmounts])
+    }
+
 }
 
 struct FundingExpensesView: View {
     let month: String
     let revision: String
-    @Query private var months: [PayrollMonth]
+    var comparing = false
+    @State private var selectedFrom: String?
+    @State private var selectedTo: String?
+    @State private var includeAll = false
+    @Query(sort: \PayrollMonth.sortKey, order: .reverse) private var months: [PayrollMonth]
     @AppStorage("bankStatementManualAmounts") private var manualData = Data()
     @State private var cache = BankStatementCache.shared
     @State private var exporter = QuickExporter.shared
-    @State private var preview: (sheet: ReportSheet, url: URL)?
+    @State private var preview: (key: String, sheet: ReportSheet, url: URL)?
     @State private var error: String?
 
+    private var endMonth: String { selectedTo ?? month }
+    private var startMonth: String {
+        selectedFrom ?? months.first(where: { $0.sortKey == BankReconciliation.previousMonthKey(month) })?.name ?? ""
+    }
+    private var reportName: String { (comparing ? WorkReport.expenseVariance : .fundingExpenses).title }
+    private var requestKey: String {
+        "\(endMonth)|\(revision)|\(cache.revision(for: endMonth))|\(manualData.base64EncodedString())" +
+        (comparing ? "|\(startMonth)|\(cache.revision(for: startMonth))|\(includeAll)" : "")
+    }
+    private func monthMenu(_ title: String, value: String, select: @escaping (String) -> Void) -> some View {
+        Menu {
+            ForEach(months) { item in Button(item.name) { select(item.name) } }
+        } label: {
+            VStack(alignment: .leading) {
+                Text(title).font(.caption).foregroundStyle(.secondary)
+                Text(value.isEmpty ? tr("اختر شهراً", "Choose month") : value)
+            }
+        }
+    }
+
     var body: some View {
-        Group {
-            if let preview {
+        VStack(spacing: 8) {
+            if comparing {
+                HStack {
+                    monthMenu(tr("من شهر", "From"), value: startMonth) { selectedFrom = $0 }
+                    Spacer()
+                    monthMenu(tr("إلى شهر", "To"), value: endMonth) { selectedTo = $0 }
+                }.padding(.horizontal)
+                Toggle(tr("عرض الكل", "Show all"), isOn: $includeAll).padding(.horizontal)
+            }
+            if let preview, preview.key == requestKey {
                 PDFPreview(url: preview.url)
                     .accessibilityIdentifier("expensesPDFPreview")
             } else if let error {
@@ -92,24 +176,26 @@ struct FundingExpensesView: View {
                 ProgressView(tr("جارٍ تجهيز كشف المصروفات…", "Preparing expenses…"))
             }
         }
-        .navigationTitle(WorkReport.fundingExpenses.title)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: comparing ? .top : .center)
+        .navigationTitle(reportName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                if let preview {
+                if let preview, preview.key == requestKey {
                     ShareLink(item: preview.url) {
                         Label(tr("مشاركة PDF", "Share PDF"), systemImage: "square.and.arrow.up")
                     }
                 }
                 Button(tr("حفظ Excel", "Save Excel")) {
-                    guard let sheet = preview?.sheet else { return }
-                    exporter.run { try await Self.file(sheet, excel: true) }
+                    guard let preview, preview.key == requestKey else { return }
+                    let sheet = preview.sheet, name = reportName
+                    exporter.run { try await Self.file(sheet, name: name, excel: true) }
                 }
-                .disabled(preview == nil || exporter.isWorking)
+                .disabled(preview?.key != requestKey || exporter.isWorking)
                 .accessibilityIdentifier("fundingExpensesExcel")
             }
         }
-        .task(id: "\(month)|\(revision)|\(cache.revision(for: month))|\(manualData.base64EncodedString())") { await load() }
+        .task(id: requestKey) { await load() }
         .onDisappear { clearPreview() }
         .alert(tr("الكشف", "Statement"), isPresented: Binding(get: { exporter.error != nil }, set: { if !$0 { exporter.error = nil } })) {
             Button(tr("حسناً", "OK"), role: .cancel) {}
@@ -120,13 +206,13 @@ struct FundingExpensesView: View {
         if let url = preview?.url { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
         preview = nil
     }
-    private static func file(_ sheet: ReportSheet, excel: Bool) async throws -> URL {
+    private static func file(_ sheet: ReportSheet, name: String, excel: Bool) async throws -> URL {
         try await PDFWork.run {
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent("expenses-\(UUID().uuidString)", isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let file = folder.appendingPathComponent(excel ? "المصروفات.xlsx" : "المصروفات.pdf")
+            let file = folder.appendingPathComponent(name + (excel ? ".xlsx" : ".pdf"))
             do {
-                if excel { try XLSXWriter.writeWorkbook([(name: "المصروفات", sheet: sheet)], to: file) }
+                if excel { try XLSXWriter.writeWorkbook([(name: name, sheet: sheet)], to: file) }
                 else { try PDFReportWriter.write([sheet], to: file); try PDFDecor.apply(to: file) }
                 return file
             } catch {
@@ -136,7 +222,7 @@ struct FundingExpensesView: View {
         }
     }
 
-    @MainActor private func calculate() async throws -> FundingExpenses {
+    @MainActor private func calculate(_ month: String) async throws -> FundingExpenses {
         guard !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting, !BackupManager.shared.isWorking else { throw NSError(domain: "FundingExpenses", code: 2, userInfo: [NSLocalizedDescriptionKey: tr("انتظر انتهاء الاستيراد أو النسخ قبل حساب الكشف.", "Wait for import or backup to finish.")]) }
         let data = manualData
         let overrides = try ContractOverrides.currentData()
@@ -164,19 +250,32 @@ struct FundingExpensesView: View {
     @MainActor private func load() async {
         clearPreview()
         error = nil
-        do {
-            let sheet: ReportSheet
-            if months.first(where: { $0.name == month })?.employeeCount == 0,
-               let saved = FundingApproval.latest(in: try FundingApproval.current(), month: month) {
-                sheet = saved.snapshot.detailSheet(header: saved.header, archived: true)
-            } else {
-                let report = try await calculate()
-                sheet = report.detailSheet()
+        let key = requestKey, from = startMonth, to = endMonth
+        func source(_ name: String) async throws -> (report: FundingExpenses, saved: FundingApproval.Record?) {
+            if months.first(where: { $0.name == name })?.employeeCount == 0 {
+                if let saved = FundingApproval.latest(in: try FundingApproval.current(), month: name) { return (saved.snapshot, saved) }
+                throw NSError(domain: "FundingExpenses", code: 8, userInfo: [NSLocalizedDescriptionKey: tr("لا توجد مصروفات محفوظة لشهر \(name).", "Expense data is unavailable for \(name).")])
             }
+            return (try await calculate(name), nil)
+        }
+        do {
+            if comparing && (from.isEmpty || to.isEmpty || from == to) {
+                throw NSError(domain: "FundingExpenses", code: 7, userInfo: [NSLocalizedDescriptionKey: tr("اختر شهرين مختلفين محفوظين للمقارنة.", "Select two different saved months.")])
+            }
+            let current = try await source(to)
             try Task.checkCancellation()
-            let url = try await Self.file(sheet, excel: false)
+            let sheet: ReportSheet
+            if comparing {
+                let previous = try await source(from)
+                try Task.checkCancellation()
+                let all = includeAll
+                sheet = try await PDFWork.run { previous.report.varianceSheet(to: current.report, all: all, previousArchive: previous.saved != nil, currentArchive: current.saved != nil) }
+            } else {
+                sheet = current.report.detailSheet(header: current.saved?.header, archived: current.saved != nil)
+            }
+            let url = try await Self.file(sheet, name: reportName, excel: false)
             if Task.isCancelled { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()); return }
-            preview = (sheet, url)
+            preview = (key, sheet, url)
         } catch {
             if !Task.isCancelled { self.error = error.localizedDescription }
         }

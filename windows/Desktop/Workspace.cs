@@ -10,6 +10,33 @@ public partial class MainWindow
     const string FundingName="المصروفات", CommandName="استقطاعات القيادة", TrustName="أمانات الرواتب", HealthName="الرعاية الصحية", FundName="صندوق الشهداء", AuditName="تدقيق الرواتب", SearchName="البحث الشامل", TransfersName="ملفات التحويل";
     const string FoodName="شركة عراق الجوال";
     static readonly string[] WorkPages=[GroupAgencyName,CommandName,TrustName,HealthName,FundName,FoodName,AuditName,SearchName,TransfersName];
+    const string VarianceName="فروقات المصروفات";
+    void OpenExpenseVariance()
+    {
+        if(SelectedMonth is not {} selected || store.Active is not {} revision){
+            Status.Text="اختر شهر العمل لعرض فروقات المصروفات.";return;
+        }
+        var names=months.Select(m=>m.Name).ToArray();
+        var from=Choices(names);var to=Choices(names);
+        from.SelectedItem=months.FirstOrDefault(m=>m.Key==A.MonthNames.Previous(selected.Name))?.Name;
+        to.SelectedItem=selected.Name;
+        var all=new CheckBox{Content="عرض الكل",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(8)};
+        var fields=Bar(Labeled("من شهر",from,158),Labeled("إلى شهر",to,158),all);
+        async Task<Statement> Prepare(){
+            if(from.SelectedItem is not string first || to.SelectedItem is not string second)
+                throw new InvalidDataException("اختر شهرين محفوظين للمقارنة.");
+            bool includeAll=all.IsChecked==true;
+            if(first==second)throw new InvalidDataException("اختر شهرين مختلفين للمقارنة.");
+            var result=await Task.Run(()=>WorkReports.ExpenseVariance(store.Snapshot(first,second),first,second,includeAll));
+            if(revision!=store.Active)throw new InvalidDataException("تغيّرت البيانات. أعد فتح الكشف.");
+            return result;
+        }
+        var window=new ReportWindow(VarianceName,fields,Prepare){Owner=this};
+        from.SelectionChanged+=(_,_)=>window.RefreshComparison();
+        to.SelectionChanged+=(_,_)=>window.RefreshComparison();
+        all.Click+=(_,_)=>window.RefreshComparison();
+        window.ShowDialog();
+    }
     int expenseRequest;
     async Task OpenExpenses()
     {

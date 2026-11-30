@@ -190,7 +190,7 @@ enum HomeCard: String, CaseIterable, Identifiable {
 /// صفحات تُفتح من بطاقات الرئيسية (بالضغط أو من قائمة الضغط المطوّل).
 enum HomeRoute: Hashable, Identifiable {
     case audit, salary, deductions, backup, reports, transferFiles, payrollBreakdown
-    case salaryTrust, fundingExpenses, employeeDeductions, payrollItems, refunds(String), refundDraft(String)
+    case salaryTrust, fundingExpenses, expenseVariance, employeeDeductions, payrollItems, refunds(String), refundDraft(String)
     case commandDeductions, transferGroupAgencies
     case entityAlert(DeductionEntityAlertKind)
     case salaryChange(SalaryChangeKind), deductionChange(DeductionGroupKind)
@@ -298,6 +298,7 @@ struct HomeDashboard: View {
             case .commandDeductions:
                 if let current { CommandDeductionReportView(month: current) }
             case .salaryTrust: SalaryTrustView(initialStatus: .all)
+            case .expenseVariance: FundingExpensesView(month: current?.name ?? "", revision: statsKey, comparing: true)
             case .fundingExpenses: FundingExpensesView(month: current?.name ?? "", revision: statsKey)
             case .employeeDeductions: EmployeeDeductionsView()
             case .payrollItems: PayrollItemsView(groups: current?.payrollReportGroups ?? [], month: current?.name ?? "")
@@ -368,6 +369,7 @@ struct HomeDashboard: View {
                         case .transferGroupAgencies: open(.transferGroupAgencies)
                         case .commandDeductions: open(.commandDeductions)
                         case .salaryTrust: open(.salaryTrust)
+                        case .expenseVariance: open(.expenseVariance)
                         case .fundingExpenses: open(.fundingExpenses)
                         case .employeeDeductions: open(.employeeDeductions)
                         case .payrollItems: open(.payrollItems)

@@ -15,7 +15,7 @@ enum ReportsRoute: Hashable {
     case salaryTrust(SalaryTrust.PaymentFilter)
     case transferFiles
     case refunds(String)
-    case fundingExpenses
+    case fundingExpenses, expenseVariance
     case group(ReportGroup)
 }
 
@@ -98,6 +98,7 @@ struct ReportsView: View {
         case .salaryTrust(let status): SalaryTrustView(initialStatus: status)
         case .transferFiles: TransferFilesView()
         case .refunds(let month): RefundHomeView(month: month)
+        case .expenseVariance: FundingExpensesView(month: month?.name ?? "", revision: loadKey, comparing: true)
         case .fundingExpenses: FundingExpensesView(month: month?.name ?? "", revision: loadKey)
         case .entities: EntitiesView(month: month?.name ?? "", groups: deductionGroups, loaded: deductionsReady, loadError: deductionsError, showExport: $showExport, onRename: { await loadDeductions() })
         case .group(let group): ReportDetailView(group: group)
@@ -114,7 +115,8 @@ struct ReportsView: View {
                 } else {
                     VStack(spacing: 12) {
                         summaryCard
-                        fundingExpensesCard
+                        expenseCard(comparing: false)
+                        expenseCard(comparing: true)
                         auditCard
                         employeeDeductionsCard
                         entitiesCard
@@ -452,16 +454,17 @@ struct ReportsView: View {
         .buttonBorderShape(.circle)
     }
 
-    private var fundingExpensesCard: some View {
-        Button { open(.fundingExpenses) } label: {
+    private func expenseCard(comparing: Bool) -> some View {
+        let report: WorkReport = comparing ? .expenseVariance : .fundingExpenses
+        return Button { open(comparing ? .expenseVariance : .fundingExpenses) } label: {
             HStack(spacing: 14) {
-                Image(systemName: "list.bullet.rectangle.portrait")
+                Image(systemName: report.icon)
                     .font(.title2).foregroundStyle(.teal)
                     .frame(width: 46, height: 46)
                     .background(Color.teal.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(WorkReport.fundingExpenses.title).font(.headline).foregroundStyle(.primary)
-                    Text(tr("مصروفات الشهر حسب الجهة أو البند", "Monthly expenses by entity or item"))
+                    Text(report.title).font(.headline).foregroundStyle(.primary)
+                    Text(comparing ? tr("التغيّر حسب الجهة أو البند بين شهرين", "Changes by entity or item across two months") : tr("مصروفات الشهر حسب الجهة أو البند", "Monthly expenses by entity or item"))
                         .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 0)
@@ -472,7 +475,7 @@ struct ReportsView: View {
             .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier("fundingExpensesCard")
+        .accessibilityIdentifier(comparing ? "expenseVarianceCard" : "fundingExpensesCard")
     }
 
     private func loadDeductions() async {

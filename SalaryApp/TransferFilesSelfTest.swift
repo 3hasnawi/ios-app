@@ -767,6 +767,23 @@ import CoreText
         try XLSXWriter.writeWorkbook([(name: "المصروفات", sheet: expenseDetails)], to: expenseExcel)
         let expenseArchive = try Archive(url: expenseExcel, accessMode: .read)
         try check((PDFDocument(url: expensePDF)?.pageCount ?? 0) > 0 && expenseArchive["xl/worksheets/sheet1.xml"] != nil && expenseArchive["xl/worksheets/sheet2.xml"] == nil, "expense PDF and Excel contain expenses only")
+        func varianceExample(_ month: String, _ entries: [(String, Double)], missing: Int = 0) -> FundingExpenses {
+            FundingExpenses(month: month, rows: entries.enumerated().map { .init(id: $0.offset, title: $0.element.0, amount: $0.element.1) },
+                           bankTotal: entries.reduce(0) { $0 + $1.1 }, unclassifiedCount: 0, hasExecutionRows: true,
+                           missingNet: missing, missingContractNominal: 0, missingExecutionAmount: 0, contractOverrideStale: false)
+        }
+        let varianceOld = varianceExample("تشرين الأول 2026", [("أ", 10), ("ب", 100), ("ثابت", 5), ("جهة تنفيذ: قديمة", 2)])
+        let varianceNew = varianceExample("تشرين الثاني 2026", [("أ", 30), ("ب", 70), ("ثابت", 5), ("جهة تنفيذ: جديدة", 3)])
+        let changed = varianceOld.varianceSheet(to: varianceNew, all: false, previousArchive: false, currentArchive: false)
+        try check(changed.amounts == [-30, 20, 3, -2, -9] && changed.rows.map { $0[4] } == ["انخفاض", "زيادة", "ظهرت", "توقفت", ""], "comparison sorts by magnitude and nets all item and entity changes")
+        let compareAll = varianceOld.varianceSheet(to: varianceNew, all: true, previousArchive: false, currentArchive: false)
+        try check(compareAll.rows.count == changed.rows.count + 1 && compareAll.rows[4][4] == "ثابت", "show all retains unchanged entries")
+        let missingMonth = varianceExample("شهر تجريبي", [("أ", 30)], missing: 1)
+        let uncertain = varianceOld.varianceSheet(to: missingMonth, all: false, previousArchive: false, currentArchive: false)
+        try check(uncertain.title.contains(missingMonth.month) && !uncertain.rows.contains { $0[4] == "توقفت" }, "incomplete month does not assert stopped payment")
+        let varianceExcel = expenseFolder.appendingPathComponent("variance.xlsx")
+        try XLSXWriter.write(compareAll, to: varianceExcel)
+        try PDFReportWriter.write([compareAll], to: expenseFolder.appendingPathComponent("variance.pdf"))
         expenseSummary.bankDeductions = 60
         try check(try FundingExpenses.build(summary: expenseSummary, manual: expenseManual, groups: expenseGroups).difference == 10, "expense discrepancy remains visible")
         expenseSummary.missingExecutionAmount = 1

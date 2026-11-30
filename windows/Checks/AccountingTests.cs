@@ -274,6 +274,27 @@ static class AccountingTests
         var expenses=expenseStatement.Sheets.Single();
         check(expenses.Name=="المصروفات" && expenses.Total==WorkReports.FundingData(snap,month).BankTotal &&
             expenses.Rows.Sum(r=>(decimal)r[2]!)==expenses.Total,"single expense sheet itemizes the bank total");
+        FundingSnapshot Example(string period,params (string Title,decimal Amount)[] amounts)=>new(period,
+            amounts.Select((r,i)=>new FundingRow(i,r.Title,r.Amount)).ToList(),amounts.Sum(r=>r.Amount),0,true,0,0,0,false);
+        var priorExpenses=Example("تشرين الأول 2026",("الرعاية الصحية",4000000),("الإجازات المتراكمة",1200000),("جهة تنفيذ: جهة تجريبية ب",80000),("بند ثابت",10));
+        var currentExpenses=Example("تشرين الثاني 2026",("الرعاية الصحية",4500000),("الإجازات المتراكمة",850000),("جهة تنفيذ: جهة تجريبية أ",180000),("بند ثابت",10));
+        var variance=priorExpenses.Compare(currentExpenses,"ترويسة تجريبية",false);
+        var comparison=variance.Sheets.Single();
+        check(comparison.Rows.Select(r=>r[4]).SequenceEqual(new[]{"زيادة","انخفاض","ظهرت","توقفت",""}) &&
+            comparison.Rows.Select(r=>(decimal)r[3]!).SequenceEqual(new decimal[]{500000,-350000,180000,-80000,250000}),"ordered expense variances and net change");
+        check(priorExpenses.Compare(currentExpenses,"",true).Sheets.Single().Rows[^2][4] as string=="ثابت" &&
+            priorExpenses.Compare(priorExpenses,"",false).Sheets.Single().Rows.Count==1,"unchanged expense toggle and zero difference");
+        var incomplete=priorExpenses.Compare(currentExpenses with {MissingNet=1},"",false).Sheets.Single();
+        check(incomplete.Title.Contains(currentExpenses.Month) && incomplete.Rows.Take(4).All(r=>Equals(r[4],"للمراجعة")) &&
+            Equals(incomplete.Rows[^1][4],"حسب المتوفر"),"incomplete month cannot label an expense as stopped");
+        var varianceFile=Path.Combine(dir,"expense-variance.xlsx");
+        variance.Excel(varianceFile);
+        using(var book=new XLWorkbook(varianceFile)){
+            var tab=book.Worksheets.Single();
+            check(tab.Cell(4,2).GetValue<decimal>()==4000000 && tab.Cell(5,4).GetValue<decimal>()==-350000 &&
+                tab.Cell(8,4).GetValue<decimal>()==250000 && tab.Cell(6,2).GetString()=="—","comparison workbook preserves amounts, absences and total");
+        }
+        File.WriteAllText(Path.Combine(dir,"expense-variance.html"),variance.Html());
         var expenseFile=Path.Combine(dir,"expenses.xlsx");
         expenseStatement.Excel(expenseFile);
         using(var workbook=new XLWorkbook(expenseFile)){

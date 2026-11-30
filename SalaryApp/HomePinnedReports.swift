@@ -2,11 +2,11 @@ enum WorkReport: String, CaseIterable, Identifiable {
     case entities, food, fund, health, commandDeductions
     case transferGroupAgencies
     case reports, transferFiles, deductionAudit, salaryAudit
-    case salaryTrust, fundingExpenses, employeeDeductions, payrollItems, refunds
+    case salaryTrust, fundingExpenses, expenseVariance, employeeDeductions, payrollItems, refunds
     static let statements: [Self] = [.entities, .food, .fund, .health, .commandDeductions, .transferGroupAgencies]
     static let sections: [Self] = [
         .reports, .transferFiles, .deductionAudit, .salaryAudit, .salaryTrust,
-        .fundingExpenses, .employeeDeductions, .payrollItems, .refunds
+        .fundingExpenses, .expenseVariance, .employeeDeductions, .payrollItems, .refunds
     ]
     static let pinsKey = "homePinnedWorkItems"
 

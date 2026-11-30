@@ -7,14 +7,44 @@ namespace AnbarPayroll;
 public sealed record FundingRow(int Id,string Title,decimal Amount);
 public sealed record FundingSnapshot(string Month,List<FundingRow> Rows,decimal BankTotal,int UnclassifiedCount,bool HasExecutionRows,int MissingNet,int MissingContractNominal,int MissingExecutionAmount,bool ContractOverrideStale)
 {
+    bool Incomplete => !HasExecutionRows || UnclassifiedCount+MissingNet+MissingContractNominal+MissingExecutionAmount>0 || ContractOverrideStale || Rows.Sum(r=>r.Amount)!=BankTotal;
+
     public Statement Report(string header,bool archived=false)
     {
         var rows=Rows.Select(row=>new object?[]{row.Id+1,row.Title.StartsWith("جهة تنفيذ: ")?row.Title["جهة تنفيذ: ".Length..]:row.Title,row.Amount}).ToList();
         decimal total=Rows.Sum(row=>row.Amount);
-        bool partial=!HasExecutionRows||UnclassifiedCount+MissingNet+MissingContractNominal+MissingExecutionAmount>0||ContractOverrideStale||total!=BankTotal;
-        string title="المصروفات · "+Month+(archived?" · نسخة محفوظة":"")+(partial?" · بيانات تحتاج مراجعة":"");
+        string title="المصروفات · "+Month+(archived?" · نسخة محفوظة":"")+(Incomplete?" · بيانات تحتاج مراجعة":"");
         return new(header,[new Sheet("المصروفات",title,["ت","الجهة أو البند","المبلغ"],rows,2,total)]);
     }
+
+    public Statement Compare(FundingSnapshot current,string header,bool all,bool previousArchive=false,bool currentArchive=false)
+    {
+        static Dictionary<string,decimal> Amounts(FundingSnapshot month)=>month.Rows.GroupBy(r=>r.Title)
+            .ToDictionary(g=>g.Key,g=>g.Sum(r=>r.Amount));
+        var before=Amounts(this);
+        var after=Amounts(current);
+        bool incomplete=Incomplete, currentIncomplete=current.Incomplete;
+        const string prefix="جهة تنفيذ: ";
+        var detail=new List<object?[]>();
+        foreach(var key in before.Keys.Union(after.Keys)
+            .OrderByDescending(k=>Math.Abs(after.GetValueOrDefault(k)-before.GetValueOrDefault(k))).ThenBy(k=>k,StringComparer.Ordinal)){
+            bool existed=before.TryGetValue(key,out var old),exists=after.TryGetValue(key,out var amount);
+            decimal difference=amount-old;
+            if(!all && difference==0)continue;
+            var status=difference==0?"ثابت":incomplete||currentIncomplete?"للمراجعة":!existed?"ظهرت":!exists?"توقفت":difference>0?"زيادة":"انخفاض";
+            string name=key.StartsWith(prefix,StringComparison.Ordinal)?key[prefix.Length..]:key;
+            if(name!=key && (before.ContainsKey(name)||after.ContainsKey(name)))name=key;
+            detail.Add([name,existed?(object)old:"—",exists?(object)amount:"—",difference,status]);
+        }
+        string title="فروقات المصروفات";
+        if(detail.Count==0)title+=" · لا توجد فروقات في البيانات المتوفرة";
+        if(incomplete||currentIncomplete)title+=" · بيانات غير مكتملة: "+string.Join("، ",new[]{incomplete?Month:null,currentIncomplete?current.Month:null}.Where(m=>m!=null));
+        var previousTotal=Rows.Sum(r=>r.Amount);
+        var currentTotal=current.Rows.Sum(r=>r.Amount);
+        detail.Add(["صافي التغيّر",previousTotal,currentTotal,currentTotal-previousTotal,incomplete||currentIncomplete?"حسب المتوفر":""]);
+        return new(header,[new Sheet("فروقات المصروفات",title,["الجهة أو البند",Month+(previousArchive?" (محفوظ)":""),current.Month+(currentArchive?" (محفوظ)":""),"الفرق","الحالة"],detail,3,currentTotal-previousTotal,ShowTotal:false)]);
+    }
+
 }
 public sealed record FundingRecord(Guid Id,double ConfirmedAt,FundingSnapshot Snapshot,string SourceRevision,string Header,double? RevokedAt=null);
 public sealed partial class Store
