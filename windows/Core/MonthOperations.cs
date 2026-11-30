@@ -63,10 +63,18 @@ public sealed partial class Store
         _=A.LetterReferencePack.ReadArchive(bytes);
         Rewrite(revision,null,new Dictionary<string,byte[]>{{"transferReferenceArchiveData",Plist(new NSData(bytes))}});
     }
-    public void LinkIndividual(A.BackupSnapshot s,string id,A.TransferEntry entry){
+    public string LinkIndividual(A.BackupSnapshot s,string id,A.TransferEntry entry,IReadOnlyList<A.TransferEntry> monthEntries){
         if(id is not ("ramadi" or "housing" or "water" or "rafidain_anbar")||entry.Group!=A.TransferGroup.Anbar)throw new InvalidDataException("اختر جهة من الكتب المنفردة.");
-        var links=A.IndividualLetterLinks.Read(s);links[id]=A.IndividualLetterLinks.FromEntry(entry);
-        Rewrite(Path.GetDirectoryName(s.SourcePath),null,new Dictionary<string,byte[]>{{"transferLetterEntityLinks",A.IndividualLetterLinks.Encode(links)}});
+        if(id!="rafidain_anbar" && entry.Account==null)
+            throw new InvalidDataException("اختر «تعديل الحساب وربط الجهة» وحدّد حساب هذه الجهة أولاً، ثم اربطها بالكتاب.");
+        var links=A.IndividualLetterLinks.Read(s);
+        links[id]=A.IndividualLetterLinks.FromEntry(entry);
+        const string key="transferLetterEntityLinks";
+        var encoded=A.IndividualLetterLinks.Encode(links);
+        var proposed=s with { SettingsPlists=new Dictionary<string,byte[]>(s.SettingsPlists){[key]=encoded} };
+        if(A.IndividualLetterLinks.Resolve(proposed,id,monthEntries.Where(e=>e.Month==entry.Month).ToArray())?.Id!=entry.Id)
+            throw new InvalidDataException("تعذّر تمييز جهة واحدة لهذا الكتاب. راجع جهة الشهر وحسابها.");
+        return Rewrite(Path.GetDirectoryName(s.SourcePath),null,new Dictionary<string,byte[]>{{key,encoded}});
     }
     public void UpdateTrustBook(A.BackupSnapshot s,IReadOnlySet<string> rows,Guid bookId,bool unlink=false){
         if(s.Books.All(b=>b.Id!=bookId))throw new InvalidDataException("الكتاب غير موجود في الأرشيف.");

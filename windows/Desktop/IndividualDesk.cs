@@ -54,6 +54,7 @@ public partial class MainWindow
                 sourceName=entry.Title;
                 var notes=A.TransferPreparation.Issues(entry).ToList();
                 if(book.Id=="entry_only")notes.Add("قيد تحويل بلا كتاب منفرد مرتبط");
+                else if(LinkableBooks.Contains(book.Id))notes.Insert(0,"مرتبط بكتاب «"+BookTitles[book.Id]+"»");
                 issue=string.Join("، ",notes);
             }else if(book.NeedsLink)issue="اختر جهة استقطاع الشهر من خيارات الربط";
             else if(book.Id.StartsWith("treasury_")){

@@ -24,6 +24,7 @@ public partial class MainWindow
     A.TransferGroup currentGroup=A.TransferGroup.Rafidain,deferredGroup=A.TransferGroup.Rafidain;
 
     sealed record TransferMonth(A.BackupSnapshot Source,ContractBatch? Batch,IReadOnlyList<Store.CancelledContract> Cancelled,A.TransferSnapshot Plan,Lazy<Task<ContractBatch>> Proposal);
+    (string Revision,string Month,string Book,string Entry)? savedBookSelection;
     Task<TransferMonth>? transferMonth;
     (string Revision,string Month) transferMonthKey;
 
@@ -238,9 +239,10 @@ public partial class MainWindow
                         MenuAction(menu,"ربط الجهة بكتاب",()=>{
                             var ids=LinkableBooks.Where(id=>id!="rafidain_anbar"||A.TransferPreparation.IsDirectAnbar(entry.Title)).ToArray();
                             var choices=Choices(ids.Select(id=>BookTitles[id]));choices.SelectedIndex=-1;
-                            if(Form("ربط الجهة بكتاب",Text(book.Title),Labeled("الكتاب",choices,300)) && choices.SelectedIndex>=0){
+                            if(ConfirmForm("ربط الجهة بكتاب","حفظ الربط",Text(book.Title),Labeled("الكتاب",choices,300))){
+                                if(choices.SelectedIndex<0)throw new InvalidDataException("اختر الكتاب أولاً.");
                                 var id=ids[choices.SelectedIndex];
-                                _=Working(()=>store.LinkIndividual(s,id,entry),"حُفظ ربط الكتاب.",()=>ShowPage(CurrentTransfers));
+                                SaveBookLink(s,id,entry,rows);
                             }
                         });
                     if(!held && book.Entry is {} accountEntry)
@@ -296,7 +298,14 @@ public partial class MainWindow
                 info.Text="قبل الفصل　"+Arabic.Money(before)+"　·　"+(held?"المؤجل":"الحالي")+"　"+Arabic.Money(portion)+
                     (branch?"　·　قيود التحويل وضمان العقود":"")+"　د.ع";
             }
-            if(table.Items.Count>0)table.SelectedIndex=0;
+            if(branch && !held && savedBookSelection is {} saved && saved.Month==month && saved.Revision==Path.GetDirectoryName(s.SourcePath)){
+                savedBookSelection=null;
+                var linked=table.Items.Cast<TransferRow>().FirstOrDefault(r=>r.Book?.Id==saved.Book && r.Entry?.Id==saved.Entry);
+                if(linked!=null){
+                    table.SelectedItem=linked;table.ScrollIntoView(linked);
+                    Status.Text="تم ربط «"+linked.Title+"» بكتاب «"+BookTitles[saved.Book]+"».";
+                }else Status.Text="تعذّر التحقق من الربط في جدول هذا الشهر. راجع حساب الجهة.";
+            }else if(table.Items.Count>0)table.SelectedIndex=0;
             else{
                 var empty=Text(g==A.TransferGroup.Unresolved?"لا توجد جهات تحتاج مراجعة.":"لا توجد قيود لهذه المجموعة.");
                 empty.HorizontalAlignment=HorizontalAlignment.Center;
@@ -394,9 +403,17 @@ public partial class MainWindow
         var candidates=rows.Where(e=>e.Id.StartsWith("deduction|") && (book.Id!="rafidain_anbar" || A.TransferPreparation.IsDirectAnbar(e.Title))).ToArray();
         if(candidates.Length==0){Status.Text="لا توجد جهة استقطاع مناسبة لهذا الكتاب في الشهر المختار.";return;}
         var list=new ComboBox{ItemsSource=candidates,DisplayMemberPath="Title",SelectedItem=selected??book.Entry};
-        if(!Form("ربط جهة بالكتاب",Text(book.Title,16,true),Labeled("جهة التنفيذ",list,350)))return;
+        if(!ConfirmForm("ربط جهة بالكتاب","حفظ الربط",Text(BookTitles[book.Id],16,true),Labeled("جهة التنفيذ",list,350)))return;
         if(list.SelectedItem is not A.TransferEntry entity)throw new InvalidDataException("اختر جهة التنفيذ.");
-        _=Working(()=>store.LinkIndividual(s,book.Id,entity),"حُفظ ربط الكتاب.",()=>ShowPage(CurrentTransfers));
+        SaveBookLink(s,book.Id,entity,rows);
+    }
+
+    void SaveBookLink(A.BackupSnapshot source,string book,A.TransferEntry entry,A.TransferEntry[] rows){
+        string revision="";
+        _=Working(()=>revision=store.LinkIndividual(source,book,entry,rows),"جارٍ تحديث كتب الشهر…",()=>{
+            savedBookSelection=(revision,entry.Month,book,entry.Id);
+            ShowPage(CurrentTransfers);
+        });
     }
 
     void TransferAccounts(A.BackupSnapshot s,A.TransferSnapshot plan,A.TransferEntry? selected,bool frozen)

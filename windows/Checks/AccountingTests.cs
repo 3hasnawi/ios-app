@@ -112,8 +112,17 @@ static class AccountingTests
             check(A.IndividualLetterLinks.Resolve(original,"housing",[housing,otherBranch],Reference)==null &&
                 A.IndividualLetterLinks.Resolve(original,"housing",[housing],()=>"000000000000099")==null,
                 "ambiguous account or similar title never selects a beneficiary");
-            directory.LinkIndividual(original,"housing",entry);
+            foreach(var candidates in new[]{new[]{housing with{Account=null}},new[]{housing,housing with{Id="deduction|تكرار"}}}){
+                var before=directory.Active;
+                try{directory.LinkIndividual(original,"housing",candidates[0],candidates);throw new Exception("accepted an unusable link");}
+                catch(InvalidDataException){check(directory.Active==before,"unresolvable manual choice leaves saved links intact");}
+            }
+            var savedRevision=directory.LinkIndividual(original,"housing",entry,[entry,otherBranch]);
             var linked=directory.Snapshot();
+            var linkedSnapshot=new Store(Path.Combine(dir,"account-directory")).Snapshot();
+            check(Path.GetDirectoryName(linkedSnapshot.SourcePath)==savedRevision &&
+                A.IndividualLetterLinks.Resolve(linkedSnapshot,"housing",[otherBranch,entry])?.Id==entry.Id,
+                "manual choice rereads the selected housing entry from its committed revision");
             check(A.IndividualLetterLinks.Resolve(linked,"housing",[otherBranch],Reference)==null,
                 "missing saved beneficiary cannot silently switch to another source sharing its account");
             var updated=account with{Entity="اسم محدث",Iban=Iban("RAFB",32),LocalAccount="000000000000032"};
@@ -127,6 +136,22 @@ static class AccountingTests
             using var excel=new XLWorkbook(new MemoryStream(AccountDirectory.Excel(after.Accounts,A.ReportSheet.DefaultHeader)));
             check(excel.Worksheet(1).Cell("D4").GetString()==updated.Iban && excel.Worksheet(1).Cell("F4").DataType==XLDataType.Text &&
                 excel.Worksheet(1).Cell("F4").GetString()==updated.LocalAccount,"XLSX preserves IBAN and leading zeros in local accounts");
+        }
+        {
+            string folder=Path.Combine(dir,"monthly-letter-link"), linkMonth=periods[^1];
+            var store=new Store(folder);
+            var account=AccountDirectory.Account("صندوق الإسكان/فرع تجريبي","الرافدين / فرع الأنبار",Iban("RAFB",31),"","000000000000031");
+            store.SaveDirectoryAccount(null,null,account);
+            store.ApplyExcel(new(linkMonth,[],[new(linkMonth,"اسم تجريبي",account.Entity,125000,"","موظف")],[]),store.Active);
+            var source=store.Snapshot(linkMonth);
+            var entries=A.TransferPreparation.Prepare(source,linkMonth).Entries;
+            var housing=entries.Single(e=>e.Title==account.Entity);
+            store.LinkIndividual(source,"housing",housing,entries);
+            var fresh=new Store(folder).Snapshot(linkMonth);
+            var refreshed=A.TransferPreparation.Prepare(fresh,linkMonth).Entries;
+            var resolved=A.IndividualLetterLinks.Resolve(fresh,"housing",refreshed);
+            check(resolved==refreshed.Single(e=>e.Id==housing.Id) && resolved.Title==account.Entity && resolved.Amount==125000,
+                "monthly housing transfer resolves its saved book after reopening and rebuilding from payroll data");
         }
         var bank="مصرف الرشيد / فرع تجريبي";var other="مديرية تنفيذ تجريبية";
         string[] names=["أول مثال","ثاني مثال","ثالث مثال"];string[] ranks=["عقود","عقد","ر.ع"];
