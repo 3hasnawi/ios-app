@@ -7,6 +7,10 @@ name: iOS logic checks (no app build)
         default: false
   workflow_dispatch:
     inputs:
+      intel_mac:
+        description: Run logic checks on an Intel Mac
+        type: boolean
+        default: false
       large_backup:
         description: Test streaming a fictional JSONL larger than 2.3 GB
         type: boolean
@@ -171,5 +175,5 @@ jobs:
           mkdir -p "$app/MacOS" "$app/Resources"
           cp -R shared/archive-ocr/tessdata "$app/Resources/"
           xcrun swiftc -parse-as-library -F "$RUNNER_TEMP/libtesseract.xcframework/macos-arm64_x86_64" -lc++ -lz \
-            SalaryApp/{ArabicText,ArchivePageReader,ArchivePageIndex}.swift ci/archive_content_search/AppleCheck.swift -o "$app/MacOS/check"
+            SalaryApp/{ArabicText,ArchiveTableCells,ArchivePageReader,ArchivePageIndex}.swift ci/archive_content_search/AppleCheck.swift -o "$app/MacOS/check"
           "$app/MacOS/check" ci/archive_content_search/mixed.pdf

@@ -42,6 +42,12 @@ nonisolated enum ArchivePageReader {
             return text.isEmpty ? nil : text
         }
 
+        private func recognizedText() throws -> String {
+            guard let result = TessBaseAPIGetUTF8Text(engine) else { throw CocoaError(.fileReadCorruptFile) }
+            defer { TessDeleteText(result) }
+            return String(cString:result).trimmingCharacters(in:.whitespacesAndNewlines)
+        }
+
         func read(_ page: CGPDFPage, region: CGRect? = nil) throws -> String {
             let box = page.getBoxRect(.cropBox)
             let rotated = page.rotationAngle % 180 != 0
@@ -58,6 +64,7 @@ nonisolated enum ArchivePageReader {
             context.concatenate(transform)
             context.drawPDFPage(page)
             return try withExtendedLifetime(context) {
+                TessBaseAPISetPageSegMode(engine,PSM_AUTO)
                 TessBaseAPISetImage(engine, bytes.assumingMemoryBound(to:UInt8.self), Int32(width), Int32(height), 1, Int32(width))
                 TessBaseAPISetSourceResolution(engine, 300)
                 defer { TessBaseAPIClear(engine) }
@@ -68,10 +75,23 @@ nonisolated enum ArchivePageReader {
                     if let words = recognizedWords(in:CGRect(x:rect.minX,y:top,width:rect.width,height:rect.height)) { return words }
                     TessBaseAPISetPageSegMode(engine,PSM_SINGLE_BLOCK)
                     TessBaseAPISetRectangle(engine,Int32(rect.minX),Int32(bounds.height-rect.maxY),Int32(rect.width),Int32(rect.height))
+                    return try recognizedText()
                 }
-                guard let result = TessBaseAPIGetUTF8Text(engine) else { throw CocoaError(.fileReadCorruptFile) }
-                defer { TessDeleteText(result) }
-                return String(cString: result)
+
+                let fullPage = try recognizedText()
+                let foldedPage = ArchivePageIndex.fold(fullPage)
+                var supplements: [String] = []
+                var seen = Set<String>()
+                let cells = try ArchiveTableCells.find(in:bytes.assumingMemoryBound(to:UInt8.self),width:width,height:height)
+                TessBaseAPISetPageSegMode(engine,PSM_SINGLE_BLOCK)
+                for cell in cells {
+                    try Task.checkCancellation()
+                    TessBaseAPISetRectangle(engine,Int32(cell.x),Int32(cell.y),Int32(cell.width),Int32(cell.height))
+                    let text = try recognizedText()
+                    let key = ArchivePageIndex.fold(text)
+                    if !key.isEmpty, !foldedPage.contains(key), seen.insert(key).inserted { supplements.append(text) }
+                }
+                return ([fullPage] + supplements).joined(separator:"\n")
             }
         }
     }
@@ -84,60 +104,6 @@ nonisolated enum ArchivePageReader {
            let native = selection.string?.trimmingCharacters(in:.whitespacesAndNewlines),
            !native.isEmpty { return native }
         return try Reader().read(reference,region:region).trimmingCharacters(in:.whitespacesAndNewlines)
-    }
-
-    private static func hasPageImage(_ page: CGPDFPage) -> Bool {
-        // الموارد قد تكون موروثة من عقدة Pages بدلاً من قاموس الصفحة.
-        var node = page.dictionary
-        for _ in 0..<32 {
-            guard let dictionary = node else { break }
-            var resources: CGPDFDictionaryRef?
-            if CGPDFDictionaryGetDictionary(dictionary,"Resources",&resources), let resources {
-                var objects: CGPDFDictionaryRef?
-                guard CGPDFDictionaryGetDictionary(resources,"XObject",&objects), let objects else { return false }
-                var found = false
-                CGPDFDictionaryApplyFunction(objects,{ _, object, context in
-                    var stream: CGPDFStreamRef?
-                    guard let context, CGPDFObjectGetValue(object,.stream,&stream), let stream,
-                          let info = CGPDFStreamGetDictionary(stream) else { return }
-                    var subtype: UnsafePointer<CChar>?
-                    guard CGPDFDictionaryGetName(info,"Subtype",&subtype), let subtype else { return }
-                    if ["Form", "Image"].contains(String(cString:subtype)) {
-                        context.assumingMemoryBound(to:Bool.self).pointee = true
-                    }
-                }, &found)
-                return found
-            }
-            var parent: CGPDFDictionaryRef?
-            guard CGPDFDictionaryGetDictionary(dictionary,"Parent",&parent) else { break }
-            node = parent
-        }
-        return false
-    }
-
-    // قد تعطي PDFKit حروفاً عربية عادية بترتيب الرسم من اليسار، حتى داخل كلمة واحدة.
-    private static func needsArabicLayoutRead(_ page: PDFPage, text: String) -> Bool {
-        var previous: CGRect?
-        var offset = 0
-        let count = page.numberOfCharacters
-        for scalar in text.unicodeScalars {
-            defer { offset += scalar.utf16.count }
-            if scalar.properties.isWhitespace {
-                if CharacterSet.newlines.contains(scalar) { previous = nil }
-                continue
-            }
-            if scalar.properties.generalCategory == .format || scalar.properties.generalCategory == .nonspacingMark { continue }
-            guard scalar.properties.generalCategory == .otherLetter,
-                  (0x0600...0x08ff).contains(scalar.value) || (0xfb50...0xfdff).contains(scalar.value) || (0xfe70...0xfefc).contains(scalar.value)
-            else { previous = nil; continue }
-            guard offset < count else { return true }
-            let rect = page.characterBounds(at:offset)
-            guard !rect.isEmpty, !rect.isNull else { return true }
-            if let previous, abs(rect.midY - previous.midY) < min(rect.height,previous.height) / 2,
-               rect.midX > previous.midX + min(rect.width,previous.width) / 2 { return true }
-            previous = rect
-        }
-        return false
     }
 
     private static func searchablePDFText(_ text: String) -> String {
@@ -155,10 +121,10 @@ nonisolated enum ArchivePageReader {
 
     static func prepare(_ book: OfficialBook, index: ArchivePageIndex, directory: URL = OfficialBookFiles.root, progress: (Int,Int) async -> Void) async throws -> String {
         let bytes = try Data(contentsOf:OfficialBookFiles.file(book.id,in:directory),options:.mappedIfSafe)
-        let digest = "v2:" + SHA256.hash(data:bytes).map { String(format:"%02x",$0) }.joined()
+        let digest = "v3:" + SHA256.hash(data:bytes).map { String(format:"%02x",$0) }.joined()
         if try index.contains(book.id,digest:digest) { return digest }
         guard let document = PDFDocument(data:bytes), document.pageCount==book.pages else { throw OfficialBookError.damagedPDF }
-        var engine: Reader?
+        let engine = try Reader()
         var pages: [String] = []
         for i in 0..<document.pageCount {
             try Task.checkCancellation()
@@ -167,9 +133,8 @@ nonisolated enum ArchivePageReader {
                 guard let page = document.page(at:i), let reference = page.pageRef else { throw OfficialBookError.damagedPDF }
                 let native = page.string ?? ""
                 let body = native.trimmingCharacters(in:.whitespacesAndNewlines)
-                guard body.isEmpty || hasPageImage(reference) || needsArabicLayoutRead(page,text:native) else { return body }
-                if engine == nil { engine = try Reader() }
-                let scanned = try engine!.read(reference)
+                // A readable header can sit above an inline scan or outlined table.
+                let scanned = try engine.read(reference)
                 return [body,scanned].filter { !$0.isEmpty }.joined(separator:"\n")
             }
             pages.append(searchablePDFText(text))
