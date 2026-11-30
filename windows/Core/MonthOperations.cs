@@ -89,15 +89,42 @@ public sealed partial class Store
     public void ArchivePdf(A.BackupSnapshot s,string title,string month,string? entity,byte[] pdf,IReadOnlySet<string>? trustRows=null,string? number=null){
         var ledger=trustRows==null?null:A.SalaryTrust.ReadFromBackup(s);
         bool knownMonth=s.Months.Any(m=>m.Name==month)||ledger?.Entries.Any(e=>trustRows!.Contains(e.Id)&&A.SalaryTrust.MonthLabel(e.Year,e.Month)==month)==true;
-        title=title.Trim();if(title.Length is 0 or >300||title.Any(char.IsControl)||!knownMonth||pdf.Length is <6 or >60000000||!pdf.AsSpan(0,5).SequenceEqual("%PDF-"u8))throw new InvalidDataException("راجع عنوان الكتاب والشهر وملف PDF.");
+        if(!knownMonth)throw new InvalidDataException("راجع شهر الكتاب.");
+        var book=ArchiveBook(title,month,entity,number,pdf);
+        var revision=Path.GetDirectoryName(s.SourcePath)!;
+        if(ledger==null){
+            SaveArchiveBook(revision,s.Version,book,pdf);
+            return;
+        }
+        var changes=new Dictionary<string,byte[]>{{A.SalaryTrust.SettingsKey,A.SalaryTrust.Plist(A.SalaryTrust.Link(ledger,book.Id,trustRows!))}};
+        Rewrite(revision,null,changes,book:(book,pdf));
+    }
+
+    public void ArchivePdf(string revision,string title,string month,string? entity,byte[] pdf,string? number=null)
+    {
+        if(Active!=revision)throw new IOException("تغيّرت النسخة. أعد فتح الأرشيف.");
+        if(!Months().Any(m=>m.Name==month))throw new InvalidDataException("راجع شهر الكتاب.");
+        int version=int.Parse(Metadata("format"),System.Globalization.CultureInfo.InvariantCulture);
+        SaveArchiveBook(revision,version,ArchiveBook(title,month,entity,number,pdf),pdf);
+    }
+
+    void SaveArchiveBook(string revision,int version,A.ArchiveBook book,byte[] pdf)
+    {
+        if(version>=12)
+            Install(Path.Combine(revision,BackupName),null,default,true,revision,PendingSettings(revision),addition:(book,pdf));
+        else
+            Rewrite(revision,null,null,book:(book,pdf));
+    }
+
+    static A.ArchiveBook ArchiveBook(string title,string month,string? entity,string? number,byte[] pdf)
+    {
+        title=title.Trim();if(title.Length is 0 or >300||title.Any(char.IsControl)||pdf.Length is <6 or >60000000||!pdf.AsSpan(0,5).SequenceEqual("%PDF-"u8))throw new InvalidDataException("راجع عنوان الكتاب والشهر وملف PDF.");
         using var document=UglyToad.PdfPig.PdfDocument.Open(pdf);
         if(document.NumberOfPages<1)throw new InvalidDataException("ملف الكتاب لا يحتوي على صفحات.");
         foreach(var page in document.GetPages())if(page.Width<=0||page.Height<=0)throw new InvalidDataException("صفحة غير صالحة.");
         number=number?.Trim();
         if(number?.Any(char.IsControl)==true)throw new InvalidDataException("راجع رقم الكتاب.");
-        var book=new A.ArchiveBook(Guid.NewGuid(),title,month,document.NumberOfPages,entity,NowIos,string.IsNullOrEmpty(number)?null:number);
-        var changes=ledger==null?null:new Dictionary<string,byte[]>{{A.SalaryTrust.SettingsKey,A.SalaryTrust.Plist(A.SalaryTrust.Link(ledger,book.Id,trustRows!))}};
-        Rewrite(Path.GetDirectoryName(s.SourcePath),null,changes,book:(book,pdf));
+        return new(Guid.NewGuid(),title,month,document.NumberOfPages,entity,NowIos,string.IsNullOrEmpty(number)?null:number);
     }
     public void UnifyCaseReference(string revision,Deduction selected,string input)
     {

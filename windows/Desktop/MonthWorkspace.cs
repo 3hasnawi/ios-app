@@ -83,9 +83,8 @@ public partial class MainWindow
         if(!ConfirmForm("إضافة كتاب إلى الأرشيف","حفظ الكتاب",fields.ToArray()))return;
         string name=title.Text,bookNumber=number.Text,agencyName=entity.Text,month=(string?)period.SelectedItem??"";
         _=Working(()=>{
-            var snapshot=store.Snapshot();
-            if(Path.GetDirectoryName(snapshot.SourcePath)!=revision)throw new IOException("تغيّرت النسخة. أعد فتح الأرشيف.");
-            store.ArchivePdf(snapshot,name,month,agencyName.Length==0?null:agencyName,read(),number:bookNumber);
+            if(revision==null)throw new IOException("اختر نسخة أولاً.");
+            store.ArchivePdf(revision,name,month,agencyName.Length==0?null:agencyName,read(),number:bookNumber);
         },"أُضيف الكتاب إلى الأرشيف.",()=>ShowPage(ArchiveName));
     }
     void RenameAgency(string? selected=null)

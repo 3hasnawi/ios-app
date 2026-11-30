@@ -41,7 +41,25 @@ static class ArchiveBookChecks
             var store=new Store(FileAt("store"));
             store.Import(Path.Combine(fixtures,"valid.zip"));
             var month=store.Months().First().Name;
-            store.ArchivePdf(store.Snapshot(),"كتاب تجريبي",month,null,BookImport.Read([ready]),number:"٠٠٧/ت");
+            var before=store.Active!;
+            var previous=store.Books();
+            var months=store.Months();
+            var receipt=BackupDetails.Read(before).Imported;
+            store.SaveWorkPreferences(before,new(){{"appNumerals","arabicIndic"}});
+            store.ArchivePdf(before,"كتاب تجريبي",month,null,BookImport.Read([ready]),number:"٠٠٧/ت");
+            check(store.Months().SequenceEqual(months) && previous.All(store.Books().Contains) &&
+                BackupDetails.Read(store.Active!).Imported==receipt && store.ReadWorkPreferences()["appNumerals"]=="arabicIndic",
+                "book-only commit preserves existing records, pending preferences and import time");
+            try{store.ArchivePdf(before,"كتاب قديم",month,null,pdf);throw new Exception("accepted stale archive");}catch(IOException){}
+            // نفحص النسخة مباشرة قبل أن يدمج التصدير أي تفضيلات معلقة.
+            var verified=new Store(FileAt("verified"));
+            verified.Import(store.Archive);
+            check(verified.Books().Count==previous.Count+1,"standalone book passes full backup integrity verification");
+            var verifiedRevision=verified.Active!;
+            using(var damaged=File.Open(verified.Archive,FileMode.Append))damaged.WriteByte(0);
+            try{verified.ArchivePdf(verifiedRevision,"كتاب اختباري",month,null,pdf);throw new Exception("accepted modified local archive");}catch(InvalidDataException){}
+            check(verified.Active==verifiedRevision && Directory.GetDirectories(verified.Root).Length==1,
+                "failed verification publishes no partial book or staging revision");
             string backup=FileAt("backup.zip");
             store.ExportBackup(backup);
             var restored=new Store(FileAt("restore"));

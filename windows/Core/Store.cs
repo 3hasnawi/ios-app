@@ -21,7 +21,7 @@ public sealed partial class Store(string root)
     public const string BackupName="نسخة الرواتب.zip";
     public string Archive=>Path.Combine(Active??throw new InvalidOperationException("اختر نسخة أولاً."),BackupName);
     public void Import(string source,IProgress<string>? progress=null,CancellationToken token=default) => Install(source,progress,token, false,null,imported:true);
-    private string Install(string source,IProgress<string>? progress,CancellationToken token,bool checkRevision,string? expected,byte[]? pending=null,bool restoring=false,string? localTheme=null,WorkspaceValidation? verified=null,bool imported=false)
+    private string Install(string source,IProgress<string>? progress,CancellationToken token,bool checkRevision,string? expected,byte[]? pending=null,bool restoring=false,string? localTheme=null,WorkspaceValidation? verified=null,bool imported=false,(SalaryDesktop.Core.ArchiveBook Book,byte[] Pdf)? addition=null)
     {
         Directory.CreateDirectory(Root);
         using var lease=new FileStream(Path.Combine(Root,"import.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
@@ -41,8 +41,16 @@ public sealed partial class Store(string root)
                 output.Flush(true);
             }
             var digest=Convert.ToHexString(fileHash.GetHashAndReset());
-            File.WriteAllText(Path.Combine(stage,"archive.sha256"),digest);
-            if(verified!=null){
+            if(addition is {} newBook){
+                if(expected==null || digest!=File.ReadAllText(Path.Combine(expected,"archive.sha256")))
+                    throw new InvalidDataException("تغيّرت بيانات النسخة أثناء حفظ الكتاب.");
+                AppendArchiveBook(zip,newBook.Book,newBook.Pdf);
+                using var updated=File.OpenRead(zip);
+                digest=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(updated));
+                // فهرس الرواتب والاستقطاعات مستقل عن كتب الأرشيف.
+                File.Copy(Path.Combine(expected,"lookup.db"),Path.Combine(stage,"lookup.db"));
+                if(pending!=null)File.WriteAllBytes(Path.Combine(stage,PendingFile),pending);
+            }else if(verified!=null){
                 if(digest!=File.ReadAllText(Path.Combine(verified.Revision,"archive.sha256")))
                     throw new InvalidDataException("تغيّر ملف المزامنة بعد التحقق منه.");
                 File.Copy(Path.Combine(verified.Revision,"lookup.db"),Path.Combine(stage,"lookup.db"));
@@ -50,6 +58,7 @@ public sealed partial class Store(string root)
                 using var db=Connect(stage,false);
                 BackupReader.Index(zip,db,progress,token);
             }
+            File.WriteAllText(Path.Combine(stage,"archive.sha256"),digest);
             if((restoring || !checkRevision) && Active is {} before)CheckRestoredTransfers(Path.Combine(before,BackupName),zip);
             token.ThrowIfCancellationRequested();
             if(localTheme!=null){

@@ -96,6 +96,53 @@ public sealed partial class Store
         foreach(var p in periods)A.BankReconciliation.Calculate(p);
         Rewrite(Path.GetDirectoryName(snapshot.SourcePath),null,new Dictionary<string,byte[]>{{A.BankReconciliation.SettingsKey,A.BankReconciliation.LedgerPlist(periods)}});
     }
+    static void AppendArchiveBook(string path,A.ArchiveBook book,byte[] pdf)
+    {
+        const string indexName="books/index.json",manifestName="manifest.json";
+        string pdfName="books/"+book.Id.ToString().ToUpperInvariant()+".pdf";
+        byte[] indexBytes;
+        JsonObject manifest;
+        var hashes=new SortedDictionary<string,byte[]>(StringComparer.Ordinal);
+        // القراءة بهذا الوضع تمرّ على الملفات المساندة بالتتابع ولا تفكّ ضغط الرواتب.
+        using(var source=ZipFile.OpenRead(path)){
+            if(source.Entries.Count>=65536 || source.GetEntry(pdfName)!=null)throw new InvalidDataException("تعذّرت إضافة الكتاب إلى الأرشيف.");
+            var index=ReadJson<JsonArray>(source,indexName)??throw new InvalidDataException("فهرس الكتب مفقود.");
+            manifest=ReadJson<JsonObject>(source,manifestName)??throw new InvalidDataException("بيانات النسخة مفقودة.");
+            index.Add(JsonSerializer.SerializeToNode(book,IosJson));
+            indexBytes=JsonSerializer.SerializeToUtf8Bytes(index,IosJson);
+            if(indexBytes.Length>10_000_000)throw new InvalidDataException("تجاوز فهرس الكتب الحجم المدعوم.");
+            foreach(var entry in source.Entries){
+                if(entry.FullName is manifestName or indexName or "employees.jsonl")continue;
+                using var stream=entry.Open();
+                hashes.Add(entry.FullName,SHA256.HashData(stream));
+            }
+            manifest["books"]=index.Count;
+        }
+        hashes.Add(pdfName,SHA256.HashData(pdf));
+        hashes.Add(indexName,SHA256.HashData(indexBytes));
+        manifest["supportingDigest"]=SupportingDigest(hashes);
+        manifest["createdAt"]=NowIos;
+        var manifestBytes=JsonSerializer.SerializeToUtf8Bytes(manifest,IosJson);
+        if(manifestBytes.Length>1_000_000)throw new InvalidDataException("تجاوزت بيانات النسخة الحجم المدعوم.");
+        using var updated=ZipFile.Open(path,ZipArchiveMode.Update);
+        void Write(string name,byte[] bytes){
+            updated.GetEntry(name)?.Delete();
+            using var output=updated.CreateEntry(name,CompressionLevel.Fastest).Open();
+            output.Write(bytes);
+        }
+        Write(indexName,indexBytes);
+        Write(pdfName,pdf);
+        Write(manifestName,manifestBytes);
+    }
+
+    static string SupportingDigest(SortedDictionary<string,byte[]> hashes)
+    {
+        using var combined=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach(var (name,digest) in hashes){
+            combined.AppendData(Encoding.UTF8.GetBytes(name));combined.AppendData([0]);combined.AppendData(digest);
+        }
+        return Convert.ToBase64String(combined.GetHashAndReset());
+    }
     internal string Rewrite(string? expected,A.PayrollImportPreview? payroll,IReadOnlyDictionary<string,byte[]>? changes, Action<JsonObject>? changeManifest=null, IReadOnlyDictionary<string,byte[]?>? refunds=null,IReadOnlyCollection<A.ExecutionAccount>? accounts=null, IReadOnlyList<A.StaffMember>? staff=null, (A.ArchiveBook Book,byte[] Pdf)? book=null, (string From,string To)? rename=null, Func<JsonElement,JsonElement>? editDeduction=null)
     {
         if(expected!=Active)throw new IOException("تغيّرت النسخة بعد فتح الشاشة.");
@@ -225,12 +272,10 @@ public sealed partial class Store
                     Entry(BackupReader.TrustFile,s=>s.Write(trust));
                 }
                 Json("settings.json",settings);
-                using var combined=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-                foreach(var (name,digest) in digests){combined.AppendData(Encoding.UTF8.GetBytes(name));combined.AppendData([0]);combined.AppendData(digest);}
                 manifest["createdAt"]=NowIos;manifest["months"]=JsonSerializer.SerializeToNode(months.Keys.OrderByDescending(Arabic.Period));
                 manifest["deductions"]=cutCounts.Values.Sum();
                 manifest["accounts"]??=0;manifest["books"]??=0;
-                manifest["supportingDigest"]=Convert.ToBase64String(combined.GetHashAndReset());
+                manifest["supportingDigest"]=SupportingDigest(digests);
                 Json("manifest.json",manifest,false);
             }
             return Install(output,null,default,true,expected,pending);
