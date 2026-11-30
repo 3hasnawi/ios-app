@@ -19,7 +19,10 @@ public partial class MainWindow
             CanContentScroll=false,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         var previews=new List<(string Path,Image Image)>();
         var numbers=new Dictionary<Border,TextBlock>();
-        Border? moving=null,marker=null;
+        Border? moving=null;
+        var marker=new Border{Height=2,CornerRadius=new CornerRadius(1),IsHitTestVisible=false};
+        marker.SetResourceReference(Border.BackgroundProperty,"AccentTextFillColorPrimaryBrush");
+        Grid.SetColumnSpan(marker,3);
 
         void Renumber(){
             for(int i=0;i<rows.Children.Count;i++){
@@ -35,15 +38,17 @@ public partial class MainWindow
             rows.Children.Insert(index,row);
             Renumber();
             row.BringIntoView();
+            InterfaceMotion.Reveal(row);
         }
         int Slot(Point point)=>Math.Clamp((int)Math.Floor(point.Y/rowHeight+.5),0,rows.Children.Count);
         void Mark(int slot){
-            if(marker!=null)marker.BorderThickness=new Thickness(0);
-            marker=null;
-            if(slot<0)return;
             bool last=slot==rows.Children.Count;
-            marker=(Border)rows.Children[last?slot-1:slot];
-            marker.BorderThickness=last?new Thickness(0,0,0,2):new Thickness(0,2,0,0);
+            Grid? target=slot<0?null:(Grid)((Border)rows.Children[last?slot-1:slot]).Child;
+            if(marker.Parent!=target){
+                (marker.Parent as Grid)?.Children.Remove(marker);
+                target?.Children.Add(marker);
+            }
+            marker.VerticalAlignment=last?VerticalAlignment.Bottom:VerticalAlignment.Top;
         }
         var scroll=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(70)};
         scroll.Tick+=(_,_)=>{
@@ -74,7 +79,6 @@ public partial class MainWindow
             line.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
             line.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
             var row=new Border{Child=line,Tag=path,Height=rowHeight,Background=Brushes.Transparent};
-            row.SetResourceReference(Border.BorderBrushProperty,"AccentTextFillColorPrimaryBrush");
             var picture=new Image{Width=60,Height=60,Stretch=Stretch.Uniform,FlowDirection=FlowDirection.LeftToRight};
             RenderOptions.SetBitmapScalingMode(picture,BitmapScalingMode.HighQuality);
             line.Children.Add(picture);
@@ -83,11 +87,15 @@ public partial class MainWindow
             var name=Text(Path.GetFileName(path),12);
             name.TextTrimming=TextTrimming.CharacterEllipsis;name.TextWrapping=TextWrapping.NoWrap;
             name.ToolTip=Path.GetFileName(path);
+            name.SetResourceReference(TextBlock.ForegroundProperty,"TextFillColorSecondaryBrush");
             var labels=Column(number,name);labels.Margin=new Thickness(8,0,8,0);
             labels.VerticalAlignment=VerticalAlignment.Center;
             Grid.SetColumn(labels,1);line.Children.Add(labels);
             numbers.Add(row,number);
-            var handle=new Button{Content=Glyph(FluentIcons.Navigation),MinWidth=34,Height=34,Padding=new Thickness(1),
+            var grip=Glyph(FluentIcons.Navigation);
+            AlignBatchIcon(grip);
+            var handle=new Button{Content=grip,Width=36,Height=36,Padding=new Thickness(0),
+                HorizontalContentAlignment=HorizontalAlignment.Center,
                 Cursor=Cursors.SizeNS,VerticalAlignment=VerticalAlignment.Center,ToolTip="اسحب لتغيير الترتيب، أو استخدم السهمين ↑ و ↓"};
             AutomationProperties.SetName(handle,"تغيير ترتيب "+Path.GetFileName(path));
             Grid.SetColumn(handle,2);line.Children.Add(handle);
@@ -97,7 +105,7 @@ public partial class MainWindow
                 if(moving!=null || !handle.IsMouseCaptured || e.LeftButton!=MouseButtonState.Pressed)return;
                 if(Math.Abs(e.GetPosition(view).Y-start.Y)<SystemParameters.MinimumVerticalDragDistance)return;
                 moving=row;
-                row.Opacity=.6;
+                row.Opacity=SystemParameters.HighContrast?1:.75;
                 try{
                     scroll.Start();
                     DragDrop.DoDragDrop(handle,new DataObject("ArchiveBookPageMove",true),DragDropEffects.Move);
