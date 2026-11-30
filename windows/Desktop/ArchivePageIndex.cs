@@ -25,6 +25,16 @@ internal sealed class ArchivePageIndex : IDisposable
         }
         using var check=Command("SELECT sql FROM sqlite_master WHERE name='pages'");
         trigram=Convert.ToString(check.ExecuteScalar())!.Contains("fts5",StringComparison.OrdinalIgnoreCase);
+        using var version=Command("PRAGMA user_version");
+        if(Convert.ToInt32(version.ExecuteScalar())==0){
+            // نستعمل النص المفهرس للكتب المحفوظة بدلاً من تشغيل قارئ الصور مجدداً.
+            db.CreateFunction<string,string>("archive_amounts",Amounts,isDeterministic:true);
+            Execute("BEGIN IMMEDIATE");
+            try{
+                Execute("UPDATE pages SET words=archive_amounts(words) WHERE words GLOB '*[0-9]*' AND words!=archive_amounts(words)");
+                Execute("PRAGMA user_version=1");Execute("COMMIT");
+            }catch{Execute("ROLLBACK");throw;}
+        }
     }
 
     SqliteCommand Command(string sql,params (string,object)[] values)
@@ -35,8 +45,20 @@ internal sealed class ArchivePageIndex : IDisposable
     }
     void Execute(string sql,params (string,object)[] values){using var cmd=Command(sql,values);cmd.ExecuteNonQuery();}
 
-    internal static string Fold(string s)=>Arabic.Key(string.Concat(s.Normalize(NormalizationForm.FormKC)
-        .Where(c=>CharUnicodeInfo.GetUnicodeCategory(c)!=UnicodeCategory.Format)));
+    static readonly Regex Number=new(@"[0-9]+(?:[ \t]*[,،٬٫.][ \t]*[0-9]+)+");
+    static readonly Regex Grouped=new(@"^[0-9]{1,3}(?:[,،٬][0-9]{3})+(?:[.٫][0-9]+)?$");
+    static readonly Regex DottedGroups=new(@"^[0-9]{1,3}(?:\.[0-9]{3}){2,}(?:٫[0-9]+)?$");
+    static readonly Regex DecimalNumber=new(@"^[0-9]+(?:[.٫][0-9]+|[,،][0-9]{1,2})$");
+    static string Amounts(string text)=>Number.Replace(text,match=>{
+        var value=match.Value.Replace(" ","").Replace("\t","");
+        if(Grouped.IsMatch(value))return value.Replace(",","").Replace("،","").Replace("٬","").Replace('٫','.');
+        if(DottedGroups.IsMatch(value))return value.Replace(".","").Replace('٫','.');
+        if(DecimalNumber.IsMatch(value))return value.Replace(',','.').Replace('،','.').Replace('٫','.');
+        return match.Value;
+    });
+
+    internal static string Fold(string s)=>Amounts(Arabic.Key(string.Concat(s.Normalize(NormalizationForm.FormKC)
+        .Where(c=>CharUnicodeInfo.GetUnicodeCategory(c)!=UnicodeCategory.Format))));
 
     // تطبع بعض مولّدات PDF الحروف العربية بأشكالها البصرية بدءاً من اليسار.
     internal static string SearchablePdfText(string text)

@@ -189,12 +189,14 @@ nonisolated enum ArchivePageReader {
         let oldDigest = SHA256.hash(data:try Data(contentsOf:url)).map { String(format:"%02x",$0) }.joined()
         try index.replace(book.id,digest:oldDigest,pages:["", "Archive 002"])
         let digest = try await prepare(book,index:index,directory:folder) { _,_ in }
-        for (word,n) in [("المخصصات",1),("٤٨١٦",1),("المصارف",2),("٩٣٧٥",2),("ابي غريب",1),("ابي غريب",2)] {
+        for (word,n) in [("المخصصات",1),("٤٨١٦",1),("المصارف",2),("٩٣٧٥",2),("ابي غريب",1),("ابي غريب",2),
+                         ("2345678.90",1),("٢٬٣٤٥٬٦٧٨٫٩٠",1),("2.345.678٫90",1)] {
             guard try index.search(word).contains(where:{ $0.book == book.id && $0.digest == digest && $0.page == n }) else {
                 print("Archive fixture missing page \(n) for \(word)")
                 return false
             }
         }
+        guard try index.search("234567890").isEmpty else { return false }
         // بيانات وهمية: تحديد الرقم وحده في صفحة نصية ثم رقم آخر داخل صورة.
         guard let document = PDFDocument(url:url), let page = document.page(at:0),
               let number = document.findString("4816",withOptions:[]).first,
