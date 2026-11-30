@@ -1,5 +1,6 @@
 import Foundation
 import PhotosUI
+import SwiftUI
 import UniformTypeIdentifiers
 
 nonisolated enum OfficialBookImport: Sendable {

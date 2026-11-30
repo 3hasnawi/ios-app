@@ -80,12 +80,29 @@ struct OfficialBooksView: View {
             .frame(width: symbolWidth).accessibilityHidden(true)
     }
 
-    var body: some View {
+    private func pageLink(_ row: PageResult) -> some View {
+        let caption = tr("الصفحة", "Page") + " " + Num.format(row.hit.page)
+        return NavigationLink {
+            OfficialBookDetailView(id: row.book.id, initialPage: row.hit.page)
+        } label: {
+            HStack(spacing: 12) {
+                archiveSymbol("doc.text.magnifyingglass")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(row.book.title).font(.body.weight(.semibold)).lineLimit(2)
+                    Text(caption)
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text(row.hit.snippet).lineLimit(2).font(.subheadline)
+                }
+            }
+        }
+    }
+
+    private var archiveList: some View {
         let books = visible
         let matches = pageMatches
         let hasQuery = !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let waiting = hasQuery && (contents.searching || contents.term != search)
-        List {
+        return List {
             Section {
                 HStack {
                     Text(tr("الشهر", "Month"))
@@ -139,19 +156,7 @@ struct OfficialBooksView: View {
             if !matches.isEmpty {
                 Section(tr("من داخل الكتب", "Inside documents")) {
                     ForEach(matches) { row in
-                        NavigationLink {
-                            OfficialBookDetailView(id: row.book.id, initialPage: row.hit.page)
-                        } label: {
-                            HStack(spacing: 12) {
-                                archiveSymbol("doc.text.magnifyingglass")
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(row.book.title).font(.body.weight(.semibold)).lineLimit(2)
-                                    Text(tr("الصفحة", "Page") + " " + Num.format(row.hit.page))
-                                        .font(.caption).foregroundStyle(.secondary)
-                                    Text(row.hit.snippet).lineLimit(2).font(.subheadline)
-                                }
-                            }
-                        }
+                        pageLink(row)
                     }
                 }
             }
@@ -198,6 +203,10 @@ struct OfficialBooksView: View {
                 }
             }
         }
+    }
+
+    var body: some View {
+        archiveList
         .onDrop(of: [.pdf, .image], isTargeted: nil) { providers in
             guard !reading, !monthNames.isEmpty else { return false }
             load(for: nil) { try await OfficialBookImport.dropped(providers) }
