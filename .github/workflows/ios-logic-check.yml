@@ -160,3 +160,12 @@ jobs:
           echo "cc42f3424047adc7064e6bb67d5039385629ee42199fcbb0553f57f1110d8c90  $archive" | shasum -a 256 -c -
           unzip -q "$archive" 'libtesseract.xcframework/ios-arm64/*' -d "$RUNNER_TEMP"
           xcrun swiftc "${FLAGS[@]}" -I "$RUNNER_TEMP" -F "$RUNNER_TEMP/libtesseract.xcframework/ios-arm64" -module-name SalaryApp -whole-module-optimization -typecheck SalaryApp/*.swift
+      - name: Search native and scanned Arabic pages with Apple's PDF reader
+        run: |
+          unzip -q "$RUNNER_TEMP/ocr-framework.zip" 'libtesseract.xcframework/macos-arm64_x86_64/*' -d "$RUNNER_TEMP"
+          app="$RUNNER_TEMP/ArchiveCheck.app/Contents"
+          mkdir -p "$app/MacOS" "$app/Resources"
+          cp -R shared/archive-ocr/tessdata "$app/Resources/"
+          xcrun swiftc -parse-as-library -F "$RUNNER_TEMP/libtesseract.xcframework/macos-arm64_x86_64" -lc++ -lz \
+            SalaryApp/{ArabicText,ArchivePageReader,ArchivePageIndex}.swift ci/archive_content_search/AppleCheck.swift -o "$app/MacOS/check"
+          "$app/MacOS/check" ci/archive_content_search/mixed.pdf

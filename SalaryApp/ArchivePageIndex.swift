@@ -62,7 +62,9 @@ nonisolated final class ArchivePageIndex {
         }
     }
     static func fold(_ text: String) -> String {
-        let plain = text.precomposedStringWithCompatibilityMapping.unicodeScalars.filter { $0.properties.generalCategory != .format }
+        let plain = text.precomposedStringWithCompatibilityMapping.unicodeScalars.filter {
+            $0.properties.generalCategory != .format && $0.properties.generalCategory != .nonspacingMark
+        }
         return ArabicText.normalize(ArabicText.latinDigits(String(plain)))
     }
     func contains(_ id: UUID, digest: String) throws -> Bool {

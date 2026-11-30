@@ -13,6 +13,7 @@ nonisolated enum ArchivePageReader {
                 TessBaseAPIDelete(handle)
                 throw CocoaError(.fileReadCorruptFile)
             }
+            TessBaseAPISetPageSegMode(handle, PSM_AUTO)
             engine = handle
         }
         deinit { TessBaseAPIDelete(engine) }
@@ -57,9 +58,7 @@ nonisolated enum ArchivePageReader {
                           let info = CGPDFStreamGetDictionary(stream) else { return }
                     var subtype: UnsafePointer<CChar>?
                     guard CGPDFDictionaryGetName(info,"Subtype",&subtype), let subtype else { return }
-                    var width: CGPDFInteger = 0, height: CGPDFInteger = 0
-                    if String(cString:subtype) == "Form" ||
-                        (CGPDFDictionaryGetInteger(info,"Width",&width) && CGPDFDictionaryGetInteger(info,"Height",&height) && max(width,height)>=600) {
+                    if ["Form", "Image"].contains(String(cString:subtype)) {
                         context.assumingMemoryBound(to:Bool.self).pointee = true
                     }
                 }, &found)
@@ -68,6 +67,31 @@ nonisolated enum ArchivePageReader {
             var parent: CGPDFDictionaryRef?
             guard CGPDFDictionaryGetDictionary(dictionary,"Parent",&parent) else { break }
             node = parent
+        }
+        return false
+    }
+
+    // قد تعطي PDFKit حروفاً عربية عادية بترتيب الرسم من اليسار، حتى داخل كلمة واحدة.
+    private static func needsArabicLayoutRead(_ page: PDFPage, text: String) -> Bool {
+        var previous: CGRect?
+        var offset = 0
+        let count = page.numberOfCharacters
+        for scalar in text.unicodeScalars {
+            defer { offset += scalar.utf16.count }
+            if scalar.properties.isWhitespace {
+                if CharacterSet.newlines.contains(scalar) { previous = nil }
+                continue
+            }
+            if scalar.properties.generalCategory == .format || scalar.properties.generalCategory == .nonspacingMark { continue }
+            guard scalar.properties.generalCategory == .otherLetter,
+                  (0x0600...0x08ff).contains(scalar.value) || (0xfb50...0xfdff).contains(scalar.value) || (0xfe70...0xfefc).contains(scalar.value)
+            else { previous = nil; continue }
+            guard offset < count else { return true }
+            let rect = page.characterBounds(at:offset)
+            guard !rect.isEmpty, !rect.isNull else { return true }
+            if let previous, abs(rect.midY - previous.midY) < min(rect.height,previous.height) / 2,
+               rect.midX > previous.midX + min(rect.width,previous.width) / 2 { return true }
+            previous = rect
         }
         return false
     }
@@ -87,7 +111,7 @@ nonisolated enum ArchivePageReader {
 
     static func prepare(_ book: OfficialBook, index: ArchivePageIndex, directory: URL = OfficialBookFiles.root, progress: (Int,Int) async -> Void) async throws -> String {
         let bytes = try Data(contentsOf:OfficialBookFiles.file(book.id,in:directory),options:.mappedIfSafe)
-        let digest = SHA256.hash(data:bytes).map { String(format:"%02x",$0) }.joined()
+        let digest = "v2:" + SHA256.hash(data:bytes).map { String(format:"%02x",$0) }.joined()
         if try index.contains(book.id,digest:digest) { return digest }
         guard let document = PDFDocument(data:bytes), document.pageCount==book.pages else { throw OfficialBookError.damagedPDF }
         var engine: Reader?
@@ -97,8 +121,9 @@ nonisolated enum ArchivePageReader {
             await progress(i+1,document.pageCount)
             let text = try autoreleasepool {
                 guard let page = document.page(at:i), let reference = page.pageRef else { throw OfficialBookError.damagedPDF }
-                let body = (page.string ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
-                guard body.isEmpty || hasPageImage(reference) else { return body }
+                let native = page.string ?? ""
+                let body = native.trimmingCharacters(in:.whitespacesAndNewlines)
+                guard body.isEmpty || hasPageImage(reference) || needsArabicLayoutRead(page,text:native) else { return body }
                 if engine == nil { engine = try Reader() }
                 let scanned = try engine!.read(reference)
                 return [body,scanned].filter { !$0.isEmpty }.joined(separator:"\n")
@@ -109,7 +134,7 @@ nonisolated enum ArchivePageReader {
         try index.replace(book.id,digest:digest,pages:pages)
         return digest
     }
-    #if targetEnvironment(simulator)
+    #if targetEnvironment(simulator) || os(macOS)
     static func checkFixture(_ url: URL) async throws -> Bool {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
@@ -117,9 +142,14 @@ nonisolated enum ArchivePageReader {
         let index = try ArchivePageIndex(directory:folder)
         let book = OfficialBook(id:UUID(),title:"Scan 001",month:"2026",pages:2,createdAt:.now)
         try FileManager.default.copyItem(at:url,to:OfficialBookFiles.file(book.id,in:folder))
+        let oldDigest = SHA256.hash(data:try Data(contentsOf:url)).map { String(format:"%02x",$0) }.joined()
+        try index.replace(book.id,digest:oldDigest,pages:["", "Archive 002"])
         let digest = try await prepare(book,index:index,directory:folder) { _,_ in }
-        for (word,n) in [("المخصصات",1),("٤٨١٦",1),("المصارف",2),("٩٣٧٥",2)] {
-            guard try index.search(word).contains(where:{ $0.book == book.id && $0.digest == digest && $0.page == n }) else { return false }
+        for (word,n) in [("المخصصات",1),("٤٨١٦",1),("المصارف",2),("٩٣٧٥",2),("ابي غريب",1),("ابي غريب",2)] {
+            guard try index.search(word).contains(where:{ $0.book == book.id && $0.digest == digest && $0.page == n }) else {
+                print("Archive fixture missing page \(n) for \(word)")
+                return false
+            }
         }
         return true
     }

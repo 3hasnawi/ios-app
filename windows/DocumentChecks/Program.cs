@@ -23,7 +23,7 @@ internal static class Program
             var digest=await index.Prepare(book,bytes,default,(_,_)=>{});
             void Page(string query,int page)=>Check(index.Search(ArchivePageIndex.Fold(query),default)
                 .Any(h=>h.Id==id && h.Digest==digest && h.Page==page),"archive page "+page+" · "+query);
-            Page("المخصصات",1);Page("٤٨١٦",1);Page("المصارف",2);Page("٩٣٧٥",2);
+            Page("المخصصات",1);Page("٤٨١٦",1);Page("المصارف",2);Page("٩٣٧٥",2);Page("ابي غريب",1);Page("ابي غريب",2);
             Check(index.Search("غيرموجود",default).Count==0,"unknown archive term");
             await index.Prepare(book,bytes,default,(_,_)=>throw new Exception("Repeated OCR on cached book"));
             using(var original=PdfDocument.Open(bytes)){
