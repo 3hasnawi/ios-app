@@ -255,33 +255,49 @@ public partial class MainWindow
                     menu.Closed+=(_,_)=>{if(ReferenceEquals(row.ContextMenu,menu))row.ClearValue(ContextMenuProperty);};
                     menu.IsOpen=true;
                 }
-                TransferRow? pressed=null;
+                DataGridCell? pressedCell=null;
+                TransferRow? pressedItem=null;
                 Point pressPoint=default;
-                DataGridRow? HitRow(DependencyObject? hit){
+                MouseButton pressedButton=default;
+                DataGridCell? HitCell(DependencyObject? hit){
                     for(var element=hit;element!=null && element!=table;element=ElementTree.Parent(element))
-                        if(element is DataGridRow row && ItemsControl.ItemsControlFromItemContainer(row)==table)return row;
+                        if(element is DataGridCell cell)return cell;
                     return null;
                 }
                 table.AddHandler(Mouse.PreviewMouseDownEvent,new MouseButtonEventHandler((_,e)=>{
-                    if(e.ChangedButton!=MouseButton.Left)return;
+                    if(e.ChangedButton is not (MouseButton.Left or MouseButton.Right))return;
+                    pressedButton=e.ChangedButton;
                     pressPoint=e.GetPosition(table);
-                    pressed=HitRow(e.OriginalSource as DependencyObject)?.Item as TransferRow;
+                    pressedCell=HitCell(e.OriginalSource as DependencyObject);
+                    pressedItem=pressedCell?.DataContext as TransferRow;
                 }),true);
-                // يعالج الجدول رفع الزر أولاً كي ينهي تحديد الخلية ويفك التقاط الفأرة.
                 table.AddHandler(Mouse.MouseUpEvent,new MouseButtonEventHandler((_,e)=>{
-                    if(e.ChangedButton!=MouseButton.Left)return;
-                    var clicked=pressed;pressed=null;
+                    if(e.ChangedButton!=pressedButton || pressedCell==null)return;
+                    var cell=pressedCell;var clicked=pressedItem;var button=e.ChangedButton;
+                    pressedCell=null;pressedItem=null;
                     var point=e.GetPosition(table);
-                    if(clicked==null || Math.Abs(point.X-pressPoint.X)>SystemParameters.MinimumHorizontalDragDistance ||
-                        Math.Abs(point.Y-pressPoint.Y)>SystemParameters.MinimumVerticalDragDistance)return;
                     var hit=e.OriginalSource as DependencyObject;
                     if(hit==table)hit=table.InputHitTest(point) as DependencyObject;
-                    if(HitRow(hit) is DataGridRow row && ReferenceEquals(clicked,row.Item)){
-                        Dispatcher.InvokeAsync(()=>{
-                            if(row.IsLoaded && ReferenceEquals(row.Item,clicked))OpenActions(row,PlacementMode.MousePoint);
-                        },System.Windows.Threading.DispatcherPriority.Input);
-                    }
+                    if(clicked==null || HitCell(hit)!=cell || Math.Abs(point.X-pressPoint.X)>SystemParameters.MinimumHorizontalDragDistance ||
+                        Math.Abs(point.Y-pressPoint.Y)>SystemParameters.MinimumVerticalDragDistance)return;
+                    e.Handled=true;
+                    Dispatcher.InvokeAsync(()=>{
+                        if(!cell.IsLoaded || !ReferenceEquals(cell.DataContext,clicked) ||
+                            ItemsControl.ContainerFromElement(table,cell) is not DataGridRow row)return;
+                        table.SelectedItem=clicked;
+                        if(button==MouseButton.Right){OpenActions(row,PlacementMode.MousePoint);return;}
+                        if(FieldCopy.ValueAt(cell) is not {Length:>0} value)return;
+                        var copy=FieldCopy.CreateMenu(value,cell,PlacementMode.MousePoint);
+                        cell.ContextMenu=copy;
+                        copy.Closed+=(_,_)=>{if(ReferenceEquals(cell.ContextMenu,copy))cell.ClearValue(ContextMenuProperty);};
+                        copy.IsOpen=true;
+                    },System.Windows.Threading.DispatcherPriority.Input);
                 }),true);
+                table.ContextMenuOpening+=(_,e)=>{
+                    if(e.CursorLeft<0 && table.SelectedItem!=null && table.ItemContainerGenerator.ContainerFromItem(table.SelectedItem) is DataGridRow row){
+                        e.Handled=true;OpenActions(row,PlacementMode.Bottom);
+                    }else if(HitCell(e.OriginalSource as DependencyObject)!=null)e.Handled=true;
+                };
                 table.PreviewKeyDown+=(_,e)=>{
                     if(e.Key==Key.Enter && table.SelectedItem!=null && table.ItemContainerGenerator.ContainerFromItem(table.SelectedItem) is DataGridRow row){
                         e.Handled=true;OpenActions(row,PlacementMode.Bottom);

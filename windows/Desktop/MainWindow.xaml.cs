@@ -541,12 +541,24 @@ public partial class MainWindow : Window
                         books.ScrollIntoView(item);books.UpdateLayout();
                         var row=(DataGridRow)books.ItemContainerGenerator.ContainerFromItem(item);
                         var cell=books.Columns[0].GetCellContent(row)??throw new InvalidDataException("تعذّر الوصول إلى خلية الكتاب.");
-                        MouseButtonEventArgs Left(RoutedEvent route)=>new(Mouse.PrimaryDevice,Environment.TickCount,MouseButton.Left){RoutedEvent=route};
-                        cell.RaiseEvent(Left(Mouse.PreviewMouseDownEvent));cell.RaiseEvent(Left(Mouse.MouseUpEvent));
-                        await Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
+                        async Task ClickCell(MouseButton button){
+                            MouseButtonEventArgs Input(RoutedEvent route)=>new(Mouse.PrimaryDevice,Environment.TickCount,button){RoutedEvent=route};
+                            cell.RaiseEvent(Input(Mouse.PreviewMouseDownEvent));cell.RaiseEvent(Input(Mouse.MouseUpEvent));
+                            await Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
+                        }
+                        await ClickCell(MouseButton.Left);
+                        DependencyObject? ancestor=cell;
+                        while(ancestor!=null && ancestor is not DataGridCell)ancestor=ElementTree.Parent(ancestor);
+                        var gridCell=ancestor as DataGridCell ?? throw new InvalidDataException("تعذّر تحديد خلية الكتاب.");
+                        var copy=gridCell.ContextMenu;
+                        if(copy?.IsOpen!=true || copy.PlacementTarget!=gridCell ||
+                            copy.Items.Count!=1 || copy.Items[0] is not MenuItem {Header:"نسخ قيمة الحقل"} || row.ContextMenu?.IsOpen==true)
+                            throw new InvalidDataException("النقر الأيسر لم يعرض نسخ قيمة الخلية وحدها.");
+                        copy.IsOpen=false;
+                        await ClickCell(MouseButton.Right);
                         var menu=row.ContextMenu;
                         if(menu?.IsOpen!=true || menu.PlacementTarget!=row)
-                            throw new InvalidDataException("تعذّر فتح أوامر كتاب "+item.Book!.Id+" من صفه بنقرة يسرى.");
+                            throw new InvalidDataException("تعذّر فتح أوامر كتاب "+item.Book!.Id+" من صفه بنقرة يمنى.");
                         try{
                             var commands=menu.Items.OfType<MenuItem>().ToDictionary(i=>i.Header.ToString()!);
                             if(!ReferenceEquals(books.SelectedItem,item) || !commands.ContainsKey("تعديل الكتاب") ||

@@ -59,16 +59,21 @@ internal static class FieldCopy
         if (string.IsNullOrEmpty(value)) return;
 
         var owner = (Window)sender;
-        var menu = new ContextMenu {
-            FlowDirection = FlowDirection.RightToLeft,
-            PlacementTarget = source as UIElement ?? owner,
-            Placement = args.CursorLeft < 0 ? PlacementMode.Bottom : PlacementMode.MousePoint
-        };
-        var copy = new MenuItem { Header = CopyField };
-        copy.Click += (_,_) => Write(value, owner);
-        menu.Items.Add(copy);
+        var menu = CreateMenu(value, source as UIElement ?? owner,
+            args.CursorLeft < 0 ? PlacementMode.Bottom : PlacementMode.MousePoint);
         args.Handled = true;
         menu.IsOpen = true;
+    }
+
+    internal static ContextMenu CreateMenu(string value, UIElement target, PlacementMode placement)
+    {
+        var menu = new ContextMenu {
+            FlowDirection = FlowDirection.RightToLeft, PlacementTarget = target, Placement = placement
+        };
+        var copy = new MenuItem { Header = CopyField };
+        copy.Click += (_,_) => Write(value, Window.GetWindow(target));
+        menu.Items.Add(copy);
+        return menu;
     }
 
     static void AddToEditorMenu(object sender, RoutedEventArgs args)
