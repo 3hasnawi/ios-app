@@ -155,4 +155,8 @@ jobs:
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
           FLAGS=(-swift-version 5 -target arm64-apple-ios26.0 -sdk "$SDK" -parse-as-library)
           xcrun swiftc "${FLAGS[@]}" -emit-module -module-name ZIPFoundation vendor/ZIPFoundation/Sources/ZIPFoundation/*.swift -emit-module-path "$RUNNER_TEMP/ZIPFoundation.swiftmodule"
-          xcrun swiftc "${FLAGS[@]}" -I "$RUNNER_TEMP" -module-name SalaryApp -whole-module-optimization -typecheck SalaryApp/*.swift
+          archive="$RUNNER_TEMP/ocr-framework.zip"
+          curl -fLsS --retry 3 https://github.com/SwiftyTesseract/libtesseract/releases/download/0.2.0/libtesseract-0.2.0.xcframework.zip -o "$archive"
+          echo "cc42f3424047adc7064e6bb67d5039385629ee42199fcbb0553f57f1110d8c90  $archive" | shasum -a 256 -c -
+          unzip -q "$archive" 'libtesseract.xcframework/ios-arm64/*' -d "$RUNNER_TEMP"
+          xcrun swiftc "${FLAGS[@]}" -I "$RUNNER_TEMP" -F "$RUNNER_TEMP/libtesseract.xcframework/ios-arm64" -module-name SalaryApp -whole-module-optimization -typecheck SalaryApp/*.swift
