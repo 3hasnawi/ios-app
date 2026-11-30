@@ -19,7 +19,7 @@ struct ImportResult: Sendable { var employees:[ImportedEmployee]=[]; var deducti
   let schema=Schema([PayrollMonth.self,Employee.self,Deduction.self])
   let container=try ModelContainer(for:schema,configurations:[ModelConfiguration(isStoredInMemoryOnly:true)])
   let importer=DataImporter(modelContainer:container)
-  let sep="أيلول 2026", oct="تشرين الأول 2026", aug="آب 2026"
+  let sep="أيلول 2026", oct="تشرين الأول 2026"
   let original=ImportedEmployee(name:"وهمي أصلي",rank:"موظف",workplace:"اختبار",netSalary:1000)
   let replacement=ImportedEmployee(name:"وهمي معدل",rank:"موظف",workplace:"اختبار",netSalary:1500)
   let deduction=ImportedDeduction(employeeName:replacement.name,title:"جهة وهمية",amount:100,note:"")
@@ -29,24 +29,28 @@ struct ImportResult: Sendable { var employees:[ImportedEmployee]=[]; var deducti
   // ملف رواتب مستقل لنفس الشهر لا يمحو استقطاعاته.
   try await importer.replacePayroll(month:sep,with:[replacement])
   var verify=ModelContext(container)
-  precondition(try verify.fetchCount(FetchDescriptor<Deduction>()) == 1)
+  let firstDeductions = try verify.fetchCount(FetchDescriptor<Deduction>())
+  precondition(firstDeductions == 1)
   // ملف استقطاعات مستقل لا يمحو الرواتب.
   try await importer.replaceDeductions(month:sep,with:[deduction,deduction])
   verify=ModelContext(container)
   let employees=try verify.fetch(FetchDescriptor<Employee>())
   precondition(employees.count == 2 && employees.contains { $0.month==sep && $0.name==replacement.name })
-  do { try await importer.replacePayroll(month:aug,with:[original]); fatalError("Older payroll replaced retained months") }
+  let backfill = ["تشرين الثاني 2025", "كانون الأول 2025", "كانون الثاني 2026", "شباط 2026",
+                  "آذار 2026", "نيسان 2026", "أيار 2026", "حزيران 2026", "تموز 2026", "آب 2026"]
+  for month in backfill { try await importer.replacePayroll(month:month,with:[original]) }
+  do { try await importer.replacePayroll(month:"تشرين الأول 2025",with:[original]); fatalError("Accepted payroll older than the twelve retained months") }
   catch PayrollReplacementError.olderMonth { }
   verify=ModelContext(container)
-  precondition(try verify.fetchCount(FetchDescriptor<Employee>()) == 2)
-  precondition(try verify.fetchCount(FetchDescriptor<Deduction>()) == 2)
+  let retainedEmployees = try verify.fetch(FetchDescriptor<Employee>())
+  precondition(retainedEmployees.count == 12 && Set(retainedEmployees.map { $0.month }) == Set(backfill + [sep, oct]))
+  let retainedDeductions = try verify.fetchCount(FetchDescriptor<Deduction>())
+  precondition(retainedDeductions == 2)
   try await testCaseReferences(container: container)
   print("Split payroll/deduction import preserves the other dataset; old payroll rejected without mutation")
  }
 }
 '''
-# precondition uses a nonthrowing autoclosure; evaluate database reads first.
-main=main.replace('precondition(try verify.fetchCount(FetchDescriptor<Deduction>()) == 1)','let firstDeductions=try verify.fetchCount(FetchDescriptor<Deduction>())\n  precondition(firstDeductions == 1)').replace('precondition(try verify.fetchCount(FetchDescriptor<Employee>()) == 2)','let finalEmployees=try verify.fetchCount(FetchDescriptor<Employee>())\n  precondition(finalEmployees == 2)').replace('precondition(try verify.fetchCount(FetchDescriptor<Deduction>()) == 2)','let finalDeductions=try verify.fetchCount(FetchDescriptor<Deduction>())\n  precondition(finalDeductions == 2)')
 with tempfile.TemporaryDirectory() as temp:
  p=Path(temp)
  for file,text in [('Models.swift',models),('Records.swift',records),('Arabic.swift',arabic),('Engine.swift',engine),('Test.swift',main)]: (p/file).write_text(text)
