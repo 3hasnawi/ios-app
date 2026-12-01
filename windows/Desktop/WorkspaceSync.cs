@@ -121,15 +121,46 @@ public partial class MainWindow
             bar.Value=Math.Clamp(fraction??0,0,1);
         }
     }
+    void SetSyncRing(bool active,int? percent=null)
+    {
+        SyncTransferIndicator.Visibility=active?Visibility.Visible:Visibility.Collapsed;
+        SyncTransferRotation.BeginAnimation(RotateTransform.AngleProperty,null);
+        if(!active)return;
+
+        SyncPercent.Text=percent.HasValue?$"{percent}%":"…";
+        string description=percent.HasValue?"مزامنة OneDrive · "+SyncPercent.Text:"جارٍ نقل بيانات OneDrive";
+        SyncTransferIndicator.ToolTip=description;
+        System.Windows.Automation.AutomationProperties.SetItemStatus(SyncTransferIndicator,description);
+        const double center=20,radius=18.5;
+        if(percent==100){SyncArc.Data=new EllipseGeometry(new Point(center,center),radius,radius);return;}
+        if(percent==0){SyncArc.Data=null;return;}
+        double fraction=(percent??25)/100d;
+        double angle=2*Math.PI*fraction;
+        var arc=new StreamGeometry();
+        using(var path=arc.Open()){
+            path.BeginFigure(new Point(center,center-radius),false,false);
+            path.ArcTo(new Point(center+radius*Math.Sin(angle),center-radius*Math.Cos(angle)),
+                new Size(radius,radius),0,fraction>.5,SweepDirection.Clockwise,true,false);
+        }
+        arc.Freeze();SyncArc.Data=arc;
+        if(!percent.HasValue && InterfaceMotion.Enabled)
+            SyncTransferRotation.BeginAnimation(RotateTransform.AngleProperty,new DoubleAnimation(0,360,TimeSpan.FromSeconds(1.3)){RepeatBehavior=RepeatBehavior.Forever});
+    }
     async Task ReadTransferEvents(StreamReader events)
     {
         bool active=false;
+        int? lastPercent=null;
         try{
             while(await events.ReadLineAsync() is {} line){
                 if(line.Split(' ') is ["progress", var phase, var done, var total] &&
                     long.TryParse(done,NumberStyles.None,CultureInfo.InvariantCulture,out var received) &&
                     long.TryParse(total,NumberStyles.None,CultureInfo.InvariantCulture,out var size)){
                     string label=phase=="1"?"رفع النسخة":"تنزيل النسخة";
+                    int? percent=size>0?(int)(100m*Math.Clamp(received,0,size)/size):null;
+                    if(active && percent!=lastPercent){
+                        SetSyncRing(true,percent);
+                        lastPercent=percent;
+                    }
                     ShowSyncProgress(size>0?(double)received/size:null);
                     SetSyncStatus($"{label} · {received/1048576d:N1} من {size/1048576d:N1} ميغابايت");
                     continue;
@@ -138,18 +169,11 @@ public partial class MainWindow
                 active=line=="transfer true";
                 ShowSyncProgress();
                 if(!active)SetSyncStatus("جارٍ إكمال النقل…");
-                SyncTransferIndicator.Visibility=active?Visibility.Visible:Visibility.Hidden;
-                var rotation=active && InterfaceMotion.Enabled
-                    ? new DoubleAnimation(0,360,TimeSpan.FromSeconds(1.3)){RepeatBehavior=RepeatBehavior.Forever}
-                    : null;
-                SyncTransferRotation.BeginAnimation(RotateTransform.AngleProperty,rotation);
+                lastPercent=null;
+                SetSyncRing(active);
             }
         }finally{
-            // قد ينتهي محرك النقل قبل إرسال إشارة التوقف.
-            if(active){
-                SyncTransferRotation.BeginAnimation(RotateTransform.AngleProperty,null);
-                SyncTransferIndicator.Visibility=Visibility.Hidden;
-            }
+            if(active)SetSyncRing(false);
         }
     }
     async Task<SyncResult> CallWorkspace(Dictionary<string,object> args)

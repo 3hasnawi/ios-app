@@ -1129,12 +1129,30 @@ public partial class MainWindow : Window
             }
             CaptureWindow((FrameworkElement)Content,file);
         }
+        void CheckSidebarSyncRing()
+        {
+            try {
+                SetSyncRing(true,64);
+                UpdateLayout();
+                var ring=ScreenBounds(SyncTransferIndicator);
+                var gear=ScreenBounds(SettingsShortcut);
+                if(!SyncTransferIndicator.IsVisible || ring.Bottom>gear.Top ||
+                   Math.Abs((ring.Left+ring.Right-gear.Left-gear.Right)/2)>1 ||
+                   SyncPercent.Text!=DisplayNumerals.Format("64%"))
+                    throw new InvalidDataException("يجب توسيط نسبة المزامنة فوق ترس الإعدادات.");
+                if(SidebarCollapsed)CaptureWindow((FrameworkElement)Content,"sidebar-sync-progress");
+            } finally {
+                SetSyncRing(false);
+            }
+        }
         bool wasCollapsed=SidebarCollapsed;
         SidebarToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Click(Nav,DirectoryName);
         CheckNavigationRows(!wasCollapsed);
+        CheckSidebarSyncRing();
         SidebarToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         CheckNavigationRows(wasCollapsed);
+        CheckSidebarSyncRing();
         await workPageLoad;
         var accountGrid=Controls<DataGrid>(CanvasArea).Single();
         if(page!=DirectoryName || accountGrid.Items.Count!=store.Snapshot().Accounts.Count)
