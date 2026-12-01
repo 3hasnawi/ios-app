@@ -99,6 +99,52 @@ internal sealed class ReportWindow : Window
         };
     }
 
+    internal decimal? ManualAmount {get;private set;}
+
+    internal ReportWindow(string title,bool manual,decimal? initialAmount,Func<decimal?,byte[]> render)
+        :this("معاينة "+title,title)
+    {
+        ManualAmount=initialAmount;
+        var edit=MainWindow.ButtonFor("تعديل القالب",()=>{EditRequested=true;Close();},FluentIcons.Edit);
+        actions.Children.Add(edit);
+        actions.Visibility=Visibility.Visible;
+        var field=new TextBox{MinWidth=120,VerticalContentAlignment=VerticalAlignment.Center,
+            Text=initialAmount?.ToString("0",System.Globalization.CultureInfo.InvariantCulture)??""};
+        if(manual){
+            var label=new Label{Content="المبلغ بالدينار",Target=field,VerticalContentAlignment=VerticalAlignment.Center};
+            System.Windows.Automation.AutomationProperties.SetName(field,"المبلغ بالدينار");
+            actions.Children.Add(label);actions.Children.Add(field);
+            actions.Children.Add(MainWindow.ButtonFor("تحديث المعاينة",()=>_=Refresh(),FluentIcons.ArrowSync));
+            field.KeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.Enter){e.Handled=true;_=Refresh();}};
+            field.TextChanged+=(_,_)=>{
+                viewer.Visibility=Visibility.Hidden;
+                status.Visibility=Visibility.Visible;status.Text="حدّث المعاينة لعرض المبلغ المعدّل.";
+            };
+        }
+        Loaded+=async (_,_)=>await Refresh();
+
+        async Task Refresh(){
+            if(refreshing)return;
+            refreshing=true;actions.IsEnabled=false;
+            viewer.Visibility=Visibility.Hidden;status.Visibility=Visibility.Visible;
+            status.Text="جارٍ إعداد المعاينة…";
+            try{
+                decimal? amount=null;
+                if(manual && !string.IsNullOrWhiteSpace(field.Text)){
+                    var parsed=A.PayrollSpreadsheet.ParseMoney(field.Text);
+                    if(parsed==null)throw new InvalidDataException("أدخل مبلغاً صحيحاً بالدينار.");
+                    amount=A.TemplateLetterPdf.Whole(parsed.Value);
+                }
+                var pdf=await Task.Run(()=>render(amount),lifetime.Token);
+                if(lifetime.IsCancellationRequested)return;
+                renderFolder=Path.Combine(folder,Guid.NewGuid().ToString("N"));
+                if(await LoadPreview(null,pdf))ManualAmount=amount;
+            }catch(Exception ex){
+                if(!lifetime.IsCancellationRequested){status.Text=ex.Message;ready.TrySetResult(false);}
+            }finally{refreshing=false;actions.IsEnabled=true;}
+        }
+    }
+
     ReportWindow(string title,string documentName)
     {
         SetResourceReference(StyleProperty,typeof(Window));

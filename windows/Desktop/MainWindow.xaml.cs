@@ -580,6 +580,31 @@ public partial class MainWindow : Window
                 if(page!=CustomBooks || !Controls<DataGrid>(CanvasArea).Any() ||
                     TransferActions.Children.Count!=1 || TransferIcons.Children.Count!=0)
                     throw new InvalidDataException("لم يُفتح قسم الكتب المخصصة في صفحة التحويلات.");
+                var books=Controls<DataGrid>(CanvasArea).Single();
+                var manual=new SalaryDesktop.Core.LetterTemplate{Title="كتاب يدوي تجريبي",Source="manual",
+                    Body="يرجى تحويل مبلغ {{المبلغ}} لشهر {{الشهر}}.",FirstSigner="رئيس اللجنة\nاسم تجريبي\nمدير الحسابات"};
+                books.ItemsSource=new[]{manual};books.ScrollIntoView(manual);UpdateLayout();
+                var row=(DataGridRow)books.ItemContainerGenerator.ContainerFromItem(manual);
+                async Task VerifyBook(){
+                    var opened=OwnedWindows.OfType<Window>().Single();
+                    try{
+                        if(opened is not ReportWindow pdf || !await pdf.Ready.WaitAsync(TimeSpan.FromSeconds(25)))
+                            throw new InvalidDataException("لم تفتح معاينة الكتاب اليدوي مباشرة من صفه.");
+                        var root=(FrameworkElement)pdf.Content;
+                        FindAction(root,"تعديل القالب");
+                        Controls<TextBox>(root).Single(c=>AutomationProperties.GetName(c)=="المبلغ بالدينار").Text="١٢٬٣٤٥";
+                        Click(root,"تحديث المعاينة");
+                        var timeout=Task.Delay(TimeSpan.FromSeconds(25));
+                        while(pdf.ManualAmount!=12345){
+                            if(timeout.IsCompleted)throw new InvalidDataException("لم يتحدث مبلغ الكتاب داخل العارض.");
+                            await Task.Delay(50);
+                        }
+                    }finally{opened.Close();}
+                }
+                var verifyBook=Dispatcher.InvokeAsync(VerifyBook,DispatcherPriority.ApplicationIdle);
+                books.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,Environment.TickCount,MouseButton.Left){
+                    RoutedEvent=Control.MouseDoubleClickEvent,Source=row});
+                await (await verifyBook);
                 Click(TransferTabs,CurrentTransfers);await workPageLoad;
             }else if(name is CurrentTransfers or DeferredTransfers){
                 ShowPage(TransfersName);Click(TransferTabs,name);await workPageLoad;
