@@ -20,7 +20,6 @@ public partial class MainWindow
     static byte[] LetterFont()=>File.ReadAllBytes(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts),"timesbd.ttf"));
     const string CurrentTransfers="الدفعة الشاملة",DeferredTransfers="الدفعات المؤجلة",RefundTransfers="إعادة المبالغ",CustomBooks="كتب مخصصة";
     static bool IsTransferPage(string route)=>route is CurrentTransfers or DeferredTransfers or RefundTransfers or CustomBooks;
-    readonly Dictionary<string,DateTime> transferDates=new();
     A.TransferGroup currentGroup=A.TransferGroup.Rafidain,deferredGroup=A.TransferGroup.Rafidain;
 
     sealed record TransferMonth(A.BackupSnapshot Source,ContractBatch? Batch,IReadOnlyList<Store.CancelledContract> Cancelled,A.TransferSnapshot Plan,Lazy<Task<ContractBatch>> Proposal);
@@ -182,9 +181,7 @@ public partial class MainWindow
         }
         var group=Choices(["الرافدين","الرشيد والمصارف الأخرى","فرع الأنبار والكتب المنفردة",held?"جهات تحتاج مراجعة":"جهات تحتاج مراجعة · مطابقة الكتب"]);
         group.SelectedIndex=(int)(held?deferredGroup:currentGroup);
-        var date=new DatePicker{SelectedDate=transferDates.GetValueOrDefault(month,DateTime.Today)};
-        bool restoringDate=false;
-        date.SelectedDateChanged+=(_,_)=>{if(!restoringDate && date.IsEnabled && date.SelectedDate is {} selected)transferDates[month]=selected;};
+        var date=new Label{Content="يوم التصدير تلقائياً",VerticalContentAlignment=VerticalAlignment.Center};
         var fields=new Grid();
         fields.ColumnDefinitions.Add(new(){Width=new GridLength(1.4,GridUnitType.Star)});
         fields.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
@@ -211,11 +208,8 @@ public partial class MainWindow
             if(held)deferredGroup=g;else currentGroup=g;
             var bankGroup=g is A.TransferGroup.Rafidain or A.TransferGroup.OtherBanks;
             var marker=(held?"deferred":"current")+"|group|"+System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(g.ToString());
-            var prepared=batch!=null&&bankGroup?Store.PreparedDate(s,month,marker):null;
-            restoringDate=true;
-            date.SelectedDate=prepared??transferDates.GetValueOrDefault(month,DateTime.Today);
-            restoringDate=false;
-            date.IsEnabled=bankGroup&&prepared==null;
+            dateField.Visibility=bankGroup?Visibility.Visible:Visibility.Collapsed;
+            fields.ColumnDefinitions[1].Width=bankGroup?new GridLength(1,GridUnitType.Star):GridLength.Auto;
             var rows=plan.Entries.Where(e=>e.Group==g).ToArray();
             bool branch=g==A.TransferGroup.Anbar;
             body.Children.Clear();
@@ -344,11 +338,15 @@ public partial class MainWindow
             if(bankGroup && rows.Length>0){
                 var export=ButtonFor("CSV",()=>Guard(()=>{
                     CheckSource();
-                    var day=prepared??date.SelectedDate??throw new InvalidDataException("حدد تاريخ التحويل.");
                     var portion=held?DeferredTransfers:batch==null?CurrentTransfers:"الدفعة الحالية";
                     var filename=$"تحويل {group.SelectedItem} - {portion} - {month}";
-                    _=SaveFile(filename,"csv",()=>A.GroupLetterPreparation.Prepare(plan,g,DateOnly.FromDateTime(day)).Csv,
-                        batch==null?null:()=>store.UpdateBatch(s,month,prepared:marker,date:day),
+                    DateTimeOffset exportedAt=default;
+                    byte[] Generate(){
+                        exportedAt=DateTimeOffset.UtcNow;
+                        return A.GroupLetterPreparation.Prepare(plan,g,A.BankReconciliation.BaghdadDay(exportedAt)).Csv;
+                    }
+                    _=SaveFile(filename,"csv",Generate,
+                        batch==null?null:()=>store.UpdateBatch(s,month,prepared:marker,date:exportedAt.UtcDateTime),
                         batch==null?null:()=>ShowPage(route));
                 }),FluentIcons.Save,true);
                 AddBatchAction(actions,export);
@@ -381,9 +379,8 @@ public partial class MainWindow
                 var id=g==A.TransferGroup.Rafidain?"rafidain_group":"other_banks_group";
                 var preview=TransferIcon("معاينة كتاب المجموعة",FluentIcons.Eye,()=>{
                     CheckSource();
-                    var day=prepared??date.SelectedDate??throw new InvalidDataException("حدد تاريخ التحويل.");
                     var source=s;
-                    byte[] Render()=>A.GroupLetterPdf.Generate(A.GroupLetterPreparation.Prepare(plan,g,DateOnly.FromDateTime(day)),
+                    byte[] Render()=>A.GroupLetterPdf.Generate(A.GroupLetterPreparation.Prepare(plan,g,A.BankReconciliation.BaghdadDay(DateTimeOffset.UtcNow)),
                         Builtin(source,id).Style(),LetterFont(),Fonts().Bold,Logo());
                     _=PreviewTransferLetter(BookTitles[id],Render,edit:async ()=>{
                         source=await SaveEditedLetter(source,month,id)??source;

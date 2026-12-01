@@ -88,7 +88,7 @@ nonisolated enum BankReconciliation {
         return value
     }
     static func signatureLines(_ period: Period, first: Bool, issuedAt: Date) -> [String] {
-        let date = signatureDate(issuedAt)
+        let date = signatureDate(for: period, issuedAt: issuedAt)
         if first {
             return [period.firstRank ?? "عقيد الشرطة", period.memberFirst,
                     period.firstPosition ?? "مدير قسم التدقيق والرقابة الداخلية",
@@ -189,7 +189,8 @@ nonisolated enum BankReconciliation {
         _ = try calculate(result)
         return result
     }
-    static func signatureDate(_ date: Date) -> String {
+    static func signatureDate(for period: Period, issuedAt: Date = Date()) -> String {
+        let date = period.confirmedAt ?? issuedAt
         let components = dayCalendar.dateComponents([.month, .year], from: date)
         return ReportSheet.easternDigits(" / \(components.month ?? 0) / \(components.year ?? 0)")
     }

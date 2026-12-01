@@ -94,12 +94,12 @@ public sealed record RefundBatch(string Id,string Source,DateOnly Date,string Pa
         var hash=SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('|',day,account,iban,amount.ToString(CultureInfo.InvariantCulture),reason,bic)));
         return day+(iban.Substring(4,4)=="RAFB"?"30000":"20000")+"0"+BinaryPrimitives.ReadUInt64BigEndian(hash).ToString(CultureInfo.InvariantCulture);
     }
-    public byte[] Csv(RefundBank group){
-        var day=Date.ToString("yyyyMMdd",CultureInfo.InvariantCulture);
+    public byte[] Csv(RefundBank group,DateOnly exportDay){
+        var day=exportDay.ToString("yyyyMMdd",CultureInfo.InvariantCulture);
         var lines=new List<string>{RefundRecovery.Header};
         foreach(var p in group.People){
             var amount=p.Amount.ToString(CultureInfo.InvariantCulture);
-            string reference=Reference(Date,Account,p.Iban,p.Amount,Source,p.Bic);
+            string reference=Reference(exportDay,Account,p.Iban,p.Amount,Source,p.Bic);
             var recovered=p.Original?["recoveredReference"];if((string?)recovered?["computed"]==reference&&((string?)recovered?["original"]) is {} original&&original.All(char.IsAsciiDigit))reference=original;
             lines.Add(string.Join('|',reference,day,Payer,Account,amount,"IQD",p.Bic,p.Name,p.Iban,"اعادة مبالغ تنفيذ","SLEV"));
         }

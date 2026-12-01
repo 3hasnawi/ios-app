@@ -679,6 +679,12 @@ import CoreText
             throw Failure(errorDescription: "multiple water employees accepted")
         } catch is Failure { throw Failure(errorDescription: "multiple water employees accepted") }
         catch { }
+        let exportMidnight = ISO8601DateFormatter().date(from: "2026-12-01T21:00:00Z")!
+        for (instant, day) in [(exportMidnight.addingTimeInterval(-1), "20261201"), (exportMidnight, "20261202")] {
+            let exported = try TransferRules.csv([item, secondItem], category: .rafidain, month: group.month, payer: "دافع وهمي", payerIBAN: iban, date: instant)
+            let rows = String(decoding: exported, as: UTF8.self).components(separatedBy: "\r\n").dropFirst()
+            try check(rows.count == 2 && rows.allSatisfy { $0.hasPrefix(day) && $0.contains("|" + day + "|") }, "CSV reference and value date use the Baghdad export day")
+        }
         let data = try TransferRules.csv([item, secondItem], category: .rafidain, month: group.month, payer: "دافع وهمي", payerIBAN: iban)
         try TransferGroupCSVCheck.validate(data, entities: [item, secondItem], category: .rafidain, month: group.month, payer: "دافع وهمي", payerIBAN: iban)
         let text = String(decoding: data, as: UTF8.self)

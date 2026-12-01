@@ -14,9 +14,18 @@ static class MonthlyCycleTests
         var store=new Store(Path.Combine(dir,"monthly-cycle"));store.Import(seed.Archive);
         string month=period.Month;
         var records=refund.People.Select(p=>p.Name).ToArray();string name=records[0];
-        var paths=refund.Groups().Select(g=>{var path=Path.Combine(dir,g.Code+".csv");File.WriteAllBytes(path,refund.Csv(g));return path;}).ToArray();
+        var paths=refund.Groups().Select(g=>{var path=Path.Combine(dir,g.Code+".csv");File.WriteAllBytes(path,refund.Csv(g,refund.Date));return path;}).ToArray();
         var recovered=RefundRecovery.Read(paths,month,store.Snapshot(month).Employees);
-        check(recovered.Date==refund.Date&&recovered.People.Sum(p=>p.Amount)==3003&&recovered.Groups().All(g=>recovered.Csv(g).SequenceEqual(File.ReadAllBytes(Path.Combine(dir,g.Code+".csv")))),"recovered bank CSVs preserve every original reference, BIC and amount");
+        var nextDay=A.BankReconciliation.BaghdadDay(new DateTimeOffset(2026,12,1,21,0,0,TimeSpan.Zero));
+        foreach(var group in recovered.Groups()){
+            var oldRows=File.ReadAllLines(Path.Combine(dir,group.Code+".csv")).Skip(1).ToArray();
+            var newRows=System.Text.Encoding.UTF8.GetString(recovered.Csv(group,nextDay)).Split("\r\n").Skip(1).ToArray();
+            check(oldRows.Length==newRows.Length && oldRows.Length>0 && oldRows.Zip(newRows).All(pair=>{
+                var old=pair.First.Split('|');var next=pair.Second.Split('|');
+                return next[1]=="20261202"&&next[0].StartsWith(next[1])&&old[0]!=next[0]&&next.Skip(2).SequenceEqual(old.Skip(2));
+            }),"re-export changes the value day and references at Baghdad midnight");
+        }
+        check(recovered.Date==refund.Date&&recovered.People.Sum(p=>p.Amount)==3003&&recovered.Groups().All(g=>recovered.Csv(g,recovered.Date).SequenceEqual(File.ReadAllBytes(Path.Combine(dir,g.Code+".csv")))),"recovered bank CSVs preserve every original reference, BIC and amount");
         try{RefundRecovery.Read(paths.Concat(paths),month,[]);throw new Exception("duplicate acceptance");}catch(InvalidDataException){check(true,"duplicate refund rows rejected before saving");}
         store.SaveRefund(recovered,store.Active);
         var unlocked=period with{Movements=[]};
@@ -116,7 +125,7 @@ static class MonthlyCycleTests
         check(prefs["appAppearance"]=="dark" && prefs["homePinnedWorkItems"]=="salaryTrust|bankStatement" && prefs["appNumerals"]=="arabicIndic" && prefs["appTextSize"]=="4" && prefs["windowsContentTextLevel"]=="2","restored pins, numeral style and both text size settings survive a data edit and export");
         var savedRefund=archived.Refunds().Single(b=>b.Id==refund.Id);
         check(Statement.Entities(archived.Find(new()),"اختبار",true).Html()==beforeAppearance &&
-            savedRefund.Groups().All(g=>savedRefund.Csv(g).SequenceEqual(File.ReadAllBytes(Path.Combine(dir,g.Code+".csv")))),
+            savedRefund.Groups().All(g=>savedRefund.Csv(g,savedRefund.Date).SequenceEqual(File.ReadAllBytes(Path.Combine(dir,g.Code+".csv")))),
             "display theme and numeral preferences preserve statement layout and bank CSV bytes");
         var restored=archived.Snapshot(month);
         string outPdf=Path.Combine(dir,"restored-book.pdf");archived.SaveBook(archived.Books().Single(b=>b.Title=="كتاب تجريبي"),outPdf);

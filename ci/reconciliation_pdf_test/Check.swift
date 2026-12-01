@@ -11,6 +11,14 @@ import PDFKit
             period.movements = (1...count).map { index in
                 .init(date: day, description: "حركة تجريبية \(index)", amount: Int64(index) * 1000, direction: .credit)
             }
+            let december = ISO8601DateFormatter().date(from: "2026-11-30T21:05:00Z")!
+            let january = ISO8601DateFormatter().date(from: "2026-12-31T21:05:00Z")!
+            precondition(BankReconciliation.signatureDate(for: period, issuedAt: january) == " / ١ / ٢٠٢٧")
+            period.confirmedAt = december
+            period = try JSONDecoder().decode(BankReconciliation.Period.self, from: JSONEncoder().encode(period))
+            for first in [true, false] {
+                precondition(BankReconciliation.signatureLines(period, first: first, issuedAt: january).last == " / ١٢ / ٢٠٢٦")
+            }
             let url = try await BankReconciliationPDF.make(period, complete: true)
             defer { try? FileManager.default.removeItem(at: url) }
             guard let pdf = PDFDocument(url: url), pdf.pageCount == expectedPages else {

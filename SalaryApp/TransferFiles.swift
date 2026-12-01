@@ -149,6 +149,14 @@ nonisolated enum TransferRules {
         return result
     }
     static let csvHeader = "Reference|Value Date|Payer Name|Payer Account|Amount|Currency|Receiver BIC|Beneficiary Name|Beneficiary Account|Remittance Information|Details of Charges"
+    static func bankValueDay(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd"
+        formatter.timeZone = TimeZone(identifier: "Asia/Baghdad")!
+        return formatter.string(from: date)
+    }
     static func csv(_ entities: [TransferEntity], category: TransferCategory, month: String, payer: String, payerIBAN: String, date: Date = .now, referenceScope: String = "") throws -> Data {
         guard category == .rafidain || category == .otherBanks, !entities.isEmpty,
               safeField(payer), validIBAN(payerIBAN), safeField(month),
@@ -156,11 +164,7 @@ nonisolated enum TransferRules {
               entities.allSatisfy({ $0.category == category && $0.group.month == month && issues($0).isEmpty }) else {
             throw NSError(domain: "TransferFiles", code: 1, userInfo: [NSLocalizedDescriptionKey: tr("تحقق من الحسابات والمبالغ وبيانات الجهة الدافعة.", "Check accounts, amounts and payer details.")])
         }
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyyMMdd"
-        let day = formatter.string(from: date)
+        let day = bankValueDay(date)
         var rows = [csvHeader]
         for (index, entity) in entities.enumerated() {
             guard let account = entity.account else { throw CocoaError(.fileWriteUnknown) }

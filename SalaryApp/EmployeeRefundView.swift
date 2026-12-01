@@ -103,7 +103,7 @@ struct EmployeeRefundView: View {
                 } else {
                     LabeledContent(tr("شهر حسابات المنتسبين", "Employee account month"), value: month)
                 }
-                DatePicker(tr("تاريخ التحويل", "Transfer date"), selection: $draft.date, displayedComponents: .date)
+                DatePicker(tr("تاريخ الدفعة", "Batch date"), selection: $draft.date, displayedComponents: .date)
                 TextField(tr("الجهة أو المصرف المعيد (اختياري)", "Refund source (optional)"), text: $draft.source)
             }
             Section(tr("اختيار المنتسبين", "Select employees")) {
@@ -174,7 +174,7 @@ struct EmployeeRefundView: View {
                     }
                     LabeledContent(tr("المجموع الكلي", "Grand total"), value: batch.map { Money.format(Double($0.total)) } ?? "—").bold()
                     if !isEditingArchive {
-                        Button(tr("حفظ الدفعة بتاريخ التحويل", "Save dated batch"), systemImage: "archivebox") { finish(share: false) }
+                        Button(tr("حفظ الدفعة بتاريخها", "Save dated batch"), systemImage: "archivebox") { finish(share: false) }
                         Button(tr("تصدير الكتب وملفات CSV وقائمة المنتسبين", "Export letters, CSVs and employee list"), systemImage: "square.and.arrow.up") {
                             do { _ = try plan(); confirming = true } catch { self.error = error.localizedDescription }
                         }

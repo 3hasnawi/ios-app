@@ -588,7 +588,7 @@ public partial class MainWindow : Window
                     var group=Controls<ComboBox>(CanvasArea).Single(c=>AutomationProperties.GetName(c)=="المجموعة");
                     group.SelectedIndex=(int)SalaryDesktop.Core.TransferGroup.Rafidain;
                     UpdateLayout();
-                    var date=Controls<DatePicker>(CanvasArea).Single();
+                    var date=Controls<Label>(CanvasArea).Single(c=>AutomationProperties.GetName(c)=="تاريخ التحويل");
                     CheckBatchToolbar("CSV","معاينة كتاب المجموعة","تعديل الحساب وربط الجهة");
                     if(FindAction(TransferIcons,"معاينة كتاب المجموعة").Content is not TextBlock {Text:FluentIcons.Eye} ||
                         FindAction(TransferIcons,"تعديل الحساب وربط الجهة").Content is not TextBlock {Text:FluentIcons.Settings})
@@ -597,14 +597,8 @@ public partial class MainWindow : Window
                     if(transferTable.Parent is not Grid tableArea || transferTable.ActualWidth<tableArea.ActualWidth-3)
                         throw new InvalidDataException("جدول التحويلات لا يشغل مساحة العرض المتاحة.");
                     await Dispatcher.InvokeAsync(()=>UpdateLayout(),DispatcherPriority.ApplicationIdle);
-                    if(!date.IsEnabled || !date.IsLoaded || date.Template.FindName("PART_Button",date) is not Button openDate)
-                        throw new InvalidDataException($"تقويم التحويل غير جاهز. الشهر {SelectedMonth?.Key}، متاح {date.IsEnabled}، محمل {date.IsLoaded}.");
-                    openDate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    await Dispatcher.InvokeAsync(()=>UpdateLayout(),DispatcherPriority.ApplicationIdle);
-                    if(date.Template.FindName("PART_Popup",date) is not System.Windows.Controls.Primitives.Popup {IsOpen:true})
-                        throw new InvalidDataException("تعذّر فتح تقويم التحويل.");
-                    date.IsDropDownOpen=false;
-                    await Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
+                    if(!date.IsVisible || !Equals(date.Content,"يوم التصدير تلقائياً"))
+                        throw new InvalidDataException("لم تظهر قاعدة تاريخ تصدير CSV.");
                     OpenKeyboardSearch();
                     CheckBackPosition(true);
                     if(!SearchIsOpen)throw new InvalidDataException("تعذّر فتح البحث من الدفعة.");

@@ -183,7 +183,18 @@ for bankCount in [1, 4] {
     for group in restored.groups {
         let original = csvURLs.first { $0.lastPathComponent.contains(group.code) }!
         let data = try Data(contentsOf: original)
-        precondition(EmployeeRefund.csv(group, batch: restored, day: "20261127") == data)
+        precondition(EmployeeRefund.csv(group, batch: restored, day: "20261201") == data)
+    }
+    let code = restored.groups[0].code
+    let nextExport = try EmployeeRefundExport.make(restored, date: refundDay, letters: letters, only: .csv(code), issuedAt: issuedAt.addingTimeInterval(86400))
+    defer { try? FileManager.default.removeItem(at: nextExport[0].deletingLastPathComponent()) }
+    let oldURL = csvURLs.first { $0.lastPathComponent.hasSuffix(code + ".csv") }!
+    let oldRows = try String(contentsOf: oldURL, encoding: .utf8).components(separatedBy: "\r\n").dropFirst()
+    let newRows = try String(contentsOf: nextExport[0], encoding: .utf8).components(separatedBy: "\r\n").dropFirst()
+    precondition(oldRows.count == newRows.count && !newRows.isEmpty)
+    for (old, new) in zip(oldRows, newRows) {
+        let a = old.components(separatedBy: "|"), b = new.components(separatedBy: "|")
+        precondition(b[1] == "20261202" && b[0].hasPrefix(b[1]) && a[0] != b[0] && a.dropFirst(2) == b.dropFirst(2))
     }
     let legacyURL = urls[0].deletingLastPathComponent().appendingPathComponent("legacy.csv")
     let currentText = try String(contentsOf: csvURLs[0], encoding: .utf8)
@@ -197,7 +208,7 @@ for bankCount in [1, 4] {
     for url in urls {
         if url.pathExtension == "csv" {
             let csv = try String(contentsOf: url, encoding: .utf8)
-            precondition(csv.contains("|20261127|"))
+            precondition(csv.contains("|20261201|"))
             continue
         }
         let pdf = PDFDocument(url: url)!

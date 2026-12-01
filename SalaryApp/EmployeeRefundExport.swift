@@ -30,8 +30,7 @@ nonisolated enum EmployeeRefundExport {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.dateFormat = "yyyyMMdd"
-        let day = formatter.string(from: date)
+        let day = TransferRules.bankValueDay(issuedAt)
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("refund-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
         do {

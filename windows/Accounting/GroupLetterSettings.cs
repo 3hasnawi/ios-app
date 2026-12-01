@@ -7,7 +7,7 @@ public sealed record GroupLetterSettings(string Header, string Number, string Fi
 public sealed record LetterDates(string Outgoing,string Committee)
 {
     public static LetterDates Resolve(GroupLetterSettings style,DateTimeOffset? issuedAt=null){
-        var day=BankReconciliation.SignatureDay(issuedAt??DateTimeOffset.UtcNow);
+        var day=BankReconciliation.BaghdadDay(issuedAt??DateTimeOffset.UtcNow);
         string MonthDate(int month)=>AdaptiveLetterPdf.Eastern(FormattableString.Invariant($" / {month} / {day.Year}"));
         var outgoing=LetterTemplate.FormatDate(style.Template?.OutgoingDate,MonthDate(style.OutgoingMonth??day.Month));
         return new(outgoing,LetterTemplate.FormatDate(style.Template?.CommitteeDate,MonthDate(day.Month)));

@@ -60,9 +60,13 @@ public partial class MainWindow
         layout.RowDefinitions.Add(new(){Height=GridLength.Auto});
         layout.RowDefinitions.Add(new(){Height=new GridLength(1,GridUnitType.Star)});
 
-        var files=new Dictionary<string,Func<byte[]>>();
+        var files=new Dictionary<string,Func<DateOnly,byte[]>>();
+        byte[] AllFiles(){
+            var day=A.BankReconciliation.BaghdadDay(DateTimeOffset.UtcNow);
+            return Package(files.ToDictionary(x=>x.Key,x=>x.Value(day)));
+        }
         var exportAll=ButtonFor("تصدير جميع الملفات",()=>_=SaveFile("إعادة مبالغ "+batch.Date.ToString("yyyy-MM-dd"),"zip",
-            ()=>Package(files.ToDictionary(x=>x.Key,x=>x.Value())),owner:owner),FluentIcons.Save);
+            AllFiles,owner:owner),FluentIcons.Save);
         AddBatchAction(actions,exportAll,"تصدير الكل");
         var summary=BatchMetrics(("مبلغ الدفعة",Arabic.Money(batch.People.Sum(p=>(decimal)p.Amount))),
             ("عدد المنتسبين",Arabic.Money(batch.People.Count)),
@@ -107,7 +111,7 @@ public partial class MainWindow
             row.SetResourceReference(Border.BorderBrushProperty,"CardStrokeColorDefaultBrush");list.Children.Add(row);
         }
         Button Preview(string name,Func<byte[]> create,Func<byte[]>? excel=null){
-            files.Add(name+".pdf",create);
+            files.Add(name+".pdf",_=>create());
             return Icon(PreviewButton(name,()=>Task.Run(create),caption:"معاينة "+name,excel:excel),FluentIcons.Eye,"معاينة "+name);
         }
 
@@ -141,9 +145,9 @@ public partial class MainWindow
         }
         foreach(var bank in groups){
             var fileName="إعادة مبالغ - "+bank.Code;
-            byte[] Create()=>batch.Csv(bank);
+            byte[] Create(DateOnly day)=>batch.Csv(bank,day);
             files.Add(fileName+".csv",Create);
-            var export=ButtonFor("تصدير CSV",()=>_=SaveFile(fileName,"csv",Create,owner:owner));
+            var export=ButtonFor("تصدير CSV",()=>_=SaveFile(fileName,"csv",()=>Create(A.BankReconciliation.BaghdadDay(DateTimeOffset.UtcNow)),owner:owner));
             AddRow(banks,bank.Name,Arabic.Money(bank.Total)+" د.ع　·　"+Arabic.Money(bank.People.Count)+" منتسب",
                 Icon(export,FluentIcons.Save,"تصدير CSV · "+bank.Name+" ("+bank.Code+")"));
         }
@@ -151,7 +155,7 @@ public partial class MainWindow
         var sheet=batch.ListSheet(batch.Payer);
         rosterActions.Children.Add(Preview(rosterName,()=>A.ReportPdf.Generate([sheet],Fonts(),DateTime.Now),Excel));
         byte[] Excel()=>A.XlsxReport.Generate(sheet);
-        files.Add(rosterName+".xlsx",Excel);
+        files.Add(rosterName+".xlsx",_=>Excel());
         rosterActions.Children.Add(Icon(ButtonFor("تصدير Excel",()=>_=SaveFile(rosterName,"xlsx",Excel,owner:owner)),FluentIcons.Document,"تصدير قائمة المنتسبين إلى Excel"));
         return layout;
     }

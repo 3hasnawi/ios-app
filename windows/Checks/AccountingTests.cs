@@ -309,12 +309,16 @@ static class AccountingTests
         var refund=new RefundBatch(Guid.NewGuid().ToString().ToUpperInvariant(),"جهة تجريبية",day,"جهة دافعة تجريبية",payer,snap.Employees.Select((e,i)=>RefundBatch.Employee(e) with{Amount=1000+i}).ToList());
         s.SaveRefund(refund,s.Active);snap=s.Snapshot(month);var returned=s.Refunds().Single();var groups=returned.Groups();
         check(groups.Count==2&&groups.Sum(g=>g.Total)==3003&&groups.Single(g=>g.Code=="RAFB").Bic=="RAFBIQB1098","refund archive preserves names, individual amounts and letter BIC");
-        var csv=System.Text.Encoding.UTF8.GetString(returned.Csv(groups.Single(g=>g.Code=="RDBA")));check(csv.Contains(bics[0])&&csv.Contains(bics[1])&&csv.Contains("اعادة مبالغ تنفيذ"),"per-person payroll BIC remains in bank CSV");
+        var csv=System.Text.Encoding.UTF8.GetString(returned.Csv(groups.Single(g=>g.Code=="RDBA"),returned.Date));check(csv.Contains(bics[0])&&csv.Contains(bics[1])&&csv.Contains("اعادة مبالغ تنفيذ"),"per-person payroll BIC remains in bank CSV");
         var refundMovement=new A.BankMovement(Guid.NewGuid(),day,"مبلغ مسترجع",200,A.MovementDirection.Credit,IsRefund:true,Matched:true);
         var movements=new[]{new A.BankMovement(Guid.NewGuid(),day,"تمويل",1000,A.MovementDirection.Credit,IsFunding:true,Matched:true),refundMovement,new(Guid.NewGuid(),day,"صرف",1000,A.MovementDirection.Debit,Matched:true),new(Guid.NewGuid(),day,"صرف مبلغ مسترجع",200,A.MovementDirection.Debit,RefundOf:refundMovement.Id,Matched:true)};
         var period=new A.BankPeriod(Guid.NewGuid(),month,day,day.AddDays(10),0,"أول تجريبي","ثانٍ تجريبي",null,null,movements);
-        var approved=A.BankReconciliation.Confirm(period,DateTime.UtcNow);s.SaveBank(snap,[approved]);snap=s.Snapshot(month);
+        var approved=A.BankReconciliation.Confirm(period,new DateTime(2026,11,30,21,5,0,DateTimeKind.Utc));s.SaveBank(snap,[approved]);snap=s.Snapshot(month);
         var reopened=A.BankReconciliation.ReadFromBackup(snap).Single();var totals=A.BankReconciliation.Calculate(reopened);check(reopened.IsConfirmed&&totals.Balance==0&&totals.OutstandingRefunds.Count==0,"approved reconciliation with linked refund survives Windows edit");
+        var january=new DateTimeOffset(2026,12,31,21,5,0,TimeSpan.Zero);
+        check(A.BankReconciliation.SignatureDay(reopened,january)==new DateOnly(2026,12,1) &&
+            A.BankReconciliation.SignatureDay(A.BankReconciliation.Unconfirm(reopened),january)==new DateOnly(2027,1,1),
+            "restored reconciliation keeps Baghdad approval month until reopened");
         try{s.SaveBank(snap,[reopened with{OpeningBalance=1}]);throw new Exception("modified locked ledger");}catch(InvalidDataException){check(true,"approved period rejects editing");}
         MonthlyCycleTests.Run(dir,s,returned,period,check);
         string exchange=Path.Combine(dir,"exchange");Directory.CreateDirectory(exchange);
@@ -323,7 +327,7 @@ static class AccountingTests
             using var line=new StreamReader(zip.GetEntry("refunds.jsonl")!.Open());using var doc=JsonDocument.Parse(line.ReadLine()!);
             File.WriteAllBytes(Path.Combine(exchange,"refund.json"),doc.RootElement.GetProperty("contents").GetBytesFromBase64());
         }
-        foreach(var group in groups)File.WriteAllBytes(Path.Combine(exchange,group.Code+".csv"),returned.Csv(group));
+        foreach(var group in groups)File.WriteAllBytes(Path.Combine(exchange,group.Code+".csv"),returned.Csv(group,returned.Date));
         var rev=s.Active;s.UpdateBatch(snap,month,prepared:"current|group|otherBanks",date:day.ToDateTime(TimeOnly.MinValue));snap=s.Snapshot(month);s.UpdateBatch(snap,month);
         check(Store.ActiveBatch(s.Snapshot(),month)==null&&A.TransferPreparation.Prepare(s.Snapshot(month),month).Entries.Sum(e=>e.Amount)==500,"cancel a prepared split restores full amounts");
         try{s.SaveRefund(returned,rev,true);throw new Exception("stale writer");}catch(IOException){check(true,"concurrent stale changes blocked");}

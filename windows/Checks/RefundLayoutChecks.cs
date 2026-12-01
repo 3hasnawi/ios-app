@@ -32,7 +32,7 @@ internal static class RefundLayoutChecks
         Verify("multiple-banks",groups.Where(g=>g.Code!="RAFB").ToList(),style);
         Verify("saved-without-signatures",groups.Where(g=>g.Code!="RAFB").ToList(),style with {First="",Second="",Third=""});
         foreach(var bank in groups){
-            var text=System.Text.Encoding.UTF8.GetString(batch.Csv(bank));
+            var text=System.Text.Encoding.UTF8.GetString(batch.Csv(bank,batch.Date));
             if(!bank.People.All(p=>text.Contains(p.Bic+"|"+p.Name+"|"+p.Iban)))throw new InvalidDataException(bank.Code);
         }
         if (Environment.GetEnvironmentVariable("TRIAL_REFUND_SNAPSHOT") is {} path) {
@@ -51,7 +51,7 @@ internal static class RefundLayoutChecks
                 throw new InvalidDataException("Trial refund totals");
             foreach(var group in groups){
                 Verify("trial-"+group.Code,[group],batch.LetterStyle(group.Code=="RAFB",style));
-                File.WriteAllBytes(Path.Combine(Path.GetDirectoryName(path)!,group.Code+".csv"),batch.Csv(group));
+                File.WriteAllBytes(Path.Combine(Path.GetDirectoryName(path)!,group.Code+".csv"),batch.Csv(group,new DateOnly(2026,12,1)));
             }
         }
         Console.WriteLine("PASS individual CSV files, both refund letters, one or multiple other banks, archived blank committee and single-page rendering");

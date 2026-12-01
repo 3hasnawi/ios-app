@@ -23,7 +23,7 @@ import PDFKit
             let saved = try JSONDecoder().decode(RefundSnapshot.self, from: Data(contentsOf: url))
             let batch = try saved.plan()
             precondition(batch.total == 40000 && Set(saved.rows.map(\.id)).count == 2)
-            let files = try EmployeeRefundExport.make(batch, date: saved.date, letters: saved.letters)
+            let files = try EmployeeRefundExport.make(batch, date: saved.date, letters: saved.letters, issuedAt: ISO8601DateFormatter().date(from: "2026-12-01T12:00:00Z")!)
             defer { if let file = files.first { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) } }
             precondition(files.count == 5)
             for group in batch.groups {

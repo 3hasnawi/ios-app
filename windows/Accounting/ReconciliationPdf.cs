@@ -120,7 +120,7 @@ public static class ReconciliationPdf
         var tableTop = periodTop + periodHeight; var rowTop = tableTop + HeaderHeight;
 
         // أسطر التوقيع متتابعة بارتفاع الخط نفسه، دون هوامش إضافية بين الأسطر.
-        var signatureDay=BankReconciliation.SignatureDay(issuedAt??DateTimeOffset.UtcNow);
+        var signatureDay=BankReconciliation.SignatureDay(period,issuedAt??DateTimeOffset.UtcNow);
         var signatures = new[] { BankReconciliation.SignatureLines(period, true,signatureDay), BankReconciliation.SignatureLines(period, false,signatureDay) };
         var signatureLayout = signatures.Select(lines => lines.Select(text =>
         {

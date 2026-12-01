@@ -28,7 +28,7 @@ public partial class ReconciliationEditor : Window
         InitializeComponent(); period = existing; TitleText.Text = existing is null ? "فترة مطابقة جديدة" : "تعديل الفترة واللجنة";
         HintText.Text = "ابدأ بتمويل الشهر السابق وانتهِ قبل التمويل الجديد.";
         var committee = (existing ?? template)?.Committee;
-        FirstRank.Text = committee?.FirstRank ?? ""; FirstPosition.Text = committee?.FirstPosition ?? ""; FirstDate.Text = BankReconciliation.SignatureDate(BankReconciliation.SignatureDay(DateTimeOffset.UtcNow));
+        FirstRank.Text = committee?.FirstRank ?? ""; FirstPosition.Text = committee?.FirstPosition ?? ""; FirstDate.Text = BankReconciliation.SignatureDate(BankReconciliation.SignatureDay(existing,DateTimeOffset.UtcNow));
         SecondRank.Text = committee?.SecondRank ?? ""; SecondPosition.Text = committee?.SecondPosition ?? ""; SecondDate.Text = FirstDate.Text;
         FirstLabel.Text = "شهر الرواتب المطابَق"; First.Text = existing?.Month ?? suggestedMonth; DateLabel.Text = "بداية الفترة · تاريخ التمويل";
         Date.SelectedDate = existing?.Start.ToDateTime(TimeOnly.MinValue) ?? DateTime.Today;

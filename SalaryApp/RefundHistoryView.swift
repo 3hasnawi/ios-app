@@ -126,7 +126,7 @@ struct RefundArchivedDetail: View {
 
     var body: some View {
         List {
-            LabeledContent(tr("تاريخ التحويل", "Transfer date")) { Text(snapshot.date, format: .dateTime.year().month().day()) }
+            LabeledContent(tr("تاريخ الدفعة", "Batch date")) { Text(snapshot.date, format: .dateTime.year().month().day()) }
             if !snapshot.source.isEmpty { LabeledContent(tr("جهة الإعادة", "Refund source"), value: snapshot.source) }
             LabeledContent(tr("شهر الرواتب", "Payroll month"), value: snapshot.payrollMonths)
             if let batch = try? snapshot.plan() {

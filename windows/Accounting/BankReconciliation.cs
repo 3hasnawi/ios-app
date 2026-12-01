@@ -43,7 +43,9 @@ public static class BankReconciliation
     /// وقت الاعتماد بتوقيت بغداد.
     public static DateTime? ConfirmedTime(BankPeriod period) =>
         period.ConfirmedAt is { } seconds && double.IsFinite(seconds) ? TimeZoneInfo.ConvertTimeFromUtc(Reference.AddSeconds(seconds), Iraq) : null;
-    public static DateOnly SignatureDay(DateTimeOffset issuedAt) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(issuedAt,Iraq).DateTime);
+    public static DateOnly BaghdadDay(DateTimeOffset issuedAt) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(issuedAt,Iraq).DateTime);
+    public static DateOnly SignatureDay(BankPeriod? period, DateTimeOffset issuedAt) =>
+        period != null && ConfirmedTime(period) is {} approved ? DateOnly.FromDateTime(approved) : BaghdadDay(issuedAt);
     public static string SignatureDate(DateOnly day) => ReportSheet.Eastern(FormattableString.Invariant($" / {day.Month} / {day.Year}"));
     public static IReadOnlyList<string> SignatureLines(BankPeriod period, bool first, DateOnly day)
     {

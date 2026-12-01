@@ -306,7 +306,7 @@ struct ContractTransferRecordView: View {
     private func export(_ batch: ContractTransferBatch, _ dest: ContractTransferDestination) {
         guard !working, !changed, !ContractBatchStore.busy else { return }
         let selected = phase, k = key(dest), revision = sourceRevision, ledger = stored
-        let date = record?.prepared[k] ?? Date(), refs = references, style = customization, bold = font
+        let date = Date(), refs = references, style = customization, bold = font
         working = true; error = nil
         Task {
             defer { working = false }
