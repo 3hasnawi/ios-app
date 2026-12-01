@@ -1109,7 +1109,7 @@ public partial class MainWindow : Window
                 bool editable=items.ContainsKey("اعتماد الفترة");
                 if(editable!=Controls<Button>(toolbar).Any(btn=>AutomationProperties.GetName(btn)=="إضافة حركة") ||
                     editable!=items.ContainsKey("تعديل الفترة") || editable==items.ContainsKey("إلغاء الاعتماد") ||
-                    items.Values.Any(item=>item.Icon is not TextBlock { Width:22,Height:22,FontSize:20 }))
+                    items.Values.Any(item=>item.Icon is not CenteredIcon { Width:22,Height:22,FontSize:20 }))
                     throw new InvalidDataException("أوامر المطابقة أو أيقوناتها لا تطابق حالة الفترة.");
                 menu.IsOpen=false;
                 await CheckPreview(editEnabled:editable);
