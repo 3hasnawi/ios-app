@@ -581,6 +581,7 @@ public partial class MainWindow : Window
                             if(nameColumn.GetCellContent(firstRow) is not TextBlock {Foreground:SolidColorBrush ink} ||
                                ink.Color!=expected.Color)
                                 throw new InvalidDataException("لون اسم المنتسب لا يتبع مظهر الصف وتحديده.");
+                            if(mode=="dark" && select)CaptureWindow((FrameworkElement)Content,"deductions-dark");
                         }
                     }
                 }finally{grid.SelectedItem=oldSelection;appearance.Apply();}
