@@ -34,14 +34,16 @@ public sealed record LetterTemplate
     public string? Attachments {get;init;}
     public string? FoodContractReference {get;init;}
     public string? BodyMonth {get;init;}
+    public string? OutgoingDate {get;init;}
     public string? CommitteeDate {get;init;}
     public string? OutgoingMonth {get;init;}
     public Dictionary<string,int>? FontSizes {get;init;}
     public static readonly string[] Parts=["header","reference","recipient","subject","salutation","body","closing","attachments","signatures","footer","table"];
     public int Size(string part,int fallback)=>FontSizes?.TryGetValue(part,out int pt)==true ? pt*2 : fallback;
-    public string SignatureDate(string fallback){
-        if(string.IsNullOrWhiteSpace(CommitteeDate))return fallback;
-        var match=Regex.Match(CommitteeDate.Trim(),@"^(?:(?<day>[0-9٠-٩۰-۹]{0,2}) */ *)?(?<month>[0-9٠-٩۰-۹]{1,2}) */ *(?<year>[0-9٠-٩۰-۹]{4})$");
+    public string SignatureDate(string fallback)=>FormatDate(CommitteeDate,fallback);
+    public static string FormatDate(string? raw,string fallback){
+        if(string.IsNullOrWhiteSpace(raw))return fallback;
+        var match=Regex.Match(raw.Trim(),@"^(?:(?<day>[0-9٠-٩۰-۹]{0,2}) */ *)?(?<month>[0-9٠-٩۰-۹]{1,2}) */ *(?<year>[0-9٠-٩۰-۹]{4})$");
         int Number(string key)=>int.Parse(TransferPreparation.NormalizeAccount(match.Groups[key].Value),CultureInfo.InvariantCulture);
         if(match.Success){
             int year=Number("year"),month=Number("month");
@@ -51,7 +53,7 @@ public sealed record LetterTemplate
                 if(n>=1 && n<=DateTime.DaysInMonth(year,month))return AdaptiveLetterPdf.Eastern(FormattableString.Invariant($"{n} / {month} / {year}"));
             }
         }
-        throw new InvalidDataException("أدخل تاريخ توقيع صالحاً بصيغة يوم/شهر/سنة أو شهر/سنة.");
+        throw new InvalidDataException("أدخل تاريخاً صالحاً بصيغة يوم/شهر/سنة أو شهر/سنة.");
     }
     public GroupLetterSettings Style(){
         int? month=null;
@@ -59,7 +61,7 @@ public sealed record LetterTemplate
             if(OutgoingMonth.Length>2||OutgoingMonth.Any(c=>!char.IsDigit(c))||!int.TryParse(TransferPreparation.NormalizeAccount(OutgoingMonth),out int n)||n is <1 or >12)throw new InvalidDataException("شهر الصادر من ١ إلى ١٢.");
             month=n;
         }
-        if(!string.IsNullOrWhiteSpace(BodyMonth)&&MonthNames.SortKey(BodyMonth)==0)throw new InvalidDataException("أدخل اسم الشهر والسنة في شهر المتن.");
+        if(!string.IsNullOrWhiteSpace(BodyMonth)&&MonthNames.SortKey(BodyMonth.Replace('/',' '))==0)throw new InvalidDataException("أدخل اسم الشهر والسنة في شهر المتن.");
         return new(Header,Number,FirstSigner,SecondSigner,ThirdSigner,Footer,BodyMonth,month,SignatureVerticalOffset??0,Body,FoodContractReference,this);
     }
     public static LetterTemplate From(GroupLetterSettings s,string title,string body){
@@ -77,10 +79,12 @@ public sealed record LetterTemplate
             ||FontSizes?.Any(p=>!Parts.Contains(p.Key)||p.Value is <8 or >24)==true||SignatureVerticalOffset is <-60 or >60||SignatureHorizontalOffset is <-30 or >30
             ||Source is not ("none" or "manual" or "payroll" or "execution")||BodyKashida is not(null or "none" or "low" or "medium" or "high")
             ||BodySpacing is not(null or "compact" or "medium" or "wide")||BodyAlignment is not(null or "justified" or "right" or "left" or "center"))throw new InvalidDataException("راجع بيانات قالب الكتاب.");
+        _=FormatDate(OutgoingDate,"");
         _=SignatureDate("");
+        var style=Style();
         if(!issuing)return;
         if(new[]{Header,Number,Recipient,Subject,Body,Footer}.Any(string.IsNullOrWhiteSpace))throw new InvalidDataException("أكمل الترويسة والعدد والجهة والموضوع والمتن ونسخة منه إلى.");
-        _=AdaptiveLetterPdf.SignatureCells(Style()," / ١ / ٢٠٢٦");
+        _=AdaptiveLetterPdf.SignatureCells(style," / ١ / ٢٠٢٦");
     }
     public static string FormatNumbers(string text){
         return Regex.Replace(text,@"(?i)IQ(?:[ -]*[A-Z0-9]){21}|[A-Z]+[A-Z0-9]+|[0-9٠-٩۰-۹]+(?:[,٬][0-9٠-٩۰-۹]{3})*",m=>{

@@ -62,6 +62,11 @@ import CryptoKit
                   large.replacingOccurrences(of: "ـ", with: "") == sample && large.count > small.count && small.count > sample.count &&
                   large.contains("IQ06TEST123000000000001") && large.contains("123,456"), "safe kashida rendering")
         try check(TransferAdaptivePDF.stretchArabic("IQ06TEST123000000000001", font: face, width: 500, mode: .high) == "IQ06TEST123000000000001", "IBAN unchanged")
+        phase = "template-dates"
+        let decemberIssue = ISO8601DateFormatter().date(from: "2026-11-30T21:05:00Z")!
+        let decemberDates = try LetterIssueDates(template: nil, issuedAt: decemberIssue)
+        let novemberBody = try TransferWordGroupDraft.bodyValues(for: .init(header: "", fixedNumber: "", committee: [], footer: ""), sourceMonth: "تشرين الثاني 2026", amount: 123, adaptivePDF: true)
+        try check(novemberBody["MONTH"] == "تشرين الثاني" && decemberDates.outgoing == " / ١٢ / ٢٠٢٦" && decemberDates.committee == decemberDates.outgoing, "November payroll printed in December")
         phase = "template-quick-preview"
         try check(try LetterTemplateQuickPreview.body("المبلغ {{المبلغ}} والحساب {{حساب المستفيد}}") == "المبلغ «المبلغ» والحساب «حساب المستفيد»", "quick preview placeholders")
         var quickTemplate = CustomTransferTemplate()

@@ -295,7 +295,7 @@ struct TransferLetterDraftView: View {
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) { Button(tr("تم", "Done")) { showWordPreview = false } }
                         ToolbarItem(placement: .primaryAction) {
-                            Button(tr("تعديل", "Edit"), systemImage: "pencil") { editTemplateFromPreview = true }
+                            Button(tr("تعديل القالب", "Edit template"), systemImage: "pencil") { editTemplateFromPreview = true }
                                 .labelStyle(.iconOnly).disabled(!wordIsCurrent)
                         }
                         ToolbarItem(placement: .primaryAction) {

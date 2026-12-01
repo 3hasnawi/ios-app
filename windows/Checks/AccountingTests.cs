@@ -349,10 +349,14 @@ static class AccountingTests
         var partial=new A.ContractOverride(770,0,20,2,2);
         var encoded=A.ContractOverrides.Set(null,month,partial);
         check(A.ContractOverrides.Read(snap with{SettingsPlists=new Dictionary<string,byte[]>{{A.ContractOverrides.SettingsKey,encoded}}},month)==partial,"iPhone approval with two missing nominal salaries is readable");
-        var custom=new A.LetterTemplate{Title="كتاب اختبار",Source="payroll",SourceName="تضمين",Body="مبلغ ({{المبلغ}})",FirstSigner="صفة\nاسم\nمنصب",CommitteeDate="۲۹/٢/2024",BodyBold=true,BodyKashida="high",FontSizes=new(){{"body",13}},SignatureHorizontalOffset=-10};
+        var custom=new A.LetterTemplate{Title="كتاب اختبار",Source="payroll",SourceName="تضمين",Body="مبلغ ({{المبلغ}})",OutgoingDate="٤/١٢/٢٠٢٦",FirstSigner="صفة\nاسم\nمنصب",CommitteeDate="۲۹/٢/2024",BodyBold=true,BodyKashida="high",FontSizes=new(){{"body",13}},SignatureHorizontalOffset=-10};
         snap=s.Snapshot(month);s.SaveLetterTemplate(snap,null,custom);
         try{s.SaveLetterTemplate(snap,null,custom);throw new Exception("stale template write");}catch(IOException){check(true,"concurrent template edits preserve archive");}
         snap=s.Snapshot(month);var savedTemplate=Store.LetterLibrary(snap).Single();
+        var december=new DateTimeOffset(2026,11,30,21,5,0,TimeSpan.Zero);
+        var automatic=new A.LetterTemplate().Style();
+        check(A.LetterDates.Resolve(automatic,december)==new A.LetterDates(" / ١٢ / ٢٠٢٦"," / ١٢ / ٢٠٢٦") && A.LetterDates.BodyKey("تشرين الثاني 2026",null)==202611,"Baghdad December issue for November data");
+        check(A.LetterDates.Resolve(savedTemplate.Style(),december)==new A.LetterDates("٤ / ١٢ / ٢٠٢٦","٢٩ / ٢ / ٢٠٢٤") && A.LetterDates.BodyKey("تشرين الثاني 2026","١/٢٠٢٧")==202701,"independent printed dates and saved overrides");
         check(savedTemplate.Id==custom.Id&&savedTemplate.FontSizes!["body"]==13&&A.AdaptiveLetterPdf.SignatureCells(savedTemplate.Style()," / ١ / ٢٠٢٦")[2].StartsWith("صفة"),"saved custom layout and left single signature");
         check(A.AdaptiveLetterPdf.SignatureCells(savedTemplate.Style()," / ١ / ٢٠٢٦")[2].EndsWith("\n٢٩ / ٢ / ٢٠٢٤"),"manual date survives custom template save");
         check((custom with{CommitteeDate="١٢/٢٠٢٦"}).SignatureDate("")==" / ١٢ / ٢٠٢٦","blank signing day");

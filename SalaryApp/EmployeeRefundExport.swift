@@ -26,14 +26,12 @@ nonisolated enum EmployeeRefundExport {
         case csv(String), letter(rafidain: Bool), roster
     }
 
-    static func make(_ batch: EmployeeRefund.Batch, date: Date, letters: RefundLetters, only: Output? = nil) throws -> [URL] {
+    static func make(_ batch: EmployeeRefund.Batch, date: Date, letters: RefundLetters, only: Output? = nil, issuedAt: Date = Date()) throws -> [URL] {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.dateFormat = "yyyyMMdd"
         let day = formatter.string(from: date)
-        formatter.dateFormat = "M / yyyy"
-        let writtenDate = " / " + ReportSheet.easternDigits(formatter.string(from: date))
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("refund-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
         do {
@@ -50,7 +48,8 @@ nonisolated enum EmployeeRefundExport {
                 let title = rafidain ? "الرافدين" : "الرشيد والمصارف الأخرى"
                 let url = folder.appendingPathComponent("كتاب إعادة مبالغ - " + title + ".pdf")
                 let settings = rafidain ? letters.rafidain : letters.otherBanks
-                let blocks = try letter(groups, batch: batch, letters: settings, date: writtenDate)
+                let dates = try LetterIssueDates(template: settings.template, issuedAt: issuedAt)
+                let blocks = try letter(groups, batch: batch, letters: settings, date: dates.outgoing, committeeDate: dates.committee)
                 try TransferAdaptivePDF.write(blocks: blocks, destination: url, sakkalBold: nil, group: false, signatureOffset: settings.signatureOffset,
                     verifyNumericTableCells: !rafidain, signatureHorizontalOffset: settings.template?.signatureHorizontalOffset ?? 0, template: settings.template, singlePageBankRefund: !rafidain)
                 urls.append(url)
@@ -83,7 +82,7 @@ nonisolated enum EmployeeRefundExport {
                                      .init(title: "المصرف", width: 26, kind: .text)], rows: rows, amounts: amounts)
     }
     static func letter(_ groups: [EmployeeRefund.Group], batch: EmployeeRefund.Batch,
-                                    letters: RefundLetterSettings, date: String) throws -> [TransferWordDocument.Block] {
+                                    letters: RefundLetterSettings, date: String, committeeDate: String? = nil) throws -> [TransferWordDocument.Block] {
         func display(_ amount: Int64) throws -> String {
             ReportSheet.easternDigits(try TransferWordValues.groupedAmount(Double(amount)))
         }
@@ -106,7 +105,7 @@ nonisolated enum EmployeeRefundExport {
         let body = "نرجو تحويل مبلغ قدره (\(try display(total))) (\(try ArabicAmountWords.dinars(total))) لا غيرها من حسابنا المرقم (\(batch.account)) المفتوح لديكم \(destination)، والذي يمثل إعادة مبالغ\(from) لمنتسبي قيادة شرطة محافظة الأنبار والبالغ عددهم (\(ReportSheet.easternDigits(String(count))))، وتزويدنا بالإشعار اللازم بذلك."
         let template = letters.template
         let signers = [letters.first, letters.second, letters.third]
-        let cells = signers.allSatisfy(\.isEmpty) ? ["", "", ""] : try CustomTransferTemplate.signatureCells(signers, date: date, overrideDate: template?.committeeDate)
+        let cells = signers.allSatisfy(\.isEmpty) ? ["", "", ""] : try CustomTransferTemplate.signatureCells(signers, date: committeeDate ?? date, overrideDate: template?.committeeDate)
         let reference = TransferWordGroupDraft.referenceText(number: RefundLetterSettings.fixedNumber, date: date, adaptivePDF: true)
         var blocks: [TransferWordDocument.Block] = [
             .paragraph(.init(text: letters.header, halfPoints: template?.halfPoints(.header, default: 32) ?? 32, bold: true)),

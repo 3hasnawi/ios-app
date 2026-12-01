@@ -516,12 +516,18 @@ struct DeductionPersonPicker: View {
 struct StatementPDF: Identifiable { let id = UUID(); let url: URL }
 struct StatementPreview: View {
     let file: StatementPDF
+    var editTemplate: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationStack {
             PDFPreview(url: file.url).navigationTitle(tr("معاينة الكشف", "Statement preview")).navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button(tr("إغلاق", "Close")) { dismiss() } }
+                    if let editTemplate {
+                        ToolbarItem(placement: .primaryAction) {
+                            Button(tr("تعديل القالب", "Edit template"), systemImage: "pencil", action: editTemplate)
+                        }
+                    }
                     if UIDevice.current.userInterfaceIdiom == .pad {
                         ToolbarItemGroup(placement: .primaryAction) {
                             Button(tr("طباعة", "Print"), systemImage: "printer") {

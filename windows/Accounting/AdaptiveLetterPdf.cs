@@ -538,13 +538,6 @@ public static class AdaptiveLetterPdf
     public static string Eastern(string value) => string.Concat(value.Select(c => c is >= '0' and <= '9' ? (char)('٠' + c - '0') : c));
     public static string Grouped(long amount) => amount.ToString("#,0", CultureInfo.InvariantCulture);
     public static string MonthName(int month) => MonthNamesList[month - 1];
-    /// تاريخ الصادر: الشهر من التخصيص أو شهر البيانات، والسنة من شهر البيانات، واليوم فارغ للكتابة باليد.
-    public static string OutgoingDate(string sourceMonth, int? outgoingMonth)
-    {
-        var key = MonthNames.SortKey(sourceMonth);
-        if (key == 0 || outgoingMonth is < 1 or > 12) throw new InvalidDataException("شهر الكتاب غير صالح.");
-        return Eastern($" / {outgoingMonth ?? key % 100} / {key / 100}");
-    }
     public static string ReferenceText(string number, string date) => $"العدد: {Eastern(number)}\nالتاريخ:{new string('\u00A0', 14)}{date}";
     public static string[] SignatureCells(GroupLetterSettings settings, string date)
     {

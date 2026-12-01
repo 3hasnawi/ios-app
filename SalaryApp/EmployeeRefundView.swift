@@ -157,10 +157,10 @@ struct EmployeeRefundView: View {
                     TextField(tr("اسم الجهة الدافعة", "Payer name"), text: $draft.payer)
                     TextField(tr("آيبان الجهة الدافعة", "Payer IBAN"), text: $draft.account).autocorrectionDisabled().textInputAutocapitalization(.characters)
                     if codes.contains(EmployeeRefund.rafidainCode) {
-                        letterFields(tr("كتاب الرافدين", "Rafidain letter"), $draft.letters.rafidain)
+                        DisclosureGroup(tr("كتاب الرافدين", "Rafidain letter")) { RefundLetterFields(settings: $draft.letters.rafidain) }
                     }
                     if codes.contains(where: { $0 != EmployeeRefund.rafidainCode }) {
-                        letterFields(tr("كتاب الرشيد والمصارف الأخرى", "Rasheed and other banks letter"), $draft.letters.otherBanks)
+                        DisclosureGroup(tr("كتاب الرشيد والمصارف الأخرى", "Rasheed and other banks letter")) { RefundLetterFields(settings: $draft.letters.otherBanks) }
                     }
                 }
             }
@@ -227,18 +227,6 @@ struct EmployeeRefundView: View {
             Button(tr("تجهيز ومشاركة", "Prepare and share")) { finish(share: true) }
         } message: {
             Text(tr("سيُجهّز ملف مستقل لكل مصرف وكتاب لكل مجموعة ممثلة في الدفعة.", "One file per bank and one letter per represented bank group will be prepared."))
-        }
-    }
-
-    private func letterFields(_ title: String, _ settings: Binding<RefundLetterSettings>) -> some View {
-        DisclosureGroup(title) {
-            TextField(tr("الترويسة", "Letterhead"), text: settings.header, axis: .vertical)
-            TextField(tr("الجهة المخاطبة", "Addressee"), text: settings.recipient)
-            LabeledContent(tr("العدد", "Letter number"), value: RefundLetterSettings.fixedNumber)
-            TextField(tr("التوقيع الأول", "First signature"), text: settings.first, axis: .vertical)
-            TextField(tr("التوقيع الثاني", "Second signature"), text: settings.second, axis: .vertical)
-            TextField(tr("التوقيع الثالث", "Third signature"), text: settings.third, axis: .vertical)
-            Text(verbatim: RefundLetterSettings.copiesTo)
         }
     }
 
@@ -348,5 +336,34 @@ struct RefundPayrollBICLabel: View {
         } else if case .value(let bic) = person.payrollBIC {
             LabeledContent(tr("سويفت المنتسب", "Employee SWIFT"), value: bic)
         }
+    }
+}
+
+struct RefundLetterFields: View {
+    @Binding var settings: RefundLetterSettings
+    var body: some View {
+        TextField(tr("الترويسة", "Letterhead"), text: $settings.header, axis: .vertical)
+        TextField(tr("الجهة المخاطبة", "Addressee"), text: $settings.recipient)
+        LabeledContent(tr("العدد", "Letter number"), value: RefundLetterSettings.fixedNumber)
+        TextField(tr("تاريخ الصادر", "Issue date"), text: refundDate($settings, key: \.outgoingDate))
+        TextField(tr("تاريخ توقيع اللجنة", "Committee signature date"), text: refundDate($settings, key: \.committeeDate))
+        Text(tr("اترك التاريخ فارغاً لاستخدام الشهر الحالي بتوقيت بغداد.", "Leave dates empty for the current month in Baghdad.")).font(.footnote).foregroundStyle(.secondary)
+        TextField(tr("التوقيع الأول", "First signature"), text: $settings.first, axis: .vertical)
+        TextField(tr("التوقيع الثاني", "Second signature"), text: $settings.second, axis: .vertical)
+        TextField(tr("التوقيع الثالث", "Third signature"), text: $settings.third, axis: .vertical)
+        Text(verbatim: RefundLetterSettings.copiesTo)
+    }
+
+    private func refundDate(_ settings: Binding<RefundLetterSettings>, key: WritableKeyPath<CustomTransferTemplate, String?>) -> Binding<String> {
+        Binding(get: {
+            let template = settings.wrappedValue.template
+            return template?[keyPath: key] ?? (key == \.outgoingDate ? template?.outgoingMonth : nil) ?? ""
+        }, set: { value in
+            var template = settings.wrappedValue.template ?? CustomTransferTemplate()
+            if template.title.isEmpty { template.title = tr("إعادة المبالغ", "Refund letter") }
+            template[keyPath: key] = value.isEmpty ? nil : value
+            if key == \.outgoingDate { template.outgoingMonth = nil }
+            settings.wrappedValue.template = template
+        })
     }
 }

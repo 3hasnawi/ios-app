@@ -151,12 +151,17 @@ struct CustomTransferTemplateEditor: View {
                     if let sourceError { Text(sourceError).foregroundStyle(.red) }
                 }
             } } else { Section(tr("مصدر المبلغ", "Amount source")) { Text(tr("يُحسب المبلغ من بيانات الكتاب والشهر المختار تلقائياً.", "The amount is calculated from the letter data and selected month.")).foregroundStyle(.secondary) } }
-            if let bookID, !bookID.hasPrefix("treasury_") {
-                Section(tr("الشهر والتاريخ", "Month and date")) {
-                    TextField(tr("شهر المتن، أو اتركه تلقائياً", "Body month, or leave automatic"), text: Binding(get: { template.bodyMonth ?? "" }, set: { template.bodyMonth = $0 }))
-                    TextField(tr("رقم شهر الصادر، أو اتركه تلقائياً", "Outgoing month number, or leave automatic"), text: Binding(get: { template.outgoingMonth ?? "" }, set: { template.outgoingMonth = $0 })).keyboardType(.numberPad)
-                    Text(tr("تغيير شهر المتن لا يغيّر شهر المبالغ أو ملف التحويل.", "Changing the body month does not change the amounts or transfer file month.")).font(.footnote).foregroundStyle(.secondary)
-                }
+            Section(tr("شهر المتن وتاريخ الصادر", "Body month and issue date")) {
+                Text(tr("شهر المتن وسنته", "Body month and year")).font(.subheadline.weight(.semibold))
+                TextField(tr("شهر المتن وسنته", "Body month and year"), text: Binding(get: { template.bodyMonth ?? "" }, set: { template.bodyMonth = $0.isEmpty ? nil : $0 }), prompt: Text(tr("تلقائي حسب شهر البيانات", "Automatic from data month")))
+                Text(tr("تاريخ الصادر", "Issue date")).font(.subheadline.weight(.semibold))
+                TextField(tr("تاريخ الصادر", "Issue date"), text: Binding(get: { template.outgoingDate ?? template.outgoingMonth ?? "" }, set: {
+                    let value = $0.trimmingCharacters(in: .whitespaces)
+                    let monthOnly = (1...2).contains(value.count) && value.allSatisfy(\.isNumber)
+                    template.outgoingMonth = monthOnly ? value : nil
+                    template.outgoingDate = monthOnly || value.isEmpty ? nil : value
+                }), prompt: Text(tr("تلقائي حسب شهر الإصدار", "Automatic from issue month")))
+                Text(tr("اترك المتن فارغاً ليتبع شهر البيانات، والصادر فارغاً للشهر الحالي بتوقيت بغداد.", "Leave the body month empty for the data month and the issue date empty for the current month in Baghdad.")).font(.footnote).foregroundStyle(.secondary)
             }
             if bookID == "food_company" || bookID == "food_tax" {
                 Section(tr("عقد الإطعام", "Food contract")) {
@@ -179,8 +184,9 @@ struct CustomTransferTemplateEditor: View {
                 Text(tr("اختياري؛ يظهر الوصف أسفل عبارة للتفضل بالاطلاع وقبل التوقيع.", "Optional; the description appears after the closing and before the signatures.")).font(.footnote).foregroundStyle(.secondary)
             }
             Section(tr("التواقيع", "Signatures")) {
-                TextField(tr("تاريخ توقيع اللجنة", "Committee signature date"), text: Binding(get: { template.committeeDate ?? "" }, set: { template.committeeDate = $0.isEmpty ? nil : $0 }))
-                Text(tr("اكتب يوم/شهر/سنة، أو شهر/سنة ليبقى اليوم فارغاً. اترك الحقل فارغاً لاستخدام تاريخ الكتاب.", "Enter day/month/year or month/year with a blank day. Leave empty to use the letter date.")).font(.footnote).foregroundStyle(.secondary)
+                Text(tr("تاريخ توقيع اللجنة", "Committee signature date")).font(.subheadline.weight(.semibold))
+                TextField(tr("تاريخ توقيع اللجنة", "Committee signature date"), text: Binding(get: { template.committeeDate ?? "" }, set: { template.committeeDate = $0.isEmpty ? nil : $0 }), prompt: Text(tr("تلقائي حسب شهر الإصدار", "Automatic from issue month")))
+                Text(tr("اكتب يوم/شهر/سنة، أو شهر/سنة ليبقى اليوم فارغاً. اتركه فارغاً للشهر الحالي بتوقيت بغداد.", "Enter day/month/year or month/year with a blank day. Leave empty for the current month in Baghdad.")).font(.footnote).foregroundStyle(.secondary)
                 Text(tr("العضو الأول", "First member")).font(.headline)
                 TextField(tr("العنوان الوظيفي\nالاسم\nالمنصب", "Job title\nName\nPosition"), text: $template.firstSigner, axis: .vertical).lineLimit(3...5)
                 Text(tr("العضو الثاني", "Second member")).font(.headline)
@@ -338,7 +344,7 @@ private struct CustomTransferLetterView: View {
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) { Button(tr("تم", "Done")) { closePreview() } }
                         ToolbarItem(placement: .primaryAction) {
-                            Button(tr("تعديل", "Edit"), systemImage: "pencil") {
+                            Button(tr("تعديل القالب", "Edit template"), systemImage: "pencil") {
                                 editDataSnapshot = savedTemplateData
                                 templateBeforeEditing = template
                                 editTemplateFromPreview = true
@@ -390,7 +396,8 @@ private struct CustomTransferLetterView: View {
         Task {
             defer { working = false }
             do {
-                let period = try TransferLetterPeriod(monthName)
+                let bodyMonth = try TransferLetterCustomValues.bodyMonth(selected.bodyMonth, source: monthName)
+                let period = try TransferLetterPeriod(bodyMonth)
                 var amount: Double?
                 switch selected.source {
                 case .none: break
@@ -427,8 +434,9 @@ private struct CustomTransferLetterView: View {
                 let body = try formattedTemplate.render(values)
                 let required = [selected.header, selected.number, selected.recipient, selected.subject, body, selected.footer]
                 guard required.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { throw CustomTransferTemplate.invalid(tr("أكمل الترويسة والعدد والجهة والموضوع والمتن والنسخة منه إلى.", "Complete the header, reference, recipient, subject, body and copies.")) }
-                let date = ReportSheet.easternDigits(period.signatureDate)
-                let signatures = try CustomTransferTemplate.signatureCells([selected.firstSigner, selected.secondSigner, selected.thirdSigner], date: date, overrideDate: selected.committeeDate)
+                let dates = try LetterIssueDates(template: selected)
+                let date = dates.outgoing
+                let signatures = try CustomTransferTemplate.signatureCells([selected.firstSigner, selected.secondSigner, selected.thirdSigner], date: dates.committee)
                 var blocks: [TransferWordDocument.Block] = [
                     .paragraph(.init(text: CustomTransferTemplate.formatBodyNumbers(selected.header), font: "Times New Roman", halfPoints: selected.halfPoints(.header, default: 32), bold: true)),
                     .paragraph(.init(text: TransferWordGroupDraft.referenceText(number: ReportSheet.easternDigits(selected.number), date: date, adaptivePDF: true), font: "Times New Roman", halfPoints: selected.halfPoints(.reference, default: 30), bold: true)),

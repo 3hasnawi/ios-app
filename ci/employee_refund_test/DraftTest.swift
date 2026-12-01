@@ -15,7 +15,7 @@ import PDFKit
             let t = try JSONDecoder().decode(Builtin.self, from: payload("transferLetterCustomizations")).individual["rafidain_group"]!.letterTemplate
             try t.validate()
             let cells = try CustomTransferTemplate.signatureCells([t.firstSigner,t.secondSigner,t.thirdSigner], date: " / ١ / ٢٠٢٦", overrideDate: t.committeeDate)
-            precondition(t.bodyKashida == .high && t.signatureHorizontalOffset == -10 && cells[0].isEmpty && cells[2].hasSuffix("\n٢٩ / ٢ / ٢٠٢٤") && templates[0].committeeDate == t.committeeDate)
+            precondition(t.bodyKashida == .high && t.signatureHorizontalOffset == -10 && cells[0].isEmpty && cells[2].hasSuffix("\n٢٩ / ٢ / ٢٠٢٤") && templates[0].committeeDate == t.committeeDate && t.outgoingDate == "٤/١٢/٢٠٢٦" && templates[0].outgoingDate == t.outgoingDate)
             print("PASS Windows custom and built-in templates decoded by the iPhone model")
         }
         if let path = ProcessInfo.processInfo.environment["TRIAL_REFUND_SNAPSHOT"] {

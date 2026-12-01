@@ -31,7 +31,7 @@ nonisolated enum TransferWordGroupDraft {
             return LetterText(header: formatted.header, fixedNumber: template.number,
                 committee: [template.firstSigner, template.secondSigner, template.thirdSigner], footer: formatted.footer,
                 bodyTemplate: template.body, signatureOffset: template.signatureVerticalOffset ?? 0,
-                bodyMonth: custom.bodyMonth, outgoingMonth: custom.outgoingMonth, template: formatted)
+                bodyMonth: custom.bodyMonth ?? template.bodyMonth, outgoingMonth: custom.outgoingMonth, template: formatted)
         }
         guard let header = custom.header, let fixedNumber = custom.fixedNumber,
               let first = custom.committeeFirst, let second = custom.committeeSecond,
@@ -142,7 +142,9 @@ nonisolated enum TransferWordGroupDraft {
         guard TransferRules.validIBAN(payerIBAN), normalizedPayer == plan.payerIBAN, month == plan.month,
               nonempty(text.header), nonempty(text.fixedNumber),
               text.committee.count == 3, (text.template == nil ? text.committee.allSatisfy(nonempty) : text.committee.contains(where: nonempty)) else { throw Failure.incomplete }
-        let signatureDate = try TransferLetterCustomValues.outgoingDate(adaptivePDF ? text.outgoingMonth : nil, sourceMonth: month, eastern: adaptivePDF)
+        let issueDates = adaptivePDF ? try LetterIssueDates(template: text.template, legacyMonth: text.outgoingMonth) : nil
+        let referenceDate = try issueDates?.outgoing ?? TransferLetterPeriod(month).signatureDate
+        let signatureDate = issueDates?.committee ?? referenceDate
         let letterNumber = adaptivePDF ? ReportSheet.easternDigits(text.fixedNumber) : text.fixedNumber
         let values = try TransferWordValues.make(month: month, amount: plan.total, custom: .init(),
             requested: ["AMOUNT", "AMOUNT_WORDS", "MONTH", "YEAR"])
@@ -159,7 +161,7 @@ nonisolated enum TransferWordGroupDraft {
                                                      columnWeights: [1, 1, 1], showBorders: false)
         var blocks: [TransferWordDocument.Block] = [
             .paragraph(.init(text: text.header, font: "Times New Roman", halfPoints: text.template?.halfPoints(.header, default: 32) ?? 32, bold: true)),
-            .paragraph(.init(text: Self.referenceText(number: letterNumber, date: signatureDate, adaptivePDF: adaptivePDF), font: "Times New Roman", halfPoints: text.template?.halfPoints(.reference, default: adaptivePDF ? 36 : 30) ?? (adaptivePDF ? 36 : 30), bold: true)),
+            .paragraph(.init(text: Self.referenceText(number: letterNumber, date: referenceDate, adaptivePDF: adaptivePDF), font: "Times New Roman", halfPoints: text.template?.halfPoints(.reference, default: adaptivePDF ? 36 : 30) ?? (adaptivePDF ? 36 : 30), bold: true)),
             .paragraph(.init(text: "إلى / " + (text.template?.recipient ?? "مصرف الرافدين / فرع الأنبار"), font: "Arial", halfPoints: text.template?.halfPoints(.recipient, default: 32) ?? 32, bold: true, centered: adaptivePDF)),
             .paragraph(.init(text: "م / " + (text.template?.subject ?? "تحويل مبلغ"), font: "Arial", halfPoints: text.template?.halfPoints(.subject, default: 32) ?? 32, bold: true, centered: true)),
             .paragraph(Self.bodyParagraph(body, template: text.template))

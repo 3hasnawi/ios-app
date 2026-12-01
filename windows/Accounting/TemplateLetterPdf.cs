@@ -20,7 +20,8 @@ public static class TemplateLetterPdf
     public static long Whole(decimal value)=>value>0&&value<=9_007_199_254_740_991m&&value==decimal.Truncate(value)?checked((long)value):throw new InvalidDataException("المبلغ يجب أن يكون عدداً صحيحاً موجباً.");
     public static byte[] Custom(LetterTemplate t,BackupSnapshot s,string month,decimal? manual,LetterFonts fonts){
         t.Validate();
-        var key=MonthNames.SortKey(month);if(key==0)throw new InvalidDataException("اختر شهر الكتاب.");
+        if(MonthNames.SortKey(month)==0)throw new InvalidDataException("اختر شهر الكتاب.");
+        var key=LetterDates.BodyKey(month,t.BodyMonth);
         var values=new Dictionary<string,string>{{"الشهر",AdaptiveLetterPdf.MonthName(key%100)},{"السنة",AdaptiveLetterPdf.Eastern((key/100).ToString())}};
         var checks=new List<string>();
         decimal? amount=t.Source switch{
@@ -41,13 +42,13 @@ public static class TemplateLetterPdf
             values["الحساب"]=account;checks.Add(account);
         }
         var formatted=t with{Header=LetterTemplate.FormatNumbers(t.Header),Recipient=LetterTemplate.FormatNumbers(t.Recipient),Subject=LetterTemplate.FormatNumbers(t.Subject),Footer=LetterTemplate.FormatNumbers(t.Footer)};
-        return Document(formatted,month,LetterTemplate.Fill(LetterTemplate.FormatNumbers(t.Body),values),fonts,null,checks,fitFooterWritingSpace:true);
+        return Document(formatted,LetterTemplate.Fill(LetterTemplate.FormatNumbers(t.Body),values),fonts,null,checks,fitFooterWritingSpace:true);
     }
-    public static byte[] Document(LetterTemplate t,string month,string body,LetterFonts fonts,LetterTable? table,IReadOnlyList<string> checks,bool fitFooterWritingSpace=false){
-        var style=t.Style();var date=AdaptiveLetterPdf.OutgoingDate(month,style.OutgoingMonth);
-        var blocks=AdaptiveLetterPdf.Opening(style,date,body);
+    public static byte[] Document(LetterTemplate t,string body,LetterFonts fonts,LetterTable? table,IReadOnlyList<string> checks,bool fitFooterWritingSpace=false){
+        var style=t.Style();var dates=LetterDates.Resolve(style);
+        var blocks=AdaptiveLetterPdf.Opening(style,dates.Outgoing,body);
         if(table!=null)blocks.Add(LetterBlock.Of(table));
-        blocks.Add(AdaptiveLetterPdf.Signatures(style,date));blocks.Add(AdaptiveLetterPdf.Footer(style, fitFooterWritingSpace));
+        blocks.Add(AdaptiveLetterPdf.Signatures(style,dates.Committee));blocks.Add(AdaptiveLetterPdf.Footer(style, fitFooterWritingSpace));
         return AdaptiveLetterPdf.Write(blocks,fonts,false,style.SignatureOffset,checks,t);
     }
 }

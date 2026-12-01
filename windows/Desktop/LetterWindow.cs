@@ -61,10 +61,10 @@ internal sealed class LetterWindow:Window
         LoadSize();parts.SelectionChanged+=(_,_)=>LoadSize();pts.SelectionChanged+=(_,_)=>{if(updating)return;string part=A.LetterTemplate.Parts[parts.SelectedIndex];if(pts.SelectedIndex==0)sizes.Remove(part);else sizes[part]=pts.SelectedIndex+7;};
         Field("attachments","المرفقات",template.Attachments??"",true,refund);
         Tab("الربط والتواريخ");
-        var signatureDate=Field("committeeDate","تاريخ توقيع اللجنة",template.CommitteeDate??"");
-        signatureDate.FlowDirection=FlowDirection.LeftToRight;
-        System.Windows.Automation.AutomationProperties.SetName(signatureDate,"تاريخ توقيع اللجنة");
-        page.Children.Add(new TextBlock{Text="اكتب يوم/شهر/سنة، أو شهر/سنة ليبقى اليوم فارغاً. اترك الحقل فارغاً لاستخدام تاريخ الكتاب.",TextWrapping=TextWrapping.Wrap});
+        if(!refund)Field("bodyMonth","شهر المتن وسنته",template.BodyMonth??"");
+        Field("outgoing","تاريخ الصادر",template.OutgoingDate??template.OutgoingMonth??"").FlowDirection=FlowDirection.LeftToRight;
+        Field("committeeDate","تاريخ توقيع اللجنة",template.CommitteeDate??"").FlowDirection=FlowDirection.LeftToRight;
+        page.Children.Add(new TextBlock{Text=(refund?"":"المتن يتبع شهر البيانات. ")+"الصادر والتواقيع يتبعان الشهر الحالي بتوقيت بغداد. اترك الحقل فارغاً للتلقائي، أو اكتب تاريخاً يدوياً.",TextWrapping=TextWrapping.Wrap});
         if(custom){
             string[] sources=["بدون ربط","مبلغ يدوي","بند رواتب","جهة تنفيذ"];
             var source=Pick("source","مصدر المبلغ",sources,template.Source switch{"manual"=>sources[1],"payroll"=>sources[2],"execution"=>sources[3],_=>sources[0]});
@@ -83,9 +83,6 @@ internal sealed class LetterWindow:Window
             picker.SelectionChanged+=(_,_)=>{if(picker.SelectedItem is KeyValuePair<string,string> entry)account.Text=entry.Value;};
         }
         if(kind is "food_company" or "food_tax")Field("food","رقم وتاريخ عقد الإطعام",template.FoodContractReference??"");
-        if(!custom&&!refund&&!kind.StartsWith("treasury_")){
-            Field("bodyMonth","شهر المتن (اختياري)",template.BodyMonth??"");Field("outgoing","شهر الصادر (١ إلى ١٢)",template.OutgoingMonth??"");
-        }
         Tab("اللجنة والتبليغ");Field("first","التوقيع الأول",template.FirstSigner,true);Field("second","التوقيع الثاني",template.SecondSigner,true);Field("third","التوقيع الثالث",template.ThirdSigner,true);
         page.Children.Add(new TextBlock{Text="لكل عضو اكتب العنوان الوظيفي والاسم والمنصب في ثلاثة أسطر. لتعديل التاريخ أسفل التواقيع، افتح «الربط والتواريخ».",TextWrapping=TextWrapping.Wrap});
         Position("vertical","موضع التواقيع العمودي (+ للأسفل)",60,template.SignatureVerticalOffset??0);
@@ -104,12 +101,14 @@ internal sealed class LetterWindow:Window
         int Index(string k)=>options[k].SelectedIndex;
         string Choice(string k)=>options[k].SelectedItem?.ToString()??"";
         string kashida=new[]{"none","low","medium","high"}[Index("kashida")];
+        string outgoing=V("outgoing");
+        bool monthOnly=outgoing.Length is 1 or 2 && outgoing.All(char.IsDigit);
         return initial with{Title=V("title"),Header=V("header"),Number=V("number"),Recipient=V("recipient"),Subject=V("subject"),Body=V("body"),Footer=V("footer"),
             FirstSigner=V("first"),SecondSigner=V("second"),ThirdSigner=V("third"),Attachments=V("attachments"),Account=V("account",initial.Account),
             BodyKashida=kashidaChanged?kashida:initial.BodyKashida,BodyAlignment=kashidaChanged?"justified":initial.BodyAlignment,BodySpacing=new[]{"compact","medium","wide"}[Index("spacing")],BodyBold=bold.IsChecked,
             FontSizes=new(sizes),SignatureVerticalOffset=int.Parse(Choice("vertical")),SignatureHorizontalOffset=int.Parse(Choice("horizontal")),
             Source=options.ContainsKey("source")?new[]{"none","manual","payroll","execution"}[Index("source")]:initial.Source,SourceName=options.ContainsKey("sourceName")?Choice("sourceName"):initial.SourceName,
             CommitteeDate=V("committeeDate") is {Length:>0} date?date:null,
-            FoodContractReference=V("food",initial.FoodContractReference),BodyMonth=V("bodyMonth",initial.BodyMonth),OutgoingMonth=V("outgoing",initial.OutgoingMonth)};
+            FoodContractReference=V("food",initial.FoodContractReference),BodyMonth=V("bodyMonth",initial.BodyMonth),OutgoingMonth=monthOnly?outgoing:null,OutgoingDate=!monthOnly && outgoing.Length>0?outgoing:null};
     }
 }

@@ -51,6 +51,7 @@ nonisolated struct CustomTransferTemplate: Codable, Identifiable, Equatable, Sen
     var foodContractReference: String? = nil
     var bodyMonth: String? = nil
     var outgoingMonth: String? = nil
+    var outgoingDate: String? = nil
     var committeeDate: String? = nil
 
     static let settingsKey = "customTransferTemplatesV1"
@@ -59,7 +60,7 @@ nonisolated struct CustomTransferTemplate: Codable, Identifiable, Equatable, Sen
         if data.isEmpty { return [] }
         guard data.count <= 2_000_000 else { throw invalid() }
         // لا نكتب فوق حقول أضافها إصدار أحدث لا يفهمه هذا الإصدار.
-        let known: Set<String> = ["id", "title", "header", "number", "recipient", "subject", "body", "footer", "firstSigner", "secondSigner", "thirdSigner", "source", "sourceName", "account", "bodyAlignment", "bodyKashida", "fontSizes", "bodySpacing", "bodyBold", "signatureVerticalOffset", "signatureHorizontalOffset", "attachments", "foodContractReference", "bodyMonth", "outgoingMonth", "committeeDate"]
+        let known: Set<String> = ["id", "title", "header", "number", "recipient", "subject", "body", "footer", "firstSigner", "secondSigner", "thirdSigner", "source", "sourceName", "account", "bodyAlignment", "bodyKashida", "fontSizes", "bodySpacing", "bodyBold", "signatureVerticalOffset", "signatureHorizontalOffset", "attachments", "foodContractReference", "bodyMonth", "outgoingMonth", "outgoingDate", "committeeDate"]
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               Set(root.keys).isSubset(of: ["version", "templates"]),
               let records = root["templates"] as? [[String: Any]],
@@ -106,7 +107,8 @@ nonisolated struct CustomTransferTemplate: Codable, Identifiable, Equatable, Sen
         return size * 2
     }
     func validate() throws {
-        _ = try TransferLetterCustomValues.signatureDate(committeeDate, fallback: "", eastern: true)
+        _ = try TransferLetterCustomValues.bodyMonth(bodyMonth, source: "")
+        _ = try LetterIssueDates(template: self)
         let values = [title, header, number, recipient, subject, body, footer, firstSigner, secondSigner, thirdSigner, sourceName, account, attachments ?? "", foodContractReference ?? "", bodyMonth ?? "", outgoingMonth ?? ""]
         guard (fontSizes ?? [:]).allSatisfy({ key, value in FontPart.allCases.contains(where: { $0.rawValue == key }) && (8...24).contains(value) }),
               (-60...60).contains(signatureVerticalOffset ?? 0), (-30...30).contains(signatureHorizontalOffset ?? 0),
@@ -169,5 +171,22 @@ nonisolated struct CustomTransferTemplate: Codable, Identifiable, Equatable, Sen
             output.replaceCharacters(in: range, with: ReportSheet.easternDigits(formatted))
         }
         return output as String
+    }
+}
+
+/// تاريخا الطباعة مستقلان عن شهر البيانات وعن بعضهما.
+nonisolated struct LetterIssueDates {
+    let outgoing: String
+    let committee: String
+
+    init(template: CustomTransferTemplate?, legacyMonth: String? = nil, issuedAt: Date = Date()) throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Baghdad")!
+        let year = calendar.component(.year, from: issuedAt), month = calendar.component(.month, from: issuedAt)
+        let automatic = " / \(month) / \(year)"
+        let savedMonth = (legacyMonth ?? template?.outgoingMonth ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let reference = try TransferLetterCustomValues.signatureDate(savedMonth.isEmpty ? nil : "/\(savedMonth)/\(year)", fallback: automatic, eastern: true)
+        outgoing = try TransferLetterCustomValues.signatureDate(template?.outgoingDate, fallback: reference, eastern: true)
+        committee = try TransferLetterCustomValues.signatureDate(template?.committeeDate, fallback: automatic, eastern: true)
     }
 }

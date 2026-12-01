@@ -147,6 +147,14 @@ func legacySettings(_ footer: String, number: String) throws -> RefundLetterSett
     return try JSONDecoder().decode(RefundLetterSettings.self, from: JSONSerialization.data(withJSONObject: record))
 }
 let letters = try RefundLetters(rafidain: legacySettings("الأرشيف.", number: ""), otherBanks: legacySettings("جهة قديمة", number: "٧٧"))
+let issuedAt = ISO8601DateFormatter().date(from: "2026-11-30T21:05:00Z")!
+let december = try LetterIssueDates(template: nil, issuedAt: issuedAt)
+let bodyMonth = try TransferLetterCustomValues.bodyMonth(nil, source: "تشرين الثاني 2026")
+precondition(december.outgoing == " / ١٢ / ٢٠٢٦" && december.committee == december.outgoing && MonthName.sortKey(bodyMonth) == 202611)
+var overrides = CustomTransferTemplate()
+overrides.outgoingDate = "2/12/2026"; overrides.committeeDate = "3/1/2027"
+let printed = try LetterIssueDates(template: overrides, issuedAt: issuedAt)
+precondition(printed.outgoing == "٢ / ١٢ / ٢٠٢٦" && printed.committee == "٣ / ١ / ٢٠٢٧")
 let expectedCopies = "نسخة منه إلى\nشعبة المصروفات / شعبة الموازنة / شعبة الرواتب / إجراء اللازم والمتابعة."
 for (groups, settings) in [(raf.groups, letters.rafidain), (other, letters.otherBanks)] {
     let letter = try EmployeeRefundExport.letter(groups, batch: batch, letters: settings, date: " / ١١ / ٢٠٢٦")
@@ -162,7 +170,7 @@ let directory = Dictionary(uniqueKeysWithValues: codes.map { ($0, RefundBank(nam
 for bankCount in [1, 4] {
     let selectedCodes = codes.prefix(bankCount)
     let sample = [entry("RAFB", 1, "500000")] + selectedCodes.enumerated().map { entry($0.element, $0.offset + 2, "1500000") }
-    let urls = try EmployeeRefundExport.make(try plan(sample, directory), date: refundDay, letters: letters)
+    let urls = try EmployeeRefundExport.make(try plan(sample, directory), date: refundDay, letters: letters, issuedAt: issuedAt)
     defer { try? FileManager.default.removeItem(at: urls[0].deletingLastPathComponent()) }
     let csvURLs = urls.filter { $0.pathExtension == "csv" }
     let recovered = try RefundCSVRecovery.read(csvURLs)

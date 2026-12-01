@@ -18,8 +18,9 @@ nonisolated enum TransferLetterCustomValues {
     static func bodyMonth(_ value: String?, source: String) throws -> String {
         let custom = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !custom.isEmpty else { return source }
-        guard MonthName.sortKey(custom) > 0 else { throw Failure.month }
-        return custom
+        let label = custom.replacingOccurrences(of: "/", with: " ")
+        guard MonthName.sortKey(label) > 0 else { throw Failure.month }
+        return label
     }
     static func signatureDate(_ value: String?, fallback: String, eastern: Bool) throws -> String {
         let raw = ArabicText.latinDigits(value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)

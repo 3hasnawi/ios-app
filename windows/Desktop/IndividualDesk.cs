@@ -75,7 +75,7 @@ public partial class MainWindow
 
     enum BookCommand { Preview, Export, EditForExport }
 
-    async Task PreviewTransferLetter(string title,Func<byte[]> generate,Action? export=null,Func<Task>? edit=null,Func<bool>? prepare=null)
+    async Task PreviewTransferLetter(string title,Func<byte[]> generate,Action? export=null,Func<Task>? edit=null,Func<bool>? prepare=null,string editCaption="تعديل الكتاب")
     {
         while(!busy){
             byte[] pdf;
@@ -86,7 +86,7 @@ public partial class MainWindow
             }
             catch(Exception ex){Error(ex);return;}
             finally{busy=false;IsEnabled=true;}
-            var preview=new ReportWindow(pdf,title,exportLetter:export!=null,editable:edit!=null){Owner=this};
+            var preview=new ReportWindow(pdf,title,exportLetter:export!=null,editable:edit!=null,editCaption:editCaption){Owner=this};
             if(preview.ShowDialog()==true){export?.Invoke();return;}
             if(!preview.EditRequested || edit==null)return;
             try{await edit();}catch(Exception ex){Error(ex);return;}

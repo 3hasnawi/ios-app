@@ -53,7 +53,7 @@ struct UnifiedBuiltInLetterTemplate: View {
                 form.signatureVerticalOffset = isTreasury ? nil : custom.signatureOffset
             }
             if bookID == "food_company" || bookID == "food_tax" { form.foodContractReference = custom.foodContractReference }
-            if !isTreasury { form.bodyMonth = custom.bodyMonth; form.outgoingMonth = custom.outgoingMonth }
+            form.bodyMonth = custom.bodyMonth ?? form.bodyMonth; form.outgoingMonth = custom.outgoingMonth ?? form.outgoingMonth
             if isTreasury, form.account.isEmpty, !refs.isEmpty, TransferRules.validIBAN(payerSnapshot) {
                 if let account = try? await Task.detached(priority: .userInitiated, operation: {
                     try TransferWordReferenceAccounts.beneficiary(bookID: "tax_social", references: refs, payerIBAN: payerSnapshot)
@@ -89,19 +89,13 @@ struct UnifiedBuiltInLetterTemplate: View {
             guard TransferRules.validIBAN(form.account), TransferLetterCustomValues.normalizedAccount(form.account) != TransferLetterCustomValues.normalizedAccount(payer) else { throw TransferLetterCustomValues.Failure.account }
         }
         try TransferLetterBody.validate(form.body, for: bookID)
-        if !isTreasury {
-            _ = try TransferLetterCustomValues.outgoingDate(form.outgoingMonth, sourceMonth: "كانون الثاني 2026", eastern: false)
-            if let bodyMonth = form.bodyMonth, !bodyMonth.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                _ = try TransferLetterCustomValues.bodyMonth(bodyMonth, source: bodyMonth)
-            }
-        }
         guard [form.header, form.number, form.recipient, form.subject, form.footer].allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
             throw CustomTransferTemplate.invalid(tr("أكمل الترويسة والعدد والجهة والموضوع ونسخة منه إلى.", "Complete the header, reference, recipient, subject and copies."))
         }
         _ = try CustomTransferTemplate.signatureCells([form.firstSigner, form.secondSigner, form.thirdSigner], date: " / ١ / ٢٠٢٦")
         var store = try (stored.isEmpty ? TransferLetterCustomizationStore() : JSONDecoder().decode(TransferLetterCustomizationStore.self, from: stored))
         var changes = TransferLetterCustomization()
-        if !isTreasury { changes.bodyMonth = form.bodyMonth ?? ""; changes.outgoingMonth = form.outgoingMonth ?? "" }
+        changes.bodyMonth = form.bodyMonth ?? ""; changes.outgoingMonth = form.outgoingMonth ?? ""
         if let original = originalAccount, let reference = referenceAccount {
             guard references == accountReferenceSnapshot, payer == accountPayerSnapshot, accounts == accountSnapshot else { throw TransferLetterCustomValues.Failure.sourceChanged }
             if isEntity {

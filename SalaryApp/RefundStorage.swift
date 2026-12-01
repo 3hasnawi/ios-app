@@ -68,6 +68,9 @@ nonisolated struct RefundStorage: Sendable {
 
     private func encoded(_ snapshot: RefundSnapshot) throws -> Data {
         _ = try snapshot.plan()
+        for settings in [snapshot.letters.rafidain, snapshot.letters.otherBanks] {
+            _ = try LetterIssueDates(template: settings.template)
+        }
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         return try encoder.encode(snapshot)

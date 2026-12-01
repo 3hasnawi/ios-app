@@ -58,16 +58,16 @@ public static class GroupLetterPdf
         GroupLetterPreparation.Verify(plan);
         if (!TransferPreparation.ValidIban(plan.PayerAccount) || plan.Lines.Any(l => l.Amount <= 0 || !TransferPreparation.ValidIban(l.Iban)))
             throw new InvalidDataException("بيانات كتاب المجموعة غير متطابقة.");
-        var key = MonthNames.SortKey(plan.Month); var displayKey = string.IsNullOrWhiteSpace(settings.BodyMonth) ? key : MonthNames.SortKey(settings.BodyMonth);
+        var key = MonthNames.SortKey(plan.Month); var dates=LetterDates.Resolve(settings); var displayKey=LetterDates.BodyKey(plan.Month,settings.BodyMonth);
         if (key == 0 || displayKey == 0 || settings.OutgoingMonth is < 1 or > 12 || settings.SignatureOffset is < -60 or > 60) throw new InvalidDataException("شهر الكتاب أو موضع اللجنة غير صالح.");
         string[] required = [settings.Header, settings.Number];
         if (required.Any(s => string.IsNullOrWhiteSpace(s)) || required.Any(s => s.Length > 2000 || s.Any(c => char.IsControl(c) && c != '\n')) || settings.Footer.Length > 4000 || settings.Footer.Any(c => char.IsControl(c) && c != '\n'))
             throw new InvalidDataException("أكمل الترويسة والعدد وأسماء أعضاء اللجنة قبل إنشاء الكتاب.");
         // نفس كتل «مسودة PDF» في الآيفون (TransferWordGroupDraft): الكتاب في الصفحة الأولى وجدول المجموعة في صفحة واحدة مستقلة.
-        var date = AdaptiveLetterPdf.OutgoingDate(plan.Month, settings.OutgoingMonth);
+        var date = dates.Outgoing;
         var blocks = AdaptiveLetterPdf.Opening(settings, date, Body(plan, settings, displayKey / 100, displayKey % 100));
         blocks.Add(LetterBlock.Of(new LetterParagraph($"المرفقات:\nقائمة أسماء الحسابات من تسلسل (1) لغاية تسلسل ({plan.Lines.Count.ToString(CultureInfo.InvariantCulture)})\nقرص (CSV).", HalfPoints: 24, Bold: true)));
-        blocks.Add(AdaptiveLetterPdf.Signatures(settings, date));
+        blocks.Add(AdaptiveLetterPdf.Signatures(settings, dates.Committee));
         blocks.Add(AdaptiveLetterPdf.Footer(settings, fitWritingSpace: true));
         blocks.Add(LetterBlock.Break);
         blocks.Add(LetterBlock.Of(new LetterParagraph($"استقطاعات قيادة شرطة الأنبار لشهر ({AdaptiveLetterPdf.MonthName(key % 100)} / {AdaptiveLetterPdf.Eastern((key / 100).ToString(CultureInfo.InvariantCulture))})", HalfPoints: 28, Bold: true, Centered: true)));

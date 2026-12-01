@@ -16,7 +16,9 @@ struct RefundHistoryView: View {
             else if records.isEmpty { Text(tr("لا توجد دفعات محفوظة.", "No saved batches.")) }
             ForEach(records) { record in
                 NavigationLink {
-                    RefundArchivedDetail(snapshot: record.snapshot)
+                    RefundArchivedDetail(record: record, storage: storage) { updated in
+                        if let index = records.firstIndex(where: { $0.id == updated.id }) { records[index] = updated }
+                    }
                 } label: {
                     VStack(alignment: .leading) {
                         Text(record.snapshot.date, format: .dateTime.year().month().day())
@@ -76,7 +78,11 @@ struct RefundHistoryView: View {
 }
 
 struct RefundArchivedDetail: View {
-    let snapshot: RefundSnapshot
+    let record: RefundStorage.Archived
+    let storage: RefundStorage
+    let onSaved: (RefundStorage.Archived) -> Void
+    private var snapshot: RefundSnapshot { record.snapshot }
+    @State private var previewBank: Bool?
     @State private var exporting = false
     @State private var error: String?
     @State private var preview: StatementPDF?
@@ -91,6 +97,7 @@ struct RefundArchivedDetail: View {
                 guard let first = urls.first else { return }
                 let folder = first.deletingLastPathComponent()
                 if previewPDF {
+                    if case .letter(let raf) = choice { previewBank = raf } else { previewBank = nil }
                     previewFolder = folder
                     preview = StatementPDF(url: first)
                 } else {
@@ -151,7 +158,78 @@ struct RefundArchivedDetail: View {
         .disabled(exporting)
         .sheet(item: $preview, onDismiss: {
             if let folder = previewFolder { try? FileManager.default.removeItem(at: folder); previewFolder = nil }
-        }) { StatementPreview(file: $0) }
+        }) { file in
+            if let raf = previewBank {
+                RefundBookPreview(file: file, record: record, rafidain: raf, storage: storage, onSaved: onSaved)
+            } else { StatementPreview(file: file) }
+        }
         .navigationTitle(tr("تفاصيل الدفعة", "Batch details"))
+    }
+}
+
+private struct RefundBookPreview: View {
+    let file: StatementPDF
+    @State var record: RefundStorage.Archived
+    let rafidain: Bool
+    let storage: RefundStorage
+    let onSaved: (RefundStorage.Archived) -> Void
+    @State private var replacement: StatementPDF?
+    @State private var editing = false
+    @State private var saving = false
+    @State private var draft = RefundLetterSettings()
+    @State private var error: String?
+
+    init(file: StatementPDF, record: RefundStorage.Archived, rafidain: Bool, storage: RefundStorage, onSaved: @escaping (RefundStorage.Archived) -> Void) {
+        self.file = file
+        _record = State(initialValue: record)
+        self.rafidain = rafidain
+        self.storage = storage
+        self.onSaved = onSaved
+    }
+    var body: some View {
+        StatementPreview(file: replacement ?? file) {
+            draft = rafidain ? record.snapshot.letters.rafidain : record.snapshot.letters.otherBanks
+            editing = true
+        }
+        .sheet(isPresented: $editing) {
+            NavigationStack {
+                Form { RefundLetterFields(settings: $draft) }
+                    .navigationTitle(tr("تعديل القالب", "Edit template"))
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button(tr("إلغاء", "Cancel")) { editing = false } }
+                        ToolbarItem(placement: .confirmationAction) { Button(tr("حفظ", "Save")) { Task { await save() } } }
+                    }
+                    .disabled(saving)
+                    .interactiveDismissDisabled(saving)
+                    .alert(tr("تعذّر حفظ القالب", "Could not save template"), isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+                        Button(tr("حسناً", "OK")) {}
+                    } message: { Text(error ?? "") }
+            }
+        }
+        .onDisappear { if let replacement { try? FileManager.default.removeItem(at: replacement.url.deletingLastPathComponent()) } }
+    }
+    private func save() async {
+        guard !saving else { return }
+        saving = true
+        defer { saving = false }
+        var updated = record.snapshot
+        if rafidain { updated.letters.rafidain = draft } else { updated.letters.otherBanks = draft }
+        do {
+            let (saved, url) = try await Task.detached { [updated, record, storage, rafidain] in
+                let batch = try updated.plan()
+                let files = try EmployeeRefundExport.make(batch, date: updated.date, letters: updated.letters, only: .letter(rafidain: rafidain))
+                guard let url = files.first else { throw CocoaError(.fileNoSuchFile) }
+                do { return (try storage.replace(record, with: updated), url) }
+                catch { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()); throw error }
+            }.value
+            let previous = replacement
+            replacement = StatementPDF(url: url)
+            record = saved
+            onSaved(saved)
+            BackupManager.shared.markChanged()
+            editing = false
+            if let previous { try? FileManager.default.removeItem(at: previous.url.deletingLastPathComponent()) }
+        } catch { self.error = error.localizedDescription }
     }
 }

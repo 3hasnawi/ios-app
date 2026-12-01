@@ -99,10 +99,10 @@ struct TransferLetterSettingsView: View {
                         TextField(tr("رقم الشهر من ١ إلى ١٢", "Month number from 1 to 12"), text: $outgoingMonth)
                             .keyboardType(.numberPad).textFieldStyle(.roundedBorder)
                         if mixed.contains("outgoingMonth") {
-                            Text(tr("تختلف الأشهر بين الكتب؛ أدخل شهراً موحداً أو اترك الحقل فارغاً لاستخدام شهر البيانات.", "Months differ between letters; enter one month or leave blank to use the data month."))
+                            Text(tr("تختلف الأشهر بين الكتب؛ أدخل شهراً موحداً أو اترك الحقل فارغاً للشهر الحالي.", "Months differ between letters; enter one month or leave blank for the current month."))
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
-                        Text(tr("يغيّر شهر التاريخ تحت العدد وتحت تواقيع اللجنة فقط. تبقى السنة من شهر البيانات واليوم فارغاً؛ اترك الحقل فارغاً للعودة لشهر البيانات.", "Changes only the month under the reference number and committee signatures. The year follows the data month and the day stays blank. Leave empty to use the data month."))
+                        Text(tr("يغيّر شهر التاريخ تحت العدد فقط. السنة من تاريخ الإصدار واليوم فارغ؛ اترك الحقل فارغاً للشهر الحالي.", "Changes the reference month. The year follows the issue date and the day stays blank. Leave empty for the current month."))
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }.padding(.vertical, 3)

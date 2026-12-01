@@ -13,7 +13,7 @@ public static class IndividualPayrollPdf
     {
         if (plan.Id is not ("food_company" or "food_tax" or "tax_social" or "contracts" or "cash_salary") || plan.Total <= 0 || plan.Total != plan.Lines.Sum(l => l.Amount) || plan.Words != ArabicAmountWords.Dinars(plan.Total) || !TransferPreparation.ValidIban(plan.PayerAccount) || plan.BeneficiaryAccount is null || !TransferPreparation.ValidIban(plan.BeneficiaryAccount) || plan.PayerAccount == plan.BeneficiaryAccount)
             throw new InvalidDataException("المبلغ أو حسابا الكتاب غير صالحين.");
-        var key = MonthNames.SortKey(plan.Month); var bodyKey = string.IsNullOrWhiteSpace(settings.BodyMonth) ? key : MonthNames.SortKey(settings.BodyMonth);
+        var key = MonthNames.SortKey(plan.Month); var dates=LetterDates.Resolve(settings); var bodyKey=LetterDates.BodyKey(plan.Month,settings.BodyMonth);
         if (key == 0 || bodyKey == 0 || settings.OutgoingMonth is < 1 or > 12 || settings.SignatureOffset is < -60 or > 60 ||
             new[] { settings.Header, settings.Number }.Any(string.IsNullOrWhiteSpace)) throw new InvalidDataException("راجع الشهر والترويسة والعدد وأسماء اللجنة.");
         if (plan.Id is "food_company" or "food_tax" && (string.IsNullOrWhiteSpace(foodContract) || foodContract.Length > 200 || foodContract.Any(char.IsControl))) throw new InvalidDataException("أكمل رقم وتاريخ عقد الإطعام قبل إعداد الكتاب.");
@@ -26,7 +26,7 @@ public static class IndividualPayrollPdf
         if (foodContract is not null) bodyValues["عقد الإطعام"] = foodContract;
         var body = IndividualLetterBody.Render(plan.Id, settings.BodyTemplate, bodyValues);
         // نفس كتل «مسودة PDF» في الآيفون (TransferWordPayrollDraft).
-        var date = AdaptiveLetterPdf.OutgoingDate(plan.Month, settings.OutgoingMonth);
+        var date = dates.Outgoing;
         var blocks = AdaptiveLetterPdf.Opening(settings, date, body);
         var checks = new List<string> { plan.PayerAccount, plan.BeneficiaryAccount, plan.Total.ToString(CultureInfo.InvariantCulture) };
         long Line(string title, int index)
@@ -58,7 +58,7 @@ public static class IndividualPayrollPdf
             else Table(new LetterTable(["مبلغ نسبة ٥٪", "مبلغ نسبة ١٢٪", "المجموع"], [
                 [Number(Line("التوقيفات التقاعدية", 1)), Number(Line("حصة التقاعد من الراتب الاسمي", 0)), Number(plan.Total)]]));
         }
-        blocks.Add(AdaptiveLetterPdf.Signatures(settings, date));
+        blocks.Add(AdaptiveLetterPdf.Signatures(settings, dates.Committee));
         blocks.Add(AdaptiveLetterPdf.Footer(settings));
         return AdaptiveLetterPdf.Write(blocks, LetterFonts.Resolve(fontBytes, tableFontBytes, logoBytes), false, settings.SignatureOffset, checks, settings.Template);
     }

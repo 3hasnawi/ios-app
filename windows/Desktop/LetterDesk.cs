@@ -30,8 +30,12 @@ public partial class MainWindow
         bool noSigners=new[]{t.FirstSigner,t.SecondSigner,t.ThirdSigner}.All(string.IsNullOrWhiteSpace);
         var preview=t with{Header=Or(t.Header,"الترويسة"),Number=Or(t.Number,"العدد"),Recipient=Or(t.Recipient,"الجهة المرسل إليها"),Subject=Or(t.Subject,"الموضوع"),
             FirstSigner=noSigners?"التوقيع":Signer(t.FirstSigner),SecondSigner=Signer(t.SecondSigner),ThirdSigner=Signer(t.ThirdSigner),Footer=Or(t.Footer,"نسخة منه إلى")};
-        string body=System.Text.RegularExpressions.Regex.Replace(Or(t.Body,"متن الكتاب"),@"\{\{([^{}]+)\}\}",m=>"«"+m.Groups[1].Value+"»");
-        return A.TemplateLetterPdf.Document(preview,month,body,DocumentFonts(),null,[],fitFooterWritingSpace:true);
+        int key=string.IsNullOrWhiteSpace(month)&&string.IsNullOrWhiteSpace(t.BodyMonth)?0:A.LetterDates.BodyKey(month,t.BodyMonth);
+        string body=System.Text.RegularExpressions.Regex.Replace(Or(t.Body,"متن الكتاب"),@"\{\{([^{}]+)\}\}",m=>m.Groups[1].Value switch{
+            "الشهر" when key!=0=>A.AdaptiveLetterPdf.MonthName(key%100),
+            "السنة" when key!=0=>A.AdaptiveLetterPdf.Eastern((key/100).ToString()),
+            var field=>"«"+field+"»"});
+        return A.TemplateLetterPdf.Document(preview,body,DocumentFonts(),null,[],fitFooterWritingSpace:true);
     }
     A.LetterTemplate? EditLetter(A.LetterTemplate t,string kind,A.BackupSnapshot s,string month,bool account=false,Func<A.LetterTemplate,byte[]>? render=null,Action<A.LetterTemplate>? extra=null){
         void Validate(A.LetterTemplate result){
@@ -67,7 +71,7 @@ public partial class MainWindow
                 var saved=await SaveEditedLetter(source,month,"custom",template);
                 if(saved==null)return;
                 source=saved;template=Store.LetterLibrary(saved).Single(t=>t.Id==template.Id);
-            },prepare:AmountReady);
+            },prepare:AmountReady,editCaption:"تعديل القالب");
         }
         var create=ButtonFor("إنشاء كتاب مخصص",()=>EditTransferTemplate(s,month,"custom",new A.LetterTemplate{Title="كتاب مخصص"}),FluentIcons.Add,true);
         AddBatchAction(TransferActions,create,"كتاب جديد");
@@ -87,6 +91,11 @@ public partial class MainWindow
             options.IsEnabled=preview.IsEnabled=selected!=null;
             selectedCustomBook=selected?.Id;
         }
+        table.MouseDoubleClick+=(_,e)=>{
+            if(e.ChangedButton!=System.Windows.Input.MouseButton.Left || e.OriginalSource is not DependencyObject hit ||
+                ItemsControl.ContainerFromElement(table,hit) is not DataGridRow {Item:A.LetterTemplate book})return;
+            table.SelectedItem=book;e.Handled=true;Preview();
+        };
         table.SelectionChanged+=(_,_)=>Selection();
         if(custom.Count>0)table.SelectedItem=custom.FirstOrDefault(t=>t.Id==selectedCustomBook)??custom[0];
         Selection();CanvasArea.Children.Add(table);

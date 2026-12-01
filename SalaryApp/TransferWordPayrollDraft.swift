@@ -12,7 +12,9 @@ nonisolated enum TransferWordPayrollDraft {
         guard TransferRules.validIBAN(plan.payerIBAN), TransferRules.validIBAN(plan.beneficiaryIBAN),
               nonempty(text.header), nonempty(text.fixedNumber), text.committee.count == 3,
               (text.template == nil ? text.committee.allSatisfy(nonempty) : text.committee.contains(where: nonempty)), nonempty(plan.beneficiaryName) else { throw Failure.incomplete }
-        let signatureDate = try TransferLetterCustomValues.outgoingDate(adaptivePDF ? text.outgoingMonth : nil, sourceMonth: plan.month, eastern: adaptivePDF)
+        let issueDates = adaptivePDF ? try LetterIssueDates(template: text.template, legacyMonth: text.outgoingMonth) : nil
+        let referenceDate = try issueDates?.outgoing ?? TransferLetterPeriod(plan.month).signatureDate
+        let signatureDate = issueDates?.committee ?? referenceDate
         let letterNumber = adaptivePDF ? ReportSheet.easternDigits(text.fixedNumber) : text.fixedNumber
         let values = try TransferWordValues.make(month: plan.month, amount: plan.amount, custom: .init(),
             requested: ["AMOUNT", "AMOUNT_WORDS"])
@@ -30,7 +32,7 @@ nonisolated enum TransferWordPayrollDraft {
                                                      columnWeights: [1, 1, 1], showBorders: false)
         var blocks: [TransferWordDocument.Block] = [
             .paragraph(.init(text: text.header, font: "Times New Roman", halfPoints: text.template?.halfPoints(.header, default: adaptivePDF ? 32 : 36) ?? (adaptivePDF ? 32 : 36), bold: true)),
-            .paragraph(.init(text: TransferWordGroupDraft.referenceText(number: letterNumber, date: signatureDate, adaptivePDF: adaptivePDF), font: "Times New Roman", halfPoints: text.template?.halfPoints(.reference, default: adaptivePDF ? 36 : 30) ?? (adaptivePDF ? 36 : 30), bold: true)),
+            .paragraph(.init(text: TransferWordGroupDraft.referenceText(number: letterNumber, date: referenceDate, adaptivePDF: adaptivePDF), font: "Times New Roman", halfPoints: text.template?.halfPoints(.reference, default: adaptivePDF ? 36 : 30) ?? (adaptivePDF ? 36 : 30), bold: true)),
             .paragraph(.init(text: "إلى / " + (text.template?.recipient ?? "مصرف الرافدين / فرع الأنبار"), font: "Arial", halfPoints: text.template?.halfPoints(.recipient, default: 32) ?? 32, bold: true, centered: adaptivePDF)),
             .paragraph(.init(text: "م / " + (text.template?.subject ?? "تحويل مبلغ"), font: "Arial", halfPoints: text.template?.halfPoints(.subject, default: 32) ?? 32, bold: true, centered: true)),
             .paragraph(TransferWordGroupDraft.bodyParagraph(body, template: text.template))

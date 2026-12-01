@@ -67,9 +67,9 @@ public partial class MainWindow
             t.Validate();A.IndividualLetterBody.Validate(id,t.Body);
             var beneficiary=A.TransferPreparation.NormalizeAccount(t.Account);
             if(!A.TransferPreparation.ValidIban(payer)||!A.TransferPreparation.ValidIban(beneficiary)||beneficiary==payer)throw new InvalidDataException("راجع آيبان الجهة الدافعة والخزينة.");
-            int key=A.MonthNames.SortKey(month);
+            int key=A.LetterDates.BodyKey(month,t.BodyMonth);
             var values=new Dictionary<string,string>{{"المبلغ",Money(total)},{"المبلغ كتابة",A.ArabicAmountWords.Dinars(total)},{"الشهر",A.AdaptiveLetterPdf.MonthName(key%100)},{"السنة",A.AdaptiveLetterPdf.Eastern((key/100).ToString())},{"حسابنا",payer},{"حساب المستفيد",beneficiary},{"سبب التضمين",description}};
-            var result=A.TemplateLetterPdf.Document(t,month,A.LetterTemplate.Fill(A.LetterTemplate.FormatNumbers(t.Body),values),DocumentFonts(),table,[payer,beneficiary,total.ToString()]);
+            var result=A.TemplateLetterPdf.Document(t,A.LetterTemplate.Fill(A.LetterTemplate.FormatNumbers(t.Body),values),DocumentFonts(),table,[payer,beneficiary,total.ToString()]);
             using var document=UglyToad.PdfPig.PdfDocument.Open(result);
             if(document.NumberOfPages!=1)throw new InvalidDataException("لا يتسع كتاب الخزينة في صفحة واحدة. راجع حجم الخط وطول المتن والجدول.");
             return result;

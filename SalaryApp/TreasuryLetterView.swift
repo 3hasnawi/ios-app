@@ -102,7 +102,7 @@ struct TreasuryLetterView: View {
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) { Button(tr("تم", "Done")) { closePreview() } }
                         ToolbarItem(placement: .primaryAction) {
-                            Button(tr("تعديل", "Edit"), systemImage: "pencil") {
+                            Button(tr("تعديل القالب", "Edit template"), systemImage: "pencil") {
                                 templateSnapshotForEdit = customizationData
                                 editTemplateFromPreview = true
                             }.labelStyle(.iconOnly).disabled(previewRevision != previewKey)
@@ -334,8 +334,8 @@ struct TreasuryLetterView: View {
         let firstAmount = try TreasuryLetterRules.total(firstRows.map(\.amount))
         let secondAmount = kind == .schools ? try TreasuryLetterRules.total(secondRows.map(\.amount)) : 0
         let total = kind == .schools ? try TreasuryLetterRules.total([firstAmount, secondAmount]) : firstAmount
-        let period = try TransferLetterPeriod(monthName)
-        let formatted = try TransferWordValues.make(month: monthName, amount: total, custom: .init(), requested: ["AMOUNT", "AMOUNT_WORDS", "MONTH", "YEAR"])
+        let bodyMonth = try TransferLetterCustomValues.bodyMonth(template?.bodyMonth, source: monthName)
+        let formatted = try TransferWordValues.make(month: bodyMonth, amount: total, custom: .init(), requested: ["AMOUNT", "AMOUNT_WORDS", "MONTH", "YEAR"])
         guard let amount = formatted["AMOUNT"], let words = formatted["AMOUNT_WORDS"],
               let month = formatted["MONTH"], let year = formatted["YEAR"] else { throw TreasuryLetterRules.Failure.incomplete }
         func display(_ value: Double) throws -> String { ReportSheet.easternDigits(try TransferWordValues.groupedAmount(value)) }
@@ -366,10 +366,11 @@ struct TreasuryLetterView: View {
                           font: "Times New Roman", halfPoints: 28, columnWeights: [4, 3], boldLastRow: true, widthFraction: 0.5, alignRight: true)
         }
         table.halfPoints = template?.halfPoints(.table, default: table.halfPoints) ?? table.halfPoints
-        let date = ReportSheet.easternDigits(period.signatureDate)
+        let dates = try LetterIssueDates(template: template)
+        let date = dates.outgoing
         let signatures: [String]
-        if template == nil { signatures = TransferWordGroupDraft.signatureCells(signers, date: date, adaptivePDF: true) }
-        else { signatures = try CustomTransferTemplate.signatureCells(signers, date: date, overrideDate: template?.committeeDate) }
+        if template == nil { signatures = TransferWordGroupDraft.signatureCells(signers, date: dates.committee, adaptivePDF: true) }
+        else { signatures = try CustomTransferTemplate.signatureCells(signers, date: dates.committee, overrideDate: template?.committeeDate) }
         let footer = "نسخة منه إلى:\nمديرية خزينة الأنبار للاطلاع وإعلامنا الاستلام ... مع التقدير.\nشعبة المصروفات / شعبة الموازنة / شعبة الرواتب / إجراء اللازم والمتابعة.\nالأرشيف إجراء اللازم."
         var blocks: [TransferWordDocument.Block] = [
             .paragraph(.init(text: template.map { CustomTransferTemplate.formatBodyNumbers($0.header) } ?? header, font: "Times New Roman", halfPoints: template?.halfPoints(.header, default: 32) ?? 32, bold: true)),

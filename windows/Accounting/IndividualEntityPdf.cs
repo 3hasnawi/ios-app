@@ -17,7 +17,7 @@ public static class IndividualEntityPdf
         if (plan.Id == "ramadi" && (!(splitLocal?plan.BeneficiaryAccount!.Length==15&&plan.BeneficiaryAccount.All(char.IsAsciiDigit):TransferPreparation.ValidIban(plan.BeneficiaryAccount!)) || plan.PayerAccount == plan.BeneficiaryAccount)) throw new InvalidDataException("حساب المستفيد غير صالح.");
         if (plan.Id is "water" or "housing" && (plan.BeneficiaryAccount!.Length != 15 || plan.BeneficiaryAccount.Any(c => !char.IsAsciiDigit(c)))) throw new InvalidDataException("حساب المستفيد المحلي غير صالح.");
         if (plan.Id == "water" && (plan.People != 1 || plan.Rows.Any(r => string.IsNullOrWhiteSpace(r.Rank)) || plan.Rows.Select(r => PayrollAnalysis.Normalize(r.Rank)).Distinct().Count() != 1)) throw new InvalidDataException("كتاب الموارد المائية يحتاج منتسباً واحداً ورتبة موحدة.");
-        var key = MonthNames.SortKey(plan.Month); var bodyKey = string.IsNullOrWhiteSpace(settings.BodyMonth) ? key : MonthNames.SortKey(settings.BodyMonth);
+        var key = MonthNames.SortKey(plan.Month); var dates=LetterDates.Resolve(settings); var bodyKey=LetterDates.BodyKey(plan.Month,settings.BodyMonth);
         if (key == 0 || bodyKey == 0 || settings.OutgoingMonth is < 1 or > 12 || settings.SignatureOffset is < -60 or > 60 || new[] { settings.Header, settings.Number }.Any(string.IsNullOrWhiteSpace)) throw new InvalidDataException("راجع الشهر والترويسة والعدد وأسماء اللجنة.");
         if (fontBytes.Length is 0 or > 3_000_000 || logoBytes.Length is 0 or > 5_000_000) throw new InvalidDataException("خط الكتاب أو الشعار غير صالح.");
         var bodyValues = new Dictionary<string, string> { ["المبلغ"] = Number(plan.Total), ["المبلغ كتابة"] = plan.Words, ["حسابنا"] = plan.PayerAccount,
@@ -28,10 +28,10 @@ public static class IndividualEntityPdf
         if (plan.Id == "water") { bodyValues["الرتبة"] = plan.Rows[0].Rank; bodyValues["الاسم"] = plan.Rows[0].Name; }
         var body = IndividualLetterBody.Render(plan.Id, settings.BodyTemplate, bodyValues);
         // نفس كتل «مسودة PDF» في الآيفون (TransferWordEntityDraft): الموارد المائية لشخص واحد بلا قائمة مرفقة.
-        var date = AdaptiveLetterPdf.OutgoingDate(plan.Month, settings.OutgoingMonth);
+        var date = dates.Outgoing;
         var blocks = AdaptiveLetterPdf.Opening(settings, date, body);
         if (plan.Id != "water") blocks.Add(AdaptiveLetterPdf.Attachment(plan.Rows.Count));
-        blocks.Add(AdaptiveLetterPdf.Signatures(settings, date));
+        blocks.Add(AdaptiveLetterPdf.Signatures(settings, dates.Committee));
         blocks.Add(AdaptiveLetterPdf.Footer(settings));
         var checks = new List<string> { plan.PayerAccount, plan.Total.ToString(CultureInfo.InvariantCulture) };
         if (plan.BeneficiaryAccount is not null) checks.Add(plan.BeneficiaryAccount);

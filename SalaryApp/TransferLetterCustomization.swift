@@ -67,12 +67,6 @@ nonisolated struct TransferLetterCustomizationStore: Codable, Equatable, Sendabl
                 guard [template.header, template.number, template.recipient, template.subject, template.footer].allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { throw CustomTransferTemplate.invalid() }
                 try TransferLetterBody.validate(template.body, for: id)
                 _ = try CustomTransferTemplate.signatureCells([template.firstSigner, template.secondSigner, template.thirdSigner], date: " / ١ / ٢٠٢٦")
-                if !id.hasPrefix("treasury_") {
-                    _ = try TransferLetterCustomValues.outgoingDate(template.outgoingMonth, sourceMonth: "كانون الثاني 2026", eastern: false)
-                    if let month = template.bodyMonth, !month.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        _ = try TransferLetterCustomValues.bodyMonth(month, source: month)
-                    }
-                }
             }
         }
     }
