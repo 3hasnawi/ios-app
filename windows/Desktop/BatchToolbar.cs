@@ -15,8 +15,8 @@ public partial class MainWindow
         tab.SetResourceReference(Control.BackgroundProperty,current?"DeskSelected":"DeskPaper");
         tab.SetResourceReference(Control.ForegroundProperty,current?"DeskSelectedText":"DeskDim");
         tab.BorderThickness=new Thickness(0);
-        if(tab.Content is StackPanel label && label.Children[0] is TextBlock symbol)
-            symbol.SetResourceReference(TextBlock.ForegroundProperty,current?"DeskSelectedText":"DeskDim");
+        if(tab.Content is StackPanel label && label.Children[0] is CenteredIcon symbol)
+            symbol.SetResourceReference(Control.ForegroundProperty,current?"DeskSelectedText":"DeskDim");
         AutomationProperties.SetItemStatus(tab,current?"القسم الحالي":"");
         return tab;
     }
@@ -55,13 +55,10 @@ public partial class MainWindow
         return grid;
     }
 
-    static void AlignBatchIcon(TextBlock icon)
+    static void AlignBatchIcon(CenteredIcon icon)
     {
         icon.Width=icon.Height=22;
         icon.FontSize=20;
-        icon.LineHeight=22;
-        icon.LineStackingStrategy=LineStackingStrategy.BlockLineHeight;
-        icon.TextAlignment=TextAlignment.Center;
         icon.VerticalAlignment=VerticalAlignment.Center;
     }
 
@@ -70,7 +67,7 @@ public partial class MainWindow
         string name=AutomationProperties.GetName(button);
         if(button.Content is StackPanel label && label.Children[^1] is TextBlock caption){
             if(shortTitle!=null)caption.Text=shortTitle;
-            if(label.Children.Count>1 && label.Children[0] is TextBlock icon){
+            if(label.Children.Count>1 && label.Children[0] is CenteredIcon icon){
                 AlignBatchIcon(icon);
                 icon.Margin=new Thickness(0);
                 label.Children.Clear();

@@ -87,10 +87,10 @@ internal sealed class ReportWindow : Window
             copy.IsEnabled=false;
         }
         if(excel!=null)AddWorkbook(path=>File.WriteAllBytes(path,excel()));
-        if(title==null)AddAction("العودة إلى التحرير",(_,_)=>Close());
-        if(editable)AddAction(editCaption,(_,_)=>{EditRequested=true;Close();});
+        if(title==null)AddAction("العودة إلى التحرير",FluentIcons.ChevronRight,Close);
+        if(editable)AddAction(editCaption,FluentIcons.Edit,()=>{EditRequested=true;Close();});
         if(exportLetter){
-            exportAction=AddAction("تصدير الكتاب",(_,_)=>DialogResult=true);
+            exportAction=AddAction("تصدير الكتاب",FluentIcons.ArrowDownload,()=>DialogResult=true);
             exportAction.IsEnabled=false;
         }
         Loaded+=async (_,_)=>{
@@ -142,16 +142,16 @@ internal sealed class ReportWindow : Window
         actions.Children.Add(button);actions.Visibility=Visibility.Visible;
     }
 
-    Button AddAction(string label,RoutedEventHandler handler)
+    Button AddAction(string label,string icon,Action action)
     {
-        var button=new Button{Content=label,MinWidth=104,MinHeight=36,Margin=new Thickness(4)};
-        button.Click+=handler;actions.Children.Add(button);actions.Visibility=Visibility.Visible;
+        var button=MainWindow.ButtonFor(label,action,icon);
+        button.MinWidth=104;button.MinHeight=36;actions.Children.Add(button);actions.Visibility=Visibility.Visible;
         return button;
     }
 
     Button AddWorkbook(Action<string> write)
     {
-        return AddAction("حفظ Excel",async (_,_)=>{
+        return AddAction("حفظ Excel",FluentIcons.Save,async ()=>{
             var dialog=new SaveFileDialog{FileName=fileName,Filter="Excel|*.xlsx",DefaultExt=".xlsx"};
             if(dialog.ShowDialog(this)!=true)return;
             var temp=Path.Combine(Path.GetDirectoryName(dialog.FileName)!,"."+Guid.NewGuid().ToString("N")+".xlsx");

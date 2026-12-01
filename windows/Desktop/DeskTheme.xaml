@@ -36,8 +36,44 @@
     <Setter Property="HorizontalAlignment" Value="Center"/>
     <Setter Property="VerticalAlignment" Value="Center"/>
   </Style>
-  <Style TargetType="Window"><Setter Property="NumberSubstitution.Substitution" Value="European"/><Setter Property="Background" Value="{DynamicResource DeskPaper}"/><Setter Property="FontFamily" Value="{StaticResource InterfaceFontFamily}"/><Setter Property="FontSize" Value="{DynamicResource UiFont15}"/><Setter Property="Foreground" Value="{DynamicResource DeskInk}"/><Setter Property="FlowDirection" Value="RightToLeft"/></Style>
   <CornerRadius x:Key="DeskWindowRadius">16</CornerRadius>
+  <Style x:Key="DeskBaseWindow" TargetType="Window"><Setter Property="NumberSubstitution.Substitution" Value="European"/><Setter Property="Background" Value="{DynamicResource DeskPaper}"/><Setter Property="FontFamily" Value="{StaticResource InterfaceFontFamily}"/><Setter Property="FontSize" Value="{DynamicResource UiFont15}"/><Setter Property="Foreground" Value="{DynamicResource DeskInk}"/><Setter Property="FlowDirection" Value="RightToLeft"/></Style>
+  <Style x:Key="DeskCaptionSurface" TargetType="Border">
+    <Setter Property="Height" Value="46"/>
+    <Setter Property="Background" Value="{DynamicResource DeskRail}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource DeskLine}"/>
+    <Setter Property="BorderThickness" Value="0,0,0,1"/>
+  </Style>
+  <WindowChrome x:Key="DeskResizableChrome" CaptionHeight="46" GlassFrameThickness="0"
+                CornerRadius="{StaticResource DeskWindowRadius}" UseAeroCaptionButtons="False"
+                ResizeBorderThickness="{x:Static SystemParameters.WindowResizeBorderThickness}"/>
+  <WindowChrome x:Key="DeskFixedChrome" CaptionHeight="46" GlassFrameThickness="0"
+                CornerRadius="{StaticResource DeskWindowRadius}" UseAeroCaptionButtons="False" ResizeBorderThickness="0"/>
+  <Style TargetType="Window" BasedOn="{StaticResource DeskBaseWindow}">
+    <Setter Property="WindowChrome.WindowChrome" Value="{StaticResource DeskResizableChrome}"/>
+    <Setter Property="UseLayoutRounding" Value="True"/>
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="Window">
+        <AdornerDecorator>
+          <DockPanel Background="{TemplateBinding Background}">
+            <Border DockPanel.Dock="Top" Style="{StaticResource DeskCaptionSurface}">
+              <DockPanel FlowDirection="LeftToRight">
+                <local:CaptionControls x:Name="DialogCaption" DockPanel.Dock="Left"/>
+                <TextBlock Text="{TemplateBinding Title}" FlowDirection="RightToLeft" TextAlignment="Right"
+                           FontSize="{DynamicResource UiFont16}" FontWeight="SemiBold" Margin="8,0,18,0"
+                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+              </DockPanel>
+            </Border>
+            <ContentPresenter/>
+          </DockPanel>
+        </AdornerDecorator>
+      </ControlTemplate>
+    </Setter.Value></Setter>
+    <Style.Triggers>
+      <Trigger Property="ResizeMode" Value="NoResize"><Setter Property="WindowChrome.WindowChrome" Value="{StaticResource DeskFixedChrome}"/></Trigger>
+      <Trigger Property="ResizeMode" Value="CanMinimize"><Setter Property="WindowChrome.WindowChrome" Value="{StaticResource DeskFixedChrome}"/></Trigger>
+    </Style.Triggers>
+  </Style>
   <CornerRadius x:Key="GlassButtonRadius">10</CornerRadius>
   <LinearGradientBrush x:Key="GlassSheen" StartPoint="0,0" EndPoint="1,1">
     <GradientStop Color="#0BFFFFFF" Offset="0"/>
@@ -158,7 +194,7 @@
       </ToggleButton>
       <Grid Margin="{TemplateBinding Padding}">
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <TextBlock x:Name="CalendarIcon" Visibility="Collapsed" IsHitTestVisible="False" FontFamily="{StaticResource FluentRegular}" Text="{x:Static local:FluentIcons.CalendarLtr}" Margin="0,0,7,0" VerticalAlignment="Center"/>
+        <local:CenteredIcon x:Name="CalendarIcon" Visibility="Collapsed" IsHitTestVisible="False" FontFamily="{StaticResource FluentRegular}" Text="{x:Static local:FluentIcons.CalendarLtr}" Margin="0,0,7,0" VerticalAlignment="Center"/>
         <ContentPresenter x:Name="SelectedContent" Grid.Column="1" IsHitTestVisible="False" VerticalAlignment="Center"
                           Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
                           ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}" ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"/>
@@ -168,7 +204,7 @@
                  CaretBrush="{TemplateBinding Foreground}" BorderThickness="0" Padding="0" VerticalContentAlignment="Center">
           <TextBox.Template><ControlTemplate TargetType="TextBox"><ScrollViewer x:Name="PART_ContentHost" Focusable="False" Background="Transparent"/></ControlTemplate></TextBox.Template>
         </TextBox>
-        <TextBlock Grid.Column="2" IsHitTestVisible="False" Text="{x:Static local:FluentIcons.ChevronDown}" FontFamily="{StaticResource FluentRegular}" FontSize="11" Margin="7,0,0,0" VerticalAlignment="Center"/>
+        <local:CenteredIcon Grid.Column="2" IsHitTestVisible="False" Text="{x:Static local:FluentIcons.ChevronDown}" FontFamily="{StaticResource FluentRegular}" FontSize="11" Margin="7,0,0,0" VerticalAlignment="Center"/>
       </Grid>
       <Popup x:Name="PART_Popup" Placement="Bottom" PopupAnimation="{DynamicResource DeskPopupAnimation}" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False">
         <Border Style="{StaticResource FieldSurface}" Background="{DynamicResource DeskSoft}"
@@ -241,7 +277,7 @@
       <Grid>
         <Border x:Name="Surface" Style="{StaticResource FieldSurface}" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" Padding="4,1">
           <DockPanel>
-            <Button x:Name="PART_Button" HorizontalContentAlignment="Center" DockPanel.Dock="Right" Padding="4,0" BorderThickness="0" Background="Transparent" Focusable="False"
+            <Button x:Name="PART_Button" Style="{StaticResource DeskIconButton}" Width="28" HorizontalContentAlignment="Center" DockPanel.Dock="Right" Padding="4,0" BorderThickness="0" Background="Transparent" Focusable="False"
                     ToolTip="اختيار التاريخ" AutomationProperties.Name="اختيار التاريخ">
               <local:CenteredIcon Text="{x:Static local:FluentIcons.CalendarLtr}" FontSize="16"/>
             </Button>
@@ -296,6 +332,7 @@
     </Trigger></Style.Triggers>
   </Style>
   <Style TargetType="CheckBox">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource DeskKeyboardFocus}"/>
     <Setter Property="FontFamily" Value="{StaticResource InterfaceFontFamily}"/>
     <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
@@ -314,7 +351,6 @@
         <Trigger Property="IsChecked" Value="{x:Null}"><Setter TargetName="Mark" Property="Text" Value="−"/><Setter TargetName="Mark" Property="FontFamily" Value="{StaticResource InterfaceFontFamily}"/><Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource DeskInk}"/><Setter TargetName="Mark" Property="Visibility" Value="Visible"/></Trigger>
         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="CheckTint" Property="local:InterfaceMotion.Tint" Value=".6"/></Trigger>
         <Trigger Property="IsPressed" Value="True"><Setter TargetName="CheckTint" Property="local:InterfaceMotion.Tint" Value="1"/></Trigger>
-        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="CheckSurface" Property="BorderBrush" Value="{DynamicResource DeskInk}"/><Setter TargetName="CheckSurface" Property="BorderThickness" Value="2"/></Trigger>
         <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger>
       </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
@@ -335,7 +371,7 @@
     <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource DeskLine}"/>
   </Style>
-  <Style TargetType="TabItem"><Setter Property="FontFamily" Value="{StaticResource InterfaceFontFamily}"/>
+  <Style TargetType="TabItem"><Setter Property="FocusVisualStyle" Value="{StaticResource DeskKeyboardFocus}"/><Setter Property="FontFamily" Value="{StaticResource InterfaceFontFamily}"/>
     <Setter Property="Padding" Value="12,6"/><Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TabItem">
       <Grid Margin="2">
@@ -346,7 +382,6 @@
       <ControlTemplate.Triggers>
         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="TabSurface" Property="BorderBrush" Value="{DynamicResource DeskDim}"/></Trigger>
         <Trigger Property="IsSelected" Value="True"><Setter TargetName="TabSurface" Property="BorderBrush" Value="{DynamicResource AccentTextFillColorPrimaryBrush}"/><Setter TargetName="TabSurface" Property="Background" Value="{DynamicResource DeskSoft}"/></Trigger>
-        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="TabSurface" Property="BorderBrush" Value="{DynamicResource DeskInk}"/></Trigger>
         <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}"/></Trigger>
       </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>

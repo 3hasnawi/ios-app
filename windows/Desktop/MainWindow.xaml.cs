@@ -143,16 +143,16 @@ public partial class MainWindow : Window
         text.SetResourceReference(TextBlock.FontSizeProperty,Appearance.FontKey(size));return text;
     }
     const double IconLabelGap=8;
-    static TextBlock Glyph(string s,string? color=null,bool besideText=false){
-        var glyph=new TextBlock{Text=s,FlowDirection=FlowDirection.LeftToRight,FontWeight=FontWeights.Normal,FontFamily=(FontFamily)Application.Current.FindResource("FluentRegular"),FontSize=20,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,besideText?IconLabelGap:0,0)};
-        if(color!=null)glyph.Foreground=BrushOf(color);else glyph.SetResourceReference(TextBlock.ForegroundProperty,"TextFillColorSecondaryBrush");
+    static CenteredIcon Glyph(string s,string? color=null,bool besideText=false){
+        var glyph=new CenteredIcon{Text=s,FontSize=20,Margin=new Thickness(0,0,besideText?IconLabelGap:0,0)};
+        if(color!=null)glyph.Foreground=BrushOf(color);else glyph.SetResourceReference(Control.ForegroundProperty,"TextFillColorSecondaryBrush");
         return glyph;
     }
     internal static Button ButtonFor(string title,Action click,string glyph="",bool primary=false,bool options=false)
     {
         var label=new StackPanel{Orientation=Orientation.Horizontal};if(glyph!=""){
             var symbol=Glyph(glyph,besideText:true);
-            if(primary)symbol.SetResourceReference(TextBlock.ForegroundProperty,"DeskPrimaryText");
+            if(primary)symbol.SetResourceReference(Control.ForegroundProperty,"DeskPrimaryText");
             label.Children.Add(symbol);
         }
         label.Children.Add(Text(title,14,true));
@@ -438,6 +438,15 @@ public partial class MainWindow : Window
             foreach(var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
                 foreach(var found in Controls<T>(child))yield return found;
         }
+        static void CheckFrame(Window window){
+            window.ApplyTemplate();
+            var chrome=System.Windows.Shell.WindowChrome.GetWindowChrome(window);
+            if(chrome==null || chrome.CornerRadius!=(CornerRadius)window.FindResource("DeskWindowRadius") ||
+                chrome.UseAeroCaptionButtons || chrome.CaptionHeight!=46 ||
+                (window is not MainWindow && window.Template.FindName("DialogCaption",window) is not CaptionControls))
+                throw new InvalidDataException("لم يظهر إطار التطبيق الموحّد في نافذة "+window.Title);
+        }
+        CheckFrame(this);
         Button FindAction(DependencyObject root,string label)=>Controls<Button>(root).FirstOrDefault(b=>AutomationProperties.GetName(b)==label)
             ??throw new InvalidDataException("زر غير موجود في مسار الاختبار: "+label);
         void Click(DependencyObject root,string label)=>FindAction(root,label).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -456,13 +465,14 @@ public partial class MainWindow : Window
             return toolbar;
         }
         static void CheckNativePreview(ReportWindow preview,bool expectExcel,bool? editEnabled=null){
+            CheckFrame(preview);
             var root=(FrameworkElement)preview.Content;
             var viewer=Controls<Microsoft.Web.WebView2.Wpf.WebView2>(root).Single();
             var uri=new Uri(viewer.CoreWebView2.Source);
             var buttons=Controls<Button>(root).ToArray();
             if(!uri.IsFile || !File.Exists(uri.LocalPath) || Path.GetExtension(uri.LocalPath)!=".pdf" ||
                 viewer.CoreWebView2.Settings.HiddenPdfToolbarItems!=Microsoft.Web.WebView2.Core.CoreWebView2PdfToolbarItems.None ||
-                (expectExcel ? buttons.Length!=1 || !buttons[0].IsEnabled || !Equals(buttons[0].Content,"حفظ Excel") : editEnabled.HasValue ? buttons.Length!=1 || AutomationProperties.GetName(buttons[0])!="تعديل الكشف" || buttons[0].IsEnabled!=editEnabled.Value : buttons.Length!=0))
+                (expectExcel ? buttons.Length!=1 || !buttons[0].IsEnabled || AutomationProperties.GetName(buttons[0])!="حفظ Excel" : editEnabled.HasValue ? buttons.Length!=1 || AutomationProperties.GetName(buttons[0])!="تعديل الكشف" || buttons[0].IsEnabled!=editEnabled.Value : buttons.Length!=0))
                 throw new InvalidDataException("أوامر معاينة الكشف لا تطابق نوع المستند.");
         }
         async Task CheckPreview(string caption="معاينة الكشف",bool expectExcel=false,Action? open=null,Action<ReportWindow>? capture=null,bool? editEnabled=null){
@@ -922,7 +932,7 @@ public partial class MainWindow : Window
                 }
                 foreach(var label in new[]{"إجمالي الاستقطاعات","مجموع كشف البنك","عدد المنتسبين","ضباط","مفوضون","مراتب","موظفون","عقود","الرواتب","الاستقطاعات","جهات التنفيذ"}){
                     var pair=Controls<Panel>(CanvasArea).Single(p=>p is StackPanel or WrapPanel && p.Children.Count>=2 &&
-                        p.Children[0] is TextBlock glyph && glyph.FontFamily.Equals(FindResource("FluentRegular")) &&
+                        p.Children[0] is CenteredIcon glyph && glyph.FontFamily.Equals(FindResource("FluentRegular")) &&
                         p.Children[1] is TextBlock caption && caption.Text==label);
                     Rect InPair(UIElement element)=>element.TransformToAncestor(pair).TransformBounds(new Rect(element.RenderSize));
                     var a=InPair(pair.Children[0]);var b=InPair(pair.Children[1]);
@@ -1050,7 +1060,7 @@ public partial class MainWindow : Window
                     Point? first=null;
                     foreach(Button button in actions.Children){
                         var bounds=ScreenBounds(button);
-                        var icon=(TextBlock)((Grid)button.Content).Children[0];
+                        var icon=(CenteredIcon)((Grid)button.Content).Children[0];
                         var offset=icon.TranslatePoint(new Point(),button);first??=offset;
                         if(Math.Abs(bounds.Top-tabBounds.Top)>1 || Math.Abs(bounds.Height-tabBounds.Height)>1 || bounds.Right>tabBounds.Left+1 ||
                             Math.Abs(offset.X-first.Value.X)>1 || Math.Abs(offset.Y-first.Value.Y)>1 || Math.Abs(icon.ActualWidth-22)>1 || Math.Abs(icon.ActualHeight-22)>1)
@@ -1265,7 +1275,7 @@ public partial class MainWindow : Window
         var editorSource=store.Snapshot(editorMonth);
         var demoTemplate=new SalaryDesktop.Core.LetterTemplate{Title="كتاب تجريبي",Body="يرجى تحويل مبلغ ({{المبلغ}}) إلى الحساب ({{الحساب}}).",FirstSigner="عضو اللجنة"};
         var editor=new LetterWindow(demoTemplate,"custom",editorSource,editorMonth,true,t=>t.Validate(),t=>SalaryDesktop.Core.TemplateLetterPdf.LayoutPreview(t,editorMonth,DocumentFonts(),includeAccount:true)){Owner=this};
-        editor.Show();editor.UpdateLayout();CaptureWindow((FrameworkElement)editor.Content,"letter-editor");
+        editor.Show();editor.UpdateLayout();CheckFrame(editor);CaptureWindow(editor,"letter-editor");
         var samplePdf=SalaryDesktop.Core.TemplateLetterPdf.LayoutPreview(demoTemplate,editorMonth,DocumentFonts(),includeAccount:true);
         var letterPreview=new ReportWindow(samplePdf){Owner=editor};letterPreview.Show();
         if(!await letterPreview.Ready.WaitAsync(TimeSpan.FromSeconds(20)))throw new InvalidDataException("تعذّرت معاينة القالب في العارض المحلي.");

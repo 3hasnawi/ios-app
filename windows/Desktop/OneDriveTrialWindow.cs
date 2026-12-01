@@ -38,6 +38,7 @@ internal sealed class OneDriveTrialWindow : Window
 
     public OneDriveTrialWindow(bool hindiNumbers, string? trialDirectory = null, Action<Window,string>? openRefund = null, Func<string,string,string,Task<string>>? savedAction = null)
     {
+        SetResourceReference(StyleProperty,typeof(Window));
         local = trialDirectory ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AnbarPayroll", "OneDriveTrialV1");
         this.hindiNumbers = hindiNumbers;
         this.openRefund = openRefund;

@@ -28,12 +28,11 @@ internal static class DeskMessage
         var text = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap };
         var content = new DockPanel();
         if (image != MessageBoxImage.None) {
-            var glyph = new TextBlock {
+            var glyph = new CenteredIcon {
                 Text = image == MessageBoxImage.Warning ? FluentIcons.Warning : image == MessageBoxImage.Question ? FluentIcons.QuestionCircle : FluentIcons.Info,
-                FontFamily = (FontFamily)Application.Current.FindResource("FluentRegular"),
                 FontSize = 19, Margin = new Thickness(0,0,10,0)
             };
-            glyph.SetResourceReference(TextBlock.ForegroundProperty, image == MessageBoxImage.Warning ? "SystemFillColorCautionBrush" : "TextFillColorSecondaryBrush");
+            glyph.SetResourceReference(Control.ForegroundProperty, image == MessageBoxImage.Warning ? "SystemFillColorCautionBrush" : "TextFillColorSecondaryBrush");
             content.Children.Add(glyph);
         }
         content.Children.Add(text);

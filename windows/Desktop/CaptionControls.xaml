@@ -33,6 +33,13 @@
         </Setter.Value>
       </Setter>
     </Style>
+    <Style x:Key="MinCaption" TargetType="Button" BasedOn="{StaticResource Caption}">
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding ResizeMode, RelativeSource={RelativeSource AncestorType=Window}}" Value="NoResize">
+          <Setter Property="Visibility" Value="Collapsed"/>
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
     <Geometry x:Key="CloseMark">M1.5,1.5 L14.5,14.5 M14.5,1.5 L1.5,14.5</Geometry>
     <Geometry x:Key="MaxMark">M3.2,2 H12.8 Q14,2 14,3.2 V12.8 Q14,14 12.8,14 H3.2 Q2,14 2,12.8 V3.2 Q2,2 3.2,2 Z</Geometry>
     <Geometry x:Key="RestoreMark">M5,2 H14 V11 H12 M2,5 H11 V14 H2 Z</Geometry>
@@ -45,6 +52,12 @@
         <Style TargetType="Button" BasedOn="{StaticResource Caption}">
           <Setter Property="Content" Value="{StaticResource MaxMark}"/><Setter Property="ToolTip" Value="تكبير"/><Setter Property="AutomationProperties.Name" Value="تكبير"/>
           <Style.Triggers>
+            <DataTrigger Binding="{Binding ResizeMode, RelativeSource={RelativeSource AncestorType=Window}}" Value="CanMinimize">
+              <Setter Property="Visibility" Value="Collapsed"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding ResizeMode, RelativeSource={RelativeSource AncestorType=Window}}" Value="NoResize">
+              <Setter Property="Visibility" Value="Collapsed"/>
+            </DataTrigger>
             <DataTrigger Binding="{Binding WindowState, RelativeSource={RelativeSource AncestorType=Window}}" Value="Maximized">
               <Setter Property="Content" Value="{StaticResource RestoreMark}"/><Setter Property="ToolTip" Value="استعادة حجم النافذة"/><Setter Property="AutomationProperties.Name" Value="استعادة حجم النافذة"/>
             </DataTrigger>
@@ -52,6 +65,6 @@
         </Style>
       </Button.Style>
     </Button>
-    <Button Style="{StaticResource Caption}" Content="{StaticResource MinMark}" ToolTip="تصغير" AutomationProperties.Name="تصغير" Click="MinClick"/>
+    <Button Style="{StaticResource MinCaption}" Content="{StaticResource MinMark}" ToolTip="تصغير" AutomationProperties.Name="تصغير" Click="MinClick"/>
   </StackPanel>
 </UserControl>

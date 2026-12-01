@@ -26,18 +26,20 @@ internal sealed class LetterWindow:Window
         var root=new DockPanel();Content=root;
         var actions=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(12,6,12,6)};
         DockPanel.SetDock(actions,Dock.Top);root.Children.Add(actions);
-        void Action(string name,Action run){var b=new Button{Content=name,Margin=new Thickness(4),Padding=new Thickness(14,5,14,5)};b.Click+=(_,_)=>{try{error.Text="";run();}catch(Exception e){error.Text=e.Message;}};actions.Children.Add(b);}
-        Action("حفظ",()=>{var t=Read();validate(t);Result=t;DialogResult=true;});
-        var showPreview=new Button{Content="معاينة الكتاب",Margin=new Thickness(4),Padding=new Thickness(14,5,14,5)};
-        actions.Children.Add(showPreview);
-        showPreview.Click+=async (_,_)=>{
+        var save=MainWindow.ButtonFor("حفظ",()=>{
+            try{error.Text="";var t=Read();validate(t);Result=t;DialogResult=true;}
+            catch(Exception ex){error.Text=ex.Message;}
+        },FluentIcons.Save,true);
+        actions.Children.Add(save);
+        var showPreview=MainWindow.ButtonFor("معاينة الكتاب",async ()=>{
             try{
                 var t=Read();IsEnabled=false;error.Text="جارٍ إعداد المعاينة…";
                 var pdf=await Task.Run(()=>preview(t));
                 if(IsLoaded){error.Text="";IsEnabled=true;new ReportWindow(pdf){Owner=this,Title=PreviewCaption}.ShowDialog();}
             }catch(Exception e){error.Text=e.Message;}finally{IsEnabled=true;}
-        };
-        Action("إلغاء",()=>DialogResult=false);
+        },FluentIcons.Eye);
+        actions.Children.Add(showPreview);
+        actions.Children.Add(MainWindow.ButtonFor("إلغاء",()=>DialogResult=false));
         error.Margin=new Thickness(16,4,16,6);DockPanel.SetDock(error,Dock.Bottom);root.Children.Add(error);
         root.Children.Add(tabs);Tab("بيانات الكتاب");
         bool custom=kind=="custom",refund=kind=="refund";

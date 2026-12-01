@@ -1,7 +1,6 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Shell;
 
 namespace AnbarPayroll.Desktop;
 
@@ -14,20 +13,7 @@ public partial class MainWindow
             Height=Math.Min(570,ActualHeight*.94),MinWidth=360,MinHeight=300,UseLayoutRounding=true};
         dialog.SetResourceReference(BackgroundProperty,"DeskPaper");
         dialog.SetResourceReference(ForegroundProperty,"DeskInk");
-        WindowChrome.SetWindowChrome(dialog,new WindowChrome{CaptionHeight=46,GlassFrameThickness=new Thickness(0),
-            CornerRadius=(CornerRadius)dialog.FindResource("DeskWindowRadius"),
-            ResizeBorderThickness=SystemParameters.WindowResizeBorderThickness,UseAeroCaptionButtons=false});
-
         var layout=new DockPanel();
-        var header=new DockPanel{Height=46,FlowDirection=FlowDirection.LeftToRight};
-        var controls=new CaptionControls();
-        DockPanel.SetDock(controls,Dock.Left);header.Children.Add(controls);
-        var heading=Text(dialog.Title,16,true);heading.VerticalAlignment=VerticalAlignment.Center;
-        heading.FlowDirection=FlowDirection.RightToLeft;heading.Margin=new Thickness(8,0,18,0);
-        header.Children.Add(heading);
-        var cap=new Border{Child=header,BorderThickness=new Thickness(0,0,0,1)};
-        cap.SetResourceReference(Border.BackgroundProperty,"DeskRail");cap.SetResourceReference(Border.BorderBrushProperty,"DeskLine");
-        DockPanel.SetDock(cap,Dock.Top);layout.Children.Add(cap);
 
         var save=ButtonFor("حفظ",()=>dialog.DialogResult=true,FluentIcons.Save,true);
         var cancel=ButtonFor("إلغاء",()=>dialog.DialogResult=false);cancel.IsCancel=true;

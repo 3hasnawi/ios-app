@@ -82,7 +82,7 @@ public partial class MainWindow
                 if(!dialog.IsVisible)return;
                 feedback.Children.Clear();
                 var icon=Glyph(FluentIcons.Warning,besideText:true);
-                icon.SetResourceReference(TextBlock.ForegroundProperty,"SystemFillColorCautionBrush");
+                icon.SetResourceReference(Control.ForegroundProperty,"SystemFillColorCautionBrush");
                 feedback.Children.Add(Box(Column(Bar(icon,Text("تعذّر استيراد البيانات المحددة",15,true)),Text(ImportFailure(error),14))));
                 review.IsEnabled=true;
             }finally{inputs.IsEnabled=true;}

@@ -17,7 +17,7 @@ public partial class MainWindow
     static Button HomeAction(string title,Action action,string icon="",bool selected=false)
     {
         var button=ButtonFor(title,action,icon,selected);
-        if(icon.Length>0 && button.Content is StackPanel label && label.Children[0] is TextBlock glyph)
+        if(icon.Length>0 && button.Content is StackPanel label && label.Children[0] is CenteredIcon glyph)
             AlignBatchIcon(glyph);
         button.Padding=new Thickness(7,3,7,3);
         button.Margin=new Thickness(2);
@@ -216,7 +216,7 @@ public partial class MainWindow
             metrics.ColumnDefinitions.Add(new(){Width=new GridLength(weight,GridUnitType.Star)});
         TextBlock Metric(string label,string icon){
             var caption=Text(label,13);caption.SetResourceReference(TextBlock.ForegroundProperty,"DeskHeroText");
-            var glyph=Glyph(icon,besideText:true);AlignBatchIcon(glyph);glyph.SetResourceReference(TextBlock.ForegroundProperty,"DeskHeroText");
+            var glyph=Glyph(icon,besideText:true);AlignBatchIcon(glyph);glyph.SetResourceReference(Control.ForegroundProperty,"DeskHeroText");
             var value=Text("—",22,true);value.SetResourceReference(TextBlock.ForegroundProperty,"DeskHeroText");
             // نحجز عرضاً مساوياً للأيقونة في الطرف المقابل ليبقى الرقم تحت منتصف النص.
             caption.Margin=new Thickness(0,0,glyph.Width+IconLabelGap,0);
@@ -247,7 +247,7 @@ public partial class MainWindow
             var chip=HomeAction("الرتب · "+label,()=>{if(menu.HasItems)menu.IsOpen=true;});
             chip.Background=Brushes.Transparent;
             chip.BorderThickness=new Thickness(0);chip.SetResourceReference(Control.ForegroundProperty,"DeskHeroText");
-            var symbol=Glyph(icons[i],besideText:true);AlignBatchIcon(symbol);symbol.SetResourceReference(TextBlock.ForegroundProperty,"DeskHeroText");
+            var symbol=Glyph(icons[i],besideText:true);AlignBatchIcon(symbol);symbol.SetResourceReference(Control.ForegroundProperty,"DeskHeroText");
             var caption=Text(label,13);caption.SetResourceReference(TextBlock.ForegroundProperty,"DeskHeroText");
             count.SetResourceReference(TextBlock.ForegroundProperty,"DeskHeroText");count.Margin=new Thickness(4,0,4,0);
             var line=new StackPanel{Orientation=Orientation.Horizontal};
@@ -315,7 +315,7 @@ public partial class MainWindow
                 button.Resources["GlassButtonRadius"]=new CornerRadius(15);
                 var label=Text(name,14,true);label.TextAlignment=TextAlignment.Center;label.TextWrapping=TextWrapping.NoWrap;label.TextTrimming=TextTrimming.CharacterEllipsis;
                 var icon=Glyph(card.Icon);AlignBatchIcon(icon);
-                icon.FontSize=icon.Width=icon.Height=icon.LineHeight=24;
+                icon.FontSize=icon.Width=icon.Height=24;
                 icon.HorizontalAlignment=HorizontalAlignment.Left;
                 var row=new Grid();
                 row.ColumnDefinitions.Add(new(){Width=new GridLength(32)});

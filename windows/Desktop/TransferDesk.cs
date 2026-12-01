@@ -63,7 +63,7 @@ public partial class MainWindow
             var content=(Grid)tab.Content;
             var title=System.Windows.Automation.AutomationProperties.GetName(tab);
             content.Children[0].Visibility=compact?Visibility.Collapsed:Visibility.Visible;
-            content.ColumnDefinitions[0].Width=new GridLength(compact?0:((TextBlock)content.Children[0]).Width+IconLabelGap);
+            content.ColumnDefinitions[0].Width=new GridLength(compact?0:((CenteredIcon)content.Children[0]).Width+IconLabelGap);
             ((TextBlock)content.Children[1]).Text=compact?title switch{
                 CurrentTransfers=>"الشاملة",DeferredTransfers=>"المؤجلة",RefundTransfers=>"الإعادة",_=>"الكتب"
             }:title;
