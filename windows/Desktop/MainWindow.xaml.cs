@@ -571,6 +571,7 @@ public partial class MainWindow : Window
             Period.ApplyTemplate();
             UpdateLayout();
             var opener=(System.Windows.Controls.Primitives.ToggleButton)Period.Template.FindName("FieldToggle",Period);
+            if(opener.ClickMode!=ClickMode.Release)throw new InvalidDataException("يجب فتح قائمة الشهر عند اكتمال النقرة.");
             if(Math.Abs(opener.ActualHeight-BackButton.ActualHeight)>1)throw new InvalidDataException($"ارتفاع زر الشهر ({opener.ActualHeight}) لا يطابق زر الرجوع ({BackButton.ActualHeight}).");
             opener.SetCurrentValue(System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty,true);
             await Dispatcher.InvokeAsync(()=>UpdateLayout(),DispatcherPriority.ApplicationIdle);

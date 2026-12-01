@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using Microsoft.Win32;
 using A=SalaryDesktop.Core;
 
@@ -190,9 +191,26 @@ public partial class MainWindow
         };
         refundAction.Click+=async (_,_)=>{if(list.SelectedItem is Store.SearchResult hit)await SearchRefund(hit.Name,null,this);};
         list.ContextMenu=refundMenu;
+        Store.SearchResult? Hit(Point point)=>list.InputHitTest(point) is DependencyObject element &&
+            ItemsControl.ContainerFromElement(list,element) is DataGridRow {Item:Store.SearchResult hit} ? hit : null;
+        Store.SearchResult? pressed=null;
+        Point origin=default;
+        bool Dragged(Point p)=>Math.Abs(p.X-origin.X)>=SystemParameters.MinimumHorizontalDragDistance ||
+            Math.Abs(p.Y-origin.Y)>=SystemParameters.MinimumVerticalDragDistance;
+        list.PreviewMouseLeftButtonDown+=(_,e)=>{
+            origin=e.GetPosition(list);
+            pressed=Hit(origin);
+        };
+        list.PreviewMouseMove+=(_,e)=>{
+            if(pressed!=null && (e.LeftButton!=MouseButtonState.Pressed || Dragged(e.GetPosition(list))))pressed=null;
+        };
+        list.AddHandler(Mouse.PreviewMouseWheelEvent,new MouseWheelEventHandler((_,_)=>pressed=null),true);
+        list.MouseLeave+=(_,_)=>pressed=null;
         list.PreviewMouseLeftButtonUp+=async (_,e)=>{
-            if(e.OriginalSource is DependencyObject element && ItemsControl.ContainerFromElement(list,element) is DataGridRow {Item:Store.SearchResult hit})
-                await Open(hit);
+            var started=pressed;
+            pressed=null;
+            var point=e.GetPosition(list);
+            if(started!=null && !Dragged(point) && ReferenceEquals(started,Hit(point)))await Open(started);
         };
         list.PreviewKeyDown+=async (_,e)=>{
             if(e.Key==System.Windows.Input.Key.Enter && list.SelectedItem is Store.SearchResult hit){e.Handled=true;await Open(hit);}

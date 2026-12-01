@@ -188,7 +188,7 @@
       <Border Background="{StaticResource GlassSheen}" CornerRadius="7" IsHitTestVisible="False"/>
       <ToggleButton x:Name="FieldToggle" Style="{x:Null}" OverridesDefaultStyle="True"
                     HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Margin="0" Padding="0" BorderThickness="0"
-                    Height="{TemplateBinding Height}" Background="Transparent" Focusable="False" ClickMode="Press" IsTabStop="False"
+                    Height="{TemplateBinding Height}" Background="Transparent" Focusable="False" ClickMode="Release" IsTabStop="False"
                     IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
         <ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Border Background="Transparent"/></ControlTemplate></ToggleButton.Template>
       </ToggleButton>

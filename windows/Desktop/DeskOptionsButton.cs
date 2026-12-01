@@ -9,15 +9,40 @@ namespace AnbarPayroll.Desktop;
 public sealed class DeskOptionsButton : Button
 {
     DispatcherTimer? hover;
+    Point hoverOrigin;
     object? enteredItem;
     bool openingOnHover;
+
+    public DeskOptionsButton()
+    {
+        PreviewMouseDown+=(_,_)=>hover?.Stop();
+        AddHandler(Mouse.PreviewMouseWheelEvent, new MouseWheelEventHandler((_,_)=>hover?.Stop()), true);
+    }
 
     protected override void OnMouseEnter(MouseEventArgs e)
     {
         base.OnMouseEnter(e);
-        if (e.StylusDevice != null || Mouse.LeftButton != MouseButtonState.Released) return;
+        if (e.StylusDevice != null || e.LeftButton != MouseButtonState.Released || e.RightButton != MouseButtonState.Released) return;
         enteredItem = DataContext;
-        hover ??= new DispatcherTimer(TimeSpan.FromMilliseconds(350), DispatcherPriority.Input, OnHover, Dispatcher);
+        hoverOrigin=e.GetPosition(this);
+        var delay=TimeSpan.FromMilliseconds(Math.Max(700,SystemParameters.MouseHoverTime.TotalMilliseconds));
+        hover ??= new DispatcherTimer(delay, DispatcherPriority.Input, OnHover, Dispatcher);
+        hover.Start();
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if(hover?.IsEnabled!=true)return;
+        if(e.StylusDevice!=null || e.LeftButton!=MouseButtonState.Released || e.RightButton!=MouseButtonState.Released){
+            hover.Stop();
+            return;
+        }
+        var point=e.GetPosition(this);
+        if(Math.Abs(point.X-hoverOrigin.X)<=SystemParameters.MouseHoverWidth/2 &&
+           Math.Abs(point.Y-hoverOrigin.Y)<=SystemParameters.MouseHoverHeight/2)return;
+        hoverOrigin=point;
+        hover.Stop();
         hover.Start();
     }
 
@@ -25,7 +50,7 @@ public sealed class DeskOptionsButton : Button
     {
         hover!.Stop();
         if (IsLoaded && IsEnabled && IsMouseOver && Window.GetWindow(this)?.IsActive == true &&
-            Mouse.Captured == null && Mouse.LeftButton == MouseButtonState.Released && ReferenceEquals(DataContext, enteredItem))
+            Mouse.Captured == null && Mouse.LeftButton == MouseButtonState.Released && Mouse.RightButton == MouseButtonState.Released && ReferenceEquals(DataContext, enteredItem))
         {
             openingOnHover=true;
             try{OnClick();}finally{openingOnHover=false;}
