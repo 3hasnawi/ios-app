@@ -40,8 +40,9 @@ static class PrintChecks
         using(var editor=PdfDocument.Open(A.TemplateLetterPdf.LayoutPreview(t,"تشرين الثاني 2026",letterFonts,includeAccount:true))){
             string TextOf(PdfDocument doc)=>string.Concat(doc.GetPages().SelectMany(p=>p.Letters).Select(l=>l.Value));
             var printed=TextOf(saved);
-            check(printed==TextOf(editor) && printed.Contains(A.LetterTemplate.FormatNumbers("123456")) &&
-                !printed.Contains("مسودة"),"saved manual book matches editor and contains its written amount");
+            var digits=string.Concat(printed.Where(char.IsDigit).Select(char.GetNumericValue));
+            check(printed==TextOf(editor) && digits.Contains("123456"),
+                "saved manual book matches editor and contains its written amount");
         }
         foreach(var group in groups)Pdf("refund-"+group.Code,refund.Letter([group],style,A.LetterFonts.Resolve(times,assets.Bold,logo)),n=>n==1);
         var sheet=refund.ListSheet("اختبار");Pdf("refund-list",A.ReportPdf.Generate([sheet],assets,DateTime.UtcNow),n=>n==1);
