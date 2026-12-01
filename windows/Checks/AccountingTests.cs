@@ -207,6 +207,36 @@ static class AccountingTests
         }
         ImportWorkbook Inspect(string path){using var input=File.OpenRead(path);return ImportWorkbook.Inspect(input);}
         check(Inspect(xlsx).Kind==(ImportData.Salaries|ImportData.Deductions),"identify payroll and deductions together by worksheet columns");
+        check(Arabic.Period("رواتب ايلول",2026)==202609 && Arabic.Period("رواتب (أيلول_٢٠٢٥)",2026)==202509 &&
+            Arabic.Period("رواتب تشرين الثاني",2027)==202711 && Arabic.Period("رواتب نسخة 2",2026)==0 &&
+            Arabic.Period("أيلول تشرين الأول",2026)==0,"recognize the filename month and use the current year only when missing");
+        var selective=new Store(Path.Combine(dir,"selective"));
+        const string selectedPeriod="أيلول 2026";
+        selective.ApplyExcel(new(selectedPeriod,[new(selectedPeriod,"راتب سابق","","",19,null,null,null)],
+            [new(selectedPeriod,"استقطاع سابق","جهة سابقة",7,"","")],[]),selective.Active);
+        var salaries=selective.PreviewExcel(xlsx,selectedPeriod,ImportData.Salaries);
+        selective.ApplyExcel(salaries,selective.Active);
+        var afterSalaries=selective.Snapshot(selectedPeriod);
+        check(salaries.Deductions.Count==0 && afterSalaries.Employees.Count==3 && afterSalaries.Deductions.Single().Amount==7,
+            "salary-only import from a mixed workbook preserves stored deductions");
+        var cuts=selective.PreviewExcel(xlsx,selectedPeriod,ImportData.Deductions);
+        selective.ApplyExcel(cuts,selective.Active);
+        var afterCuts=selective.Snapshot(selectedPeriod);
+        check(cuts.Employees.Count==0 && afterCuts.Deductions.Count==4 && afterCuts.Employees.Select(e=>e.Net).SequenceEqual(afterSalaries.Employees.Select(e=>e.Net)),
+            "deductions-only import preserves the saved payroll");
+        using(var invalid=new XLWorkbook(xlsx)){
+            invalid.Worksheet("الرواتب").Cell(2,4).Value="قيمة غير رقمية";
+            var path=Path.Combine(dir,"mixed-invalid.xlsx");
+            invalid.SaveAs(path);
+            var previous=selective.Active;
+            try{selective.PreviewExcel(path,selectedPeriod);throw new Exception("accepted invalid salary");}
+            catch(InvalidDataException error){
+                check(error.Message.Contains("الرواتب") && error.Message.Contains("الصف 2") && error.Message.Contains("صافي الراتب") &&
+                    selective.Active==previous,"invalid selected worksheet reports the sheet, row and reason before saving");
+            }
+            check(selective.PreviewExcel(path,selectedPeriod,ImportData.Deductions).Deductions.Count==4,
+                "an invalid salary row does not block a deductions-only import");
+        }
         using(var single=new XLWorkbook(xlsx)){
             single.Worksheet("الرواتب").Delete();
             string path=Path.Combine(dir,"arbitrary.xlsx");single.SaveAs(path);

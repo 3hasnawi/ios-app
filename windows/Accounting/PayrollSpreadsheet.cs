@@ -65,7 +65,7 @@ public static class PayrollSpreadsheet
         return (name,net,net>=0?net:Find(normalized,Amounts,used));
     }
 
-    public static PayrollImportPreview Read(string path, string month)
+    public static PayrollImportPreview Read(string path, string month, bool includePayroll = true, bool includeDeductions = true)
     {
         if (MonthNames.SortKey(month) == 0) throw new InvalidDataException("حدد شهراً وسنة صالحين قبل استيراد الملف.");
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -95,6 +95,7 @@ public static class PayrollSpreadsheet
                         var (n,net,sum)=MonthlyColumns(normalized); if(n<0)continue;
                         var used=new HashSet<int>{n,sum};
                         if (sum < 0) { problems.Add(new(sheet, row, "وجد عمود الاسم دون صافي راتب أو مبلغ استقطاع.")); skip = true; break; }
+                        if (net >= 0 ? !includePayroll : !includeDeductions) { skip = true; break; }
                         if (net < 0 && Find(normalized, ["شهر", "الشهر", "month"], new HashSet<int>(), true) >= 0)
                         { problems.Add(new(sheet, row, "ملف استقطاعات متعدد الأشهر يحتاج مستورداً سنوياً؛ لم تُقرأ صفوفه.")); skip = true; break; }
                         name = n; amount = sum; payroll = net >= 0; headers = raw; rank = Find(normalized, Ranks, used);
@@ -176,7 +177,7 @@ public static class PayrollSpreadsheet
             file.Position = 0; if (!digest.AsSpan().SequenceEqual(SHA256.HashData(file))) throw new InvalidDataException("تغيّر الملف أثناء قراءته؛ لم تُغيّر البيانات.");
             return new(month, employees, deductions, problems);
         }
-        catch (Exception ex) when (ex is not IOException and not UnauthorizedAccessException)
-        { throw new InvalidDataException("تعذّر قراءة ملف الرواتب أو الاستقطاعات؛ لم تُغيّر البيانات.", ex); }
+        catch (Exception ex) when (ex is not InvalidDataException and not IOException and not UnauthorizedAccessException)
+        { throw new InvalidDataException("تعذّرت قراءة ملف Excel. افتحه وتحقّق من سلامته ثم احفظه بصيغة xlsx.", ex); }
     }
 }

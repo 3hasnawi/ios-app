@@ -40,3 +40,9 @@ for input in ["3500/7000", "3500 7000", "1,23", "inf", "nan", "1e999", "مبلغ
     precondition(ArabicText.number(from: input) == nil, "Ambiguous amount accepted")
 }
 print("Strict monetary input tests passed")
+
+precondition(MonthName.sortKey("رواتب ايلول", importYear: 2026) == 202609)
+precondition(MonthName.sortKey("رواتب (أيلول_٢٠٢٥)", importYear: 2026) == 202509)
+precondition(MonthName.sortKey("رواتب تشرين الثاني", importYear: 2027) == 202711)
+precondition(MonthName.sortKey("رواتب نسخة 2", importYear: 2026) == 0)
+precondition(MonthName.sortKey("أيلول تشرين الأول", importYear: 2026) == 0)

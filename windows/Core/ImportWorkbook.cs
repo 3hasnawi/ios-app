@@ -49,7 +49,8 @@ public sealed record ImportWorkbook(ImportData Kind,IReadOnlyList<A.StaffMember>
                 nonEmpty=true;
                 if(staffHeaders==null){
                     if(row>20)break;
-                    sheet=Identify(values);
+                    try{sheet=Identify(values);}
+                    catch(InvalidDataException e){throw new InvalidDataException($"ورقة «{reader.Name}» · الصف {row} · {e.Message}",e);}
                     if(sheet==ImportData.None)continue;
                     kind|=sheet;
                     if(sheet!=ImportData.Staff)break;

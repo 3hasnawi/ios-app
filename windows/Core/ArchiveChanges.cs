@@ -69,10 +69,15 @@ public sealed partial class Store
         return new(file,File.ReadAllText(Path.Combine(Path.GetDirectoryName(file)!,"archive.sha256")),manifest["version"]!.GetValue<int>(),months,emps,deductions,
             manifest["staff"]!.GetValue<int>(),accounts,ReadJson<List<A.ArchiveBook>>(zip,"books/index.json")??[],ReadLedgerSettings(zip,(int)manifest["version"]!));
     }
-    public A.PayrollImportPreview PreviewExcel(string file,string month)
+    public A.PayrollImportPreview PreviewExcel(string file,string month,ImportData parts=ImportData.Salaries|ImportData.Deductions)
     {
-        var p=A.PayrollSpreadsheet.Read(file,month);
-        if(p.Problems.Count!=0)throw new InvalidDataException(string.Join("\n",p.Problems.Take(10).Select(x=>$"{x.Sheet} · صف {x.Row} · {x.Message}")));
+        var p=A.PayrollSpreadsheet.Read(file,month,parts.HasFlag(ImportData.Salaries),parts.HasFlag(ImportData.Deductions));
+        if(p.Problems.Count>0){
+            var details=p.Problems.Take(10).Select(x=>x.Row>0?$"ورقة «{x.Sheet}» · الصف {x.Row} · {x.Message}":$"ورقة «{x.Sheet}» · {x.Message}");
+            string message=string.Join("\n",details);
+            if(p.Problems.Count>10)message+=$"\nعُرضت أول 10 ملاحظات من {p.Problems.Count}.";
+            throw new InvalidDataException(message);
+        }
         return p;
     }
     public void ApplyExcel(A.PayrollImportPreview preview,string? expected)

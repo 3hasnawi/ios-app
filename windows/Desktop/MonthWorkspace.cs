@@ -30,22 +30,9 @@ public partial class MainWindow
                     review=$"{ledger.Entries.Count:N0} قيد　·　المجموع {Arabic.Money(ledger.Entries.Sum(e=>(decimal)e.Amount))} دينار";
                     save=()=>store.ImportTrust(ledger,revision);
                 }else{
-                    kind=inspection.Kind switch{ImportData.Salaries=>"الرواتب",ImportData.Deductions=>"الاستقطاعات",_=>"الرواتب والاستقطاعات"};
-                    var key=Arabic.Period(Path.GetFileNameWithoutExtension(file));
-                    var field=new TextBox{Text=key>0?Arabic.Months[key%100-1]+" "+key/100:SelectedMonth?.Name??""};
-                    if(!Form("استيراد "+kind,Text(Path.GetFileName(file)),Labeled("الشهر والسنة",field,330)))return;
-                    int selected=A.MonthNames.SortKey(field.Text);
-                    if(selected==0)throw new InvalidDataException("اختر شهراً وسنة صالحين.");
-                    string month=months.FirstOrDefault(m=>m.Key==selected)?.Name??(Arabic.Months[selected%100-1]+" "+selected/100);
-                    var preview=await Task.Run(()=>store.PreviewExcel(file,month));
-                    var counts=new List<string>();
-                    if(preview.Employees.Count>0)counts.Add(preview.Employees.Count+" راتب");
-                    if(preview.Deductions.Count>0)counts.Add(preview.Deductions.Count+" استقطاع");
-                    var importImpact=preview.Employees.Count==0?"تُستبدل استقطاعات الشهر المحدد.":
-                        (preview.Deductions.Count>0?"تُستبدل رواتب الشهر المحدد واستقطاعاته.":"تُستبدل رواتب الشهر المحدد.")+
-                        $" يحتفظ التطبيق برواتب أحدث {Arabic.Eastern(Store.PayrollMonthLimit.ToString())} شهراً وباستقطاعات الأشهر السابقة.";
-                    if(!Form("مراجعة استيراد "+kind,Text(month+"　·　"+string.Join("　·　",counts)),Text(importImpact)))return;
-                    await Working(()=>store.ApplyExcel(preview,revision),"حُفظت بيانات "+kind+".",()=>{Reload();ShowPage("الرئيسية");},"import");
+                    var preview=ReviewPayrollFile(file,inspection.Kind);
+                    if(preview!=null)
+                        await Working(()=>store.ApplyExcel(preview,revision),"حُفظت بيانات "+preview.Month+".",()=>{Reload();ShowPage("الرئيسية");},"import");
                     return;
                 }
             }else if(extension is ".accdb" or ".mdb"){
@@ -59,7 +46,9 @@ public partial class MainWindow
             var impact=kind=="الأمانات"?"تُحدّث قيود الملف وتُحفظ أمانات الكاش والقيود المعدّلة والصرفيات وروابط الكتب المطابقة.":"سيحل محتوى هذا الملف محل "+kind+" المحفوظة.";
             if(!Form("استيراد "+kind,Text(Path.GetFileName(file)),Text(review,17,true),Text(impact)))return;
             await Working(save,"حُفظت "+kind+" في النسخة المحلية.",()=>{Reload();ShowPage("الإعدادات");},"import");
-        }catch(Exception e){Error(e);}
+        }catch(Exception e){
+            DeskMessage.Show(this,Path.GetFileName(file)+"\n"+ImportFailure(e),"تعذّر استيراد الملف",MessageBoxButton.OK,MessageBoxImage.Warning);
+        }
     }
     void ImportSigned()
     {

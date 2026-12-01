@@ -82,6 +82,9 @@ jobs:
       - name: Check automatic OneDrive trial sync with fictional devices
         run: node --test ci/onedrive_trial_test.cjs ci/saved_refund_sync_test.cjs
 
+      - name: Verify month recognition and payroll import rules
+        run: python3 ci/ios_safety_test/run.py
+
       - name: Select newest Xcode
         run: |
           ls -d /Applications/Xcode*.app

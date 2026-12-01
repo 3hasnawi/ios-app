@@ -317,8 +317,12 @@ nonisolated enum MonthName {
     }
 
     /// يفهم الأسماء العراقية والشامية (تشرين الاول، كانون الثاني...) والمصرية (أكتوبر، يناير...) والأرقام.
-    static func sortKey(_ label: String) -> Int {
-        let words = ArabicText.normalize(label)
+    static func sortKey(_ label: String) -> Int { sortKey(label, importYear: nil) }
+
+    static func sortKey(_ label: String, importYear: Int?) -> Int {
+        let normalized = ArabicText.normalize(label)
+        let words = (importYear == nil ? normalized : ArabicText.latinDigits(normalized)
+            .components(separatedBy: CharacterSet.alphanumerics.inverted).joined(separator: " "))
             .replacingOccurrences(of: "_", with: " ")
             .replacingOccurrences(of: "-", with: " ")
             .split(separator: " ").map(String.init)
@@ -332,13 +336,18 @@ nonisolated enum MonthName {
                 if n >= 1900 && n <= 2200 { year = n } else { numbers.append(n) }
             }
         }
+        if importYear != nil, words.contains(where: { word in
+            word.count >= 4 && word.allSatisfy(\.isNumber) && (year == nil || Int(word) != year)
+        }) { return 0 }
         for (i, word) in words.enumerated() {
             let pair = i + 1 < words.count ? word + " " + words[i + 1] : ""
             if let m = names[pair] ?? names[word] {
+                if importYear != nil, let month, month != m { return 0 }
                 month = m
-                break
+                if importYear == nil { break }
             }
         }
+        if month != nil && year == nil { year = importYear }
         if month == nil, let n = numbers.first(where: { (1...12).contains($0) }) {
             month = n
         }

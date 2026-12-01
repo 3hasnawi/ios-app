@@ -59,7 +59,7 @@ struct ImportCandidate: Identifiable {
     let staffCount: Int?
     let error: String?
     /// الشهر مفهوم من اسم الملف.
-    let monthDetected: Bool
+    var monthDetected: Bool
     /// كل صف يمثل شهراً مستخرجاً من ملف سنوي، ولا يمكن إعادة تعيينه لشهر آخر.
     var annualSource = false
     var existingAnnualDeductions = false
@@ -180,7 +180,7 @@ final class ImportCenter {
         var found: [ImportCandidate] = []
         for (index, url) in urls.enumerated() {
             let share = 1.0 / Double(urls.count)
-            let name = url.deletingPathExtension().lastPathComponent
+            let name = url.lastPathComponent
             let sink = progress.sink(Double(index) * share, Double(index + 1) * share, tr("قراءة \(name)", "Reading \(name)"))
             let ext = url.pathExtension.lowercased()
             if ext == "accdb" || ext == "mdb" {
@@ -327,18 +327,21 @@ final class ImportCenter {
         let words = label.replacingOccurrences(of: "_", with: " ").split(separator: " ").map(String.init)
         let kept = words.filter { !typeWords.contains(ArabicText.normalize($0)) }
         let cleaned = kept.isEmpty ? label : kept.joined(separator: " ")
-        let key = MonthName.sortKey(cleaned)
-        if key != 0, let match = existing.first(where: { $0.sortKey == key }) {
+        let key = MonthName.sortKey(cleaned, importYear: BankReconciliation.dayCalendar.component(.year, from: Date()))
+        guard key > 0 else { return ("", false) }
+        if let match = existing.first(where: { $0.sortKey == key }) {
             return (match.name, true)
         }
-        return (cleaned, key != 0)
+        let canonical = DeductionCalendar.label(key / 100, key % 100)
+        let sameLabel = ArabicText.normalize(ArabicText.latinDigits(cleaned)) == ArabicText.normalize(ArabicText.latinDigits(canonical))
+        return (sameLabel ? cleaned : canonical, true)
     }
 
     /// كل الأشهر المتاحة في قائمة الاختيار: المحفوظة والمقروءة من الملفات.
     var monthChoices: [String] {
         let saved = existingMonths().sorted { $0.sortKey > $1.sortKey }.map(\.name)
         var all = saved
-        for c in candidates where c.kind.needsMonth && !all.contains(c.month) { all.insert(c.month, at: 0) }
+        for c in candidates where c.kind.needsMonth && !c.month.isEmpty && !all.contains(c.month) { all.insert(c.month, at: 0) }
         return all
     }
 
@@ -379,7 +382,7 @@ final class ImportCenter {
     var deductionsWithoutPayroll: [String] {
         let saved = Dictionary(existingMonths().map { ($0.name, $0.employeeCount) }, uniquingKeysWith: { a, _ in a })
         let payrollMonths = Set(candidates.filter { $0.kind == .payroll || $0.kind == .payrollAndDeductions }.map(\.month))
-        return candidates.filter { $0.kind == .deductions && (saved[$0.month] ?? 0) == 0 && !payrollMonths.contains($0.month) }.map(\.month)
+        return candidates.filter { $0.kind == .deductions && !$0.month.isEmpty && (saved[$0.month] ?? 0) == 0 && !payrollMonths.contains($0.month) }.map(\.month)
     }
 
     var importableCount: Int { candidates.filter { $0.kind != .skip }.count }
@@ -414,6 +417,10 @@ final class ImportCenter {
         let jobs = candidates.filter { $0.kind != .skip }
             // الملف الجامع أولاً حتى لا يمحو ملفاً منفصلاً لنفس الشهر.
             .sorted { Self.order($0.kind) < Self.order($1.kind) }
+        guard !jobs.contains(where: { $0.kind.needsMonth && MonthName.sortKey($0.month) == 0 }) else {
+            message = tr("اختر الشهر والسنة لكل ملف قبل الاستيراد.", "Choose a month and year for each file before importing.")
+            return
+        }
         guard jobs.filter({ $0.kind == .salaryTrust }).count <= 1 else {
             message = tr("اختر ملف أمانات واحداً فقط؛ الملف الجديد يحدّث القيود المستوردة من ملف الأمانات.", "Choose only one trust spreadsheet; the new file updates the spreadsheet trust entries.")
             return
@@ -691,7 +698,7 @@ struct ImportReviewSheet: View {
                 }
                 .glassButtonStyle(prominent: true)
                 .buttonBorderShape(.capsule)
-                .disabled(center.importableCount == 0)
+                .disabled(center.importableCount == 0 || center.candidates.contains { $0.kind.needsMonth && $0.month.isEmpty })
                 .padding(.horizontal, 20)
                 .padding(.bottom, 8)
                 .accessibilityIdentifier("importAll")
@@ -711,6 +718,14 @@ struct ImportReviewSheet: View {
 private struct CandidateRow: View {
     @Binding var item: ImportCandidate
     let months: [String]
+    @State private var editingPeriod = false
+    @State private var selectedMonth = 1
+    @State private var selectedYear = BankReconciliation.dayCalendar.component(.year, from: Date())
+
+    private func choose(_ label: String) {
+        item.month = label
+        item.monthDetected = true
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -724,6 +739,17 @@ private struct CandidateRow: View {
                 Text(item.summary)
                     .font(.caption)
                     .foregroundStyle(item.error == nil ? Color.secondary : Color.red)
+                if let problems = item.result?.problems, !problems.isEmpty {
+                    Label(tr("ملاحظات فحص الملف", "File review notes"), systemImage: "exclamationmark.triangle")
+                        .font(.caption.bold()).foregroundStyle(.orange)
+                    ForEach(Array(problems.prefix(10).enumerated()), id: \.offset) { _, problem in
+                        Text(problem).font(.caption).textSelection(.enabled)
+                    }
+                    if problems.count > 10 {
+                        Text(tr("عُرضت أول ١٠ ملاحظات من \(Num.format(problems.count)).", "Showing the first 10 of \(problems.count) issues."))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 if item.annualSource {
                     let statuses = item.result?.deductions.filter { DeductionStatus.read($0.note, amount: $0.amount) != nil }.count ?? 0
                     Text(item.existingAnnualDeductions
@@ -752,15 +778,22 @@ private struct CandidateRow: View {
                         }
                         if item.kind.needsMonth && !item.annualSource {
                             Menu {
-                                Picker(tr("الشهر", "Month"), selection: $item.month) {
-                                    ForEach(months, id: \.self) { Text($0).tag($0) }
+                                Button(tr("اختيار شهر وسنة…", "Choose month and year…")) {
+                                    let key = MonthName.sortKey(item.month)
+                                    let today = BankReconciliation.dayCalendar.dateComponents([.month, .year], from: Date())
+                                    selectedMonth = key > 0 ? key % 100 : today.month!
+                                    selectedYear = key > 0 ? key / 100 : today.year!
+                                    editingPeriod = true
+                                }
+                                ForEach(months, id: \.self) { label in
+                                    Button(label) { choose(label) }
                                 }
                             } label: {
-                                chip(item.month, color: item.monthDetected ? .secondary : .red)
+                                chip(item.month.isEmpty ? tr("اختر الشهر", "Choose month") : item.month, color: item.monthDetected ? .secondary : .red)
                             }
                         }
                     }
-                    if item.kind.needsMonth && !item.monthDetected {
+                    if item.kind.needsMonth && item.month.isEmpty {
                         Text(tr("لم يُعرف الشهر من اسم الملف، اختره من القائمة.", "Couldn't tell the month from the file name; pick it."))
                             .font(.caption2)
                             .foregroundStyle(.red)
@@ -787,6 +820,33 @@ private struct CandidateRow: View {
             }
         }
         .padding(.vertical, 4)
+        .sheet(isPresented: $editingPeriod) {
+            NavigationStack {
+                Form {
+                    Picker(tr("الشهر", "Month"), selection: $selectedMonth) {
+                        ForEach(1...12, id: \.self) { Text(DeductionCalendar.months[$0 - 1]).tag($0) }
+                    }
+                    Picker(tr("السنة", "Year"), selection: $selectedYear) {
+                        ForEach(1900...2200, id: \.self) { Text(Num.digits(String($0))).tag($0) }
+                    }
+                }
+                .navigationTitle(tr("شهر البيانات", "Import period"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(tr("إلغاء", "Cancel")) { editingPeriod = false }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(tr("تم", "Done")) {
+                            let key = selectedYear * 100 + selectedMonth
+                            choose(months.first { MonthName.sortKey($0) == key } ?? DeductionCalendar.label(selectedYear, selectedMonth))
+                            editingPeriod = false
+                        }
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+        }
     }
 
     private func chip(_ title: String, color: Color) -> some View {
