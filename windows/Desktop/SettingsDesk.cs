@@ -2,6 +2,8 @@ using System.IO;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 
@@ -67,6 +69,18 @@ public partial class MainWindow
         for(int i=0;i<SettingsTitles.Length;i++)Add(SettingsTitles[i],icons[i],i);
         menu.Items.Add(new Separator());
         Add("كل الإعدادات",FluentIcons.Settings,null);
+        menu.Opened+=(_,_)=>{
+            if(!InterfaceMotion.Enabled ||
+               SettingsShortcut.Template.FindName("NavigationGlyph",SettingsShortcut) is not CenteredIcon gear)return;
+            var rotation=new RotateTransform();
+            gear.RenderTransformOrigin=new Point(.5,.5);
+            gear.RenderTransform=rotation;
+            rotation.BeginAnimation(RotateTransform.AngleProperty,
+                new DoubleAnimation(0,360,TimeSpan.FromMilliseconds(420)){
+                    EasingFunction=new CubicEase{EasingMode=EasingMode.EaseInOut},
+                    FillBehavior=FillBehavior.Stop
+                });
+        };
         SettingsShortcut.ContextMenu=menu;
         SettingsShortcut.Click+=(_,_)=>{if(!busy)DeskOptionsButton.Open(menu,SettingsShortcut);};
     }
