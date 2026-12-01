@@ -105,7 +105,7 @@
   <Grid.ColumnDefinitions><ColumnDefinition Width="40"/><ColumnDefinition Width="46"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
   <Button x:Name="SidebarToggle" Style="{StaticResource HeaderNavigationButton}" Content="{x:Static local:FluentIcons.PanelLeft}"
           Click="ToggleSidebar" ToolTip="طي القائمة الجانبية" AutomationProperties.Name="طي القائمة الجانبية"/>
-  <Button x:Name="BackButton" Grid.Column="1" Margin="6,0,0,0" Style="{StaticResource HeaderNavigationButton}" Content="{x:Static local:FluentIcons.ChevronLeft}"
+  <Button x:Name="BackButton" Grid.Column="1" Margin="6,0,0,0" Style="{StaticResource HeaderNavigationButton}" Content="{x:Static local:FluentIcons.ChevronRight}"
           Click="BackClick" IsEnabled="False" ToolTip="الرجوع" AutomationProperties.Name="الرجوع"/>
 </Grid>
 <TextBlock Foreground="{DynamicResource TextFillColorPrimaryBrush}" x:Name="PageTitle" Grid.Column="1" FontWeight="Bold" FontSize="{DynamicResource UiFont19}" TextAlignment="Center" VerticalAlignment="Center"/>
