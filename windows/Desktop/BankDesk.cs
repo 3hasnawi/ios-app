@@ -237,6 +237,11 @@ public partial class MainWindow
             Task<byte[]> Prepare()=>Task.Run(()=>A.ReconciliationPdf.Statement(p,A.TransferPreparation.Account(source),
                 p.IsConfirmed||totals.Funding>0&&totals.Balance==0,Fonts()));
             bool StillSelected()=>current()&&Period()?.Id==p.Id;
+            void EditPeriod(){
+                if(p.IsConfirmed || !StillSelected())return;
+                var editor=new ReconciliationEditor(p,month){Owner=this};
+                if(editor.ShowDialog()==true)_=Save(editor.ResultPeriod!);
+            }
             AddBatchAction(ops,OptionsButton(menu=>{
                 void Item(string label,string symbol,Action action,bool enabled=true){
                     var icon=Glyph(symbol);AlignBatchIcon(icon);
@@ -245,17 +250,15 @@ public partial class MainWindow
                 }
                 Item("فترة جديدة",FluentIcons.CalendarLtr,NewPeriod);
                 if(!p.IsConfirmed){
-                    Item("تعديل الفترة",FluentIcons.Edit,()=>{
-                        var editor=new ReconciliationEditor(p,month){Owner=this};
-                        if(editor.ShowDialog()==true)_=Save(editor.ResultPeriod!);
-                    });
+                    Item("تعديل الفترة",FluentIcons.Edit,EditPeriod);
                     Item("المبالغ المقترحة",FluentIcons.TextBulletListLtr,()=>_=AddSuggestion());
                     Item("تعديل الحركة",FluentIcons.Edit,()=>{if(table.SelectedItem is MovementView row)Edit(row.Item);},table.SelectedItem is MovementView);
                 }
                 Item(p.IsConfirmed?"إلغاء الاعتماد":"اعتماد الفترة",p.IsConfirmed?FluentIcons.LockOpen:FluentIcons.Checkmark,Confirm);
             },FluentIcons.MoreHorizontal));
             if(!p.IsConfirmed)AddBatchAction(ops,ButtonFor("إضافة حركة",()=>Edit(null),FluentIcons.Add,p.Movements.Count==0));
-            if(p.Movements.Count>0)AddBatchAction(ops,PreviewButton(title,Prepare,StillSelected,primary:true));
+            if(p.Movements.Count>0)AddBatchAction(ops,PreviewButton(title,Prepare,StillSelected,primary:true,
+                configurePreview:preview=>preview.AddStatementEdit(p.IsConfirmed,EditPeriod)));
         }
         picker.SelectionChanged+=(_,_)=>Guard(Draw);Draw();
 

@@ -313,13 +313,13 @@ struct BankReconciliationView: View {
             TextField(tr("الرتبة", "Rank"), text: Binding(get: { period.firstRank ?? "عقيد الشرطة" }, set: { period.firstRank = $0 }))
             TextField(tr("الاسم", "Name"), text: $period.memberFirst)
             TextField(tr("المنصب", "Position"), text: Binding(get: { period.firstPosition ?? "مدير قسم التدقيق والرقابة الداخلية" }, set: { period.firstPosition = $0 }))
-            TextField(tr("التاريخ", "Date"), text: Binding(get: { period.firstDate ?? BankReconciliation.signatureDate(period.end) }, set: { period.firstDate = $0 }))
+            LabeledContent(tr("تاريخ التوقيع عند إصدار الكشف", "Signature date at issue"), value: BankReconciliation.signatureDate(Date()))
         }
         Section(tr("عضو اللجنة الثاني · اليسار", "Second committee member · left")) {
             TextField(tr("الرتبة", "Rank"), text: Binding(get: { period.secondRank ?? "العميد" }, set: { period.secondRank = $0 }))
             TextField(tr("الاسم", "Name"), text: $period.memberSecond)
             TextField(tr("المنصب", "Position"), text: Binding(get: { period.secondPosition ?? "مدير الحسابات" }, set: { period.secondPosition = $0 }))
-            TextField(tr("التاريخ", "Date"), text: Binding(get: { period.secondDate ?? BankReconciliation.signatureDate(period.end) }, set: { period.secondDate = $0 }))
+            LabeledContent(tr("تاريخ التوقيع عند إصدار الكشف", "Signature date at issue"), value: BankReconciliation.signatureDate(Date()))
             Button(tr("حفظ بيانات اللجنة", "Save committee details"), systemImage: "checkmark.circle") { persist(period) }.disabled(!editable)
         }
         }.disabled(period.isConfirmed)

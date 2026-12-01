@@ -141,7 +141,8 @@ nonisolated enum BankReconciliationPDF {
             let tableTop = periodTop + periodHeight
             let rowTop = tableTop + headerHeight
             // يتبع كل سطر توقيع ارتفاع الخط فقط، مع احتساب التفاف المنصب الطويل.
-            let signatures = [BankReconciliation.signatureLines(period, first: true), BankReconciliation.signatureLines(period, first: false)]
+            let issuedAt = Date()
+            let signatures = [BankReconciliation.signatureLines(period, first: true, issuedAt: issuedAt), BankReconciliation.signatureLines(period, first: false, issuedAt: issuedAt)]
             var signatureHeights: [[CGFloat]] = []
             for values in signatures {
                 var heights: [CGFloat] = []

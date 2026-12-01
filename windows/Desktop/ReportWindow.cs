@@ -113,6 +113,17 @@ internal sealed class ReportWindow : Window
         Closed+=(_,_)=>{lifetime.Cancel();ready.TrySetResult(false);viewer.Dispose();Cleanup();};
     }
 
+    internal void AddStatementEdit(bool locked,Action edit)
+    {
+        var button=MainWindow.ButtonFor("تعديل الكشف",()=>{Close();edit();},FluentIcons.Edit);
+        button.IsEnabled=!locked;
+        if(locked){
+            button.ToolTip="ألغِ اعتماد الفترة من خيارات المطابقة لتعديل الكشف.";
+            ToolTipService.SetShowOnDisabled(button,true);
+        }
+        actions.Children.Add(button);actions.Visibility=Visibility.Visible;
+    }
+
     Button AddAction(string label,RoutedEventHandler handler)
     {
         var button=new Button{Content=label,MinWidth=104,MinHeight=36,Margin=new Thickness(4)};

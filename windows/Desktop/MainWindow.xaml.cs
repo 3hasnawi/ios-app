@@ -409,17 +409,17 @@ public partial class MainWindow : Window
                 throw new InvalidDataException("اختلت محاذاة تبويبات التحويلات وأوامرها.");
             return toolbar;
         }
-        static void CheckNativePreview(ReportWindow preview,bool expectExcel){
+        static void CheckNativePreview(ReportWindow preview,bool expectExcel,bool? editEnabled=null){
             var root=(FrameworkElement)preview.Content;
             var viewer=Controls<Microsoft.Web.WebView2.Wpf.WebView2>(root).Single();
             var uri=new Uri(viewer.CoreWebView2.Source);
             var buttons=Controls<Button>(root).ToArray();
             if(!uri.IsFile || !File.Exists(uri.LocalPath) || Path.GetExtension(uri.LocalPath)!=".pdf" ||
                 viewer.CoreWebView2.Settings.HiddenPdfToolbarItems!=Microsoft.Web.WebView2.Core.CoreWebView2PdfToolbarItems.None ||
-                (expectExcel ? buttons.Length!=1 || !buttons[0].IsEnabled || !Equals(buttons[0].Content,"حفظ Excel") : buttons.Length!=0))
+                (expectExcel ? buttons.Length!=1 || !buttons[0].IsEnabled || !Equals(buttons[0].Content,"حفظ Excel") : editEnabled.HasValue ? buttons.Length!=1 || AutomationProperties.GetName(buttons[0])!="تعديل الكشف" || buttons[0].IsEnabled!=editEnabled.Value : buttons.Length!=0))
                 throw new InvalidDataException("أوامر معاينة الكشف لا تطابق نوع المستند.");
         }
-        async Task CheckPreview(string caption="معاينة الكشف",bool expectExcel=false,Action? open=null,Action<ReportWindow>? capture=null){
+        async Task CheckPreview(string caption="معاينة الكشف",bool expectExcel=false,Action? open=null,Action<ReportWindow>? capture=null,bool? editEnabled=null){
             var finished=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var probe=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(100)};
             probe.Tick+=async (_,_)=>{
@@ -430,7 +430,7 @@ public partial class MainWindow : Window
                     if(!await preview.Ready.WaitAsync(TimeSpan.FromSeconds(40)))
                         throw new InvalidDataException("أُغلقت نافذة المعاينة قبل تحميل الملف.");
                     await Dispatcher.InvokeAsync(()=>preview.Activate(),DispatcherPriority.ApplicationIdle);
-                    CheckNativePreview(preview,expectExcel);
+                    CheckNativePreview(preview,expectExcel,editEnabled);
                     capture?.Invoke(preview);
                     var escape=new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(preview)!,Environment.TickCount,Key.Escape){RoutedEvent=Keyboard.KeyDownEvent};
                     preview.RaiseEvent(escape);
@@ -977,7 +977,7 @@ public partial class MainWindow : Window
                     items.Values.Any(item=>item.Icon is not TextBlock { Width:22,Height:22,FontSize:20 }))
                     throw new InvalidDataException("أوامر المطابقة أو أيقوناتها لا تطابق حالة الفترة.");
                 menu.IsOpen=false;
-                await CheckPreview();
+                await CheckPreview(editEnabled:editable);
             }
             if(grid!=null&&name!=EmployeePage)await LoadGrid();
             await Task.Delay(280);await Dispatcher.InvokeAsync(()=>UpdateLayout(),DispatcherPriority.ApplicationIdle);

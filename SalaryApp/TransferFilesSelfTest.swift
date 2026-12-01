@@ -124,7 +124,8 @@ import CoreText
         customSignatures.secondPosition = "منصب ثان"; customSignatures.secondDate = "7 / 2026"
         let signaturesRoundTrip = try BankReconciliation.decode(JSONEncoder().encode(BankReconciliation.Ledger(periods: [customSignatures])))
         try check(signaturesRoundTrip.periods == [customSignatures], "reconciliation committee details survive backup")
-        try check(BankReconciliation.signatureLines(customSignatures, first: true) == ["رتبة تجريبية", "اسم تجريبي أول", "منصب تجريبي", " / ٦ / ٢٠٢٦"], "reconciliation editable signature lines")
+        let issuedAt = BankReconciliation.dayCalendar.date(from: DateComponents(year: 2027, month: 1, day: 1))!
+        try check(BankReconciliation.signatureLines(customSignatures, first: true, issuedAt: issuedAt) == ["رتبة تجريبية", "اسم تجريبي أول", "منصب تجريبي", "١ / ١ / ٢٠٢٧"], "reconciliation uses the issue date even with a legacy saved signature date")
         let reconciliationSignaturePDF = try await BankReconciliationPDF.make(customSignatures, complete: true)
         defer { try? FileManager.default.removeItem(at: reconciliationSignaturePDF) }
         try check(PDFDocument(url: reconciliationSignaturePDF)?.pageCount == 1, "reconciliation custom signatures PDF")

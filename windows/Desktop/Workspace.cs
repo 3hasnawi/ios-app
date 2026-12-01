@@ -59,25 +59,28 @@ public partial class MainWindow
         string dir=Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
         return new(File.ReadAllBytes(Path.Combine(dir,"arial.ttf")),File.ReadAllBytes(Path.Combine(dir,"arialbd.ttf")),null);
     }
-    Button PreviewButton(string title,Func<Task<byte[]>> prepare,Func<bool>? current=null,string caption="معاينة الكشف",Func<byte[]>? excel=null,bool primary=false,Func<string>? archiveTitle=null)
+    Button PreviewButton(string title,Func<Task<byte[]>> prepare,Func<bool>? current=null,string caption="معاينة الكشف",Func<byte[]>? excel=null,bool primary=false,Func<string>? archiveTitle=null,Action<ReportWindow>? configurePreview=null)
     {
         Button button = ButtonFor(caption,()=>{}, FluentIcons.Eye,primary);
         button.Click += async (_,_) => {
             button.IsEnabled = false;
             try {
-                await ShowPreparedPreview(button,archiveTitle?.Invoke()??title,prepare,current,excel,archiveTitle!=null);
+                await ShowPreparedPreview(button,archiveTitle?.Invoke()??title,prepare,current,excel,archiveTitle!=null,configurePreview);
             } finally {
                 button.IsEnabled = true;
             }
         };
         return button;
     }
-    async Task ShowPreparedPreview(FrameworkElement anchor,string title,Func<Task<byte[]>> prepare,Func<bool>? current,Func<byte[]>? excel=null,bool archiveCopy=false)
+    async Task ShowPreparedPreview(FrameworkElement anchor,string title,Func<Task<byte[]>> prepare,Func<bool>? current,Func<byte[]>? excel=null,bool archiveCopy=false,Action<ReportWindow>? configurePreview=null)
     {
         try{
             var bytes=await prepare();
-            if(anchor.IsLoaded && (current?.Invoke()??true))
-                new ReportWindow(bytes,title,excel:excel,archiveCopy:archiveCopy){Owner=Window.GetWindow(anchor)}.ShowDialog();
+            if(anchor.IsLoaded && (current?.Invoke()??true)){
+                var preview=new ReportWindow(bytes,title,excel:excel,archiveCopy:archiveCopy){Owner=Window.GetWindow(anchor)};
+                configurePreview?.Invoke(preview);
+                preview.ShowDialog();
+            }
         }catch(Exception ex){if(anchor.IsLoaded && (current?.Invoke()??true))Error(ex);}
     }
     async Task SaveFile(string name,string ext,Func<byte[]> generate,Action? record=null,Action? finish=null,Window? owner=null)

@@ -28,8 +28,8 @@ public partial class ReconciliationEditor : Window
         InitializeComponent(); period = existing; TitleText.Text = existing is null ? "فترة مطابقة جديدة" : "تعديل الفترة واللجنة";
         HintText.Text = "ابدأ بتمويل الشهر السابق وانتهِ قبل التمويل الجديد.";
         var committee = (existing ?? template)?.Committee;
-        FirstRank.Text = committee?.FirstRank ?? ""; FirstPosition.Text = committee?.FirstPosition ?? ""; FirstDate.Text = existing?.Committee?.FirstDate ?? "";
-        SecondRank.Text = committee?.SecondRank ?? ""; SecondPosition.Text = committee?.SecondPosition ?? ""; SecondDate.Text = existing?.Committee?.SecondDate ?? "";
+        FirstRank.Text = committee?.FirstRank ?? ""; FirstPosition.Text = committee?.FirstPosition ?? ""; FirstDate.Text = BankReconciliation.SignatureDate(BankReconciliation.SignatureDay(DateTimeOffset.UtcNow));
+        SecondRank.Text = committee?.SecondRank ?? ""; SecondPosition.Text = committee?.SecondPosition ?? ""; SecondDate.Text = FirstDate.Text;
         FirstLabel.Text = "شهر الرواتب المطابَق"; First.Text = existing?.Month ?? suggestedMonth; DateLabel.Text = "بداية الفترة · تاريخ التمويل";
         Date.SelectedDate = existing?.Start.ToDateTime(TimeOnly.MinValue) ?? DateTime.Today;
         EndDate.SelectedDate = existing?.End.ToDateTime(TimeOnly.MinValue) ?? DateTime.Today;
@@ -58,7 +58,7 @@ public partial class ReconciliationEditor : Window
             {
                 if (EndDate.SelectedDate is not DateTime end) throw new InvalidDataException("اختر نهاية الفترة.");
                 static string? Optional(string text) => text.Trim() is { Length: > 0 } value ? value : null;
-                var committee = new BankCommittee(Optional(FirstRank.Text), Optional(FirstPosition.Text), Optional(FirstDate.Text), Optional(SecondRank.Text), Optional(SecondPosition.Text), Optional(SecondDate.Text),
+                var committee = new BankCommittee(Optional(FirstRank.Text), Optional(FirstPosition.Text), period?.Committee?.FirstDate, Optional(SecondRank.Text), Optional(SecondPosition.Text), period?.Committee?.SecondDate,
                     period?.Committee?.DefaultsInitialized ?? (MemberFirst.Text.Trim().Length + MemberSecond.Text.Trim().Length > 0 ? (bool?)true : null));
                 var value = new BankPeriod(period?.Id ?? Guid.NewGuid(), First.Text.Trim(), DateOnly.FromDateTime(date), DateOnly.FromDateTime(end), ParseAmount(Opening.Text), MemberFirst.Text.Trim(), MemberSecond.Text.Trim(), period?.AcceptedContractMissing, period?.AcceptedContractAmount, period?.Movements ?? [],
                     committee, period?.ConfirmedAt, period?.Extra);

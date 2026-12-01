@@ -16,16 +16,6 @@ public static class ReconciliationPdf
     }
     private static string ShapeRun(string run) => run.Any(c => c is >= '٠' and <= '٩' or >= '۰' and <= '۹') && !run.Any(char.IsAsciiLetter)
         ? string.Concat(run.EnumerateRunes().Reverse()) : run;
-    private static (string Month, string Year)? SignatureMonthYear(string date)
-    {
-        var fields = date.Trim(' ', '/').Split('/', StringSplitOptions.TrimEntries);
-        if (fields.Length != 2) return null;
-        static bool IsYear(string field) => field.Length == 4 && field.All(char.IsDigit);
-        var (month, year) = IsYear(fields[0]) ? (fields[1], fields[0]) : (fields[0], fields[1]);
-        if (!IsYear(year) || MonthNames.SortKey(month + " " + year) == 0) return null;
-        return (month, year);
-    }
-
     internal static float Width(string text, SKShaper shaper, SKPaint paint) => Runs(text).Sum(run => shaper.Shape(ShapeRun(run), paint).Width);
     internal static void DrawRight(SKCanvas canvas, SKShaper shaper, SKPaint paint, string text, float right, float y)
     {
@@ -75,7 +65,7 @@ public static class ReconciliationPdf
     /// كشف مطابقة حساب البنك: ترويسة الوزارة يميناً، العنوان والفترة في الوسط، وبيانات الحساب أسفلهما على سطرين في وسط الصفحة
     /// ثم جدول الحركات وتوقيع عضوي اللجنة (عريض 14) في آخر صفحة.
     /// complete = false يضيف «مسودة · المطابقة غير مكتملة».
-    public static byte[] Statement(BankPeriod period, BankAccountDetails account, bool complete, ReportAssets assets)
+    public static byte[] Statement(BankPeriod period, BankAccountDetails account, bool complete, ReportAssets assets, DateTimeOffset? issuedAt=null)
     {
         var totals = BankReconciliation.Calculate(period);
         if (totals.Lines.Count == 0) throw new InvalidDataException("لا توجد حركات لعرضها في الكشف.");
@@ -130,7 +120,8 @@ public static class ReconciliationPdf
         var tableTop = periodTop + periodHeight; var rowTop = tableTop + HeaderHeight;
 
         // أسطر التوقيع متتابعة بارتفاع الخط نفسه، دون هوامش إضافية بين الأسطر.
-        var signatures = new[] { BankReconciliation.SignatureLines(period, true), BankReconciliation.SignatureLines(period, false) };
+        var signatureDay=BankReconciliation.SignatureDay(issuedAt??DateTimeOffset.UtcNow);
+        var signatures = new[] { BankReconciliation.SignatureLines(period, true,signatureDay), BankReconciliation.SignatureLines(period, false,signatureDay) };
         var signatureLayout = signatures.Select(lines => lines.Select(text =>
         {
             if (text.Any(char.IsControl)) throw new InvalidDataException("بيانات التوقيع غير صالحة.");
@@ -265,20 +256,17 @@ public static class ReconciliationPdf
                         {
                             var (lines, height) = fields[field];
                             var rect = SKRect.Create(x, signatureY, SignatureWidth, height);
-                            if (field == fields.Length - 1 && lines.Count == 1 && SignatureMonthYear(lines[0]) is { } date)
+                            if (field == fields.Length - 1)
                             {
-                                // نرسم أجزاء التاريخ منفصلة كي لا يعامل محرك النص الشهر والسنة كرقم واحد.
-                                float monthWidth = W(date.Month, signatureFont), yearWidth = W(date.Year, signatureFont);
-                                float slashWidth = W("/", signatureFont);
-                                float gap = W(" ", signatureFont);
-                                float left = rect.MidX - (monthWidth + yearWidth + 2 * slashWidth + 3 * gap) / 2;
-                                Draw([date.Year], signatureFont, SKRect.Create(left, signatureY, yearWidth, height), 1);
-                                left += yearWidth + gap;
-                                Draw(["/"], signatureFont, SKRect.Create(left, signatureY, slashWidth, height), 1);
-                                left += slashWidth + gap;
-                                Draw([date.Month], signatureFont, SKRect.Create(left, signatureY, monthWidth, height), 1);
-                                left += monthWidth + gap;
-                                Draw(["/"], signatureFont, SKRect.Create(left, signatureY, slashWidth, height), 1);
+                                // نرسم أجزاء تاريخ التوقيع باتجاه القراءة العربي مع حفظ ترتيب أرقام كل جزء.
+                                var parts=lines.Single().Split(' ',StringSplitOptions.RemoveEmptyEntries).Reverse().ToArray();
+                                float gap=W(" ",signatureFont);
+                                float left=rect.MidX-(parts.Sum(part=>W(part,signatureFont))+(parts.Length-1)*gap)/2;
+                                foreach(var part in parts){
+                                    float width=W(part,signatureFont);
+                                    Draw([part],signatureFont,SKRect.Create(left,signatureY,width,height),1);
+                                    left+=width+gap;
+                                }
                             }
                             else Draw(lines, signatureFont, rect, 1);
                             signatureY += height;

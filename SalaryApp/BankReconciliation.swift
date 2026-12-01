@@ -87,29 +87,16 @@ nonisolated enum BankReconciliation {
         }
         return value
     }
-    static func signatureLines(_ period: Period, first: Bool) -> [String] {
-        func displayDate(_ saved: String?) -> String {
-            let value = saved ?? signatureDate(period.end)
-            var parts = value.trimmingCharacters(in: CharacterSet(charactersIn: " /"))
-                .components(separatedBy: "/").map { $0.trimmingCharacters(in: .whitespaces) }
-            func isYear(_ field: String) -> Bool { field.count == 4 && field.allSatisfy(\.isNumber) }
-            if parts.count == 3 {
-                let yearFirst = isYear(parts[0])
-                if let day = Int(ArabicText.latinDigits(parts[yearFirst ? 2 : 0])), (1...31).contains(day) {
-                    parts.remove(at: yearFirst ? 2 : 0)
-                }
-            }
-            let key = parts.count == 2 && parts.contains(where: isYear) ? MonthName.sortKey(parts.joined(separator: " ")) : 0
-            return ReportSheet.easternDigits(key == 0 ? value : " / \(key % 100) / \(key / 100)")
-        }
+    static func signatureLines(_ period: Period, first: Bool, issuedAt: Date) -> [String] {
+        let date = signatureDate(issuedAt)
         if first {
             return [period.firstRank ?? "عقيد الشرطة", period.memberFirst,
                     period.firstPosition ?? "مدير قسم التدقيق والرقابة الداخلية",
-                    displayDate(period.firstDate)]
+                    date]
         }
         return [period.secondRank ?? "العميد", period.memberSecond,
                 period.secondPosition ?? "مدير الحسابات",
-                displayDate(period.secondDate)]
+                date]
     }
     struct Ledger: Codable, Sendable {
         var version = 1
@@ -203,8 +190,8 @@ nonisolated enum BankReconciliation {
         return result
     }
     static func signatureDate(_ date: Date) -> String {
-        let components = dayCalendar.dateComponents([.month, .year], from: date)
-        return ReportSheet.easternDigits(" / \(components.month ?? 0) / \(components.year ?? 0)")
+        let components = dayCalendar.dateComponents([.day, .month, .year], from: date)
+        return ReportSheet.easternDigits("\(components.day ?? 0) / \(components.month ?? 0) / \(components.year ?? 0)")
     }
     static func contains(_ value: Date, in period: Period) -> Bool {
         let date = day(value)
