@@ -219,7 +219,9 @@ public partial class MainWindow : Window
         if(name==FundingName){workPageLoad=OpenExpenses();return;}
         if(name is "التحويلات" or TransfersName)name=CurrentTransfers;
         if(name is DeductionsName or EmployeePage or HistoryPage)name=AgencyPage;
-        Period.Visibility=name==AgencyPage?Visibility.Hidden:Visibility.Visible;
+        LedgerPeriodHost.Children.Clear();
+        LedgerPeriodHost.Visibility=name==AgencyPage?Visibility.Visible:Visibility.Collapsed;
+        Period.Visibility=name==AgencyPage?Visibility.Collapsed:Visibility.Visible;
         CloseKeyboardSearch();
         if(name=="الرئيسية")pageHistory.Clear();
         else if(page!=name && !goingBack)pageHistory.Push(page);
@@ -1065,7 +1067,7 @@ public partial class MainWindow : Window
                             var inputs=row is BatchToolbarGrid ? Controls<Control>(row.Children[0]).Where(c=>c is ComboBox or DatePicker) : row.Children.OfType<StackPanel>().SelectMany(field=>field.Children.OfType<Control>());
                             if(grid!=null && page==AgencyPage){
                                 var ledgerFields=inputs.ToArray();
-                                if(ledgerFields.Length!=4 || ledgerFields.Any(c=>Math.Abs(c.ActualHeight-38)>1))
+                                if(ledgerFields.Length!=2 || ledgerFields.Any(c=>Math.Abs(c.ActualHeight-38)>1))
                                     throw new InvalidDataException("اختل ارتفاع أحد عناصر شريط سجل القيود.");
                                 inputs=ledgerFields;
                             }
@@ -1111,7 +1113,12 @@ public partial class MainWindow : Window
             await Dispatcher.InvokeAsync(UpdateLayout,DispatcherPriority.ApplicationIdle);
             if(BodyViewport.ScrollableWidth>1 || BodyViewport.ScrollableHeight>1 || grid.ActualHeight<36)
                 throw new InvalidDataException("لم يتكيف سجل الاستقطاعات مع النافذة الصغيرة.");
-            foreach(var item in new FrameworkElement[]{search!,agency,year!,monthFilter!,export!,ledgerTotal,ledgerPeople,ledgerCount}){
+            foreach(var picker in new[]{monthFilter!,year!}){
+                if(!picker.IsVisible || !LedgerPeriodHost.IsAncestorOf(picker) || picker.ActualWidth<42 ||
+                    ScreenBounds(picker).Bottom>ScreenBounds(CanvasArea).Top || Period.IsVisible)
+                    throw new InvalidDataException("موضع فترة الاستقطاعات خارج الشريط العلوي.");
+            }
+            foreach(var item in new FrameworkElement[]{search!,agency,export!,ledgerTotal,ledgerPeople,ledgerCount}){
                 var bounds=item.TransformToAncestor(CanvasArea).TransformBounds(new Rect(item.RenderSize));
                 // الرقم المفرد يأخذ عرضه الطبيعي، أما حقول الاختيار فتحتاج مساحة للتفاعل.
                 double minimumWidth=item is TextBlock number ? number.DesiredSize.Width-number.Margin.Left-number.Margin.Right : 42;
