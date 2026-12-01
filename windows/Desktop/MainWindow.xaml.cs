@@ -38,7 +38,7 @@ public partial class MainWindow : Window
         ("التحويلات",FluentIcons.ArrowSwap,FluentIcons.ArrowSwapFilled),
         ("كشف البنك",FluentIcons.BuildingBank,FluentIcons.BuildingBankFilled),
         (ArchiveName,FluentIcons.FolderOpen,FluentIcons.FolderOpenFilled),
-        ("الإعدادات",FluentIcons.Settings,FluentIcons.SettingsFilled)];
+        (DirectoryName,FluentIcons.Payment,FluentIcons.PaymentFilled)];
     private static readonly (string Name,string Desc,string Icon)[] Cards=[
         ("جهات التنفيذ","القيود والمبالغ حسب الجهة",FluentIcons.Building),("كشف استقطاعات منتسب","الجهة والإضبارة والفترة",FluentIcons.Person),
         ("بحث الاستقطاعات","البحث والتصفية في سجل القيود",FluentIcons.Search),("كشف البنك","فترات المطابقة المحفوظة",FluentIcons.BuildingBank),
@@ -99,6 +99,8 @@ public partial class MainWindow : Window
             button.Click+=(_,_)=>ShowPage(section.Name);
             Nav.Children.Add(button);
         }
+        SettingsShortcut.DataContext=new { Icon=FluentIcons.Settings, Filled=FluentIcons.SettingsFilled };
+        SettingsShortcut.Click+=(_,_)=>ShowPage("الإعدادات");
         SizeChanged+=(_,_)=>AdaptNavigation();
         debounce.Tick+=async (_,_)=>{debounce.Stop();await LoadGrid();};
         PreviewKeyDown+=(_,e)=>{
@@ -198,13 +200,13 @@ public partial class MainWindow : Window
         else if(page!=name && !goingBack)pageHistory.Push(page);
         subpageBack=null;UpdateBackButton();
         query?.Cancel();generation++;debounce.Stop();page=name;
-        PageTitle.Text=name switch{AgencyPage=>DeductionsName,TransfersName=>"التحويلات",_=>name};CanvasArea.Children.Clear();grid=null;
+        PageTitle.Text=name switch{AgencyPage=>DeductionsName,TransfersName=>"التحويلات",DirectoryName=>DirectoryTitle,_=>name};CanvasArea.Children.Clear();grid=null;
         bool fitViewport=name is "الرئيسية" or "الإعدادات" or AgencyPage;
         CanvasArea.MinWidth=fitViewport?0:628;
         CanvasArea.MinHeight=fitViewport?0:400;
         UpdateTransferTabs(name);
         string active=name switch{AgencyPage=>DeductionsName,TransfersName or CurrentTransfers or DeferredTransfers or RefundTransfers or CustomBooks=>"التحويلات",_=>name};
-        foreach(var button in Nav.Children.OfType<Button>()){
+        foreach(var button in Nav.Children.OfType<Button>().Append(SettingsShortcut)){
             bool current=Equals(button.Content,active);
             button.Style=(Style)FindResource(current?"CurrentNavigationRow":"NavigationRow");
             AutomationProperties.SetItemStatus(button,current?"القسم الحالي":"");
@@ -214,14 +216,28 @@ public partial class MainWindow : Window
         if(name=="الرئيسية")homeLoad=Home();else if(name=="الإعدادات")Settings();else if(name==DirectoryName)workPageLoad=ShowAccountDirectory();else if(name=="كشف البنك")Bank();else if(WorkPages.Contains(name)||IsTransferPage(name))workPageLoad=WorkPage(name);else if(name==ArchiveName)Books();else if(name==AgencyPage)DeductionGrid(review);
         InterfaceMotion.Reveal(CanvasArea);
     }
+    bool wideSidebarCollapsed, narrowSidebarExpanded;
+    bool NarrowWindow=>ActualWidth<1050;
+    bool SidebarCollapsed=>NarrowWindow?!narrowSidebarExpanded:wideSidebarCollapsed;
+
+    void ToggleSidebar(object sender,RoutedEventArgs e)
+    {
+        if(NarrowWindow)narrowSidebarExpanded=!narrowSidebarExpanded;
+        else wideSidebarCollapsed=!wideSidebarCollapsed;
+        AdaptNavigation();
+    }
+
     void AdaptNavigation()
     {
-        bool compact=ActualWidth<1050;
+        bool compact=SidebarCollapsed;
         NavColumn.Width=new GridLength(compact?62:224);
-        Brand.Visibility=NavFoot.Visibility=compact?Visibility.Collapsed:Visibility.Visible;
+        var action=compact?"توسيع القائمة الجانبية":"طي القائمة الجانبية";
+        SidebarToggle.ToolTip=action;
+        AutomationProperties.SetName(SidebarToggle,action);
+        Brand.Visibility=compact?Visibility.Collapsed:Visibility.Visible;
         SidePanel.Padding=compact?new Thickness(3,12,3,8):new Thickness(13,22,13,14);
-        BodyViewport.Margin=compact?new Thickness(6):new Thickness(26,22,26,10);
-        AccountDirectoryButton.Content=compact?"IBAN":"حسابات IBAN";
+        BodyViewport.Margin=NarrowWindow?new Thickness(6):new Thickness(26,22,26,10);
+        SettingsShortcut.HorizontalAlignment=compact?HorizontalAlignment.Center:HorizontalAlignment.Left;
         foreach(var button in Nav.Children.OfType<Button>()){
             button.Tag=compact?"Compact":null;
             button.ToolTip=compact?AutomationProperties.GetName(button):null;
@@ -405,19 +421,30 @@ public partial class MainWindow : Window
         }
         void CheckBackPosition(bool enabled){
             UpdateLayout();
+            var toggleBounds=ScreenBounds(SidebarToggle);
             var backLeft=BackButton.PointToScreen(new Point());
             var backRight=BackButton.PointToScreen(new Point(BackButton.ActualWidth,0));
             var sideLeft=SidePanel.PointToScreen(new Point());
             var sideRight=SidePanel.PointToScreen(new Point(SidePanel.ActualWidth,0));
-            double gap=(Math.Min(sideLeft.X,sideRight.X)-Math.Max(backLeft.X,backRight.X))/VisualTreeHelper.GetDpi(this).DpiScaleX;
-            if(!BackButton.IsVisible || BackButton.IsEnabled!=enabled || Math.Abs(BackButton.ActualWidth-40)>1 || Math.Abs(gap-8)>1)
+            double scale=VisualTreeHelper.GetDpi(this).DpiScaleX;
+            double edgeGap=(Math.Min(sideLeft.X,sideRight.X)-toggleBounds.Right)/scale;
+            double gap=(toggleBounds.Left-Math.Max(backLeft.X,backRight.X))/scale;
+            if(!BackButton.IsVisible || BackButton.IsEnabled!=enabled || Math.Abs(BackButton.ActualWidth-40)>1 || Math.Abs(gap-6)>1 || Math.Abs(edgeGap-8)>1)
                 throw new InvalidDataException("تغيّر موضع زر الرجوع أو حالته في شريط العنوان.");
         }
         void CheckNavigationRows(bool compact){
             UpdateLayout();
             var buttons=Nav.Children.OfType<Button>().ToArray();
-            if(buttons.Count(b=>AutomationProperties.GetItemStatus(b)=="القسم الحالي")!=1)
+            if(buttons.Append(SettingsShortcut).Count(b=>AutomationProperties.GetItemStatus(b)=="القسم الحالي")!=1)
                 throw new InvalidDataException("تعذّر تمييز القسم الحالي في القائمة.");
+            var settingsBounds=ScreenBounds(SettingsShortcut);
+            var sideBounds=ScreenBounds(SidePanel);
+            var dpi=VisualTreeHelper.GetDpi(this);
+            double sideGap=(sideBounds.Right-settingsBounds.Right)/dpi.DpiScaleX;
+            if(!SettingsShortcut.IsVisible || sideGap>(compact?10:15) ||
+                (sideBounds.Bottom-settingsBounds.Bottom)/dpi.DpiScaleY>16 ||
+                SettingsShortcut.Template.FindName("Label",SettingsShortcut) is not TextBlock {IsVisible:false})
+                throw new InvalidDataException("يجب أن يظهر ترس الإعدادات وحده في أسفل يمين القائمة.");
             double? alignedIcon=null;
             foreach(var button in buttons){
                 var label=(TextBlock)button.Template.FindName("Label",button);
@@ -455,10 +482,10 @@ public partial class MainWindow : Window
         foreach(var (name,file) in new[]{("الرئيسية","home"),(DeductionsName,"deductions"),(EmployeePage,"employee-search"),("التحويلات","transfers"),("كشف البنك","bank"),("الإعدادات","settings"),(ArchiveName,"archive"),(CurrentTransfers,"transfer-files"),(FundingName,"funding"),(AuditName,"audit"),(SearchName,"search"),("إعادة المبالغ","refunds"),(TrustName,"trusts"),(DeferredTransfers,"deferred-transfers"),(HealthName,"health"),(FundName,"fund"),(FoodName,"food")}){
             if(name==DeductionsName){
                 var order=Nav.Children.OfType<Button>().Select(AutomationProperties.GetName).ToList();
-                if(order.IndexOf(ArchiveName)!=order.IndexOf("الإعدادات")-1 || order.IndexOf(DeductionsName)!=1)throw new InvalidDataException("ترتيب قسم الاستقطاعات غير صحيح.");
+                if(order.Contains("الإعدادات") || order.Last()!=DirectoryName || order[^2]!=ArchiveName || order.IndexOf(DeductionsName)!=1)throw new InvalidDataException("ترتيب قسم الاستقطاعات غير صحيح.");
                 Click(Nav,DeductionsName);
                 CheckBackPosition(true);
-                CheckNavigationRows(ActualWidth<1050);
+                CheckNavigationRows(SidebarCollapsed);
                 var today=DateTime.Today;
                 if(Current().Year!=today.Year || Current().Month!=today.Month || Current().Agency!="")
                     throw new InvalidDataException("لم يفتح السجل على شهر الحاسبة وكل الجهات.");
@@ -659,7 +686,7 @@ public partial class MainWindow : Window
                 if(name is HealthName or FundName or FoodName){
                     initializing=true;Period.SelectedItem=months.Single(m=>m.Key==202610);initializing=false;
                 }
-                ShowPage(name);
+                if(name=="الإعدادات")Click(SidePanel,name);else ShowPage(name);
                 if(WorkPages.Contains(name))await workPageLoad;
             }
             if(name==FoodName){
@@ -671,6 +698,7 @@ public partial class MainWindow : Window
             }
             if(name=="الإعدادات"){
                 UpdateLayout();
+                CheckNavigationRows(SidebarCollapsed);
                 var cards=CanvasArea.Children.OfType<Grid>().Single();
                 var sections=cards.Children.OfType<Border>().ToArray();
                 var section=cards.Children.OfType<ComboBox>().Single();
@@ -950,7 +978,12 @@ public partial class MainWindow : Window
             }
             CaptureWindow((FrameworkElement)Content,file);
         }
-        AccountDirectoryButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        bool wasCollapsed=SidebarCollapsed;
+        SidebarToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Click(Nav,DirectoryName);
+        CheckNavigationRows(!wasCollapsed);
+        SidebarToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        CheckNavigationRows(wasCollapsed);
         await workPageLoad;
         var accountGrid=Controls<DataGrid>(CanvasArea).Single();
         if(page!=DirectoryName || accountGrid.Items.Count!=store.Snapshot().Accounts.Count)

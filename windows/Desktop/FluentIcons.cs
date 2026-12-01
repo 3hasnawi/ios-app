@@ -48,6 +48,8 @@ public static class FluentIcons
     public const string Money = "\uF54F";
     public const string MoreHorizontal = "\uE824";
     public const string Navigation = "\uF560";
+    public const string PanelLeft = "\uE8B0";
+    public const string Payment = "\uF5A5";
     public const string People = "\uF5A8";
     public const string Person = "\uF5BD";
     public const string Phone = "\uF5E1";
@@ -66,5 +68,6 @@ public static class FluentIcons
     public const string ArrowSwapFilled = "\uF18E";
     public const string BuildingBankFilled = "\uE222";
     public const string FolderOpenFilled = "\uF433";
+    public const string PaymentFilled = "\uF5AF";
     public const string SettingsFilled = "\uF6B3";
 }

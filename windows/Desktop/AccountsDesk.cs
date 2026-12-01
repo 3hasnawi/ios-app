@@ -7,8 +7,8 @@ namespace AnbarPayroll.Desktop;
 
 public partial class MainWindow
 {
-    const string DirectoryName="دليل الحسابات المصرفية";
-    void OpenAccountDirectory(object sender,RoutedEventArgs e)=>ShowPage(DirectoryName);
+    const string DirectoryName="حسابات IBAN";
+    const string DirectoryTitle="دليل الحسابات المصرفية";
 
     async Task ShowAccountDirectory(string query="",A.ExecutionAccount? selected=null)
     {
@@ -39,7 +39,7 @@ public partial class MainWindow
             var exportButton=ButtonFor("تصدير Excel",()=>{
                 var exportRows=visible;
                 string header=snapshot==null?A.ReportSheet.DefaultHeader:A.ReportSheet.HeaderFor(snapshot);
-                _=SaveFile(DirectoryName,"xlsx",()=>AccountDirectory.Excel(exportRows,header));
+                _=SaveFile(DirectoryTitle,"xlsx",()=>AccountDirectory.Excel(exportRows,header));
             },FluentIcons.Save);
             void Filter(){
                 var term=Arabic.Match(searchBox.Text);
