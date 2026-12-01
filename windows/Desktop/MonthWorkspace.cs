@@ -41,8 +41,10 @@ public partial class MainWindow
                     var counts=new List<string>();
                     if(preview.Employees.Count>0)counts.Add(preview.Employees.Count+" راتب");
                     if(preview.Deductions.Count>0)counts.Add(preview.Deductions.Count+" استقطاع");
-                    if(!Form("مراجعة استيراد "+kind,Text(month+"　·　"+string.Join("　·　",counts)),
-                        Text(preview.Employees.Count==0?"تُستبدل استقطاعات الشهر المحدد.":"تُستبدل بيانات النوع الموجود لهذا الشهر، وتُحفظ أحدث فترتين للرواتب.")))return;
+                    var importImpact=preview.Employees.Count==0?"تُستبدل استقطاعات الشهر المحدد.":
+                        (preview.Deductions.Count>0?"تُستبدل رواتب الشهر المحدد واستقطاعاته.":"تُستبدل رواتب الشهر المحدد.")+
+                        $" يحتفظ التطبيق برواتب أحدث {Arabic.Eastern(Store.PayrollMonthLimit.ToString())} شهراً وباستقطاعات الأشهر السابقة.";
+                    if(!Form("مراجعة استيراد "+kind,Text(month+"　·　"+string.Join("　·　",counts)),Text(importImpact)))return;
                     await Working(()=>store.ApplyExcel(preview,revision),"حُفظت بيانات "+kind+".",()=>{Reload();ShowPage("الرئيسية");},"import");
                     return;
                 }
