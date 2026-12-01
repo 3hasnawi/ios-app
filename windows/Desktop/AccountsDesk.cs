@@ -72,13 +72,27 @@ public partial class MainWindow
         var branch=new TextBox{Text=original?.Branch??""};
         TextBox Number(string? value)=>new(){Text=value??"",FlowDirection=FlowDirection.LeftToRight};
         var iban=Number(original?.Iban);var swift=Number(original?.Swift);var local=Number(original?.LocalAccount);
+        var hint=Text("",13);
+        hint.MaxWidth=320;
+        hint.Visibility=Visibility.Collapsed;
+        var accounts=snapshot?.Accounts??[];
+        var previous=AccountDirectory.RecognizeBranch(iban.Text,accounts);
+        iban.TextChanged+=(_,_)=>{
+            var found=AccountDirectory.RecognizeBranch(iban.Text,accounts);
+            if(string.IsNullOrWhiteSpace(branch.Text)||branch.Text==previous?.Branch)branch.Text=found?.Branch??"";
+            if(string.IsNullOrWhiteSpace(swift.Text)||swift.Text==previous?.Swift)swift.Text=found?.Swift??"";
+            previous=found;
+            var valid=A.TransferPreparation.ValidIban(iban.Text);
+            hint.Visibility=valid?Visibility.Visible:Visibility.Collapsed;
+            hint.Text=found.HasValue?"راجع بيانات الفرع المطابقة في الدليل.":"لم يُحدّد الفرع من الدليل. أدخل بياناته يدوياً.";
+        };
         var feedback=Text("");
         bool saving=false;
         A.ExecutionAccount? result=null;
         var save=ButtonFor("حفظ الحساب",async ()=>{
             try{
                 var account=AccountDirectory.Account(entity.Text,branch.Text,iban.Text,swift.Text,local.Text);
-                saving=true;dialog.IsEnabled=false;
+                saving=true;feedback.Text="جارٍ حفظ الحساب…";dialog.IsEnabled=false;
                 await Task.Run(()=>store.SaveDirectoryAccount(snapshot,original,account));
                 result=account;saving=false;dialog.DialogResult=true;
             }catch(Exception ex){feedback.Text=ex.Message;}
@@ -86,7 +100,7 @@ public partial class MainWindow
         },FluentIcons.Save,true);
         dialog.Closing+=(_,args)=>{if(saving)args.Cancel=true;};
         dialog.Content=new ScrollViewer{VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Content=Box(Column(
-            Labeled("الجهة المستفيدة",entity,320),Labeled("المصرف والفرع",branch,320),Labeled("IBAN",iban,320),
+            Labeled("الجهة المستفيدة",entity,320),Labeled("IBAN",iban,320),hint,Labeled("المصرف والفرع",branch,320),
             Labeled("SWIFT",swift,320),Labeled("الحساب المحلي",local,320),feedback,Bar(save,ButtonFor("إلغاء",dialog.Close))))};
         dialog.ShowDialog();
         return result;

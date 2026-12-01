@@ -21,6 +21,32 @@ public static class AccountDirectory
         return account;
     }
 
+    public static (string Branch,string Swift)? RecognizeBranch(string value,IEnumerable<A.ExecutionAccount> accounts)
+    {
+        var iban=A.TransferPreparation.NormalizeAccount(value);
+        bool IraqiFormat(string n)=>n.Length==23 && n[2..4].All(char.IsAsciiDigit) && n[4..8].All(char.IsAsciiLetter)
+            && n[8..].All(char.IsAsciiDigit) && A.TransferPreparation.ValidIban(n);
+        if(!IraqiFormat(iban))return null;
+        var bankAndBranch=iban[4..11];
+        string branch="",swift="";
+        foreach(var account in accounts){
+            var known=A.TransferPreparation.NormalizeAccount(account.Iban);
+            if(!IraqiFormat(known) || known[4..11]!=bankAndBranch)continue;
+            var label=account.Branch.Trim();
+            var bic=A.TransferPreparation.NormalizeAccount(account.Swift);
+            if(label.Length>0){
+                if(branch.Length>0 && Arabic.Key(label)!=Arabic.Key(branch))return null;
+                branch=label;
+            }
+            if(bic.Length>0){
+                if(!A.TransferPreparation.ValidSwift(bic) || !bic.StartsWith(iban[4..8]+"IQ",StringComparison.Ordinal)
+                    || swift.Length>0 && swift!=bic)return null;
+                swift=bic;
+            }
+        }
+        return branch.Length==0 && swift.Length==0?null:(branch,swift);
+    }
+
     public static byte[] Excel(IReadOnlyList<A.ExecutionAccount> accounts,string header)
     {
         var sheet=new A.ReportSheet(header,"دليل الحسابات المصرفية",
@@ -64,6 +90,22 @@ public sealed partial class Store
                 if(updated!=link){letters[id]=updated;changed=true;}
             }
             if(changed)settings["transferLetterEntityLinks"]=A.IndividualLetterLinks.Encode(letters);
+        }
+        if(snapshot is {Version:>=12} && settings.Count==0){
+            var revision=Path.GetDirectoryName(snapshot.SourcePath)!;
+            Install(snapshot.SourcePath,null,default,true,revision,PendingSettings(revision),changeSupportingFiles:path=>
+                PatchSupportingEntries(path,(_,manifest,updates)=>{
+                    using var lines=new MemoryStream();
+                    foreach(var row in accounts){
+                        long start=lines.Position;
+                        JsonSerializer.Serialize(lines,row,IosJson);
+                        if(lines.Position-start>64L*1024*1024)throw new InvalidDataException("تجاوز سجل الحساب الحجم المدعوم.");
+                        lines.WriteByte(10);
+                    }
+                    updates.Add("accounts.jsonl",lines.ToArray());
+                    manifest["accounts"]=accounts.Count;
+                }));
+            return;
         }
         Rewrite(snapshot==null?null:Path.GetDirectoryName(snapshot.SourcePath),null,settings,accounts:accounts);
     }

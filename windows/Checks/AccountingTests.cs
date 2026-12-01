@@ -136,6 +136,15 @@ static class AccountingTests
             directory.SaveDirectoryAccount(null,null,account);
             var original=directory.Snapshot();
             check(original.Accounts.Single()==account && original.Months.Count==0,"create beneficiary directory before importing a payroll month");
+            var known=account with{Swift="RAFBIQBA031"};
+            var otherIban=Iban("RAFB",32);
+            check(AccountDirectory.RecognizeBranch(otherIban,[known])==(known.Branch,known.Swift) &&
+                AccountDirectory.RecognizeBranch(otherIban,[known, known with{Swift="RAFBIQBA032"}])==null &&
+                AccountDirectory.RecognizeBranch(otherIban,[known, known with{Branch="فرع مختلف"}])==null &&
+                AccountDirectory.RecognizeBranch(Iban("RDBA",32),[known])==null &&
+                AccountDirectory.RecognizeBranch(otherIban,[known with{Swift="RDBAIQBA031"}])==null &&
+                AccountDirectory.RecognizeBranch(otherIban[..^1],[known])==null,
+                "recognize a known bank and branch only from a valid IBAN with consistent directory records");
             var entry=new A.TransferEntry("deduction|تجريبي","تشرين الثاني 2026","تجريبي",10,1,0,account,A.TransferGroup.Anbar,null,false);
             var housing=entry with {Id="deduction|صندوق الإسكان/فرع تجريبي",Title="صندوق الإسكان/فرع تجريبي"};
             var otherBranch=housing with {Id="deduction|فرع آخر",Title="فرع آخر"};
@@ -166,6 +175,21 @@ static class AccountingTests
                 A.IndividualLetterLinks.Resolve(after,"housing",[entry with{Account=updated}])!=null,"renaming a directory entry updates beneficiary and individual-letter references atomically");
             try{directory.SaveDirectoryAccount(after,null,updated);throw new Exception("duplicate directory entry accepted");}catch(InvalidDataException){}
             check(directory.Snapshot().Accounts.SequenceEqual(after.Accounts),"duplicate beneficiary leaves the archive intact");
+            var lookup=File.ReadAllBytes(Path.Combine(directory.Active!,"lookup.db"));
+            directory.SaveWorkPreferences(directory.Active!,new(){{"appNumerals","latin"}});
+            directory.SaveDirectoryAccount(after,null,known with{Entity="جهة ثانية تجريبية"});
+            var directoryAfterAdd=new Store(directory.Root);
+            check(directoryAfterAdd.Snapshot().Accounts.Count==2 && directoryAfterAdd.ReadWorkPreferences()["appNumerals"]=="latin" &&
+                lookup.SequenceEqual(File.ReadAllBytes(Path.Combine(directoryAfterAdd.Active!,"lookup.db"))),
+                "adding a beneficiary preserves the complete search index and pending preferences");
+            var restoredAccounts=new Store(Path.Combine(dir,"account-add-restore"));
+            restoredAccounts.Import(directory.Archive);
+            check(restoredAccounts.Snapshot().Accounts.SequenceEqual(directoryAfterAdd.Snapshot().Accounts),
+                "fast directory addition survives a verified backup restore");
+            try{directory.SaveDirectoryAccount(after,null,known with{Entity="إضافة قديمة"});throw new Exception("stale add accepted");}
+            catch(Exception e) when(e is IOException or InvalidOperationException){
+                check(directoryAfterAdd.Snapshot().Accounts.Count==2,"stale account additions cannot overwrite another save");
+            }
             using var excel=new XLWorkbook(new MemoryStream(AccountDirectory.Excel(after.Accounts,A.ReportSheet.DefaultHeader)));
             check(excel.Worksheet(1).Cell("D4").GetString()==updated.Iban && excel.Worksheet(1).Cell("F4").DataType==XLDataType.Text &&
                 excel.Worksheet(1).Cell("F4").GetString()==updated.LocalAccount,"XLSX preserves IBAN and leading zeros in local accounts");

@@ -103,49 +103,52 @@ public sealed partial class Store
     }
     static void ChangeBookIndex(string path,Action<JsonArray> change,(Guid Id,byte[] Bytes)? newPdf=null,bool replacePdf=false)
     {
-        const string indexName="books/index.json",manifestName="manifest.json";
-        string? pdfName=newPdf is {} addition?"books/"+addition.Id.ToString().ToUpperInvariant()+".pdf":null;
-        byte[] indexBytes;
-        JsonObject manifest;
-        var hashes=new SortedDictionary<string,byte[]>(StringComparer.Ordinal);
-        // القراءة بهذا الوضع تمرّ على الملفات المساندة بالتتابع ولا تفكّ ضغط الرواتب.
-        using(var source=ZipFile.OpenRead(path)){
-            if(pdfName!=null){
+        PatchSupportingEntries(path,(source,manifest,updates)=>{
+            const string indexName="books/index.json";
+            if(newPdf is {} addition){
+                string pdfName="books/"+addition.Id.ToString().ToUpperInvariant()+".pdf";
                 bool exists=source.GetEntry(pdfName)!=null;
                 if(exists!=replacePdf || !exists && source.Entries.Count>=65536)
                     throw new InvalidDataException("تعذّر حفظ ملف الكتاب في الأرشيف.");
+                updates.Add(pdfName,addition.Bytes);
             }
             var index=ReadJson<JsonArray>(source,indexName)??throw new InvalidDataException("فهرس الكتب مفقود.");
-            manifest=ReadJson<JsonObject>(source,manifestName)??throw new InvalidDataException("بيانات النسخة مفقودة.");
             change(index);
-            indexBytes=JsonSerializer.SerializeToUtf8Bytes(index,IosJson);
+            var indexBytes=JsonSerializer.SerializeToUtf8Bytes(index,IosJson);
             if(indexBytes.Length>10_000_000)throw new InvalidDataException("تجاوز فهرس الكتب الحجم المدعوم.");
+            updates.Add(indexName,indexBytes);
+            manifest["books"]=index.Count;
+        });
+    }
+
+    static void PatchSupportingEntries(string path,Action<ZipArchive,JsonObject,Dictionary<string,byte[]>> prepare)
+    {
+        const string manifestName="manifest.json";
+        var updates=new Dictionary<string,byte[]>(StringComparer.Ordinal);
+        using(var source=ZipFile.OpenRead(path)){
+            var manifest=ReadJson<JsonObject>(source,manifestName)??throw new InvalidDataException("بيانات النسخة مفقودة.");
+            prepare(source,manifest,updates);
             if((int)manifest["version"]!>=12){
+                var hashes=new SortedDictionary<string,byte[]>(StringComparer.Ordinal);
                 foreach(var entry in source.Entries){
-                    if(entry.FullName==pdfName || entry.FullName is manifestName or indexName or "employees.jsonl")continue;
+                    if(entry.FullName is manifestName or "employees.jsonl" || updates.ContainsKey(entry.FullName))continue;
                     using var stream=entry.Open();
                     hashes.Add(entry.FullName,SHA256.HashData(stream));
                 }
+                foreach(var (name,bytes) in updates)hashes.Add(name,SHA256.HashData(bytes));
+                manifest["supportingDigest"]=SupportingDigest(hashes);
             }
-            manifest["books"]=index.Count;
+            manifest["createdAt"]=NowIos;
+            var manifestBytes=JsonSerializer.SerializeToUtf8Bytes(manifest,IosJson);
+            if(manifestBytes.Length>1_000_000)throw new InvalidDataException("تجاوزت بيانات النسخة الحجم المدعوم.");
+            updates.Add(manifestName,manifestBytes);
         }
-        if((int)manifest["version"]!>=12){
-            if(newPdf is {} file)hashes.Add(pdfName!,SHA256.HashData(file.Bytes));
-            hashes.Add(indexName,SHA256.HashData(indexBytes));
-            manifest["supportingDigest"]=SupportingDigest(hashes);
-        }
-        manifest["createdAt"]=NowIos;
-        var manifestBytes=JsonSerializer.SerializeToUtf8Bytes(manifest,IosJson);
-        if(manifestBytes.Length>1_000_000)throw new InvalidDataException("تجاوزت بيانات النسخة الحجم المدعوم.");
         using var updated=ZipFile.Open(path,ZipArchiveMode.Update);
-        void Write(string name,byte[] bytes){
+        foreach(var (name,bytes) in updates){
             updated.GetEntry(name)?.Delete();
             using var output=updated.CreateEntry(name,CompressionLevel.Fastest).Open();
             output.Write(bytes);
         }
-        Write(indexName,indexBytes);
-        if(newPdf is {} added)Write(pdfName!,added.Bytes);
-        Write(manifestName,manifestBytes);
     }
 
     static string SupportingDigest(SortedDictionary<string,byte[]> hashes)
