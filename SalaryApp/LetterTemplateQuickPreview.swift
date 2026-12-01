@@ -35,7 +35,7 @@ nonisolated enum LetterTemplateQuickPreview {
             guard parts.count <= 3 else { return tr("توقيع غير مكتمل", "Incomplete signature") }
             return (0..<3).map { index in index < parts.count && !parts[index].isEmpty ? parts[index] : "…" }.joined(separator: "\n")
         }
-        let signatures = try CustomTransferTemplate.signatureCells(signers, date: date)
+        let signatures = try CustomTransferTemplate.signatureCells(signers, date: date, overrideDate: template.committeeDate)
         let header = displayed(template.header, placeholder: tr("الترويسة", "Header"))
         let number = displayed(template.number, placeholder: tr("العدد", "Reference"))
         let recipient = displayed(template.recipient, placeholder: tr("الجهة", "Recipient"))

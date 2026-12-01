@@ -549,6 +549,7 @@ public static class AdaptiveLetterPdf
     public static string[] SignatureCells(GroupLetterSettings settings, string date)
     {
         string[] roles=["معاون مدير تدقيق","العميد","لواء الشرطة الحقوقي"], jobs=["المصروفات","مدير الحسابات","قائد شرطة محافظة الأنبار"];
+        date=settings.Template?.SignatureDate(date)??date;
         var rows=new List<string>();
         var fields=new[]{settings.First,settings.Second,settings.Third};
         for(int i=0;i<fields.Length;i++){

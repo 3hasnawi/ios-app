@@ -369,7 +369,7 @@ struct TreasuryLetterView: View {
         let date = ReportSheet.easternDigits(period.signatureDate)
         let signatures: [String]
         if template == nil { signatures = TransferWordGroupDraft.signatureCells(signers, date: date, adaptivePDF: true) }
-        else { signatures = try CustomTransferTemplate.signatureCells(signers, date: date) }
+        else { signatures = try CustomTransferTemplate.signatureCells(signers, date: date, overrideDate: template?.committeeDate) }
         let footer = "نسخة منه إلى:\nمديرية خزينة الأنبار للاطلاع وإعلامنا الاستلام ... مع التقدير.\nشعبة المصروفات / شعبة الموازنة / شعبة الرواتب / إجراء اللازم والمتابعة.\nالأرشيف إجراء اللازم."
         var blocks: [TransferWordDocument.Block] = [
             .paragraph(.init(text: template.map { CustomTransferTemplate.formatBodyNumbers($0.header) } ?? header, font: "Times New Roman", halfPoints: template?.halfPoints(.header, default: 32) ?? 32, bold: true)),

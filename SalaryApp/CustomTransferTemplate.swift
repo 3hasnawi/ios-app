@@ -51,6 +51,7 @@ nonisolated struct CustomTransferTemplate: Codable, Identifiable, Equatable, Sen
     var foodContractReference: String? = nil
     var bodyMonth: String? = nil
     var outgoingMonth: String? = nil
+    var committeeDate: String? = nil
 
     static let settingsKey = "customTransferTemplatesV1"
     private struct Archive: Codable { var version: Int; var templates: [CustomTransferTemplate] }
@@ -58,7 +59,7 @@ nonisolated struct CustomTransferTemplate: Codable, Identifiable, Equatable, Sen
         if data.isEmpty { return [] }
         guard data.count <= 2_000_000 else { throw invalid() }
         // لا نكتب فوق حقول أضافها إصدار أحدث لا يفهمه هذا الإصدار.
-        let known: Set<String> = ["id", "title", "header", "number", "recipient", "subject", "body", "footer", "firstSigner", "secondSigner", "thirdSigner", "source", "sourceName", "account", "bodyAlignment", "bodyKashida", "fontSizes", "bodySpacing", "bodyBold", "signatureVerticalOffset", "signatureHorizontalOffset", "attachments", "foodContractReference", "bodyMonth", "outgoingMonth"]
+        let known: Set<String> = ["id", "title", "header", "number", "recipient", "subject", "body", "footer", "firstSigner", "secondSigner", "thirdSigner", "source", "sourceName", "account", "bodyAlignment", "bodyKashida", "fontSizes", "bodySpacing", "bodyBold", "signatureVerticalOffset", "signatureHorizontalOffset", "attachments", "foodContractReference", "bodyMonth", "outgoingMonth", "committeeDate"]
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               Set(root.keys).isSubset(of: ["version", "templates"]),
               let records = root["templates"] as? [[String: Any]],
@@ -78,7 +79,8 @@ nonisolated struct CustomTransferTemplate: Codable, Identifiable, Equatable, Sen
         NSError(domain: "CustomTransferTemplate", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
     }
     /// القوالب القديمة تخزن الاسم فقط، أما الحقل الجديد فيحتوي الصفة والاسم والمنصب.
-    static func signatureCells(_ signers: [String], date: String) throws -> [String] {
+    static func signatureCells(_ signers: [String], date fallback: String, overrideDate: String? = nil) throws -> [String] {
+        let date = try TransferLetterCustomValues.signatureDate(overrideDate, fallback: fallback, eastern: true)
         guard signers.count == 3 else { throw invalid("راجع حقول التواقيع.") }
         let active = signers.enumerated().filter { !$0.element.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         guard !active.isEmpty else { throw invalid("أدخل توقيعاً واحداً على الأقل.") }
@@ -104,6 +106,7 @@ nonisolated struct CustomTransferTemplate: Codable, Identifiable, Equatable, Sen
         return size * 2
     }
     func validate() throws {
+        _ = try TransferLetterCustomValues.signatureDate(committeeDate, fallback: "", eastern: true)
         let values = [title, header, number, recipient, subject, body, footer, firstSigner, secondSigner, thirdSigner, sourceName, account, attachments ?? "", foodContractReference ?? "", bodyMonth ?? "", outgoingMonth ?? ""]
         guard (fontSizes ?? [:]).allSatisfy({ key, value in FontPart.allCases.contains(where: { $0.rawValue == key }) && (8...24).contains(value) }),
               (-60...60).contains(signatureVerticalOffset ?? 0), (-30...30).contains(signatureHorizontalOffset ?? 0),

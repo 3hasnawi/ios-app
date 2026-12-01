@@ -179,13 +179,15 @@ struct CustomTransferTemplateEditor: View {
                 Text(tr("اختياري؛ يظهر الوصف أسفل عبارة للتفضل بالاطلاع وقبل التوقيع.", "Optional; the description appears after the closing and before the signatures.")).font(.footnote).foregroundStyle(.secondary)
             }
             Section(tr("التواقيع", "Signatures")) {
+                TextField(tr("تاريخ توقيع اللجنة", "Committee signature date"), text: Binding(get: { template.committeeDate ?? "" }, set: { template.committeeDate = $0.isEmpty ? nil : $0 }))
+                Text(tr("اكتب يوم/شهر/سنة، أو شهر/سنة ليبقى اليوم فارغاً. اترك الحقل فارغاً لاستخدام تاريخ الكتاب.", "Enter day/month/year or month/year with a blank day. Leave empty to use the letter date.")).font(.footnote).foregroundStyle(.secondary)
                 Text(tr("العضو الأول", "First member")).font(.headline)
                 TextField(tr("العنوان الوظيفي\nالاسم\nالمنصب", "Job title\nName\nPosition"), text: $template.firstSigner, axis: .vertical).lineLimit(3...5)
                 Text(tr("العضو الثاني", "Second member")).font(.headline)
                 TextField(tr("العنوان الوظيفي\nالاسم\nالمنصب", "Job title\nName\nPosition"), text: $template.secondSigner, axis: .vertical).lineLimit(3...5)
                 Text(tr("العضو الثالث", "Third member")).font(.headline)
                 TextField(tr("العنوان الوظيفي\nالاسم\nالمنصب", "Job title\nName\nPosition"), text: $template.thirdSigner, axis: .vertical).lineLimit(3...5)
-                Text(tr("أدخل توقيعاً واحداً على الأقل واترك البقية فارغة عند عدم الحاجة. يظهر التوقيع المنفرد يسار الكتاب. اكتب العنوان الوظيفي ثم الاسم ثم المنصب، كل واحد في سطر؛ ويُضاف التاريخ تلقائياً. الأسماء المحفوظة سابقاً تبقى بصفاتها المعتمدة.", "Enter at least one signature; leave the others blank if not needed. A single signature appears on the left. Enter the job title, name and position on separate lines; the date is added automatically. Previously saved names retain their existing titles.")).font(.footnote).foregroundStyle(.secondary)
+                Text(tr("أدخل توقيعاً واحداً على الأقل واترك البقية فارغة عند عدم الحاجة. يظهر التوقيع المنفرد يسار الكتاب. اكتب العنوان الوظيفي ثم الاسم ثم المنصب، كل واحد في سطر. الأسماء المحفوظة سابقاً تبقى بصفاتها المعتمدة.", "Enter at least one signature; leave the others blank if not needed. A single signature appears on the left. Enter the job title, name and position on separate lines. Previously saved names retain their existing titles.")).font(.footnote).foregroundStyle(.secondary)
                 Stepper(value: Binding(get: { template.signatureVerticalOffset ?? 0 }, set: { template.signatureVerticalOffset = $0 }), in: -60...60, step: 5) {
                     LabeledContent(tr("تحريك التواقيع عمودياً", "Move signatures vertically"), value: verticalOffsetLabel(template.signatureVerticalOffset ?? 0))
                 }
@@ -426,7 +428,7 @@ private struct CustomTransferLetterView: View {
                 let required = [selected.header, selected.number, selected.recipient, selected.subject, body, selected.footer]
                 guard required.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { throw CustomTransferTemplate.invalid(tr("أكمل الترويسة والعدد والجهة والموضوع والمتن والنسخة منه إلى.", "Complete the header, reference, recipient, subject, body and copies.")) }
                 let date = ReportSheet.easternDigits(period.signatureDate)
-                let signatures = try CustomTransferTemplate.signatureCells([selected.firstSigner, selected.secondSigner, selected.thirdSigner], date: date)
+                let signatures = try CustomTransferTemplate.signatureCells([selected.firstSigner, selected.secondSigner, selected.thirdSigner], date: date, overrideDate: selected.committeeDate)
                 var blocks: [TransferWordDocument.Block] = [
                     .paragraph(.init(text: CustomTransferTemplate.formatBodyNumbers(selected.header), font: "Times New Roman", halfPoints: selected.halfPoints(.header, default: 32), bold: true)),
                     .paragraph(.init(text: TransferWordGroupDraft.referenceText(number: ReportSheet.easternDigits(selected.number), date: date, adaptivePDF: true), font: "Times New Roman", halfPoints: selected.halfPoints(.reference, default: 30), bold: true)),

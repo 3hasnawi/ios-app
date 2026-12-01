@@ -45,7 +45,7 @@ nonisolated enum TransferWordGroupDraft {
             bodyTemplate: custom.bodyTemplate, signatureOffset: custom.signatureOffset ?? 0, bodyMonth: custom.bodyMonth, outgoingMonth: custom.outgoingMonth)
     }
     static func signatures(for text: LetterText, date: String, adaptivePDF: Bool) throws -> [String] {
-        if adaptivePDF, text.template != nil { return try CustomTransferTemplate.signatureCells(text.committee, date: date) }
+        if adaptivePDF, text.template != nil { return try CustomTransferTemplate.signatureCells(text.committee, date: date, overrideDate: text.template?.committeeDate) }
         return signatureCells(text.committee, date: date, adaptivePDF: adaptivePDF)
     }
     static func bodyParagraph(_ body: String, template: CustomTransferTemplate?) -> TransferWordDocument.Paragraph {

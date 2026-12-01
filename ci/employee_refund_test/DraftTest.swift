@@ -14,8 +14,8 @@ import PDFKit
             struct Builtin: Decodable { struct Item: Decodable { var letterTemplate: CustomTransferTemplate }; var individual: [String: Item] }
             let t = try JSONDecoder().decode(Builtin.self, from: payload("transferLetterCustomizations")).individual["rafidain_group"]!.letterTemplate
             try t.validate()
-            let cells = try CustomTransferTemplate.signatureCells([t.firstSigner,t.secondSigner,t.thirdSigner], date: " / ١ / ٢٠٢٦")
-            precondition(t.bodyKashida == .high && t.signatureHorizontalOffset == -10 && cells[0].isEmpty && !cells[2].isEmpty)
+            let cells = try CustomTransferTemplate.signatureCells([t.firstSigner,t.secondSigner,t.thirdSigner], date: " / ١ / ٢٠٢٦", overrideDate: t.committeeDate)
+            precondition(t.bodyKashida == .high && t.signatureHorizontalOffset == -10 && cells[0].isEmpty && cells[2].hasSuffix("\n٢٩ / ٢ / ٢٠٢٤") && templates[0].committeeDate == t.committeeDate)
             print("PASS Windows custom and built-in templates decoded by the iPhone model")
         }
         if let path = ProcessInfo.processInfo.environment["TRIAL_REFUND_SNAPSHOT"] {

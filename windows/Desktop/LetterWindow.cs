@@ -60,7 +60,11 @@ internal sealed class LetterWindow:Window
         void LoadSize(){updating=true;pts.SelectedIndex=sizes.TryGetValue(A.LetterTemplate.Parts[parts.SelectedIndex],out var size)?size-7:0;updating=false;}
         LoadSize();parts.SelectionChanged+=(_,_)=>LoadSize();pts.SelectionChanged+=(_,_)=>{if(updating)return;string part=A.LetterTemplate.Parts[parts.SelectedIndex];if(pts.SelectedIndex==0)sizes.Remove(part);else sizes[part]=pts.SelectedIndex+7;};
         Field("attachments","المرفقات",template.Attachments??"",true,refund);
-        if(custom||accountEnabled||kind is "food_tax" or "food_company"||!refund&&!kind.StartsWith("treasury_"))Tab("الربط والتواريخ");
+        Tab("الربط والتواريخ");
+        var signatureDate=Field("committeeDate","تاريخ توقيع اللجنة",template.CommitteeDate??"");
+        signatureDate.FlowDirection=FlowDirection.LeftToRight;
+        System.Windows.Automation.AutomationProperties.SetName(signatureDate,"تاريخ توقيع اللجنة");
+        page.Children.Add(new TextBlock{Text="اكتب يوم/شهر/سنة، أو شهر/سنة ليبقى اليوم فارغاً. اترك الحقل فارغاً لاستخدام تاريخ الكتاب.",TextWrapping=TextWrapping.Wrap});
         if(custom){
             string[] sources=["بدون ربط","مبلغ يدوي","بند رواتب","جهة تنفيذ"];
             var source=Pick("source","مصدر المبلغ",sources,template.Source switch{"manual"=>sources[1],"payroll"=>sources[2],"execution"=>sources[3],_=>sources[0]});
@@ -83,7 +87,7 @@ internal sealed class LetterWindow:Window
             Field("bodyMonth","شهر المتن (اختياري)",template.BodyMonth??"");Field("outgoing","شهر الصادر (١ إلى ١٢)",template.OutgoingMonth??"");
         }
         Tab("اللجنة والتبليغ");Field("first","التوقيع الأول",template.FirstSigner,true);Field("second","التوقيع الثاني",template.SecondSigner,true);Field("third","التوقيع الثالث",template.ThirdSigner,true);
-        page.Children.Add(new TextBlock{Text="لكل عضو اكتب العنوان الوظيفي والاسم والمنصب في ثلاثة أسطر. يُدرج التاريخ تلقائياً.",TextWrapping=TextWrapping.Wrap});
+        page.Children.Add(new TextBlock{Text="لكل عضو اكتب العنوان الوظيفي والاسم والمنصب في ثلاثة أسطر. لتعديل التاريخ أسفل التواقيع، افتح «الربط والتواريخ».",TextWrapping=TextWrapping.Wrap});
         Position("vertical","موضع التواقيع العمودي (+ للأسفل)",60,template.SignatureVerticalOffset??0);
         Position("horizontal","موضع التواقيع الأفقي (+ لليمين)",30,template.SignatureHorizontalOffset??0);
         var reset=new Button{Content="إعادة موضع التواقيع للأصل",Margin=new Thickness(0,6,0,0)};
@@ -105,6 +109,7 @@ internal sealed class LetterWindow:Window
             BodyKashida=kashidaChanged?kashida:initial.BodyKashida,BodyAlignment=kashidaChanged?"justified":initial.BodyAlignment,BodySpacing=new[]{"compact","medium","wide"}[Index("spacing")],BodyBold=bold.IsChecked,
             FontSizes=new(sizes),SignatureVerticalOffset=int.Parse(Choice("vertical")),SignatureHorizontalOffset=int.Parse(Choice("horizontal")),
             Source=options.ContainsKey("source")?new[]{"none","manual","payroll","execution"}[Index("source")]:initial.Source,SourceName=options.ContainsKey("sourceName")?Choice("sourceName"):initial.SourceName,
+            CommitteeDate=V("committeeDate") is {Length:>0} date?date:null,
             FoodContractReference=V("food",initial.FoodContractReference),BodyMonth=V("bodyMonth",initial.BodyMonth),OutgoingMonth=V("outgoing",initial.OutgoingMonth)};
     }
 }
