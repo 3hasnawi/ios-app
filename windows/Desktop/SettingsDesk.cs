@@ -61,7 +61,7 @@ public partial class MainWindow
             var item=new MenuItem{Header=title,Icon=Glyph(icon)};
             item.Click+=(_,_)=>{
                 menu.IsOpen=false;
-                ShowPage("الإعدادات",settingsSection:section);
+                ShowQuickSettings(section);
             };
             menu.Items.Add(item);
         }
@@ -85,44 +85,96 @@ public partial class MainWindow
         SettingsShortcut.Click+=(_,_)=>{if(!busy)DeskOptionsButton.Open(menu,SettingsShortcut);};
     }
 
-    void Settings(int? requestedSection=null)
+    void ShowQuickSettings(int? index)
     {
-        var titles=SettingsTitles;
-        if(requestedSection is int selected)compactSettingsSection=selected;
+        var dialog=new Window{Title=index is int i?SettingsTitles[i]:"كل الإعدادات",Owner=this,
+            WindowStartupLocation=WindowStartupLocation.CenterOwner,ShowInTaskbar=false,FlowDirection=FlowDirection.RightToLeft,
+            SizeToContent=SizeToContent.Height,Width=Math.Min(560,ActualWidth*.94),MinWidth=300,
+            MaxHeight=SystemParameters.WorkArea.Height*.9};
+        var panel=new StackPanel{Margin=new Thickness(8)};
+        var host=new ContentControl();
+        if(index==null){
+            var picker=Choices(SettingsTitles);
+            AutomationProperties.SetName(picker,"قسم الإعدادات");
+            picker.Margin=new Thickness(4);
+            picker.SelectionChanged+=(_,_)=>{
+                if(picker.SelectedIndex>=0)host.Content=SettingsSection(picker.SelectedIndex,dialog);
+            };
+            panel.Children.Add(picker);host.Content=SettingsSection(picker.SelectedIndex,dialog);
+        }else host.Content=SettingsSection(index.Value,dialog);
+        panel.Children.Add(host);
+        dialog.Content=new ScrollViewer{Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+        dialog.ShowDialog();
+    }
+
+    Task<BackupDetails> ReadSettingsDetails(string revision)
+    {
+        if(backupDetailsCache is {} cached && cached.Revision==revision)return Task.FromResult(cached.Details);
+        if(pendingSettingsDetails is {} pending && pending.Revision==revision)return pending.Read;
+        var read=Task.Run(()=>BackupDetails.Read(revision));
+        pendingSettingsDetails=(revision,read);
+        return read;
+    }
+    (string Revision,Task<BackupDetails> Read)? pendingSettingsDetails;
+
+    async Task WithSettingsDetails(string revision,Action<BackupDetails> display,Action failed)
+    {
+        var read=ReadSettingsDetails(revision);
+        try{
+            var details=await read;
+            if(store.Active!=revision)return;
+            backupDetailsCache=(revision,details);display(details);
+        }catch(Exception){if(store.Active==revision)failed();}
+        finally{if(pendingSettingsDetails?.Read==read)pendingSettingsDetails=null;}
+    }
+
+    Border SettingsSection(int index,Window? dialog=null)
+    {
         var active=store.Active;
-        var section=Choices(titles);
-        section.SelectedIndex=compactSettingsSection;
-        AutomationProperties.SetName(section,"قسم الإعدادات");
-        section.Margin=new Thickness(4,0,4,3);
-        var metrics=new Grid();
-        var backup=BatchToolbar(SettingsHeading(titles[0],FluentIcons.FolderOpen),metrics,
-            SettingsActions(BackupLocationButton(true),BackupLocationButton(false)),150,335);
-        AutomationProperties.SetName(backup,titles[0]);
-        BackupDetails? details=null;
-        var space=ButtonFor("تفصيل المساحة",()=>{if(details!=null)ShowStorageBreakdown(details);},FluentIcons.DataPie);
-        space.IsEnabled=false;
-        var archiveSize=active==null?"—":BackupSize(new FileInfo(store.Archive).Length);
-        var lookup=active==null?"—":BackupSize(new FileInfo(Path.Combine(active,"lookup.db")).Length);
-        var storage=SettingsCard(titles[2],FluentIcons.Database,StorageRow("ملف النسخة الاحتياطية",archiveSize),
-            StorageRow("فهرس البحث المحلي",lookup),SettingsActions(space,ButtonFor("استيراد ملف بيانات",()=>_=ImportDataFile(),FluentIcons.DocumentArrowDown)));
-        space.ToolTip="تفصيل حجم محتويات النسخة الاحتياطية";
-        async Task ReadDetails(string revision){
-            try{
-                var result=backupDetailsCache is {} cached && cached.Revision==revision ? cached.Details :
-                    await Task.Run(()=>BackupDetails.Read(revision));
-                if(store.Active!=revision)return;
-                backupDetailsCache=(revision,result);details=result;
-                metrics.Children.Clear();
-                metrics.Children.Add(BatchMetrics(("حجم النسخة",BackupSize(result.Total)),
-                    ("تاريخ الإنشاء",result.Created?.LocalDateTime.ToString("g")??"غير مسجّل"),
-                    ("آخر استيراد",result.Imported?.LocalDateTime.ToString("g")??"غير مسجّل")));
-                space.IsEnabled=true;
-            }catch(Exception){
-                metrics.Children.Clear();metrics.Children.Add(Text("تعذّرت قراءة تفاصيل ملف النسخة.",13));
-            }
+        Action? leave=dialog==null?null:dialog.Close;
+        switch(index){
+            case 0:
+                var metrics=new Grid();
+                var backup=BatchToolbar(SettingsHeading(SettingsTitles[0],FluentIcons.FolderOpen),metrics,
+                    SettingsActions(BackupLocationButton(true,leave),BackupLocationButton(false,leave)),150,335);
+                AutomationProperties.SetName(backup,SettingsTitles[0]);
+                metrics.Children.Add(Text(active==null?"تظهر تفاصيل النسخة بعد إنشائها أو استيرادها.":"جارٍ قراءة تفاصيل النسخة…",13));
+                if(active!=null)_=WithSettingsDetails(active,result=>{
+                    metrics.Children.Clear();
+                    metrics.Children.Add(BatchMetrics(("حجم النسخة",BackupSize(result.Total)),
+                        ("تاريخ الإنشاء",result.Created?.LocalDateTime.ToString("g")??"غير مسجّل"),
+                        ("آخر استيراد",result.Imported?.LocalDateTime.ToString("g")??"غير مسجّل")));
+                },()=>{metrics.Children.Clear();metrics.Children.Add(Text("تعذّرت قراءة تفاصيل ملف النسخة.",13));});
+                return backup;
+            case 1:return AppearanceSettings(dialog);
+            case 2:
+                BackupDetails? details=null;
+                var space=ButtonFor("تفصيل المساحة",()=>{if(details!=null)ShowStorageBreakdown(details,dialog??this);},FluentIcons.DataPie);
+                space.ToolTip="تفصيل حجم محتويات النسخة الاحتياطية";space.IsEnabled=false;
+                if(active!=null)_=WithSettingsDetails(active,result=>{details=result;space.IsEnabled=true;},
+                    ()=>space.ToolTip="تعذّرت قراءة تفاصيل ملف النسخة.");
+                return SettingsCard(SettingsTitles[2],FluentIcons.Database,
+                    StorageRow("ملف النسخة الاحتياطية",active==null?"—":BackupSize(new FileInfo(store.Archive).Length)),
+                    StorageRow("فهرس البحث المحلي",active==null?"—":BackupSize(new FileInfo(Path.Combine(active,"lookup.db")).Length)),
+                    SettingsActions(space,ButtonFor("استيراد ملف بيانات",()=>{leave?.Invoke();_=ImportDataFile(dialog!=null);},FluentIcons.DocumentArrowDown)));
+            case 3:return SecuritySettings(dialog??this);
+            case 4:
+                var feedback=Text("",13);
+                var check=ButtonFor("التحقق من تحديث",()=>{},FluentIcons.ArrowSync);
+                check.Click+=async (_,_)=>{
+                    check.IsEnabled=false;
+                    try{await CheckForUpdate(true,dialog,feedback);}finally{check.IsEnabled=true;}
+                };
+                feedback.Visibility=dialog==null?Visibility.Collapsed:Visibility.Visible;
+                return SettingsCard(SettingsTitles[4],FluentIcons.ArrowSync,
+                StorageRow("الإصدار المثبّت",WindowsRelease.DisplayVersion(InstalledVersion)),
+                SettingsActions(check),feedback);
+            default:throw new ArgumentOutOfRangeException(nameof(index));
         }
-        metrics.Children.Add(Text(active==null?"تظهر تفاصيل النسخة بعد إنشائها أو استيرادها.":"جارٍ قراءة تفاصيل النسخة…",13));
-        if(active!=null)_=ReadDetails(active);
+    }
+
+    Border SecuritySettings(Window owner)
+    {
         var deviceLock=((App)Application.Current).DeviceLock;
         var lockTime=Choices(["متوقف","فوراً","بعد دقيقة","بعد 5 دقائق","بعد 15 دقيقة"]);
         AutomationProperties.SetName(lockTime,"قفل التطبيق");
@@ -130,7 +182,7 @@ public partial class MainWindow
         string LockHelp()=>deviceLock.Delay<0?"اختر مدة لتفعيل القفل وتعيين رمز PIN خاص بالتطبيق.":
             "يتطلب فتح التطبيق والعودة بعد Win+L رمز التطبيق. المدة تخص الانتقال إلى تطبيق آخر.";
         var lockStatus=Text(LockHelp(),14);
-        var changePin=ButtonFor("تغيير رمز التطبيق",()=>Guard(()=>deviceLock.Change(this,deviceLock.Delay,true)),FluentIcons.LockClosed);
+        var changePin=ButtonFor("تغيير رمز التطبيق",()=>Guard(()=>deviceLock.Change(owner,deviceLock.Delay,true)),FluentIcons.LockClosed);
         changePin.IsEnabled=deviceLock.Delay>=0;
         lockTime.SelectionChanged+=(_,_)=>{
             if(lockTime.SelectedIndex<0 || !lockTime.IsEnabled)return;
@@ -138,7 +190,7 @@ public partial class MainWindow
             if(seconds==deviceLock.Delay)return;
             lockTime.IsEnabled=false;
             try{
-                deviceLock.Change(this,seconds);
+                deviceLock.Change(owner,seconds);
                 lockStatus.Text=LockHelp();
             }catch(Exception){lockStatus.Text="تعذّر حفظ إعداد القفل على هذا الجهاز.";}
             finally{
@@ -146,10 +198,16 @@ public partial class MainWindow
                 changePin.IsEnabled=deviceLock.Delay>=0;lockTime.IsEnabled=true;
             }
         };
-        var security=SettingsCard(titles[3],FluentIcons.LockClosed,lockTime,changePin,lockStatus);
-        var update=SettingsCard(titles[4],FluentIcons.ArrowSync,StorageRow("الإصدار المثبّت",WindowsRelease.DisplayVersion(InstalledVersion)),
-            SettingsActions(ButtonFor("التحقق من تحديث",()=>_=CheckForUpdate(true),FluentIcons.ArrowSync)));
-        Border[] cards=[backup,AppearanceSettings(),storage,security,update];
+        return SettingsCard(SettingsTitles[3],FluentIcons.LockClosed,lockTime,changePin,lockStatus);
+    }
+
+    void Settings()
+    {
+        var section=Choices(SettingsTitles);
+        section.SelectedIndex=compactSettingsSection;
+        AutomationProperties.SetName(section,"قسم الإعدادات");
+        section.Margin=new Thickness(4,0,4,3);
+        var cards=Enumerable.Range(0,SettingsTitles.Length).Select(i=>SettingsSection(i)).ToArray();
         var layout=new Grid();
         layout.ColumnDefinitions.Add(new(){Width=new GridLength(1.15,GridUnitType.Star)});
         layout.ColumnDefinitions.Add(new());
@@ -170,18 +228,10 @@ public partial class MainWindow
         }
         section.SelectionChanged+=(_,_)=>{compactSettingsSection=section.SelectedIndex;Arrange();};
         layout.SizeChanged+=(_,_)=>Arrange();
-        if(requestedSection is int index){
-            layout.Loaded+=(_,_)=>{
-                Arrange();
-                var card=cards[index];
-                card.BringIntoView();
-                card.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
-            };
-        }
         Arrange();CanvasArea.Children.Add(layout);
     }
 
-    void ShowStorageBreakdown(BackupDetails details)
+    void ShowStorageBreakdown(BackupDetails details,Window owner)
     {
         var rows=new UniformGrid{Columns=2};
         void Add(string title,long value){
@@ -195,7 +245,7 @@ public partial class MainWindow
         if(details.Trust==null && details.TrustBeforeCompression>0)
             content.Children.Add(Text("من الإعدادات · أمانات الرواتب قبل الضغط   "+BackupSize(details.TrustBeforeCompression),13));
         content.Children.Add(Text("يُنقل ملف النسخة عند الحفظ. يُنشأ فهرس البحث محلياً عند فتح النسخة.",13));
-        var dialog=new Window{Title="تفصيل المساحة",Owner=this,FlowDirection=FlowDirection.RightToLeft,
+        var dialog=new Window{Title="تفصيل المساحة",Owner=owner,FlowDirection=FlowDirection.RightToLeft,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,SizeToContent=SizeToContent.Height,
             Width=Math.Min(580,Math.Min(ActualWidth-24,SystemParameters.WorkArea.Width)),MinWidth=300,MinHeight=180};
         var close=ButtonFor("إغلاق",()=>dialog.Close(),FluentIcons.Dismiss);close.IsCancel=true;

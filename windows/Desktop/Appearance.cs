@@ -72,7 +72,17 @@ public partial class MainWindow
 {
     Appearance appearance=new();
 
-    Border AppearanceSettings()
+    static void RefreshDisplayedNumbers(DependencyObject visual)
+    {
+        if(visual is TextBlock label){
+            label.GetBindingExpression(TextBlock.TextProperty)?.UpdateTarget();
+            label.CoerceValue(TextBlock.TextProperty);
+        }
+        for(int i=0;i<System.Windows.Media.VisualTreeHelper.GetChildrenCount(visual);i++)
+            RefreshDisplayedNumbers(System.Windows.Media.VisualTreeHelper.GetChild(visual,i));
+    }
+
+    Border AppearanceSettings(Window? dialog=null)
     {
         var sizes=Choices(["عادي (100٪)","105٪","110٪","115٪","120٪"]);
         sizes.SelectedIndex=appearance.Level;
@@ -85,15 +95,18 @@ public partial class MainWindow
         void Change(){
             var next=new Appearance(sizes.SelectedIndex,numbers.SelectedIndex==1,themes[theme.SelectedIndex]);
             try{
+                bool numbersChanged=appearance.Hindi!=next.Hindi;
                 SaveAppearance(next);appearance=next;appearance.Apply();
                 sample.CoerceValue(TextBlock.TextProperty);
-                Period.Items.Refresh();
+                var wasInitializing=initializing;
+                initializing=true;
+                try{Period.Items.Refresh();}finally{initializing=wasInitializing;}
                 if(Period.Template?.FindName("SelectedContent",Period) is ContentPresenter selected &&
                     System.Windows.Media.VisualTreeHelper.GetChildrenCount(selected)>0 &&
                     System.Windows.Media.VisualTreeHelper.GetChild(selected,0) is TextBlock month)
                     month.GetBindingExpression(TextBlock.TextProperty)?.UpdateTarget();
-                // يعاد إنشاء النصوص المقروءة فوراً مع إبقاء شهر العمل.
-                compactSettingsSection=1;ShowPage("الإعدادات");
+                if(dialog==null){compactSettingsSection=1;ShowPage("الإعدادات");}
+                else if(numbersChanged){RefreshDisplayedNumbers(this);RefreshDisplayedNumbers(dialog);}
             }catch(Exception ex){Error(ex);}
         }
         theme.SelectionChanged+=(_,_)=>Change();sizes.SelectionChanged+=(_,_)=>Change();numbers.SelectionChanged+=(_,_)=>Change();
@@ -101,6 +114,10 @@ public partial class MainWindow
         foreach(var field in new[]{BatchField("ثيم الواجهة",theme),BatchField("حجم خط المحتوى",sizes),BatchField("شكل أرقام الواجهة",numbers)}){
             field.Margin=new Thickness(2,0,2,0);fields.Children.Add(field);
         }
+        if(dialog!=null)fields.SizeChanged+=(_,_)=>{
+            bool narrow=fields.ActualWidth<400;
+            fields.Columns=narrow?1:3;fields.Rows=narrow?3:1;
+        };
         var example=new Border{Child=sample,Padding=new Thickness(8,3,8,3),Margin=new Thickness(2,6,2,0),CornerRadius=new CornerRadius(4)};
         example.SetResourceReference(Border.BackgroundProperty,"SystemFillColorSuccessBackgroundBrush");
         return SettingsCard("المظهر والأرقام",FluentIcons.Color,fields,example);

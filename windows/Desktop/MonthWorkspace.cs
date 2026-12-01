@@ -7,7 +7,7 @@ using A=SalaryDesktop.Core;
 namespace AnbarPayroll.Desktop;
 public partial class MainWindow
 {
-    async Task ImportDataFile()
+    async Task ImportDataFile(bool keepPage=false)
     {
         var dialog=new OpenFileDialog{Title="استيراد ملف بيانات",Filter="الملفات المدعومة|*.xlsx;*.accdb;*.mdb;*.zip"};
         if(dialog.ShowDialog(this)!=true)return;
@@ -32,7 +32,7 @@ public partial class MainWindow
                 }else{
                     var preview=ReviewPayrollFile(file,inspection.Kind);
                     if(preview!=null)
-                        await Working(()=>store.ApplyExcel(preview,revision),"حُفظت بيانات "+preview.Month+".",()=>{Reload();ShowPage("الرئيسية");},"import");
+                        await Working(()=>store.ApplyExcel(preview,revision),"حُفظت بيانات "+preview.Month+".",()=>{Reload();ShowPage(keepPage?page:"الرئيسية");},"import");
                     return;
                 }
             }else if(extension is ".accdb" or ".mdb"){
@@ -45,7 +45,7 @@ public partial class MainWindow
             }else throw new InvalidDataException("صيغة الملف غير مدعومة.");
             var impact=kind=="الأمانات"?"تُحدّث قيود الملف وتُحفظ أمانات الكاش والقيود المعدّلة والصرفيات وروابط الكتب المطابقة.":"سيحل محتوى هذا الملف محل "+kind+" المحفوظة.";
             if(!Form("استيراد "+kind,Text(Path.GetFileName(file)),Text(review,17,true),Text(impact)))return;
-            await Working(save,"حُفظت "+kind+" في النسخة المحلية.",()=>{Reload();ShowPage("الإعدادات");},"import");
+            await Working(save,"حُفظت "+kind+" في النسخة المحلية.",()=>{Reload();ShowPage(keepPage?page:"الإعدادات");},"import");
         }catch(Exception e){
             DeskMessage.Show(this,Path.GetFileName(file)+"\n"+ImportFailure(e),"تعذّر استيراد الملف",MessageBoxButton.OK,MessageBoxImage.Warning);
         }

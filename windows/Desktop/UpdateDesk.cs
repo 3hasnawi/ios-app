@@ -28,9 +28,10 @@ public partial class MainWindow
         Closed+=(_,_)=>{timer.Stop();updateLifetime.Cancel();};
         _=CheckForUpdate(false);
     }
-    async Task CheckForUpdate(bool manual)
+    async Task CheckForUpdate(bool manual,Window? owner=null,TextBlock? feedback=null)
     {
-        if(manual)Status.Text="جارٍ التحقق من إصدارات ويندوز…";
+        void Report(string message){Status.Text=message;if(feedback!=null)feedback.Text=message;}
+        if(manual)Report("جارٍ التحقق من إصدارات ويندوز…");
         var check=checking??=Updates.LatestAfter(InstalledVersion,updateLifetime.Token);
         try{
             var result=await check;
@@ -38,19 +39,19 @@ public partial class MainWindow
             newerRelease=result;UpdateNotice.Visibility=result==null?Visibility.Collapsed:Visibility.Visible;
             if(result!=null)UpdateNotice.Content=$"تحديث ويندوز {WindowsRelease.DisplayVersion(result.Version)} متاح　·　عرض التغييرات والتثبيت";
             if(manual){
-                Status.Text=result==null?$"تستخدم أحدث إصدار ويندوز منشور ({WindowsRelease.DisplayVersion(InstalledVersion)}).":"يتوفر تحديث لويندوز.";
-                if(result!=null)ShowUpdate(result);
+                Report(result==null?$"تستخدم أحدث إصدار ويندوز منشور ({WindowsRelease.DisplayVersion(InstalledVersion)}).":"يتوفر تحديث لويندوز.");
+                if(result!=null && (owner==null || feedback?.IsLoaded==true))ShowUpdate(result,owner);
             }
         }catch(Exception ex){
-            if(manual&&!updateLifetime.IsCancellationRequested)Status.Text="تعذّر التحقق من التحديث. تحقق من اتصال الإنترنت وأعد المحاولة.";
+            if(manual&&!updateLifetime.IsCancellationRequested)Report("تعذّر التحقق من التحديث. تحقق من اتصال الإنترنت وأعد المحاولة.");
             Debug.WriteLine(ex.Message);
         }finally{if(ReferenceEquals(checking,check))checking=null;}
     }
     void OpenUpdate(object sender,RoutedEventArgs args){if(newerRelease is {} release)ShowUpdate(release);}
-    void ShowUpdate(WindowsRelease release)
+    void ShowUpdate(WindowsRelease release,Window? owner=null)
     {
         using var cancel=CancellationTokenSource.CreateLinkedTokenSource(updateLifetime.Token);
-        var dialog=new Window{Owner=this,Title="تحديث برنامج الحسابات",Width=490,Height=370,MinWidth=320,MinHeight=230,WindowStartupLocation=WindowStartupLocation.CenterOwner,FlowDirection=FlowDirection.RightToLeft};
+        var dialog=new Window{Owner=owner??this,Title="تحديث برنامج الحسابات",Width=490,Height=370,MinWidth=320,MinHeight=230,WindowStartupLocation=WindowStartupLocation.CenterOwner,FlowDirection=FlowDirection.RightToLeft};
         var notes=Text(release.Notes.Trim(),15);var status=Text("احفظ تعديلاتك قبل التثبيت. سيُغلق التطبيق بعد اكتمال التنزيل.",14);
         var progress=new ProgressBar{Minimum=0,Maximum=100,Height=8,Visibility=Visibility.Collapsed,Margin=new Thickness(2,8,2,8)};
         var install=ButtonFor("تنزيل وتثبيت",()=>{},FluentIcons.ArrowDownload,true);var back=ButtonFor("لاحقاً",dialog.Close);

@@ -218,7 +218,7 @@ public partial class MainWindow : Window
         foreach(var c in cols)g.Columns.Add(new DataGridTextColumn{ElementStyle=textStyle,Header=c.Title,Binding=new Binding(c.Field){Mode=BindingMode.OneWay,Converter=(DisplayNumberConverter)Application.Current.FindResource("NumeralConverter")},Width=new DataGridLength(c.Width,DataGridLengthUnitType.Star),MinWidth=65});return g;
     }
     void PeriodChanged(object s,SelectionChangedEventArgs e){if(!initializing&&!busy&&page!=DirectoryName)ShowPage(page);}
-    void ShowPage(string name,Review? review=null,bool goingBack=false,int? settingsSection=null)
+    void ShowPage(string name,Review? review=null,bool goingBack=false)
     {
         if(busy)return;
         if(name==VarianceName){OpenExpenseVariance();return;}
@@ -245,7 +245,7 @@ public partial class MainWindow : Window
         }
         AdaptNavigation();
         Status.Text=store.Active==null?"استورد نسخة احتياطية أو ملف بيانات من الإعدادات لبدء العمل.":"تُعرض البيانات من النسخة المحفوظة محلياً";
-        if(name=="الرئيسية")homeLoad=Home();else if(name=="الإعدادات")Settings(settingsSection);else if(name==DirectoryName)workPageLoad=ShowAccountDirectory();else if(name=="كشف البنك")Bank();else if(WorkPages.Contains(name)||IsTransferPage(name))workPageLoad=WorkPage(name);else if(name==ArchiveName)Books();else if(name==AgencyPage)DeductionGrid(review);
+        if(name=="الرئيسية")homeLoad=Home();else if(name=="الإعدادات")Settings();else if(name==DirectoryName)workPageLoad=ShowAccountDirectory();else if(name=="كشف البنك")Bank();else if(WorkPages.Contains(name)||IsTransferPage(name))workPageLoad=WorkPage(name);else if(name==ArchiveName)Books();else if(name==AgencyPage)DeductionGrid(review);
         InterfaceMotion.Reveal(CanvasArea);
     }
     bool wideSidebarCollapsed, narrowSidebarExpanded;
@@ -295,12 +295,12 @@ public partial class MainWindow : Window
             body.Children.Add(ButtonFor("حفظ التخصيص",()=>dialog.DialogResult=true,FluentIcons.Save,true));}
         Draw();if(dialog.ShowDialog()==true)Guard(()=>{SavePins(pending);ShowPage(page);});
     }
-    Button BackupLocationButton(bool upload)
+    Button BackupLocationButton(bool upload,Action? leave=null)
     {
         var menu=new ContextMenu{FlowDirection=FlowDirection.RightToLeft,Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom};
-        MenuAction(menu,"OneDrive",()=>OpenWorkspaceSync(upload));
-        MenuAction(menu,"محلي",()=>{if(upload)ExportBackup();else _=ImportBackup();});
-        MenuAction(menu,"عبر الواي فاي",()=>OpenWiFiBackup(upload));
+        MenuAction(menu,"OneDrive",()=>{leave?.Invoke();OpenWorkspaceSync(upload); });
+        MenuAction(menu,"محلي",()=>{leave?.Invoke();if(upload)ExportBackup();else _=ImportBackup();});
+        MenuAction(menu,"عبر الواي فاي",()=>{leave?.Invoke();OpenWiFiBackup(upload); });
         var button=ButtonFor(upload?"رفع نسخة":"استيراد نسخة",()=>DeskOptionsButton.Open(menu),upload?FluentIcons.ArrowUpload:FluentIcons.ArrowDownload,upload,options:true);
         menu.PlacementTarget=button;
         button.ContextMenu=menu;
@@ -313,7 +313,7 @@ public partial class MainWindow : Window
         var dialog=new SaveFileDialog{Title="رفع نسخة · محلي",FileName=Store.BackupName,
             Filter="نسخة احتياطية مشتركة (*.zip)|*.zip",DefaultExt=".zip"};
         if(dialog.ShowDialog(this)!=true)return;
-        _=Working(()=>store.ExportBackup(dialog.FileName),"صُدّرت النسخة. يمكنك استرجاع هذا الملف على الآيفون أو استيراده على حاسبة أخرى.",()=>ShowPage("الإعدادات"));
+        _=Working(()=>store.ExportBackup(dialog.FileName),"صُدّرت النسخة. يمكنك استرجاع هذا الملف على الآيفون أو استيراده على حاسبة أخرى.");
     }
     async Task ImportBackup()
     {
@@ -838,15 +838,40 @@ public partial class MainWindow : Window
                 if(name=="الإعدادات"){
                     Click(SidePanel,name);
                     var menu=SettingsShortcut.ContextMenu;
-                    if(!menu.IsOpen || menu.Items.OfType<MenuItem>().Count()!=SettingsTitles.Length+1)
+                    if(SettingsShortcut is DeskOptionsButton || !menu.IsOpen || menu.Items.OfType<MenuItem>().Count()!=SettingsTitles.Length+1)
                         throw new InvalidDataException("تعذّر فتح قائمة الوصول السريع من ترس الإعدادات.");
-                    var appearanceItem=menu.Items.OfType<MenuItem>().Single(i=>Equals(i.Header,SettingsTitles[1]));
-                    appearanceItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-                    if(page!=name || compactSettingsSection!=1)
-                        throw new InvalidDataException("لم يفتح اختصار المظهر قسمه في الإعدادات.");
-                    Click(SidePanel,name);
-                    menu.Items.OfType<MenuItem>().Single(i=>Equals(i.Header,"كل الإعدادات"))
-                        .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                    var previousPage=page;
+                    var previousContent=CanvasArea.Children[0];
+                    foreach(var item in menu.Items.OfType<MenuItem>()){
+                        if(!menu.IsOpen)Click(SidePanel,name);
+                        var title=(string)item.Header;
+                        Exception? dialogError=null;
+                        var inspection=Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(()=>{
+                            var popup=OwnedWindows.OfType<Window>().FirstOrDefault(w=>w.IsVisible);
+                            try{
+                                if(popup==null || popup.Title!=title)throw new InvalidDataException("لم تظهر نافذة "+title);
+                                CheckFrame(popup);
+                                var picker=Controls<ComboBox>((FrameworkElement)popup.Content)
+                                    .FirstOrDefault(c=>AutomationProperties.GetName(c)=="قسم الإعدادات");
+                                if((picker!=null)!=(title=="كل الإعدادات"))throw new InvalidDataException("اختلطت إعدادات الاختصار ببقية الأقسام.");
+                                if(picker!=null){
+                                    if(!Controls<Border>((FrameworkElement)popup.Content).Any(card=>AutomationProperties.GetName(card)==SettingsTitles[0]))
+                                        throw new InvalidDataException("لم يظهر القسم الأول عند فتح كل الإعدادات.");
+                                    picker.SelectedIndex=1;popup.UpdateLayout();
+                                }
+                                string expected=picker!=null?SettingsTitles[1]:title;
+                                if(!Controls<Border>((FrameworkElement)popup.Content).Any(card=>AutomationProperties.GetName(card)==expected))
+                                    throw new InvalidDataException("لم يظهر القسم المطلوب في نافذة الوصول السريع.");
+                                if(expected==SettingsTitles[1])CaptureWindow(popup,"quick-settings-appearance");
+                            }catch(Exception ex){dialogError=ex;}finally{popup?.Close();}
+                        }));
+                        item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                        if(inspection.Abort())throw new InvalidDataException("لم يُفتح اختصار "+title);
+                        if(dialogError!=null)throw dialogError;
+                        if(page!=previousPage || CanvasArea.Children[0]!=previousContent)
+                            throw new InvalidDataException("غيّر الوصول السريع الصفحة الحالية.");
+                    }
+                    ShowPage(name);
                 }else ShowPage(name);
                 if(WorkPages.Contains(name))await workPageLoad;
             }
