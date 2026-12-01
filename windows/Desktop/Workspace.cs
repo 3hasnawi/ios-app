@@ -133,7 +133,7 @@ public partial class MainWindow
             feedback.Visibility=text.Length==0?Visibility.Collapsed:Visibility.Visible;
         };
     }
-    void SearchAll(Grid? overlay=null)
+    TextBox SearchAll(Grid? overlay=null)
     {
         const string prompt="ابحث بالاسم أو اسم الأم أو الرقم الإحصائي أو الجهة أو الإضبارة";
         var dock=new DockPanel();var input=new TextBox();var title=Text(prompt,15);
@@ -198,6 +198,7 @@ public partial class MainWindow
             if(e.Key==System.Windows.Input.Key.Enter && list.SelectedItem is Store.SearchResult hit){e.Handled=true;await Open(hit);}
         };
         input.Focus();
+        return input;
     }
     Task workPageLoad=Task.CompletedTask;
     async Task WorkPage(string key)
@@ -374,19 +375,8 @@ public partial class MainWindow
                 A.SalaryTrustReports.Sheet(selectedLedger,entries,header,"القيود المحددة","",""),Fonts(),DateTime.Now)),caption:"معاينة المحدد PDF");
             button.IsEnabled=entries.Length>0;selectedPdf.Content=button;
         }
-        g.SelectionChanged+=(_,_)=>UpdateSelection();UpdateSelection();var cashMonths=s.Months.Where(m=>m.EmployeeCount>0 && Arabic.Period(m.Name)>=A.SalaryTrust.FirstCashMonth)
-            .OrderByDescending(m=>Arabic.Period(m.Name)).Select(m=>m.Name).ToArray();
-        var cash=ButtonFor("إضافة كاش شهر محفوظ",()=>Guard(()=>{
-            var picker=Choices(cashMonths);
-            if(!Form("إضافة كاش شهر محفوظ",Labeled("شهر الرواتب",picker,330)))return;
-            var selected=(string)picker.SelectedItem;
-            int added=0;
-            _=Working(()=>{ added=store.AddSavedTrustCash(s,selected); },"",()=>{
-                ShowPage(TrustName);DeskMessage.Show(this,"عدد قيود الكاش الجديدة: "+added,TrustName);
-            });
-        }));
-        cash.IsEnabled=cashMonths.Length>0;
-        top.Children.Add(Bar(pdf,selectedPdf,excel,link,cash));
+        g.SelectionChanged+=(_,_)=>UpdateSelection();UpdateSelection();
+        top.Children.Add(Bar(pdf,selectedPdf,excel,link));
         void OpenTrust(TrustPerson person){
             TrustDetails(s,person.Key,person.Name,updated=>{
                 s=updated;ledger=A.SalaryTrust.ReadFromBackup(s);

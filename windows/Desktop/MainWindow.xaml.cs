@@ -56,6 +56,7 @@ public partial class MainWindow : Window
     readonly Stack<string> pageHistory=new();
     Action? subpageBack;
     IInputElement? focusBeforeSearch;
+    TextBox? overlaySearchInput;
     bool SearchIsOpen=>SearchLayer.Visibility==Visibility.Visible;
 
     void UpdateBackButton()=>BackButton.IsEnabled=SearchIsOpen || subpageBack!=null || pageHistory.Count>0;
@@ -87,21 +88,21 @@ public partial class MainWindow : Window
 
     void OpenKeyboardSearch()
     {
-        if(SearchIsOpen || busy)return;
+        if(busy)return;
+        if(SearchIsOpen){overlaySearchInput?.Focus();return;}
         focusBeforeSearch=Keyboard.FocusedElement;
         BodyViewport.Visibility=PageTitle.Visibility=Visibility.Hidden;TransferRail.Visibility=Visibility.Collapsed;
         SearchLayer.Visibility=Visibility.Visible;
-        SearchShortcut.Style=(Style)FindResource("CurrentNavigationRow");
         UpdateBackButton();
-        SearchAll(SearchLayer);
+        overlaySearchInput=SearchAll(SearchLayer);
         InterfaceMotion.Reveal(SearchLayer);
     }
 
     void CloseKeyboardSearch()
     {
         if(!SearchIsOpen)return;
+        overlaySearchInput=null;
         SearchLayer.Children.Clear();SearchLayer.Visibility=Visibility.Collapsed;
-        SearchShortcut.Style=(Style)FindResource("NavigationRow");
         BodyViewport.Visibility=PageTitle.Visibility=Visibility.Visible;TransferRail.Visibility=IsTransferPage(page)?Visibility.Visible:Visibility.Collapsed;
         UpdateBackButton();
         InterfaceMotion.Reveal(BodyViewport);
@@ -117,14 +118,12 @@ public partial class MainWindow : Window
             button.Click+=(_,_)=>ShowPage(section.Name);
             Nav.Children.Add(button);
         }
-        SearchShortcut.DataContext=new {Icon=FluentIcons.Search};
-        SearchShortcut.Click+=(_,_)=>OpenKeyboardSearch();
         SettingsShortcut.DataContext=new { Icon=FluentIcons.Settings, Filled=FluentIcons.SettingsFilled };
         ConfigureSettingsMenu();
         SizeChanged+=(_,_)=>AdaptNavigation();
         debounce.Tick+=async (_,_)=>{debounce.Stop();await LoadGrid();};
         PreviewKeyDown+=(_,e)=>{
-            if(e.Key==Key.K && Keyboard.Modifiers==ModifierKeys.Control && !busy){OpenKeyboardSearch();e.Handled=true;}
+            if(e.Key is (Key.K or Key.F) && Keyboard.Modifiers==ModifierKeys.Control && !busy){OpenKeyboardSearch();e.Handled=true;}
         };
         KeyDown+=HandleBackKey;
         Loaded+=async (_,_)=>{
@@ -254,6 +253,14 @@ public partial class MainWindow : Window
         AdaptNavigation();
     }
 
+    void CloseCaption(object sender,RoutedEventArgs e)=>SystemCommands.CloseWindow(this);
+    void MinimizeCaption(object sender,RoutedEventArgs e)=>SystemCommands.MinimizeWindow(this);
+    void ToggleMaximized(object sender,RoutedEventArgs e)
+    {
+        if(WindowState==WindowState.Maximized)SystemCommands.RestoreWindow(this);
+        else SystemCommands.MaximizeWindow(this);
+    }
+
     void AdaptNavigation()
     {
         bool compact=SidebarCollapsed;
@@ -261,10 +268,10 @@ public partial class MainWindow : Window
         var action=compact?"توسيع القائمة الجانبية":"طي القائمة الجانبية";
         SidebarToggle.ToolTip=action;
         AutomationProperties.SetName(SidebarToggle,action);
-        Brand.Visibility=compact?Visibility.Collapsed:Visibility.Visible;
+        BrandMark.Width=BrandMark.Height=compact?32:40;
+        BrandCaption.Visibility=compact?Visibility.Collapsed:Visibility.Visible;
         SidePanel.Padding=compact?new Thickness(3,12,3,8):new Thickness(13,22,13,14);
         BodyViewport.Margin=NarrowWindow?new Thickness(6):new Thickness(26,22,26,10);
-        SearchShortcut.Tag=compact?"Compact":null;
         SettingsShortcut.HorizontalAlignment=compact?HorizontalAlignment.Center:HorizontalAlignment.Left;
         foreach(var button in Nav.Children.OfType<Button>()){
             button.Tag=compact?"Compact":null;
@@ -491,14 +498,12 @@ public partial class MainWindow : Window
         void CheckBackPosition(bool enabled){
             UpdateLayout();
             var toggleBounds=ScreenBounds(SidebarToggle);
-            var backLeft=BackButton.PointToScreen(new Point());
-            var backRight=BackButton.PointToScreen(new Point(BackButton.ActualWidth,0));
-            var sideLeft=SidePanel.PointToScreen(new Point());
-            var sideRight=SidePanel.PointToScreen(new Point(SidePanel.ActualWidth,0));
+            var backBounds=ScreenBounds(BackButton);
+            var sidebar=ScreenBounds(SidePanel);
             double scale=VisualTreeHelper.GetDpi(this).DpiScaleX;
-            double edgeGap=(Math.Min(sideLeft.X,sideRight.X)-toggleBounds.Right)/scale;
-            double gap=(toggleBounds.Left-Math.Max(backLeft.X,backRight.X))/scale;
-            if(!BackButton.IsVisible || BackButton.IsEnabled!=enabled || Math.Abs(BackButton.ActualWidth-40)>1 || Math.Abs(gap-6)>1 || Math.Abs(edgeGap-8)>1)
+            if(!BackButton.IsVisible || BackButton.IsEnabled!=enabled || Math.Abs(BackButton.ActualWidth-40)>1 ||
+               Math.Abs((sidebar.Right-toggleBounds.Right)/scale-8)>1 || toggleBounds.Bottom>sidebar.Top ||
+               Math.Abs((sidebar.Left-backBounds.Right)/scale-8)>1)
                 throw new InvalidDataException("تغيّر موضع زر الرجوع أو حالته في شريط العنوان.");
         }
         static void CheckIconCenter(Button button,CenteredIcon glyph){
@@ -518,6 +523,11 @@ public partial class MainWindow : Window
             var settingsBounds=ScreenBounds(SettingsShortcut);
             var sideBounds=ScreenBounds(SidePanel);
             var dpi=VisualTreeHelper.GetDpi(this);
+            var logo=ScreenBounds(BrandMark);
+            if(!BrandMark.IsVisible || BrandCaption.IsVisible==compact ||
+               Math.Abs((logo.Left+logo.Right-sideBounds.Left-sideBounds.Right)/(2*dpi.DpiScaleX))>1 ||
+               (!compact && ScreenBounds(BrandCaption).Top<logo.Bottom))
+                throw new InvalidDataException("يجب توسيط شعار التطبيق ووضع النص أسفله عند توسيع القائمة.");
             double sideGap=(sideBounds.Right-settingsBounds.Right)/dpi.DpiScaleX;
             if(!SettingsShortcut.IsVisible || sideGap>(compact?10:15) ||
                 (sideBounds.Bottom-settingsBounds.Bottom)/dpi.DpiScaleY>16 ||
