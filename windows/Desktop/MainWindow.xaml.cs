@@ -1091,7 +1091,8 @@ public partial class MainWindow : Window
                             CheckBankRail("خيارات");
                             var label=VisualLabels(savedPeriod).Single(t=>t.Text==DisplayNumerals.Format(shown.Range));
                             var bounds=label.TransformToAncestor(savedPeriod).TransformBounds(new Rect(label.RenderSize));
-                            var arrow=VisualLabels(savedPeriod).Single(t=>t.Text==FluentIcons.ChevronDown);
+                            if(savedPeriod.Template.FindName("DropDownChevron",savedPeriod) is not CenteredIcon {Text:FluentIcons.ChevronDown} arrow)
+                                throw new InvalidDataException("لم يظهر سهم اختيار الفترة المحفوظة.");
                             var arrowBounds=arrow.TransformToAncestor(savedPeriod).TransformBounds(new Rect(arrow.RenderSize));
                             if(bounds.Left<0 || bounds.Right>savedPeriod.ActualWidth+1 || bounds.IntersectsWith(arrowBounds) || label.ActualWidth+1<label.DesiredSize.Width)
                                 throw new InvalidDataException("مدى الفترة المحفوظة لا يظهر كاملاً في حقل الاختيار.");

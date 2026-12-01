@@ -204,7 +204,7 @@
                  CaretBrush="{TemplateBinding Foreground}" BorderThickness="0" Padding="0" VerticalContentAlignment="Center">
           <TextBox.Template><ControlTemplate TargetType="TextBox"><ScrollViewer x:Name="PART_ContentHost" Focusable="False" Background="Transparent"/></ControlTemplate></TextBox.Template>
         </TextBox>
-        <local:CenteredIcon Grid.Column="2" IsHitTestVisible="False" Text="{x:Static local:FluentIcons.ChevronDown}" FontFamily="{StaticResource FluentRegular}" FontSize="11" Margin="7,0,0,0" VerticalAlignment="Center"/>
+        <local:CenteredIcon x:Name="DropDownChevron" Grid.Column="2" IsHitTestVisible="False" Text="{x:Static local:FluentIcons.ChevronDown}" FontFamily="{StaticResource FluentRegular}" FontSize="11" Margin="7,0,0,0" VerticalAlignment="Center"/>
       </Grid>
       <Popup x:Name="PART_Popup" Placement="Bottom" PopupAnimation="{DynamicResource DeskPopupAnimation}" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False">
         <Border Style="{StaticResource FieldSurface}" Background="{DynamicResource DeskSoft}"
