@@ -14,6 +14,8 @@ public partial class MainWindow
     {
         var root=Path.Combine(store.Root,"LocalSearch");
         var revision=store.Active;
+        var matchColumn=list.Columns.OfType<DataGridTextColumn>().Single(c=>c.Header as string=="الصفحة المطابقة");
+        var snippetColumn=list.Columns.OfType<DataGridTextColumn>().Single(c=>c.Header as string=="من نص الصفحة");
         var lifetime=new CancellationTokenSource();
         var token=lifetime.Token;
         var ready=new Dictionary<Guid,string>();
@@ -36,7 +38,7 @@ public partial class MainWindow
                 else if(term.Length==0 || Arabic.Match(book.Title+" "+book.Month+" "+book.Agency+" "+book.Number).Contains(term))
                     rows.Add(new(book,null,""));
             }
-            list.Columns[^1].Visibility=list.Columns[^2].Visibility=term.Length==0?Visibility.Collapsed:Visibility.Visible;
+            snippetColumn.Visibility=matchColumn.Visibility=term.Length==0?Visibility.Collapsed:Visibility.Visible;
             if(list.ItemsSource is not List<ArchiveResult> previous || !rows.SequenceEqual(previous)){
                 var selection=list.SelectedItem as ArchiveResult;
                 list.ItemsSource=rows;

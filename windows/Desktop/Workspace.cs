@@ -387,7 +387,7 @@ public partial class MainWindow
         }));
         cash.IsEnabled=cashMonths.Length>0;
         top.Children.Add(Bar(pdf,selectedPdf,excel,link,cash));
-        g.MouseDoubleClick+=(_,e)=>{if(e.OriginalSource is DependencyObject el && ItemsControl.ContainerFromElement(g,el) is DataGridRow{Item:TrustPerson person}){
+        void OpenTrust(TrustPerson person){
             TrustDetails(s,person.Key,person.Name,updated=>{
                 s=updated;ledger=A.SalaryTrust.ReadFromBackup(s);
                 var scroller=g.Template.FindName("DG_ScrollViewer",g) as ScrollViewer;
@@ -396,7 +396,18 @@ public partial class MainWindow
                 g.SelectedItem=g.Items.Cast<TrustPerson>().FirstOrDefault(p=>p.Key==person.Key);
                 g.UpdateLayout();scroller?.ScrollToVerticalOffset(offset);
             });
-        }};
+        }
+        g.MouseDoubleClick+=(_,e)=>{
+            if(DeskOptionsButton.ContainsHit(e.OriginalSource))return;
+            if(e.OriginalSource is DependencyObject el && ItemsControl.ContainerFromElement(g,el) is DataGridRow{Item:TrustPerson person})
+                OpenTrust(person);
+        };
+        DeskOptionsButton.AddTo(g,(row,anchor)=>{
+            if(row.Item is not TrustPerson person)return;
+            var menu=DeskOptionsButton.Menu(anchor);
+            MenuAction(menu,"تفاصيل الأمانات وتعديل الصرف",()=>OpenTrust(person));
+            DeskOptionsButton.Open(menu);
+        });
 
     }
     record TrustPerson(string Key,string Name,int Count,string Total,string Remaining);

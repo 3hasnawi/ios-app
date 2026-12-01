@@ -9,6 +9,18 @@ namespace AnbarPayroll.Desktop;
 
 public partial class MainWindow
 {
+    static Button SectionTab(string title,Action open,string icon,bool current)
+    {
+        var tab=ButtonFor(title,open,icon);
+        tab.SetResourceReference(Control.BackgroundProperty,current?"DeskSelected":"DeskPaper");
+        tab.SetResourceReference(Control.ForegroundProperty,current?"DeskSelectedText":"DeskDim");
+        tab.BorderThickness=new Thickness(0);
+        if(tab.Content is StackPanel label && label.Children[0] is TextBlock symbol)
+            symbol.SetResourceReference(TextBlock.ForegroundProperty,current?"DeskSelectedText":"DeskDim");
+        AutomationProperties.SetItemStatus(tab,current?"القسم الحالي":"");
+        return tab;
+    }
+
     static FrameworkElement BatchField(string title, Control input)
     {
         AutomationProperties.SetName(input,title);

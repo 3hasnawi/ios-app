@@ -28,20 +28,30 @@ public partial class MainWindow
     }
 
     Filters Current()=>new(Search:search?.Text??"",Agency:agency?.SelectedIndex>0?(string)agency.SelectedItem:"",
-        Year:int.TryParse(year?.SelectedItem?.ToString(),out int y)?y:0,Month:Math.Max(0,monthFilter?.SelectedIndex??0));
+        Year:int.TryParse(year?.SelectedItem?.ToString(),out int y)?y:0,Month:Array.IndexOf(Arabic.Months,monthFilter?.SelectedItem as string)+1);
 
     void DeductionGrid(Review? review)
     {
         offset=0;
         // الأشهر مرتبة من الأحدث، وقد يحتوي أحدث شهر رواتب فقط.
         var key=review==null ? months.FirstOrDefault(m=>m.Key>0 && m.Actual>0)?.Key??0 : Arabic.Period(review.Month);
-        var years=months.Where(m=>m.Key>0).Select(m=>m.Key/100).Append(DateTime.Today.Year).Distinct().OrderDescending();
+        var keys=months.Where(m=>m.Key>0 && m.Actual>0).Select(m=>m.Key).Distinct().ToArray();
+        var years=keys.Select(k=>k/100).Distinct().OrderDescending();
         var dock=new DockPanel();
         search=new TextBox{ToolTip="ابحث بالاسم أو الرتبة أو الجهة أو الإضبارة أو الشهر أو المبلغ أو الحالة"};
         agency=Choices(new[]{"كل الجهات"}.Concat(agencies));
         year=Choices(new[]{"كل السنوات"}.Concat(years.Select(y=>y.ToString())));
-        monthFilter=Choices(new[]{"كل الأشهر"}.Concat(Arabic.Months));
-        if(key>0){year.SelectedItem=(key/100).ToString();monthFilter.SelectedIndex=key%100;}
+        monthFilter=Choices([]);
+        void SetMonths(string? preferred){
+            int selectedYear=int.TryParse(year.SelectedItem as string,out var y)?y:0;
+            var options=keys.Where(k=>selectedYear==0 || k/100==selectedYear).Select(k=>k%100)
+                .Where(n=>n is >=1 and <=12).Distinct().Order().Select(n=>Arabic.Months[n-1]);
+            monthFilter.ItemsSource=options.Prepend("كل الأشهر").ToList();
+            if(preferred!=null && monthFilter.Items.Contains(preferred))monthFilter.SelectedItem=preferred;
+            else monthFilter.SelectedIndex=0;
+        }
+        if(key>0)year.SelectedItem=(key/100).ToString();
+        SetMonths(key%100 is >=1 and <=12?Arabic.Months[key%100-1]:null);
         if(review!=null)agency.SelectedItem=review.Agency;
 
         export=HomeAction("معاينة",()=>_=EntityReport(),FluentIcons.Eye,true);
@@ -60,13 +70,23 @@ public partial class MainWindow
         }
         Field("بحث في جميع الحقول",FluentIcons.Search,search,1.9);
         Field("جهة التنفيذ",FluentIcons.BuildingBank,agency,1.3);
-        Field("السنة",FluentIcons.CalendarLtr,year,.75);
         Field("الشهر",FluentIcons.CalendarMonth,monthFilter,1);
-        tools.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
-        export.Height=38;export.MinWidth=76;export.VerticalAlignment=VerticalAlignment.Bottom;export.Margin=new Thickness(3,0,3,0);
-        Grid.SetColumn(export,4);tools.Children.Add(export);
+        Field("السنة",FluentIcons.CalendarLtr,year,.75);
+        var widths=tools.ColumnDefinitions.Select(c=>c.Width).ToArray();
+        tools.RowDefinitions.Add(new(){Height=GridLength.Auto});
+        tools.RowDefinitions.Add(new(){Height=GridLength.Auto});
+        tools.SizeChanged+=(_,_)=>{
+            bool compact=tools.ActualWidth<560*(1+appearance.Level*.05);
+            for(int i=0;i<tools.Children.Count;i++){
+                tools.ColumnDefinitions[i].Width=compact?(i<2?new GridLength(1,GridUnitType.Star):new GridLength(0)):widths[i];
+                Grid.SetRow(tools.Children[i],compact?i/2:0);
+                Grid.SetColumn(tools.Children[i],compact?i%2:i);
+            }
+        };
         var periodText=Text("",13);
-        var title=HomeHeading("سجل القيود",periodText);
+        var import=HomeAction("استيراد ملف",()=>_=ImportDataFile(),FluentIcons.ArrowUpload,true);
+        export.Height=38;
+        var title=HomeHeading("سجل القيود",Bar(periodText,export,import));
         var top=Box(Column(title,tools));top.Padding=new Thickness(6,3,6,6);
         DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
         var gridView=GridView(("الرتبة",nameof(Deduction.Rank),.65),("الاسم",nameof(Deduction.Name),1.5),
@@ -115,7 +135,7 @@ public partial class MainWindow
         ledgerPeople=Metric("المنتسبون",FluentIcons.People);
         ledgerCount=Metric("القيود",FluentIcons.TextBulletListLtr);
         var band=new DockPanel();DockPanel.SetDock(pager,Dock.Left);band.Children.Add(pager);band.Children.Add(metrics);
-        var bottom=Box(band,"SystemFillColorSuccessBackgroundBrush");bottom.Padding=new Thickness(5,2,5,2);
+        var bottom=Box(band,"DeskSoft");bottom.Padding=new Thickness(5,2,5,2);
         DockPanel.SetDock(bottom,Dock.Bottom);dock.Children.Add(bottom);
         dock.Children.Add(gridView);CanvasArea.Children.Add(dock);
         void Changed(){
@@ -126,7 +146,14 @@ public partial class MainWindow
             debounce.Stop();debounce.Start();
         }
         search.TextChanged+=(_,_)=>Changed();
-        foreach(var c in new[]{agency,year,monthFilter})c.SelectionChanged+=(_,_)=>Changed();
+        bool adjusting=false;
+        agency.SelectionChanged+=(_,_)=>Changed();
+        monthFilter.SelectionChanged+=(_,_)=>{if(!adjusting)Changed();};
+        year.SelectionChanged+=(_,_)=>{
+            adjusting=true;
+            try{SetMonths(monthFilter.SelectedItem as string);}finally{adjusting=false;}
+            Changed();
+        };
         _=LoadGrid();
     }
 
@@ -155,6 +182,15 @@ public partial class MainWindow
             if(cell.Content is TextBlock text)Add("نسخ قيمة الحقل",()=>Clipboard.SetText(text.Text));
             menu.IsOpen=true;
         }
+        DeskOptionsButton.AddTo(ledger,(container,anchor)=>{
+            if(container.Item is not Deduction row)return;
+            var menu=DeskOptionsButton.Menu(anchor);
+            MenuAction(menu,"كشف استقطاع منتسب",()=>OpenEmployee(row));
+            MenuAction(menu,"توحيد تسمية جهة التنفيذ",()=>RenameAgency(row.Agency));
+            if(!string.IsNullOrWhiteSpace(row.Reference) && !string.IsNullOrWhiteSpace(row.Name) && !string.IsNullOrWhiteSpace(row.Agency))
+                MenuAction(menu,"توحيد رقم الإضبارة",()=>UnifyCaseReference(row));
+            DeskOptionsButton.Open(menu);
+        });
         // ننتظر مهلة النقر المزدوج الخاصة بويندوز حتى لا تحجب القائمة النقرة الثانية.
         var singleClick=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(GetDoubleClickTime())};
         DataGridCell? pendingCell=null;

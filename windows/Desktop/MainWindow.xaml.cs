@@ -91,6 +91,7 @@ public partial class MainWindow : Window
         focusBeforeSearch=Keyboard.FocusedElement;
         BodyViewport.Visibility=PageTitle.Visibility=Visibility.Hidden;TransferRail.Visibility=Visibility.Collapsed;
         SearchLayer.Visibility=Visibility.Visible;
+        SearchShortcut.Style=(Style)FindResource("CurrentNavigationRow");
         UpdateBackButton();
         SearchAll(SearchLayer);
         InterfaceMotion.Reveal(SearchLayer);
@@ -100,6 +101,7 @@ public partial class MainWindow : Window
     {
         if(!SearchIsOpen)return;
         SearchLayer.Children.Clear();SearchLayer.Visibility=Visibility.Collapsed;
+        SearchShortcut.Style=(Style)FindResource("NavigationRow");
         BodyViewport.Visibility=PageTitle.Visibility=Visibility.Visible;TransferRail.Visibility=IsTransferPage(page)?Visibility.Visible:Visibility.Collapsed;
         UpdateBackButton();
         InterfaceMotion.Reveal(BodyViewport);
@@ -115,6 +117,8 @@ public partial class MainWindow : Window
             button.Click+=(_,_)=>ShowPage(section.Name);
             Nav.Children.Add(button);
         }
+        SearchShortcut.DataContext=new {Icon=FluentIcons.Search};
+        SearchShortcut.Click+=(_,_)=>OpenKeyboardSearch();
         SettingsShortcut.DataContext=new { Icon=FluentIcons.Settings, Filled=FluentIcons.SettingsFilled };
         SettingsShortcut.Click+=(_,_)=>ShowPage("الإعدادات");
         SizeChanged+=(_,_)=>AdaptNavigation();
@@ -136,7 +140,7 @@ public partial class MainWindow : Window
     void Reload(){LoadWorkPreferences();initializing=true;months=store.Months();agencies=store.Agencies();Period.ItemsSource=months;Period.SelectedIndex=months.Count>0?0:-1;initializing=false;}
     static Brush BrushOf(string c)=>new SolidColorBrush((Color)ColorConverter.ConvertFromString(c));
     static TextBlock Text(string s,double size=15,bool bold=false){
-        var text=new DisplayText{Text=s,FontWeight=bold?FontWeights.Bold:FontWeights.Normal,TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center};
+        var text=new DisplayText{Text=s,FontWeight=bold?FontWeights.SemiBold:FontWeights.Normal,TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center};
         text.SetResourceReference(TextBlock.FontSizeProperty,Appearance.FontKey(size));return text;
     }
     static TextBlock Glyph(string s,string? color=null){
@@ -144,7 +148,7 @@ public partial class MainWindow : Window
         if(color!=null)glyph.Foreground=BrushOf(color);else glyph.SetResourceReference(TextBlock.ForegroundProperty,"TextFillColorSecondaryBrush");
         return glyph;
     }
-    internal static Button ButtonFor(string title,Action click,string glyph="",bool primary=false)
+    internal static Button ButtonFor(string title,Action click,string glyph="",bool primary=false,bool options=false)
     {
         var label=new StackPanel{Orientation=Orientation.Horizontal};if(glyph!=""){
             var symbol=Glyph(glyph);
@@ -152,14 +156,17 @@ public partial class MainWindow : Window
             label.Children.Add(symbol);
         }
         label.Children.Add(Text(title,14,true));
-        var b=new Button{Content=label,Margin=new Thickness(3),HorizontalContentAlignment=HorizontalAlignment.Center};if(primary){b.SetResourceReference(BackgroundProperty,"DeskPrimaryFill");b.SetResourceReference(ForegroundProperty,"DeskPrimaryText");}
+        Button b=options?new DeskOptionsButton():new Button();
+        if(options)b.SetResourceReference(StyleProperty,typeof(Button));
+        b.Content=label;b.Margin=new Thickness(3);b.HorizontalContentAlignment=HorizontalAlignment.Center;
+        if(primary){b.SetResourceReference(BackgroundProperty,"DeskPrimaryFill");b.SetResourceReference(ForegroundProperty,"DeskPrimaryText");}
         AutomationProperties.SetName(b,title);b.Click+=(_,_)=>click();return b;
     }
-    static Border Box(UIElement content,string background="ControlSolidFillColorDefaultBrush"){
-        var card=new Border{Child=content,Padding=new Thickness(17),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(10),Margin=new Thickness(4)};
+    static Border Box(UIElement content,string background="DeskPaper"){
+        var card=new Border{Child=content,Padding=new Thickness(17),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(14),Margin=new Thickness(4)};
         card.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty,"TextFillColorPrimaryBrush");
         card.SetResourceReference(Border.BackgroundProperty,background);
-        card.SetResourceReference(Border.BorderBrushProperty,"CardStrokeColorDefaultBrush");
+        card.SetResourceReference(Border.BorderBrushProperty,"DeskLine");
         return card;
     }
     static WrapPanel Bar(params UIElement[] items){var b=new WrapPanel();foreach(var item in items)b.Children.Add(item);return b;}
@@ -246,13 +253,14 @@ public partial class MainWindow : Window
     void AdaptNavigation()
     {
         bool compact=SidebarCollapsed;
-        NavColumn.Width=new GridLength(compact?62:224);
+        NavColumn.Width=new GridLength(compact?62:194);
         var action=compact?"توسيع القائمة الجانبية":"طي القائمة الجانبية";
         SidebarToggle.ToolTip=action;
         AutomationProperties.SetName(SidebarToggle,action);
         Brand.Visibility=compact?Visibility.Collapsed:Visibility.Visible;
         SidePanel.Padding=compact?new Thickness(3,12,3,8):new Thickness(13,22,13,14);
         BodyViewport.Margin=NarrowWindow?new Thickness(6):new Thickness(26,22,26,10);
+        SearchShortcut.Tag=compact?"Compact":null;
         SettingsShortcut.HorizontalAlignment=compact?HorizontalAlignment.Center:HorizontalAlignment.Left;
         foreach(var button in Nav.Children.OfType<Button>()){
             button.Tag=compact?"Compact":null;
@@ -281,7 +289,7 @@ public partial class MainWindow : Window
         MenuAction(menu,"OneDrive",()=>OpenWorkspaceSync(upload));
         MenuAction(menu,"محلي",()=>{if(upload)ExportBackup();else _=ImportBackup();});
         MenuAction(menu,"عبر الواي فاي",()=>OpenWiFiBackup(upload));
-        var button=ButtonFor(upload?"رفع نسخة":"استيراد نسخة",()=>menu.IsOpen=true,upload?FluentIcons.ArrowUpload:FluentIcons.ArrowDownload,upload);
+        var button=ButtonFor(upload?"رفع نسخة":"استيراد نسخة",()=>DeskOptionsButton.Open(menu),upload?FluentIcons.ArrowUpload:FluentIcons.ArrowDownload,upload,options:true);
         menu.PlacementTarget=button;
         button.ContextMenu=menu;
         button.IsEnabled=!upload || store.Active!=null;
@@ -312,7 +320,7 @@ public partial class MainWindow : Window
         var picker=Choices(new[]{"كل الأشهر"}.Concat(entries.Select(b=>b.Month).Distinct()));
         if(monthFilter!=null && picker.Items.Contains(monthFilter))picker.SelectedItem=monthFilter;
         var searchBook=new TextBox{Text=term};
-        var add=ButtonFor("إضافة كتاب",()=>Guard(ImportSigned),FluentIcons.Add);
+        var add=ButtonFor("إضافة كتاب",()=>Guard(ImportSigned),FluentIcons.Add,true);
         add.ToolTip="اختر ملف PDF أو صور JPG لكتاب واحد، أو اسحبها إلى الأرشيف.";
         add.IsEnabled=store.Active!=null && months.Count>0;
         dock.AllowDrop=add.IsEnabled;
@@ -330,9 +338,43 @@ public partial class MainWindow : Window
         var scan=ButtonFor("مسح كتاب بالسكنر",()=>Guard(()=>{
             if(ArchiveScanner.Scan(this) is {} pdf)ArchiveSigned("كتاب موقّع",()=>pdf);
         }),FluentIcons.Scan);scan.IsEnabled=add.IsEnabled;
-        var top=FilterBar(("بحث في بيانات الكتاب ونص صفحاته",searchBook,1),("شهر الكتاب",picker,0),("",add,0),("",scan,0));
+        var top=Column(HomeHeading("أرشيف الكتب",Bar(add,scan)),FilterBar(("بحث في بيانات الكتاب ونص صفحاته",searchBook,1),("شهر الكتاب",picker,.45)));
         DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
         var list=GridView(("اسم الكتاب","Title",2.3),("رقم الكتاب","Number",1),("الجهة","Agency",1.5),("الشهر","Month",1),("الصفحات","Pages",.6),("الصفحة المطابقة","MatchPage",.8),("من نص الصفحة","Snippet",2));
+        void EditBook(ArchivedBook book){
+            if(revision==null)return;
+            byte[]? expandedPdf=null;
+            var pages=ArchiveEditPages(book,pdf=>expandedPdf=pdf);
+            if(BookInformation(book.Title,book,Labeled("صفحات الكتاب",pages,370)) is not {} info)return;
+            if(expandedPdf==null && (book.Title,book.Number??"",book.Month,book.Agency)==info)return;
+            _=Working(()=>store.EditBook(revision,book.Id,info.Title,info.Month,info.Entity,info.Number,expandedPdf),
+                expandedPdf==null?"حُفظت معلومات الكتاب.":"حُفظ الكتاب مع الصفحات المضافة.",()=>{
+                    CanvasArea.Children.Clear();
+                    Books(picker.SelectedItem as string,searchBook.Text,book.Id);
+                });
+        }
+        bool opening=false;
+        async Task PreviewBook(ArchivedBook book){
+            if(opening)return;
+            list.SelectedItem=book;opening=true;
+            try{
+                var bytes=await Task.Run(()=>store.ReadBook(book));
+                if(list.IsLoaded && store.Active==revision && Equals(list.SelectedItem,book))
+                    new ReportWindow(bytes,book.Title,initialPage:(book as ArchiveResult)?.MatchPage,archiveCopy:true){Owner=this}.ShowDialog();
+            }catch(Exception ex){if(list.IsLoaded)Error(ex);}
+            finally{opening=false;}
+        }
+        void ShowBookMenu(ArchivedBook book,ContextMenu menu){
+            if(revision==null)return;
+            var edit=new MenuItem{Header="تعديل",Icon=Glyph(FluentIcons.Edit)};
+            edit.Click+=(_,_)=>Guard(()=>EditBook(book));menu.Items.Insert(0,edit);DeskOptionsButton.Open(menu);
+        }
+        DeskOptionsButton.AddTo(list,(row,anchor)=>{
+            if(row.Item is not ArchivedBook book)return;
+            var menu=DeskOptionsButton.Menu(anchor);
+            MenuAction(menu,"معاينة الكتاب",()=>_=PreviewBook(book));
+            ShowBookMenu(book,menu);
+        });
         list.ContextMenuOpening+=(_,e)=>{
             if(e.OriginalSource is not DependencyObject source)return;
             var row=ItemsControl.ContainerFromElement(list,source) as DataGridRow;
@@ -341,39 +383,22 @@ public partial class MainWindow : Window
             if(book==null || revision==null)return;
             list.SelectedItem=book;
             var target=(UIElement?)row??list;
-            var placement=e.CursorLeft<0?System.Windows.Controls.Primitives.PlacementMode.Bottom:System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+            var placement=e.CursorLeft<0?PlacementMode.Bottom:PlacementMode.MousePoint;
             var value=FieldCopy.ValueAt(source);
             var menu=string.IsNullOrEmpty(value)?new ContextMenu{PlacementTarget=target,Placement=placement,FlowDirection=FlowDirection.RightToLeft}
                 :FieldCopy.CreateMenu(value,target,placement);
-            var edit=new MenuItem{Header="تعديل",Icon=Glyph(FluentIcons.Edit)};
-            edit.Click+=(_,_)=>Guard(()=>{
-                byte[]? expandedPdf=null;
-                var pages=ArchiveEditPages(book,pdf=>expandedPdf=pdf);
-                if(BookInformation(book.Title,book,Labeled("صفحات الكتاب",pages,370)) is not {} info)return;
-                if(expandedPdf==null && (book.Title,book.Number??"",book.Month,book.Agency)==info)return;
-                _=Working(()=>store.EditBook(revision,book.Id,info.Title,info.Month,info.Entity,info.Number,expandedPdf),
-                    expandedPdf==null?"حُفظت معلومات الكتاب.":"حُفظ الكتاب مع الصفحات المضافة.",()=>{
-                        CanvasArea.Children.Clear();
-                        Books(picker.SelectedItem as string,searchBook.Text,book.Id);
-                    });
-            });
-            menu.Items.Insert(0,edit);
-            e.Handled=true;menu.IsOpen=true;
+            e.Handled=true;ShowBookMenu(book,menu);
         };
-        bool opening=false;
         list.MouseDoubleClick+=async (_,e)=>{
-            if(opening || e.ChangedButton!=MouseButton.Left || e.OriginalSource is not DependencyObject hit ||
+            if(DeskOptionsButton.ContainsHit(e.OriginalSource) || e.ChangedButton!=MouseButton.Left || e.OriginalSource is not DependencyObject hit ||
                 ItemsControl.ContainerFromElement(list,hit) is not DataGridRow {Item:ArchivedBook book})return;
-            e.Handled=true;opening=true;
-            try{
-                var bytes=await Task.Run(()=>store.ReadBook(book));
-                if(list.IsLoaded && store.Active==revision && Equals(list.SelectedItem,book))
-                    new ReportWindow(bytes,book.Title,initialPage:(book as ArchiveResult)?.MatchPage,archiveCopy:true){Owner=this}.ShowDialog();
-            }catch(Exception ex){if(list.IsLoaded)Error(ex);}
-            finally{opening=false;}
+            e.Handled=true;await PreviewBook(book);
         };
         var hint=Text("",14);
-        var bottom=Box(hint);bottom.Padding=new Thickness(8);
+        var dropHint=Text("إفلات صور أو ملف PDF لإضافة كتاب",12);
+        dropHint.SetResourceReference(TextBlock.ForegroundProperty,"DeskDim");
+        var baseLine=new DockPanel();DockPanel.SetDock(dropHint,Dock.Right);baseLine.Children.Add(dropHint);baseLine.Children.Add(hint);
+        var bottom=Box(baseLine);bottom.Padding=new Thickness(8);
         DockPanel.SetDock(bottom,Dock.Bottom);dock.Children.Add(bottom);
         var feedback=AddSearchResults(dock,list);
         BindArchiveSearch(dock,entries,picker,searchBook,list,hint,feedback);
@@ -488,7 +513,7 @@ public partial class MainWindow : Window
                 static double Center(FrameworkElement e)=>e.PointToScreen(new Point(e.ActualWidth/2,e.ActualHeight/2)).X;
                 double mid=Center(button),iconX=Center(icon),tolerance=VisualTreeHelper.GetDpi(button).DpiScaleX;
                 if(label.IsVisible==compact || (compact?Math.Abs(iconX-mid)>tolerance:
-                    Math.Abs(Center(label)-mid)>tolerance || iconX<=mid) ||
+                    label.TextAlignment!=TextAlignment.Left || iconX<=Center(label)) ||
                     alignedIcon.HasValue && Math.Abs(iconX-alignedIcon.Value)>tolerance)
                     throw new InvalidDataException("اختل توسيط عناوين القائمة أو محاذاة أيقوناتها.");
                 alignedIcon=iconX;
@@ -520,11 +545,11 @@ public partial class MainWindow : Window
                 int latest=store.Find(new()).Select(d=>d.Period).DefaultIfEmpty().Max();
                 if(Current().Year!=latest/100 || Current().Month!=latest%100 || Current().Agency!="")
                     throw new InvalidDataException("لم يفتح السجل على أحدث شهر فيه قيود استقطاع وكل الجهات.");
-                year!.SelectedItem=(sample.Period/100).ToString();monthFilter!.SelectedIndex=sample.Period%100;
+                year!.SelectedItem=(sample.Period/100).ToString();monthFilter!.SelectedItem=Arabic.Months[sample.Period%100-1];
                 agency!.SelectedItem=sample.Agency;debounce.Stop();await LoadGrid();
                 if(search==null||grid!.Items.Count==0||grid.Items.Cast<Deduction>().Any(r=>r.Agency!=sample.Agency))throw new InvalidDataException("تصفية القائمة لا تطابق الجهة المختارة.");
                 UpdateLayout();
-                var ledgerHeaders=grid.Columns.Where(c=>c.Visibility==Visibility.Visible).OrderBy(c=>c.DisplayIndex).Select(c=>c.Header as string);
+                var ledgerHeaders=grid.Columns.OfType<DataGridTextColumn>().Where(c=>c.Visibility==Visibility.Visible).OrderBy(c=>c.DisplayIndex).Select(c=>c.Header as string);
                 if(PageTitle.FontFamily.Source!="Segoe UI" || agency.FontFamily.Source!="Segoe UI" ||
                     search.FontFamily.Source!="Segoe UI" || export!.FontFamily.Source!="Segoe UI")
                     throw new InvalidDataException("خط أدوات سجل الاستقطاعات لا يطابق خط الواجهة.");
@@ -546,6 +571,16 @@ public partial class MainWindow : Window
                    FieldCopy.ValueAt(new DisplayText{Text="٠٠١٢٣"} )!=DisplayNumerals.Format("٠٠١٢٣"))
                     throw new InvalidDataException("لم يحافظ النسخ على نص الحقل وأصفاره.");
                 if(page!=AgencyPage||Current().Month!=sample.Period%100)throw new InvalidDataException("تعذّر فتح استقطاعات الشهر.");
+                var workMonth=SelectedMonth;
+                year.SelectedIndex=0;monthFilter.SelectedIndex=0;
+                debounce.Stop();await LoadGrid();
+                var totals=store.DeductionTotals(new(Agency:sample.Agency));
+                if(Current().Year!=0 || Current().Month!=0 || SelectedMonth!=workMonth ||
+                    ledgerCount.Text!=DisplayNumerals.Format(Arabic.Money(totals.Count)) ||
+                    ledgerTotal.Text!=DisplayNumerals.Format(Arabic.Money(totals.Total)+" د.ع"))
+                    throw new InvalidDataException("حصيلة كل الفترات أو شهر العمل غير صحيح.");
+                year.SelectedItem=(sample.Period/100).ToString();monthFilter.SelectedItem=Arabic.Months[sample.Period%100-1];
+                debounce.Stop();await LoadGrid();
             }else if(name==EmployeePage){
                 search!.Text=sample.Name;
                 debounce.Stop();await LoadGrid();
@@ -1010,8 +1045,8 @@ public partial class MainWindow : Window
                         foreach(var row in rows){
                             var inputs=row is BatchToolbarGrid ? Controls<Control>(row.Children[0]).Where(c=>c is ComboBox or DatePicker) : row.Children.OfType<StackPanel>().SelectMany(field=>field.Children.OfType<Control>());
                             if(grid!=null && page==AgencyPage){
-                                var ledgerFields=inputs.Concat(row.Children.OfType<Button>()).ToArray();
-                                if(ledgerFields.Length!=5 || ledgerFields.Any(c=>Math.Abs(c.ActualHeight-38)>1))
+                                var ledgerFields=inputs.ToArray();
+                                if(ledgerFields.Length!=4 || ledgerFields.Any(c=>Math.Abs(c.ActualHeight-38)>1))
                                     throw new InvalidDataException("اختل ارتفاع أحد عناصر شريط سجل القيود.");
                                 inputs=ledgerFields;
                             }

@@ -31,6 +31,7 @@ internal sealed record Appearance(int Level=0,bool Hindi=false,string Theme="sys
         var mode=Theme switch{"dark"=>ThemeMode.Dark,"light"=>ThemeMode.Light,_=>ThemeMode.System};
         if(Application.Current.ThemeMode!=mode)Application.Current.ThemeMode=mode;
 #pragma warning restore WPF0001
+        DeskPalette.Select(Theme);
         double scale=1+Level*.05;
         var resources=Application.Current.Resources;
         for(int half=20;half<=64;half++){
@@ -70,6 +71,16 @@ public sealed class DisplayText:TextBlock
 public partial class MainWindow
 {
     Appearance appearance=new();
+    void ToggleAppearance(object sender,RoutedEventArgs e)
+    {
+        if(busy)return;
+        Guard(()=>{
+            var next=appearance with {Theme=DeskPalette.Dark?"light":"dark"};
+            SaveAppearance(next);appearance=next;appearance.Apply();
+            if(page=="الإعدادات" && !SearchIsOpen){CanvasArea.Children.Clear();Settings();}
+        });
+    }
+
     Border AppearanceSettings()
     {
         var sizes=Choices(["عادي (100٪)","105٪","110٪","115٪","120٪"]);

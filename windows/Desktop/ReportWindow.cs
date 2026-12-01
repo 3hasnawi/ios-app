@@ -121,7 +121,11 @@ internal sealed class ReportWindow : Window
         var name=A.ReportSheet.FileName(documentName);
         fileName="كشف - "+(name.Length>90?name[..90]:name);
         var layout=new DockPanel();
-        DockPanel.SetDock(actions,Dock.Top);layout.Children.Add(actions);
+        var toolbar=new Border{Child=actions,Padding=new Thickness(4,1,4,1),BorderThickness=new Thickness(0,0,0,1)};
+        toolbar.SetBinding(VisibilityProperty,new System.Windows.Data.Binding("Visibility"){Source=actions});
+        toolbar.SetResourceReference(Border.BackgroundProperty,"DeskPaper");
+        toolbar.SetResourceReference(Border.BorderBrushProperty,"DeskLine");
+        DockPanel.SetDock(toolbar,Dock.Top);layout.Children.Add(toolbar);
         DockPanel.SetDock(status,Dock.Top);layout.Children.Add(status);
         layout.Children.Add(viewer);Content=layout;
         Closed+=(_,_)=>{lifetime.Cancel();ready.TrySetResult(false);viewer.Dispose();Cleanup();};
@@ -214,6 +218,8 @@ internal sealed class ReportWindow : Window
                 await viewer.EnsureCoreWebView2Async(env);
                 token.ThrowIfCancellationRequested();
                 var initialized=viewer.CoreWebView2??throw new IOException("تعذّر تشغيل عارض PDF.");
+                if(!SystemParameters.HighContrast)
+                    initialized.Profile.PreferredColorScheme=DeskPalette.Dark?CoreWebView2PreferredColorScheme.Dark:CoreWebView2PreferredColorScheme.Light;
                 initialized.NavigationStarting+=(_,e)=>e.Cancel=permitted==null||!permitted.Equals(new Uri(e.Uri));
                 initialized.NewWindowRequested+=(_,e)=>e.Handled=true;
             }

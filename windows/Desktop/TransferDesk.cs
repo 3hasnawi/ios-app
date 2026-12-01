@@ -49,7 +49,7 @@ public partial class MainWindow
         TransferRail.Visibility=visible?Visibility.Visible:Visibility.Collapsed;
         if(!visible)return;
         foreach(var (name,icon) in new[]{(CurrentTransfers,FluentIcons.Document),(DeferredTransfers,FluentIcons.Clock),(RefundTransfers,FluentIcons.ArrowSwap),(CustomBooks,FluentIcons.Library)}){
-            var tab=ButtonFor(name,()=>{if(page!=name || subpageBack!=null)ShowPage(name);},icon,route==name);
+            var tab=SectionTab(name,()=>{if(page!=name || subpageBack!=null)ShowPage(name);},icon,route==name);
             AddBatchAction(TransferTabs,tab);
         }
         FitTransferTabs();
@@ -86,9 +86,10 @@ public partial class MainWindow
     {
         var menu=new ContextMenu{FlowDirection=FlowDirection.RightToLeft};
         var button=ButtonFor("خيارات",()=>{
+            if(menu.IsOpen)return;
             menu.Items.Clear();populate(menu);
-            menu.IsOpen=true;
-        },glyph);
+            DeskOptionsButton.Open(menu);
+        },glyph,options:true);
         menu.PlacementTarget=button;
         menu.Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom;
         button.ContextMenu=menu;
@@ -236,7 +237,7 @@ public partial class MainWindow
                 table.ItemsSource=list;
                 System.Windows.Automation.AutomationProperties.SetName(table,"كتب فرع الأنبار والكتب المنفردة");
                 info.Text="عدد الجهات والكتب　"+list.Length+"　·　مجموع قيود التحويل　"+Arabic.Money(rows.Sum(e=>e.Amount));
-                void OpenActions(DataGridRow row,PlacementMode placement){
+                void OpenActions(DataGridRow row,PlacementMode placement,Button? trigger=null){
                     if(row.Item is not TransferRow {Book:{} book} || ItemsControl.ItemsControlFromItemContainer(row)!=table)return;
                     table.SelectedItem=row.Item;
                     var menu=new ContextMenu{FlowDirection=FlowDirection.RightToLeft,PlacementTarget=row,Placement=placement};
@@ -259,15 +260,17 @@ public partial class MainWindow
                     if(menu.Items.Count==0)return;
                     row.ContextMenu=menu;
                     menu.Closed+=(_,_)=>{if(ReferenceEquals(row.ContextMenu,menu))row.ClearValue(ContextMenuProperty);};
-                    menu.IsOpen=true;
+                    DeskOptionsButton.Open(menu,trigger);
                 }
+                DeskOptionsButton.AddTo(table,(row,anchor)=>OpenActions(row,PlacementMode.Bottom,anchor));
                 DataGridCell? pressedCell=null;
                 TransferRow? pressedItem=null;
                 Point pressPoint=default;
                 MouseButton pressedButton=default;
                 DataGridCell? HitCell(DependencyObject? hit){
                     for(var element=hit;element!=null && element!=table;element=ElementTree.Parent(element))
-                        if(element is DataGridCell cell)return cell;
+                        if(element is DeskOptionsButton)return null;
+                        else if(element is DataGridCell cell)return cell;
                     return null;
                 }
                 table.AddHandler(Mouse.PreviewMouseDownEvent,new MouseButtonEventHandler((_,e)=>{

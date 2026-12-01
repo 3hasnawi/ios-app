@@ -66,15 +66,24 @@ public partial class MainWindow
                 if(Form("حذف القالب",Text(t.Title)))_=Working(()=>store.SaveLetterTemplate(s,null,t,true),"حُذف القالب.",()=>ShowPage(CustomBooks));
             });
         };
+        DeskOptionsButton.AddTo(table,(row,anchor)=>{
+            menu.PlacementTarget=row;
+            menu.Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom;
+            DeskOptionsButton.Open(menu,anchor);
+            menu.Closed+=ResetPlacement;
+        });
+        void ResetPlacement(object? sender,RoutedEventArgs e){
+            menu.Closed-=ResetPlacement;menu.ClearValue(ContextMenu.PlacementTargetProperty);menu.ClearValue(ContextMenu.PlacementProperty);
+        }
         var rowStyle=new Style(typeof(DataGridRow),table.RowStyle??(Style?)table.TryFindResource(typeof(DataGridRow)));
         rowStyle.Setters.Add(new Setter(ContextMenuProperty,menu));table.RowStyle=rowStyle;
         table.MouseDoubleClick+=(_,e)=>{
-            if(e.ChangedButton!=System.Windows.Input.MouseButton.Left || e.OriginalSource is not DependencyObject hit ||
+            if(DeskOptionsButton.ContainsHit(e.OriginalSource) || e.ChangedButton!=System.Windows.Input.MouseButton.Left || e.OriginalSource is not DependencyObject hit ||
                 ItemsControl.ContainerFromElement(table,hit) is not DataGridRow {Item:A.LetterTemplate book})return;
             table.SelectedItem=book;e.Handled=true;_=Preview(book);
         };
         table.PreviewKeyDown+=(_,e)=>{
-            if(e.Key!=System.Windows.Input.Key.Enter || table.SelectedItem is not A.LetterTemplate book)return;
+            if(DeskOptionsButton.ContainsHit(e.OriginalSource) || e.Key!=System.Windows.Input.Key.Enter || table.SelectedItem is not A.LetterTemplate book)return;
             e.Handled=true;_=Preview(book);
         };
         table.SelectionChanged+=(_,_)=>selectedCustomBook=(table.SelectedItem as A.LetterTemplate)?.Id;

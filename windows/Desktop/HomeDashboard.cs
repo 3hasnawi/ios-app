@@ -220,15 +220,13 @@ public partial class MainWindow
         var metrics=new Grid();
         foreach(double weight in new[]{1d,1d,.68})
             metrics.ColumnDefinitions.Add(new(){Width=new GridLength(weight,GridUnitType.Star)});
-        var onBand=SystemParameters.HighContrast?SystemColors.WindowTextBrush:Brushes.White;
-        var bandFill=SystemParameters.HighContrast?SystemColors.WindowBrush:BrushOf("#24513F");
-        var divider=SystemParameters.HighContrast?onBand:BrushOf("#557665");
         TextBlock Metric(string label,string icon){
-            var caption=Text(label,13);caption.Foreground=onBand;
-            var glyph=Glyph(icon);AlignBatchIcon(glyph);glyph.Foreground=onBand;
-            var value=Text("—",22,true);value.Foreground=onBand;
+            var caption=Text(label,13);caption.SetResourceReference(TextBlock.ForegroundProperty,"DeskHeroText");
+            var glyph=Glyph(icon);AlignBatchIcon(glyph);glyph.SetResourceReference(TextBlock.ForegroundProperty,"DeskHeroText");
+            var value=Text("—",22,true);value.SetResourceReference(TextBlock.ForegroundProperty,"DeskHeroText");
             var cell=new Border{Child=Column(Bar(glyph,caption),value),Padding=new Thickness(12,0,12,0),
-                BorderBrush=divider,BorderThickness=new Thickness(metrics.Children.Count==0?0:1,0,0,0)};
+                BorderThickness=new Thickness(metrics.Children.Count==0?0:1,0,0,0)};
+            cell.SetResourceReference(Border.BorderBrushProperty,"DeskHeroLine");
             Grid.SetColumn(cell,metrics.Children.Count);metrics.Children.Add(cell);
             return value;
         }
@@ -245,11 +243,11 @@ public partial class MainWindow
             var menu=new ContextMenu{FlowDirection=FlowDirection.RightToLeft,Placement=PlacementMode.Bottom};
             rankMenus[i]=menu;
             var chip=HomeAction("الرتب · "+label,()=>{if(menu.HasItems)menu.IsOpen=true;});
-            chip.Background=bandFill;
-            chip.BorderThickness=new Thickness(0);chip.Foreground=onBand;
-            var symbol=Glyph(icons[i]);AlignBatchIcon(symbol);symbol.Foreground=onBand;
-            var caption=Text(label,13);caption.Foreground=onBand;
-            count.Foreground=onBand;count.Margin=new Thickness(4,0,4,0);
+            chip.Background=Brushes.Transparent;
+            chip.BorderThickness=new Thickness(0);chip.SetResourceReference(Control.ForegroundProperty,"DeskHeroText");
+            var symbol=Glyph(icons[i]);AlignBatchIcon(symbol);symbol.SetResourceReference(TextBlock.ForegroundProperty,"DeskHeroText");
+            var caption=Text(label,13);caption.SetResourceReference(TextBlock.ForegroundProperty,"DeskHeroText");
+            count.SetResourceReference(TextBlock.ForegroundProperty,"DeskHeroText");count.Margin=new Thickness(4,0,4,0);
             var line=new StackPanel{Orientation=Orientation.Horizontal};
             line.Children.Add(symbol);line.Children.Add(caption);line.Children.Add(count);
             chip.Content=line;
@@ -259,16 +257,18 @@ public partial class MainWindow
             return count;
         }).ToArray();
         metrics.Margin=new Thickness(0,5,0,8);
-        var rankRow=new Border{Child=ranks,BorderBrush=divider,BorderThickness=new Thickness(0,1,0,0)};
+        var rankRow=new Border{Child=ranks,BorderThickness=new Thickness(0,1,0,0)};
+        rankRow.SetResourceReference(Border.BorderBrushProperty,"DeskHeroLine");
         var summary=Column(metrics,rankRow);
         var banner=Box(summary);
-        banner.Background=bandFill;
+        banner.SetResourceReference(Border.BackgroundProperty,"DeskHero");
+        banner.CornerRadius=new CornerRadius(16);
         banner.Padding=new Thickness(6,5,6,3);
         if(revision==null)summary.Children.Add(BackupLocationButton(false));
         board.Children.Add(banner);
 
         var panes=new Grid();Grid.SetRow(panes,1);board.Children.Add(panes);
-        panes.ColumnDefinitions.Add(new(){Width=new GridLength(1.45,GridUnitType.Star)});
+        panes.ColumnDefinitions.Add(new(){Width=new GridLength(1.24,GridUnitType.Star)});
         panes.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
         panes.RowDefinitions.Add(new());
         panes.RowDefinitions.Add(new(){Height=new GridLength(0)});
@@ -309,6 +309,7 @@ public partial class MainWindow
                 var card=Cards.First(c=>c.Name==name);
                 var button=HomeAction(name,()=>Activate(name));
                 button.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+                button.SetResourceReference(Control.BackgroundProperty,"DeskSoft");
                 button.Resources["GlassButtonRadius"]=new CornerRadius(15);
                 var label=Text(name,14,true);label.TextAlignment=TextAlignment.Center;label.TextWrapping=TextWrapping.NoWrap;label.TextTrimming=TextTrimming.CharacterEllipsis;
                 var icon=Glyph(card.Icon);AlignBatchIcon(icon);

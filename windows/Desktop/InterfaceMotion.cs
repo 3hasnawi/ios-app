@@ -40,12 +40,9 @@ public static class InterfaceMotion
 
     internal static void Register(Application app)
     {
-        var primaryFill = app.Resources["DeskPrimaryFill"];
-        var primaryText = app.Resources["DeskPrimaryText"];
+        DeskPalette.Register(app);
         void Update()
         {
-            app.Resources["DeskPrimaryFill"] = SystemParameters.HighContrast ? SystemColors.HighlightBrush : primaryFill;
-            app.Resources["DeskPrimaryText"] = SystemParameters.HighContrast ? SystemColors.HighlightTextBrush : primaryText;
             app.Resources[SystemParameters.MenuPopupAnimationKey] = Enabled && SystemParameters.MenuAnimation ? PopupAnimation.Fade : PopupAnimation.None;
             app.Resources["DeskPopupAnimation"] = Enabled && SystemParameters.ComboBoxAnimation ? PopupAnimation.Fade : PopupAnimation.None;
             foreach (Window window in app.Windows) ConfigureFrame(window);
@@ -72,6 +69,8 @@ public static class InterfaceMotion
         const int transitionsForcedDisabled = 3;
         int disabled = Enabled ? 0 : 1;
         DwmSetWindowAttribute(handle, transitionsForcedDisabled, ref disabled, sizeof(int));
+        int corners = SystemParameters.HighContrast ? 0 : 2;
+        DwmSetWindowAttribute(handle, 33, ref corners, sizeof(int));
     }
 
     [DllImport("dwmapi.dll")]
