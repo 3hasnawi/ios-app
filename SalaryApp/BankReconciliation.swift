@@ -190,8 +190,8 @@ nonisolated enum BankReconciliation {
         return result
     }
     static func signatureDate(_ date: Date) -> String {
-        let components = dayCalendar.dateComponents([.day, .month, .year], from: date)
-        return ReportSheet.easternDigits("\(components.day ?? 0) / \(components.month ?? 0) / \(components.year ?? 0)")
+        let components = dayCalendar.dateComponents([.month, .year], from: date)
+        return ReportSheet.easternDigits(" / \(components.month ?? 0) / \(components.year ?? 0)")
     }
     static func contains(_ value: Date, in period: Period) -> Bool {
         let date = day(value)

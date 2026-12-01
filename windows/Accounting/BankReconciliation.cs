@@ -44,7 +44,7 @@ public static class BankReconciliation
     public static DateTime? ConfirmedTime(BankPeriod period) =>
         period.ConfirmedAt is { } seconds && double.IsFinite(seconds) ? TimeZoneInfo.ConvertTimeFromUtc(Reference.AddSeconds(seconds), Iraq) : null;
     public static DateOnly SignatureDay(DateTimeOffset issuedAt) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(issuedAt,Iraq).DateTime);
-    public static string SignatureDate(DateOnly day) => ReportSheet.Eastern(FormattableString.Invariant($"{day.Day} / {day.Month} / {day.Year}"));
+    public static string SignatureDate(DateOnly day) => ReportSheet.Eastern(FormattableString.Invariant($" / {day.Month} / {day.Year}"));
     public static IReadOnlyList<string> SignatureLines(BankPeriod period, bool first, DateOnly day)
     {
         var c = period.Committee ?? new BankCommittee();

@@ -31,7 +31,7 @@
               <TextBlock Text="الرتبة" FontWeight="Bold" Margin="0,8,0,4"/><TextBox x:Name="FirstRank" Height="34" VerticalContentAlignment="Center" Tag="عقيد الشرطة"/>
               <TextBlock Text="الاسم" FontWeight="Bold" Margin="0,8,0,4"/><TextBox x:Name="MemberFirst" Height="34" VerticalContentAlignment="Center"/>
               <TextBlock Text="المنصب" FontWeight="Bold" Margin="0,8,0,4"/><TextBox x:Name="FirstPosition" Height="34" VerticalContentAlignment="Center" Tag="مدير قسم التدقيق والرقابة الداخلية"/>
-              <TextBlock Text="تاريخ التوقيع عند إصدار الكشف" FontWeight="Bold" Margin="0,8,0,4"/><TextBox x:Name="FirstDate" IsReadOnly="True" Height="34" VerticalContentAlignment="Center"/>
+              <TextBlock Text="تاريخ التوقيع · اليوم يُكتب يدوياً" FontWeight="Bold" Margin="0,8,0,4"/><TextBox x:Name="FirstDate" IsReadOnly="True" Height="34" VerticalContentAlignment="Center"/>
             </StackPanel>
           </Border>
           <Border Background="{DynamicResource ControlSolidFillColorDefaultBrush}" CornerRadius="8" Margin="0,12,0,0" Padding="14,12">
@@ -40,7 +40,7 @@
               <TextBlock Text="الرتبة" FontWeight="Bold" Margin="0,8,0,4"/><TextBox x:Name="SecondRank" Height="34" VerticalContentAlignment="Center" Tag="العميد"/>
               <TextBlock Text="الاسم" FontWeight="Bold" Margin="0,8,0,4"/><TextBox x:Name="MemberSecond" Height="34" VerticalContentAlignment="Center"/>
               <TextBlock Text="المنصب" FontWeight="Bold" Margin="0,8,0,4"/><TextBox x:Name="SecondPosition" Height="34" VerticalContentAlignment="Center" Tag="مدير الحسابات"/>
-              <TextBlock Text="تاريخ التوقيع عند إصدار الكشف" FontWeight="Bold" Margin="0,8,0,4"/><TextBox x:Name="SecondDate" IsReadOnly="True" Height="34" VerticalContentAlignment="Center"/>
+              <TextBlock Text="تاريخ التوقيع · اليوم يُكتب يدوياً" FontWeight="Bold" Margin="0,8,0,4"/><TextBox x:Name="SecondDate" IsReadOnly="True" Height="34" VerticalContentAlignment="Center"/>
             </StackPanel>
           </Border>
         </StackPanel>
