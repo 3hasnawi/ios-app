@@ -12,7 +12,7 @@ namespace AnbarPayroll.Desktop;
 
 public partial class MainWindow
 {
-    sealed record ArchiveEditorPage(int PdfNumber,TextBlock Label,Button Up,Button Down,Button Grip);
+    sealed record ArchiveEditorPage(int PdfNumber,TextBlock Label,Button Grip);
 
     static Button ArchiveIconButton(string icon,string title)
     {
@@ -48,11 +48,8 @@ public partial class MainWindow
                 var page=(ArchiveEditorPage)((Border)rows.Children[i]).Tag;
                 string label="صفحة "+(i+1);
                 page.Label.Text=label;
-                page.Up.IsEnabled=i>0;
-                page.Down.IsEnabled=i+1<rows.Children.Count;
                 page.Grip.IsEnabled=rows.Children.Count>1;
-                foreach(var button in new[]{page.Up,page.Down,page.Grip})
-                    AutomationProperties.SetName(button,label+" · "+button.ToolTip);
+                AutomationProperties.SetName(page.Grip,label+" · "+page.Grip.ToolTip);
             }
         }
         var attach=ArchivePageDrag(view,rows,rowHeight,Renumber);
@@ -69,18 +66,13 @@ public partial class MainWindow
                 var label=Text("",14,true);
                 label.Margin=new Thickness(6,0,6,0);label.VerticalAlignment=VerticalAlignment.Center;
                 Grid.SetColumn(label,1);line.Children.Add(label);
-                var up=ArchiveIconButton(FluentIcons.ArrowUp,"تحريك لأعلى");
-                var down=ArchiveIconButton(FluentIcons.ArrowDown,"تحريك لأسفل");
-                var grip=ArchiveIconButton(FluentIcons.Navigation,"سحب لتغيير الترتيب");
+                var grip=ArchiveIconButton(FluentIcons.Navigation,"اسحب لتغيير الترتيب، أو استخدم السهمين ↑ و ↓");
                 grip.Cursor=Cursors.SizeNS;
-                var actions=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
-                actions.Children.Add(up);actions.Children.Add(down);actions.Children.Add(grip);
-                Grid.SetColumn(actions,2);line.Children.Add(actions);
+                grip.VerticalAlignment=VerticalAlignment.Center;
+                Grid.SetColumn(grip,2);line.Children.Add(grip);
                 var row=new Border{Child=line,Height=rowHeight,BorderThickness=new Thickness(0,0,0,1),
-                    Tag=new ArchiveEditorPage(rows.Children.Count+1,label,up,down,grip)};
+                    Tag=new ArchiveEditorPage(rows.Children.Count+1,label,grip)};
                 row.SetResourceReference(Border.BorderBrushProperty,"DeskLine");
-                up.Click+=(_,_)=>MoveArchivePage(rows,row,rows.Children.IndexOf(row)-1,Renumber);
-                down.Click+=(_,_)=>MoveArchivePage(rows,row,rows.Children.IndexOf(row)+1,Renumber);
                 attach(row,grip);rows.Children.Add(row);
             }
             Renumber();

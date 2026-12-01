@@ -1,7 +1,7 @@
 <Window x:Class="AnbarPayroll.Desktop.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:local="clr-namespace:AnbarPayroll.Desktop" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  FontFamily="{StaticResource InterfaceFontFamily}" FlowDirection="RightToLeft" NumberSubstitution.Substitution="European" Foreground="{DynamicResource DeskInk}" Title="قسم الحسابات" Width="1366" Height="840" MinWidth="540" MinHeight="360" WindowStyle="SingleBorderWindow" ResizeMode="CanResize" WindowStartupLocation="CenterScreen" Background="{DynamicResource DeskPaper}" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
 <WindowChrome.WindowChrome>
-  <WindowChrome CaptionHeight="46" GlassFrameThickness="0" UseAeroCaptionButtons="False"
+  <WindowChrome CaptionHeight="46" GlassFrameThickness="0" CornerRadius="{StaticResource DeskWindowRadius}" UseAeroCaptionButtons="False"
                 ResizeBorderThickness="{x:Static SystemParameters.WindowResizeBorderThickness}"/>
 </WindowChrome.WindowChrome>
 <Window.Resources>

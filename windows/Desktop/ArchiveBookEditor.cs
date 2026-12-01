@@ -15,6 +15,7 @@ public partial class MainWindow
         dialog.SetResourceReference(BackgroundProperty,"DeskPaper");
         dialog.SetResourceReference(ForegroundProperty,"DeskInk");
         WindowChrome.SetWindowChrome(dialog,new WindowChrome{CaptionHeight=46,GlassFrameThickness=new Thickness(0),
+            CornerRadius=(CornerRadius)dialog.FindResource("DeskWindowRadius"),
             ResizeBorderThickness=SystemParameters.WindowResizeBorderThickness,UseAeroCaptionButtons=false});
 
         var layout=new DockPanel();
