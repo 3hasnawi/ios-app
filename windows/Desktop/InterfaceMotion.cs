@@ -62,13 +62,15 @@ public static class InterfaceMotion
 
     // Windows animates the frame on show and close. DialogResult, Closing cancellation
     // and the privacy lock can all finish immediately, including inside nested dialogs.
-    static void ConfigureFrame(Window window)
+    internal static void ConfigureFrame(Window window)
     {
         var handle = new WindowInteropHelper(window).Handle;
         if (handle == IntPtr.Zero) return;
         const int transitionsForcedDisabled = 3;
         int disabled = Enabled ? 0 : 1;
         DwmSetWindowAttribute(handle, transitionsForcedDisabled, ref disabled, sizeof(int));
+        int dark = DeskPalette.Dark && !SystemParameters.HighContrast ? 1 : 0;
+        DwmSetWindowAttribute(handle, 20, ref dark, sizeof(int));
         int corners = SystemParameters.HighContrast ? 0 : 2;
         DwmSetWindowAttribute(handle, 33, ref corners, sizeof(int));
     }

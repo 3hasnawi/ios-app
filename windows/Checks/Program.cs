@@ -40,7 +40,14 @@ if(args is ["--read-workspace",var workspaceArchive]){
             throw new InvalidDataException("Legacy cloud theme replaced device theme");
         target.ApplyWorkspace(workspaceArchive,stamp);
         if(target.ReadWorkPreferences()["appAppearance"]!="light")throw new InvalidDataException("Sync removed local theme");
-        target.Import(backup);
+        using var local=target.PrepareWorkspace(backup,true);
+        var beforeEdit=target.WorkspaceStamp;
+        target.SaveWorkPreferences(target.Active!,new(){["windowsContentTextLevel"]="2"});
+        var edited=target.WorkspaceStamp;
+        try{target.ApplyWorkspace(backup,beforeEdit,verified:local,keepDeviceTheme:false);throw new Exception("accepted restore over edits");}
+        catch(IOException){}
+        if(target.WorkspaceStamp!=edited)throw new InvalidDataException("Conflicting restore changed the active data");
+        target.ApplyWorkspace(backup,edited,verified:local,keepDeviceTheme:false);
         if(target.ReadWorkPreferences()["appAppearance"]!="dark")throw new InvalidDataException("Backup lost its theme");
     }finally{root.Delete(true);}
     return;

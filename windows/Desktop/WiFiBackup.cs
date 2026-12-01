@@ -99,13 +99,19 @@ public partial class MainWindow
                 if(DeskMessage.Show(window,details,"استيراد نسخة",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes){status.Text="أُلغي الاستيراد.";return;}
                 token.ThrowIfCancellationRequested();
                 if(((App)Application.Current).DeviceLock.SyncLocked)throw new IOException("افتح التطبيق ثم أعد الاستيراد.");
-                installing=true;status.Text="جارٍ استيراد النسخة…";
-                await Task.Run(()=>store.ApplyWorkspace(temp,stamp,appearance.Theme,verified));
-                Reload();ShowPage(page);status.Text="اكتمل استيراد النسخة.";
+                installing=true;syncing=manualTransfer=true;
+                window.Hide();
+                busy=false;
+                await InstallVerifiedRestore(temp,stamp,verified);
+                ShowPage(page);SetSyncStatus("اكتمل استرجاع النسخة عبر الواي فاي.");
             }catch(OperationCanceledException){status.Text="أُلغي النقل.";}
-            catch(Exception ex){status.Text=ex.Message;}
+            catch(Exception ex){if(installing)SetSyncStatus("تعذّر استرجاع النسخة: "+ex.Message);else status.Text=ex.Message;}
             finally{
-                installing=false;picture.Source=null;picture.Visibility=Visibility.Collapsed;progress.Visibility=Visibility.Collapsed;
+                if(installing){
+                    installing=false;syncing=manualTransfer=false;ShowSyncProgress();
+                    window.Close();
+                }
+                picture.Source=null;picture.Visibility=Visibility.Collapsed;progress.Visibility=Visibility.Collapsed;
                 try{File.Delete(temp);}catch(IOException ex){Debug.WriteLine(ex);}
                 running=false;busy=false;
                 if(closed)stop.Dispose();

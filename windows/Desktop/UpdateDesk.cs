@@ -61,6 +61,7 @@ public partial class MainWindow
         dock.Children.Add(new ScrollViewer{Content=notes,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Margin=new Thickness(2,12,2,12)});dialog.Content=dock;
         dialog.Closed+=(_,_)=>cancel.Cancel();
         install.Click+=async (_,_)=>{
+            if(syncing || busy){status.Text="أكمل عملية البيانات الجارية قبل تثبيت التحديث.";return;}
             install.IsEnabled=false;progress.Visibility=Visibility.Visible;
             back.Content="إلغاء التنزيل";status.Text="جارٍ تنزيل المثبّت…";progress.Value=0;
             var token=cancel.Token;

@@ -72,7 +72,7 @@ public sealed partial class Store
     }
 
     string? lastValidatedUpload;
-    public WorkspaceValidation? PrepareWorkspace(string archive,bool forInstall)
+    public WorkspaceValidation? PrepareWorkspace(string archive,bool forInstall,IProgress<string>? progress=null)
     {
         var revision=Active;
         if(revision!=null)CheckRestoredTransfers(Path.Combine(revision,BackupName),archive);
@@ -86,7 +86,7 @@ public sealed partial class Store
         var root=Directory.CreateTempSubdirectory("payroll-sync-check-");
         try {
             var staging=new Store(root.FullName);
-            staging.Import(archive);
+            staging.Import(archive,progress);
             var verified=staging.Active!;
             lastValidatedUpload=File.ReadAllText(Path.Combine(verified,"archive.sha256"));
             return new WorkspaceValidation(root,verified);
@@ -94,12 +94,12 @@ public sealed partial class Store
     }
     public void ValidateWorkspace(string archive) { using var verified=PrepareWorkspace(archive,false); }
 
-    public string ApplyWorkspace(string archive,string expected,string fallbackTheme="system",WorkspaceValidation? verified=null)
+    public string ApplyWorkspace(string archive,string expected,string fallbackTheme="system",WorkspaceValidation? verified=null,bool keepDeviceTheme=true)
     {
         var revision=Active;
         var pending=PendingSettings(revision);
         if(Stamp(revision,pending)!=expected)throw new IOException("تغيّرت البيانات أثناء المزامنة.");
-        var theme = ReadWorkPreferences().GetValueOrDefault("appAppearance") ?? fallbackTheme;
+        var theme = keepDeviceTheme ? ReadWorkPreferences().GetValueOrDefault("appAppearance") ?? fallbackTheme : null;
         return Stamp(Install(archive,null,default,true,revision,pending,restoring:true,localTheme:theme,verified:verified),null);
     }
     public string ExportBackup(string destination) => ExportArchive(destination,forWorkspace:false);

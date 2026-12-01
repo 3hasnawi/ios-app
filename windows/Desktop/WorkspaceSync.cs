@@ -106,10 +106,13 @@ public partial class MainWindow
     {
         syncStatus=message;
         if(dialogStatus!=null)dialogStatus.Text=DisplayNumerals.Format(message);
-        if(manualTransfer || syncDialog==null)Status.Text=DisplayNumerals.Format(message);
+        if(manualTransfer)TransferStatus.Text=message;
+        if(manualTransfer || syncDialog==null)Status.Text=message;
     }
     void ShowSyncProgress(double? fraction=null)
     {
+        TransferStatus.Visibility=manualTransfer?Visibility.Visible:Visibility.Collapsed;
+        Status.Visibility=manualTransfer?Visibility.Collapsed:Visibility.Visible;
         foreach(var bar in new[]{SyncOperationProgress,dialogProgress}){
             if(bar==null)continue;
             bar.Visibility=manualTransfer?Visibility.Visible:Visibility.Collapsed;
@@ -181,6 +184,27 @@ public partial class MainWindow
         File.WriteAllText(AccountPath,result.Account.HomeAccountId.Identifier);
         return result;
     }
+    async Task<string> InstallVerifiedRestore(string file,string stamp,Store.WorkspaceValidation? verified,bool keepDeviceTheme=true)
+    {
+        while(busy || ((App)Application.Current).DeviceLock.SyncLocked || OwnedWindows.OfType<Window>().Any(w=>w.IsVisible)){
+            SetSyncStatus("النسخة جاهزة. بانتظار فتح التطبيق وإغلاق النافذة أو إكمال العملية الجارية…");
+            await Task.Delay(350);
+            if(!IsLoaded || Dispatcher.HasShutdownStarted)throw new OperationCanceledException();
+        }
+        if(store.WorkspaceStamp!=stamp)throw new IOException("تغيّرت البيانات منذ تأكيد الاسترجاع. راجع التعديلات ثم أعد المحاولة.");
+        SetSyncStatus("جارٍ استرجاع بيانات النسخة…");
+        ShowSyncProgress();
+        void KeepOpen(object? sender,System.ComponentModel.CancelEventArgs e)=>e.Cancel=true;
+        Closing+=KeepOpen;
+        busy=true;
+        var workspace=(UIElement)Content;
+        workspace.IsEnabled=false;
+        try{
+            var result=await Task.Run(()=>store.ApplyWorkspace(file,stamp,appearance.Theme,verified,keepDeviceTheme));
+            Reload();
+            return result;
+        }finally{Closing-=KeepOpen;busy=false;workspace.IsEnabled=true;}
+    }
     async Task WorkspaceRun(string action,HistoryPoint? point=null,bool reconnect=false)
     {
         if(syncing || busy || ((App)Application.Current).DeviceLock.SyncLocked)return;
@@ -190,10 +214,12 @@ public partial class MainWindow
         if(action=="history"){historyPoints.Clear();historyHead=null;}
         syncing=true;string? exported=null, received=null;
         try {
+            var stamp=store.WorkspaceStamp;
+            if(action=="backup-download")syncDialog?.Close();
             SetSyncStatus("جارٍ الاتصال بـ OneDrive…");DrawWorkspaceSync();
             var auth=await BackupLogin(reconnect);
-            if(syncDialog==null || ((App)Application.Current).DeviceLock.SyncLocked)return;
-            var stamp=store.WorkspaceStamp;
+            if(action!="backup-download" && syncDialog==null)return;
+            if(((App)Application.Current).DeviceLock.SyncLocked)throw new IOException("افتح التطبيق ثم أعد المحاولة.");
             var args=new Dictionary<string,object>{{"action",action},{"dir",SyncDir},{"token",auth.AccessToken},{"stamp",stamp},{"recentBackups",true}};
             if(point!=null){args["head"]=historyHead!;args["revision"]=point.id;}
             if(action=="backup-upload"){
@@ -212,15 +238,14 @@ public partial class MainWindow
             }
             if(action=="backup-download" && reply.status=="downloaded" && reply.file is {} file){
                 received=file;
+                ShowSyncProgress();
                 SetSyncStatus("جارٍ التحقق من النسخة المستلمة…");
-                using var verified=await Task.Run(()=>store.PrepareWorkspace(file,true));
-                if(syncDialog==null || store.WorkspaceStamp!=stamp || busy || ((App)Application.Current).DeviceLock.SyncLocked)
-                    throw new IOException("تغيّرت البيانات أو أُغلقت نافذة الاستيراد. أعد الاستيراد.");
-                SetSyncStatus("جارٍ استيراد بيانات النسخة…");
-                busy=true;IsEnabled=false;
-                try{stamp=await Task.Run(()=>store.ApplyWorkspace(file,stamp,appearance.Theme,verified));Reload();ShowPage(page);}
-                finally{busy=false;IsEnabled=true;}
-                reply=await CallWorkspace(new(){{"action","backup-ack"},{"dir",SyncDir},{"stamp",stamp},{"transaction",reply.transaction!}});
+                var validationProgress=new Progress<string>(SetSyncStatus);
+                using var verified=await Task.Run(()=>store.PrepareWorkspace(file,true,validationProgress));
+                stamp=await InstallVerifiedRestore(file,stamp,verified);
+                ShowPage(page);
+                try{reply=await CallWorkspace(new(){{"action","backup-ack"},{"dir",SyncDir},{"stamp",stamp},{"transaction",reply.transaction!}});}
+                catch(Exception ex){throw new IOException("تم الاسترجاع على هذه الحاسبة، وتعذّر تأكيده مع OneDrive.",ex);}
             }
             if(action=="backup-upload" && reply.status=="uploaded")syncStatus=reply.warning??"اكتمل رفع النسخة الكاملة";
             else if(action=="backup-download" && reply.status=="imported")syncStatus="اكتمل استيراد النسخة على هذا الجهاز";

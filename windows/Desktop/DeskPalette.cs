@@ -58,5 +58,6 @@ internal static class DeskPalette
         Set("DeskHero", "#25392F", "#293D33", SystemColors.WindowBrush);
         Set("DeskHeroText", "#F4F8F5", "#F4F8F5", SystemColors.WindowTextBrush);
         Set("DeskHeroLine", "#52665A", "#53685C", SystemColors.WindowTextBrush);
+        foreach(Window window in Application.Current.Windows)InterfaceMotion.ConfigureFrame(window);
     }
 }
