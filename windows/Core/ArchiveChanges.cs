@@ -96,7 +96,7 @@ public sealed partial class Store
         foreach(var p in periods)A.BankReconciliation.Calculate(p);
         Rewrite(Path.GetDirectoryName(snapshot.SourcePath),null,new Dictionary<string,byte[]>{{A.BankReconciliation.SettingsKey,A.BankReconciliation.LedgerPlist(periods)}});
     }
-    static void ChangeBookIndex(string path,Action<JsonArray> change,(Guid Id,byte[] Bytes)? newPdf=null)
+    static void ChangeBookIndex(string path,Action<JsonArray> change,(Guid Id,byte[] Bytes)? newPdf=null,bool replacePdf=false)
     {
         const string indexName="books/index.json",manifestName="manifest.json";
         string? pdfName=newPdf is {} addition?"books/"+addition.Id.ToString().ToUpperInvariant()+".pdf":null;
@@ -105,7 +105,11 @@ public sealed partial class Store
         var hashes=new SortedDictionary<string,byte[]>(StringComparer.Ordinal);
         // القراءة بهذا الوضع تمرّ على الملفات المساندة بالتتابع ولا تفكّ ضغط الرواتب.
         using(var source=ZipFile.OpenRead(path)){
-            if(pdfName!=null && (source.Entries.Count>=65536 || source.GetEntry(pdfName)!=null))throw new InvalidDataException("تعذّرت إضافة الكتاب إلى الأرشيف.");
+            if(pdfName!=null){
+                bool exists=source.GetEntry(pdfName)!=null;
+                if(exists!=replacePdf || !exists && source.Entries.Count>=65536)
+                    throw new InvalidDataException("تعذّر حفظ ملف الكتاب في الأرشيف.");
+            }
             var index=ReadJson<JsonArray>(source,indexName)??throw new InvalidDataException("فهرس الكتب مفقود.");
             manifest=ReadJson<JsonObject>(source,manifestName)??throw new InvalidDataException("بيانات النسخة مفقودة.");
             change(index);
@@ -113,7 +117,7 @@ public sealed partial class Store
             if(indexBytes.Length>10_000_000)throw new InvalidDataException("تجاوز فهرس الكتب الحجم المدعوم.");
             if((int)manifest["version"]!>=12){
                 foreach(var entry in source.Entries){
-                    if(entry.FullName is manifestName or indexName or "employees.jsonl")continue;
+                    if(entry.FullName==pdfName || entry.FullName is manifestName or indexName or "employees.jsonl")continue;
                     using var stream=entry.Open();
                     hashes.Add(entry.FullName,SHA256.HashData(stream));
                 }

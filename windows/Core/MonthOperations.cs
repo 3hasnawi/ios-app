@@ -117,24 +117,34 @@ public sealed partial class Store
             Rewrite(revision,null,null,book:(book,pdf));
     }
 
-    public void EditBook(string revision,Guid id,string title,string month,string entity,string number)
+    public void EditBook(string revision,Guid id,string title,string month,string entity,string number,byte[]? expandedPdf=null)
     {
         if(Active!=revision)throw new IOException("تغيّرت النسخة. أعد فتح الأرشيف.");
         title=title.Trim();number=number.Trim();entity=entity.Trim();
         ValidateBookFields(title,number);
+        int pageCount=0;
+        if(expandedPdf!=null){
+            if(expandedPdf.Length>60_000_000)throw new InvalidDataException("تجاوز حجم ملف الكتاب 60 ميغابايت.");
+            using var document=UglyToad.PdfPig.PdfDocument.Open(expandedPdf);
+            pageCount=document.NumberOfPages;
+        }
         var knownMonths=Months().Select(m=>m.Name).ToHashSet();
         void Edit(JsonArray index){
             var row=index.OfType<JsonObject>().SingleOrDefault(r=>Guid.TryParse((string?)r["id"],out var key)&&key==id)
                 ??throw new InvalidDataException("الكتاب غير موجود في الأرشيف.");
             if(string.IsNullOrWhiteSpace(month) || month!=(string?)row["month"] && !knownMonths.Contains(month))
                 throw new InvalidDataException("راجع شهر الكتاب.");
+            if(expandedPdf!=null){
+                if(pageCount<=(int)row["pages"]!)throw new InvalidDataException("لم تزد صفحات الكتاب.");
+                row["pages"]=pageCount;
+            }
             row["title"]=title;
             row["month"]=month;
             if(entity.Length==0)row.Remove("entity");else row["entity"]=entity;
             if(number.Length==0)row.Remove("number");else row["number"]=number;
         }
         Install(Path.Combine(revision,BackupName),null,default,true,revision,PendingSettings(revision),
-            changeBookArchive:path=>ChangeBookIndex(path,Edit));
+            changeBookArchive:path=>ChangeBookIndex(path,Edit,expandedPdf==null?null:(id,expandedPdf),replacePdf:expandedPdf!=null));
     }
 
     static void ValidateBookFields(string title,string? number){

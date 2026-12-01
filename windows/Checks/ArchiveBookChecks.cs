@@ -84,6 +84,21 @@ static class ArchiveBookChecks
             var exported=verified.Snapshot().Books.Single(b=>b.Id==book.Id);
             check(exported==edited with{Entity=null,Number=null} && verified.Books().Count==previous.Count+1
                 && verified.ReadBook(book).SequenceEqual(pdf),"cleared optional fields and unchanged document survive backup and restore");
+            var single=BookImport.Read([paths[0]]);
+            var one=BookImport.Append(pdf,4,single);
+            var many=BookImport.Append(one.Pdf,5,pdf);
+            check(one.AddedPages==1 && many.AddedPages==4 && verified.ReadBook(book).SequenceEqual(pdf),
+                "preparing successive JPG and PDF additions leaves the stored book unchanged");
+            verified.EditBook(verified.Active!,book.Id,"عنوان مع مرفق",otherMonth,"جهة تجريبية","٩",many.Pdf);
+            verified.ExportBackup(backup);
+            restored.Import(backup);
+            var expanded=restored.Books().Single(b=>b.Id==book.Id);
+            var bytes=restored.ReadBook(expanded);
+            using var pages=PdfDocument.Open(bytes);
+            check(expanded.Pages==9 && expanded.Title=="عنوان مع مرفق" && bytes.SequenceEqual(many.Pdf) &&
+                pages.NumberOfPages==9 && pages.GetPages().All(p=>p.GetImages().Count()==1) &&
+                pages.GetPages().Where(p=>p.Width>p.Height).Select(p=>p.Number).SequenceEqual(new[]{1,6}),
+                "appended pages follow originals in order and restore under the same book ID");
         }finally{scratch.Delete(true);}
     }
 }

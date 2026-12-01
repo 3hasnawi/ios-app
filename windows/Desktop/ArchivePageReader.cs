@@ -76,10 +76,10 @@ internal sealed class ArchivePageReader : IDisposable
         using var result=Engine.Process(pix,PageSegMode.SingleBlock);
         return result.GetText().Trim().Trim('\u200e','\u200f','\u061c').Trim();
     }
-    internal static async Task<byte[]> RenderPage(PdfRaster raster,int pageIndex,CancellationToken token)
+    internal static async Task<byte[]> RenderPage(PdfRaster raster,int pageIndex,CancellationToken token,int longestEdge=2400)
     {
         using var scanned=raster.GetPage((uint)pageIndex);
-        double scale=2400/Math.Max(scanned.Size.Width,scanned.Size.Height);
+        double scale=longestEdge/Math.Max(scanned.Size.Width,scanned.Size.Height);
         using var pixels=new InMemoryRandomAccessStream();
         await scanned.RenderToStreamAsync(pixels,new PdfPageRenderOptions{
             DestinationWidth=(uint)Math.Max(1,Math.Round(scanned.Size.Width*scale)),

@@ -38,6 +38,20 @@ public static class BookImport
         return output.ToArray();
     }
 
+    public static (byte[] Pdf,int AddedPages) Append(byte[] original,int expectedPages,byte[] extra)
+    {
+        using var before=UglyToad.PdfPig.PdfDocument.Open(original);
+        using var after=UglyToad.PdfPig.PdfDocument.Open(extra);
+        if(before.NumberOfPages!=expectedPages)throw new InvalidDataException("عدد صفحات الكتاب لا يطابق بيانات الأرشيف.");
+        if(before.NumberOfPages<1 || after.NumberOfPages<1)throw new InvalidDataException("ملف الكتاب لا يحتوي على صفحات.");
+        int count=checked(before.NumberOfPages+after.NumberOfPages);
+        var merged=UglyToad.PdfPig.Writer.PdfMerger.Merge(new[]{original,extra});
+        if(merged.Length>MaxBytes)throw TooLarge();
+        using var result=UglyToad.PdfPig.PdfDocument.Open(merged);
+        if(result.NumberOfPages!=count)throw new InvalidDataException("تعذّر إلحاق الصفحات بالكتاب.");
+        return (merged,after.NumberOfPages);
+    }
+
     // Both views use the same page proportions, crop and camera orientation.
     public static byte[] Thumbnail(string path)
     {

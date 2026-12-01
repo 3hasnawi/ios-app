@@ -331,10 +331,12 @@ public partial class MainWindow : Window
                 :FieldCopy.CreateMenu(value,target,placement);
             var edit=new MenuItem{Header="تعديل",Icon=Glyph(FluentIcons.Edit)};
             edit.Click+=(_,_)=>Guard(()=>{
-                if(BookInformation(book.Title,book) is not {} info)return;
-                if((book.Title,book.Number??"",book.Month,book.Agency)==info)return;
-                _=Working(()=>store.EditBook(revision,book.Id,info.Title,info.Month,info.Entity,info.Number),
-                    "حُفظت معلومات الكتاب.",()=>{
+                byte[]? expandedPdf=null;
+                var pages=ArchiveEditPages(book,pdf=>expandedPdf=pdf);
+                if(BookInformation(book.Title,book,Labeled("صفحات الكتاب",pages,370)) is not {} info)return;
+                if(expandedPdf==null && (book.Title,book.Number??"",book.Month,book.Agency)==info)return;
+                _=Working(()=>store.EditBook(revision,book.Id,info.Title,info.Month,info.Entity,info.Number,expandedPdf),
+                    expandedPdf==null?"حُفظت معلومات الكتاب.":"حُفظ الكتاب مع الصفحات المضافة.",()=>{
                         CanvasArea.Children.Clear();
                         Books(picker.SelectedItem as string,searchBook.Text,book.Id);
                     });
