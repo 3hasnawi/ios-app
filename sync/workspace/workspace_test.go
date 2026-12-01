@@ -1094,3 +1094,21 @@ func TestSimultaneousManualSyncRetainsBothEdits(t *testing.T) {
 		t.Fatal("lost an edit after concurrent publish", values)
 	}
 }
+
+func TestTaxMonthsMergeByPeriod(t *testing.T) {
+	path := []string{"jsonSetting", "bankReconciliations", "taxMonths"}
+	base := []byte("[]")
+	left := []byte(`[{"period":202612,"company":100}]`)
+	right := []byte(`[{"period":202701,"company":200}]`)
+	r := reconciliation{}
+	result := r.pick(path, base, left, right, true)
+	var months []Object
+	must(decode(result, &months))
+	if len(months) != 2 || len(r.conflicts) != 0 {
+		t.Fatal("independently confirmed tax months did not merge")
+	}
+	r.pick(path, base, left, []byte(`[{"period":202612,"company":101}]`), true)
+	if len(r.conflicts) != 1 {
+		t.Fatal("different snapshots for one month require conflict resolution")
+	}
+}

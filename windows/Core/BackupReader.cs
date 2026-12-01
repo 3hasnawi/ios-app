@@ -70,7 +70,7 @@ internal static class BackupReader
         using var manifest=Read(Entry("manifest.json"),1_000_000);var m=manifest.RootElement;var version=Count(m,"version");
         if(version is <1 or 7 or >15)throw new InvalidDataException("صيغة النسخة غير مدعومة في هذه النسخة.");
         if(version>=12 && Count(m,"contentVersion") is not (5 or 6 or 8 or 9 or 10 or 11))throw Invalid();
-        bool hasData=m.GetProperty("months").GetArrayLength()>0||new[]{"employees","deductions","staff","accounts","books","salaryTrustEntries","contractBatchCount","refundBatchCount"}.Any(key=>Count(m,key)>0)||m.TryGetProperty("hasRefundDraft",out var draftFlag)&&draftFlag.ValueKind==JsonValueKind.True;
+        bool hasData=m.GetProperty("months").GetArrayLength()>0||new[]{"employees","deductions","staff","accounts","books","taxDepositMonths","salaryTrustEntries","contractBatchCount","refundBatchCount"}.Any(key=>Count(m,key)>0)||m.TryGetProperty("hasRefundDraft",out var draftFlag)&&draftFlag.ValueKind==JsonValueKind.True;
         if(!hasData && !(localLedger && version==15 && entries.ContainsKey(TrustFile)))throw new InvalidDataException("النسخة فارغة.");
         if(version>=3){
             using var books=Read(Entry("books/index.json"),10_000_000);
@@ -151,10 +151,13 @@ internal static class BackupReader
         using var settings=Read(Entry("settings.json"),64_000_000);
         using var meta=Command("INSERT INTO meta VALUES($key,$value)","$key","$value");
         Insert(meta,"format",version.ToString());Insert(meta,"refunds",Count(m,"refundBatchCount").ToString());
+        int taxMonths=0;
         if(settings.RootElement.TryGetProperty("bankReconciliations",out var wrapped)){
+            taxMonths=SalaryDesktop.Core.MobileTaxLedger.Read(wrapped.GetBytesFromBase64()).Count;
             byte[] bank=PlistData.Unwrap(wrapped.GetBytesFromBase64());
             if(bank.Length>0){using var ledger=JsonDocument.Parse(bank);if(Count(ledger.RootElement,"version")!=1)throw Invalid();Insert(meta,"bank",Encoding.UTF8.GetString(bank));}
         }
+        if(m.TryGetProperty("taxDepositMonths",out var expectedTax) && expectedTax.GetInt32()!=taxMonths)throw Invalid();
         var trust=ReadTrust(zip,version,Data(settings.RootElement,SalaryDesktop.Core.SalaryTrust.SettingsKey));
         if(trust!=null){
             var data=PlistData.Unwrap(trust);

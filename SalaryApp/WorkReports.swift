@@ -16,6 +16,7 @@ extension WorkReport {
         case .commandDeductions: tr("كشف استقطاعات القيادة", "Command deductions statement")
         case .transferGroupAgencies: tr("تنفيذات مجمعة", "Grouped executions")
         case .entities: tr("جهات التنفيذ", "Execution entities")
+        case .mobileTax: tr("أمانات ضريبية", "Tax deposits")
         case .food: tr("شركة عراق الجوال", "Iraq Mobile")
         case .fund: tr("صندوق الشهداء", "Martyrs fund")
         case .health: tr("الرعاية الصحية", "Health care")
@@ -36,6 +37,7 @@ extension WorkReport {
         case .commandDeductions: "tablecells"
         case .transferGroupAgencies: "doc.on.doc"
         case .entities: "building.columns"
+        case .mobileTax: "doc.text"
         case .food: "iphone"
         case .fund: "star"
         case .health: "cross.case"

@@ -46,6 +46,7 @@ nonisolated struct BankBackupContents {
     let hasPayer: Bool
     let hasIBAN: Bool
     let manualMonths: Int
+    let taxMonths: Int
     let confirmedPeriods: Int
     let periods: Int
 
@@ -61,6 +62,7 @@ nonisolated struct BankBackupContents {
         let amounts = manual.isEmpty ? [:] : try JSONDecoder().decode([String: BankManualAmounts].self, from: manual)
         manualMonths = amounts.values.filter { $0.employeeRewards != 0 || $0.singleList != 0 || $0.accumulatedLeave != 0 }.count
         let ledger = try BankReconciliation.decode(value(BankReconciliation.settingsKey, as: Data.self) ?? Data())
+        taxMonths = ledger.taxMonths?.count ?? 0
         periods = ledger.periods.count
         confirmedPeriods = ledger.periods.filter(\.isConfirmed).count
     }
@@ -68,6 +70,6 @@ nonisolated struct BankBackupContents {
     var description: String {
         let present = tr("موجود", "Present"), missing = tr("غير موجود", "Absent")
         return tr("اسم الجهة الدافعة: \(hasPayer ? present : missing) · الآيبان: \(hasIBAN ? present : missing)\nأشهر بمبالغ يدوية: \(Num.format(manualMonths)) · فترات المطابقة: \(Num.format(periods)) (معتمدة: \(Num.format(confirmedPeriods)))",
-                  "Payer name: \(hasPayer ? present : missing) · IBAN: \(hasIBAN ? present : missing)\nMonths with manual amounts: \(manualMonths) · Reconciliation periods: \(periods) (confirmed: \(confirmedPeriods))")
+                  "Payer name: \(hasPayer ? present : missing) · IBAN: \(hasIBAN ? present : missing)\nMonths with manual amounts: \(manualMonths) · Reconciliation periods: \(periods) (confirmed: \(confirmedPeriods))") + tr("\nأشهر الأمانات الضريبية: \(Num.format(taxMonths))", "\nTax deposit months: \(Num.format(taxMonths))")
     }
 }

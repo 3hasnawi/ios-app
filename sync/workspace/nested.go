@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"bytes"
+	"encoding/json"
 	"sort"
 	"strings"
 )
@@ -88,6 +89,11 @@ func (r *reconciliation) pick(path []string, b, l, c []byte, structured bool) []
 					for _, entry := range array(list) {
 						m := obj(entry)
 						id := str(m, "id")
+						if len(path) == 3 && path[0] == "jsonSetting" && path[1] == "bankReconciliations" && path[2] == "taxMonths" {
+							if period, ok := m["period"].(json.Number); ok {
+								id = period.String()
+							}
+						}
 						if candidate := obj(m["candidate"]); candidate != nil {
 							person := obj(candidate["person"])
 							id = str(person, "iban")

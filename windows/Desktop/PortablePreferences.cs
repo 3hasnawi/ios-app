@@ -9,7 +9,7 @@ public partial class MainWindow
         [AgencyPage]="entities", [EmployeePage]="employeeDeductions", [HistoryPage]="deductionSearch",
         ["كشف البنك"]="bankStatement", [TransfersName]="transferFiles", [AuditName]="salaryAudit",
         [TrustName]="salaryTrust", [FundingName]="fundingExpenses", [VarianceName]="expenseVariance", [CommandName]="commandDeductions",
-        [GroupAgencyName]="transferGroupAgencies", [HealthName]="health", [FundName]="fund", [FoodName]="food"
+        [GroupAgencyName]="transferGroupAgencies", [HealthName]="health", [FundName]="fund", [FoodName]="food", [TaxName]="mobileTax"
     };
 
     // الأحجام من «عادي» فما فوق. نحتفظ بدرجة ويندوز الدقيقة عندما تتقابل درجتان مع حجم واحد على الآيفون.

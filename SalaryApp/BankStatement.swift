@@ -18,6 +18,7 @@ nonisolated struct BankStatementSummary: Sendable {
     var executionCount = 0
     var missingExecutionAmount = 0
     var missingNet = 0
+    var foodReportTotal: Double?
     var breakdown: [String: Double] = [:]
     var manualContractOverride: ContractOverride?
 
@@ -144,6 +145,7 @@ final class BankStatementCache {
 actor BankStatementEngine {
     func summary(month: String) throws -> BankStatementSummary {
         var result = BankStatementSummary(month: month)
+        var foodItems: [String: Double] = [:]
         var payroll = FetchDescriptor<Employee>(predicate: #Predicate { $0.month == month })
         payroll.propertiesToFetch = [\.rank, \.netSalary, \.detailsData, \.itemsData]
         for (index, employee) in try modelContext.fetch(payroll).enumerated() {
@@ -183,6 +185,7 @@ actor BankStatementEngine {
                 result.breakdown[label, default: 0] += amount(sources) ?? 0
             }
             for (title, value) in items where FoodContractReport.applies(to: title) {
+                foodItems[title, default: 0] += value
                 result.breakdown["شركة عراق الجوال", default: 0] += value
             }
         }
@@ -195,6 +198,7 @@ actor BankStatementEngine {
             else { result.missingExecutionAmount += 1 }
             result.executionCount += 1
         }
+        result.foodReportTotal = foodItems.values.max()
         result.manualContractOverride = try ContractOverrides.read(month: month)
         return result
     }

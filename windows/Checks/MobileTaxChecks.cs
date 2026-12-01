@@ -1,0 +1,51 @@
+using System.Text.Json;
+using AnbarPayroll;
+using A=SalaryDesktop.Core;
+
+static class MobileTaxChecks
+{
+    internal static void Run(string dir)
+    {
+        var root=Directory.CreateTempSubdirectory("tax-ledger-");
+        try{
+            var store=new Store(root.FullName);
+            const string month="كانون الأول 2026";
+            void Payroll(string period, int amount){
+                var items=JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string,decimal>{{"شركة عراق الجوال",amount}});
+                store.ApplyExcel(new(period,[new A.Employee(period,"منتسب تجريبي","ضابط","قسم تجريبي",1000,items,null,null)],[],[]),store.Active);
+            }
+            var day=new DateOnly(2026,12,1);
+            var period=new A.BankPeriod(Guid.NewGuid(),month,day,day.AddDays(30),0,"أ","ب",null,null,[]);
+            SortedDictionary<int,A.MobileTaxMonth> Rows(Store s)=>A.MobileTaxLedger.Read(s.Snapshot().SettingsPlists.GetValueOrDefault(A.BankReconciliation.SettingsKey));
+            Payroll(month,1000000);
+            store.SaveBank(store.Snapshot(),[period]);
+            if(Rows(store).Count!=0)throw new Exception("Draft posted a tax month");
+            var confirmed=A.BankReconciliation.Confirm(period,DateTime.UtcNow);
+            store.SaveBank(store.Snapshot(),[confirmed]);
+            var saved=Rows(store)[202612];
+            if(saved.Bank!=970000 || saved.Tax!=17460 || saved.Company!=952540 || saved.Fiscal!=0 || saved.Judicial!=0)throw new Exception("Incorrect confirmed tax split");
+            store.SaveBank(store.Snapshot(),[period]);
+            Payroll(month,2000000);
+            store.SaveBank(store.Snapshot(),[confirmed]);
+            for(int m=1;m<=12;m++)Payroll(Arabic.Months[m-1]+" 2027",250000);
+            if(store.Snapshot(month).Employees.Count!=0 || Rows(store)[202612]!=saved)throw new Exception("Frozen amount changed after payroll retention");
+            var old=new A.MobileTaxMonth(202505,1000,30,970,17.456m,0.03m,1m,951.514m);
+            store.ImportMobileTax(store.Active,[old]);
+            store.ImportMobileTax(store.Active,[old with{Tax=1}]);
+            Directory.CreateDirectory(dir);
+            string file=Path.Combine(dir,"tax-backup.zip");store.ExportBackup(file);
+            var restored=new Store(Path.Combine(root.FullName,"restored"));restored.Import(file);
+            if(Rows(restored)[202505]!=old || Rows(restored)[202612]!=saved)throw new Exception("Lost historical or approved amounts in backup");
+            var history=new Store(Path.Combine(root.FullName,"history"));
+            history.ImportMobileTax(history.Active,[old]);
+            var historyFile=Path.Combine(dir,"history-only.zip");
+            history.ExportBackup(historyFile);
+            var historyRestored=new Store(Path.Combine(root.FullName,"history-restored"));
+            historyRestored.Import(historyFile);
+            if(Rows(historyRestored)[202505]!=old)throw new Exception("Could not restore tax history without payroll");
+            var june=A.MobileTaxLedger.FromFood(202606,1000000,10000)!;
+            if(june.Fiscal!=2910 || june.Company!=939630)throw new Exception("June stamp rate incorrect");
+            Console.WriteLine("PASS tax ledger: draft, confirmation, replacement, reapproval, eviction, historical decimals and backup restore");
+        }finally{root.Delete(true);}
+    }
+}

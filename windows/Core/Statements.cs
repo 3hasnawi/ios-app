@@ -62,7 +62,8 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
     }
     static string Display(object? v)=>WebUtility.HtmlEncode(v switch{decimal d=>Arabic.Money(d),_=>v?.ToString()??""});
     public string? GroupBookTitle { get; init; }
-    public bool Landscape=>Person!=""||Sheets.Count==1&&Sheets[0].Command;
+    public bool WideTable {get;init;}
+    public bool Landscape=>WideTable||Person!=""||Sheets.Count==1&&Sheets[0].Command;
     public string Html()
     {
         if(Sheets.Count==1&&Sheets[0].Command){
@@ -75,7 +76,7 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
         }
         var b=new StringBuilder("<!doctype html><html dir='rtl' lang='ar'><meta charset='utf-8'><style>");
         b.Append("body{background:#e9eeec;margin:0;color:#172b26;font:12pt Arial}section{box-sizing:border-box;background:white;max-width:900px;margin:18px auto;padding:25px;break-after:page}section:last-child{break-after:auto}table{border-collapse:collapse;width:100%}th,td{box-sizing:border-box;border:1pt solid #9cb8d4;text-align:center;padding:2pt 4pt;font:bold 11.5pt Arial;height:20pt}th,.sum{background:#deebf7}tbody tr:nth-child(even){background:#f3f7fb}.agency{color:#000;table-layout:fixed}.agency th{height:24pt;font-size:11pt}.agency th.org{height:24pt;font-size:14pt}.agency th.title{height:30pt;font-size:14pt}.agency tr:not(.sum) td:nth-child(2),.agency tr:not(.sum) td:nth-child(3),.agency tr:not(.sum) td:nth-child(5){text-align:right}.agency td{line-height:14pt}.agency tbody tr.sum{height:24pt;background:#deebf7}.org{background:white;border:0;font-size:14pt}.title{background:#1f4f78;color:white;font-size:14pt}.bands{display:grid;grid-template-columns:repeat(4,25%);margin:12pt 0 7pt}.bands{align-items:start;break-inside:avoid}.bands th,.bands td{height:22.1pt;font-size:12pt;line-height:15pt;padding:1pt 3pt}.identity td,.identity th{line-height:15pt}.bands th,.banner{background:#1c3b4f;color:white}.banner,.info{display:flex;justify-content:space-around;padding:6pt;border:1pt solid #a6b8c4}.info{background:#e6eff5}.warn{color:#aa5200}p{margin:5pt}thead{display:table-header-group}tr{break-inside:avoid}td{overflow-wrap:anywhere}td.num{white-space:nowrap;direction:ltr;overflow-wrap:normal;font-variant-numeric:tabular-nums}@page{size:A4 ");
-        b.Append(Person==""?"portrait;margin:28pt 28pt 32pt":"landscape;margin:18pt 22pt 32pt");
+        b.Append(Person==""&&!WideTable?"portrait;margin:28pt 28pt 32pt":"landscape;margin:18pt 22pt 32pt");
         string footer=Person==""?"( قيادة شرطة محافظة الانبار - قسم الحسابات )":"كشف الاستقطاعات";
         var stamp=Arabic.Eastern(DateTime.Now.ToString("yyyy/MM/dd HH:mm",CultureInfo.InvariantCulture));
         b.Append("; @bottom-right{content:'"+footer+"';font:bold 8.5pt Arial;color:#444}@bottom-center{content:'صفحة ' counter(page,arabic-indic) ' من ' counter(pages,arabic-indic);font:8.5pt Arial;color:#444}@bottom-left{content:'"+stamp+"';font:8.5pt Arial;color:#444}");
@@ -122,7 +123,7 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
     public void Excel(string file)
     {
         const decimal maxExcel=999_999_999_999_999m;
-        if(Sheets.Any(s=>s.Rows.Count>1_048_570||s.Total>maxExcel||s.Rows.SelectMany(r=>r).Any(v=>v is string text&&text.Length>32_767||v is decimal amount&&(Math.Abs(amount)>maxExcel||(decimal)(double)amount!=amount))))
+        if(Sheets.Any(s=>s.Rows.Count>1_048_570||s.Total>maxExcel||s.Rows.SelectMany(r=>r).Any(v=>v is string text&&text.Length>32_767||v is decimal amount&&(Math.Abs(amount)>maxExcel||!WideTable&&(decimal)(double)amount!=amount))))
             throw new InvalidDataException("تعذّر تمثيل جميع بيانات الكشف بدقة في Excel.");
         using var book=new XLWorkbook();
         foreach(var s in Sheets){
@@ -153,6 +154,7 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
                 w.Columns(2,4).Style.NumberFormat.Format="#,##0";
                 w.Range(row,1,row,width).Style.Fill.BackgroundColor=XLColor.FromHtml("#DEEBF7");
             }
+            if(WideTable){w.Columns(3,width).Style.NumberFormat.Format="#,##0.############";w.Columns(2,width).Width=23;}
             if(s.Command){
                 w.Range(1,1,1,width).FirstCell().Clear();w.Range(2,1,2,width).Style.Fill.BackgroundColor=XLColor.White;w.Range(2,1,2,width).Style.Font.FontColor=XLColor.Black;
                 w.Range(head,1,head,width).Style.Fill.BackgroundColor=XLColor.Yellow;w.Range(head+1,1,row,1).Style.Fill.BackgroundColor=XLColor.Yellow;
@@ -160,7 +162,7 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
             }
             w.PageSetup.Footer.Center.AddText("صفحة ");w.PageSetup.Footer.Center.AddText(XLHFPredefinedText.PageNumber);w.PageSetup.Footer.Center.AddText(" من ");w.PageSetup.Footer.Center.AddText(XLHFPredefinedText.NumberOfPages);
             w.PageSetup.Footer.Right.AddText("قيادة شرطة محافظة الانبار / قسم الحسابات");
-            w.SheetView.FreezeRows(head);w.PageSetup.PaperSize=XLPaperSize.A4Paper;w.PageSetup.PageOrientation=s.Annual||s.Command?XLPageOrientation.Landscape:XLPageOrientation.Portrait;w.PageSetup.FitToPages(1,0);w.PageSetup.SetRowsToRepeatAtTop(1,head);
+            w.SheetView.FreezeRows(head);w.PageSetup.PaperSize=XLPaperSize.A4Paper;w.PageSetup.PageOrientation=WideTable||s.Annual||s.Command?XLPageOrientation.Landscape:XLPageOrientation.Portrait;w.PageSetup.FitToPages(1,0);w.PageSetup.SetRowsToRepeatAtTop(1,head);
         }
         book.SaveAs(file);
     }

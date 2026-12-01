@@ -101,6 +101,7 @@ nonisolated enum BankReconciliation {
     struct Ledger: Codable, Sendable {
         var version = 1
         var periods: [Period] = []
+        var taxMonths: [MobileTaxMonth]? = nil
     }
     /// اقتراح مصدره آخر تأكيد لمجموعة الشهر؛ لا يتضمن تاريخ تنفيذ ولا يؤشر المطابقة.
     struct GroupSuggestion: Identifiable, Sendable {
@@ -205,6 +206,7 @@ nonisolated enum BankReconciliation {
         catch { throw Failure.incompatibleVersion }
         guard ledger.version == 1, ledger.periods.count <= 5_000,
               Set(ledger.periods.map(\.id)).count == ledger.periods.count else { throw Failure.incompatibleVersion }
+        try MobileTaxMonth.validate(ledger.taxMonths ?? [])
         for period in ledger.periods { _ = try calculate(period) }
         return ledger
     }
@@ -406,4 +408,20 @@ extension BankReconciliation.Period {
         try c.encode(movements, forKey: LedgerKey("movements"))
         try c.encodeIfPresent(confirmedAt, forKey: LedgerKey("confirmedAt"))
     }
+}
+
+nonisolated struct MobileTaxMonth: Codable, Identifiable, Sendable {
+    let period: Int
+    let gross, fund, bank, tax, fiscal, judicial, company: Decimal
+    var id: Int { period }
+    var amounts: [Decimal] { [gross, fund, bank, tax, fiscal, judicial, company] }
+
+    static func validate(_ rows: [Self]) throws {
+        guard Set(rows.map(\.period)).count == rows.count, rows.allSatisfy({ row in
+            (1900...2200).contains(row.period / 100) && (1...12).contains(row.period % 100)
+                && row.amounts.allSatisfy { $0 >= 0 && $0 <= 999_999_999_999_999 }
+                && (row.period < 202607 || (row.fiscal == 0 && row.judicial == 0))
+        }) else { throw BankReconciliation.Failure.invalid }
+    }
+
 }

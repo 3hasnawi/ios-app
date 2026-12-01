@@ -243,7 +243,10 @@ struct ReportDetailView: View {
             }
 
             if let fundRows { FundSummarySection(rows: fundRows) }
-            if let foodRows, !foodRows.isEmpty { FoodContractSection(rows: foodRows) }
+            if let foodRows, !foodRows.isEmpty {
+                FoodContractSection(rows: foodRows)
+                NavigationLink(WorkReport.mobileTax.title) { MobileTaxView(referenceMonth: group.month, hasSource: true) }
+            }
             if let healthLists { HealthCareSection(lists: healthLists) }
             if let loadError {
                 Section { Text(loadError).foregroundStyle(.red) }

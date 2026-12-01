@@ -94,12 +94,31 @@ public sealed partial class Store
         Rewrite(Path.GetDirectoryName(snapshot.SourcePath),null,new Dictionary<string,byte[]>{{key,data}},
             manifest=>{if((int?)manifest["contentVersion"]==5)manifest["contentVersion"]=6;});
     }
-    public void SaveBank(A.BackupSnapshot snapshot,IReadOnlyList<A.BankPeriod> periods)
+    public void SaveBank(A.BackupSnapshot snapshot,IReadOnlyList<A.BankPeriod> periods, decimal? judicial=null)
     {
         var before=A.BankReconciliation.ReadFromBackup(snapshot);
         A.BankReconciliation.CheckLocked(before,periods);
         foreach(var p in periods)A.BankReconciliation.Calculate(p);
-        Rewrite(Path.GetDirectoryName(snapshot.SourcePath),null,new Dictionary<string,byte[]>{{A.BankReconciliation.SettingsKey,A.BankReconciliation.LedgerPlist(periods)}});
+        var ledger=A.MobileTaxLedger.Read(snapshot.SettingsPlists.GetValueOrDefault(A.BankReconciliation.SettingsKey));
+        foreach(var period in periods.Where(p=>p.IsConfirmed && !before.Any(old=>old.Id==p.Id && old.IsConfirmed))){
+            int key=A.MonthNames.SortKey(period.Month);
+            if(key<202601 || ledger.ContainsKey(key))continue;
+            var food=A.FoodContractReport.RowsForMonth(Snapshot(period.Month),period.Month);
+            if(food.Count==0)continue;
+            var row=A.MobileTaxLedger.FromFood(key,food.Sum(r=>r.Total),judicial)
+                ?? throw new InvalidDataException("أدخل رسم الطابع العدلي المسجّل لهذا الشهر.");
+            ledger.Add(key,row);
+        }
+        Rewrite(Path.GetDirectoryName(snapshot.SourcePath),null,new Dictionary<string,byte[]>{{A.BankReconciliation.SettingsKey,A.BankReconciliation.LedgerPlist(periods,ledger.Values)}});
+    }
+    public void ImportMobileTax(string? revision,IReadOnlyList<A.MobileTaxMonth> rows)
+    {
+        if(revision!=Active)throw new IOException("تغيّرت النسخة بعد فتح الملف.");
+        var snapshot=revision==null?null:Snapshot();
+        var bank=snapshot?.SettingsPlists.GetValueOrDefault(A.BankReconciliation.SettingsKey);
+        var ledger=A.MobileTaxLedger.Read(bank);
+        foreach(var row in rows)ledger.TryAdd(row.Period,row);
+        Rewrite(revision,null,new Dictionary<string,byte[]>{{A.BankReconciliation.SettingsKey,A.MobileTaxLedger.WithRows(bank,ledger.Values)}});
     }
     static void ChangeBookIndex(string path,Action<JsonArray> change,(Guid Id,byte[] Bytes)? newPdf=null,bool replacePdf=false)
     {
@@ -287,6 +306,8 @@ public sealed partial class Store
                     if(ledger.Version==2)manifest["contentVersion"]=11;
                     Entry(BackupReader.TrustFile,s=>s.Write(trust));
                 }
+                if(settings.TryGetValue(A.BankReconciliation.SettingsKey,out var bankData))
+                    manifest["taxDepositMonths"]=A.MobileTaxLedger.Read(bankData).Count;
                 Json("settings.json",settings);
                 manifest["createdAt"]=NowIos;manifest["months"]=JsonSerializer.SerializeToNode(months.Keys.OrderByDescending(Arabic.Period));
                 manifest["deductions"]=cutCounts.Values.Sum();

@@ -256,7 +256,11 @@ func render(i *index, path string) {
 	sort.Strings(markers)
 	man["contractExecutionMarkers"] = markers
 	man["contractBatchCount"] = len(contracts)
-	check(len(months)+len(books)+man["accounts"].(int)+man["staff"].(int)+man["refundBatchCount"].(int)+len(contracts)+len(array(decoded[trustKey]["entries"])) > 0 || man["hasRefundDraft"] == true, "Empty workspace requires explicit recovery")
+	taxMonths := len(array(decoded["bankReconciliations"]["taxMonths"]))
+	if taxMonths > 0 {
+		man["taxDepositMonths"] = taxMonths
+	}
+	check(taxMonths+len(months)+len(books)+man["accounts"].(int)+man["staff"].(int)+man["refundBatchCount"].(int)+len(contracts)+len(array(decoded[trustKey]["entries"])) > 0 || man["hasRefundDraft"] == true, "Empty workspace requires explicit recovery")
 	delete(digests, "employees.jsonl")
 	h := sha256.New()
 	names := []string{}

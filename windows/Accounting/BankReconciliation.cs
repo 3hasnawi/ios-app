@@ -161,7 +161,7 @@ public static class BankReconciliation
         return (TimeZoneInfo.ConvertTimeToUtc(local, Iraq) - Reference).TotalSeconds;
     }
     /// الدفتر بصيغة الآيفون (BankReconciliation.Ledger داخل NSData)، مع حفظ الحقول غير المعروفة كما وردت.
-    public static byte[] LedgerPlist(IReadOnlyList<BankPeriod> periods)
+    public static byte[] LedgerPlist(IReadOnlyList<BankPeriod> periods, IEnumerable<MobileTaxMonth>? taxMonths=null)
     {
         foreach (var period in periods) _ = Calculate(period);
         if (periods.Count > 5000 || periods.Select(p => p.Id).Distinct().Count() != periods.Count) throw Invalid("فترات المطابقة غير صالحة.");
@@ -196,6 +196,7 @@ public static class BankReconciliation
             list.Add(node);
         }
         var body = new JsonObject { ["version"] = 1, ["periods"] = list };
+        if(taxMonths!=null)body[MobileTaxLedger.Field]=MobileTaxLedger.Encode(taxMonths);
         using var plist = new MemoryStream(); PropertyListParser.SaveAsBinary(new NSData(System.Text.Encoding.UTF8.GetBytes(body.ToJsonString())), plist); return plist.ToArray();
     }
     public static IReadOnlyList<BankPeriod> ReadFromBackup(BackupSnapshot snapshot)

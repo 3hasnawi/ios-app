@@ -4,6 +4,7 @@ import UIKit
 
 /// دفتر محلي للمراجعة مقابل كشف المصرف الورقي، لا يثبت حصول الحركات آلياً.
 struct BankReconciliationView: View {
+    private var foodTotal: Double? { summary.foodReportTotal }
     let month: String
     let summary: BankStatementSummary
     let manual: BankManualAmounts
@@ -33,6 +34,9 @@ struct BankReconciliationView: View {
     @State private var showManualConfirmation = false
     @State private var showUnconfirm = false
     @State private var draggedMovementID: UUID?
+
+    @State private var showStamp = false
+    @State private var stampText = ""
 
     init(month: String, summary: BankStatementSummary, manual: BankManualAmounts, figures: TransferLetterFigures?, figuresFailure: String?, entities: [TransferEntity]?, sourcesCurrent: Bool = true, refreshFailure: String? = nil) {
         self.sourcesCurrent = sourcesCurrent
@@ -157,6 +161,14 @@ struct BankReconciliationView: View {
                 var candidate = period; candidate.confirmedAt = nil; persist(candidate)
             }
         } message: { Text(tr("تعود الفترة «قيد العمل» للتعديل، ويلزم اعتمادها من جديد بعد المراجعة.", "The period returns to in progress for editing and must be confirmed again after review.")) }
+        .alert(tr("رسم الطابع العدلي المسجّل", "Recorded judicial stamp"), isPresented: $showStamp) {
+            TextField(tr("المبلغ بالدينار", "Amount in IQD"), text: $stampText).keyboardType(.decimalPad)
+            Button(tr("اعتماد", "Confirm")) {
+                if let n = AnnualDeductionAmount.parse(stampText) { confirmPeriod(judicial: Decimal(n)) }
+                else { error = tr("راجع مبلغ الطابع العدلي.", "Check the judicial stamp amount.") }
+            }
+            Button(tr("إلغاء", "Cancel"), role: .cancel) {}
+        }
         .alert(tr("تعذّرت العملية", "Operation failed"), isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button(tr("حسناً", "OK"), role: .cancel) {}
         } message: { Text(error ?? "") }
@@ -410,7 +422,7 @@ struct BankReconciliationView: View {
             isLoaded = true
         } catch { self.error = error.localizedDescription; isLoaded = false }
     }
-    @discardableResult private func persist(_ value: BankReconciliation.Period) -> Bool {
+    @discardableResult private func persist(_ value: BankReconciliation.Period, judicial: Decimal? = nil) -> Bool {
         guard canEdit else { return false }
         do {
             _ = try BankReconciliation.calculate(value)
@@ -419,18 +431,30 @@ struct BankReconciliationView: View {
             if let index = ledger.periods.firstIndex(where: { $0.id == value.id }) { ledger.periods[index] = value }
             else { ledger.periods.append(value) }
             try BankReconciliation.checkLocked(before: before, after: ledger.periods)
+            let key = MonthName.sortKey(value.month)
+            if value.isConfirmed, !before.contains(where: { $0.id == value.id && $0.isConfirmed }),
+               key >= 202601, let foodTotal, !(ledger.taxMonths ?? []).contains(where: { $0.period == key }) {
+                let snapshot = try MobileTaxMonth.fromFood(foodTotal, period: key, judicial: judicial)
+                try MobileTaxMonth.validate([snapshot])
+                ledger.taxMonths = (ledger.taxMonths ?? []) + [snapshot]
+            }
             stored = try JSONEncoder().encode(ledger); period = value
             BackupManager.shared.markChanged(); return true
         } catch { self.error = error.localizedDescription; return false }
     }
-    private func confirmPeriod() {
+    private func confirmPeriod(judicial: Decimal? = nil) {
         guard editable, totals?.canConfirm == true else {
             error = tr("تغيّرت بيانات الفترة؛ راجع الحركات قبل الاعتماد.", "The period changed; review the movements before confirming.")
             return
         }
         var candidate = period
         candidate.confirmedAt = Date()
-        persist(candidate)
+        let key = MonthName.sortKey(candidate.month)
+        if (202601...202606).contains(key), foodTotal != nil, judicial == nil,
+           (try? BankReconciliation.decode(stored).taxMonths?.contains { $0.period == key }) != true {
+            stampText = ""; showStamp = true; return
+        }
+        persist(candidate, judicial: judicial)
     }
     private func preview() {
         guard persist(period) else { return }

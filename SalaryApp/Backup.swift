@@ -44,6 +44,7 @@ nonisolated enum BackupFormat {
         var staff: Int
         var accounts: Int?
         var books: Int?
+        var taxDepositMonths: Int? = nil
         var salaryTrustEntries: Int? = nil
         var contractBatchCount: Int? = nil
         var contractExecutionMarkers: [String]? = nil
@@ -77,7 +78,7 @@ nonisolated enum BackupFormat {
         }
         var hasData: Bool {
             !months.isEmpty || employees > 0 || deductions > 0 || staff > 0 ||
-            (accounts ?? 0) > 0 || (books ?? 0) > 0 || (salaryTrustEntries ?? 0) > 0 || (contractBatchCount ?? 0) > 0 ||
+            (accounts ?? 0) > 0 || (books ?? 0) > 0 || (taxDepositMonths ?? 0) > 0 || (salaryTrustEntries ?? 0) > 0 || (contractBatchCount ?? 0) > 0 ||
             (refundBatchCount ?? 0) > 0 || hasRefundDraft == true
         }
     }
@@ -140,6 +141,7 @@ actor BackupActor {
                                      employees: employees, deductions: deductions, staff: staff,
                                      accounts: try ExecutionAccountStore.load().count,
                                      books: try OfficialBookFiles.read().count,
+                                     taxDepositMonths: try BankReconciliation.decode(UserDefaults.standard.data(forKey: BankReconciliation.settingsKey) ?? Data()).taxMonths?.count,
                                      salaryTrustEntries: try SalaryTrust.decode(UserDefaults.standard.data(forKey: SalaryTrust.settingsKey) ?? Data()).entries.count,
                                      contractBatchCount: batchArchive.records.count, contractExecutionMarkers: batchArchive.executionMarkers,
                                      refundBatchCount: refunds.count, hasRefundDraft: refunds.draft)
@@ -267,7 +269,7 @@ actor BackupActor {
         let manifest = BackupFormat.Manifest(version: trustCount != nil ? 15 : (includesRefunds ? 14 : baseVersion), createdAt: .now,
                                              months: months.sorted { $0.sortKey > $1.sortKey }.map(\.name),
                                              employees: employeeCount, deductions: deductionCount, staff: staffCount,
-                                             accounts: accounts.count, books: books.count, salaryTrustEntries: trustCount,
+                                             accounts: accounts.count, books: books.count, taxDepositMonths: try BankBackupContents(settings: settings).taxMonths, salaryTrustEntries: trustCount,
                                              contractBatchCount: batchArchive.records.count, contractExecutionMarkers: batchArchive.executionMarkers,
                                              refundBatchCount: includesRefunds ? refunds.count : nil, hasRefundDraft: includesRefunds ? refunds.draft : nil,
                                              contentVersion: formatVersion, payrollDigest: payroll.fingerprint.digest,
@@ -389,7 +391,8 @@ actor BackupActor {
             restoredTrust = try SalaryTrust.decode(data)
         } else { restoredTrust = nil }
         try BackupFormat.validateTrust(restoredTrust, manifest: manifest)
-        _ = try BankBackupContents(settings: settings)
+        let bankContents = try BankBackupContents(settings: settings)
+        if let count = manifest.taxDepositMonths, count != bankContents.taxMonths { throw BackupError.notBackup }
         if let serialized = settings[TransferReferencePack.settingsKey] {
             guard let data = try PropertyListSerialization.propertyList(from: serialized, format: nil) as? Data else { throw BackupError.notBackup }
             _ = try TransferReferencePack.validateData(data)

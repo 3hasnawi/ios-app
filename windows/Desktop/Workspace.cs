@@ -9,8 +9,9 @@ namespace AnbarPayroll.Desktop;
 public partial class MainWindow
 {
     const string FundingName="المصروفات", CommandName="استقطاعات القيادة", TrustName="أمانات الرواتب", HealthName="الرعاية الصحية", FundName="صندوق الشهداء", AuditName="تدقيق الرواتب", SearchName="البحث الشامل", TransfersName="ملفات التحويل";
+    const string TaxName="أمانات ضريبية";
     const string FoodName="شركة عراق الجوال";
-    static readonly string[] WorkPages=[GroupAgencyName,CommandName,TrustName,HealthName,FundName,FoodName,AuditName,SearchName,TransfersName];
+    static readonly string[] WorkPages=[GroupAgencyName,CommandName,TrustName,HealthName,FundName,FoodName,TaxName,AuditName,SearchName,TransfersName];
     const string VarianceName="فروقات المصروفات";
     void OpenExpenseVariance()
     {
@@ -222,6 +223,7 @@ public partial class MainWindow
     async Task WorkPage(string key)
     {
         if(key==SearchName){SearchAll();return;}
+        if(key==TaxName){await MobileTaxDesk();return;}
         if(store.Active==null){CanvasArea.Children.Add(Text("استورد نسخة احتياطية أو ملف Excel من الإعدادات."));return;}
         var requestGeneration=generation;var month=SelectedMonth?.Name??"";var revision=store.Active;var loading=Text("جارٍ إعداد البيانات…",16);CanvasArea.Children.Add(loading);
         try{
@@ -305,8 +307,9 @@ public partial class MainWindow
     }
     void FoodDesk(A.BackupSnapshot snapshot,string month,IReadOnlyList<A.FoodContractReport.Row> rows)
     {
+        var tax=ButtonFor(TaxName,()=>Activate(TaxName),FluentIcons.Document);
         if(rows.Count==0){
-            CanvasArea.Children.Add(Text("لا توجد استقطاعات لشركة عراق الجوال في رواتب "+month+"."));
+            CanvasArea.Children.Add(Column(tax,Text("لا توجد استقطاعات لشركة عراق الجوال في رواتب "+month+".")));
             return;
         }
         var title=A.FoodContractReport.Title(snapshot,month);
@@ -315,7 +318,7 @@ public partial class MainWindow
         var dock=new DockPanel();
         var actions=Bar(Text(month,18,true),
             PreviewButton(name,()=>Task.Run(()=>A.FoodContractReport.Pdf(rows,title,Fonts(),DateTime.Now)),excel:()=>A.FoodContractReport.Excel(rows,title)),
-            ButtonFor("تصدير Excel",()=>_=SaveFile(name,"xlsx",()=>A.FoodContractReport.Excel(rows,title))));
+            ButtonFor("تصدير Excel",()=>_=SaveFile(name,"xlsx",()=>A.FoodContractReport.Excel(rows,title))),tax);
         DockPanel.SetDock(actions,Dock.Top);dock.Children.Add(actions);
         var totals=Text($"عدد المشتركين {rows.Sum(r=>r.Count)}　·　مجموع الاستقطاع {Arabic.Money(split.Total)}　·　صندوق الشهداء {Arabic.Money(split.Fund)}　·　الضريبة {Arabic.Money(split.Tax)}　·　حصة الشركة {Arabic.Money(split.Company)}",14);
         totals.TextWrapping=TextWrapping.Wrap;

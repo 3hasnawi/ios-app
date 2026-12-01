@@ -191,7 +191,7 @@ enum HomeCard: String, CaseIterable, Identifiable {
 enum HomeRoute: Hashable, Identifiable {
     case audit, salary, deductions, backup, reports, transferFiles, payrollBreakdown
     case salaryTrust, fundingExpenses, expenseVariance, employeeDeductions, payrollItems, refunds(String), refundDraft(String)
-    case commandDeductions, transferGroupAgencies
+    case commandDeductions, transferGroupAgencies, mobileTax
     case entityAlert(DeductionEntityAlertKind)
     case salaryChange(SalaryChangeKind), deductionChange(DeductionGroupKind)
     case salaryCheck(String), deductionCheck(String)
@@ -297,6 +297,7 @@ struct HomeDashboard: View {
                 if let current { GroupedExecutionsView(initialMonth: current.name) }
             case .commandDeductions:
                 if let current { CommandDeductionReportView(month: current) }
+            case .mobileTax: MobileTaxView(referenceMonth: current?.name, hasSource: current.flatMap { PayrollItems.decodeSummary($0.itemSummaryData) }?.keys.contains(where: FoodContractReport.applies(to:)))
             case .salaryTrust: SalaryTrustView(initialStatus: .all)
             case .expenseVariance: FundingExpensesView(month: current?.name ?? "", revision: statsKey, comparing: true)
             case .fundingExpenses: FundingExpensesView(month: current?.name ?? "", revision: statsKey)
@@ -368,6 +369,7 @@ struct HomeDashboard: View {
                         switch report {
                         case .transferGroupAgencies: open(.transferGroupAgencies)
                         case .commandDeductions: open(.commandDeductions)
+                        case .mobileTax: open(.mobileTax)
                         case .salaryTrust: open(.salaryTrust)
                         case .expenseVariance: open(.expenseVariance)
                         case .fundingExpenses: open(.fundingExpenses)
@@ -387,7 +389,7 @@ struct HomeDashboard: View {
                         }
                     } label: { shortcutLabel(report.title, icon: report.icon) }
                     .accessibilityIdentifier(report == .reports ? "homeReportsEntry" : "pinned-" + report.rawValue)
-                    .disabled((month == nil && ![WorkReport.salaryTrust, .reports, .refunds].contains(report)) || [WorkReport.food, .fund, .health].contains(report) && group == nil)
+                    .disabled((month == nil && ![WorkReport.salaryTrust, .reports, .refunds, .mobileTax].contains(report)) || [WorkReport.food, .fund, .health].contains(report) && group == nil)
                 }
                 ForEach(PinnedEntities.read(pinnedData), id: \.self) { title in
                     Button {

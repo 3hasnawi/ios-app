@@ -185,9 +185,9 @@ public partial class MainWindow
         var table=GridView(("تاريخ المصرف","Date",1),("البيان","Description",2),("الحركة","Direction",.85),("المبلغ","Value",1),("الرصيد","Balance",1));
         table.CanUserSortColumns=false;
         dock.Children.Add(table);
-        async Task Save(A.BankPeriod updated){
+        async Task Save(A.BankPeriod updated,decimal? judicial=null){
             var after=periods.Where(p=>p.Id!=updated.Id).Append(updated).ToList();
-            await Working(()=>store.SaveBank(source,after),"حُفظت المطابقة ضمن النسخة.",()=>{bankPeriodId=updated.Id;ShowPage("كشف البنك");});
+            await Working(()=>store.SaveBank(source,after,judicial),"حُفظت المطابقة ضمن النسخة.",()=>{bankPeriodId=updated.Id;ShowPage("كشف البنك");});
         }
         void Draw(){
             var p=Period();ops.Children.Clear();metrics.Children.Clear();
@@ -227,11 +227,27 @@ public partial class MainWindow
                     await Save(p with{Movements=p.Movements.Append(movement).ToArray()});
                 }catch(Exception e){Error(e);}
             }
-            void Confirm(){
+            async void Confirm(){
                 bool balanced=totals.Funding>0&&totals.Balance==0;
                 if(Form(p.IsConfirmed?"إلغاء اعتماد الفترة":balanced?"اعتماد الفترة":"اعتماد يدوي رغم التنبيهات",Text(p.Month+"　·　الرصيد الختامي "+Arabic.Money(totals.Balance)),
                     Text(!balanced&&!p.IsConfirmed?"التمويل أو الرصيد يحتاج مراجعة. تأكد من كشف المصرف الورقي قبل المتابعة.":"راجعت حركات الفترة ورصيدها.")))
-                    _=Save(p.IsConfirmed?A.BankReconciliation.Unconfirm(p):A.BankReconciliation.Confirm(p,DateTime.UtcNow));
+                {
+                    decimal? judicial=null;
+                    int key=A.MonthNames.SortKey(p.Month);
+                    if(!p.IsConfirmed && key is >=202601 and <202607 &&
+                        !A.MobileTaxLedger.Read(source.SettingsPlists.GetValueOrDefault(A.BankReconciliation.SettingsKey)).ContainsKey(key)){
+                        bool hasFood;
+                        try{hasFood=await Task.Run(()=>A.FoodContractReport.RowsForMonth(store.Snapshot(p.Month),p.Month).Count>0);}
+                        catch(Exception ex){Error(ex);return;}
+                        if(!current()||Period()?.Id!=p.Id)return;
+                        if(!hasFood){await Save(A.BankReconciliation.Confirm(p,DateTime.UtcNow));return;}
+                        var value=new TextBox();
+                        if(!Form("أمانات ضريبية",Labeled("رسم الطابع العدلي المسجّل · "+p.Month,value,300)))return;
+                        judicial=A.PayrollSpreadsheet.ParseMoney(value.Text);
+                        if(judicial is null or <0){Status.Text="راجع رسم الطابع العدلي.";return;}
+                    }
+                    _=Save(p.IsConfirmed?A.BankReconciliation.Unconfirm(p):A.BankReconciliation.Confirm(p,DateTime.UtcNow),judicial);
+                }
             }
             string title=$"{BankLedger} - {p.Month} - {p.Start:yyyy-MM-dd} - {p.End:yyyy-MM-dd}";
             Task<byte[]> Prepare()=>Task.Run(()=>A.ReconciliationPdf.Statement(p,A.TransferPreparation.Account(source),
