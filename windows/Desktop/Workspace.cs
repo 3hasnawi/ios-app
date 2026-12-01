@@ -59,13 +59,13 @@ public partial class MainWindow
         string dir=Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
         return new(File.ReadAllBytes(Path.Combine(dir,"arial.ttf")),File.ReadAllBytes(Path.Combine(dir,"arialbd.ttf")),null);
     }
-    Button PreviewButton(string title,Func<Task<byte[]>> prepare,Func<bool>? current=null,string caption="معاينة الكشف",Func<byte[]>? excel=null,bool primary=false,bool archiveCopy=false)
+    Button PreviewButton(string title,Func<Task<byte[]>> prepare,Func<bool>? current=null,string caption="معاينة الكشف",Func<byte[]>? excel=null,bool primary=false,Func<string>? archiveTitle=null)
     {
         Button button = ButtonFor(caption,()=>{}, FluentIcons.Eye,primary);
         button.Click += async (_,_) => {
             button.IsEnabled = false;
             try {
-                await ShowPreparedPreview(button,title,prepare,current,excel,archiveCopy);
+                await ShowPreparedPreview(button,archiveTitle?.Invoke()??title,prepare,current,excel,archiveTitle!=null);
             } finally {
                 button.IsEnabled = true;
             }

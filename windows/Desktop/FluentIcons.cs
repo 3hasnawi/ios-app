@@ -28,6 +28,7 @@ public static class FluentIcons
     public const string ChevronUp = "\uF2B6";
     public const string Clock = "\uF2DD";
     public const string Color = "\uF2F6";
+    public const string Copy = "\uF32B";
     public const string DataPie = "\uF344";
     public const string Database = "\uE466";
     public const string Dismiss = "\uF369";

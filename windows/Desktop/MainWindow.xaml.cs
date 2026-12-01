@@ -360,42 +360,22 @@ public partial class MainWindow : Window
             menu.Items.Insert(0,edit);
             e.Handled=true;menu.IsOpen=true;
         };
-        var save=ButtonFor("حفظ PDF الأصلي",()=>Guard(()=>{
-            if(list.SelectedItem is not ArchivedBook book)return;
-            var name=string.Concat(book.Title.Select(c=>Path.GetInvalidFileNameChars().Contains(c)?' ':c)).Trim();
-            var dialog=new SaveFileDialog{Filter="ملف الكتاب|*.pdf",FileName=name};
-            if(dialog.ShowDialog(this)==true){store.SaveBook(book,dialog.FileName);Status.Text="تم حفظ ملف الكتاب الأصلي.";}
-        }),FluentIcons.Save);
         bool opening=false;
-        var preview=ButtonFor("معاينة الكتاب",()=>{},FluentIcons.Eye,true);
-        preview.Click+=async (_,_)=>{
-            if(opening || list.SelectedItem is not ArchivedBook book)return;
-            opening=true;preview.IsEnabled=false;
-            var revision=store.Active;
+        list.MouseDoubleClick+=async (_,e)=>{
+            if(opening || e.ChangedButton!=MouseButton.Left || e.OriginalSource is not DependencyObject hit ||
+                ItemsControl.ContainerFromElement(list,hit) is not DataGridRow {Item:ArchivedBook book})return;
+            e.Handled=true;opening=true;
             try{
                 var bytes=await Task.Run(()=>store.ReadBook(book));
-                if(preview.IsLoaded && store.Active==revision && Equals(list.SelectedItem,book))
+                if(list.IsLoaded && store.Active==revision && Equals(list.SelectedItem,book))
                     new ReportWindow(bytes,book.Title,initialPage:(book as ArchiveResult)?.MatchPage,archiveCopy:true){Owner=this}.ShowDialog();
-            }catch(Exception ex){if(preview.IsLoaded)Error(ex);}
-            finally{opening=false;preview.IsEnabled=list.SelectedItem is ArchivedBook;}
-        };
-        list.MouseDoubleClick+=(_,e)=>{
-            if(e.OriginalSource is DependencyObject hit && ItemsControl.ContainerFromElement(list,hit) is DataGridRow)
-                preview.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }catch(Exception ex){if(list.IsLoaded)Error(ex);}
+            finally{opening=false;}
         };
         var hint=Text("",14);
-        var commands=new System.Windows.Controls.Primitives.UniformGrid{Rows=1};
-        AddBatchAction(commands,preview);
-        AddBatchAction(commands,save);
-        var footer=new DockPanel();
-        DockPanel.SetDock(commands,Dock.Right);
-        footer.Children.Add(commands);
-        footer.Children.Add(hint);
-        var bottom=Box(footer);bottom.Padding=new Thickness(8);
+        var bottom=Box(hint);bottom.Padding=new Thickness(8);
         DockPanel.SetDock(bottom,Dock.Bottom);dock.Children.Add(bottom);
         var feedback=AddSearchResults(dock,list);
-        save.IsEnabled=preview.IsEnabled=false;
-        list.SelectionChanged+=(_,_)=>{save.IsEnabled=list.SelectedItem is ArchivedBook;preview.IsEnabled=save.IsEnabled && !opening;};
         BindArchiveSearch(dock,entries,picker,searchBook,list,hint,feedback);
         if(selectedId!=null)list.SelectedItem=list.Items.OfType<ArchivedBook>().FirstOrDefault(b=>b.Id==selectedId);
 
@@ -1140,9 +1120,19 @@ public partial class MainWindow : Window
         var demoTemplate=new SalaryDesktop.Core.LetterTemplate{Title="كتاب تجريبي",Body="يرجى تحويل مبلغ ({{المبلغ}}) إلى الحساب ({{الحساب}}).",FirstSigner="عضو اللجنة"};
         var editor=new LetterWindow(demoTemplate,"custom",editorSource,editorMonth,true,t=>t.Validate(),t=>LayoutSample(t,editorMonth)){Owner=this};
         editor.Show();editor.UpdateLayout();CaptureWindow((FrameworkElement)editor.Content,"letter-editor");
-        var letterPreview=new ReportWindow(LayoutSample(demoTemplate,editorMonth)){Owner=editor};letterPreview.Show();
+        var samplePdf=LayoutSample(demoTemplate,editorMonth);
+        var letterPreview=new ReportWindow(samplePdf){Owner=editor};letterPreview.Show();
         if(!await letterPreview.Ready.WaitAsync(TimeSpan.FromSeconds(20)))throw new InvalidDataException("تعذّرت معاينة القالب في العارض المحلي.");
         letterPreview.Close();editor.Close();
+        var archivePreview=new ReportWindow(samplePdf,"كتاب تجريبي.pdf",archiveCopy:true){Owner=this};
+        archivePreview.Show();
+        try{
+            if(!await archivePreview.Ready.WaitAsync(TimeSpan.FromSeconds(20)))throw new InvalidDataException("تعذّر فتح كتاب اختبار النسخ.");
+            Click((FrameworkElement)archivePreview.Content,"نسخ الملف");
+        }finally{archivePreview.Close();}
+        var copied=Clipboard.GetFileDropList().Cast<string>().Single();
+        if(Path.GetFileName(copied)!="كتاب تجريبي.pdf" || !File.ReadAllBytes(copied).SequenceEqual(samplePdf))
+            throw new InvalidDataException("لم تحتفظ الحافظة بملف الكتاب الأصلي بعد إغلاق المعاينة.");
         void CaptureWindow(FrameworkElement target,string file){
             var bitmap=new RenderTargetBitmap((int)Math.Ceiling(target.ActualWidth),(int)Math.Ceiling(target.ActualHeight),96,96,PixelFormats.Pbgra32);bitmap.Render(target);
             // RenderTargetBitmap omits the RTL transform normally supplied by the Window.

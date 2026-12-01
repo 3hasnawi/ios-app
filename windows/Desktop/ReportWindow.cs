@@ -17,6 +17,8 @@ internal sealed class ReportWindow : Window
     readonly string folder=Path.Combine(Path.GetTempPath(),"AnbarPayroll",Guid.NewGuid().ToString("N"));
     readonly string fileName;
     readonly Button? exportAction;
+    static readonly string clipboardRoot=Path.Combine(Path.GetTempPath(),"AnbarPayroll","Clipboard");
+    bool copiedFile;
     readonly CancellationTokenSource lifetime=new();
     readonly TaskCompletionSource<bool> ready=new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal Task<bool> Ready=>ready.Task;
@@ -70,9 +72,19 @@ internal sealed class ReportWindow : Window
         :this(title==null?"معاينة الكتاب":"معاينة "+title,title??"الكتاب")
     {
         this.initialPage=initialPage;
+        Button? copy=null;
         if(archiveCopy){
-            var copy=MainWindow.ButtonFor("نسخ من الصفحة",()=>new ArchiveCopyWindow(pdf,initialPage??1){Owner=this}.ShowDialog(),FluentIcons.Scan);
-            actions.Children.Add(copy);actions.Visibility=Visibility.Visible;
+            folder=Path.Combine(clipboardRoot,Guid.NewGuid().ToString("N"));
+            var name=A.ReportSheet.FileName(title??"الكتاب").TrimEnd(' ','.');
+            if(name.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase))name=name[..^4];
+            fileName=name.Length>90?name[..90]:name;
+            if(string.IsNullOrWhiteSpace(fileName))fileName="الكتاب";
+            if(System.Text.RegularExpressions.Regex.IsMatch(fileName,@"^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³]) *(?:\.|$)",System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                fileName="_"+fileName;
+            var feedback=new TextBlock{VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(8,0,8,0)};
+            copy=MainWindow.ButtonFor("نسخ الملف",()=>CopyArchiveFile(feedback),FluentIcons.Copy);
+            actions.Children.Add(copy);actions.Children.Add(feedback);actions.Visibility=Visibility.Visible;
+            copy.IsEnabled=false;
         }
         if(excel!=null)AddWorkbook(path=>File.WriteAllBytes(path,excel()));
         if(title==null)AddAction("العودة إلى التحرير",(_,_)=>Close());
@@ -81,7 +93,10 @@ internal sealed class ReportWindow : Window
             exportAction=AddAction("تصدير الكتاب",(_,_)=>DialogResult=true);
             exportAction.IsEnabled=false;
         }
-        Loaded+=async (_,_)=>await LoadPreview(null,pdf);
+        Loaded+=async (_,_)=>{
+            bool loaded=await LoadPreview(null,pdf);
+            if(copy!=null)copy.IsEnabled=loaded;
+        };
     }
 
     ReportWindow(string title,string documentName)
@@ -124,8 +139,31 @@ internal sealed class ReportWindow : Window
 
     void Cleanup()
     {
+        if(copiedFile)return;
         try{if(Directory.Exists(folder))Directory.Delete(folder,true);}
         catch(IOException){}catch(UnauthorizedAccessException){}
+    }
+
+    void CopyArchiveFile(TextBlock feedback)
+    {
+        try{
+            var data=new DataObject();
+            data.SetFileDropList(new System.Collections.Specialized.StringCollection{PdfPath});
+            using var effect=new MemoryStream(BitConverter.GetBytes((int)DragDropEffects.Copy));
+            data.SetData("Preferred DropEffect",effect);
+            Clipboard.SetDataObject(data,true);
+            // يحتاج مستكشف الملفات إلى المسار حتى بعد إغلاق المعاينة أو التطبيق.
+            copiedFile=true;
+            feedback.Text="نُسخ الملف. يمكنك لصقه في المجلد المطلوب.";
+        }catch(System.Runtime.InteropServices.ExternalException){
+            feedback.Text="الحافظة مشغولة. حاول نسخ الملف مرة أخرى.";
+            return;
+        }
+        try{
+            foreach(var path in Directory.EnumerateDirectories(clipboardRoot))
+                if(path!=folder && Guid.TryParseExact(Path.GetFileName(path),"N",out _) &&
+                   Directory.GetLastWriteTimeUtc(path)<DateTime.UtcNow.AddDays(-7))Directory.Delete(path,true);
+        }catch(IOException){}catch(UnauthorizedAccessException){}
     }
 
     static async Task Navigate(CoreWebView2 web,Uri uri,CancellationToken token)

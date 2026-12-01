@@ -75,7 +75,7 @@ public partial class MainWindow
             var preview=PreviewButton("الكتاب المرتبط",()=>{
                 var b=(A.ArchiveBook)linked.SelectedItem;
                 return Task.Run(()=>store.ReadBook(new(b.Id,b.Title,b.Month,b.Entity??"",b.Pages)));
-            },archiveCopy:true);
+            },archiveTitle:()=>((A.ArchiveBook)linked.SelectedItem).Title);
             var unlink=ButtonFor("إزالة الارتباط",()=>Guard(()=>{
                 var b=(A.ArchiveBook)linked.SelectedItem;var ids=Selected().Select(e=>e.Id).ToHashSet();
                 if(ConfirmFormFor(dialog,"إزالة ارتباط الكتاب بالأشهر المحددة","تأكيد",Text(b.Title)))
