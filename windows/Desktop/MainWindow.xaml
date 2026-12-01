@@ -1,7 +1,7 @@
 <Window x:Class="AnbarPayroll.Desktop.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:local="clr-namespace:AnbarPayroll.Desktop" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  FontFamily="{StaticResource InterfaceFontFamily}" FlowDirection="RightToLeft" NumberSubstitution.Substitution="European" Foreground="{DynamicResource DeskInk}" Title="قسم الحسابات" Width="1366" Height="840" MinWidth="540" MinHeight="360" WindowStyle="SingleBorderWindow" ResizeMode="CanResize" WindowStartupLocation="CenterScreen" Background="{DynamicResource DeskPaper}" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
 <WindowChrome.WindowChrome>
-  <WindowChrome CaptionHeight="44" GlassFrameThickness="0" UseAeroCaptionButtons="False"
+  <WindowChrome CaptionHeight="46" GlassFrameThickness="0" UseAeroCaptionButtons="False"
                 ResizeBorderThickness="{x:Static SystemParameters.WindowResizeBorderThickness}"/>
 </WindowChrome.WindowChrome>
 <Window.Resources>
@@ -31,14 +31,6 @@
         </ControlTemplate>
       </Setter.Value>
     </Setter>
-  </Style>
-  <Style x:Key="CaptionButton" TargetType="Button" BasedOn="{StaticResource HeaderNavigationButton}">
-    <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
-    <Setter Property="Width" Value="46"/>
-    <Setter Property="Height" Value="44"/>
-    <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
-    <Setter Property="FontSize" Value="15"/>
-    <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
   </Style>
   <Style x:Key="NavigationRow" TargetType="Button">
     <Setter Property="Background" Value="Transparent"/>
@@ -94,29 +86,10 @@
   </Style>
 </Window.Resources>
 <Grid Background="{DynamicResource DeskPaper}"><Grid.ColumnDefinitions><ColumnDefinition x:Name="NavColumn" Width="194"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-<Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+<Grid.RowDefinitions><RowDefinition Height="46"/><RowDefinition Height="*"/></Grid.RowDefinitions>
 <Border Grid.ColumnSpan="2" Background="{DynamicResource DeskRail}" BorderBrush="{DynamicResource DeskLine}" BorderThickness="0,0,0,1">
   <DockPanel FlowDirection="LeftToRight" LastChildFill="False">
-    <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
-      <Button Style="{StaticResource CaptionButton}" Content="&#xE8BB;" Click="CloseCaption" ToolTip="إغلاق" AutomationProperties.Name="إغلاق"/>
-      <Button Click="ToggleMaximized">
-        <Button.Style>
-          <Style TargetType="Button" BasedOn="{StaticResource CaptionButton}">
-            <Setter Property="Content" Value="&#xE922;"/>
-            <Setter Property="ToolTip" Value="تكبير"/>
-            <Setter Property="AutomationProperties.Name" Value="تكبير"/>
-            <Style.Triggers>
-              <DataTrigger Binding="{Binding WindowState, RelativeSource={RelativeSource AncestorType=Window}}" Value="Maximized">
-                <Setter Property="Content" Value="&#xE923;"/>
-                <Setter Property="ToolTip" Value="استعادة حجم النافذة"/>
-                <Setter Property="AutomationProperties.Name" Value="استعادة حجم النافذة"/>
-              </DataTrigger>
-            </Style.Triggers>
-          </Style>
-        </Button.Style>
-      </Button>
-      <Button Style="{StaticResource CaptionButton}" Content="&#xE921;" Click="MinimizeCaption" ToolTip="تصغير" AutomationProperties.Name="تصغير"/>
-    </StackPanel>
+    <local:CaptionControls DockPanel.Dock="Left"/>
     <Button x:Name="SidebarToggle" DockPanel.Dock="Right" Margin="0,0,8,0" Style="{StaticResource HeaderNavigationButton}"
             WindowChrome.IsHitTestVisibleInChrome="True" Content="{x:Static local:FluentIcons.PanelLeft}" Click="ToggleSidebar"
             ToolTip="طي القائمة الجانبية" AutomationProperties.Name="طي القائمة الجانبية"/>

@@ -99,6 +99,18 @@ static class ArchiveBookChecks
                 pages.NumberOfPages==9 && pages.GetPages().All(p=>p.GetImages().Count()==1) &&
                 pages.GetPages().Where(p=>p.Width>p.Height).Select(p=>p.Number).SequenceEqual(new[]{1,6}),
                 "appended pages follow originals in order and restore under the same book ID");
+            check(ReferenceEquals(bytes,BookImport.Reorder(bytes,Enumerable.Range(1,9).ToArray())),
+                "unchanged page order preserves the original PDF bytes");
+            var reordered=BookImport.Reorder(bytes,[9,6,2,3,4,5,7,8,1]);
+            restored.EditBook(restored.Active!,expanded.Id,expanded.Title,expanded.Month,expanded.Agency,expanded.Number??"",reordered);
+            restored.ExportBackup(backup);
+            verified.Import(backup);
+            var saved=verified.Books().Single(b=>b.Id==book.Id);
+            using var revised=PdfDocument.Open(verified.ReadBook(saved));
+            check(saved.Pages==9 && revised.GetPages().Where(p=>p.Width>p.Height).Select(p=>p.Number).SequenceEqual(new[]{2,9}),
+                "original and appended pages retain their new positions after save and restore");
+            try{BookImport.Reorder(bytes,[1,1,3,4,5,6,7,8,9]);throw new Exception("accepted duplicate page");}
+            catch(InvalidDataException){}
         }finally{scratch.Delete(true);}
     }
 }

@@ -141,7 +141,7 @@ public sealed partial class Store
             if(string.IsNullOrWhiteSpace(month) || month!=(string?)row["month"] && !knownMonths.Contains(month))
                 throw new InvalidDataException("راجع شهر الكتاب.");
             if(expandedPdf!=null){
-                if(pageCount<=(int)row["pages"]!)throw new InvalidDataException("لم تزد صفحات الكتاب.");
+                if(pageCount<1 || pageCount<(int)row["pages"]!)throw new InvalidDataException("عدد الصفحات المحفوظة أقل من صفحات الكتاب الأصلي.");
                 row["pages"]=pageCount;
             }
             row["title"]=title;

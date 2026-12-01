@@ -70,10 +70,14 @@ public partial class MainWindow
         var period=Choices(available);period.SelectedItem=book?.Month??SelectedMonth?.Name;
         var title=new TextBox{Text=initialTitle};var number=new TextBox{Text=book?.Number??""};
         var entity=Choices(agencies);entity.IsEditable=true;entity.SelectedIndex=-1;entity.Text=book?.Agency??"";
-        var fields=new List<FrameworkElement>{Labeled("اسم الكتاب",title,370),Labeled("رقم الكتاب",number,370),
-            Labeled("شهر الكتاب",period,370),Labeled("الجهة (اختياري)",entity,370)};
-        if(pages!=null)fields.Add(pages);
-        if(!ConfirmForm(book==null?"إضافة كتاب إلى الأرشيف":"تعديل معلومات الكتاب",book==null?"حفظ الكتاب":"حفظ",fields.ToArray()))return null;
+        if(book!=null){
+            if(!ShowArchiveBookEditor(title,number,period,entity,pages!))return null;
+        }else{
+            var fields=new List<FrameworkElement>{Labeled("اسم الكتاب",title,370),Labeled("رقم الكتاب",number,370),
+                Labeled("شهر الكتاب",period,370),Labeled("الجهة (اختياري)",entity,370)};
+            if(pages!=null)fields.Add(pages);
+            if(!ConfirmForm("إضافة كتاب إلى الأرشيف","حفظ الكتاب",fields.ToArray()))return null;
+        }
         return (title.Text.Trim(),number.Text.Trim(),(string?)period.SelectedItem??"",entity.Text.Trim());
     }
     void ArchiveSigned(string initialTitle,Func<byte[]> read,FrameworkElement? pages=null){

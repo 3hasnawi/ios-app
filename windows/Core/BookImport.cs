@@ -52,6 +52,20 @@ public static class BookImport
         return (merged,after.NumberOfPages);
     }
 
+    public static byte[] Reorder(byte[] pdf,IReadOnlyList<int> order)
+    {
+        using var document=UglyToad.PdfPig.PdfDocument.Open(pdf);
+        int count=document.NumberOfPages;
+        if(count<1 || order.Count!=count || order.Any(n=>n<1 || n>count) || order.Distinct().Count()!=count)
+            throw new InvalidDataException("ترتيب الصفحات لا يطابق صفحات الكتاب.");
+        if(order.SequenceEqual(Enumerable.Range(1,count)))return pdf;
+        var builder=new UglyToad.PdfPig.Writer.PdfDocumentBuilder();
+        foreach(int page in order)builder.AddPage(document,page);
+        var result=builder.Build();
+        if(result.Length>MaxBytes)throw TooLarge();
+        return result;
+    }
+
     // Both views use the same page proportions, crop and camera orientation.
     public static byte[] Thumbnail(string path)
     {

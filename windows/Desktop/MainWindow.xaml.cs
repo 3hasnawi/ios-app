@@ -253,14 +253,6 @@ public partial class MainWindow : Window
         AdaptNavigation();
     }
 
-    void CloseCaption(object sender,RoutedEventArgs e)=>SystemCommands.CloseWindow(this);
-    void MinimizeCaption(object sender,RoutedEventArgs e)=>SystemCommands.MinimizeWindow(this);
-    void ToggleMaximized(object sender,RoutedEventArgs e)
-    {
-        if(WindowState==WindowState.Maximized)SystemCommands.RestoreWindow(this);
-        else SystemCommands.MaximizeWindow(this);
-    }
-
     void AdaptNavigation()
     {
         bool compact=SidebarCollapsed;
@@ -366,12 +358,12 @@ public partial class MainWindow : Window
         var list=GridView(("اسم الكتاب","Title",2.3),("رقم الكتاب","Number",1),("الجهة","Agency",1.5),("الشهر","Month",1),("الصفحات","Pages",.6),("الصفحة المطابقة","MatchPage",.8),("من نص الصفحة","Snippet",2));
         void EditBook(ArchivedBook book){
             if(revision==null)return;
-            byte[]? expandedPdf=null;
-            var pages=ArchiveEditPages(book,pdf=>expandedPdf=pdf);
-            if(BookInformation(book.Title,book,Labeled("صفحات الكتاب",pages,370)) is not {} info)return;
-            if(expandedPdf==null && (book.Title,book.Number??"",book.Month,book.Agency)==info)return;
-            _=Working(()=>store.EditBook(revision,book.Id,info.Title,info.Month,info.Entity,info.Number,expandedPdf),
-                expandedPdf==null?"حُفظت معلومات الكتاب.":"حُفظ الكتاب مع الصفحات المضافة.",()=>{
+            var pages=ArchiveEditPages(book,out var preparePages);
+            if(BookInformation(book.Title,book,pages) is not {} info)return;
+            var buildPdf=preparePages();
+            if(buildPdf==null && (book.Title,book.Number??"",book.Month,book.Agency)==info)return;
+            _=Working(()=>store.EditBook(revision,book.Id,info.Title,info.Month,info.Entity,info.Number,buildPdf?.Invoke()),
+                buildPdf==null?"حُفظت معلومات الكتاب.":"حُفظ الكتاب بترتيب الصفحات المعروض.",()=>{
                     CanvasArea.Children.Clear();
                     Books(picker.SelectedItem as string,searchBook.Text,book.Id);
                 });
