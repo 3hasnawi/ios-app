@@ -87,7 +87,8 @@ public partial class MainWindow
         var import=HomeAction("استيراد ملف",()=>_=ImportDataFile(),FluentIcons.ArrowUpload,true);
         export.Height=38;
         var title=HomeHeading("سجل القيود",Bar(periodText,export,import));
-        var top=Box(Column(title,tools));top.Padding=new Thickness(6,3,6,6);
+        var top=Box(Column(title,tools));
+        top.Padding=new Thickness(6,1,6,3);top.Margin=new Thickness(4,1,4,2);
         DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
         var gridView=GridView(("الرتبة",nameof(Deduction.Rank),.65),("الاسم",nameof(Deduction.Name),1.5),
             ("المبلغ · د.ع",nameof(Deduction.Value),.9),("جهة التنفيذ",nameof(Deduction.Agency),1.3),

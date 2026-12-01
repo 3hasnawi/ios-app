@@ -1074,7 +1074,8 @@ public partial class MainWindow : Window
                                 bounds.Zip(bounds.Skip(1),(a,b)=>a.Right>b.Left+1).Any(overlap=>overlap))
                                 throw new InvalidDataException("عرض حقول التصفية غير مناسب في "+name);
                         }
-                        if(grid!=null&&grid.TranslatePoint(new Point(),CanvasArea).Y>120)throw new InvalidDataException("شريط الاستقطاعات مرتفع.");
+                        if(grid!=null && grid.TranslatePoint(new Point(),CanvasArea).Y is >120 and var top)
+                            throw new InvalidDataException($"شريط الاستقطاعات مرتفع ({top:0.#} عند عرض {CanvasArea.ActualWidth:0.#}).");
                     }
                 }finally{CanvasArea.MaxWidth=original;UpdateLayout();}
             }
