@@ -6,6 +6,7 @@
 </WindowChrome.WindowChrome>
 <Window.Resources>
   <Style x:Key="HeaderNavigationButton" TargetType="Button">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource DeskKeyboardFocus}"/>
     <Setter Property="FontFamily" Value="{StaticResource FluentRegular}"/>
     <Setter Property="FontSize" Value="20"/>
     <Setter Property="Width" Value="40"/>
@@ -19,13 +20,10 @@
             <Border x:Name="Tint" Margin="2" CornerRadius="7" Background="{TemplateBinding Foreground}" Opacity="0"/>
             <local:CenteredIcon Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}"
                        FontFamily="{TemplateBinding FontFamily}" FontSize="{TemplateBinding FontSize}" FlowDirection="LeftToRight" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            <Border x:Name="FocusRing" Margin="2" CornerRadius="7" BorderBrush="{TemplateBinding Foreground}" BorderThickness="1"
-                    IsHitTestVisible="False" Visibility="Collapsed"/>
           </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tint" Property="local:InterfaceMotion.Tint" Value=".09"/></Trigger>
             <Trigger Property="IsPressed" Value="True"><Setter TargetName="Tint" Property="local:InterfaceMotion.Tint" Value=".16"/></Trigger>
-            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="FocusRing" Property="Visibility" Value="Visible"/></Trigger>
             <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -33,6 +31,7 @@
     </Setter>
   </Style>
   <Style x:Key="NavigationRow" TargetType="Button">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource DeskKeyboardFocus}"/>
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
     <Setter Property="BorderBrush" Value="Transparent"/>
@@ -57,8 +56,6 @@
               <TextBlock x:Name="Label" Grid.ColumnSpan="2" Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}"
                          Margin="45,5,8,5" TextAlignment="Left" TextWrapping="Wrap" VerticalAlignment="Center"/>
             </Grid>
-            <Border x:Name="FocusRing" Margin="2" CornerRadius="6" BorderThickness="1" Visibility="Collapsed"
-                    BorderBrush="{TemplateBinding Foreground}" IsHitTestVisible="False"/>
           </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="AutomationProperties.ItemStatus" Value="القسم الحالي">
@@ -72,7 +69,6 @@
             </Trigger>
             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hover" Property="local:InterfaceMotion.Tint" Value="0.10"/></Trigger>
             <Trigger Property="IsPressed" Value="True"><Setter TargetName="Hover" Property="local:InterfaceMotion.Tint" Value="0.14"/></Trigger>
-            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="FocusRing" Property="Visibility" Value="Visible"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>

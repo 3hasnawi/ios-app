@@ -46,10 +46,8 @@ public partial class MainWindow
             labels.VerticalAlignment=VerticalAlignment.Center;
             Grid.SetColumn(labels,1);line.Children.Add(labels);
             numbers.Add(row,number);
-            var grip=new CenteredIcon{Text=FluentIcons.Navigation};
-            var handle=new Button{Content=grip,Width=36,Height=36,Padding=new Thickness(0),
-                HorizontalContentAlignment=HorizontalAlignment.Center,
-                Cursor=Cursors.SizeNS,VerticalAlignment=VerticalAlignment.Center,ToolTip="اسحب لتغيير الترتيب، أو استخدم السهمين ↑ و ↓"};
+            var handle=new Button{Cursor=Cursors.SizeNS,VerticalAlignment=VerticalAlignment.Center,ToolTip="اسحب لتغيير الترتيب، أو استخدم السهمين ↑ و ↓"};
+            SetButtonIcon(handle,FluentIcons.Navigation,36,17);
             AutomationProperties.SetName(handle,"تغيير ترتيب "+Path.GetFileName(path));
             Grid.SetColumn(handle,2);line.Children.Add(handle);
             attach(row,handle);

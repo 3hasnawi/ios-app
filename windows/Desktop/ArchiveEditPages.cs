@@ -16,9 +16,8 @@ public partial class MainWindow
 
     static Button ArchiveIconButton(string icon,string title)
     {
-        var button=new Button{Content=new CenteredIcon{Text=icon,FontSize=17},Width=34,Height=34,MinHeight=0,
-            Padding=new Thickness(0),Margin=new Thickness(2),HorizontalContentAlignment=HorizontalAlignment.Center,
-            VerticalContentAlignment=VerticalAlignment.Center,ToolTip=title};
+        var button=new Button{Margin=new Thickness(2),ToolTip=title};
+        SetButtonIcon(button,icon,34,17);
         AutomationProperties.SetName(button,title);
         return button;
     }

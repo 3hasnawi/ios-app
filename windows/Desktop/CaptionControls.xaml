@@ -5,6 +5,7 @@
     Focusable="False" Height="46" VerticalAlignment="Top" Foreground="{DynamicResource DeskInk}">
   <UserControl.Resources>
     <Style x:Key="Caption" TargetType="Button">
+      <Setter Property="FocusVisualStyle" Value="{StaticResource DeskKeyboardFocus}"/>
       <Setter Property="Width" Value="60"/>
       <Setter Property="Height" Value="46"/>
       <Setter Property="Background" Value="Transparent"/>
@@ -18,7 +19,6 @@
                 <Path Data="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}"
                       Stroke="{TemplateBinding Foreground}" StrokeThickness="1.4" Stretch="None"/>
               </Grid>
-              <Border Name="FocusMark" BorderBrush="{TemplateBinding Foreground}" BorderThickness="1" Margin="3" CornerRadius="3" Visibility="Collapsed"/>
             </Grid>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tint" Property="Opacity" Value=".09"/></Trigger>
@@ -28,7 +28,6 @@
                 <Setter Property="Background" Value="{DynamicResource SystemFillColorCriticalBrush}"/>
                 <Setter Property="Foreground" Value="{DynamicResource DeskPaper}"/>
               </MultiTrigger>
-              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="FocusMark" Property="Visibility" Value="Visible"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>

@@ -41,7 +41,7 @@ public partial class MainWindow
             if(step==1)bar.Children.Add(Text($"{page+1} / {pages}",12));
             string label=(step<0?"السابق":"التالي")+" · "+section;
             var button=HomeAction(label,()=>change(page+step));
-            button.Content=new CenteredIcon{Text=step<0?FluentIcons.ChevronRight:FluentIcons.ChevronLeft};button.ToolTip=label;
+            SetButtonIcon(button,step<0?FluentIcons.ChevronRight:FluentIcons.ChevronLeft,32);button.ToolTip=label;
             button.IsEnabled=page+step>=0 && page+step<pages;
             bar.Children.Add(button);
         }
@@ -63,10 +63,7 @@ public partial class MainWindow
     static Button HomeIcon(string label,string icon,Action action)
     {
         var button=HomeAction(label,action);
-        button.Padding=new Thickness(2);
-        button.Content=new CenteredIcon{Text=icon};
-        button.MinWidth=28;
-        button.MinHeight=28;
+        SetButtonIcon(button,icon,28);
         button.ToolTip=label;
         return button;
     }

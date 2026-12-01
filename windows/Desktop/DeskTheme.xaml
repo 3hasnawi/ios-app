@@ -44,7 +44,16 @@
     <GradientStop Color="#00FFFFFF" Offset=".55"/>
     <GradientStop Color="#0674AC93" Offset="1"/>
   </LinearGradientBrush>
+  <Style x:Key="DeskKeyboardFocus" TargetType="Control">
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="Control">
+        <Border Margin="2" CornerRadius="7" BorderThickness="2" IsHitTestVisible="False"
+                BorderBrush="{Binding AdornedElement.Foreground, RelativeSource={RelativeSource AncestorType=Adorner}}"/>
+      </ControlTemplate>
+    </Setter.Value></Setter>
+  </Style>
   <Style TargetType="Button">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource DeskKeyboardFocus}"/>
     <Setter Property="FontFamily" Value="{StaticResource InterfaceFontFamily}"/>
     <Setter Property="Padding" Value="14,9"/>
     <Setter Property="Background" Value="{DynamicResource DeskPaper}"/>
@@ -62,8 +71,6 @@
                   BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
             <ContentPresenter RecognizesAccessKey="True" VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
           </Border>
-          <Border x:Name="FocusRing" CornerRadius="{DynamicResource GlassButtonRadius}" Margin="1" BorderThickness="2"
-                  BorderBrush="{DynamicResource DeskInk}" Visibility="Collapsed" IsHitTestVisible="False"/>
         </Grid>
         <ControlTemplate.Triggers>
           <Trigger Property="IsMouseOver" Value="True">
@@ -71,7 +78,25 @@
             <Setter TargetName="Edge" Property="BorderBrush" Value="{DynamicResource DeskDim}"/>
           </Trigger>
           <Trigger Property="IsPressed" Value="True"><Setter TargetName="Tint" Property="local:InterfaceMotion.Tint" Value=".18"/></Trigger>
-          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="FocusRing" Property="Visibility" Value="Visible"/></Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate>
+    </Setter.Value></Setter>
+  </Style>
+  <Style x:Key="DeskIconButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="Button">
+        <Grid Background="Transparent">
+          <Border x:Name="Tint" CornerRadius="8" Background="{TemplateBinding Foreground}" Opacity="0"/>
+          <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Grid>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tint" Property="local:InterfaceMotion.Tint" Value=".10"/></Trigger>
+          <Trigger Property="IsPressed" Value="True"><Setter TargetName="Tint" Property="local:InterfaceMotion.Tint" Value=".18"/></Trigger>
           <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate>
@@ -79,7 +104,7 @@
   </Style>
   <DataTemplate x:Key="DeskRowOptions">
     <local:DeskOptionsButton AutomationProperties.Name="خيارات الصف" ToolTip="خيارات الصف" HorizontalContentAlignment="Center" Padding="3" MinWidth="28" MinHeight="26" BorderThickness="0">
-      <local:DeskOptionsButton.Style><Style TargetType="local:DeskOptionsButton" BasedOn="{StaticResource {x:Type Button}}">
+      <local:DeskOptionsButton.Style><Style TargetType="local:DeskOptionsButton" BasedOn="{StaticResource DeskIconButton}">
         <Setter Property="Opacity" Value="0"/><Setter Property="Background" Value="Transparent"/>
         <Style.Triggers>
           <DataTrigger Binding="{Binding IsMouseOver,RelativeSource={RelativeSource AncestorType=DataGridRow}}" Value="True"><Setter Property="Opacity" Value="1"/></DataTrigger>

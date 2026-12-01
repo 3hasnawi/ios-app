@@ -162,6 +162,12 @@ public partial class MainWindow : Window
         if(primary){b.SetResourceReference(BackgroundProperty,"DeskPrimaryFill");b.SetResourceReference(ForegroundProperty,"DeskPrimaryText");}
         AutomationProperties.SetName(b,title);b.Click+=(_,_)=>click();return b;
     }
+    static void SetButtonIcon(Button button,string glyph,double size,double iconSize=20)
+    {
+        button.SetResourceReference(StyleProperty,"DeskIconButton");
+        button.Width=button.Height=size;
+        button.Content=new CenteredIcon{Text=glyph,FontSize=iconSize};
+    }
     static Border Box(UIElement content,string background="DeskPaper"){
         var card=new Border{Child=content,Padding=new Thickness(17),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(14),Margin=new Thickness(4)};
         card.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty,"TextFillColorPrimaryBrush");
@@ -281,8 +287,8 @@ public partial class MainWindow : Window
         void Draw(){body.Children.Clear();foreach(var name in pending.Concat(Cards.Select(c=>c.Name).Except(pending)).ToArray()){
             var check=new CheckBox{Content=name,IsChecked=pending.Contains(name),Width=200,VerticalAlignment=VerticalAlignment.Center};
             check.Click+=(_,_)=>{if(check.IsChecked==true)pending.Add(name);else pending.Remove(name);Draw();};
-            var up=ButtonFor("تحريك لأعلى",()=>{var i=pending.IndexOf(name);(pending[i-1],pending[i])=(pending[i],pending[i-1]);Draw();});up.Content=new CenteredIcon{Text=FluentIcons.ArrowUp};up.ToolTip="تحريك لأعلى";up.IsEnabled=pending.IndexOf(name)>0;
-            var down=ButtonFor("تحريك لأسفل",()=>{var i=pending.IndexOf(name);(pending[i+1],pending[i])=(pending[i],pending[i+1]);Draw();});down.Content=new CenteredIcon{Text=FluentIcons.ArrowDown};down.ToolTip="تحريك لأسفل";down.IsEnabled=pending.Contains(name)&&pending.IndexOf(name)<pending.Count-1;body.Children.Add(Bar(check,up,down));}
+            var up=ButtonFor("تحريك لأعلى",()=>{var i=pending.IndexOf(name);(pending[i-1],pending[i])=(pending[i],pending[i-1]);Draw();});SetButtonIcon(up,FluentIcons.ArrowUp,32);up.ToolTip="تحريك لأعلى";up.IsEnabled=pending.IndexOf(name)>0;
+            var down=ButtonFor("تحريك لأسفل",()=>{var i=pending.IndexOf(name);(pending[i+1],pending[i])=(pending[i],pending[i+1]);Draw();});SetButtonIcon(down,FluentIcons.ArrowDown,32);down.ToolTip="تحريك لأسفل";down.IsEnabled=pending.Contains(name)&&pending.IndexOf(name)<pending.Count-1;body.Children.Add(Bar(check,up,down));}
             body.Children.Add(ButtonFor("حفظ التخصيص",()=>dialog.DialogResult=true,FluentIcons.Save,true));}
         Draw();if(dialog.ShowDialog()==true)Guard(()=>{SavePins(pending);ShowPage(page);});
     }
