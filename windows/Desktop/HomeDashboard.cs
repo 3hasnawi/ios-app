@@ -224,7 +224,15 @@ public partial class MainWindow
             var caption=Text(label,13);caption.SetResourceReference(TextBlock.ForegroundProperty,"DeskHeroText");
             var glyph=Glyph(icon,besideText:true);AlignBatchIcon(glyph);glyph.SetResourceReference(TextBlock.ForegroundProperty,"DeskHeroText");
             var value=Text("—",22,true);value.SetResourceReference(TextBlock.ForegroundProperty,"DeskHeroText");
-            var cell=new Border{Child=Column(Bar(glyph,caption),value),Padding=new Thickness(12,0,12,0),
+            // نحجز عرضاً مساوياً للأيقونة في الطرف المقابل ليبقى الرقم تحت منتصف النص.
+            caption.Margin=new Thickness(0,0,glyph.Width+IconLabelGap,0);
+            var heading=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center};
+            heading.Children.Add(glyph);heading.Children.Add(caption);
+            value.TextAlignment=TextAlignment.Center;
+            value.TextWrapping=TextWrapping.NoWrap;
+            var amount=new Viewbox{Child=value,HorizontalAlignment=HorizontalAlignment.Center,
+                Stretch=Stretch.Uniform,StretchDirection=StretchDirection.DownOnly};
+            var cell=new Border{Child=Column(heading,amount),Padding=new Thickness(12,0,12,0),
                 BorderThickness=new Thickness(metrics.Children.Count==0?0:1,0,0,0)};
             cell.SetResourceReference(Border.BorderBrushProperty,"DeskHeroLine");
             Grid.SetColumn(cell,metrics.Children.Count);metrics.Children.Add(cell);
