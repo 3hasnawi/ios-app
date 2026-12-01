@@ -96,8 +96,7 @@ public partial class MainWindow
         var letters=Section(0,"كتب الدفعة");
         var banks=Section(1,"ملفات المصارف · CSV");
         Button Icon(Button button,string glyph,string label){
-            var symbol=Glyph(glyph);
-            button.Content=symbol;button.Padding=new Thickness(4);button.Width=button.Height=34;
+            button.Content=new CenteredIcon{Text=glyph};button.Padding=new Thickness(4);button.Width=button.Height=34;
             button.ToolTip=label;AutomationProperties.SetName(button,label);
             return button;
         }

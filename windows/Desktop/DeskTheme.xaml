@@ -27,6 +27,15 @@
   <DataTemplate x:Key="NumeralExamples">
     <TextBlock Text="{Binding}" Language="en-US" NumberSubstitution.CultureSource="Override" NumberSubstitution.CultureOverride="en-US" NumberSubstitution.Substitution="European"/>
   </DataTemplate>
+  <Style TargetType="local:CenteredIcon">
+    <Setter Property="FontFamily" Value="{StaticResource FluentRegular}"/>
+    <Setter Property="FontSize" Value="20"/>
+    <Setter Property="Focusable" Value="False"/>
+    <Setter Property="IsHitTestVisible" Value="False"/>
+    <Setter Property="FlowDirection" Value="LeftToRight"/>
+    <Setter Property="HorizontalAlignment" Value="Center"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+  </Style>
   <Style TargetType="Window"><Setter Property="NumberSubstitution.Substitution" Value="European"/><Setter Property="Background" Value="{DynamicResource DeskPaper}"/><Setter Property="FontFamily" Value="{StaticResource InterfaceFontFamily}"/><Setter Property="FontSize" Value="{DynamicResource UiFont15}"/><Setter Property="Foreground" Value="{DynamicResource DeskInk}"/><Setter Property="FlowDirection" Value="RightToLeft"/></Style>
   <CornerRadius x:Key="GlassButtonRadius">10</CornerRadius>
   <LinearGradientBrush x:Key="GlassSheen" StartPoint="0,0" EndPoint="1,1">
@@ -68,7 +77,7 @@
     </Setter.Value></Setter>
   </Style>
   <DataTemplate x:Key="DeskRowOptions">
-    <local:DeskOptionsButton AutomationProperties.Name="خيارات الصف" ToolTip="خيارات الصف" Padding="3" MinWidth="28" MinHeight="26" BorderThickness="0">
+    <local:DeskOptionsButton AutomationProperties.Name="خيارات الصف" ToolTip="خيارات الصف" HorizontalContentAlignment="Center" Padding="3" MinWidth="28" MinHeight="26" BorderThickness="0">
       <local:DeskOptionsButton.Style><Style TargetType="local:DeskOptionsButton" BasedOn="{StaticResource {x:Type Button}}">
         <Setter Property="Opacity" Value="0"/><Setter Property="Background" Value="Transparent"/>
         <Style.Triggers>
@@ -77,7 +86,7 @@
           <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="Opacity" Value="1"/></Trigger>
         </Style.Triggers>
       </Style></local:DeskOptionsButton.Style>
-      <TextBlock FontFamily="{StaticResource FluentRegular}" FontSize="17" Text="{x:Static local:FluentIcons.MoreHorizontal}"/>
+      <local:CenteredIcon FontSize="17" Text="{x:Static local:FluentIcons.MoreHorizontal}"/>
     </local:DeskOptionsButton>
   </DataTemplate>
   <Style x:Key="FieldSurface" TargetType="Border">
@@ -206,9 +215,9 @@
       <Grid>
         <Border x:Name="Surface" Style="{StaticResource FieldSurface}" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" Padding="4,1">
           <DockPanel>
-            <Button x:Name="PART_Button" DockPanel.Dock="Right" Padding="4,0" BorderThickness="0" Background="Transparent" Focusable="False"
+            <Button x:Name="PART_Button" HorizontalContentAlignment="Center" DockPanel.Dock="Right" Padding="4,0" BorderThickness="0" Background="Transparent" Focusable="False"
                     ToolTip="اختيار التاريخ" AutomationProperties.Name="اختيار التاريخ">
-              <TextBlock FontFamily="{StaticResource FluentRegular}" Text="{x:Static local:FluentIcons.CalendarLtr}" FontSize="16"/>
+              <local:CenteredIcon Text="{x:Static local:FluentIcons.CalendarLtr}" FontSize="16"/>
             </Button>
             <DatePickerTextBox x:Name="PART_TextBox" Background="Transparent" Foreground="{TemplateBinding Foreground}" CaretBrush="{TemplateBinding Foreground}" BorderThickness="0" FlowDirection="LeftToRight" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"/>
           </DockPanel>
@@ -242,7 +251,7 @@
       <Grid Margin="{TemplateBinding Padding}">
         <Grid.ColumnDefinitions><ColumnDefinition Width="22"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <ContentPresenter x:Name="MenuIcon" ContentSource="Icon" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-        <TextBlock x:Name="MenuCheck" Text="{x:Static local:FluentIcons.Checkmark}" FontFamily="{StaticResource FluentRegular}" FontWeight="Normal" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+        <local:CenteredIcon FontSize="14" x:Name="MenuCheck" Text="{x:Static local:FluentIcons.Checkmark}" FontFamily="{StaticResource FluentRegular}" FontWeight="Normal" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center"/>
         <ContentPresenter Grid.Column="1" Margin="8,0,0,0" ContentSource="Header" VerticalAlignment="Center" RecognizesAccessKey="True"/>
         <TextBlock Grid.Column="2" Text="{TemplateBinding InputGestureText}" Margin="8,0,0,0" VerticalAlignment="Center"/>
       </Grid>
@@ -270,13 +279,13 @@
           <Border x:Name="CheckSurface" Background="{DynamicResource DeskPaper}" BorderBrush="{DynamicResource DeskDim}" BorderThickness="1" CornerRadius="6"/>
           <Border Background="{StaticResource GlassSheen}" CornerRadius="6"/>
           <Border x:Name="CheckTint" Background="{DynamicResource SubtleFillColorTertiaryBrush}" CornerRadius="6" Opacity="0"/>
-          <TextBlock x:Name="Mark" Text="{x:Static local:FluentIcons.Checkmark}" FontFamily="{StaticResource FluentRegular}" FontWeight="Normal" Visibility="Hidden" Foreground="{DynamicResource DeskPrimaryText}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+          <local:CenteredIcon FontSize="14" x:Name="Mark" Text="{x:Static local:FluentIcons.Checkmark}" FontFamily="{StaticResource FluentRegular}" FontWeight="Normal" Visibility="Hidden" Foreground="{DynamicResource DeskPrimaryText}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
         </Grid>
         <ContentPresenter Grid.Column="1" Margin="6,0" VerticalAlignment="Center" RecognizesAccessKey="True"/>
       </Grid>
       <ControlTemplate.Triggers>
         <Trigger Property="IsChecked" Value="True"><Setter TargetName="CheckSurface" Property="Background" Value="{DynamicResource DeskPrimaryFill}"/><Setter TargetName="Mark" Property="Visibility" Value="Visible"/></Trigger>
-        <Trigger Property="IsChecked" Value="{x:Null}"><Setter TargetName="Mark" Property="Text" Value="−"/><Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource DeskInk}"/><Setter TargetName="Mark" Property="Visibility" Value="Visible"/></Trigger>
+        <Trigger Property="IsChecked" Value="{x:Null}"><Setter TargetName="Mark" Property="Text" Value="−"/><Setter TargetName="Mark" Property="FontFamily" Value="{StaticResource InterfaceFontFamily}"/><Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource DeskInk}"/><Setter TargetName="Mark" Property="Visibility" Value="Visible"/></Trigger>
         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="CheckTint" Property="local:InterfaceMotion.Tint" Value=".6"/></Trigger>
         <Trigger Property="IsPressed" Value="True"><Setter TargetName="CheckTint" Property="local:InterfaceMotion.Tint" Value="1"/></Trigger>
         <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="CheckSurface" Property="BorderBrush" Value="{DynamicResource DeskInk}"/><Setter TargetName="CheckSurface" Property="BorderThickness" Value="2"/></Trigger>

@@ -4,7 +4,7 @@
   <DockPanel Margin="22">
     <Grid DockPanel.Dock="Top" Margin="0,0,0,14">
       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-      <Border Width="44" Height="44"><TextBlock x:Name="HeadIcon" FontFamily="{StaticResource FluentRegular}" Text="{x:Static local:FluentIcons.CalendarLtr}" FontSize="24" VerticalAlignment="Center" Foreground="{DynamicResource DeskInk}" HorizontalAlignment="Center"/></Border>
+      <Border Width="44" Height="44"><local:CenteredIcon x:Name="HeadIcon" FontFamily="{StaticResource FluentRegular}" Text="{x:Static local:FluentIcons.CalendarLtr}" FontSize="24" VerticalAlignment="Center" Foreground="{DynamicResource DeskInk}" HorizontalAlignment="Center"/></Border>
       <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
         <TextBlock Foreground="{DynamicResource DeskInk}" x:Name="TitleText" FontSize="{DynamicResource UiFont20}" FontWeight="SemiBold"/>
         <TextBlock x:Name="HintText" Foreground="{DynamicResource DeskDim}" FontSize="{DynamicResource UiFont12.5}" TextWrapping="Wrap"/>

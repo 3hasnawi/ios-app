@@ -72,9 +72,7 @@ public partial class MainWindow
 
     Button TransferIcon(string title,string symbol,Action action){
         var button=ButtonFor(title,()=>Guard(action));
-        var icon=Glyph(symbol);
-        AlignBatchIcon(icon);
-        button.Content=icon;
+        button.Content=new CenteredIcon{Text=symbol};
         button.Width=38;button.Padding=new Thickness(2);
         button.ToolTip=title;
         button.MinHeight=36;

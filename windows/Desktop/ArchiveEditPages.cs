@@ -14,7 +14,7 @@ public partial class MainWindow
     ScrollViewer ArchiveEditPages(ArchivedBook book,Action<byte[]> stage)
     {
         var rows=new StackPanel();
-        var plus=new Button{Content=Glyph(FluentIcons.Add),Width=40,Height=40,Padding=new Thickness(0),
+        var plus=new Button{Content=new CenteredIcon{Text=FluentIcons.Add},Width=40,Height=40,Padding=new Thickness(0),
             Margin=new Thickness(0,5,0,4),HorizontalAlignment=HorizontalAlignment.Center,
             HorizontalContentAlignment=HorizontalAlignment.Center,ToolTip="إضافة صفحة",IsEnabled=false};
         AutomationProperties.SetName(plus,"إضافة صفحة");

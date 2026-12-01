@@ -282,8 +282,8 @@ public partial class MainWindow : Window
         void Draw(){body.Children.Clear();foreach(var name in pending.Concat(Cards.Select(c=>c.Name).Except(pending)).ToArray()){
             var check=new CheckBox{Content=name,IsChecked=pending.Contains(name),Width=200,VerticalAlignment=VerticalAlignment.Center};
             check.Click+=(_,_)=>{if(check.IsChecked==true)pending.Add(name);else pending.Remove(name);Draw();};
-            var up=ButtonFor("تحريك لأعلى",()=>{var i=pending.IndexOf(name);(pending[i-1],pending[i])=(pending[i],pending[i-1]);Draw();});up.Content=Glyph(FluentIcons.ArrowUp);up.ToolTip="تحريك لأعلى";up.IsEnabled=pending.IndexOf(name)>0;
-            var down=ButtonFor("تحريك لأسفل",()=>{var i=pending.IndexOf(name);(pending[i+1],pending[i])=(pending[i],pending[i+1]);Draw();});down.Content=Glyph(FluentIcons.ArrowDown);down.ToolTip="تحريك لأسفل";down.IsEnabled=pending.Contains(name)&&pending.IndexOf(name)<pending.Count-1;body.Children.Add(Bar(check,up,down));}
+            var up=ButtonFor("تحريك لأعلى",()=>{var i=pending.IndexOf(name);(pending[i-1],pending[i])=(pending[i],pending[i-1]);Draw();});up.Content=new CenteredIcon{Text=FluentIcons.ArrowUp};up.ToolTip="تحريك لأعلى";up.IsEnabled=pending.IndexOf(name)>0;
+            var down=ButtonFor("تحريك لأسفل",()=>{var i=pending.IndexOf(name);(pending[i+1],pending[i])=(pending[i],pending[i+1]);Draw();});down.Content=new CenteredIcon{Text=FluentIcons.ArrowDown};down.ToolTip="تحريك لأسفل";down.IsEnabled=pending.Contains(name)&&pending.IndexOf(name)<pending.Count-1;body.Children.Add(Bar(check,up,down));}
             body.Children.Add(ButtonFor("حفظ التخصيص",()=>dialog.DialogResult=true,FluentIcons.Save,true));}
         Draw();if(dialog.ShowDialog()==true)Guard(()=>{SavePins(pending);ShowPage(page);});
     }
@@ -501,6 +501,15 @@ public partial class MainWindow : Window
             if(!BackButton.IsVisible || BackButton.IsEnabled!=enabled || Math.Abs(BackButton.ActualWidth-40)>1 || Math.Abs(gap-6)>1 || Math.Abs(edgeGap-8)>1)
                 throw new InvalidDataException("تغيّر موضع زر الرجوع أو حالته في شريط العنوان.");
         }
+        static void CheckIconCenter(Button button,CenteredIcon glyph){
+            var drawing=VisualTreeHelper.GetDrawing(glyph);
+            if(drawing==null || drawing.Bounds.IsEmpty)
+                throw new InvalidDataException("لم تظهر أيقونة "+AutomationProperties.GetName(button));
+            var ink=glyph.TransformToAncestor(button).TransformBounds(drawing.Bounds);
+            if(Math.Abs(ink.Left+ink.Width/2-button.ActualWidth/2)>1 ||
+               Math.Abs(ink.Top+ink.Height/2-button.ActualHeight/2)>1)
+                throw new InvalidDataException("خرجت الأيقونة عن مركز زر "+AutomationProperties.GetName(button));
+        }
         void CheckNavigationRows(bool compact){
             UpdateLayout();
             var buttons=Nav.Children.OfType<Button>().ToArray();
@@ -514,11 +523,13 @@ public partial class MainWindow : Window
                 (sideBounds.Bottom-settingsBounds.Bottom)/dpi.DpiScaleY>16 ||
                 SettingsShortcut.Template.FindName("Label",SettingsShortcut) is not TextBlock {IsVisible:false})
                 throw new InvalidDataException("يجب أن يظهر ترس الإعدادات وحده في أسفل يمين القائمة.");
+            CheckIconCenter(SettingsShortcut,(CenteredIcon)SettingsShortcut.Template.FindName("NavigationGlyph",SettingsShortcut));
             double? alignedIcon=null;
             foreach(var button in buttons){
                 var label=(TextBlock)button.Template.FindName("Label",button);
                 var icon=(Border)button.Template.FindName("IconSlot",button);
-                var glyph=(TextBlock)icon.Child;
+                var glyph=(CenteredIcon)icon.Child;
+                if(compact)CheckIconCenter(button,glyph);
                 var section=Sections.Single(row=>row.Name==(string)button.Content);
                 bool selected=AutomationProperties.GetItemStatus(button)=="القسم الحالي";
                 var family=(FontFamily)FindResource(selected?"FluentFilled":"FluentRegular");
@@ -678,8 +689,8 @@ public partial class MainWindow : Window
                     UpdateLayout();
                     var date=Controls<Label>(CanvasArea).Single(c=>AutomationProperties.GetName(c)=="تاريخ التحويل");
                     CheckBatchToolbar("CSV","معاينة كتاب المجموعة","تعديل الحساب وربط الجهة");
-                    if(FindAction(TransferIcons,"معاينة كتاب المجموعة").Content is not TextBlock {Text:FluentIcons.Eye} ||
-                        FindAction(TransferIcons,"تعديل الحساب وربط الجهة").Content is not TextBlock {Text:FluentIcons.Settings})
+                    if(FindAction(TransferIcons,"معاينة كتاب المجموعة").Content is not CenteredIcon {Text:FluentIcons.Eye} ||
+                        FindAction(TransferIcons,"تعديل الحساب وربط الجهة").Content is not CenteredIcon {Text:FluentIcons.Settings})
                         throw new InvalidDataException("لم تظهر العين والترس في شريط الدفعة.");
                     var transferTable=Controls<DataGrid>(CanvasArea).Single();
                     if(transferTable.Parent is not Grid tableArea || transferTable.ActualWidth<tableArea.ActualWidth-3)
@@ -883,6 +894,8 @@ public partial class MainWindow : Window
                 void CheckHomeFit(){
                     CheckBackPosition(false);
                     var visiblePins=HomeButtons("HomePin-");
+                    foreach(var button in Controls<Button>(CanvasArea))
+                        if(button.IsVisible && button.Content is CenteredIcon glyph)CheckIconCenter(button,glyph);
                     if(BodyViewport.ScrollableHeight>1 || BodyViewport.ScrollableWidth>1 ||
                         visiblePins.Count>pins.Count || (pins.Count>0 && visiblePins.Count==0))
                         throw new InvalidDataException("لم تتكيف الرئيسية مع مساحة النافذة.");

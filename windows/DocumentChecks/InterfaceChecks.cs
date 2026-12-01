@@ -48,7 +48,7 @@ internal static class InterfaceChecks
             owner.UpdateLayout();
             Require(trigger.Template.FindName("Tint", trigger) is Border, "Button did not use the shared glass template");
             check.IsChecked = null;
-            Require(check.Template.FindName("Mark", check) is TextBlock { Text: "−", IsVisible: true }, "Missing indeterminate checkbox");
+            Require(check.Template.FindName("Mark", check) is CenteredIcon { Text: "−", IsVisible: true }, "Missing indeterminate checkbox");
             Require(password.Template.FindName("PART_ContentHost", password) is ScrollViewer, "PIN entry lost its editing host");
             combo.IsDropDownOpen = true;
             var popup = (Popup)combo.Template.FindName("PART_Popup", combo);
@@ -66,7 +66,7 @@ internal static class InterfaceChecks
             menu.IsOpen = true;
             menu.UpdateLayout();
             action.ApplyTemplate();
-            Require(action.Template.FindName("MenuCheck", action) is TextBlock { Visibility: Visibility.Visible }, "Checked menu action lost its indicator");
+            Require(action.Template.FindName("MenuCheck", action) is CenteredIcon { Visibility: Visibility.Visible }, "Checked menu action lost its indicator");
             menu.IsOpen = false;
 
             foreach (var answer in new string?[] {null, "لا", "نعم"}) {

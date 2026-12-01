@@ -92,8 +92,7 @@ public partial class MainWindow
             labels.VerticalAlignment=VerticalAlignment.Center;
             Grid.SetColumn(labels,1);line.Children.Add(labels);
             numbers.Add(row,number);
-            var grip=Glyph(FluentIcons.Navigation);
-            AlignBatchIcon(grip);
+            var grip=new CenteredIcon{Text=FluentIcons.Navigation};
             var handle=new Button{Content=grip,Width=36,Height=36,Padding=new Thickness(0),
                 HorizontalContentAlignment=HorizontalAlignment.Center,
                 Cursor=Cursors.SizeNS,VerticalAlignment=VerticalAlignment.Center,ToolTip="اسحب لتغيير الترتيب، أو استخدم السهمين ↑ و ↓"};

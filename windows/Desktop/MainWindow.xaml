@@ -11,7 +11,7 @@
         <ControlTemplate TargetType="Button">
           <Grid Background="Transparent">
             <Border x:Name="Tint" Margin="2" CornerRadius="7" Background="{TemplateBinding Foreground}" Opacity="0"/>
-            <TextBlock Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" FontFamily="{StaticResource FluentRegular}"
+            <local:CenteredIcon Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}"
                        FontSize="20" FlowDirection="LeftToRight" HorizontalAlignment="Center" VerticalAlignment="Center"/>
             <Border x:Name="FocusRing" Margin="2" CornerRadius="7" BorderBrush="{TemplateBinding Foreground}" BorderThickness="1"
                     IsHitTestVisible="False" Visibility="Collapsed"/>
@@ -45,8 +45,8 @@
               <Grid.ColumnDefinitions><ColumnDefinition Width="3"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
               <Border Background="{TemplateBinding BorderBrush}" Height="20" CornerRadius="1.5"/>
               <Border x:Name="IconSlot" Grid.ColumnSpan="2" Width="32" Height="32" VerticalAlignment="Center" Margin="6,0" HorizontalAlignment="Left">
-                <TextBlock x:Name="NavigationGlyph" Text="{Binding Icon}" FontWeight="Normal" FlowDirection="LeftToRight" FontFamily="{StaticResource FluentRegular}"
-                           FontSize="21" TextAlignment="Center" VerticalAlignment="Center"/>
+                <local:CenteredIcon x:Name="NavigationGlyph" Text="{Binding Icon}" FontWeight="Normal" FlowDirection="LeftToRight" FontFamily="{StaticResource FluentRegular}"
+                           FontSize="21" VerticalAlignment="Center"/>
               </Border>
               <TextBlock x:Name="Label" Grid.ColumnSpan="2" Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}"
                          Margin="45,5,8,5" TextAlignment="Left" TextWrapping="Wrap" VerticalAlignment="Center"/>
@@ -86,7 +86,7 @@
     <StackPanel>
       <DockPanel x:Name="Brand" Margin="2,0,2,18">
         <Border Width="33" Height="33" CornerRadius="10" Background="{DynamicResource DeskPrimaryFill}" VerticalAlignment="Center">
-          <TextBlock FontFamily="{StaticResource FluentRegular}" Text="{x:Static local:FluentIcons.BookOpen}" FontSize="19" Foreground="{DynamicResource DeskPrimaryText}" VerticalAlignment="Center" TextAlignment="Center"/>
+          <local:CenteredIcon Text="{x:Static local:FluentIcons.BookOpen}" FontSize="19" Foreground="{DynamicResource DeskPrimaryText}" VerticalAlignment="Center"/>
         </Border>
         <StackPanel Margin="9,0,0,0">
           <TextBlock Text="قسم الحسابات" FontSize="{DynamicResource UiFont17}" FontWeight="SemiBold" Foreground="{DynamicResource DeskInk}"/>
