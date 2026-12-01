@@ -18,7 +18,7 @@ internal static class DeskMessage
             Owner = owner, Title = title, ShowInTaskbar = owner == null,
             WindowStartupLocation = owner == null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner,
             Width = Math.Min(440, SystemParameters.WorkArea.Width), SizeToContent = SizeToContent.Height,
-            MaxHeight = SystemParameters.WorkArea.Height * .85, ResizeMode = ResizeMode.NoResize,
+            MinWidth = 290, MinHeight = 170,
             FlowDirection = FlowDirection.RightToLeft
         };
         var layout = new DockPanel { Margin = new Thickness(18) };

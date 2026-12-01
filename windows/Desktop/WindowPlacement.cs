@@ -17,6 +17,25 @@ internal static class WindowPlacement
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window,out NativeRect bounds);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window,IntPtr after,int x,int y,int width,int height,uint flags);
 
+    // اتجاهات WM_NCHITTEST في إحداثيات الشاشة الفيزيائية، بصرف النظر عن اتجاه نص النافذة.
+    internal static int ResizeHit(IntPtr hwnd,Point point,DpiScale dpi,Thickness border)
+    {
+        if(!GetWindowRect(hwnd,out var r) || point.X<r.Left || point.X>=r.Right ||
+           point.Y<r.Top || point.Y>=r.Bottom)return 0;
+        double left=(point.X-r.Left)/dpi.DpiScaleX, right=(r.Right-1-point.X)/dpi.DpiScaleX;
+        double top=(point.Y-r.Top)/dpi.DpiScaleY, bottom=(r.Bottom-1-point.Y)/dpi.DpiScaleY;
+        bool nearLeft=left<border.Left, nearRight=right<border.Right;
+        bool nearTop=top<border.Top, nearBottom=bottom<border.Bottom;
+        if(!nearLeft && !nearRight && !nearTop && !nearBottom)return 0;
+        if((nearTop && left<2*border.Left) || (nearLeft && top<2*border.Top))return 13; // HTTOPLEFT
+        if((nearTop && right<2*border.Right) || (nearRight && top<2*border.Top))return 14;
+        if((nearBottom && left<2*border.Left) || (nearLeft && bottom<2*border.Bottom))return 16;
+        if((nearBottom && right<2*border.Right) || (nearRight && bottom<2*border.Bottom))return 17;
+        if(nearLeft)return 10;
+        if(nearRight)return 11;
+        return nearTop?12:15;
+    }
+
     public static void OnLoaded(object sender,RoutedEventArgs args)
     {
         var window=(Window)sender;

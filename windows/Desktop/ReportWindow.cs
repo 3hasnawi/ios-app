@@ -11,7 +11,7 @@ namespace AnbarPayroll.Desktop;
 internal sealed class ReportWindow : Window
 {
     internal bool EditRequested {get;private set;}
-    readonly WebView2 viewer=new();
+    readonly WebView2 viewer=new(){Margin=new Thickness(8,0,8,8)};
     readonly TextBlock status=new(){Text="جارٍ إعداد المعاينة…",Margin=new Thickness(12),TextWrapping=TextWrapping.Wrap};
     readonly WrapPanel actions=new(){Margin=new Thickness(8),Visibility=Visibility.Collapsed};
     readonly string folder=Path.Combine(Path.GetTempPath(),"AnbarPayroll",Guid.NewGuid().ToString("N"));

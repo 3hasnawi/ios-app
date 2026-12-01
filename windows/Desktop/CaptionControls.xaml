@@ -21,6 +21,7 @@
               </Grid>
             </Grid>
             <ControlTemplate.Triggers>
+              <Trigger Property="Tag" Value="SnapHover"><Setter TargetName="Tint" Property="Opacity" Value=".09"/></Trigger>
               <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tint" Property="Opacity" Value=".09"/></Trigger>
               <Trigger Property="IsPressed" Value="True"><Setter TargetName="Tint" Property="Opacity" Value=".16"/></Trigger>
               <MultiTrigger>
@@ -47,7 +48,7 @@
   </UserControl.Resources>
   <StackPanel Orientation="Horizontal">
     <Button Style="{StaticResource Caption}" Tag="Close" Content="{StaticResource CloseMark}" ToolTip="إغلاق" AutomationProperties.Name="إغلاق" Click="CloseClick"/>
-    <Button Click="MaxClick">
+    <Button x:Name="MaximizeButton" AutomationProperties.AutomationId="FrameMaximize" Click="MaxClick">
       <Button.Style>
         <Style TargetType="Button" BasedOn="{StaticResource Caption}">
           <Setter Property="Content" Value="{StaticResource MaxMark}"/><Setter Property="ToolTip" Value="تكبير"/><Setter Property="AutomationProperties.Name" Value="تكبير"/>

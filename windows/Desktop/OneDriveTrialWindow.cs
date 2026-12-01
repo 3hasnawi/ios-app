@@ -22,7 +22,7 @@ internal sealed class OneDriveTrialWindow : Window
     readonly TextBlock status = new() { Text = "جارٍ فتح شاشة تسجيل الدخول…", Margin = new Thickness(16),
         FlowDirection = FlowDirection.RightToLeft, TextWrapping = TextWrapping.Wrap };
     readonly TaskCompletionSource pageStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    readonly WebView2 viewer = new();
+    readonly WebView2 viewer = new(){Margin=new Thickness(8,0,8,8)};
     readonly CancellationTokenSource lifetime = new();
     readonly HttpClient network = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
         { Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = 1_000_000 };

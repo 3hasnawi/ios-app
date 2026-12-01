@@ -46,7 +46,7 @@
   </Style>
   <WindowChrome x:Key="DeskResizableChrome" CaptionHeight="46" GlassFrameThickness="0"
                 CornerRadius="{StaticResource DeskWindowRadius}" UseAeroCaptionButtons="False"
-                ResizeBorderThickness="{x:Static SystemParameters.WindowResizeBorderThickness}"/>
+                ResizeBorderThickness="8"/>
   <WindowChrome x:Key="DeskFixedChrome" CaptionHeight="46" GlassFrameThickness="0"
                 CornerRadius="{StaticResource DeskWindowRadius}" UseAeroCaptionButtons="False" ResizeBorderThickness="0"/>
   <Style TargetType="Window" BasedOn="{StaticResource DeskBaseWindow}">

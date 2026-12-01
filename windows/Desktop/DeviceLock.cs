@@ -127,8 +127,8 @@ internal sealed class DeviceLock
         bool enrolling=Delay<0 || replace || legacy;
         bool existing=settings.Pin!=null;
         var panel=new StackPanel{Margin=new Thickness(22)};
-        var dialog=new Window{Owner=owner,Title="قفل التطبيق",Content=panel,FlowDirection=FlowDirection.RightToLeft,
-            Width=364,SizeToContent=SizeToContent.Height,ResizeMode=ResizeMode.NoResize,ShowInTaskbar=owner==null,
+        var dialog=new Window{Owner=owner,Title="قفل التطبيق",Content=new ScrollViewer{Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto},FlowDirection=FlowDirection.RightToLeft,
+            Width=364,SizeToContent=SizeToContent.Height,MinWidth=285,MinHeight=180,ShowInTaskbar=owner==null,
             WindowStartupLocation=owner==null?WindowStartupLocation.CenterScreen:WindowStartupLocation.CenterOwner};
         string heading=enrolling?"تعيين رمز التطبيق":seconds==Delay?"تطبيق الرواتب مقفل":"تأكيد تغيير إعداد القفل";
         panel.Children.Add(new TextBlock{Text=heading,FontSize=20,FontWeight=FontWeights.Bold});

@@ -197,8 +197,8 @@ public partial class MainWindow
         content.Children.Add(Text("يُنقل ملف النسخة عند الحفظ. يُنشأ فهرس البحث محلياً عند فتح النسخة.",13));
         var dialog=new Window{Title="تفصيل المساحة",Owner=this,FlowDirection=FlowDirection.RightToLeft,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,SizeToContent=SizeToContent.Height,
-            Width=Math.Min(580,Math.Min(ActualWidth-24,SystemParameters.WorkArea.Width)),ResizeMode=ResizeMode.NoResize};
+            Width=Math.Min(580,Math.Min(ActualWidth-24,SystemParameters.WorkArea.Width)),MinWidth=300,MinHeight=180};
         var close=ButtonFor("إغلاق",()=>dialog.Close(),FluentIcons.Dismiss);close.IsCancel=true;
-        content.Children.Add(SettingsActions(close));dialog.Content=Box(content);dialog.ShowDialog();
+        content.Children.Add(SettingsActions(close));dialog.Content=new ScrollViewer{Content=Box(content),VerticalScrollBarVisibility=ScrollBarVisibility.Auto};dialog.ShowDialog();
     }
 }
