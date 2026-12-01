@@ -33,10 +33,9 @@ public partial class MainWindow
     void DeductionGrid(Review? review)
     {
         offset=0;
-        var today=DateTime.Today;
-        // رابط إشعار الجهة يفتح قيد الإشعار نفسه، والدخول العادي يبدأ دائماً بتاريخ الحاسبة.
-        var key=review==null?today.Year*100+today.Month:Arabic.Period(review.Month);
-        var years=months.Where(m=>m.Key>0).Select(m=>m.Key/100).Append(today.Year).Distinct().OrderDescending();
+        // الأشهر مرتبة من الأحدث، وقد يحتوي أحدث شهر رواتب فقط.
+        var key=review==null ? months.FirstOrDefault(m=>m.Key>0 && m.Actual>0)?.Key??0 : Arabic.Period(review.Month);
+        var years=months.Where(m=>m.Key>0).Select(m=>m.Key/100).Append(DateTime.Today.Year).Distinct().OrderDescending();
         var dock=new DockPanel();
         search=new TextBox{ToolTip="ابحث بالاسم أو الرتبة أو الجهة أو الإضبارة أو الشهر أو المبلغ أو الحالة"};
         agency=Choices(new[]{"كل الجهات"}.Concat(agencies));

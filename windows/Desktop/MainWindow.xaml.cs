@@ -516,9 +516,9 @@ public partial class MainWindow : Window
                 Click(Nav,DeductionsName);
                 CheckBackPosition(true);
                 CheckNavigationRows(SidebarCollapsed);
-                var today=DateTime.Today;
-                if(Current().Year!=today.Year || Current().Month!=today.Month || Current().Agency!="")
-                    throw new InvalidDataException("لم يفتح السجل على شهر الحاسبة وكل الجهات.");
+                int latest=store.Find(new()).Select(d=>d.Period).DefaultIfEmpty().Max();
+                if(Current().Year!=latest/100 || Current().Month!=latest%100 || Current().Agency!="")
+                    throw new InvalidDataException("لم يفتح السجل على أحدث شهر فيه قيود استقطاع وكل الجهات.");
                 year!.SelectedItem=(sample.Period/100).ToString();monthFilter!.SelectedIndex=sample.Period%100;
                 agency!.SelectedItem=sample.Agency;debounce.Stop();await LoadGrid();
                 if(search==null||grid!.Items.Count==0||grid.Items.Cast<Deduction>().Any(r=>r.Agency!=sample.Agency))throw new InvalidDataException("تصفية القائمة لا تطابق الجهة المختارة.");
