@@ -67,6 +67,23 @@ static class ArchiveBookChecks
             var book=restored.Books().Single(b=>b.Number=="٠٠٧/ت");
             check(book.Title=="كتاب تجريبي" && book.Month==month && book.Pages==4 && restored.ReadBook(book).SequenceEqual(pdf),
                 "number, title, month and original multi-page PDF survive backup and restore");
+            var revision=restored.Active!;
+            var original=restored.Snapshot().Books.Single(b=>b.Id==book.Id);
+            var otherMonth=months.Last().Name;
+            restored.EditBook(revision,book.Id,"عنوان مصحح",otherMonth,"جهة تجريبية","٠٠٨/ت");
+            var edited=restored.Snapshot().Books.Single(b=>b.Id==book.Id);
+            check(edited==original with{Title="عنوان مصحح",Month=otherMonth,Entity="جهة تجريبية",Number="٠٠٨/ت"}
+                && restored.ReadBook(book).SequenceEqual(pdf),"editing only changes the four book fields and preserves its identity and PDF");
+            try{restored.EditBook(revision,book.Id,"عنوان قديم",month,"","");throw new Exception("accepted stale metadata edit");}catch(IOException){}
+            var current=restored.Active!;
+            try{restored.EditBook(current,Guid.NewGuid(),"كتاب مفقود",month,"","");throw new Exception("edited missing book");}catch(InvalidDataException){}
+            check(restored.Active==current,"failed edit preserves the current revision");
+            restored.EditBook(current,book.Id,edited.Title,otherMonth,"","");
+            restored.ExportBackup(backup);
+            verified.Import(backup);
+            var exported=verified.Snapshot().Books.Single(b=>b.Id==book.Id);
+            check(exported==edited with{Entity=null,Number=null} && verified.Books().Count==previous.Count+1
+                && verified.ReadBook(book).SequenceEqual(pdf),"cleared optional fields and unchanged document survive backup and restore");
         }finally{scratch.Delete(true);}
     }
 }

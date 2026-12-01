@@ -96,31 +96,35 @@ public sealed partial class Store
         foreach(var p in periods)A.BankReconciliation.Calculate(p);
         Rewrite(Path.GetDirectoryName(snapshot.SourcePath),null,new Dictionary<string,byte[]>{{A.BankReconciliation.SettingsKey,A.BankReconciliation.LedgerPlist(periods)}});
     }
-    static void AppendArchiveBook(string path,A.ArchiveBook book,byte[] pdf)
+    static void ChangeBookIndex(string path,Action<JsonArray> change,(Guid Id,byte[] Bytes)? newPdf=null)
     {
         const string indexName="books/index.json",manifestName="manifest.json";
-        string pdfName="books/"+book.Id.ToString().ToUpperInvariant()+".pdf";
+        string? pdfName=newPdf is {} addition?"books/"+addition.Id.ToString().ToUpperInvariant()+".pdf":null;
         byte[] indexBytes;
         JsonObject manifest;
         var hashes=new SortedDictionary<string,byte[]>(StringComparer.Ordinal);
         // القراءة بهذا الوضع تمرّ على الملفات المساندة بالتتابع ولا تفكّ ضغط الرواتب.
         using(var source=ZipFile.OpenRead(path)){
-            if(source.Entries.Count>=65536 || source.GetEntry(pdfName)!=null)throw new InvalidDataException("تعذّرت إضافة الكتاب إلى الأرشيف.");
+            if(pdfName!=null && (source.Entries.Count>=65536 || source.GetEntry(pdfName)!=null))throw new InvalidDataException("تعذّرت إضافة الكتاب إلى الأرشيف.");
             var index=ReadJson<JsonArray>(source,indexName)??throw new InvalidDataException("فهرس الكتب مفقود.");
             manifest=ReadJson<JsonObject>(source,manifestName)??throw new InvalidDataException("بيانات النسخة مفقودة.");
-            index.Add(JsonSerializer.SerializeToNode(book,IosJson));
+            change(index);
             indexBytes=JsonSerializer.SerializeToUtf8Bytes(index,IosJson);
             if(indexBytes.Length>10_000_000)throw new InvalidDataException("تجاوز فهرس الكتب الحجم المدعوم.");
-            foreach(var entry in source.Entries){
-                if(entry.FullName is manifestName or indexName or "employees.jsonl")continue;
-                using var stream=entry.Open();
-                hashes.Add(entry.FullName,SHA256.HashData(stream));
+            if((int)manifest["version"]!>=12){
+                foreach(var entry in source.Entries){
+                    if(entry.FullName is manifestName or indexName or "employees.jsonl")continue;
+                    using var stream=entry.Open();
+                    hashes.Add(entry.FullName,SHA256.HashData(stream));
+                }
             }
             manifest["books"]=index.Count;
         }
-        hashes.Add(pdfName,SHA256.HashData(pdf));
-        hashes.Add(indexName,SHA256.HashData(indexBytes));
-        manifest["supportingDigest"]=SupportingDigest(hashes);
+        if((int)manifest["version"]!>=12){
+            if(newPdf is {} file)hashes.Add(pdfName!,SHA256.HashData(file.Bytes));
+            hashes.Add(indexName,SHA256.HashData(indexBytes));
+            manifest["supportingDigest"]=SupportingDigest(hashes);
+        }
         manifest["createdAt"]=NowIos;
         var manifestBytes=JsonSerializer.SerializeToUtf8Bytes(manifest,IosJson);
         if(manifestBytes.Length>1_000_000)throw new InvalidDataException("تجاوزت بيانات النسخة الحجم المدعوم.");
@@ -131,7 +135,7 @@ public sealed partial class Store
             output.Write(bytes);
         }
         Write(indexName,indexBytes);
-        Write(pdfName,pdf);
+        if(newPdf is {} added)Write(pdfName!,added.Bytes);
         Write(manifestName,manifestBytes);
     }
 

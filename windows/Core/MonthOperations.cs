@@ -111,19 +111,44 @@ public sealed partial class Store
     void SaveArchiveBook(string revision,int version,A.ArchiveBook book,byte[] pdf)
     {
         if(version>=12)
-            Install(Path.Combine(revision,BackupName),null,default,true,revision,PendingSettings(revision),addition:(book,pdf));
+            Install(Path.Combine(revision,BackupName),null,default,true,revision,PendingSettings(revision),changeBookArchive:path=>
+                ChangeBookIndex(path,index=>index.Add(JsonSerializer.SerializeToNode(book,IosJson)),(book.Id,pdf)));
         else
             Rewrite(revision,null,null,book:(book,pdf));
     }
 
+    public void EditBook(string revision,Guid id,string title,string month,string entity,string number)
+    {
+        if(Active!=revision)throw new IOException("تغيّرت النسخة. أعد فتح الأرشيف.");
+        title=title.Trim();number=number.Trim();entity=entity.Trim();
+        ValidateBookFields(title,number);
+        var knownMonths=Months().Select(m=>m.Name).ToHashSet();
+        void Edit(JsonArray index){
+            var row=index.OfType<JsonObject>().SingleOrDefault(r=>Guid.TryParse((string?)r["id"],out var key)&&key==id)
+                ??throw new InvalidDataException("الكتاب غير موجود في الأرشيف.");
+            if(string.IsNullOrWhiteSpace(month) || month!=(string?)row["month"] && !knownMonths.Contains(month))
+                throw new InvalidDataException("راجع شهر الكتاب.");
+            row["title"]=title;
+            row["month"]=month;
+            if(entity.Length==0)row.Remove("entity");else row["entity"]=entity;
+            if(number.Length==0)row.Remove("number");else row["number"]=number;
+        }
+        Install(Path.Combine(revision,BackupName),null,default,true,revision,PendingSettings(revision),
+            changeBookArchive:path=>ChangeBookIndex(path,Edit));
+    }
+
+    static void ValidateBookFields(string title,string? number){
+        if(title.Length is 0 or >300 || title.Any(char.IsControl))throw new InvalidDataException("راجع اسم الكتاب.");
+        if(number?.Any(char.IsControl)==true)throw new InvalidDataException("راجع رقم الكتاب.");
+    }
+
     static A.ArchiveBook ArchiveBook(string title,string month,string? entity,string? number,byte[] pdf)
     {
-        title=title.Trim();if(title.Length is 0 or >300||title.Any(char.IsControl)||pdf.Length is <6 or >60000000||!pdf.AsSpan(0,5).SequenceEqual("%PDF-"u8))throw new InvalidDataException("راجع عنوان الكتاب والشهر وملف PDF.");
+        title=title.Trim();number=number?.Trim();ValidateBookFields(title,number);
+        if(pdf.Length is <6 or >60000000||!pdf.AsSpan(0,5).SequenceEqual("%PDF-"u8))throw new InvalidDataException("راجع عنوان الكتاب والشهر وملف PDF.");
         using var document=UglyToad.PdfPig.PdfDocument.Open(pdf);
         if(document.NumberOfPages<1)throw new InvalidDataException("ملف الكتاب لا يحتوي على صفحات.");
         foreach(var page in document.GetPages())if(page.Width<=0||page.Height<=0)throw new InvalidDataException("صفحة غير صالحة.");
-        number=number?.Trim();
-        if(number?.Any(char.IsControl)==true)throw new InvalidDataException("راجع رقم الكتاب.");
         return new(Guid.NewGuid(),title,month,document.NumberOfPages,entity,NowIos,string.IsNullOrEmpty(number)?null:number);
     }
     public void UnifyCaseReference(string revision,Deduction selected,string input)

@@ -21,7 +21,7 @@ public sealed partial class Store(string root)
     public const string BackupName="نسخة الرواتب.zip";
     public string Archive=>Path.Combine(Active??throw new InvalidOperationException("اختر نسخة أولاً."),BackupName);
     public void Import(string source,IProgress<string>? progress=null,CancellationToken token=default) => Install(source,progress,token, false,null,imported:true);
-    private string Install(string source,IProgress<string>? progress,CancellationToken token,bool checkRevision,string? expected,byte[]? pending=null,bool restoring=false,string? localTheme=null,WorkspaceValidation? verified=null,bool imported=false,(SalaryDesktop.Core.ArchiveBook Book,byte[] Pdf)? addition=null)
+    private string Install(string source,IProgress<string>? progress,CancellationToken token,bool checkRevision,string? expected,byte[]? pending=null,bool restoring=false,string? localTheme=null,WorkspaceValidation? verified=null,bool imported=false,Action<string>? changeBookArchive=null)
     {
         Directory.CreateDirectory(Root);
         using var lease=new FileStream(Path.Combine(Root,"import.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
@@ -41,10 +41,10 @@ public sealed partial class Store(string root)
                 output.Flush(true);
             }
             var digest=Convert.ToHexString(fileHash.GetHashAndReset());
-            if(addition is {} newBook){
+            if(changeBookArchive!=null){
                 if(expected==null || digest!=File.ReadAllText(Path.Combine(expected,"archive.sha256")))
                     throw new InvalidDataException("تغيّرت بيانات النسخة أثناء حفظ الكتاب.");
-                AppendArchiveBook(zip,newBook.Book,newBook.Pdf);
+                changeBookArchive(zip);
                 using var updated=File.OpenRead(zip);
                 digest=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(updated));
                 // فهرس الرواتب والاستقطاعات مستقل عن كتب الأرشيف.

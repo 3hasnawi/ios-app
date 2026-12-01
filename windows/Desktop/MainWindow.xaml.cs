@@ -289,11 +289,13 @@ public partial class MainWindow : Window
             "استيراد نسخة",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
         busy=true;IsEnabled=false;try{await MarkWorkspacePoint("import");var progress=new Progress<string>(s=>Status.Text=s);await Task.Run(()=>store.Import(d.FileName,progress));Reload();busy=false;ShowPage("الرئيسية");Status.Text="تم التحقق من النسخة واستيراد بياناتها.";}catch(Exception e){Error(e);}finally{busy=false;IsEnabled=true;}
     }
-    void Books()
+    void Books(string? monthFilter=null,string term="",Guid? selectedId=null)
     {
+        var revision=store.Active;
         var entries=store.Books();var dock=new DockPanel{Background=Brushes.Transparent};CanvasArea.Children.Add(dock);
         var picker=Choices(new[]{"كل الأشهر"}.Concat(entries.Select(b=>b.Month).Distinct()));
-        var searchBook=new TextBox();
+        if(monthFilter!=null && picker.Items.Contains(monthFilter))picker.SelectedItem=monthFilter;
+        var searchBook=new TextBox{Text=term};
         var add=ButtonFor("إضافة كتاب",()=>Guard(ImportSigned),FluentIcons.Add);
         add.ToolTip="اختر ملف PDF أو صور JPG لكتاب واحد، أو اسحبها إلى الأرشيف.";
         add.IsEnabled=store.Active!=null && months.Count>0;
@@ -315,6 +317,31 @@ public partial class MainWindow : Window
         var top=FilterBar(("بحث في بيانات الكتاب ونص صفحاته",searchBook,1),("شهر الكتاب",picker,0),("",add,0),("",scan,0));
         DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
         var list=GridView(("اسم الكتاب","Title",2.3),("رقم الكتاب","Number",1),("الجهة","Agency",1.5),("الشهر","Month",1),("الصفحات","Pages",.6),("الصفحة المطابقة","MatchPage",.8),("من نص الصفحة","Snippet",2));
+        list.ContextMenuOpening+=(_,e)=>{
+            if(e.OriginalSource is not DependencyObject source)return;
+            var row=ItemsControl.ContainerFromElement(list,source) as DataGridRow;
+            var book=row?.Item as ArchivedBook;
+            if(book==null && e.CursorLeft<0)book=list.SelectedItem as ArchivedBook;
+            if(book==null || revision==null)return;
+            list.SelectedItem=book;
+            var target=(UIElement?)row??list;
+            var placement=e.CursorLeft<0?System.Windows.Controls.Primitives.PlacementMode.Bottom:System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+            var value=FieldCopy.ValueAt(source);
+            var menu=string.IsNullOrEmpty(value)?new ContextMenu{PlacementTarget=target,Placement=placement,FlowDirection=FlowDirection.RightToLeft}
+                :FieldCopy.CreateMenu(value,target,placement);
+            var edit=new MenuItem{Header="تعديل",Icon=Glyph(FluentIcons.Edit)};
+            edit.Click+=(_,_)=>Guard(()=>{
+                if(BookInformation(book.Title,book) is not {} info)return;
+                if((book.Title,book.Number??"",book.Month,book.Agency)==info)return;
+                _=Working(()=>store.EditBook(revision,book.Id,info.Title,info.Month,info.Entity,info.Number),
+                    "حُفظت معلومات الكتاب.",()=>{
+                        CanvasArea.Children.Clear();
+                        Books(picker.SelectedItem as string,searchBook.Text,book.Id);
+                    });
+            });
+            menu.Items.Insert(0,edit);
+            e.Handled=true;menu.IsOpen=true;
+        };
         var save=ButtonFor("حفظ PDF الأصلي",()=>Guard(()=>{
             if(list.SelectedItem is not ArchivedBook book)return;
             var name=string.Concat(book.Title.Select(c=>Path.GetInvalidFileNameChars().Contains(c)?' ':c)).Trim();
@@ -352,6 +379,7 @@ public partial class MainWindow : Window
         save.IsEnabled=preview.IsEnabled=false;
         list.SelectionChanged+=(_,_)=>{save.IsEnabled=list.SelectedItem is ArchivedBook;preview.IsEnabled=save.IsEnabled && !opening;};
         BindArchiveSearch(dock,entries,picker,searchBook,list,hint,feedback);
+        if(selectedId!=null)list.SelectedItem=list.Items.OfType<ArchivedBook>().FirstOrDefault(b=>b.Id==selectedId);
 
     }
     static string BankDate(JsonElement e,string key)=>new DateTimeOffset(2001,1,1,0,0,0,TimeSpan.Zero).AddSeconds(e.GetProperty(key).GetDouble()).ToOffset(TimeSpan.FromHours(3)).ToString("yyyy/MM/dd");

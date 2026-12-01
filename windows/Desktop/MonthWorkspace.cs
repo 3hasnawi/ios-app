@@ -72,19 +72,25 @@ public partial class MainWindow
         var pages=ordered.Length>1?Labeled("ترتيب الصفحات · اسحب المقبض للأعلى أو للأسفل",ArchivePageOrder(ordered),370):null;
         ArchiveSigned(Path.GetFileNameWithoutExtension(ordered[0]),()=>BookImport.Read(ordered),pages);
     }
-    void ArchiveSigned(string initialTitle,Func<byte[]> read,FrameworkElement? pages=null){
-        var revision=store.Active;
-        var period=Choices(months.Select(m=>m.Name));period.SelectedItem=SelectedMonth?.Name;
-        var title=new TextBox{Text=initialTitle};var number=new TextBox();
-        var entity=Choices(agencies);entity.IsEditable=true;entity.SelectedIndex=-1;
+    (string Title,string Number,string Month,string Entity)? BookInformation(string initialTitle,ArchivedBook? book=null,FrameworkElement? pages=null)
+    {
+        var available=months.Select(m=>m.Name);
+        if(book!=null)available=available.Append(book.Month).Distinct();
+        var period=Choices(available);period.SelectedItem=book?.Month??SelectedMonth?.Name;
+        var title=new TextBox{Text=initialTitle};var number=new TextBox{Text=book?.Number??""};
+        var entity=Choices(agencies);entity.IsEditable=true;entity.SelectedIndex=-1;entity.Text=book?.Agency??"";
         var fields=new List<FrameworkElement>{Labeled("اسم الكتاب",title,370),Labeled("رقم الكتاب",number,370),
             Labeled("شهر الكتاب",period,370),Labeled("الجهة (اختياري)",entity,370)};
         if(pages!=null)fields.Add(pages);
-        if(!ConfirmForm("إضافة كتاب إلى الأرشيف","حفظ الكتاب",fields.ToArray()))return;
-        string name=title.Text,bookNumber=number.Text,agencyName=entity.Text,month=(string?)period.SelectedItem??"";
+        if(!ConfirmForm(book==null?"إضافة كتاب إلى الأرشيف":"تعديل معلومات الكتاب",book==null?"حفظ الكتاب":"حفظ",fields.ToArray()))return null;
+        return (title.Text.Trim(),number.Text.Trim(),(string?)period.SelectedItem??"",entity.Text.Trim());
+    }
+    void ArchiveSigned(string initialTitle,Func<byte[]> read,FrameworkElement? pages=null){
+        var revision=store.Active;
+        if(BookInformation(initialTitle,pages:pages) is not {} info)return;
         _=Working(()=>{
             if(revision==null)throw new IOException("اختر نسخة أولاً.");
-            store.ArchivePdf(revision,name,month,agencyName.Length==0?null:agencyName,read(),number:bookNumber);
+            store.ArchivePdf(revision,info.Title,info.Month,info.Entity.Length==0?null:info.Entity,read(),number:info.Number);
         },"أُضيف الكتاب إلى الأرشيف.",()=>ShowPage(ArchiveName));
     }
     void RenameAgency(string? selected=null)
