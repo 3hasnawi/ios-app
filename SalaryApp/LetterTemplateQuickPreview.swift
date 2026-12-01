@@ -16,7 +16,7 @@ nonisolated enum LetterTemplateQuickPreview {
         }
         return result as String
     }
-    static func make(template: CustomTransferTemplate, month: String, awaitingAmount: Bool = false) throws -> URL {
+    static func make(template: CustomTransferTemplate, month: String, includeAccount: Bool = false) throws -> URL {
         guard (-60...60).contains(template.signatureVerticalOffset ?? 0),
               (-30...30).contains(template.signatureHorizontalOffset ?? 0),
               (template.fontSizes ?? [:]).allSatisfy({ key, value in
@@ -29,7 +29,7 @@ nonisolated enum LetterTemplateQuickPreview {
             monthValues["الشهر"] = values["MONTH"]
             monthValues["السنة"] = values["YEAR"].map(ReportSheet.easternDigits)
         }
-        if awaitingAmount && !template.account.isEmpty { monthValues["الحساب"] = template.account }
+        if includeAccount && !template.account.isEmpty { monthValues["الحساب"] = template.account }
         let dates = try LetterIssueDates(template: template)
         let date = dates.outgoing
         var signers = [template.firstSigner, template.secondSigner, template.thirdSigner]
@@ -48,7 +48,7 @@ nonisolated enum LetterTemplateQuickPreview {
         let header = displayed(template.header, placeholder: tr("الترويسة", "Header"))
         let number = displayed(template.number, placeholder: tr("العدد", "Reference"))
         let recipient = displayed(template.recipient, placeholder: tr("الجهة", "Recipient"))
-        let subject = (awaitingAmount ? tr("مسودة · ", "Draft · ") : "") + displayed(template.subject, placeholder: tr("الموضوع", "Subject"))
+        let subject = displayed(template.subject, placeholder: tr("الموضوع", "Subject"))
         let footer = displayed(template.footer, placeholder: tr("نسخة منه إلى", "Copies to"))
         var blocks: [TransferWordDocument.Block] = [
             .paragraph(.init(text: header, font: "Times New Roman", halfPoints: template.halfPoints(.header, default: 32), bold: true)),

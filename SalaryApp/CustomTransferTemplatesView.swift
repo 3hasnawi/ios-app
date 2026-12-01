@@ -259,12 +259,12 @@ struct CustomTransferTemplateEditor: View {
     private func prepareTemplatePreview() {
         guard !templatePreviewWorking else { return }
         templatePreviewWorking = true
-        let snapshot = template, selectedMonth = monthName
+        let snapshot = template, selectedMonth = monthName, includeAccount = bookID == nil
         Task {
             defer { templatePreviewWorking = false }
             do {
                 let url = try await Task.detached(priority: .userInitiated) {
-                    try LetterTemplateQuickPreview.make(template: snapshot, month: selectedMonth)
+                    try LetterTemplateQuickPreview.make(template: snapshot, month: selectedMonth, includeAccount: includeAccount)
                 }.value
                 templatePreviewURL = url
             } catch { templatePreviewError = error.localizedDescription }
@@ -288,13 +288,9 @@ private struct CustomTransferLetterView: View {
     @AppStorage(CustomTransferTemplate.settingsKey) private var savedTemplateData = Data()
     @State private var editTemplateFromPreview = false
     @State private var editDataSnapshot = Data()
-    @State private var enteringAmount = false
-    @State private var amountInput = ""
-    @State private var inputError: String?
     private struct Request: Equatable {
         let template: CustomTransferTemplate
         let sourceKey: String
-        let amount: Int64?
         let unavailable: Bool
     }
     @State private var displayed: Request?
@@ -303,17 +299,16 @@ private struct CustomTransferLetterView: View {
         self.monthName = monthName
     }
     @Query private var months: [PayrollMonth]
-    @State private var manualAmount: Int64?
     @State private var error: String?
     @State private var previewURL: URL?
     @State private var bankCache = BankStatementCache.shared
     private var month: PayrollMonth? { months.first { $0.name == monthName } }
     private var sourceKey: String {
-        guard let month else { return "" }
+        guard template.source == .payroll || template.source == .execution, let month else { return monthName }
         return "\(month.name)|\(String(describing: month.persistentModelID))|\(month.importedAt.timeIntervalSince1970)|\(bankCache.revision(for: month.name))"
     }
     private var request: Request {
-        Request(template: template, sourceKey: sourceKey, amount: manualAmount,
+        Request(template: template, sourceKey: sourceKey,
                 unavailable: BackupManager.shared.isWorking || ImportCenter.shared.isBusy || StaffImportState.shared.isImporting)
     }
     var body: some View {
@@ -329,14 +324,6 @@ private struct CustomTransferLetterView: View {
         .navigationTitle(template.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if template.source == .manual {
-                ToolbarItem(placement: .primaryAction) {
-                    Button(tr("مبلغ الكتاب", "Letter amount"), systemImage: "banknote") {
-                        amountInput = manualAmount.map { String($0) } ?? ""
-                        inputError = nil; enteringAmount = true
-                    }
-                }
-            }
             ToolbarItem(placement: .primaryAction) {
                 Button(tr("تعديل القالب", "Edit template"), systemImage: "pencil") {
                     editDataSnapshot = savedTemplateData; editTemplateFromPreview = true
@@ -345,35 +332,11 @@ private struct CustomTransferLetterView: View {
             ToolbarItem(placement: .primaryAction) {
                 Button(tr("مشاركة PDF", "Share PDF"), systemImage: "square.and.arrow.up") {
                     if let url = previewURL, displayed == request { ActivityShare.present([url]) }
-                }.disabled(previewURL == nil || displayed != request || request.unavailable || (template.source == .manual && manualAmount == nil))
+                }.disabled(previewURL == nil || displayed != request || request.unavailable)
             }
         }
         .task(id: request) { await prepare(request) }
         .onDisappear { closePreview() }
-        .sheet(isPresented: $enteringAmount) {
-            NavigationStack {
-                Form {
-                    TextField(tr("المبلغ بالدينار", "Amount in dinars"), text: $amountInput).keyboardType(.numberPad)
-                    if let inputError { Text(inputError).foregroundStyle(.red) }
-                }
-                .navigationTitle(tr("مبلغ الكتاب", "Letter amount")).navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button(tr("إلغاء", "Cancel")) { enteringAmount = false } }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button(tr("تطبيق", "Apply")) {
-                            let text = ArabicText.latinDigits(amountInput.trimmingCharacters(in: .whitespacesAndNewlines))
-                                .replacingOccurrences(of: "٬", with: ",")
-                            if text.isEmpty { manualAmount = nil }
-                            else if text.range(of: #"^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)$"#, options: .regularExpression) != nil,
-                                    let amount = Int64(text.replacingOccurrences(of: ",", with: "")), (1...9_007_199_254_740_991).contains(amount) {
-                                manualAmount = amount
-                            } else { inputError = tr("أدخل مبلغاً صحيحاً موجباً بالدينار.", "Enter a positive whole amount in dinars."); return }
-                            enteringAmount = false
-                        }
-                    }
-                }
-            }.presentationDetents([.medium])
-        }
         .sheet(isPresented: $editTemplateFromPreview) {
             NavigationStack {
                 CustomTransferTemplateEditor(template: template, monthName: monthName) { updated in
@@ -385,7 +348,6 @@ private struct CustomTransferLetterView: View {
                     all[index] = updated
                     savedTemplateData = try CustomTransferTemplate.encode(all)
                     BackupManager.shared.markSettingChanged(CustomTransferTemplate.settingsKey)
-                    if updated.source != .manual { manualAmount = nil }
                     template = updated; editTemplateFromPreview = false
                 }
             }
@@ -402,10 +364,10 @@ private struct CustomTransferLetterView: View {
         guard !input.unavailable else { return }
         let selected = input.template
         do {
-            if selected.source == .manual && input.amount == nil {
+            if selected.source == .manual || selected.source == .none {
                 let monthLabel = monthName
                 let url = try await Task.detached(priority: .userInitiated) {
-                    try LetterTemplateQuickPreview.make(template: selected, month: monthLabel, awaitingAmount: true)
+                    try LetterTemplateQuickPreview.make(template: selected, month: monthLabel, includeAccount: true)
                 }.value
                 guard !Task.isCancelled && request == input else {
                     try? FileManager.default.removeItem(at: url.deletingLastPathComponent()); return
@@ -416,11 +378,9 @@ private struct CustomTransferLetterView: View {
             let summaryData = month.itemSummaryData
             let bodyMonth = try TransferLetterCustomValues.bodyMonth(selected.bodyMonth, source: monthName)
             let period = try TransferLetterPeriod(bodyMonth)
-            var amount: Double?
+            let amount: Double
             switch selected.source {
-            case .none: break
-            case .manual:
-                amount = input.amount.map { Double($0) }
+            case .none, .manual: return
             case .payroll:
                 guard let summary = PayrollItems.decodeSummary(summaryData), let item = summary[selected.sourceName] else { throw CustomTransferTemplate.invalid(tr("بند الرواتب غير موجود في الشهر المختار.", "The payroll item is unavailable for this month.")) }
                 amount = item.total
@@ -434,11 +394,9 @@ private struct CustomTransferLetterView: View {
             var values: [String: String] = [:]
             let names = ["كانون الثاني", "شباط", "آذار", "نيسان", "أيار", "حزيران", "تموز", "آب", "أيلول", "تشرين الأول", "تشرين الثاني", "كانون الأول"]
             values["الشهر"] = names[period.month - 1]; values["السنة"] = ReportSheet.easternDigits(String(period.year))
-            if let amount {
-                let numbers = try TransferWordValues.make(month: monthName, amount: amount, custom: .init(), requested: ["AMOUNT", "AMOUNT_WORDS"])
-                values["المبلغ"] = numbers["AMOUNT"].map(ReportSheet.easternDigits); values["المبلغ كتابة"] = numbers["AMOUNT_WORDS"]
-                guard selected.body.contains("{{المبلغ}}") || selected.body.contains("{{المبلغ كتابة}}") else { throw CustomTransferTemplate.invalid(tr("أضف حقل المبلغ إلى متن الكتاب.", "Add the amount field to the letter body.")) }
-            }
+            let numbers = try TransferWordValues.make(month: monthName, amount: amount, custom: .init(), requested: ["AMOUNT", "AMOUNT_WORDS"])
+            values["المبلغ"] = numbers["AMOUNT"].map(ReportSheet.easternDigits); values["المبلغ كتابة"] = numbers["AMOUNT_WORDS"]
+            guard selected.body.contains("{{المبلغ}}") || selected.body.contains("{{المبلغ كتابة}}") else { throw CustomTransferTemplate.invalid(tr("أضف حقل المبلغ إلى متن الكتاب.", "Add the amount field to the letter body.")) }
             let account = ArabicText.latinDigits(selected.account).uppercased().filter { !$0.isWhitespace && $0 != "-" }
             if !account.isEmpty {
                 guard TransferRules.validIBAN(account) || (account.count == 15 && account.allSatisfy({ $0.isASCII && $0.isNumber })) else { throw CustomTransferTemplate.invalid(tr("رقم الحساب غير صالح؛ أدخل IBAN عراقياً صحيحاً أو حساباً محلياً من ١٥ رقماً.", "Enter a valid Iraqi IBAN or a 15-digit local account.")) }

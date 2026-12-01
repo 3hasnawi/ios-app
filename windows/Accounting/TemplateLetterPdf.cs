@@ -18,23 +18,40 @@ public static class TemplateLetterPdf
     }
     public static string[] Items(BackupSnapshot s,string month)=>Summary(s,month).Where(p=>p.Value.Total!=0).Select(p=>p.Key).Order().ToArray();
     public static long Whole(decimal value)=>value>0&&value<=9_007_199_254_740_991m&&value==decimal.Truncate(value)?checked((long)value):throw new InvalidDataException("المبلغ يجب أن يكون عدداً صحيحاً موجباً.");
-    public static byte[] Custom(LetterTemplate t,BackupSnapshot s,string month,decimal? manual,LetterFonts fonts){
+    public static byte[] LayoutPreview(LetterTemplate t,string month,LetterFonts fonts,bool includeAccount=false){
+        string Or(string? s,string hint)=>string.IsNullOrWhiteSpace(s)?hint:LetterTemplate.FormatNumbers(s);
+        string Signer(string s){
+            var parts=s.Trim().Split('\n');
+            if(parts.Length==1)return s;
+            if(parts.Length>3)return "توقيع غير مكتمل";
+            return string.Join('\n',Enumerable.Range(0,3).Select(i=>i<parts.Length&&!string.IsNullOrWhiteSpace(parts[i])?parts[i]:"…"));
+        }
+        bool noSigners=new[]{t.FirstSigner,t.SecondSigner,t.ThirdSigner}.All(string.IsNullOrWhiteSpace);
+        var preview=t with{Header=Or(t.Header,"الترويسة"),Number=Or(t.Number,"العدد"),Recipient=Or(t.Recipient,"الجهة المرسل إليها"),Subject=Or(t.Subject,"الموضوع"),
+            FirstSigner=noSigners?"التوقيع":Signer(t.FirstSigner),SecondSigner=Signer(t.SecondSigner),ThirdSigner=Signer(t.ThirdSigner),Footer=Or(t.Footer,"نسخة منه إلى")};
+        int key=string.IsNullOrWhiteSpace(month)&&string.IsNullOrWhiteSpace(t.BodyMonth)?0:LetterDates.BodyKey(month,t.BodyMonth);
+        string body=System.Text.RegularExpressions.Regex.Replace(Or(t.Body,"متن الكتاب"),@"\{\{([^{}]+)\}\}",m=>m.Groups[1].Value switch{
+            "الشهر" when key!=0=>AdaptiveLetterPdf.MonthName(key%100),
+            "السنة" when key!=0=>AdaptiveLetterPdf.Eastern((key/100).ToString()),
+            "الحساب" when includeAccount&&!string.IsNullOrWhiteSpace(t.Account)=>t.Account,
+            var field=>"«"+field+"»"});
+        return Document(preview,body,fonts,null,[],fitFooterWritingSpace:true);
+    }
+    public static byte[] Custom(LetterTemplate t,BackupSnapshot s,string month,LetterFonts fonts){
+        if(t.Source is "manual" or "none")return LayoutPreview(t,month,fonts,includeAccount:true);
         t.Validate();
         if(MonthNames.SortKey(month)==0)throw new InvalidDataException("اختر شهر الكتاب.");
         var key=LetterDates.BodyKey(month,t.BodyMonth);
         var values=new Dictionary<string,string>{{"الشهر",AdaptiveLetterPdf.MonthName(key%100)},{"السنة",AdaptiveLetterPdf.Eastern((key/100).ToString())}};
         var checks=new List<string>();
-        decimal? amount=t.Source switch{
-            "none"=>null,"manual"=>manual??throw new InvalidDataException("أدخل مبلغ الكتاب."),
+        decimal amount=t.Source switch{
             "payroll"=>Summary(s,month).GetValueOrDefault(t.SourceName)?.Total??throw new InvalidDataException("بند الرواتب غير موجود في الشهر المختار."),
             "execution"=>PayrollAnalysis.Groups(s,month).SingleOrDefault(g=>g.Title==t.SourceName&&g.MissingAmounts==0)?.Total??throw new InvalidDataException("راجع مبالغ الجهة في الشهر المختار."),
             _=>throw new InvalidDataException("مصدر المبلغ غير معروف.")};
-        if(amount!=null){
-            var n=Whole(amount.Value);
-            if(!t.Body.Contains("{{المبلغ}}")&&!t.Body.Contains("{{المبلغ كتابة}}"))throw new InvalidDataException("أضف حقل المبلغ إلى المتن.");
-            values["المبلغ"]=AdaptiveLetterPdf.Eastern(AdaptiveLetterPdf.Grouped(n));values["المبلغ كتابة"]=ArabicAmountWords.Dinars(n);
-            if(t.Body.Contains("{{المبلغ}}"))checks.Add(n.ToString(CultureInfo.InvariantCulture));
-        }
+        var n=Whole(amount);
+        if(!t.Body.Contains("{{المبلغ}}")&&!t.Body.Contains("{{المبلغ كتابة}}"))throw new InvalidDataException("أضف حقل المبلغ إلى المتن.");
+        values["المبلغ"]=AdaptiveLetterPdf.Eastern(AdaptiveLetterPdf.Grouped(n));values["المبلغ كتابة"]=ArabicAmountWords.Dinars(n);
+        if(t.Body.Contains("{{المبلغ}}"))checks.Add(n.ToString(CultureInfo.InvariantCulture));
         if(!string.IsNullOrWhiteSpace(t.Account)){
             var account=TransferPreparation.NormalizeAccount(t.Account);
             if(!TransferPreparation.ValidIban(account)&&!(account.Length==15&&account.All(char.IsAsciiDigit)))throw new InvalidDataException("راجع رقم الحساب.");

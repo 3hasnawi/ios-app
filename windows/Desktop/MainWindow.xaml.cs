@@ -582,7 +582,7 @@ public partial class MainWindow : Window
                     throw new InvalidDataException("لم يُفتح قسم الكتب المخصصة في صفحة التحويلات.");
                 var books=Controls<DataGrid>(CanvasArea).Single();
                 var manual=new SalaryDesktop.Core.LetterTemplate{Title="كتاب يدوي تجريبي",Source="manual",
-                    Body="يرجى تحويل مبلغ {{المبلغ}} لشهر {{الشهر}}.",FirstSigner="رئيس اللجنة\nاسم تجريبي\nمدير الحسابات"};
+                    Body="يرجى تحويل مبلغ 12345 لشهر {{الشهر}}.",FirstSigner="رئيس اللجنة\nاسم تجريبي\nمدير الحسابات"};
                 books.ItemsSource=new[]{manual};books.ScrollIntoView(manual);UpdateLayout();
                 var row=(DataGridRow)books.ItemContainerGenerator.ContainerFromItem(manual);
                 async Task VerifyBook(){
@@ -592,13 +592,8 @@ public partial class MainWindow : Window
                             throw new InvalidDataException("لم تفتح معاينة الكتاب اليدوي مباشرة من صفه.");
                         var root=(FrameworkElement)pdf.Content;
                         FindAction(root,"تعديل القالب");
-                        Controls<TextBox>(root).Single(c=>AutomationProperties.GetName(c)=="المبلغ بالدينار").Text="١٢٬٣٤٥";
-                        Click(root,"تحديث المعاينة");
-                        var timeout=Task.Delay(TimeSpan.FromSeconds(25));
-                        while(pdf.ManualAmount!=12345){
-                            if(timeout.IsCompleted)throw new InvalidDataException("لم يتحدث مبلغ الكتاب داخل العارض.");
-                            await Task.Delay(50);
-                        }
+                        if(Controls<TextBox>(root).Any() || Controls<Button>(root).Any(c=>AutomationProperties.GetName(c)=="تحديث المعاينة"))
+                            throw new InvalidDataException("ظهرت أدوات إدخال داخل معاينة الكتاب المحفوظ.");
                     }finally{opened.Close();}
                 }
                 var verifyBook=Dispatcher.InvokeAsync(VerifyBook,DispatcherPriority.ApplicationIdle);
@@ -1137,9 +1132,9 @@ public partial class MainWindow : Window
         var editorMonth="تشرين الثاني 2026";
         var editorSource=store.Snapshot(editorMonth);
         var demoTemplate=new SalaryDesktop.Core.LetterTemplate{Title="كتاب تجريبي",Body="يرجى تحويل مبلغ ({{المبلغ}}) إلى الحساب ({{الحساب}}).",FirstSigner="عضو اللجنة"};
-        var editor=new LetterWindow(demoTemplate,"custom",editorSource,editorMonth,true,t=>t.Validate(),t=>LayoutSample(t,editorMonth)){Owner=this};
+        var editor=new LetterWindow(demoTemplate,"custom",editorSource,editorMonth,true,t=>t.Validate(),t=>SalaryDesktop.Core.TemplateLetterPdf.LayoutPreview(t,editorMonth,DocumentFonts(),includeAccount:true)){Owner=this};
         editor.Show();editor.UpdateLayout();CaptureWindow((FrameworkElement)editor.Content,"letter-editor");
-        var samplePdf=LayoutSample(demoTemplate,editorMonth);
+        var samplePdf=SalaryDesktop.Core.TemplateLetterPdf.LayoutPreview(demoTemplate,editorMonth,DocumentFonts(),includeAccount:true);
         var letterPreview=new ReportWindow(samplePdf){Owner=editor};letterPreview.Show();
         if(!await letterPreview.Ready.WaitAsync(TimeSpan.FromSeconds(20)))throw new InvalidDataException("تعذّرت معاينة القالب في العارض المحلي.");
         letterPreview.Close();editor.Close();

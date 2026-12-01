@@ -76,6 +76,14 @@ import CryptoKit
         let quickURL = try LetterTemplateQuickPreview.make(template: quickTemplate, month: "")
         defer { try? FileManager.default.removeItem(at: quickURL.deletingLastPathComponent()) }
         try check(PDFDocument(url: quickURL)?.pageCount == 1, "unsaved and incomplete template preview")
+        var savedLetter = CustomTransferTemplate()
+        savedLetter.source = .manual
+        savedLetter.subject = "تحويل تجريبي"
+        savedLetter.body = "نرجو تحويل مبلغ 123456 إلى الحساب {{الحساب}}."
+        savedLetter.account = "023000000000031"
+        let savedURL = try LetterTemplateQuickPreview.make(template: savedLetter, month: "تشرين الثاني 2026", includeAccount: true)
+        defer { try? FileManager.default.removeItem(at: savedURL.deletingLastPathComponent()) }
+        try TransferAdaptivePDF.verify(savedURL, required: ["123456", savedLetter.account])
         var defaults = TransferLetterCustomizationStore()
         defaults.common = .init(header: "ترويسة وهمية", fixedNumber: "عدد وهمي", foodContractReference: "عقد وهمي")
         for id in TransferReferencePack.expected.keys {

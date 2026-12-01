@@ -19,26 +19,6 @@ public partial class MainWindow
         }
         return A.LetterTemplate.From(saved,BookTitles[id],DefaultBody(id));
     }
-    static byte[] LayoutSample(A.LetterTemplate t,string month,bool awaitingAmount=false){
-        string Or(string? s,string hint)=>string.IsNullOrWhiteSpace(s)?hint:A.LetterTemplate.FormatNumbers(s);
-        string Signer(string s){
-            var parts=s.Trim().Split('\n');
-            if(parts.Length==1)return s;
-            if(parts.Length>3)return "توقيع غير مكتمل";
-            return string.Join('\n',Enumerable.Range(0,3).Select(i=>i<parts.Length&&!string.IsNullOrWhiteSpace(parts[i])?parts[i]:"…"));
-        }
-        bool noSigners=new[]{t.FirstSigner,t.SecondSigner,t.ThirdSigner}.All(string.IsNullOrWhiteSpace);
-        var preview=t with{Header=Or(t.Header,"الترويسة"),Number=Or(t.Number,"العدد"),Recipient=Or(t.Recipient,"الجهة المرسل إليها"),Subject=Or(t.Subject,"الموضوع"),
-            FirstSigner=noSigners?"التوقيع":Signer(t.FirstSigner),SecondSigner=Signer(t.SecondSigner),ThirdSigner=Signer(t.ThirdSigner),Footer=Or(t.Footer,"نسخة منه إلى")};
-        if(awaitingAmount)preview=preview with{Subject="مسودة · "+preview.Subject};
-        int key=string.IsNullOrWhiteSpace(month)&&string.IsNullOrWhiteSpace(t.BodyMonth)?0:A.LetterDates.BodyKey(month,t.BodyMonth);
-        string body=System.Text.RegularExpressions.Regex.Replace(Or(t.Body,"متن الكتاب"),@"\{\{([^{}]+)\}\}",m=>m.Groups[1].Value switch{
-            "الشهر" when key!=0=>A.AdaptiveLetterPdf.MonthName(key%100),
-            "السنة" when key!=0=>A.AdaptiveLetterPdf.Eastern((key/100).ToString()),
-            "الحساب" when awaitingAmount&&!string.IsNullOrWhiteSpace(t.Account)=>t.Account,
-            var field=>"«"+field+"»"});
-        return A.TemplateLetterPdf.Document(preview,body,DocumentFonts(),null,[],fitFooterWritingSpace:true);
-    }
     A.LetterTemplate? EditLetter(A.LetterTemplate t,string kind,A.BackupSnapshot s,string month,bool account=false,Func<A.LetterTemplate,byte[]>? render=null,Action<A.LetterTemplate>? extra=null){
         void Validate(A.LetterTemplate result){
             result.Validate(kind!="custom");
@@ -46,7 +26,7 @@ public partial class MainWindow
             else if(BookTitles.ContainsKey(kind))A.IndividualLetterBody.Validate(kind,result.Body);
             extra?.Invoke(result);
         }
-        var dialog=new LetterWindow(t,kind,s,month,account,Validate,render??(draft=>LayoutSample(draft,month))){Owner=this};
+        var dialog=new LetterWindow(t,kind,s,month,account,Validate,render??(draft=>A.TemplateLetterPdf.LayoutPreview(draft,month,DocumentFonts(),includeAccount:kind=="custom"))){Owner=this};
         if(render==null)dialog.PreviewCaption="معاينة تنسيق القالب";
         return dialog.ShowDialog()==true?dialog.Result:null;
     }
@@ -57,17 +37,14 @@ public partial class MainWindow
         table.ItemsSource=custom;
         async Task Preview(A.LetterTemplate template){
             var source=s;
-            decimal? amount=null;
             try{
                 while(!busy){
-                    bool manual=template.Source=="manual";
-                    if(!manual)amount=null;
-                    var preview=new ReportWindow(template.Title,manual,amount,value=>
-                        manual && value==null?LayoutSample(template,month,awaitingAmount:true):
-                        A.TemplateLetterPdf.Custom(template,source,month,value,DocumentFonts())){Owner=this};
+                    var book=template;
+                    var snapshot=source;
+                    var preview=new ReportWindow(book.Title,()=>
+                        A.TemplateLetterPdf.Custom(book,snapshot,month,DocumentFonts())){Owner=this};
                     preview.ShowDialog();
                     if(!preview.EditRequested)return;
-                    amount=preview.ManualAmount;
                     var saved=await SaveEditedLetter(source,month,"custom",template);
                     if(saved!=null){
                         source=saved;

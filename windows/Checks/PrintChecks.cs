@@ -32,8 +32,17 @@ static class PrintChecks
         var snapshot=s.Snapshot("تشرين الثاني 2026");var refund=s.Refunds().Single();var groups=refund.Groups();
         void Pdf(string name,byte[] bytes,Func<int,bool> pages){using var pdf=PdfDocument.Open(bytes);check(pages(pdf.NumberOfPages)&&pdf.GetPages().All(p=>p.Letters.Count>0),"vector PDF page count and selectable text "+name);File.WriteAllBytes(Path.Combine(folder,name+".pdf"),bytes);}
         Pdf("staff-profile",A.StaffReportPdf.Generate(A.StaffRecords.Read(cycle).Single(),assets,logo,DateTime.Now),n=>n==1);
-        var t=A.LetterTemplate.From(style,"اختبار القالب","يرجى صرف المبلغ ({{المبلغ}}) لشهر {{الشهر}} من عام {{السنة}}.") with{FirstSigner="رئيس اللجنة\nاسم تجريبي\nمدير الحسابات",SecondSigner="",ThirdSigner="",Attachments="قائمة واحدة",Source="manual",BodyKashida="medium",SignatureHorizontalOffset=5,FontSizes=new(){{"body",13},{"signatures",10},{"attachments",11}}};
-        Pdf("custom-template",A.TemplateLetterPdf.Custom(t,snapshot,"تشرين الثاني 2026",123456,A.LetterFonts.Resolve(times,assets.Bold,logo)),n=>n==1);
+        var t=A.LetterTemplate.From(style,"اختبار القالب","يرجى صرف المبلغ (123456) لشهر {{الشهر}} من عام {{السنة}}.") with{FirstSigner="رئيس اللجنة\nاسم تجريبي\nمدير الحسابات",SecondSigner="",ThirdSigner="",Attachments="قائمة واحدة",Source="manual",BodyKashida="medium",SignatureHorizontalOffset=5,FontSizes=new(){{"body",13},{"signatures",10},{"attachments",11}}};
+        var letterFonts=A.LetterFonts.Resolve(times,assets.Bold,logo);
+        var savedPdf=A.TemplateLetterPdf.Custom(t,snapshot,"تشرين الثاني 2026",letterFonts);
+        Pdf("custom-template",savedPdf,n=>n==1);
+        using(var saved=PdfDocument.Open(savedPdf))
+        using(var editor=PdfDocument.Open(A.TemplateLetterPdf.LayoutPreview(t,"تشرين الثاني 2026",letterFonts,includeAccount:true))){
+            string TextOf(PdfDocument doc)=>string.Concat(doc.GetPages().SelectMany(p=>p.Letters).Select(l=>l.Value));
+            var printed=TextOf(saved);
+            check(printed==TextOf(editor) && printed.Contains(A.LetterTemplate.FormatNumbers("123456")) &&
+                !printed.Contains("مسودة"),"saved manual book matches editor and contains its written amount");
+        }
         foreach(var group in groups)Pdf("refund-"+group.Code,refund.Letter([group],style,A.LetterFonts.Resolve(times,assets.Bold,logo)),n=>n==1);
         var sheet=refund.ListSheet("اختبار");Pdf("refund-list",A.ReportPdf.Generate([sheet],assets,DateTime.UtcNow),n=>n==1);
         var split=Store.ActiveBatch(snapshot,"تشرين الثاني 2026")!;
