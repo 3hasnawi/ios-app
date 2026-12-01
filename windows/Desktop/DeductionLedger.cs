@@ -16,7 +16,7 @@ public partial class MainWindow
 
     static StackPanel LedgerLabel(string title,string symbol)
     {
-        var icon=Glyph(symbol);
+        var icon=Glyph(symbol,besideText:true);
         AlignBatchIcon(icon);
         var label=Text(title,12,true);
         label.TextTrimming=TextTrimming.CharacterEllipsis;

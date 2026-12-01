@@ -143,15 +143,16 @@ public partial class MainWindow : Window
         var text=new DisplayText{Text=s,FontWeight=bold?FontWeights.SemiBold:FontWeights.Normal,TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center};
         text.SetResourceReference(TextBlock.FontSizeProperty,Appearance.FontKey(size));return text;
     }
-    static TextBlock Glyph(string s,string? color=null){
-        var glyph=new TextBlock{Text=s,FlowDirection=FlowDirection.LeftToRight,FontWeight=FontWeights.Normal,FontFamily=(FontFamily)Application.Current.FindResource("FluentRegular"),FontSize=20,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(5,0,6,0)};
+    const double IconLabelGap=8;
+    static TextBlock Glyph(string s,string? color=null,bool besideText=false){
+        var glyph=new TextBlock{Text=s,FlowDirection=FlowDirection.LeftToRight,FontWeight=FontWeights.Normal,FontFamily=(FontFamily)Application.Current.FindResource("FluentRegular"),FontSize=20,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,besideText?IconLabelGap:0,0)};
         if(color!=null)glyph.Foreground=BrushOf(color);else glyph.SetResourceReference(TextBlock.ForegroundProperty,"TextFillColorSecondaryBrush");
         return glyph;
     }
     internal static Button ButtonFor(string title,Action click,string glyph="",bool primary=false,bool options=false)
     {
         var label=new StackPanel{Orientation=Orientation.Horizontal};if(glyph!=""){
-            var symbol=Glyph(glyph);
+            var symbol=Glyph(glyph,besideText:true);
             if(primary)symbol.SetResourceReference(TextBlock.ForegroundProperty,"DeskPrimaryText");
             label.Children.Add(symbol);
         }
@@ -885,6 +886,15 @@ public partial class MainWindow : Window
                            bounds.Left< -1 || bounds.Right>CanvasArea.ActualWidth+1)
                             throw new InvalidDataException("خرجت إحدى بطاقات الرئيسية عن المساحة المتاحة.");
                     }
+                }
+                foreach(var label in new[]{"إجمالي الاستقطاعات","مجموع كشف البنك","عدد المنتسبين","ضباط","مفوضون","مراتب","موظفون","عقود","الرواتب","الاستقطاعات","جهات التنفيذ"}){
+                    var pair=Controls<Panel>(CanvasArea).Single(p=>p is StackPanel or WrapPanel && p.Children.Count>=2 &&
+                        p.Children[0] is TextBlock glyph && glyph.FontFamily.Equals(FindResource("FluentRegular")) &&
+                        p.Children[1] is TextBlock caption && caption.Text==label);
+                    Rect InPair(UIElement element)=>element.TransformToAncestor(pair).TransformBounds(new Rect(element.RenderSize));
+                    var a=InPair(pair.Children[0]);var b=InPair(pair.Children[1]);
+                    if(Math.Max(a.Left-b.Right,b.Left-a.Right)<IconLabelGap-1)
+                        throw new InvalidDataException("تلاصق رمز الرئيسية وعنوانه: "+label);
                 }
                 CheckHomeFit();
                 void CheckReviewCards(){

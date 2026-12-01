@@ -14,9 +14,8 @@ public partial class MainWindow
 
     static StackPanel SettingsHeading(string title,string glyph)
     {
-        var icon=Glyph(glyph);AlignBatchIcon(icon);
+        var icon=Glyph(glyph,besideText:true);AlignBatchIcon(icon);
         icon.FontSize=icon.Width=icon.Height=icon.LineHeight=24;
-        icon.Margin=new Thickness(0,0,6,0);
         var heading=new StackPanel{Orientation=Orientation.Horizontal};
         heading.Children.Add(icon);heading.Children.Add(Text(title,16,true));
         return heading;

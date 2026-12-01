@@ -62,7 +62,6 @@ public partial class MainWindow
         icon.LineHeight=22;
         icon.LineStackingStrategy=LineStackingStrategy.BlockLineHeight;
         icon.TextAlignment=TextAlignment.Center;
-        icon.Margin=new Thickness(0);
         icon.VerticalAlignment=VerticalAlignment.Center;
     }
 
@@ -73,9 +72,10 @@ public partial class MainWindow
             if(shortTitle!=null)caption.Text=shortTitle;
             if(label.Children.Count>1 && label.Children[0] is TextBlock icon){
                 AlignBatchIcon(icon);
+                icon.Margin=new Thickness(0);
                 label.Children.Clear();
                 var content=new Grid();
-                content.ColumnDefinitions.Add(new(){Width=new GridLength(26)});
+                content.ColumnDefinitions.Add(new(){Width=new GridLength(icon.Width+IconLabelGap)});
                 content.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
                 icon.HorizontalAlignment=HorizontalAlignment.Left;
                 caption.TextAlignment=TextAlignment.Center;

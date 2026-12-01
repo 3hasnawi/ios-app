@@ -73,7 +73,7 @@ public partial class MainWindow
                 };
                 if(parts.HasFlag(ImportData.Salaries))impact+=$" يحتفظ التطبيق برواتب أحدث {Arabic.Eastern(Store.PayrollMonthLimit.ToString())} شهراً.";
                 feedback.Children.Clear();
-                feedback.Children.Add(Box(Column(Bar(Glyph(FluentIcons.Checkmark),Text(label+" · "+string.Join(" · ",counts),15,true)),Text(impact,14))));
+                feedback.Children.Add(Box(Column(Bar(Glyph(FluentIcons.Checkmark,besideText:true),Text(label+" · "+string.Join(" · ",counts),15,true)),Text(impact,14))));
                 preview=result;
                 review.Visibility=Visibility.Collapsed;
                 save.Visibility=Visibility.Visible;
@@ -81,7 +81,7 @@ public partial class MainWindow
             }catch(Exception error){
                 if(!dialog.IsVisible)return;
                 feedback.Children.Clear();
-                var icon=Glyph(FluentIcons.Warning);
+                var icon=Glyph(FluentIcons.Warning,besideText:true);
                 icon.SetResourceReference(TextBlock.ForegroundProperty,"SystemFillColorCautionBrush");
                 feedback.Children.Add(Box(Column(Bar(icon,Text("تعذّر استيراد البيانات المحددة",15,true)),Text(ImportFailure(error),14))));
                 review.IsEnabled=true;
@@ -96,7 +96,7 @@ public partial class MainWindow
         var actions=Bar(review,save,cancel);
         DockPanel.SetDock(actions,Dock.Bottom);
         layout.Children.Add(actions);
-        var heading=Bar(Glyph(FluentIcons.DocumentArrowDown),Text("استيراد ملف Excel",19,true));
+        var heading=Bar(Glyph(FluentIcons.DocumentArrowDown,besideText:true),Text("استيراد ملف Excel",19,true));
         layout.Children.Add(new ScrollViewer{Content=Column(heading,Box(inputs),feedback),VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
         dialog.Content=layout;
         return dialog.ShowDialog()==true?preview:null;

@@ -243,7 +243,7 @@
         <Grid.ColumnDefinitions><ColumnDefinition Width="22"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <ContentPresenter x:Name="MenuIcon" ContentSource="Icon" VerticalAlignment="Center" HorizontalAlignment="Center"/>
         <TextBlock x:Name="MenuCheck" Text="{x:Static local:FluentIcons.Checkmark}" FontFamily="{StaticResource FluentRegular}" FontWeight="Normal" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-        <ContentPresenter Grid.Column="1" ContentSource="Header" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+        <ContentPresenter Grid.Column="1" Margin="8,0,0,0" ContentSource="Header" VerticalAlignment="Center" RecognizesAccessKey="True"/>
         <TextBlock Grid.Column="2" Text="{TemplateBinding InputGestureText}" Margin="8,0,0,0" VerticalAlignment="Center"/>
       </Grid>
     </Grid>

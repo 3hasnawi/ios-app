@@ -123,7 +123,7 @@
           Background="{DynamicResource DeskSoft}" BorderBrush="{DynamicResource DeskLine}" BorderThickness="1" CornerRadius="7" Padding="10,0">
     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
       <TextBlock FontFamily="{StaticResource FluentRegular}" Text="{x:Static local:FluentIcons.CalendarMonth}" FontSize="16" VerticalAlignment="Center"/>
-      <local:DisplayText x:Name="LedgerPeriodText" Margin="6,0,0,0" VerticalAlignment="Center" FontSize="{DynamicResource UiFont16}"/>
+      <local:DisplayText x:Name="LedgerPeriodText" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="{DynamicResource UiFont16}"/>
     </StackPanel>
   </Border>
   <ComboBox x:Name="Period" MaxWidth="188" Tag="WorkingMonth" ItemTemplate="{StaticResource DisplayNumberItem}" Height="40" HorizontalAlignment="Left" VerticalAlignment="Center"

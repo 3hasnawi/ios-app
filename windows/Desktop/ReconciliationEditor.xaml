@@ -13,7 +13,7 @@
     <DockPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
       <Button DockPanel.Dock="Left" Content="إلغاء" IsCancel="True" Padding="20,7"/>
       <Button DockPanel.Dock="Right" HorizontalAlignment="Right" Background="{DynamicResource DeskPrimaryFill}" Foreground="{DynamicResource DeskPrimaryText}" Click="Save" IsDefault="True" Padding="18,7">
-        <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource FluentRegular}" Text="{x:Static local:FluentIcons.Save}" FontSize="13" Foreground="{DynamicResource DeskPrimaryText}" Margin="0,0,7,0"/><TextBlock Text="حفظ"/></StackPanel>
+        <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource FluentRegular}" Text="{x:Static local:FluentIcons.Save}" FontSize="13" Foreground="{DynamicResource DeskPrimaryText}" Margin="0,0,8,0"/><TextBlock Text="حفظ"/></StackPanel>
       </Button>
     </DockPanel>
     <ScrollViewer VerticalScrollBarVisibility="Auto">
