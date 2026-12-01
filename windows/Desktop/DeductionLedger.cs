@@ -70,14 +70,19 @@ public partial class MainWindow
         }
         Field("بحث في جميع الحقول",FluentIcons.Search,search,1.9);
         Field("جهة التنفيذ",FluentIcons.BuildingBank,agency,1.3);
-        monthFilter.Tag="WorkingMonth";
-        year.Margin=new Thickness(6,0,0,0);
-        foreach(var (picker,label) in new[]{(monthFilter,"شهر الاستقطاعات"),(year,"سنة الاستقطاعات")}){
-            picker.Height=Period.Height;
-            picker.ToolTip=label;
-            AutomationProperties.SetName(picker,label);
-            LedgerPeriodHost.Children.Add(picker);
-        }
+        Field("الشهر",FluentIcons.CalendarMonth,monthFilter,1);
+        Field("السنة",FluentIcons.CalendarLtr,year,.75);
+        var widths=tools.ColumnDefinitions.Select(c=>c.Width).ToArray();
+        tools.RowDefinitions.Add(new(){Height=GridLength.Auto});
+        tools.RowDefinitions.Add(new(){Height=GridLength.Auto});
+        tools.SizeChanged+=(_,_)=>{
+            bool compact=tools.ActualWidth<560*(1+appearance.Level*.05);
+            for(int i=0;i<tools.Children.Count;i++){
+                tools.ColumnDefinitions[i].Width=compact?(i<2?new GridLength(1,GridUnitType.Star):new GridLength(0)):widths[i];
+                Grid.SetRow(tools.Children[i],compact?i/2:0);
+                Grid.SetColumn(tools.Children[i],compact?i%2:i);
+            }
+        };
         export.Height=38;
         var title=HomeHeading("سجل القيود",export);
         var top=Box(Column(title,tools));
@@ -101,11 +106,12 @@ public partial class MainWindow
             column.ElementStyle=emphasis;
         }
         grid.RowHeight=double.NaN;grid.MinRowHeight=36;
-        void UpdateMonthColumn(){
+        void PeriodLabel(){
             var filters=Current();
+            LedgerPeriodText.Text=string.Join(" ",monthFilter.SelectedItem,year.SelectedItem);
             columns[nameof(Deduction.Month)].Visibility=filters.Year>0 && filters.Month>0?Visibility.Collapsed:Visibility.Visible;
         }
-        UpdateMonthColumn();
+        PeriodLabel();
         BindLedgerActions(gridView,nameColumn,columns[nameof(Deduction.Agency)],columns[nameof(Deduction.Reference)]);
         var rename=new MenuItem{Header="توحيد تسمية جهة التنفيذ"};
         rename.Click+=(_,_)=>Guard(()=>RenameAgency());
@@ -134,7 +140,7 @@ public partial class MainWindow
         void Changed(){
             query?.Cancel();generation++;offset=0;
             export.IsEnabled=previous.IsEnabled=next.IsEnabled=false;
-            UpdateMonthColumn();ledgerTotal.Text=ledgerPeople.Text=ledgerCount.Text="—";
+            PeriodLabel();ledgerTotal.Text=ledgerPeople.Text=ledgerCount.Text="—";
             gridView.ItemsSource=null;footer.Text="جارٍ تحميل القيود…";
             debounce.Stop();debounce.Start();
         }

@@ -119,7 +119,13 @@
     <Viewbox.RenderTransform><RotateTransform x:Name="SyncTransferRotation"/></Viewbox.RenderTransform>
     <TextBlock Text="{x:Static local:FluentIcons.ArrowSync}" FontFamily="{StaticResource FluentRegular}" FontSize="24" Foreground="{DynamicResource SystemFillColorSuccessBrush}" FlowDirection="LeftToRight"/>
   </Viewbox>
-  <StackPanel x:Name="LedgerPeriodHost" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed"/>
+  <Border x:Name="LedgerPeriodHeader" Height="40" VerticalAlignment="Center" Visibility="Collapsed"
+          Background="{DynamicResource DeskSoft}" BorderBrush="{DynamicResource DeskLine}" BorderThickness="1" CornerRadius="7" Padding="10,0">
+    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+      <TextBlock FontFamily="{StaticResource FluentRegular}" Text="{x:Static local:FluentIcons.CalendarMonth}" FontSize="16" VerticalAlignment="Center"/>
+      <local:DisplayText x:Name="LedgerPeriodText" Margin="6,0,0,0" VerticalAlignment="Center" FontSize="{DynamicResource UiFont16}"/>
+    </StackPanel>
+  </Border>
   <ComboBox x:Name="Period" MaxWidth="188" Tag="WorkingMonth" ItemTemplate="{StaticResource DisplayNumberItem}" Height="40" HorizontalAlignment="Left" VerticalAlignment="Center"
             ToolTip="شهر العمل" AutomationProperties.Name="شهر العمل" SelectionChanged="PeriodChanged"/>
 </Grid></Grid></Border>
