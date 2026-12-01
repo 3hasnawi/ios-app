@@ -521,7 +521,7 @@ public partial class MainWindow : Window
             var ink=glyph.TransformToAncestor(button).TransformBounds(drawing.Bounds);
             if(Math.Abs(ink.Left+ink.Width/2-button.ActualWidth/2)>1 ||
                Math.Abs(ink.Top+ink.Height/2-button.ActualHeight/2)>1)
-                throw new InvalidDataException("خرجت الأيقونة عن مركز زر "+AutomationProperties.GetName(button));
+                throw new InvalidDataException($"خرجت الأيقونة عن مركز زر {AutomationProperties.GetName(button)}: الرسم {ink}، الزر {button.RenderSize}، الرمز {glyph.RenderSize}");
         }
         void CheckNavigationRows(bool compact){
             UpdateLayout();

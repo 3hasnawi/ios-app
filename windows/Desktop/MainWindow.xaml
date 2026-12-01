@@ -51,7 +51,7 @@
               <Border Background="{TemplateBinding BorderBrush}" Height="20" CornerRadius="1.5"/>
               <Border x:Name="IconSlot" Grid.ColumnSpan="2" Width="32" Height="32" VerticalAlignment="Center" Margin="6,0" HorizontalAlignment="Left">
                 <local:CenteredIcon x:Name="NavigationGlyph" Text="{Binding Icon}" FontWeight="Normal" FlowDirection="LeftToRight" FontFamily="{StaticResource FluentRegular}"
-                           FontSize="21" VerticalAlignment="Center"/>
+                           FontSize="21" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
               </Border>
               <TextBlock x:Name="Label" Grid.ColumnSpan="2" Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}"
                          Margin="45,5,8,5" TextAlignment="Left" TextWrapping="Wrap" VerticalAlignment="Center"/>
@@ -64,7 +64,10 @@
             </Trigger>
             <Trigger Property="Tag" Value="Compact">
               <Setter TargetName="Label" Property="Visibility" Value="Collapsed"/>
-              <Setter TargetName="IconSlot" Property="HorizontalAlignment" Value="Center"/>
+              <Setter TargetName="IconSlot" Property="Width" Value="Auto"/>
+              <Setter TargetName="IconSlot" Property="Height" Value="Auto"/>
+              <Setter TargetName="IconSlot" Property="VerticalAlignment" Value="Stretch"/>
+              <Setter TargetName="IconSlot" Property="HorizontalAlignment" Value="Stretch"/>
               <Setter TargetName="IconSlot" Property="Margin" Value="0"/>
             </Trigger>
             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hover" Property="local:InterfaceMotion.Tint" Value="0.10"/></Trigger>
