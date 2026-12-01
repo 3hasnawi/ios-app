@@ -288,181 +288,199 @@ private struct CustomTransferLetterView: View {
     @AppStorage(CustomTransferTemplate.settingsKey) private var savedTemplateData = Data()
     @State private var editTemplateFromPreview = false
     @State private var editDataSnapshot = Data()
-    @State private var templateBeforeEditing: CustomTransferTemplate?
-    @State private var previewTemplateSnapshot: CustomTransferTemplate?
-    @State private var rebuildPreviewAfterEdit = false
+    @State private var enteringAmount = false
+    @State private var amountInput = ""
+    @State private var inputError: String?
+    private struct Request: Equatable {
+        let template: CustomTransferTemplate
+        let sourceKey: String
+        let amount: Int64?
+        let unavailable: Bool
+    }
+    @State private var displayed: Request?
     init(template: CustomTransferTemplate, monthName: String) {
         _template = State(initialValue: template)
         self.monthName = monthName
     }
     @Query private var months: [PayrollMonth]
-    @State private var manualAmount = ""
+    @State private var manualAmount: Int64?
     @State private var error: String?
     @State private var previewURL: URL?
-    @State private var snapshot = ""
-    @State private var working = false
     @State private var bankCache = BankStatementCache.shared
     private var month: PayrollMonth? { months.first { $0.name == monthName } }
     private var sourceKey: String {
         guard let month else { return "" }
         return "\(month.name)|\(String(describing: month.persistentModelID))|\(month.importedAt.timeIntervalSince1970)|\(bankCache.revision(for: month.name))"
     }
+    private var request: Request {
+        Request(template: template, sourceKey: sourceKey, amount: manualAmount,
+                unavailable: BackupManager.shared.isWorking || ImportCenter.shared.isBusy || StaffImportState.shared.isImporting)
+    }
     var body: some View {
-        List {
-            Section(tr("مراجعة الكتاب", "Review letter")) {
-                LabeledContent(tr("القالب", "Template"), value: template.title)
-                LabeledContent(tr("الشهر", "Month"), value: monthName.isEmpty ? "—" : monthName)
-                if !template.sourceName.isEmpty { LabeledContent(tr("البند", "Item"), value: template.sourceName) }
-                if !template.account.isEmpty { LabeledContent(tr("الحساب", "Account"), value: template.account).privacySensitive() }
-                if template.source == .manual {
-                    TextField(tr("المبلغ بالدينار", "Amount in dinars"), text: $manualAmount).keyboardType(.numberPad)
-                }
-            }
-            Section {
-                Button(tr("معاينة مسودة الكتاب", "Preview letter draft"), systemImage: "doc.text.magnifyingglass") { prepare() }
-                    .disabled(working || month == nil)
-                Text(tr("راجع النص والمبلغ والحساب والتواقيع في المعاينة قبل المشاركة. لا ينشئ الكتاب تحويلاً مصرفياً.", "Review the text, amount, account and signatures before sharing. The letter does not create a bank transfer."))
-                    .font(.footnote).foregroundStyle(.secondary)
+        Group {
+            if let url = previewURL, displayed == request {
+                PDFPreview(url: url)
+            } else if let error {
+                ContentUnavailableView(tr("تعذّر إعداد الكتاب", "Couldn't prepare letter"), systemImage: "doc", description: Text(error))
+            } else {
+                ProgressView(tr("جارٍ إعداد المعاينة…", "Preparing preview…"))
             }
         }
         .navigationTitle(template.title)
-        .overlay { if working { ProgressView().padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16)) } }
-        .alert(tr("تعذّر إعداد الكتاب", "Couldn't prepare letter"), isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
-            Button(tr("حسناً", "OK"), role: .cancel) { error = nil }
-        } message: { Text(error ?? "") }
-        .sheet(isPresented: Binding(get: { previewURL != nil }, set: { if !$0 { closePreview() } }), onDismiss: {
-            if rebuildPreviewAfterEdit {
-                rebuildPreviewAfterEdit = false
-                prepare()
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if template.source == .manual {
+                ToolbarItem(placement: .primaryAction) {
+                    Button(tr("مبلغ الكتاب", "Letter amount"), systemImage: "banknote") {
+                        amountInput = manualAmount.map { String($0) } ?? ""
+                        inputError = nil; enteringAmount = true
+                    }
+                }
             }
-        }) {
+            ToolbarItem(placement: .primaryAction) {
+                Button(tr("تعديل القالب", "Edit template"), systemImage: "pencil") {
+                    editDataSnapshot = savedTemplateData; editTemplateFromPreview = true
+                }.disabled(request.unavailable)
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button(tr("مشاركة PDF", "Share PDF"), systemImage: "square.and.arrow.up") {
+                    if let url = previewURL, displayed == request { ActivityShare.present([url]) }
+                }.disabled(previewURL == nil || displayed != request || request.unavailable || (template.source == .manual && manualAmount == nil))
+            }
+        }
+        .task(id: request) { await prepare(request) }
+        .onDisappear { closePreview() }
+        .sheet(isPresented: $enteringAmount) {
             NavigationStack {
-                if let url = previewURL {
-                    PDFPreview(url: url)
-                    .navigationTitle(tr("معاينة الكتاب", "Letter preview"))
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) { Button(tr("تم", "Done")) { closePreview() } }
-                        ToolbarItem(placement: .primaryAction) {
-                            Button(tr("تعديل القالب", "Edit template"), systemImage: "pencil") {
-                                editDataSnapshot = savedTemplateData
-                                templateBeforeEditing = template
-                                editTemplateFromPreview = true
-                            }.labelStyle(.iconOnly).disabled(template != previewTemplateSnapshot || sourceKey != snapshot)
-                        }
-                        ToolbarItem(placement: .primaryAction) {
-                            Button(tr("مشاركة PDF", "Share PDF"), systemImage: "square.and.arrow.up") { ActivityShare.present([url]) }
-                                .labelStyle(.iconOnly)
-                                .disabled(sourceKey != snapshot || template != previewTemplateSnapshot || BackupManager.shared.isWorking || ImportCenter.shared.isBusy || StaffImportState.shared.isImporting)
-                        }
-                    }
-                    .sheet(isPresented: $editTemplateFromPreview, onDismiss: {
-                        if let before = templateBeforeEditing, before != template {
-                            rebuildPreviewAfterEdit = true
-                            closePreview()
-                        }
-                        templateBeforeEditing = nil
-                    }) {
-                        NavigationStack {
-                            CustomTransferTemplateEditor(template: template, monthName: monthName) { updated in
-                                guard savedTemplateData == editDataSnapshot, !BackupManager.shared.isWorking,
-                                      !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting else {
-                                    throw CustomTransferTemplate.invalid(tr("تغيّرت البيانات؛ أعد فتح القالب.", "Data changed; reopen the template."))
-                                }
-                                var all = try CustomTransferTemplate.decode(savedTemplateData)
-                                guard let index = all.firstIndex(where: { $0.id == updated.id }) else {
-                                    throw CustomTransferTemplate.invalid(tr("لم يعد القالب موجوداً؛ لم تُحفظ التغييرات.", "The template no longer exists; changes were not saved."))
-                                }
-                                all[index] = updated
-                                savedTemplateData = try CustomTransferTemplate.encode(all)
-                                BackupManager.shared.markSettingChanged(CustomTransferTemplate.settingsKey)
-                                template = updated
-                                editTemplateFromPreview = false
-                            }
+                Form {
+                    TextField(tr("المبلغ بالدينار", "Amount in dinars"), text: $amountInput).keyboardType(.numberPad)
+                    if let inputError { Text(inputError).foregroundStyle(.red) }
+                }
+                .navigationTitle(tr("مبلغ الكتاب", "Letter amount")).navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button(tr("إلغاء", "Cancel")) { enteringAmount = false } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(tr("تطبيق", "Apply")) {
+                            let text = ArabicText.latinDigits(amountInput.trimmingCharacters(in: .whitespacesAndNewlines))
+                                .replacingOccurrences(of: "٬", with: ",")
+                            if text.isEmpty { manualAmount = nil }
+                            else if text.range(of: #"^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)$"#, options: .regularExpression) != nil,
+                                    let amount = Int64(text.replacingOccurrences(of: ",", with: "")), (1...9_007_199_254_740_991).contains(amount) {
+                                manualAmount = amount
+                            } else { inputError = tr("أدخل مبلغاً صحيحاً موجباً بالدينار.", "Enter a positive whole amount in dinars."); return }
+                            enteringAmount = false
                         }
                     }
+                }
+            }.presentationDetents([.medium])
+        }
+        .sheet(isPresented: $editTemplateFromPreview) {
+            NavigationStack {
+                CustomTransferTemplateEditor(template: template, monthName: monthName) { updated in
+                    var all = try CustomTransferTemplate.decode(savedTemplateData)
+                    guard savedTemplateData == editDataSnapshot, !request.unavailable,
+                          let index = all.firstIndex(where: { $0 == template }) else {
+                        throw CustomTransferTemplate.invalid(tr("تغيّرت البيانات؛ أعد فتح القالب.", "Data changed; reopen the template."))
+                    }
+                    all[index] = updated
+                    savedTemplateData = try CustomTransferTemplate.encode(all)
+                    BackupManager.shared.markSettingChanged(CustomTransferTemplate.settingsKey)
+                    if updated.source != .manual { manualAmount = nil }
+                    template = updated; editTemplateFromPreview = false
                 }
             }
         }
     }
+
     private func closePreview() {
         if let previewURL { try? FileManager.default.removeItem(at: previewURL.deletingLastPathComponent()) }
-        previewURL = nil
+        previewURL = nil; displayed = nil
     }
-    private func prepare() {
-        guard let month, !working, !BackupManager.shared.isWorking, !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting else { return }
-        let key = sourceKey, summaryData = month.itemSummaryData, manual = manualAmount, selected = template
-        working = true
-        Task {
-            defer { working = false }
+    private func prepare(_ input: Request) async {
+        guard !Task.isCancelled, request == input else { return }
+        closePreview(); error = nil
+        guard !input.unavailable else { return }
+        let selected = input.template
+        do {
+            if selected.source == .manual && input.amount == nil {
+                let monthLabel = monthName
+                let url = try await Task.detached(priority: .userInitiated) {
+                    try LetterTemplateQuickPreview.make(template: selected, month: monthLabel, awaitingAmount: true)
+                }.value
+                guard !Task.isCancelled && request == input else {
+                    try? FileManager.default.removeItem(at: url.deletingLastPathComponent()); return
+                }
+                displayed = input; previewURL = url; return
+            }
+            guard let month else { throw CustomTransferTemplate.invalid(tr("اختر شهر الكتاب.", "Choose the letter month.")) }
+            let summaryData = month.itemSummaryData
+            let bodyMonth = try TransferLetterCustomValues.bodyMonth(selected.bodyMonth, source: monthName)
+            let period = try TransferLetterPeriod(bodyMonth)
+            var amount: Double?
+            switch selected.source {
+            case .none: break
+            case .manual:
+                amount = input.amount.map { Double($0) }
+            case .payroll:
+                guard let summary = PayrollItems.decodeSummary(summaryData), let item = summary[selected.sourceName] else { throw CustomTransferTemplate.invalid(tr("بند الرواتب غير موجود في الشهر المختار.", "The payroll item is unavailable for this month.")) }
+                amount = item.total
+            case .execution:
+                let container = SharedModel.container
+                let (groups, missing) = try await TransferDataEngine(modelContainer: container).read(month: monthName)
+                let matching = groups.filter { $0.title == selected.sourceName }
+                guard matching.count == 1, (missing[selected.sourceName] ?? 0) == 0 else { throw CustomTransferTemplate.invalid(tr("الجهة غير متاحة أو لديها مبالغ ناقصة؛ راجع الاستقطاعات.", "The entity is unavailable or has incomplete amounts; review deductions.")) }
+                amount = matching[0].total
+            }
+            var values: [String: String] = [:]
+            let names = ["كانون الثاني", "شباط", "آذار", "نيسان", "أيار", "حزيران", "تموز", "آب", "أيلول", "تشرين الأول", "تشرين الثاني", "كانون الأول"]
+            values["الشهر"] = names[period.month - 1]; values["السنة"] = ReportSheet.easternDigits(String(period.year))
+            if let amount {
+                let numbers = try TransferWordValues.make(month: monthName, amount: amount, custom: .init(), requested: ["AMOUNT", "AMOUNT_WORDS"])
+                values["المبلغ"] = numbers["AMOUNT"].map(ReportSheet.easternDigits); values["المبلغ كتابة"] = numbers["AMOUNT_WORDS"]
+                guard selected.body.contains("{{المبلغ}}") || selected.body.contains("{{المبلغ كتابة}}") else { throw CustomTransferTemplate.invalid(tr("أضف حقل المبلغ إلى متن الكتاب.", "Add the amount field to the letter body.")) }
+            }
+            let account = ArabicText.latinDigits(selected.account).uppercased().filter { !$0.isWhitespace && $0 != "-" }
+            if !account.isEmpty {
+                guard TransferRules.validIBAN(account) || (account.count == 15 && account.allSatisfy({ $0.isASCII && $0.isNumber })) else { throw CustomTransferTemplate.invalid(tr("رقم الحساب غير صالح؛ أدخل IBAN عراقياً صحيحاً أو حساباً محلياً من ١٥ رقماً.", "Enter a valid Iraqi IBAN or a 15-digit local account.")) }
+                guard selected.body.contains("{{الحساب}}") else { throw CustomTransferTemplate.invalid(tr("أضف حقل الحساب إلى متن الكتاب أو أزل الحساب المرتبط.", "Add the account field to the body or remove the linked account.")) }
+                values["الحساب"] = account
+            }
+            var formattedTemplate = selected
+            formattedTemplate.body = CustomTransferTemplate.formatBodyNumbers(selected.body)
+            let body = try formattedTemplate.render(values)
+            let required = [selected.header, selected.number, selected.recipient, selected.subject, body, selected.footer]
+            guard required.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { throw CustomTransferTemplate.invalid(tr("أكمل الترويسة والعدد والجهة والموضوع والمتن والنسخة منه إلى.", "Complete the header, reference, recipient, subject, body and copies.")) }
+            let dates = try LetterIssueDates(template: selected)
+            let date = dates.outgoing
+            let signatures = try CustomTransferTemplate.signatureCells([selected.firstSigner, selected.secondSigner, selected.thirdSigner], date: dates.committee)
+            var blocks: [TransferWordDocument.Block] = [
+                .paragraph(.init(text: CustomTransferTemplate.formatBodyNumbers(selected.header), font: "Times New Roman", halfPoints: selected.halfPoints(.header, default: 32), bold: true)),
+                .paragraph(.init(text: TransferWordGroupDraft.referenceText(number: ReportSheet.easternDigits(selected.number), date: date, adaptivePDF: true), font: "Times New Roman", halfPoints: selected.halfPoints(.reference, default: 30), bold: true)),
+                .paragraph(.init(text: "إلى / " + CustomTransferTemplate.formatBodyNumbers(selected.recipient), font: "Arial", halfPoints: selected.halfPoints(.recipient, default: 32), bold: true, centered: true)),
+                .paragraph(.init(text: "م / " + CustomTransferTemplate.formatBodyNumbers(selected.subject), font: "Arial", halfPoints: selected.halfPoints(.subject, default: 32), bold: true, centered: true)),
+                .paragraph(TransferWordGroupDraft.bodyParagraph(body, template: selected))
+            ]
+            if let attachments = selected.attachmentParagraph {
+                blocks.append(.paragraph(.init(text: attachments, halfPoints: selected.halfPoints(.attachments, default: 22))))
+            }
+            blocks.append(.table(.init(headers: [], rows: [signatures], font: "Times New Roman", halfPoints: selected.halfPoints(.signatures, default: 32), columnWeights: [1, 1, 1], showBorders: false)))
+            blocks.append(.paragraph(.init(text: TransferWordGroupDraft.footerWritingSpace(CustomTransferTemplate.formatBodyNumbers(selected.footer), adaptivePDF: true), halfPoints: selected.halfPoints(.footer, default: 24), bold: true)))
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("custom-letter-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let url = dir.appendingPathComponent("كتاب مخصص.pdf")
             do {
-                let bodyMonth = try TransferLetterCustomValues.bodyMonth(selected.bodyMonth, source: monthName)
-                let period = try TransferLetterPeriod(bodyMonth)
-                var amount: Double?
-                switch selected.source {
-                case .none: break
-                case .manual:
-                    let clean = ArabicText.latinDigits(manual).replacingOccurrences(of: ",", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !clean.isEmpty, clean.allSatisfy({ $0.isASCII && $0.isNumber }), let value = Double(clean) else { throw CustomTransferTemplate.invalid(tr("أدخل مبلغاً صحيحاً.", "Enter a valid amount.")) }
-                    amount = value
-                case .payroll:
-                    guard let summary = PayrollItems.decodeSummary(summaryData), let item = summary[selected.sourceName] else { throw CustomTransferTemplate.invalid(tr("بند الرواتب غير موجود في الشهر المختار.", "The payroll item is unavailable for this month.")) }
-                    amount = item.total
-                case .execution:
-                    let container = SharedModel.container
-                    let (groups, missing) = try await TransferDataEngine(modelContainer: container).read(month: monthName)
-                    let matching = groups.filter { $0.title == selected.sourceName }
-                    guard matching.count == 1, (missing[selected.sourceName] ?? 0) == 0 else { throw CustomTransferTemplate.invalid(tr("الجهة غير متاحة أو لديها مبالغ ناقصة؛ راجع الاستقطاعات.", "The entity is unavailable or has incomplete amounts; review deductions.")) }
-                    amount = matching[0].total
-                }
-                var values: [String: String] = [:]
-                let names = ["كانون الثاني", "شباط", "آذار", "نيسان", "أيار", "حزيران", "تموز", "آب", "أيلول", "تشرين الأول", "تشرين الثاني", "كانون الأول"]
-                values["الشهر"] = names[period.month - 1]; values["السنة"] = ReportSheet.easternDigits(String(period.year))
-                if let amount {
-                    let numbers = try TransferWordValues.make(month: monthName, amount: amount, custom: .init(), requested: ["AMOUNT", "AMOUNT_WORDS"])
-                    values["المبلغ"] = numbers["AMOUNT"].map(ReportSheet.easternDigits); values["المبلغ كتابة"] = numbers["AMOUNT_WORDS"]
-                    guard selected.body.contains("{{المبلغ}}") || selected.body.contains("{{المبلغ كتابة}}") else { throw CustomTransferTemplate.invalid(tr("أضف حقل المبلغ إلى متن الكتاب.", "Add the amount field to the letter body.")) }
-                }
-                let account = ArabicText.latinDigits(selected.account).uppercased().filter { !$0.isWhitespace && $0 != "-" }
-                if !account.isEmpty {
-                    guard TransferRules.validIBAN(account) || (account.count == 15 && account.allSatisfy({ $0.isASCII && $0.isNumber })) else { throw CustomTransferTemplate.invalid(tr("رقم الحساب غير صالح؛ أدخل IBAN عراقياً صحيحاً أو حساباً محلياً من ١٥ رقماً.", "Enter a valid Iraqi IBAN or a 15-digit local account.")) }
-                    guard selected.body.contains("{{الحساب}}") else { throw CustomTransferTemplate.invalid(tr("أضف حقل الحساب إلى متن الكتاب أو أزل الحساب المرتبط.", "Add the account field to the body or remove the linked account.")) }
-                    values["الحساب"] = account
-                }
-                var formattedTemplate = selected
-                formattedTemplate.body = CustomTransferTemplate.formatBodyNumbers(selected.body)
-                let body = try formattedTemplate.render(values)
-                let required = [selected.header, selected.number, selected.recipient, selected.subject, body, selected.footer]
-                guard required.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { throw CustomTransferTemplate.invalid(tr("أكمل الترويسة والعدد والجهة والموضوع والمتن والنسخة منه إلى.", "Complete the header, reference, recipient, subject, body and copies.")) }
-                let dates = try LetterIssueDates(template: selected)
-                let date = dates.outgoing
-                let signatures = try CustomTransferTemplate.signatureCells([selected.firstSigner, selected.secondSigner, selected.thirdSigner], date: dates.committee)
-                var blocks: [TransferWordDocument.Block] = [
-                    .paragraph(.init(text: CustomTransferTemplate.formatBodyNumbers(selected.header), font: "Times New Roman", halfPoints: selected.halfPoints(.header, default: 32), bold: true)),
-                    .paragraph(.init(text: TransferWordGroupDraft.referenceText(number: ReportSheet.easternDigits(selected.number), date: date, adaptivePDF: true), font: "Times New Roman", halfPoints: selected.halfPoints(.reference, default: 30), bold: true)),
-                    .paragraph(.init(text: "إلى / " + CustomTransferTemplate.formatBodyNumbers(selected.recipient), font: "Arial", halfPoints: selected.halfPoints(.recipient, default: 32), bold: true, centered: true)),
-                    .paragraph(.init(text: "م / " + CustomTransferTemplate.formatBodyNumbers(selected.subject), font: "Arial", halfPoints: selected.halfPoints(.subject, default: 32), bold: true, centered: true)),
-                    .paragraph(TransferWordGroupDraft.bodyParagraph(body, template: selected))
-                ]
-                if let attachments = selected.attachmentParagraph {
-                    blocks.append(.paragraph(.init(text: attachments, halfPoints: selected.halfPoints(.attachments, default: 22))))
-                }
-                blocks.append(.table(.init(headers: [], rows: [signatures], font: "Times New Roman", halfPoints: selected.halfPoints(.signatures, default: 32), columnWeights: [1, 1, 1], showBorders: false)))
-                blocks.append(.paragraph(.init(text: TransferWordGroupDraft.footerWritingSpace(CustomTransferTemplate.formatBodyNumbers(selected.footer), adaptivePDF: true), halfPoints: selected.halfPoints(.footer, default: 24), bold: true)))
-                let dir = FileManager.default.temporaryDirectory.appendingPathComponent("custom-letter-\(UUID().uuidString)", isDirectory: true)
-                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                let url = dir.appendingPathComponent("كتاب مخصص.pdf")
-                do {
-                    try TransferAdaptivePDF.write(blocks: blocks, destination: url, sakkalBold: nil, group: false,
-                        signatureOffset: selected.signatureVerticalOffset ?? 0, signatureHorizontalOffset: selected.signatureHorizontalOffset ?? 0, template: selected)
-                    var checks: [String] = []
-                    if selected.body.contains("{{المبلغ}}"), let value = values["المبلغ"] { checks.append(value) }
-                    if !account.isEmpty { checks.append(account) }
-                    try TransferAdaptivePDF.verify(url, required: checks)
-                    guard sourceKey == key, !BackupManager.shared.isWorking, !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting else { throw CustomTransferTemplate.invalid(tr("تغيّرت البيانات أثناء إعداد الكتاب؛ أعد المحاولة.", "Data changed while preparing the letter; try again.")) }
-                    snapshot = key; previewTemplateSnapshot = selected; previewURL = url
-                } catch { try? FileManager.default.removeItem(at: dir); throw error }
-            } catch { self.error = error.localizedDescription }
+                try TransferAdaptivePDF.write(blocks: blocks, destination: url, sakkalBold: nil, group: false,
+                    signatureOffset: selected.signatureVerticalOffset ?? 0, signatureHorizontalOffset: selected.signatureHorizontalOffset ?? 0, template: selected)
+                var checks: [String] = []
+                if selected.body.contains("{{المبلغ}}"), let value = values["المبلغ"] { checks.append(value) }
+                if !account.isEmpty { checks.append(account) }
+                try TransferAdaptivePDF.verify(url, required: checks)
+                try Task.checkCancellation()
+                guard request == input else { throw CancellationError() }
+                displayed = input; previewURL = url
+            } catch { try? FileManager.default.removeItem(at: dir); throw error }
+        } catch {
+            if !Task.isCancelled && request == input { self.error = error.localizedDescription }
         }
     }
 }

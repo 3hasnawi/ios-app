@@ -55,3 +55,20 @@ precondition(split.complete && split.rows.first { $0.title == a.group.title }?.c
 let stale = try match(batch, stale: true)
 precondition(!stale.complete)
 print("Passed cash and exclusions, explicit links, missing and duplicate with zero net difference, split and stale revision")
+
+let original = SavedExecutionAccount(entity: "جهة اختبار ألف", iban: "IQ45TEST023000000000031", branch: "فرع تجريبي", swift: "TESTIQBA023")
+let secondIBAN = "IQ18TEST023000000000032"
+let suggestion = BeneficiaryDirectory.recognize(secondIBAN, accounts: [original])
+precondition(suggestion?.name == original.branch && suggestion?.swift == original.swift)
+precondition(BeneficiaryDirectory.recognize("IQ26TEST024000000000032", accounts: [original]) == nil)
+precondition(BeneficiaryDirectory.recognize(String(secondIBAN.dropLast()) + "9", accounts: [original]) == nil)
+let conflict = SavedExecutionAccount(entity: "جهة جيم", iban: original.iban, branch: "فرع آخر", swift: original.swift)
+precondition(BeneficiaryDirectory.recognize(secondIBAN, accounts: [original, conflict]) == nil)
+var second = SavedExecutionAccount(entity: "جهة اختبار باء", iban: secondIBAN, branch: original.branch, swift: original.swift)
+let added = try BeneficiaryDirectory.adding(second, to: [original])
+let restored = try JSONDecoder().decode([SavedExecutionAccount].self, from: JSONEncoder().encode(added))
+precondition(restored.count == 2 && restored[1].iban == secondIBAN && restored[1].swift == original.swift)
+precondition((try? BeneficiaryDirectory.adding(second, to: restored)) == nil)
+second.localAccount = "023000000000099"
+precondition((try? BeneficiaryDirectory.adding(second, to: [original])) == nil)
+print("Passed beneficiary entry, backup fields, branch recognition, conflicts and local account checks")

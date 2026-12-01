@@ -21,6 +21,7 @@ rules = [
     section("FoodContractReport", "nonisolated enum FoodContractReport", "    static func applies") + "}",
     section("TransferLetterFigures", "nonisolated struct TransferLetterFigures", "@ModelActor"),
     section("ExecutionAccounts", "nonisolated struct SavedExecutionAccount", "nonisolated enum ExecutionAccountStore"),
+    section("ExecutionAccounts", "nonisolated enum BeneficiaryDirectory", "private struct AddBeneficiaryAccountView"),
     section("TransferFiles", "nonisolated enum TransferCategory", "@ModelActor"),
     section("TransferLetterDraftView", "nonisolated enum TransferLetterDraftKind", "struct TransferLetterDraftView"),
     section("TransferDraftCoverage", "nonisolated struct TransferDraftRevision", "@MainActor"),
