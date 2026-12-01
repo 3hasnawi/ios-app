@@ -53,9 +53,7 @@ public partial class MainWindow
         var custom=Store.LetterLibrary(s);
         var table=GridView(("الكتاب المخصص","Title",1));
         table.ItemsSource=custom;
-        A.LetterTemplate? Selected()=>table.SelectedItem as A.LetterTemplate;
-        void Preview(){
-            if(Selected() is not {} template)return;
+        void Preview(A.LetterTemplate template){
             decimal? amount=null;
             bool AmountReady(){
                 if(template.Source!="manual" || amount.HasValue)return true;
@@ -75,30 +73,31 @@ public partial class MainWindow
         }
         var create=ButtonFor("إنشاء كتاب مخصص",()=>EditTransferTemplate(s,month,"custom",new A.LetterTemplate{Title="كتاب مخصص"}),FluentIcons.Add,true);
         AddBatchAction(TransferActions,create,"كتاب جديد");
-        var options=OptionsButton(menu=>{
-            if(Selected() is not {} t)return;
-            MenuAction(menu,"تعديل الكتاب",()=>EditTransferTemplate(s,month,"custom",t));
+        var menu=new ContextMenu();
+        menu.Opened+=(_,_)=>{
+            menu.Items.Clear();
+            if(menu.PlacementTarget is not DataGridRow {Item:A.LetterTemplate t})return;
+            table.SelectedItem=t;
+            MenuAction(menu,"تعديل القالب",()=>EditTransferTemplate(s,month,"custom",t));
             MenuAction(menu,"نسخ الكتاب",()=>EditTransferTemplate(s,month,"custom",t with{Id=Guid.NewGuid(),Title=t.Title+" (نسخة)"}));
             MenuAction(menu,"حذف الكتاب",()=>{
                 if(Form("حذف القالب",Text(t.Title)))_=Working(()=>store.SaveLetterTemplate(s,null,t,true),"حُذف القالب.",()=>ShowPage(CustomBooks));
             });
-        });
-        AddBatchAction(TransferActions,options);
-        var preview=TransferIcon("معاينة الكتاب المحدد",FluentIcons.Eye,Preview);
-        TransferIcons.Children.Add(preview);
-        void Selection(){
-            var selected=Selected();
-            options.IsEnabled=preview.IsEnabled=selected!=null;
-            selectedCustomBook=selected?.Id;
-        }
+        };
+        var rowStyle=new Style(typeof(DataGridRow),table.RowStyle??(Style?)table.TryFindResource(typeof(DataGridRow)));
+        rowStyle.Setters.Add(new Setter(ContextMenuProperty,menu));table.RowStyle=rowStyle;
         table.MouseDoubleClick+=(_,e)=>{
             if(e.ChangedButton!=System.Windows.Input.MouseButton.Left || e.OriginalSource is not DependencyObject hit ||
                 ItemsControl.ContainerFromElement(table,hit) is not DataGridRow {Item:A.LetterTemplate book})return;
-            table.SelectedItem=book;e.Handled=true;Preview();
+            table.SelectedItem=book;e.Handled=true;Preview(book);
         };
-        table.SelectionChanged+=(_,_)=>Selection();
+        table.PreviewKeyDown+=(_,e)=>{
+            if(e.Key!=System.Windows.Input.Key.Enter || table.SelectedItem is not A.LetterTemplate book)return;
+            e.Handled=true;Preview(book);
+        };
+        table.SelectionChanged+=(_,_)=>selectedCustomBook=(table.SelectedItem as A.LetterTemplate)?.Id;
         if(custom.Count>0)table.SelectedItem=custom.FirstOrDefault(t=>t.Id==selectedCustomBook)??custom[0];
-        Selection();CanvasArea.Children.Add(table);
+        CanvasArea.Children.Add(table);
         if(custom.Count==0){var empty=Text("لا توجد كتب مخصصة.");empty.HorizontalAlignment=HorizontalAlignment.Center;empty.IsHitTestVisible=false;CanvasArea.Children.Add(empty);}
     }
     async void EditTransferTemplate(A.BackupSnapshot s,string month,string kind,A.LetterTemplate? initial=null){

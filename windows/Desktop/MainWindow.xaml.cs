@@ -578,7 +578,7 @@ public partial class MainWindow : Window
                 Click(TransferTabs,CustomBooks);await workPageLoad;
                 FindAction(TransferActions,"إنشاء كتاب مخصص");
                 if(page!=CustomBooks || !Controls<DataGrid>(CanvasArea).Any() ||
-                    !Controls<Button>(TransferIcons).Any(b=>AutomationProperties.GetName(b)=="معاينة الكتاب المحدد"))
+                    TransferActions.Children.Count!=1 || TransferIcons.Children.Count!=0)
                     throw new InvalidDataException("لم يُفتح قسم الكتب المخصصة في صفحة التحويلات.");
                 Click(TransferTabs,CurrentTransfers);await workPageLoad;
             }else if(name is CurrentTransfers or DeferredTransfers){

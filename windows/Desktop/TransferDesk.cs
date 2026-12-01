@@ -209,7 +209,6 @@ public partial class MainWindow
             var bankGroup=g is A.TransferGroup.Rafidain or A.TransferGroup.OtherBanks;
             var marker=(held?"deferred":"current")+"|group|"+System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(g.ToString());
             dateField.Visibility=bankGroup?Visibility.Visible:Visibility.Collapsed;
-            fields.ColumnDefinitions[1].Width=bankGroup?new GridLength(1,GridUnitType.Star):GridLength.Auto;
             var rows=plan.Entries.Where(e=>e.Group==g).ToArray();
             bool branch=g==A.TransferGroup.Anbar;
             body.Children.Clear();
@@ -223,8 +222,8 @@ public partial class MainWindow
 
             bool coverage=!held && g==A.TransferGroup.Unresolved;
             if(summaryHost.Children.Count>1)summaryHost.Children.RemoveAt(1);
-            summary.Visibility=dateField.Visibility=coverage?Visibility.Collapsed:Visibility.Visible;
-            Grid.SetColumnSpan(groupField,coverage?2:1);
+            summary.Visibility=coverage?Visibility.Collapsed:Visibility.Visible;
+            Grid.SetColumnSpan(groupField,bankGroup?1:2);
             info.ClearValue(TextBlock.ForegroundProperty);
             if(coverage){
                 body.Children.Clear();
