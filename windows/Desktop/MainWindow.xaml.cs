@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -61,12 +62,27 @@ public partial class MainWindow : Window
 
     void SetSubpageBack(Action back){subpageBack=back;UpdateBackButton();}
 
-    void BackClick(object sender,RoutedEventArgs e)
+    void BackClick(object sender,RoutedEventArgs e)=>NavigateBack();
+
+    void NavigateBack()
     {
         if(busy)return;
         if(SearchIsOpen){CloseKeyboardSearch();return;}
         if(subpageBack!=null){Guard(subpageBack);return;}
         if(pageHistory.TryPop(out var previous))ShowPage(previous,goingBack:true);
+    }
+
+    void HandleBackKey(object sender,KeyEventArgs e)
+    {
+        if(e.Key is not (Key.Back or Key.Escape) || e.KeyboardDevice.Modifiers!=ModifierKeys.None ||
+           busy || !BackButton.IsEnabled)return;
+        for(var item=e.OriginalSource as DependencyObject;item!=null;item=ElementTree.Parent(item)){
+            if(item is MenuBase or System.Windows.Interop.HwndHost ||
+               item is ComboBox {IsDropDownOpen:true} or DatePicker {IsDropDownOpen:true})return;
+            if(e.Key==Key.Back && item is (TextBoxBase or PasswordBox or ComboBox {IsEditable:true} or DataGridCell {IsEditing:true}))return;
+        }
+        e.Handled=true;
+        if(!e.IsRepeat)NavigateBack();
     }
 
     void OpenKeyboardSearch()
@@ -105,8 +121,8 @@ public partial class MainWindow : Window
         debounce.Tick+=async (_,_)=>{debounce.Stop();await LoadGrid();};
         PreviewKeyDown+=(_,e)=>{
             if(e.Key==Key.K && Keyboard.Modifiers==ModifierKeys.Control && !busy){OpenKeyboardSearch();e.Handled=true;}
-            else if(e.Key==Key.Escape && SearchIsOpen){CloseKeyboardSearch();e.Handled=true;}
         };
+        KeyDown+=HandleBackKey;
         Loaded+=async (_,_)=>{
             Guard(()=>{store.UpgradeIndex();Reload();initializing=false;ShowPage("الرئيسية");});
             if(store.Active is {} revision){
@@ -399,6 +415,8 @@ public partial class MainWindow : Window
         Button FindAction(DependencyObject root,string label)=>Controls<Button>(root).FirstOrDefault(b=>AutomationProperties.GetName(b)==label)
             ??throw new InvalidDataException("زر غير موجود في مسار الاختبار: "+label);
         void Click(DependencyObject root,string label)=>FindAction(root,label).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        void PressKey(UIElement source,Key key)=>source.RaiseEvent(new KeyEventArgs(
+            Keyboard.PrimaryDevice,PresentationSource.FromVisual(this)!,Environment.TickCount,key){RoutedEvent=Keyboard.KeyDownEvent});
         BatchToolbarGrid CheckBatchToolbar(params string[] requiredActions){
             UpdateLayout();
             var toolbar=Controls<BatchToolbarGrid>(CanvasArea).Single();
@@ -515,6 +533,9 @@ public partial class MainWindow : Window
                 if(order.Contains("الإعدادات") || order.Last()!=DirectoryName || order[^2]!=ArchiveName || order.IndexOf(DeductionsName)!=1)throw new InvalidDataException("ترتيب قسم الاستقطاعات غير صحيح.");
                 Click(Nav,DeductionsName);
                 CheckBackPosition(true);
+                PressKey(BackButton,Key.Back);
+                if(page!="الرئيسية" || BackButton.IsEnabled)throw new InvalidDataException("تعذّر الرجوع إلى الرئيسية بمفتاح الحذف.");
+                Click(Nav,DeductionsName);
                 CheckNavigationRows(SidebarCollapsed);
                 int latest=store.Find(new()).Select(d=>d.Period).DefaultIfEmpty().Max();
                 if(Current().Year!=latest/100 || Current().Month!=latest%100 || Current().Agency!="")
@@ -607,7 +628,10 @@ public partial class MainWindow : Window
                     OpenKeyboardSearch();
                     CheckBackPosition(true);
                     if(!SearchIsOpen)throw new InvalidDataException("تعذّر فتح البحث من الدفعة.");
-                    BackButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    var searchInput=Controls<TextBox>(SearchLayer).Single();
+                    PressKey(searchInput,Key.Back);
+                    if(!SearchIsOpen)throw new InvalidDataException("أغلق مفتاح الحذف البحث أثناء تحرير النص.");
+                    PressKey(searchInput,Key.Escape);
                     if(SearchIsOpen || !group.IsVisible || page!=CurrentTransfers)throw new InvalidDataException("تعذّر الرجوع إلى الدفعة من البحث.");
                     group.SelectedIndex=(int)SalaryDesktop.Core.TransferGroup.Anbar;
                     if(Controls<Button>(TransferActions).Any(b=>AutomationProperties.GetName(b)=="CSV"))throw new InvalidDataException("ظهر زر CSV لمجموعة الكتب المنفردة.");
