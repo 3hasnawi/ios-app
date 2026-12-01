@@ -96,7 +96,7 @@ public partial class MainWindow
         var nameColumn=columns[nameof(Deduction.Name)];
         var amountColumn=columns[nameof(Deduction.Value)];
         grid=gridView;grid.CanUserSortColumns=false;
-        var cellText=new Style(typeof(TextBlock));
+        var cellText=new Style(typeof(TextBlock),nameColumn.ElementStyle);
         cellText.Setters.Add(new Setter(TextBlock.TextWrappingProperty,TextWrapping.Wrap));
         cellText.Setters.Add(new Setter(FrameworkElement.MarginProperty,new Thickness(5,4,5,4)));
         foreach(DataGridTextColumn col in grid.Columns)col.ElementStyle=cellText;

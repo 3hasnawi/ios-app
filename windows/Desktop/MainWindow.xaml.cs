@@ -207,7 +207,9 @@ public partial class MainWindow : Window
     static StackPanel Column(params UIElement[] items){var p=new StackPanel();foreach(var i in items)p.Children.Add(i);return p;}
     static DataGrid GridView(params (string Title,string Field,double Width)[] cols)
     {
-        var g=new DataGrid();foreach(var c in cols)g.Columns.Add(new DataGridTextColumn{Header=c.Title,Binding=new Binding(c.Field){Mode=BindingMode.OneWay,Converter=(DisplayNumberConverter)Application.Current.FindResource("NumeralConverter")},Width=new DataGridLength(c.Width,DataGridLengthUnitType.Star),MinWidth=65});return g;
+        var g=new DataGrid();
+        var textStyle=(Style)g.FindResource("GridValueText");
+        foreach(var c in cols)g.Columns.Add(new DataGridTextColumn{ElementStyle=textStyle,Header=c.Title,Binding=new Binding(c.Field){Mode=BindingMode.OneWay,Converter=(DisplayNumberConverter)Application.Current.FindResource("NumeralConverter")},Width=new DataGridLength(c.Width,DataGridLengthUnitType.Star),MinWidth=65});return g;
     }
     void PeriodChanged(object s,SelectionChangedEventArgs e){if(!initializing&&!busy&&page!=DirectoryName)ShowPage(page);}
     void ShowPage(string name,Review? review=null,bool goingBack=false)
@@ -566,6 +568,22 @@ public partial class MainWindow : Window
                     if(displayed.FontFamily.Source!="Arial")
                         throw new InvalidDataException("خط بيانات جدول الاستقطاعات يجب أن يكون Arial.");
                 }
+                var oldSelection=grid.SelectedItem;
+                try{
+                    foreach(string mode in new[]{"dark","light"}){
+                        (appearance with {Theme=mode}).Apply();
+                        foreach(bool select in new[]{false,true}){
+                            grid.SelectedItem=select?firstRow:null;
+                            var nameColumn=grid.Columns.Single(c=>Equals(c.Header,"الاسم"));
+                            grid.ScrollIntoView(firstRow,nameColumn);
+                            await Dispatcher.InvokeAsync(UpdateLayout,DispatcherPriority.ApplicationIdle);
+                            var expected=(SolidColorBrush)FindResource(select?"DeskSelectedText":"DeskInk");
+                            if(nameColumn.GetCellContent(firstRow) is not TextBlock {Foreground:SolidColorBrush ink} ||
+                               ink.Color!=expected.Color)
+                                throw new InvalidDataException("لون اسم المنتسب لا يتبع مظهر الصف وتحديده.");
+                        }
+                    }
+                }finally{grid.SelectedItem=oldSelection;appearance.Apply();}
                 const string account="IQ00TEST00000000000001";
                 if(FieldCopy.ValueAt(new TextBox{Text=account})!=account ||
                    FieldCopy.ValueAt(new DisplayText{Text="٠٠١٢٣"} )!=DisplayNumerals.Format("٠٠١٢٣"))

@@ -317,6 +317,9 @@
     </ControlTemplate></Setter.Value></Setter>
   </Style>
   <Style TargetType="DataGridColumnHeader"><Setter Property="FontFamily" Value="{StaticResource InterfaceFontFamily}"/><Setter Property="Foreground" Value="{DynamicResource DeskInk}"/><Setter Property="Background" Value="{DynamicResource DeskSoft}"/><Setter Property="Padding" Value="8,4"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="BorderThickness" Value="0,0,0,1"/><Setter Property="BorderBrush" Value="{DynamicResource DeskLine}"/></Style>
+  <Style x:Key="GridValueText" TargetType="TextBlock" BasedOn="{x:Static DataGridTextColumn.DefaultElementStyle}">
+    <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=DataGridCell}}"/>
+  </Style>
   <Style TargetType="DataGridCell"><Setter Property="BorderThickness" Value="0"/><Setter Property="FontFamily" Value="Arial"/><Setter Property="Foreground" Value="{DynamicResource DeskInk}"/><Setter Property="Padding" Value="7,3"/><Setter Property="VerticalContentAlignment" Value="Center"/>
     <Style.Triggers>
       <DataTrigger Binding="{Binding IsMouseOver,RelativeSource={RelativeSource AncestorType=DataGridRow}}" Value="True"><Setter Property="Background" Value="{DynamicResource DeskSoft}"/></DataTrigger>

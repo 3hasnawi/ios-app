@@ -52,7 +52,7 @@ public partial class MainWindow
     void DeductionReviewDetails(string title,List<DeductionReviewLine> rows)
     {
         var table=GridView(("المنتسب","Name",1.4),("الجهة","Agency",1.4),("رقم وتاريخ الإضبارة","Reference",1.3),("السابق","Before",1),("الحالي","After",1));
-        if(rows.Any(r=>r.Copies>1))table.Columns.Add(new DataGridTextColumn{Header="عدد القيود",Binding=new System.Windows.Data.Binding("Copies")});
+        if(rows.Any(r=>r.Copies>1))table.Columns.Add(new DataGridTextColumn{ElementStyle=(Style)table.FindResource("GridValueText"),Header="عدد القيود",Binding=new System.Windows.Data.Binding("Copies")});
         table.ItemsSource=rows.OrderByDescending(r=>Math.Abs(r.After-(r.Before??0))).ThenBy(r=>r.Name).ToList();
         new Window{Owner=this,Title=title,Width=Math.Min(930,SystemParameters.WorkArea.Width*.9),
             Height=Math.Min(550,SystemParameters.WorkArea.Height*.85),WindowStartupLocation=WindowStartupLocation.CenterOwner,
