@@ -269,7 +269,10 @@ public partial class MainWindow : Window
         BrandMark.Width=BrandMark.Height=compact?32:40;
         BrandCaption.Visibility=compact?Visibility.Collapsed:Visibility.Visible;
         SidePanel.Padding=compact?new Thickness(3,12,3,8):new Thickness(13,22,13,14);
-        BodyViewport.Margin=NarrowWindow?new Thickness(6):new Thickness(26,22,26,10);
+        bool shortWindow=ActualHeight<500;
+        SectionHeaderRow.Height=new GridLength(shortWindow?42:65);
+        StatusBand.Padding=shortWindow?new Thickness(8,1,8,1):new Thickness(25,6);
+        BodyViewport.Margin=shortWindow?new Thickness(6,1,6,1):NarrowWindow?new Thickness(6):new Thickness(26,22,26,10);
         SettingsShortcut.HorizontalAlignment=compact?HorizontalAlignment.Center:HorizontalAlignment.Left;
         foreach(var button in Nav.Children.OfType<Button>()){
             button.Tag=compact?"Compact":null;
@@ -1195,7 +1198,7 @@ public partial class MainWindow : Window
             Width=560;Height=390;UpdateLayout();
             await Dispatcher.InvokeAsync(UpdateLayout,DispatcherPriority.ApplicationIdle);
             if(BodyViewport.ScrollableWidth>1 || BodyViewport.ScrollableHeight>1 || grid.ActualHeight<36)
-                throw new InvalidDataException("لم يتكيف سجل الاستقطاعات مع النافذة الصغيرة.");
+                throw new InvalidDataException($"لم يتكيف سجل الاستقطاعات مع النافذة الصغيرة: مساحة العرض {BodyViewport.ViewportWidth} × {BodyViewport.ViewportHeight}، التمرير {BodyViewport.ScrollableWidth} × {BodyViewport.ScrollableHeight}، ارتفاع الجدول {grid.ActualHeight}.");
             if(!LedgerPeriodHeader.IsVisible || Period.IsVisible || ScreenBounds(LedgerPeriodHeader).Bottom>ScreenBounds(CanvasArea).Top ||
                 LedgerPeriodText.Text!=DisplayNumerals.Format(string.Join(" ",monthFilter!.SelectedItem,year!.SelectedItem)))
                 throw new InvalidDataException("تسمية فترة الاستقطاعات في الشريط العلوي لا تطابق التصفية.");

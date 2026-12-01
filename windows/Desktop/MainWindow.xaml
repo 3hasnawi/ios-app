@@ -122,7 +122,7 @@
             Style="{StaticResource NavigationRow}" Tag="Compact" Content="الإعدادات" ToolTip="الوصول السريع إلى الإعدادات" AutomationProperties.Name="الإعدادات"/>
   </Grid>
 </Border>
-<Grid Grid.Row="1" Grid.Column="1"><Grid.RowDefinitions><RowDefinition Height="65"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+<Grid Grid.Row="1" Grid.Column="1"><Grid.RowDefinitions><RowDefinition x:Name="SectionHeaderRow" Height="65"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
 <Border Background="{DynamicResource DeskPaper}" BorderBrush="{DynamicResource DeskLine}" BorderThickness="0,0,0,1" Padding="8,0"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="40"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
 <Button x:Name="BackButton" Style="{StaticResource HeaderNavigationButton}" Content="{x:Static local:FluentIcons.ChevronRight}"
         Click="BackClick" IsEnabled="False" ToolTip="الرجوع (Backspace أو Esc)" AutomationProperties.Name="الرجوع"/>
@@ -156,7 +156,7 @@
   <Grid x:Name="SearchLayer" Visibility="Collapsed" Margin="{Binding Margin, ElementName=BodyViewport}"/>
   </Grid>
 </DockPanel>
-<Border Grid.Row="2" Background="{DynamicResource DeskPaper}" Padding="25,6"><StackPanel>
+<Border x:Name="StatusBand" Grid.Row="2" Background="{DynamicResource DeskPaper}" Padding="25,6"><StackPanel>
   <ProgressBar x:Name="SyncOperationProgress" Visibility="Collapsed" Height="4" Margin="0,0,0,4" AutomationProperties.Name="تقدم نقل النسخة"/>
   <local:DisplayText x:Name="TransferStatus" Visibility="Collapsed" Foreground="{DynamicResource DeskInk}" FontSize="{DynamicResource UiFont12}" TextWrapping="Wrap"/>
   <local:DisplayText x:Name="Status" Foreground="{DynamicResource DeskDim}" FontSize="{DynamicResource UiFont12}" TextWrapping="Wrap"/></StackPanel></Border></Grid>
