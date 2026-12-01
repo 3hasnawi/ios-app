@@ -400,7 +400,7 @@ public partial class MainWindow : Window
             list.SelectedItem=book;
             var target=(UIElement?)row??list;
             var placement=e.CursorLeft<0?PlacementMode.Bottom:PlacementMode.MousePoint;
-            var value=FieldCopy.ValueAt(source);
+            var value=e.CursorLeft<0?FieldCopy.CurrentCellValue(list):FieldCopy.ValueAt(source);
             var menu=string.IsNullOrEmpty(value)?new ContextMenu{PlacementTarget=target,Placement=placement,FlowDirection=FlowDirection.RightToLeft}
                 :FieldCopy.CreateMenu(value,target,placement);
             e.Handled=true;ShowBookMenu(book,menu);
@@ -586,7 +586,9 @@ public partial class MainWindow : Window
                 foreach(var column in grid.Columns.Take(3)){
                     grid.ScrollIntoView(firstRow,column);
                     grid.UpdateLayout();
+                    grid.CurrentCell=new DataGridCellInfo(firstRow,column);
                     if(column.GetCellContent(firstRow) is not TextBlock displayed ||
+                       FieldCopy.CurrentCellValue(grid)!=displayed.Text ||
                        FieldCopy.ValueAt(displayed)!=displayed.Text ||
                        displayed.Parent is DataGridCell cell && FieldCopy.ValueAt(cell)!=displayed.Text)
                         throw new InvalidDataException("تعذّر نسخ قيمة خلية الاستقطاع المعروضة.");
@@ -741,11 +743,8 @@ public partial class MainWindow : Window
                         DependencyObject? ancestor=cell;
                         while(ancestor!=null && ancestor is not DataGridCell)ancestor=ElementTree.Parent(ancestor);
                         var gridCell=ancestor as DataGridCell ?? throw new InvalidDataException("تعذّر تحديد خلية الكتاب.");
-                        var copy=gridCell.ContextMenu;
-                        if(copy?.IsOpen!=true || copy.PlacementTarget!=gridCell ||
-                            copy.Items.Count!=1 || copy.Items[0] is not MenuItem {Header:"نسخ قيمة الحقل"} || row.ContextMenu?.IsOpen==true)
-                            throw new InvalidDataException("النقر الأيسر لم يعرض نسخ قيمة الخلية وحدها.");
-                        copy.IsOpen=false;
+                        if(gridCell.ContextMenu?.IsOpen==true || row.ContextMenu?.IsOpen==true)
+                            throw new InvalidDataException("ظهرت قائمة عند تحديد خلية الكتاب بالنقرة اليسرى.");
                         await ClickCell(MouseButton.Right);
                         var menu=row.ContextMenu;
                         if(menu?.IsOpen!=true || menu.PlacementTarget!=row)
@@ -753,6 +752,7 @@ public partial class MainWindow : Window
                         try{
                             var commands=menu.Items.OfType<MenuItem>().ToDictionary(i=>i.Header.ToString()!);
                             if(!ReferenceEquals(books.SelectedItem,item) || !commands.ContainsKey("تعديل الكتاب") ||
+                                !commands.ContainsKey("نسخ قيمة الحقل") || FieldCopy.CurrentCellValue(books)!=FieldCopy.ValueAt(cell) ||
                                 commands["معاينة الكتاب"].IsEnabled==item.Book!.NeedsLink ||
                                 commands["تصدير الكتاب"].IsEnabled==item.Book.NeedsLink ||
                                 commands.ContainsKey("ربط جهة بالكتاب")!=linkable)

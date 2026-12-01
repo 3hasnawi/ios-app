@@ -179,10 +179,10 @@ public partial class MainWindow
         var refundAction=new MenuItem{Header="إضافة أو تعديل مبلغ في دفعة الإعادة"};
         refundMenu.Items.Add(refundAction);
         string? copyValue=null;
-        var copy=new MenuItem{Header="نسخ قيمة الحقل"};refundMenu.Items.Add(copy);
+        var copy=new MenuItem{Header="نسخ قيمة الحقل",InputGestureText="Ctrl+C"};refundMenu.Items.Add(copy);
         copy.Click+=(_,_)=>{if(copyValue!=null)Guard(()=>Clipboard.SetText(copyValue));};
         list.ContextMenuOpening+=(_,e)=>{
-            copyValue=FieldCopy.ValueAt(e.OriginalSource as DependencyObject);copy.IsEnabled=!string.IsNullOrEmpty(copyValue);
+            copyValue=e.CursorLeft<0?FieldCopy.CurrentCellValue(list):FieldCopy.ValueAt(e.OriginalSource as DependencyObject);copy.IsEnabled=!string.IsNullOrEmpty(copyValue);
             if(e.OriginalSource is DependencyObject el && ItemsControl.ContainerFromElement(list,el) is DataGridRow row)
                 list.SelectedItem=row.Item;
             else if(e.CursorLeft>=0){e.Handled=true;return;}

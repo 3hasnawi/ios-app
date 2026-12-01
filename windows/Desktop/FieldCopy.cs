@@ -70,10 +70,28 @@ internal static class FieldCopy
         var menu = new ContextMenu {
             FlowDirection = FlowDirection.RightToLeft, PlacementTarget = target, Placement = placement
         };
-        var copy = new MenuItem { Header = CopyField };
-        copy.Click += (_,_) => Write(value, Window.GetWindow(target));
-        menu.Items.Add(copy);
+        AddCellAction(menu, value, target);
         return menu;
+    }
+
+    internal static void AddCellAction(ContextMenu menu, string? value, UIElement target)
+    {
+        if (string.IsNullOrEmpty(value)) return;
+        var copy = new MenuItem { Header = CopyField, InputGestureText = "Ctrl+C" };
+        copy.Click += (_, _) => Write(value, Window.GetWindow(target));
+        menu.Items.Add(copy);
+    }
+
+    internal static string? CurrentCellValue(DataGrid grid)
+    {
+        var current = grid.CurrentCell;
+        if (!current.IsValid) return null;
+        var content = current.Column.GetCellContent(current.Item);
+        if (content is TextBlock label) return label.Text;
+        if (content is ContentPresenter presenter &&
+            System.Windows.Media.VisualTreeHelper.GetChildrenCount(presenter) > 0 &&
+            System.Windows.Media.VisualTreeHelper.GetChild(presenter, 0) is TextBox field) return field.Text;
+        return null;
     }
 
     static void AddToEditorMenu(object sender, RoutedEventArgs args)
@@ -101,13 +119,27 @@ internal static class FieldCopy
         if (args.Key != Key.C || args.KeyboardDevice.Modifiers != ModifierKeys.Control ||
             args.OriginalSource is not DependencyObject target) return;
 
-        // ينسخ المحرر الجزء المحدد بالطريقة المعتادة.
         for (var item = target; item != null; item = ElementTree.Parent(item))
-            if (item is TextBox { SelectionLength: > 0 } or PasswordBox or HwndHost) return;
+        {
+            if (item is TextBox field)
+            {
+                if (field.SelectionLength == 0 && field.Text.Length > 0)
+                {
+                    args.Handled = true;
+                    Write(field.Text, (Window)sender);
+                }
+                return;
+            }
+            if (item is PasswordBox or HwndHost or TextBoxBase) return;
+            if (item is DataGrid grid)
+            {
+                args.Handled = true;
+                if (CurrentCellValue(grid) is { Length: > 0 } cellValue) Write(cellValue, (Window)sender);
+                return;
+            }
+        }
 
         var value = ValueAt(target);
-        if (value == null && target is DataGrid grid && grid.CurrentCell.IsValid)
-            value = (grid.CurrentColumn?.GetCellContent(grid.CurrentItem) as TextBlock)?.Text;
         if (value == null && Mouse.DirectlyOver is DependencyObject hovered && Window.GetWindow(hovered) == sender)
             value = ValueAt(hovered);
         if (value == null) return;

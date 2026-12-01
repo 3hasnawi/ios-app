@@ -1,10 +1,8 @@
-using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
-using System.Windows.Threading;
 
 namespace AnbarPayroll.Desktop;
 
@@ -156,9 +154,6 @@ public partial class MainWindow
         _=LoadGrid();
     }
 
-    [DllImport("user32.dll")]
-    static extern uint GetDoubleClickTime();
-
     void BindLedgerActions(DataGrid ledger,DataGridColumn nameColumn,DataGridColumn agencyColumn,DataGridColumn referenceColumn)
     {
         DataGridCell? Cell(object? source){
@@ -178,7 +173,7 @@ public partial class MainWindow
             if(cell.Column==referenceColumn && !string.IsNullOrWhiteSpace(row.Reference) &&
                 !string.IsNullOrWhiteSpace(row.Name) && !string.IsNullOrWhiteSpace(row.Agency))
                 Add("توحيد رقم الإضبارة",()=>UnifyCaseReference(row));
-            if(cell.Content is TextBlock text)Add("نسخ قيمة الحقل",()=>Clipboard.SetText(text.Text));
+            FieldCopy.AddCellAction(menu,FieldCopy.ValueAt(cell),cell);
             menu.IsOpen=true;
         }
         DeskOptionsButton.AddTo(ledger,(container,anchor)=>{
@@ -190,27 +185,14 @@ public partial class MainWindow
                 MenuAction(menu,"توحيد رقم الإضبارة",()=>UnifyCaseReference(row));
             DeskOptionsButton.Open(menu);
         });
-        // ننتظر مهلة النقر المزدوج الخاصة بويندوز حتى لا تحجب القائمة النقرة الثانية.
-        var singleClick=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(GetDoubleClickTime())};
-        DataGridCell? pendingCell=null;
-        Deduction? pendingRow=null;
-        singleClick.Tick+=(_,_)=>{
-            singleClick.Stop();
-            if(pendingCell is {IsLoaded:true,IsMouseOver:true} cell && ReferenceEquals(cell.DataContext,pendingRow) && ledger.IsKeyboardFocusWithin)
-                Menu(cell);
-        };
-        ledger.Unloaded+=(_,_)=>singleClick.Stop();
         ledger.ContextMenuOpening+=(_,e)=>{
-            singleClick.Stop();
             var cell=Cell(e.OriginalSource);
             if(cell!=null && (cell.Column==nameColumn||cell.Column==agencyColumn||cell.Column==referenceColumn)){e.Handled=true;Menu(cell);}
         };
         ledger.PreviewMouseLeftButtonDown+=(_,e)=>{
-            singleClick.Stop();
-            var cell=Cell(e.OriginalSource);
-            if(cell?.Column!=nameColumn || cell.DataContext is not Deduction row)return;
-            if(e.ClickCount==2){e.Handled=true;Guard(()=>OpenEmployee(row));}
-            else if(e.ClickCount==1){pendingCell=cell;pendingRow=row;singleClick.Start();}
+            if(e.ClickCount==2 && Cell(e.OriginalSource) is {} cell && cell.Column==nameColumn && cell.DataContext is Deduction row){
+                e.Handled=true;Guard(()=>OpenEmployee(row));
+            }
         };
         ledger.PreviewKeyDown+=(_,e)=>{
             if(e.Key==Key.Enter && ledger.CurrentColumn==nameColumn && ledger.CurrentItem is Deduction row){

@@ -132,25 +132,22 @@ public partial class MainWindow
                 ("ملفات مجهّزة","Prepared",1),("تحويلات مؤكدة","Confirmed",1));
             history.MaxHeight=210;
             history.ItemsSource=cancelled;
-            var menu=new ContextMenu{FlowDirection=FlowDirection.RightToLeft,PlacementTarget=history,Placement=PlacementMode.MousePoint};
-            history.ContextMenu=menu;
-            MenuAction(menu,"حذف الدفعة الملغاة",()=>{
-                if(history.SelectedItem is not Store.CancelledContract item)return;
-                if(!Form("حذف الدفعة الملغاة؟",Text(item.Month+"　·　"+item.Date+"　·　"+item.Amount),
-                    Text("تُحذف من القائمة وتُحفظ إثباتات التنفيذ.")))return;
-                _=Working(()=>store.DeleteCancelledContract(s,item.Id),"حُذفت الدفعة الملغاة من السجل.",()=>ShowPage(DeferredTransfers));
-            });
-            bool SelectClickedRow(object source){
-                if(source is not DependencyObject el || ItemsControl.ContainerFromElement(history,el) is not DataGridRow { Item: Store.CancelledContract item })return false;
-                history.SelectedItem=item;
-                return true;
-            }
-            history.PreviewMouseLeftButtonUp+=(_,e)=>{
-                if(!SelectClickedRow(e.OriginalSource))return;
-                menu.IsOpen=true;e.Handled=true;
-            };
             history.ContextMenuOpening+=(_,e)=>{
-                if(e.CursorLeft>=0 ? !SelectClickedRow(e.OriginalSource) : history.SelectedItem is not Store.CancelledContract)e.Handled=true;
+                var source=e.OriginalSource as DependencyObject;
+                var item=e.CursorLeft<0 ? history.SelectedItem as Store.CancelledContract :
+                    source!=null && ItemsControl.ContainerFromElement(history,source) is DataGridRow row ? row.Item as Store.CancelledContract : null;
+                e.Handled=true;
+                if(item==null)return;
+                history.SelectedItem=item;
+                var menu=DeskOptionsButton.Menu(history);
+                if(e.CursorLeft>=0)menu.Placement=PlacementMode.MousePoint;
+                MenuAction(menu,"حذف الدفعة الملغاة",()=>{
+                    if(!Form("حذف الدفعة الملغاة؟",Text(item.Month+"　·　"+item.Date+"　·　"+item.Amount),
+                        Text("تُحذف من القائمة وتُحفظ إثباتات التنفيذ.")))return;
+                    _=Working(()=>store.DeleteCancelledContract(s,item.Id),"حُذفت الدفعة الملغاة من السجل.",()=>ShowPage(DeferredTransfers));
+                });
+                FieldCopy.AddCellAction(menu,e.CursorLeft<0?FieldCopy.CurrentCellValue(history):FieldCopy.ValueAt(source),history);
+                DeskOptionsButton.Open(menu);
             };
             head.Children.Add(new Expander{Header=$"الدفعات المؤجلة الملغاة ({cancelled.Count})",Content=history});
         }else if(!held && Store.HasCancelledConfirmation(s,month)){
@@ -235,7 +232,7 @@ public partial class MainWindow
                 table.ItemsSource=list;
                 System.Windows.Automation.AutomationProperties.SetName(table,"كتب فرع الأنبار والكتب المنفردة");
                 info.Text="عدد الجهات والكتب　"+list.Length+"　·　مجموع قيود التحويل　"+Arabic.Money(rows.Sum(e=>e.Amount));
-                void OpenActions(DataGridRow row,PlacementMode placement,Button? trigger=null){
+                void OpenActions(DataGridRow row,PlacementMode placement,Button? trigger=null,string? cellValue=null){
                     if(row.Item is not TransferRow {Book:{} book} || ItemsControl.ItemsControlFromItemContainer(row)!=table)return;
                     table.SelectedItem=row.Item;
                     var menu=new ContextMenu{FlowDirection=FlowDirection.RightToLeft,PlacementTarget=row,Placement=placement};
@@ -255,6 +252,7 @@ public partial class MainWindow
                             var live=batch==null?plan:A.TransferPreparation.Prepare(s,month);
                             TransferAccounts(s,live,live.Entries.SingleOrDefault(e=>e.Id==accountEntry.Id),batch!=null);
                         });
+                    FieldCopy.AddCellAction(menu,cellValue,row);
                     if(menu.Items.Count==0)return;
                     row.ContextMenu=menu;
                     menu.Closed+=(_,_)=>{if(ReferenceEquals(row.ContextMenu,menu))row.ClearValue(ContextMenuProperty);};
@@ -264,7 +262,6 @@ public partial class MainWindow
                 DataGridCell? pressedCell=null;
                 TransferRow? pressedItem=null;
                 Point pressPoint=default;
-                MouseButton pressedButton=default;
                 DataGridCell? HitCell(DependencyObject? hit){
                     for(var element=hit;element!=null && element!=table;element=ElementTree.Parent(element))
                         if(element is DeskOptionsButton)return null;
@@ -272,15 +269,14 @@ public partial class MainWindow
                     return null;
                 }
                 table.AddHandler(Mouse.PreviewMouseDownEvent,new MouseButtonEventHandler((_,e)=>{
-                    if(e.ChangedButton is not (MouseButton.Left or MouseButton.Right))return;
-                    pressedButton=e.ChangedButton;
+                    if(e.ChangedButton!=MouseButton.Right)return;
                     pressPoint=e.GetPosition(table);
                     pressedCell=HitCell(e.OriginalSource as DependencyObject);
                     pressedItem=pressedCell?.DataContext as TransferRow;
                 }),true);
                 table.AddHandler(Mouse.MouseUpEvent,new MouseButtonEventHandler((_,e)=>{
-                    if(e.ChangedButton!=pressedButton || pressedCell==null)return;
-                    var cell=pressedCell;var clicked=pressedItem;var button=e.ChangedButton;
+                    if(e.ChangedButton!=MouseButton.Right || pressedCell==null)return;
+                    var cell=pressedCell;var clicked=pressedItem;
                     pressedCell=null;pressedItem=null;
                     var point=e.GetPosition(table);
                     var hit=e.OriginalSource as DependencyObject;
@@ -291,18 +287,13 @@ public partial class MainWindow
                     Dispatcher.InvokeAsync(()=>{
                         if(!cell.IsLoaded || !ReferenceEquals(cell.DataContext,clicked) ||
                             ItemsControl.ContainerFromElement(table,cell) is not DataGridRow row)return;
-                        table.SelectedItem=clicked;
-                        if(button==MouseButton.Right){OpenActions(row,PlacementMode.MousePoint);return;}
-                        if(FieldCopy.ValueAt(cell) is not {Length:>0} value)return;
-                        var copy=FieldCopy.CreateMenu(value,cell,PlacementMode.MousePoint);
-                        cell.ContextMenu=copy;
-                        copy.Closed+=(_,_)=>{if(ReferenceEquals(cell.ContextMenu,copy))cell.ClearValue(ContextMenuProperty);};
-                        copy.IsOpen=true;
+                        table.CurrentCell=new DataGridCellInfo(clicked,cell.Column);
+                        OpenActions(row,PlacementMode.MousePoint,cellValue:FieldCopy.ValueAt(cell));
                     },System.Windows.Threading.DispatcherPriority.Input);
                 }),true);
                 table.ContextMenuOpening+=(_,e)=>{
                     if(e.CursorLeft<0 && table.SelectedItem!=null && table.ItemContainerGenerator.ContainerFromItem(table.SelectedItem) is DataGridRow row){
-                        e.Handled=true;OpenActions(row,PlacementMode.Bottom);
+                        e.Handled=true;OpenActions(row,PlacementMode.Bottom,cellValue:FieldCopy.CurrentCellValue(table));
                     }else if(HitCell(e.OriginalSource as DependencyObject)!=null)e.Handled=true;
                 };
                 table.PreviewKeyDown+=(_,e)=>{
