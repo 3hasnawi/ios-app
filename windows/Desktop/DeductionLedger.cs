@@ -84,9 +84,8 @@ public partial class MainWindow
             }
         };
         var periodText=Text("",13);
-        var import=HomeAction("استيراد ملف",()=>_=ImportDataFile(),FluentIcons.ArrowUpload,true);
         export.Height=38;
-        var title=HomeHeading("سجل القيود",Bar(periodText,export,import));
+        var title=HomeHeading("سجل القيود",Bar(periodText,export));
         var top=Box(Column(title,tools));
         top.Padding=new Thickness(6,1,6,3);top.Margin=new Thickness(4,1,4,2);
         DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
