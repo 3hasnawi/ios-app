@@ -271,7 +271,7 @@ public partial class MainWindow : Window
         SidePanel.Padding=compact?new Thickness(3,12,3,8):new Thickness(13,22,13,14);
         bool shortWindow=ActualHeight<500;
         SectionHeaderRow.Height=new GridLength(shortWindow?42:65);
-        StatusBand.Padding=shortWindow?new Thickness(8,1,8,1):new Thickness(25,6);
+        StatusBand.Padding=shortWindow?new Thickness(8,1,8,1):new Thickness(25,6,25,6);
         BodyViewport.Margin=shortWindow?new Thickness(6,1,6,1):NarrowWindow?new Thickness(6):new Thickness(26,22,26,10);
         SettingsShortcut.HorizontalAlignment=compact?HorizontalAlignment.Center:HorizontalAlignment.Left;
         foreach(var button in Nav.Children.OfType<Button>()){
