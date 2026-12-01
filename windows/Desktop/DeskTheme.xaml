@@ -397,6 +397,17 @@
       <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource DeskDim}"/><Setter Property="BorderThickness" Value="1"/></Trigger>
     </Style.Triggers>
   </Style>
+  <Style x:Key="CustomBookCell" TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
+    <Setter Property="Background" Value="{DynamicResource DeskPaper}"/>
+  </Style>
+  <Style x:Key="CustomBookTitle" TargetType="TextBlock" BasedOn="{StaticResource GridValueText}">
+    <Setter Property="FontFamily" Value="{StaticResource InterfaceFontFamily}"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="Margin" Value="8,0"/>
+    <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+    <Setter Property="ToolTip" Value="{Binding Title}"/>
+  </Style>
   <Style TargetType="DataGrid">
     <Setter Property="CellStyle" Value="{StaticResource {x:Type DataGridCell}}"/>
     <Setter Property="ColumnHeaderStyle" Value="{StaticResource {x:Type DataGridColumnHeader}}"/>

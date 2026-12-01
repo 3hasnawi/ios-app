@@ -686,7 +686,31 @@ public partial class MainWindow : Window
                 var books=Controls<DataGrid>(CanvasArea).Single();
                 var manual=new SalaryDesktop.Core.LetterTemplate{Title="كتاب يدوي تجريبي",Source="manual",
                     Body="يرجى تحويل مبلغ 12345 لشهر {{الشهر}}.",FirstSigner="رئيس اللجنة\nاسم تجريبي\nمدير الحسابات"};
-                books.ItemsSource=new[]{manual};books.ScrollIntoView(manual);UpdateLayout();
+                var second=manual with{Id=Guid.NewGuid(),Title="كشف حساب تجريبي"};
+                books.ItemsSource=new[]{manual,second};books.SelectedItem=manual;
+                try{
+                    foreach(string mode in new[]{"dark","light"}){
+                        (appearance with{Theme=mode}).Apply();
+                        await Dispatcher.InvokeAsync(UpdateLayout,DispatcherPriority.ApplicationIdle);
+                        if(books.Parent is not Grid {Parent:Border frame} || frame.CornerRadius.TopLeft<=0 || books.BorderThickness!=new Thickness(0))
+                            throw new InvalidDataException("إطار الكتب المخصصة غير مستدير.");
+                        foreach(var book in new[]{manual,second}){
+                            var title=(TextBlock)books.Columns[0].GetCellContent(book);
+                            DependencyObject? parent=title;
+                            while(parent is not null and not DataGridCell)parent=VisualTreeHelper.GetParent(parent);
+                            if(parent is not DataGridCell cell)throw new InvalidDataException("خلية عنوان الكتاب مفقودة.");
+                            bool selected=book==manual;
+                            var ink=(SolidColorBrush)FindResource(selected?"DeskSelectedText":"DeskInk");
+                            var rowContainer=(DataGridRow)books.ItemContainerGenerator.ContainerFromItem(book);
+                            var paper=(SolidColorBrush)FindResource(selected?"DeskSelected":rowContainer.IsMouseOver?"DeskSoft":"DeskPaper");
+                            if(title.Foreground is not SolidColorBrush textBrush || cell.Background is not SolidColorBrush background ||
+                               textBrush.Color!=ink.Color || background.Color!=paper.Color)
+                                throw new InvalidDataException("عنوان الكتاب أو خلفيته لا يطابقان مظهر الصف.");
+                        }
+                        CaptureWindow((FrameworkElement)Content,"custom-books-"+mode);
+                    }
+                }finally{appearance.Apply();}
+                books.ScrollIntoView(manual);UpdateLayout();
                 var row=(DataGridRow)books.ItemContainerGenerator.ContainerFromItem(manual);
                 async Task VerifyBook(){
                     var opened=OwnedWindows.OfType<Window>().Single();

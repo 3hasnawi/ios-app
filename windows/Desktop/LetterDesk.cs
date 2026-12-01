@@ -34,6 +34,9 @@ public partial class MainWindow
     void TemplatesDesk(A.BackupSnapshot s,string month){
         var custom=Store.LetterLibrary(s);
         var table=GridView(("الكتاب المخصص","Title",1));
+        table.BorderThickness=new Thickness(0);
+        table.SetResourceReference(DataGrid.CellStyleProperty,"CustomBookCell");
+        ((DataGridTextColumn)table.Columns[0]).ElementStyle=(Style)table.FindResource("CustomBookTitle");
         table.ItemsSource=custom;
         async Task Preview(A.LetterTemplate template){
             var source=s;
@@ -88,8 +91,12 @@ public partial class MainWindow
         };
         table.SelectionChanged+=(_,_)=>selectedCustomBook=(table.SelectedItem as A.LetterTemplate)?.Id;
         if(custom.Count>0)table.SelectedItem=custom.FirstOrDefault(t=>t.Id==selectedCustomBook)??custom[0];
-        CanvasArea.Children.Add(table);
-        if(custom.Count==0){var empty=Text("لا توجد كتب مخصصة.");empty.HorizontalAlignment=HorizontalAlignment.Center;empty.IsHitTestVisible=false;CanvasArea.Children.Add(empty);}
+        var list=new Grid();
+        list.Children.Add(table);
+        if(custom.Count==0){var empty=Text("لا توجد كتب مخصصة.");empty.HorizontalAlignment=HorizontalAlignment.Center;empty.VerticalAlignment=VerticalAlignment.Center;empty.IsHitTestVisible=false;list.Children.Add(empty);}
+        var card=Box(list);
+        card.Padding=new Thickness(8);
+        CanvasArea.Children.Add(card);
     }
     async void EditTransferTemplate(A.BackupSnapshot s,string month,string kind,A.LetterTemplate? initial=null){
         try{await SaveEditedLetter(s,month,kind,initial);}catch(Exception ex){Error(ex);}
