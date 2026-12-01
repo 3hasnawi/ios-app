@@ -61,7 +61,7 @@ internal static class BackupReader
         }
         Finish();return count;
     }
-    internal static void Index(string path,SqliteConnection db,IProgress<string>? progress,CancellationToken token)
+    internal static void Index(string path,SqliteConnection db,IProgress<string>? progress,CancellationToken token,bool localLedger=false)
     {
         using var zip=ZipFile.OpenRead(path);
         if(zip.Entries.Count>65536)throw Invalid();
@@ -71,7 +71,7 @@ internal static class BackupReader
         if(version is <1 or 7 or >15)throw new InvalidDataException("صيغة النسخة غير مدعومة في هذه النسخة.");
         if(version>=12 && Count(m,"contentVersion") is not (5 or 6 or 8 or 9 or 10 or 11))throw Invalid();
         bool hasData=m.GetProperty("months").GetArrayLength()>0||new[]{"employees","deductions","staff","accounts","books","salaryTrustEntries","contractBatchCount","refundBatchCount"}.Any(key=>Count(m,key)>0)||m.TryGetProperty("hasRefundDraft",out var draftFlag)&&draftFlag.ValueKind==JsonValueKind.True;
-        if(!hasData)throw new InvalidDataException("النسخة فارغة.");
+        if(!hasData && !(localLedger && version==15 && entries.ContainsKey(TrustFile)))throw new InvalidDataException("النسخة فارغة.");
         if(version>=3){
             using var books=Read(Entry("books/index.json"),10_000_000);
             if(books.RootElement.GetArrayLength()!=Count(m,"books"))throw Invalid();

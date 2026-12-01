@@ -39,7 +39,7 @@ static class AccountingTests
     static void TrustCashCycle(string dir,Action<bool,string> check) {
         var store=new Store(Path.Combine(dir,"trust-cash-cycle"));
         const string october="تشرين الأول 2026", november="تشرين الثاني 2026";
-        var prior=new A.SalaryTrustEntry(Guid.NewGuid().ToString(),"اسم سابق","رتبة","قسم",2026,10,2000,"","","غير مصروف",false,false,[]);
+        var prior=new A.SalaryTrustEntry(Guid.NewGuid().ToString(),"اسم تجريبي","رتبة","قسم",2026,10,2000,"","","غير مصروف",false,false,[]);
         store.ImportTrust(new(2,[prior],true),null);
         A.Employee Person(string month,string method,string name)=>new(month,name,"رتبة","قسم",1000,null,
             JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string,string>{{"طريقة الدفع",method}}),null);
@@ -64,6 +64,17 @@ static class AccountingTests
         var revision=reopened.Active;
         try { reopened.EditTrust(reopened.Snapshot(),recovered with {Payments=[payment,rest with {Amount=701}]});throw new Exception("overpayment accepted"); }
         catch(InvalidDataException){check(reopened.Active==revision,"overpayment rejected atomically");}
+        var beforeDelete=reopened.Snapshot();
+        reopened.DeleteTrustEntry(beforeDelete,cash.Id);
+        var restored=new Store(Path.Combine(dir,"trust-deleted-backup"));restored.Import(reopened.Archive);
+        var kept=A.SalaryTrust.ReadFromBackup(restored.Snapshot()).Entries.Single();
+        check(kept.Id==prior.Id && kept.Name==cash.Name && kept.Amount==prior.Amount,"deleting a paid monthly entry preserves the same employee's other month in backup");
+        try{reopened.DeleteTrustEntry(beforeDelete,prior.Id);throw new Exception("stale deletion accepted");}
+        catch(IOException){check(A.SalaryTrust.ReadFromBackup(reopened.Snapshot()).Entries.Single().Id==prior.Id,"stale deletion leaves current ledger intact");}
+        var solo=new Store(Path.Combine(dir,"trust-only-delete"));
+        solo.ImportTrust(new(2,[prior],true),null);
+        solo.DeleteTrustEntry(solo.Snapshot(),prior.Id);
+        check(A.SalaryTrust.ReadFromBackup(new Store(solo.Root).Snapshot()).Entries.Count==0,"can delete the last local trust with no other accounting data");
     }
     public static void PayrollRetention(string dir, Action<bool,string> check)
     {

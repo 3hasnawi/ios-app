@@ -341,7 +341,7 @@ struct SalaryTrustPersonView: View {
                     }
                 }
             } else {
-                Text(tr("تعذّر العثور على قيود هذا الاسم؛ أعد فتح القائمة.", "This person's entries are unavailable; reopen the list."))
+                Text(tr("لا توجد قيود أمانات لهذا المنتسب.", "No trust entries for this employee."))
                     .foregroundStyle(.secondary)
             }
         }
@@ -381,6 +381,7 @@ private struct SalaryTrustEntryView: View {
     @State private var bookNumber = ""
     @State private var paymentNote = ""
     @State private var entryNote = ""
+    @State private var confirmDelete = false
     @State private var confirmPaid = false
     @State private var caseStatus = ""
     @State private var date = Date()
@@ -450,6 +451,11 @@ private struct SalaryTrustEntryView: View {
                     }
                 }
             }
+            Section {
+                Button(role: .destructive) { confirmDelete = true } label: {
+                    Label(tr("حذف القيد", "Delete entry"), systemImage: "trash")
+                }
+            }
         }
         .onAppear { entryNote = entry.note; caseStatus = entry.caseStatus }
         .sheet(item: $editPayment) { payment in
@@ -474,6 +480,24 @@ private struct SalaryTrustEntryView: View {
         }
         .navigationTitle(tr("تفاصيل الأمانة", "Trust details"))
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button(tr("إغلاق", "Close")) { dismiss() } } }
+        .alert(tr("حذف قيد الأمانة؟", "Delete this trust entry?"), isPresented: $confirmDelete) {
+            Button(tr("حذف القيد", "Delete entry"), role: .destructive) {
+                do {
+                    let expected = stored
+                    var ledger = try SalaryTrust.decode(expected)
+                    guard let index = ledger.entries.firstIndex(of: entry) else {
+                        throw SalaryTrust.invalid(tr("تغيّر القيد. أعد فتح الأمانات.", "The entry changed. Reopen the trust ledger."))
+                    }
+                    ledger.entries.remove(at: index)
+                    try SalaryTrustStore.save(ledger, expected: expected)
+                    dismiss()
+                } catch { problem = error.localizedDescription }
+            }
+            Button(tr("إلغاء", "Cancel"), role: .cancel) {}
+        } message: {
+            Text([entry.name, SalaryTrust.monthLabel(entry.year * 100 + entry.month), Money.format(Double(entry.amount)),
+                  tr("يُحذف قيد هذا الشهر مع دفعاته المسجّلة.", "This month's entry and its recorded payments will be deleted.")].joined(separator: "\n"))
+        }
         .alert(tr("تأكيد الصرف الكامل", "Confirm full payment"), isPresented: $confirmPaid) {
             Button(tr("تأكيد", "Confirm"), role: .destructive) { resolve(paid: true) }
             Button(tr("إلغاء", "Cancel"), role: .cancel) {}

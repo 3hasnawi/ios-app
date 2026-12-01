@@ -56,7 +56,7 @@ public sealed partial class Store(string root)
                 File.Copy(Path.Combine(verified.Revision,"lookup.db"),Path.Combine(stage,"lookup.db"));
             }else{
                 using var db=Connect(stage,false);
-                BackupReader.Index(zip,db,progress,token);
+                BackupReader.Index(zip,db,progress,token,localLedger:!imported && !restoring);
             }
             File.WriteAllText(Path.Combine(stage,"archive.sha256"),digest);
             if((restoring || !checkRevision) && Active is {} before)CheckRestoredTransfers(Path.Combine(before,BackupName),zip);

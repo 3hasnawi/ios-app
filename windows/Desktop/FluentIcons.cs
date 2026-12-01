@@ -31,6 +31,7 @@ public static class FluentIcons
     public const string Copy = "\uF32B";
     public const string DataPie = "\uF344";
     public const string Database = "\uE466";
+    public const string Delete = "\uF34D";
     public const string Dismiss = "\uF369";
     public const string Document = "\uF378";
     public const string DocumentArrowDown = "\uE4E0";

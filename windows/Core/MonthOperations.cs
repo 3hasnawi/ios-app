@@ -25,6 +25,12 @@ public sealed partial class Store
         if (count > 0) SaveTrustChanges(snapshot,ledger);
         return count;
     }
+    public void DeleteTrustEntry(A.BackupSnapshot source,string entryId) {
+        var ledger=A.SalaryTrust.ReadFromBackup(source);
+        var remaining=ledger.Entries.Where(entry=>entry.Id!=entryId).ToArray();
+        if(remaining.Length!=ledger.Entries.Count-1)throw new InvalidDataException("تغيّر القيد. أعد فتح الأمانات.");
+        SaveTrustChanges(source,ledger with {Entries=remaining});
+    }
     public void EditTrust(A.BackupSnapshot source,A.SalaryTrustEntry entry) {
         var old = A.SalaryTrust.ReadFromBackup(source);
         if (!old.Entries.Any(e=>e.Id==entry.Id)) throw new InvalidDataException("أعد فتح القيد.");

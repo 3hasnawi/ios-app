@@ -341,14 +341,15 @@ public partial class MainWindow
             var key=Arabic.Match(q.Text);
             var filter=A.SalaryTrust.Filters[status.SelectedIndex].Filter;
             return ledger.Entries.Where(e=>Arabic.Match(e.Name).Contains(key)&&A.SalaryTrust.Includes(filter,e)&&
-                (month.SelectedIndex==0 || (e.Year,e.Month)==periods[month.SelectedIndex-1])).OrderByDescending(e=>e.Year).ThenByDescending(e=>e.Month).ToArray();
+                (month.SelectedIndex<=0 || (e.Year,e.Month)==periods[month.SelectedIndex-1])).OrderByDescending(e=>e.Year).ThenByDescending(e=>e.Month).ToArray();
         }
         var pdf=new ContentControl();
         void Draw(){
+            if(month.SelectedItem is not string period || month.SelectedIndex>periods.Length)return;
             var entries=Visible();
             g.ItemsSource=entries.GroupBy(e=>A.PersonProfiles.Key(e.Name)).Select(group=>new TrustPerson(group.Key,group.First().Name,group.Count(),
                 Arabic.Money(group.Sum(e=>e.Amount)),Arabic.Money(A.SalaryTrust.Outstanding(group)))).ToList();
-            string period=(string)month.SelectedItem, state=(string)status.SelectedItem, query=q.Text;
+            string state=(string)status.SelectedItem, query=q.Text;
             var sheet=new Lazy<A.ReportSheet>(()=>A.SalaryTrustReports.Sheet(ledger,entries,A.ReportSheet.HeaderFor(s),period,state,query));
             pdf.Content=PreviewButton(TrustName,()=>Task.Run(()=>A.SalaryTrustReports.Pdf(sheet.Value,Fonts(),DateTime.Now)),
                 excel:()=>A.SalaryTrustReports.Excel(sheet.Value,entries));
@@ -382,6 +383,11 @@ public partial class MainWindow
                 s=updated;ledger=A.SalaryTrust.ReadFromBackup(s);
                 var scroller=g.Template.FindName("DG_ScrollViewer",g) as ScrollViewer;
                 var offset=scroller?.VerticalOffset??0;
+                var oldMonth=month.SelectedItem as string;
+                periods=ledger.Entries.Select(e=>(e.Year,e.Month)).Distinct().OrderByDescending(m=>m.Year).ThenByDescending(m=>m.Month).ToArray();
+                var labels=new[]{"كل الأشهر"}.Concat(periods.Select(m=>A.SalaryTrust.MonthLabel(m.Year,m.Month))).ToArray();
+                month.ItemsSource=labels;month.SelectedItem=labels.Contains(oldMonth)?oldMonth:labels[0];
+                excel.IsEnabled=ledger.Entries.Count>0;
                 Draw();
                 g.SelectedItem=g.Items.Cast<TrustPerson>().FirstOrDefault(p=>p.Key==person.Key);
                 g.UpdateLayout();scroller?.ScrollToVerticalOffset(offset);
