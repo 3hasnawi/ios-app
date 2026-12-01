@@ -96,8 +96,8 @@
       <Button x:Name="SearchShortcut" Content="البحث الشامل" Style="{StaticResource NavigationRow}" ToolTip="البحث الشامل (Ctrl+K)" AutomationProperties.Name="البحث الشامل" Margin="0,0,0,10"/>
     </StackPanel>
     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch"><StackPanel x:Name="Nav"/></ScrollViewer>
-    <Button x:Name="SettingsShortcut" Grid.Row="2" HorizontalAlignment="Left" Width="46" Height="46" MinHeight="0" Margin="0,6,0,0"
-            Style="{StaticResource NavigationRow}" Tag="Compact" Content="الإعدادات" ToolTip="الإعدادات" AutomationProperties.Name="الإعدادات"/>
+    <local:DeskOptionsButton x:Name="SettingsShortcut" Grid.Row="2" HorizontalAlignment="Left" Width="46" Height="46" MinHeight="0" Margin="0,6,0,0"
+            Style="{StaticResource NavigationRow}" Tag="Compact" Content="الإعدادات" ToolTip="الوصول السريع إلى الإعدادات" AutomationProperties.Name="الإعدادات"/>
   </Grid>
 </Border>
 <Grid Grid.Column="1"><Grid.RowDefinitions><RowDefinition Height="65"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>

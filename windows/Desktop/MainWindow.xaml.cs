@@ -120,7 +120,7 @@ public partial class MainWindow : Window
         SearchShortcut.DataContext=new {Icon=FluentIcons.Search};
         SearchShortcut.Click+=(_,_)=>OpenKeyboardSearch();
         SettingsShortcut.DataContext=new { Icon=FluentIcons.Settings, Filled=FluentIcons.SettingsFilled };
-        SettingsShortcut.Click+=(_,_)=>ShowPage("الإعدادات");
+        ConfigureSettingsMenu();
         SizeChanged+=(_,_)=>AdaptNavigation();
         debounce.Tick+=async (_,_)=>{debounce.Stop();await LoadGrid();};
         PreviewKeyDown+=(_,e)=>{
@@ -212,7 +212,7 @@ public partial class MainWindow : Window
         foreach(var c in cols)g.Columns.Add(new DataGridTextColumn{ElementStyle=textStyle,Header=c.Title,Binding=new Binding(c.Field){Mode=BindingMode.OneWay,Converter=(DisplayNumberConverter)Application.Current.FindResource("NumeralConverter")},Width=new DataGridLength(c.Width,DataGridLengthUnitType.Star),MinWidth=65});return g;
     }
     void PeriodChanged(object s,SelectionChangedEventArgs e){if(!initializing&&!busy&&page!=DirectoryName)ShowPage(page);}
-    void ShowPage(string name,Review? review=null,bool goingBack=false)
+    void ShowPage(string name,Review? review=null,bool goingBack=false,int? settingsSection=null)
     {
         if(busy)return;
         if(name==VarianceName){OpenExpenseVariance();return;}
@@ -239,7 +239,7 @@ public partial class MainWindow : Window
         }
         AdaptNavigation();
         Status.Text=store.Active==null?"استورد نسخة احتياطية أو ملف بيانات من الإعدادات لبدء العمل.":"تُعرض البيانات من النسخة المحفوظة محلياً";
-        if(name=="الرئيسية")homeLoad=Home();else if(name=="الإعدادات")Settings();else if(name==DirectoryName)workPageLoad=ShowAccountDirectory();else if(name=="كشف البنك")Bank();else if(WorkPages.Contains(name)||IsTransferPage(name))workPageLoad=WorkPage(name);else if(name==ArchiveName)Books();else if(name==AgencyPage)DeductionGrid(review);
+        if(name=="الرئيسية")homeLoad=Home();else if(name=="الإعدادات")Settings(settingsSection);else if(name==DirectoryName)workPageLoad=ShowAccountDirectory();else if(name=="كشف البنك")Bank();else if(WorkPages.Contains(name)||IsTransferPage(name))workPageLoad=WorkPage(name);else if(name==ArchiveName)Books();else if(name==AgencyPage)DeductionGrid(review);
         InterfaceMotion.Reveal(CanvasArea);
     }
     bool wideSidebarCollapsed, narrowSidebarExpanded;
@@ -789,7 +789,19 @@ public partial class MainWindow : Window
                 if(name is HealthName or FundName or FoodName){
                     initializing=true;Period.SelectedItem=months.Single(m=>m.Key==202610);initializing=false;
                 }
-                if(name=="الإعدادات")Click(SidePanel,name);else ShowPage(name);
+                if(name=="الإعدادات"){
+                    Click(SidePanel,name);
+                    var menu=SettingsShortcut.ContextMenu;
+                    if(!menu.IsOpen || menu.Items.OfType<MenuItem>().Count()!=SettingsTitles.Length+1)
+                        throw new InvalidDataException("تعذّر فتح قائمة الوصول السريع من ترس الإعدادات.");
+                    var appearanceItem=menu.Items.OfType<MenuItem>().Single(i=>Equals(i.Header,SettingsTitles[1]));
+                    appearanceItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                    if(page!=name || compactSettingsSection!=1)
+                        throw new InvalidDataException("لم يفتح اختصار المظهر قسمه في الإعدادات.");
+                    Click(SidePanel,name);
+                    menu.Items.OfType<MenuItem>().Single(i=>Equals(i.Header,"كل الإعدادات"))
+                        .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                }else ShowPage(name);
                 if(WorkPages.Contains(name))await workPageLoad;
             }
             if(name==FoodName){

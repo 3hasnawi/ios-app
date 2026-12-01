@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Input;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 
@@ -47,9 +48,34 @@ public partial class MainWindow
         return row;
     }
 
-    void Settings()
+    static readonly string[] SettingsTitles=["النسخ الاحتياطي","المظهر والأرقام","البيانات على الحاسبة","قفل التطبيق","تحديث التطبيق"];
+
+    void ConfigureSettingsMenu()
     {
-        string[] titles=["النسخ الاحتياطي","المظهر والأرقام","البيانات على الحاسبة","قفل التطبيق","تحديث التطبيق"];
+        var menu=DeskOptionsButton.Menu(SettingsShortcut);
+        menu.Placement=PlacementMode.Top;
+        menu.MinWidth=210;
+        AutomationProperties.SetName(menu,"الوصول السريع إلى الإعدادات");
+        void Add(string title,string icon,int? section){
+            var item=new MenuItem{Header=title,Icon=Glyph(icon)};
+            item.Click+=(_,_)=>{
+                menu.IsOpen=false;
+                ShowPage("الإعدادات",settingsSection:section);
+            };
+            menu.Items.Add(item);
+        }
+        string[] icons=[FluentIcons.FolderOpen,FluentIcons.Color,FluentIcons.Database,FluentIcons.LockClosed,FluentIcons.ArrowSync];
+        for(int i=0;i<SettingsTitles.Length;i++)Add(SettingsTitles[i],icons[i],i);
+        menu.Items.Add(new Separator());
+        Add("كل الإعدادات",FluentIcons.Settings,null);
+        SettingsShortcut.ContextMenu=menu;
+        SettingsShortcut.Click+=(_,_)=>{if(!busy)DeskOptionsButton.Open(menu,SettingsShortcut);};
+    }
+
+    void Settings(int? requestedSection=null)
+    {
+        var titles=SettingsTitles;
+        if(requestedSection is int selected)compactSettingsSection=selected;
         var active=store.Active;
         var section=Choices(titles);
         section.SelectedIndex=compactSettingsSection;
@@ -131,6 +157,14 @@ public partial class MainWindow
         }
         section.SelectionChanged+=(_,_)=>{compactSettingsSection=section.SelectedIndex;Arrange();};
         layout.SizeChanged+=(_,_)=>Arrange();
+        if(requestedSection is int index){
+            layout.Loaded+=(_,_)=>{
+                Arrange();
+                var card=cards[index];
+                card.BringIntoView();
+                card.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+            };
+        }
         Arrange();CanvasArea.Children.Add(layout);
     }
 
