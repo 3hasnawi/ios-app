@@ -38,7 +38,6 @@ internal static class DeskPalette
         if (applied == (dark, contrast)) return;
         applied = (dark, contrast);
         var resources = Application.Current.Resources;
-        resources["DeskModeLabel"] = dark ? "ليلي" : "نهاري";
         void Set(string key, string light, string night, Brush accessible)
         {
             if (contrast) { resources[key] = accessible; return; }

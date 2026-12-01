@@ -71,15 +71,6 @@ public sealed class DisplayText:TextBlock
 public partial class MainWindow
 {
     Appearance appearance=new();
-    void ToggleAppearance(object sender,RoutedEventArgs e)
-    {
-        if(busy)return;
-        Guard(()=>{
-            var next=appearance with {Theme=DeskPalette.Dark?"light":"dark"};
-            SaveAppearance(next);appearance=next;appearance.Apply();
-            if(page=="الإعدادات" && !SearchIsOpen){CanvasArea.Children.Clear();Settings();}
-        });
-    }
 
     Border AppearanceSettings()
     {

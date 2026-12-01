@@ -112,13 +112,7 @@
 <TextBlock Foreground="{DynamicResource DeskInk}" x:Name="PageTitle" Grid.Column="1" FontWeight="Bold" FontSize="{DynamicResource UiFont19}" TextAlignment="Left" Margin="12,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
 <TextBlock Grid.Column="1" Text="البحث الشامل" Visibility="{Binding Visibility, ElementName=SearchLayer}" FontWeight="Bold" FontSize="{DynamicResource UiFont19}" HorizontalAlignment="Left" Margin="12,0" VerticalAlignment="Center"/>
 <Grid Grid.Column="2" HorizontalAlignment="Right">
-  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="20"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-  <Button Grid.Column="2" x:Name="ThemeShortcut" Height="36" Padding="8,3" Click="ToggleAppearance" ToolTip="تبديل المظهر الفاتح والداكن" AutomationProperties.Name="تبديل المظهر الفاتح والداكن">
-    <StackPanel Orientation="Horizontal">
-      <TextBlock FontFamily="{StaticResource FluentRegular}" Text="{x:Static local:FluentIcons.Color}" FontSize="16" VerticalAlignment="Center"/>
-      <TextBlock Text="{DynamicResource DeskModeLabel}" Margin="5,0,0,0" VerticalAlignment="Center"/>
-    </StackPanel>
-  </Button>
+  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="20"/></Grid.ColumnDefinitions>
   <Viewbox x:Name="SyncTransferIndicator" Grid.Column="1" Width="15" Height="15"
            HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Hidden" IsHitTestVisible="False"
            RenderTransformOrigin=".5,.5" AutomationProperties.Name="جارٍ نقل بيانات OneDrive">
