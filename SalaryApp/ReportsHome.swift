@@ -906,7 +906,6 @@ struct EntitiesView: View {
                     ReportToolbarLabel()
                 }
                 .disabled(groups.isEmpty)
-                .accessibilityLabel(tr("تصدير", "Export"))
                 .accessibilityIdentifier("deductionExportButton")
             }
         }

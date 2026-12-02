@@ -844,11 +844,8 @@ struct SalaryChangeListView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    Button(tr("تصدير هذه الحالة Excel", "Export Excel"), systemImage: ReportSymbols.excel) { export([kind], excel: true) }
-                    Button(tr("تصدير هذه الحالة PDF", "Export PDF"), systemImage: ReportSymbols.pdf) { export([kind], excel: false) }
-                } label: { ReportToolbarLabel(isWorking: exporting) }
-                .disabled(exporting)
+                ReportShareMenu(isWorking: exporting, pdf: { export([kind], excel: false) },
+                                excel: { export([kind], excel: true) })
             }
         }
     }
@@ -1285,11 +1282,8 @@ struct DeductionChangeListView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    Button(tr("تصدير هذه الحالة Excel", "Export Excel"), systemImage: ReportSymbols.excel) { export([kind], excel: true) }
-                    Button(tr("تصدير هذه الحالة PDF", "Export PDF"), systemImage: ReportSymbols.pdf) { export([kind], excel: false) }
-                } label: { ReportToolbarLabel(isWorking: exporting) }
-                .disabled(exporting)
+                ReportShareMenu(isWorking: exporting, pdf: { export([kind], excel: false) },
+                                excel: { export([kind], excel: true) })
             }
         }
     }

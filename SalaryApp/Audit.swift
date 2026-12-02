@@ -369,13 +369,8 @@ struct AuditCheckView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    Button(tr("تصدير Excel", "Export Excel"), systemImage: ReportSymbols.excel) { export(excel: true) }
-                    Button(tr("تصدير PDF", "Export PDF"), systemImage: ReportSymbols.pdf) { export(excel: false) }
-                } label: {
-                    ReportToolbarLabel(isWorking: exporting)
-                }
-                .disabled(exporting)
+                ReportShareMenu(isWorking: exporting, pdf: { export(excel: false) },
+                                excel: { export(excel: true) })
             }
         }
     }

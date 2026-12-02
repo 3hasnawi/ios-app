@@ -139,9 +139,30 @@ struct ReportToolbarLabel: View {
             if isWorking {
                 ProgressView().accessibilityLabel(tr("جارٍ التصدير", "Exporting"))
             } else {
-                Label(tr("تصدير", "Export"), systemImage: ReportSymbols.export)
+                Label(tr("مشاركة", "Share"), systemImage: ReportSymbols.export)
                     .labelStyle(.iconOnly)
             }
         }
+    }
+}
+
+/// إجراء واحد في شريط الكشف، ثم اختيار صيغة النسخة المراد مشاركتها.
+struct ReportShareMenu: View {
+    var isWorking = false
+    let pdf: () -> Void
+    var excel: (() -> Void)? = nil
+
+    var body: some View {
+        Group {
+            if let excel {
+                Menu {
+                    Button("PDF", systemImage: ReportSymbols.pdf, action: pdf)
+                    Button("Excel", systemImage: ReportSymbols.excel, action: excel)
+                } label: { ReportToolbarLabel(isWorking: isWorking) }
+            } else {
+                Button(action: pdf) { ReportToolbarLabel(isWorking: isWorking) }
+            }
+        }
+        .disabled(isWorking)
     }
 }

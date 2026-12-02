@@ -183,10 +183,9 @@ struct SalaryTrustPreviewSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(tr("إغلاق", "Close")) { dismiss() } }
                 ToolbarItem(placement: .primaryAction) {
-                    Menu(tr("تصدير", "Export")) {
-                        Button("PDF") { share(excel: false) }
-                        if request.monthlyPeriod == nil { Button("Excel") { share(excel: true) } }
-                    }.disabled(busy || stored != request.ledgerData)
+                    ReportShareMenu(isWorking: busy, pdf: { share(excel: false) },
+                                    excel: request.monthlyPeriod == nil ? { share(excel: true) } : nil)
+                        .disabled(stored != request.ledgerData)
                 }
             }
             .task {

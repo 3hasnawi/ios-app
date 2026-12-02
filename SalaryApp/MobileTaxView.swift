@@ -124,9 +124,9 @@ struct MobileTaxView: View {
                     .navigationTitle(WorkReport.mobileTax.title).navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement:.cancellationAction) { Button(tr("إغلاق","Close")) { preview = nil } }
-                        ToolbarItemGroup(placement:.primaryAction) {
-                            ShareLink(item:item.excel) { Text("Excel") }
-                            ShareLink(item:item.pdf) { Image(systemName:"square.and.arrow.up").accessibilityLabel("PDF") }
+                        ToolbarItem(placement: .primaryAction) {
+                            ReportShareMenu(pdf: { ActivityShare.present([item.pdf]) },
+                                            excel: { ActivityShare.present([item.excel]) })
                         }
                     }
             }.onDisappear { try? FileManager.default.removeItem(at:item.pdf.deletingLastPathComponent()) }

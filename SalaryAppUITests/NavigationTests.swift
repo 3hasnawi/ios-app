@@ -606,7 +606,13 @@ final class NavigationTests: XCTestCase {
                 expenses.tap()
                 wait(app.navigationBars["المصروفات"], "المصروفات")
                 wait(element("expensesPDFPreview"), "معاينة مصروفات الشهر")
-                wait(element("fundingExpensesExcel"), "زر حفظ Excel")
+                let share = element("fundingExpensesShare")
+                if wait(share, "زر مشاركة كشف المصروفات") {
+                    share.tap()
+                    wait(app.buttons["PDF"], "خيار مشاركة PDF")
+                    wait(app.buttons["Excel"], "خيار مشاركة Excel")
+                    element("expensesPDFPreview").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)).tap()
+                }
                 app.navigationBars.buttons.element(boundBy: 0).tap()
                 app.swipeDown()
             }

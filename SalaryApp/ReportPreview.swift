@@ -58,10 +58,9 @@ struct ReportPreviewSheet: View {
                     Button(tr("إغلاق", "Close"), systemImage: "xmark") { dismiss() }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Button(tr("تصدير", "Export"), systemImage: ReportSymbols.export) { showExport = true }
-                        .labelStyle(.iconOnly)
+                    Button { showExport = true } label: { ReportToolbarLabel() }
                         .accessibilityIdentifier("previewExport")
-                    .disabled(current == nil)
+                        .disabled(current == nil)
                 }
             }
             .sheet(isPresented: $showExport) {

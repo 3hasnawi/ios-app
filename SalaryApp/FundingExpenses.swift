@@ -180,19 +180,17 @@ struct FundingExpensesView: View {
         .navigationTitle(reportName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                if let preview, preview.key == requestKey {
-                    ShareLink(item: preview.url) {
-                        Label(tr("مشاركة PDF", "Share PDF"), systemImage: "square.and.arrow.up")
-                    }
-                }
-                Button(tr("حفظ Excel", "Save Excel")) {
+            ToolbarItem(placement: .topBarTrailing) {
+                ReportShareMenu(isWorking: exporter.isWorking, pdf: {
+                    guard let preview, preview.key == requestKey else { return }
+                    ActivityShare.present([preview.url])
+                }, excel: {
                     guard let preview, preview.key == requestKey else { return }
                     let sheet = preview.sheet, name = reportName
                     exporter.run { try await Self.file(sheet, name: name, excel: true) }
-                }
-                .disabled(preview?.key != requestKey || exporter.isWorking)
-                .accessibilityIdentifier("fundingExpensesExcel")
+                })
+                .disabled(preview?.key != requestKey)
+                .accessibilityIdentifier("fundingExpensesShare")
             }
         }
         .task(id: requestKey) { await load() }
