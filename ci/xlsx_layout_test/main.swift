@@ -24,6 +24,13 @@ precondition(xml.contains("SUM(C4:C5)") && xml.contains("<v>3700</v>"))
 precondition(XLSXWriter.styles.contains("FFF3F7FB") && XLSXWriter.styles.contains("11.5"))
 precondition(XLSXWriter.styles.contains("#,##0.###############"))
 precondition(XLSXWriter.number(1e30) == "1e+30")
+var tax = sheet
+tax.workbookNumbers = [3: [1200.45, 1200.5]]
+tax.wholeDinarWorkbookNumbers = true
+let taxXML = XLSXWriter.worksheet(tax.fitted())
+precondition(taxXML.contains(#"<c r="D4" s="18"><v>1200.45</v></c>"#))
+precondition(taxXML.contains(#"<c r="D5" s="19"><v>1200.5</v></c>"#))
+precondition(XLSXWriter.styles.components(separatedBy: #"<xf numFmtId="3" "#).count == 3)
 var bad = sheet
 bad.amounts = [0.5, 2500]
 try XLSXWriter.validate(bad)
@@ -55,7 +62,7 @@ for column in ["B", "C", "E"] {
 }
 precondition(compactXML.contains("<c r=\"D4\" s=\"16\"") && compactXML.contains("<c r=\"D5\" s=\"17\""))
 precondition(compactXML.contains("SUM(D4:D5)") && compactXML.contains("<v>255000</v>"))
-precondition(XLSXWriter.styles.contains("<cellXfs count=\"18\">"))
+precondition(XLSXWriter.styles.contains("<cellXfs count=\"20\">"))
 print("Deduction Excel fields share bold 11.5 styles, 20-point rows and unchanged numerical totals")
 
 let healthLongName = String(repeating: "اسم وهمي طويل ", count: 8)

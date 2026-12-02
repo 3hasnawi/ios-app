@@ -60,7 +60,8 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
         return new(header,sums,person,rows.OrderByDescending(r=>r.Period).Select(r=>r.Rank).FirstOrDefault()??"",agency,
             reference!=""?reference:string.Join(" | ",rows.Select(r=>r.Reference).Where(s=>s!="").Distinct()),paid,partial);
     }
-    static string Display(object? v)=>WebUtility.HtmlEncode(v switch{decimal d=>Arabic.Money(d),_=>v?.ToString()??""});
+    public bool WholeDinarAmounts {get;init;}
+    string Display(object? v)=>WebUtility.HtmlEncode(v switch{decimal d=>WholeDinarAmounts?Arabic.WholeDinars(d):Arabic.Money(d),_=>v?.ToString()??""});
     public string? GroupBookTitle { get; init; }
     public bool WideTable {get;init;}
     public bool Landscape=>WideTable||Person!=""||Sheets.Count==1&&Sheets[0].Command;
@@ -155,6 +156,7 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
                 w.Range(row,1,row,width).Style.Fill.BackgroundColor=XLColor.FromHtml("#DEEBF7");
             }
             if(WideTable){w.Columns(3,width).Style.NumberFormat.Format="#,##0.############";w.Columns(2,width).Width=23;}
+            if(WholeDinarAmounts)w.Range(head+1,3,row,width).Style.NumberFormat.Format="#,##0";
             if(s.Command){
                 w.Range(1,1,1,width).FirstCell().Clear();w.Range(2,1,2,width).Style.Fill.BackgroundColor=XLColor.White;w.Range(2,1,2,width).Style.Font.FontColor=XLColor.Black;
                 w.Range(head,1,head,width).Style.Fill.BackgroundColor=XLColor.Yellow;w.Range(head+1,1,row,1).Style.Fill.BackgroundColor=XLColor.Yellow;

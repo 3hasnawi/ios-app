@@ -31,7 +31,9 @@ struct MobileTaxView: View {
          tr("ضريبة ١٫٨٪","Tax 1.8%"), tr("الطابع المالي","Fiscal stamp"), tr("الطابع العدلي","Judicial stamp"), tr("صافي عراق الجوال","Iraq Mobile net")]
     }
     private func formatted(_ value: Decimal) -> String {
-        value.formatted(.number.grouping(.automatic).precision(.fractionLength(0...12)))
+        var source = value, rounded = Decimal.zero
+        NSDecimalRound(&rounded, &source, 0, .plain)
+        return rounded.formatted(.number.grouping(.automatic).precision(.fractionLength(0)))
     }
     var body: some View {
         List {
@@ -146,7 +148,7 @@ struct MobileTaxView: View {
         let lines = values.indices.map { i in [i < chosen.count ? String(i+1) : "", months[i]] + values[i].map(formatted) }
         let header = UserDefaults.standard.string(forKey:ReportSheet.headerKey) ?? ReportSheet.defaultHeader
         let title = WorkReport.mobileTax.title + " · " + WorkReport.food.title + " · " + SalaryTrust.monthLabel(first) + " – " + SalaryTrust.monthLabel(last)
-        var report = ReportSheet(header:header,title:title,columns:columns,rows:lines,amounts:Array(repeating:0,count:lines.count),showTotal:false)
+        var report = ReportSheet(header:header,title:title,columns:columns,rows:lines,amounts:Array(repeating:0,count:lines.count),showTotal:false, wholeDinarWorkbookNumbers:true)
         for c in headers.indices { report.workbookNumbers[c+2] = values.map { NSDecimalNumber(decimal:$0[c]).doubleValue } }
         let sheet = report
         busy = true

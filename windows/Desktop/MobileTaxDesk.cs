@@ -52,10 +52,10 @@ public partial class MainWindow
                 var filtered=first>=0 && last>=first && last<selectable.Length?selectable[first..(last+1)].Select(k=>rows[k]).ToArray():[];
                 var display=filtered.Select((r,i)=>new object?[]{i+1,Label(r.Period)}.Concat(r.Amounts().Cast<object?>()).ToArray()).ToList();
                 if(filtered.Length>0)display.Add(new object?[]{null,"مجموع الفترة"}.Concat(Enumerable.Range(0,7).Select(c=>(object?)filtered.Sum(r=>r.Amounts()[c]))).ToArray());
-                grid.ItemsSource=display.Select(r=>r.Select(v=>v is decimal d?Arabic.Money(d):v?.ToString()??"").ToArray()).ToList();
+                grid.ItemsSource=display.Select(r=>r.Select(v=>v is decimal d?Arabic.WholeDinars(d):v?.ToString()??"").ToArray()).ToList();
                 preview.IsEnabled=filtered.Length>0;
                 report=filtered.Length==0?null:new Statement(source==null?"قسم الحسابات":A.ReportSheet.HeaderFor(source),
-                    [new Sheet(TaxName,$"أمانات ضريبية · شركة عراق الجوال · {Label(selectable[first])} – {Label(selectable[last])}",headers,display,8,0,ShowTotal:false)]){WideTable=true};
+                    [new Sheet(TaxName,$"أمانات ضريبية · شركة عراق الجوال · {Label(selectable[first])} – {Label(selectable[last])}",headers,display,8,0,ShowTotal:false)]){WideTable=true,WholeDinarAmounts=true};
                 info.Text=keys.Length==0?"لا توجد أشهر محفوظة. يُضاف مبلغ عراق الجوال بعد اعتماد مطابقة الشهر، ويمكن استيراد السجل السابق.":last<first?"اختر نهاية بعد بداية الفترة.":$"عدد الأشهر　{filtered.Length}";
             }
             year.SelectionChanged+=(_,_)=>{

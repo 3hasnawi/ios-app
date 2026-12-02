@@ -47,6 +47,21 @@ static class MobileTaxChecks
             if(progress.Last!=1)throw new Exception("Backup copy did not report completion");
             var restored=new Store(Path.Combine(root.FullName,"restored"));restored.Import(file);
             if(Rows(restored)[202505]!=old || Rows(restored)[202612]!=saved)throw new Exception("Lost historical or approved amounts in backup");
+            decimal[] amounts=[1200.45m,1200.5m];
+            var reportRows=amounts.Select(x=>new object?[]{1,"شهر تجريبي",x}).ToList();
+            reportRows.Add([null,"مجموع الفترة",amounts.Sum()]);
+            var report=new Statement("قسم تجريبي",[new Sheet("أمانات ضريبية","كشف تجريبي",["ت","الشهر","المبلغ"],reportRows,2,0,ShowTotal:false)])
+                {WideTable=true,WholeDinarAmounts=true};
+            var html=report.Html();
+            if(!html.Contains(">1,200</td>") || !html.Contains(">1,201</td>") || !html.Contains(">2,401</td>") || html.Contains("1,200."))
+                throw new Exception("Tax preview must display whole dinars for amounts and their exact sum");
+            var taxFile=Path.Combine(dir,"tax-display.xlsx");
+            report.Excel(taxFile);
+            using(var workbook=new ClosedXML.Excel.XLWorkbook(taxFile)){
+                var cell=workbook.Worksheet(1).Cell("C5");
+                if(cell.GetDouble()!=1200.5 || cell.Style.NumberFormat.Format!="#,##0" || workbook.Worksheet(1).Cell("C6").GetDouble()!=2400.95)
+                    throw new Exception("Tax Excel must keep the underlying decimals and display whole dinars");
+            }
             var history=new Store(Path.Combine(root.FullName,"history"));
             history.ImportMobileTax(history.Active,[old]);
             var historyFile=Path.Combine(dir,"history-only.zip");

@@ -52,6 +52,7 @@ public static class Arabic
         return "الجهات الأخرى";
     }
     public static string Eastern(string value)=>string.Concat(value.Select(c=>c is >= '0' and <= '9'?(char)('٠'+c-'0'):c));
+    public static string WholeDinars(decimal value)=>Money(decimal.Round(value,0,MidpointRounding.AwayFromZero));
     public static string Money(decimal value)=>value.ToString("#,##0.############################",CultureInfo.InvariantCulture);
 }
 public record Deduction(string Month,int Period,string Name,string Rank,string Agency,string Reference,decimal? Amount,string Status)
