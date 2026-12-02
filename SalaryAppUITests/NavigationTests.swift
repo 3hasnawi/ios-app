@@ -525,13 +525,17 @@ final class NavigationTests: XCTestCase {
         XCTAssertTrue(element("exportReport").isHittable)
         preview.tap()
         XCTAssertTrue(element("reportPDFPreview").waitForExistence(timeout: 25))
-        XCTAssertTrue(element("previewExport").isHittable)
+        let previewShare = element("previewExport")
+        XCTAssertTrue(previewShare.isHittable)
+        previewShare.tap()
+        XCTAssertTrue(app.buttons["PDF"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Excel"].isHittable)
+        element("reportPDFPreview").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)).tap()
         app.navigationBars.buttons["إغلاق"].tap()
         XCTAssertTrue(element("exportReport").waitForExistence(timeout: 8))
         element("exportReport").tap()
-        XCTAssertTrue(app.navigationBars["تصدير الكشف"].waitForExistence(timeout: 15))
-        XCTAssertTrue(element("reportListExcel").waitForExistence(timeout: 25))
-        XCTAssertTrue(element("reportListPDF").isHittable)
+        XCTAssertTrue(app.buttons["Excel"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["PDF"].isHittable)
     }
 
     func testNavigationFlow() {

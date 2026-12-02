@@ -15,6 +15,7 @@ struct ShareOptionsSheet: View {
     @State private var mode: Mode
     @AppStorage("salaryReportHideZeros") private var hideZeros = false
     @AppStorage("salaryReportHidePersonal") private var hidePersonal = false
+    @State private var preparedKey: String?
     @State private var reportURL: URL?
     @State private var reportPreview: UIImage?
     @State private var reports: [SalaryReport] = []
@@ -118,17 +119,13 @@ struct ShareOptionsSheet: View {
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
 
         HStack(spacing: 10) {
-            Button {
-                if let reportURL { ActivityShare.present([reportURL]) }
-            } label: {
-                Label(tr("مشاركة PDF", "Share PDF"), systemImage: "square.and.arrow.up")
-                    .font(.body.weight(.bold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .foregroundStyle(.white)
-                    .background(Color(red: 0.78, green: 0.16, blue: 0.16), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            if preparedKey == reportKey, let reportURL {
+                let snapshot = reports
+                ReportFileShareMenu(pdf: { reportURL }, excel: { try await SalaryReport.workbook(snapshot) })
+                    .id(reportURL)
+                    .glassButtonStyle()
+                    .accessibilityIdentifier("shareSalaryReport")
             }
-            .accessibilityIdentifier("shareSalaryReport")
             Button {
                 if let reportURL { printReport(reportURL) }
             } label: {
@@ -142,7 +139,7 @@ struct ShareOptionsSheet: View {
             }
         }
         .buttonStyle(.plain)
-        .disabled(reportURL == nil)
+        .disabled(reportURL == nil || preparedKey != reportKey)
     }
 
     private func printReport(_ url: URL) {
@@ -156,6 +153,8 @@ struct ShareOptionsSheet: View {
     }
 
     private func makeReport() async {
+        let requestedKey = reportKey
+        preparedKey = nil
         reportURL = nil
         reportPreview = nil
         reportError = nil
@@ -177,6 +176,8 @@ struct ShareOptionsSheet: View {
                 return (built, url, SalaryReportPDF.preview(url))
             }.value
             guard !Task.isCancelled else { return }
+            guard requestedKey == reportKey else { return }
+            preparedKey = requestedKey
             reports = result.0
             reportURL = result.1
             reportPreview = result.2

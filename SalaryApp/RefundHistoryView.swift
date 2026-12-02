@@ -99,7 +99,12 @@ struct RefundArchivedDetail: View {
                 if previewPDF {
                     if case .letter(let raf) = choice { previewBank = raf } else { previewBank = nil }
                     previewFolder = folder
-                    preview = StatementPDF(url: first)
+                    let date = snapshot.date
+                    preview = StatementPDF(url: first, excel: choice == .roster ? {
+                        try await ReportFiles.table(name: "قائمة منتسبي إعادة المبالغ", format: .excel) {
+                            EmployeeRefundExport.roster(batch, on: date)
+                        }
+                    } : nil)
                 } else {
                     ActivityShare.present(urls) { _ in try? FileManager.default.removeItem(at: folder) }
                 }

@@ -81,9 +81,9 @@ struct AuditView: View {
         .buttonStyle(.plain)
         .accessibilityIdentifier("auditSalaryCard")
         .contextMenu {
-            Button(tr("تصدير الكشف الشامل Excel", "Export full report (Excel)"), systemImage: ReportSymbols.excel) { exportSalary(excel: true) }
-            Button(tr("تصدير الكشف الشامل PDF", "Export full report (PDF)"), systemImage: ReportSymbols.pdf) { exportSalary(excel: false) }
-            Button(tr("تصدير فحوص الشهر", "Export monthly checks"), systemImage: "checklist") { exportChecks() }
+            ReportShareMenu(title: tr("مشاركة", "Share"), pdf: { exportSalary(excel: false) },
+                            excel: { exportSalary(excel: true) })
+            ReportShareMenu(title: tr("مشاركة فحوص الشهر", "Share monthly checks"), pdf: { exportChecks(excel: false) }, excel: { exportChecks(excel: true) })
         }
     }
 
@@ -98,8 +98,8 @@ struct AuditView: View {
         .buttonStyle(.plain)
         .accessibilityIdentifier("auditDeductionCard")
         .contextMenu {
-            Button(tr("تصدير الكشف الشامل Excel", "Export full report (Excel)"), systemImage: ReportSymbols.excel) { exportDeductions(excel: true) }
-            Button(tr("تصدير الكشف الشامل PDF", "Export full report (PDF)"), systemImage: ReportSymbols.pdf) { exportDeductions(excel: false) }
+            ReportShareMenu(title: tr("مشاركة", "Share"), pdf: { exportDeductions(excel: false) },
+                            excel: { exportDeductions(excel: true) })
         }
     }
 
@@ -142,10 +142,10 @@ struct AuditView: View {
         }
     }
 
-    private func exportChecks() {
+    private func exportChecks(excel: Bool) {
         Task {
             guard let s = await loadedDigest()?.salary else { return }
-            await run(excel: false) { try await AuditExport.checks(s.checks + s.staffChecks, title: tr("تدقيق الرواتب", "Payroll audit"), month: s.to) }
+            await run(excel: excel) { try await AuditExport.checks(s.checks + s.staffChecks, title: tr("تدقيق الرواتب", "Payroll audit"), month: s.to) }
         }
     }
 
@@ -373,8 +373,8 @@ struct ChangeTile: View {
         .buttonStyle(.plain)
         .contextMenu {
             Button(tr("عرض القائمة", "Show list"), systemImage: "list.bullet", action: open)
-            Button(tr("تصدير هذه الحالة Excel", "Export Excel"), systemImage: ReportSymbols.excel) { export(true) }
-            Button(tr("تصدير هذه الحالة PDF", "Export PDF"), systemImage: ReportSymbols.pdf) { export(false) }
+            ReportShareMenu(title: tr("مشاركة", "Share"), pdf: { export(false) },
+                            excel: { export(true) })
             Divider()
             Button(tr("نسخ العدد والمبلغ", "Copy count and amount"), systemImage: "doc.on.doc") {
                 copyToClipboard("\(title): \(Num.format(count))" + (amount.map { " · " + Money.format($0) } ?? ""))
@@ -400,8 +400,8 @@ struct AuditCheckLink: View {
         .accessibilityIdentifier("check-\(check.id)")
         .contextMenu {
             if !check.rows.isEmpty {
-                Button(tr("تصدير Excel", "Export Excel"), systemImage: ReportSymbols.excel) { export(true) }
-                Button(tr("تصدير PDF", "Export PDF"), systemImage: ReportSymbols.pdf) { export(false) }
+                ReportShareMenu(title: tr("مشاركة", "Share"), pdf: { export(false) },
+                                excel: { export(true) })
             }
             Button(tr("نسخ النتيجة", "Copy result"), systemImage: "doc.on.doc") {
                 copyToClipboard("\(check.title): \(check.subtitle)" + (check.rows.isEmpty ? "" : " (\(Num.format(check.rows.count)))"))
@@ -535,13 +535,8 @@ struct ChangeExportSheet: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                HStack(spacing: 10) {
-                    ReportActionButton(title: "Excel", systemImage: ReportSymbols.excel, prominent: true, tint: .green,
-                                       isWorking: working == true) { run(excel: true) }
-                    ReportActionButton(title: "PDF", systemImage: ReportSymbols.pdf, prominent: true, tint: .red,
-                                       isWorking: working == false) { run(excel: false) }
-                }
-                .disabled(working != nil)
+                ReportShareMenu(isWorking: working != nil, pdf: { run(excel: false) }, excel: { run(excel: true) })
+                    .glassButtonStyle()
                 .padding(.horizontal, 16)
                 .padding(.bottom, 8)
             }
@@ -844,9 +839,16 @@ struct SalaryChangeListView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                ReportShareMenu(isWorking: exporting, pdf: { export([kind], excel: false) },
-                                excel: { export([kind], excel: true) })
+                ReportFileShareMenu(pdf: { try await filteredFile(.pdf) }, excel: { try await filteredFile(.excel) })
+                    .disabled(exporting)
             }
+        }
+    }
+
+    private func filteredFile(_ format: ExportFormat) async throws -> URL {
+        let rows = filtered, kind = self.kind, from = audit.from, to = audit.to
+        return try await ReportFiles.table(name: kind.reportTitle + " - " + from + " - " + to, format: format) {
+            AuditExport.salarySheet(kind, rows, from: from, to: to)
         }
     }
 
@@ -1282,9 +1284,16 @@ struct DeductionChangeListView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                ReportShareMenu(isWorking: exporting, pdf: { export([kind], excel: false) },
-                                excel: { export([kind], excel: true) })
+                ReportFileShareMenu(pdf: { try await filteredFile(.pdf) }, excel: { try await filteredFile(.excel) })
+                    .disabled(exporting)
             }
+        }
+    }
+
+    private func filteredFile(_ format: ExportFormat) async throws -> URL {
+        let rows = filtered, kind = self.kind, from = result.from, to = result.to
+        return try await ReportFiles.table(name: kind.reportTitle + " - " + from + " - " + to, format: format) {
+            AuditExport.deductionSheet(kind, rows, from: from, to: to)
         }
     }
 

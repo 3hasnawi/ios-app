@@ -471,7 +471,9 @@ struct EmployeeDeductionsView: View {
             let logo = UIImage(named: "HomeLogo")?.pngData()
             let url = try await EmployeeDeductionPDF.make(report, logo: logo)
             guard requested == selectionKey else { return }
-            pdf = StatementPDF(url: url)
+            pdf = StatementPDF(url: url, excel: {
+                try await ReportFiles.table(name: "كشف استقطاعات - " + report.person.name, format: .excel) { report.workbookSheet() }
+            })
         } catch { self.error = error.localizedDescription }
     }
 }
@@ -513,7 +515,11 @@ struct DeductionPersonPicker: View {
     }
 }
 
-struct StatementPDF: Identifiable { let id = UUID(); let url: URL }
+struct StatementPDF: Identifiable {
+    let id = UUID()
+    let url: URL
+    var excel: (() async throws -> URL)? = nil
+}
 struct StatementPreview: View {
     let file: StatementPDF
     var editTemplate: (() -> Void)? = nil
@@ -542,9 +548,37 @@ struct StatementPreview: View {
                             }
                         }
                     }
-                    ToolbarItem(placement: .primaryAction) { Button(tr("مشاركة PDF", "Share PDF"), systemImage: "square.and.arrow.up") { ActivityShare.present([file.url]) } }
+                    ToolbarItem(placement: .primaryAction) { ReportFileShareMenu(pdf: { file.url }, excel: file.excel) }
                 }
         }.environment(\.layoutDirection, AppSettings.isEnglish ? .leftToRight : .rightToLeft)
+    }
+}
+
+extension EmployeeDeductionStatement {
+    nonisolated func workbookSheet() -> ReportSheet {
+        let columns: [ReportSheet.Column] = [
+            .init(title: "السنة", width: 12, kind: .text), .init(title: "الشهر", width: 20, kind: .text),
+            .init(title: "المبلغ", width: 18, kind: .text), .init(title: "الحالة", width: 34, kind: .text)
+        ]
+        var lines: [[String]] = [], values: [Double?] = []
+        for row in rows {
+            let amount: Double?, status: String
+            switch row.state {
+            case .amount(let value): amount = value; status = ""
+            case .status(let value, let names): amount = value; status = names.joined(separator: " / ")
+            case .none: amount = nil; status = "لا يوجد"
+            case .unavailable: amount = nil; status = "غير متحقق"
+            }
+            lines.append([String(row.year), DeductionCalendar.months[row.month - 1], "", status])
+            values.append(amount)
+        }
+        lines.append(["", "المجموع", "", incomplete ? "البيانات غير مكتملة" : ""])
+        values.append(total)
+        let info = [rank, person.name, workplace, entity] + references
+        var report = ReportSheet(header: info.filter { !$0.isEmpty }.joined(separator: " · "), title: "كشف استقطاعات موظف",
+                                 columns: columns, rows: lines, amounts: Array(repeating: 0, count: lines.count), showTotal: false)
+        report.workbookNumbers = [2: values]
+        return report
     }
 }
 

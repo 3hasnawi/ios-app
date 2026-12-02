@@ -959,9 +959,9 @@ import CoreText
         try check(TransferReconciliation.check(expected: source, book: source, file: source, target: .grouped).isEmpty, "matching transfers")
         let missing = TransferReconciliation.check(expected: source, book: source, file: [source[0]], target: .grouped)
         try check(missing.contains { $0.kind == .missingEntityInFile && $0.sourceID == "execution:b" }, "missing entity not flagged")
-        let changed = [source[0], TransferReconcileLine(sourceID: "execution:b", title: "جهة وهمية ب", amount: 199)]
-        try check(TransferReconciliation.check(expected: source, book: source, file: changed, target: .grouped).contains { $0.kind == .fileAmount }, "changed amount not flagged")
-        try check(TransferReconciliation.check(expected: source, book: changed, file: source, target: .grouped).contains { $0.kind == .bookAmount }, "book amount not flagged")
+        let changedLines = [source[0], TransferReconcileLine(sourceID: "execution:b", title: "جهة وهمية ب", amount: 199)]
+        try check(TransferReconciliation.check(expected: source, book: source, file: changedLines, target: .grouped).contains { $0.kind == .fileAmount }, "changed amount not flagged")
+        try check(TransferReconciliation.check(expected: source, book: changedLines, file: source, target: .grouped).contains { $0.kind == .bookAmount }, "book amount not flagged")
         try check(TransferReconciliation.check(expected: source, book: source, file: source + [source[0]], target: .grouped).contains { $0.kind == .duplicateSource }, "duplicate not flagged")
         try check(TransferReconciliation.check(expected: source, book: source, file: nil, target: .grouped).contains { $0.kind == .missingFile }, "missing group file not flagged")
         try check(TransferReconciliation.check(expected: source, book: source, file: nil, target: .individual).isEmpty, "individual letter incorrectly requires CSV")
@@ -1015,9 +1015,9 @@ import CoreText
         defer { try? FileManager.default.removeItem(at: compactPDF.deletingLastPathComponent()) }
         try check(PDFDocument(url: compactPDF)?.pageCount == 1 && compactList.total == 36000, "compact cash list fits one page")
         let longRow = TransferCashEmployee(id: 1, name: "اسم منتسب وهمي طويل لاختبار التفاف النص بالكامل", rank: "موظف", workplace: "دائرة وهمية طويلة لاختبار التفاف محل العمل داخل الجدول", amount: 1000)
-        let longPDF = try await TransferCashListPDF.make(TransferCashList(month: group.month, employees: [longRow]))
-        defer { try? FileManager.default.removeItem(at: longPDF.deletingLastPathComponent()) }
-        try check(PDFDocument(url: longPDF)?.pageCount == 1, "long cash list cells")
+        let longCashPDF = try await TransferCashListPDF.make(TransferCashList(month: group.month, employees: [longRow]))
+        defer { try? FileManager.default.removeItem(at: longCashPDF.deletingLastPathComponent()) }
+        try check(PDFDocument(url: longCashPDF)?.pageCount == 1, "long cash list cells")
         let syntheticRows = (1...80).map { i in TransferCashEmployee(id: i, name: "منتسب وهمي \(i)", rank: "موظف", workplace: "قسم تجريبي", amount: 1000) }
         let syntheticList = TransferCashList(month: group.month, employees: syntheticRows)
         let cashPDF = try await TransferCashListPDF.make(syntheticList)

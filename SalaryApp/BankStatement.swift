@@ -379,6 +379,14 @@ struct BankStatementView: View {
             .navigationTitle(tr("كشف حساب البنك", "Bank account statement"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if let summary, displayedKey == loadKey, loadError == nil {
+                    ToolbarItem(placement: .primaryAction) {
+                        let manual = manualAmounts, name = accountName, account = iban
+                        ReportFileShareMenu(pdf: { try await summary.shareFile(.pdf, manual: manual, name: name, iban: account) },
+                                            excel: { try await summary.shareFile(.excel, manual: manual, name: name, iban: account) })
+                            .id(displayedKey)
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         ForEach(months) { candidate in
@@ -541,6 +549,36 @@ private struct BankManualAmountRow: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(tr("مسح \(title)", "Clear \(title)"))
             }
+        }
+    }
+}
+
+extension BankStatementSummary {
+    nonisolated func shareFile(_ format: ExportFormat, manual: BankManualAmounts, name: String, iban: String) async throws -> URL {
+        try await ReportFiles.table(name: "كشف حساب البنك - " + month, format: format) {
+            var items: [(String, Double)] = [("كاش", cashNet), ("بطاقة", cardNet)]
+            if unclassifiedCount > 0 { items.append(("غير مصنف", unclassifiedNet)) }
+            items += [("مجموع الصافي", netSalary), ("الإجازات المتراكمة", manual.accumulatedLeave),
+                      ("مكافآت منتسبين", manual.employeeRewards), ("قائمة مفردة", manual.singleList), ("مجموع استقطاعات المصارف", bankDeductions)]
+            for key in ["الرعاية الصحية", "صندوق شهداء الشرطة", "النشاط الرياضي", "الضريبة", "الحماية الاجتماعية", "شركة عراق الجوال"] {
+                items.append((key, breakdown[key] ?? 0))
+            }
+            items += [("مجموع الاسمي للعقود", contractNominal), ("12% من اسمي العقود", contractNominalShare),
+                      ("توقيفات العقود", contractRetirement), ("المبلغ المحسوب تلقائياً", calculatedContractContribution)]
+            if !contractOverrideStale, let approvedContractTotal, approvedContractTotal != calculatedContractContribution {
+                items.append(("فرق التعديل اليدوي", approvedContractTotal - calculatedContractContribution))
+            }
+            items += [("مبلغ العقود النهائي المستخدم", contractContribution), ("ملف جهات التنفيذ", executionDeductions),
+                      ("فرق مطابقة التنفيذ", executionDifference), (executionMatched && !contractOverrideStale ? "المبلغ المطلوب" : "مبلغ أولي", bankTotal + manual.total)]
+            var notes: [String] = []
+            if !executionMatched { notes.append("يحتاج مطابقة التنفيذ") }
+            if contractOverrideStale { notes.append("مبلغ العقود يحتاج مراجعة") }
+            if missingNet > 0 { notes.append("رواتب بلا صافي: " + String(missingNet)) }
+            if missingContractNominal > 0 { notes.append("عقود بلا اسمي: " + String(missingContractNominal)) }
+            let title = (["كشف حساب البنك", month] + notes).joined(separator: " · ")
+            return ReportSheet(header: [name, iban].filter { !$0.isEmpty }.joined(separator: " · "), title: title,
+                               columns: [.init(title: "البيان", width: 50, kind: .text), .init(title: "المبلغ", width: 25, kind: .amount)],
+                               rows: items.map { [$0.0, ""] }, amounts: items.map { $0.1 }, showTotal: false)
         }
     }
 }

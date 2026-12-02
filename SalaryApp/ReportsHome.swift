@@ -382,7 +382,7 @@ struct ReportsView: View {
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 18, style: .continuous))
         .contextMenu {
             Button(tr("قائمة الجهات", "Entities list"), systemImage: "list.bullet") { open(.entities) }
-            Button(tr("تصدير…", "Export…"), systemImage: "square.and.arrow.up") { showExport = true }
+            Button(tr("مشاركة", "Share"), systemImage: ReportSymbols.export) { showExport = true }
                 .disabled(deductionGroups.isEmpty)
         }
     }
@@ -617,8 +617,8 @@ private struct ReportCard: View {
                 Button(tr("معاينة الجدول", "Preview table"), systemImage: ReportSymbols.preview) { onPreview(group) }
                 Button(tr("فتح التفاصيل", "Open details"), systemImage: "list.bullet.rectangle") { onOpen(group) }
                 Divider()
-                Button(tr("تصدير Excel", "Export Excel"), systemImage: ReportSymbols.excel) { exporter.special(group, format: .excel) }
-                Button(tr("تصدير PDF", "Export PDF"), systemImage: ReportSymbols.pdf) { exporter.special(group, format: .pdf) }
+                ReportShareMenu(title: tr("مشاركة", "Share"), pdf: { exporter.special(group, format: .pdf) },
+                                excel: { exporter.special(group, format: .excel) })
             }
         }
     }
@@ -719,8 +719,7 @@ final class QuickExporter {
             let rows = try await Task.detached(priority: .userInitiated) {
                 try await ReportEngine(modelContainer: container).rows(for: group)
             }.value
-            let files = try await ReportFiles.make(group: group, rows: rows)
-            return format == .excel ? files.excel : files.pdf
+            return try await ReportFiles.file(group: group, rows: rows, format: format)
         }
     }
 
@@ -870,8 +869,8 @@ struct EntitiesView: View {
                                 .disabled(exporter.isWorking || BackupManager.shared.isWorking || ImportCenter.shared.isBusy || StaffImportState.shared.isImporting)
                                 .accessibilityIdentifier("renameExecutionEntity")
                             Button(tr("معاينة الجدول", "Preview table"), systemImage: ReportSymbols.preview) { previewGroup = group }
-                            Button(tr("تصدير Excel", "Export Excel"), systemImage: ReportSymbols.excel) { exporter.single(group, format: .excel) }
-                            Button(tr("تصدير PDF", "Export PDF"), systemImage: ReportSymbols.pdf) { exporter.single(group, format: .pdf) }
+                            ReportShareMenu(title: tr("مشاركة", "Share"), pdf: { exporter.single(group, format: .pdf) },
+                                            excel: { exporter.single(group, format: .excel) })
                         }
                         .swipeActions(edge: .trailing) {
                             Button(tr("معاينة", "Preview"), systemImage: ReportSymbols.preview) { previewGroup = group }

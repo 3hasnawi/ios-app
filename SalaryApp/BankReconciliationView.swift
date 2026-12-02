@@ -25,6 +25,7 @@ struct BankReconciliationView: View {
     @State private var pdfPeriod: BankReconciliation.Period?
     @State private var pdfAccount: BankReconciliation.AccountDetails?
     @State private var pdfSources: [Suggestion] = []
+    @State private var pdfDate = Date()
     @State private var pdfComplete = false
     @State private var preparing = false
     @State private var error: String?
@@ -137,7 +138,11 @@ struct BankReconciliationView: View {
         }
         .sheet(isPresented: $showSuggestions) { NavigationStack { suggestions } }
         .sheet(isPresented: Binding(get: { pdf != nil }, set: { if !$0 { if let pdf { try? FileManager.default.removeItem(at: pdf) }; pdf = nil } })) {
-            if let pdf { BankReconciliationPreview(url: pdf, current: previewIsCurrent) }
+            if let pdf, let pdfPeriod, let pdfAccount {
+                BankReconciliationPreview(url: pdf, current: previewIsCurrent, excel: {
+                    try await BankReconciliationPDF.excel(pdfPeriod, complete: pdfComplete, account: pdfAccount, issuedAt: pdfDate)
+                })
+            }
         }
         .confirmationDialog(tr("معاينة كشف المطابقة", "Preview reconciliation"), isPresented: $showConfirm, titleVisibility: .visible) {
             Button(tr("معاينة PDF", "Preview PDF")) { preview() }
@@ -466,11 +471,12 @@ struct BankReconciliationView: View {
         Task {
             defer { preparing = false }
             do {
-                let url = try await BankReconciliationPDF.make(snapshot, complete: complete, account: accountSnapshot)
+                let issued = Date()
+                let url = try await BankReconciliationPDF.make(snapshot, complete: complete, account: accountSnapshot, issuedAt: issued)
                 guard snapshot == period, accountSnapshot == account, sources == suggestedAmounts, complete == (period.isConfirmed || isComplete) else {
                     try? FileManager.default.removeItem(at: url); throw BankReconciliation.Failure.invalid
                 }
-                pdfPeriod = snapshot; pdfAccount = accountSnapshot; pdfSources = sources; pdfComplete = complete; pdf = url
+                pdfDate = issued; pdfPeriod = snapshot; pdfAccount = accountSnapshot; pdfSources = sources; pdfComplete = complete; pdf = url
             } catch { self.error = error.localizedDescription }
         }
     }
@@ -578,6 +584,7 @@ private struct BankReconciliationIntegerField: View {
 private struct BankReconciliationPreview: View {
     let url: URL
     let current: Bool
+    let excel: () async throws -> URL
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationStack {
@@ -589,8 +596,39 @@ private struct BankReconciliationPreview: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button(tr("تم", "Done")) { dismiss() } }
-                    ToolbarItem(placement: .primaryAction) { Button(tr("تصدير", "Export"), systemImage: "square.and.arrow.up") { ActivityShare.present([url]) }.disabled(!current) }
+                    ToolbarItem(placement: .primaryAction) { ReportFileShareMenu(pdf: { url }, excel: excel).id(current).disabled(!current) }
                 }
+        }
+    }
+}
+
+extension BankReconciliationPDF {
+    static func excel(_ period: BankReconciliation.Period, complete: Bool, account: BankReconciliation.AccountDetails, issuedAt: Date) async throws -> URL {
+        try await ReportFiles.table(name: "كشف مطابقة حساب البنك", format: .excel) {
+            let totals = try BankReconciliation.calculate(period)
+            var rows: [[String]] = [], credits: [Double?] = [], debits: [Double?] = [], balances: [Double?] = []
+            func append(_ date: String, _ label: String, _ credit: Int64?, _ debit: Int64?, _ balance: Int64?) {
+                rows.append([date, label, "", "", ""])
+                credits.append(credit.map { Double($0) }); debits.append(debit.map { Double($0) }); balances.append(balance.map { Double($0) })
+            }
+            if period.openingBalance != 0 { append(date(period.start), "الرصيد الافتتاحي", nil, nil, period.openingBalance) }
+            for line in totals.lines {
+                let movement = line.movement
+                append(date(movement.date), movement.description, movement.direction == .credit ? movement.amount : nil,
+                       movement.direction == .debit ? movement.amount : nil, line.balance)
+            }
+            append("", "المجموع", totals.credits, totals.debits, totals.balance)
+            for first in [true, false] {
+                append("", BankReconciliation.signatureLines(period, first: first, issuedAt: issuedAt).joined(separator: " · "), nil, nil, nil)
+            }
+            let title = (complete ? "" : "مسودة · ") + "كشف مطابقة حساب البنك · " + date(period.start) + " – " + date(period.end)
+            var sheet = ReportSheet(header: [account.name, account.branch, account.iban, "IQD"].joined(separator: " · "), title: title,
+                                    columns: [.init(title: "التاريخ", width: 18, kind: .text), .init(title: "البيان", width: 58, kind: .text),
+                                              .init(title: "دائن", width: 22, kind: .text), .init(title: "مدين", width: 22, kind: .text),
+                                              .init(title: "الرصيد", width: 22, kind: .text)],
+                                    rows: rows, amounts: Array(repeating: 0, count: rows.count), showTotal: false)
+            sheet.workbookNumbers = [2: credits, 3: debits, 4: balances]
+            return sheet
         }
     }
 }

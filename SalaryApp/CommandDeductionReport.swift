@@ -16,12 +16,12 @@ extension ReportEngine {
 
 struct CommandDeductionReportView: View {
     let month: PayrollMonth
-    @State private var preview: URL?
+    @State private var preview: StatementPDF?
     @State private var failure: String?
 
     var body: some View {
         Group {
-            if let preview { PDFPreview(url: preview) }
+            if let preview { PDFPreview(url: preview.url) }
             else if let failure {
                 ContentUnavailableView(tr("تعذّر إعداد الكشف", "Could not prepare statement"),
                                        systemImage: "doc.text", description: Text(failure))
@@ -31,7 +31,7 @@ struct CommandDeductionReportView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let preview {
-                ShareLink(item: preview) { Label(tr("مشاركة PDF", "Share PDF"), systemImage: "square.and.arrow.up") }
+                ReportFileShareMenu(pdf: { preview.url }, excel: preview.excel)
             }
         }
         .task(id: "\(month.name)|\(month.importedAt.timeIntervalSince1970)") {
@@ -56,10 +56,33 @@ struct CommandDeductionReportView: View {
                     return url
                 }
                 try Task.checkCancellation()
-                preview = url
+                preview = StatementPDF(url: url, excel: {
+                    try await ReportFiles.table(name: "كشف استقطاعات القيادة - " + name, format: .excel) {
+                        CommandDeductionPDF.sheet(month: name, amounts: amounts)
+                    }
+                })
             } catch {
                 if !Task.isCancelled { failure = error.localizedDescription }
             }
         }
+    }
+}
+
+extension CommandDeductionPDF {
+    static func sheet(month: String, amounts: [CommandDeduction: Int64]) -> ReportSheet {
+        let kinds = CommandDeduction.allCases
+        let columns = headers.enumerated().map { i, title in
+            ReportSheet.Column(title: title, width: i == 1 ? 42 : 20, kind: i == 0 ? .serial : .text)
+        }
+        let rows = kinds.map { kind in
+            ["", kind.title, kind == .health ? "لكل فرد بالعائلة " + String(Int(HealthCareReport.perMember)) : "", "", "", "", ""]
+        }
+        var sheet = ReportSheet(header: ReportSheet.defaultHeader, title: "كشف استقطاعات القيادة · " + month,
+                                columns: columns, rows: rows, amounts: Array(repeating: 0, count: kinds.count), showTotal: false)
+        for index in 0..<4 {
+            sheet.workbookNumbers[index + 2] = kinds.map { $0 == .health ? nil : Double(rates($0)[index]) }
+        }
+        sheet.workbookNumbers[6] = kinds.map { amounts[$0].map { Double($0) } }
+        return sheet
     }
 }

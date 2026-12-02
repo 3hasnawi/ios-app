@@ -365,8 +365,15 @@ struct ReportDetailView: View {
         HStack(spacing: 10) {
                     actionButton(tr("معاينة الجدول", "Preview table"), systemImage: ReportSymbols.preview, filled: false) { showPreview = true }
                         .accessibilityIdentifier("previewReport")
-                    actionButton(tr("تصدير", "Export"), systemImage: "square.and.arrow.up", filled: true) { showExport = true }
-                        .accessibilityIdentifier("exportReport")
+                    if let rows, let activeGroup, fundRows == nil, foodRows == nil, healthLists == nil {
+                        GroupReportShare(group: activeGroup, rows: rows)
+                            .id(loadKey)
+                            .glassButtonStyle()
+                            .accessibilityIdentifier("exportReport")
+                    } else {
+                        actionButton(tr("مشاركة", "Share"), systemImage: ReportSymbols.export, filled: true) { showExport = true }
+                            .accessibilityIdentifier("exportReport")
+                    }
                 }
                 .disabled(rows?.isEmpty != false || loadError != nil || activeGroup == nil)
                 .overlay { if rows == nil && loadError == nil { ProgressView().allowsHitTesting(false) } }

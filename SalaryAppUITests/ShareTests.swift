@@ -19,13 +19,13 @@ final class ShareTests: XCTestCase {
     }
 
     /// يفتح نافذة تصدير الكشف ثم نافذة المشاركة لملف PDF.
-    private func openShareSheet(_ button: String = "reportListPDF") {
+    private func openShareSheet(_ button: String = "PDF") {
         let export = element("exportReport")
         XCTAssertTrue(export.waitForExistence(timeout: 40), "زر التصدير")
         let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: export)
         XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 90), .completed, "زر التصدير لم يصبح جاهزاً: \(app.debugDescription)")
         export.tap()
-        let pdf = element(button)
+        let pdf = app.buttons[button]
         XCTAssertTrue(pdf.waitForExistence(timeout: 90), "زر الملف لم يظهر بعد إعداد الكشف: \(app.debugDescription)")
         pdf.tap()
     }
@@ -47,9 +47,9 @@ final class ShareTests: XCTestCase {
         return nil
     }
 
-    func testSaveToFiles() { saveToFiles("reportListPDF") }
+    func testSaveToFiles() { saveToFiles("PDF") }
 
-    func testSaveExcelToFiles() { saveToFiles("reportListExcel") }
+    func testSaveExcelToFiles() { saveToFiles("Excel") }
 
     private func saveToFiles(_ button: String) {
         app.launch()

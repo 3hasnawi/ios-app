@@ -27,9 +27,6 @@ nonisolated enum EmployeeRefundExport {
     }
 
     static func make(_ batch: EmployeeRefund.Batch, date: Date, letters: RefundLetters, only: Output? = nil, issuedAt: Date = Date()) throws -> [URL] {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = Calendar(identifier: .gregorian)
         let day = TransferRules.bankValueDay(issuedAt)
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("refund-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
@@ -55,8 +52,7 @@ nonisolated enum EmployeeRefundExport {
             }
             if let only, only != .roster { return urls }
             let rosterURL = folder.appendingPathComponent("قائمة منتسبي إعادة المبالغ.pdf")
-            formatter.dateFormat = "yyyy/MM/dd"
-            let sheet = roster(batch, date: ReportSheet.easternDigits(formatter.string(from: date)))
+            let sheet = roster(batch, on: date)
             try PDFReportWriter.write(sheet, to: rosterURL)
             urls.append(rosterURL)
             return urls
@@ -65,6 +61,14 @@ nonisolated enum EmployeeRefundExport {
             throw error
         }
     }
+    static func roster(_ batch: EmployeeRefund.Batch, on date: Date) -> ReportSheet {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.dateFormat = "yyyy/MM/dd"
+        return roster(batch, date: ReportSheet.easternDigits(formatter.string(from: date)))
+    }
+
     static func roster(_ batch: EmployeeRefund.Batch, date: String) -> ReportSheet {
         var rows: [[String]] = [], amounts: [Double] = []
         for group in batch.groups {

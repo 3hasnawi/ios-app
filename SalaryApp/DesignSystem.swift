@@ -148,9 +148,15 @@ struct ReportToolbarLabel: View {
 
 /// إجراء واحد في شريط الكشف، ثم اختيار صيغة النسخة المراد مشاركتها.
 struct ReportShareMenu: View {
+    var title: String? = nil
     var isWorking = false
     let pdf: () -> Void
     var excel: (() -> Void)? = nil
+
+    @ViewBuilder private var label: some View {
+        if let title { Label(title, systemImage: ReportSymbols.export) }
+        else { ReportToolbarLabel(isWorking: isWorking) }
+    }
 
     var body: some View {
         Group {
@@ -158,11 +164,43 @@ struct ReportShareMenu: View {
                 Menu {
                     Button("PDF", systemImage: ReportSymbols.pdf, action: pdf)
                     Button("Excel", systemImage: ReportSymbols.excel, action: excel)
-                } label: { ReportToolbarLabel(isWorking: isWorking) }
+                } label: { label }
             } else {
-                Button(action: pdf) { ReportToolbarLabel(isWorking: isWorking) }
+                Button(action: pdf) { label }
             }
         }
         .disabled(isWorking)
+    }
+}
+
+/// تظل لقطة الكشف نفسها مصدر الملف أثناء تجهيز الصيغة المختارة.
+struct ReportFileShareMenu: View {
+    let pdf: () async throws -> URL
+    var excel: (() async throws -> URL)? = nil
+    @State private var task: Task<Void, Never>?
+    @State private var failure: String?
+
+    var body: some View {
+        ReportShareMenu(isWorking: task != nil, pdf: { share(pdf) },
+                        excel: excel.map { writer in { share(writer) } })
+            .onDisappear { task?.cancel(); task = nil }
+            .alert(tr("تعذّرت المشاركة", "Could not share"), isPresented: Binding(
+                get: { failure != nil }, set: { if !$0 { failure = nil } }
+            )) { Button(tr("حسناً", "OK"), role: .cancel) {} } message: { Text(failure ?? "") }
+    }
+
+    private func share(_ write: @escaping () async throws -> URL) {
+        guard task == nil else { return }
+        task = Task { @MainActor in
+            defer { if !Task.isCancelled { task = nil } }
+            do {
+                let url = try await write()
+                await FilePicker.waitUntilSettled()
+                try Task.checkCancellation()
+                ActivityShare.present([url])
+            } catch {
+                if !Task.isCancelled { failure = error.localizedDescription }
+            }
+        }
     }
 }

@@ -160,9 +160,11 @@ private struct ExecutionBookPicker: View {
         .task(id: generating) {
             guard generating else { return }
             do {
-                let url = try await GroupedExecutionBook.pdf(selected, title: bookTitle + " · " + phaseTitle)
+                let title = bookTitle + " · " + phaseTitle
+                let url = try await GroupedExecutionBook.file(selected, title: title, format: .pdf)
                 guard !Task.isCancelled else { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()); return }
-                ownedURL = url; preview = StatementPDF(url: url)
+                ownedURL = url
+                preview = StatementPDF(url: url, excel: { try await GroupedExecutionBook.file(selected, title: title, format: .excel) })
             } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
             generating = false
         }

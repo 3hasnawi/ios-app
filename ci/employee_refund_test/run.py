@@ -69,7 +69,9 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run([str(work / "draft-test")], check=True)
     preview = work / "StatementPreview.swift"
     preview.write_text("import SwiftUI\nimport PDFKit\n"
-                       + section("EmployeeDeductions.swift", "struct StatementPDF:", "/// كشف أفقي")
+                       + section("EmployeeDeductions.swift", "struct StatementPDF:", "extension EmployeeDeductionStatement")
+                       + section("DesignSystem.swift", "nonisolated enum ReportSymbols", "struct ReportActionButton")
+                       + "struct ReportToolbarLabel:" + (app / "DesignSystem.swift").read_text().split("struct ReportToolbarLabel:", 1)[1]
                        + section("ReportPreview.swift", "struct PDFPreview:", "/// يحمّل صفوف الكشف")
                        + "enum AppSettings { enum Numerals { case arabicIndic, latin }; static let numerals = Numerals.latin; static var isEnglish: Bool { false } }\n"
                        + "enum PerfLog { static func record(_ name: String, since: Date) {} }\n")

@@ -229,13 +229,9 @@ struct UnifiedSearchView: View {
                                             }
                                         }
                                         if person.hasStaff {
-                                            Button(tr("مشاركة تقرير الملاك", "Share staff report"), systemImage: "doc.text") {
-                                                guard let member = person.staff else {
-                                                    staffReportError = tr("لم يعد سجل الملاك متاحاً.", "The staff record is no longer available.")
-                                                    return
-                                                }
-                                                shareStaffReport(member)
-                                            }
+                                            ReportShareMenu(title: tr("مشاركة تقرير الملاك", "Share staff report"),
+                                                            pdf: { shareStaffReport(person.staff, format: .pdf) },
+                                                            excel: { shareStaffReport(person.staff, format: .excel) })
                                             .disabled(preparingStaffReport)
                                         }
                                         Button(tr("نسخ الاسم", "Copy name"), systemImage: "doc.on.doc") { copyToClipboard(person.name) }
@@ -428,7 +424,11 @@ struct UnifiedSearchView: View {
         }
     }
 
-    private func shareStaffReport(_ member: StaffMember) {
+    private func shareStaffReport(_ record: StaffMember?, format: ExportFormat) {
+        guard let member = record else {
+            staffReportError = tr("لم يعد سجل الملاك متاحاً.", "The staff record is no longer available.")
+            return
+        }
         guard !preparingStaffReport else { return }
         let data = StaffReportData(member)
         let logo = UIImage(named: "HomeLogo")?.pngData()
@@ -436,7 +436,17 @@ struct UnifiedSearchView: View {
         Task {
             defer { preparingStaffReport = false }
             do {
-                let url = try await StaffReport.make(data, logo: logo)
+                let url: URL
+                if format == .pdf { url = try await StaffReport.make(data, logo: logo) }
+                else {
+                    url = try await ReportFiles.table(name: "تقرير الملاك - " + data.name, format: .excel) {
+                        let rows = data.sections.flatMap { section in section.fields.map { [section.title, $0.label, $0.value] } }
+                        return ReportSheet(header: data.name + " · " + data.subtitle, title: "تقرير الملاك · " + data.status,
+                                           columns: [.init(title: "القسم", width: 26, kind: .text), .init(title: "الحقل", width: 30, kind: .text),
+                                                     .init(title: "القيمة", width: 50, kind: .text)],
+                                           rows: rows, amounts: Array(repeating: 0, count: rows.count), showTotal: false)
+                    }
+                }
                 ActivityShare.present([url])
             } catch {
                 staffReportError = error.localizedDescription

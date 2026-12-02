@@ -48,6 +48,36 @@ nonisolated struct SalaryReport: Sendable {
         return out
     }
 
+    static func workbook(_ reports: [SalaryReport]) async throws -> URL {
+        try await PDFWork.run {
+            let names = BulkExport.sheetNames(reports.map(\.month))
+            let sheets = zip(names, reports).map { name, report in
+                var rows: [[String]] = [], values: [Double?] = []
+                func add(_ section: String, _ label: String, text: String = "", number: Double? = nil) {
+                    rows.append([section, label, text]); values.append(number)
+                }
+                for (label, text) in report.info { add("بيانات الموظف", label, text: text) }
+                for line in report.entitlements { add("الاستحقاقات", line.label, number: line.value) }
+                add("الاستحقاقات", "المجموع", number: report.entitlementTotal)
+                for line in report.deductions { add("الاستقطاعات", line.label, number: line.value) }
+                add("الاستقطاعات", "المجموع", number: report.deductionTotal)
+                for bank in report.banks { add("المصارف", bank.bank + " " + bank.branch, number: bank.amount) }
+                add("الراتب", "الصافي", number: report.net)
+                if !report.notes.isEmpty { add("الملاحظات", "", text: report.notes) }
+                for item in report.mismatches { add("تنبيه", "", text: item) }
+                if report.missingDetails { add("تنبيه", "", text: "تفاصيل الشهر غير مكتملة") }
+                var sheet = ReportSheet(header: [report.agency, report.directorate, report.section].joined(separator: " · "),
+                                        title: [report.rank, report.name, report.month].joined(separator: " · "),
+                                        columns: [.init(title: "القسم", width: 22, kind: .text), .init(title: "البند", width: 37, kind: .text),
+                                                  .init(title: "القيمة", width: 40, kind: .text)],
+                                        rows: rows, amounts: Array(repeating: 0, count: rows.count), showTotal: false)
+                sheet.workbookNumbers = [2: values]
+                return (name: name, sheet: sheet)
+            }
+            return try ReportFiles.output(name: "تقرير الراتب", format: .excel) { try XLSXWriter.writeWorkbook(sheets, to: $0) }
+        }
+    }
+
     // MARK: - البناء من بيانات الموظف
 
     struct Input: Sendable {

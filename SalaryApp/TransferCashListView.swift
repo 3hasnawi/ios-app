@@ -55,7 +55,7 @@ struct TransferCashListView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button(tr("مشاركة PDF", "Share PDF"), systemImage: "square.and.arrow.up") { export() }
+                ReportShareMenu(isWorking: exporting, pdf: { export(.pdf) }, excel: { export(.excel) })
                     .disabled(!sourceIsCurrent || list?.employees.isEmpty != false || exporting)
             }
         }
@@ -72,13 +72,24 @@ struct TransferCashListView: View {
             catch { guard !Task.isCancelled, sourceIsCurrent else { return }; self.error = error.localizedDescription }
         }
     }
-    private func export() {
+    private func export(_ format: ExportFormat) {
         guard let list, sourceIsCurrent, !exporting else { return }
         exporting = true
         Task {
             defer { exporting = false }
             do {
-                let url = try await TransferCashListPDF.make(list)
+                let url: URL
+                if format == .pdf { url = try await TransferCashListPDF.make(list) }
+                else {
+                    url = try await ReportFiles.table(name: "قائمة رواتب الكاش - " + list.month, format: .excel) {
+                        ReportSheet(header: ReportSheet.defaultHeader, title: "قائمة رواتب الكاش · " + list.month,
+                                    columns: [.init(title: "ت", width: 6, kind: .serial), .init(title: "الاسم", width: 36, kind: .text),
+                                              .init(title: "الرتبة", width: 18, kind: .text), .init(title: "محل العمل", width: 36, kind: .text),
+                                              .init(title: "صافي الراتب", width: 20, kind: .amount)],
+                                    rows: list.employees.map { ["", $0.name, $0.rank, $0.workplace, ""] },
+                                    amounts: list.employees.map { Double($0.amount) })
+                    }
+                }
                 guard sourceIsCurrent else {
                     try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
                     error = tr("تغيّرت بيانات الشهر أثناء إعداد القائمة؛ أعد فتحها.", "The month's data changed while preparing the list; reopen it.")

@@ -180,7 +180,7 @@ nonisolated enum AuditExport {
 
     // MARK: الرواتب
 
-    private static func salarySheet(_ kind: SalaryChangeKind, _ rows: [SalaryChange], from: String, to: String) -> ReportSheet {
+    static func salarySheet(_ kind: SalaryChangeKind, _ rows: [SalaryChange], from: String, to: String) -> ReportSheet {
         if SalaryChangeKind.profileKinds.contains(kind) {
             let lines = rows.flatMap { row in row.fieldChanges.map { (row.name, $0) } }
             return ReportSheet(header: header, title: kind.reportTitle, columns: [
@@ -262,7 +262,7 @@ nonisolated enum AuditExport {
 
     // MARK: الاستقطاعات
 
-    private static func deductionSheet(_ kind: DeductionGroupKind, _ rows: [DeductionChange], from: String, to: String) -> ReportSheet {
+    static func deductionSheet(_ kind: DeductionGroupKind, _ rows: [DeductionChange], from: String, to: String) -> ReportSheet {
         ReportSheet(
             header: header, title: "\(kind.reportTitle) · \(ReportSheet.easternDigits(from)) ← \(ReportSheet.easternDigits(to))",
             columns: [
@@ -340,7 +340,6 @@ struct AuditCheckView: View {
     let check: AuditCheck
     let month: String
     @State private var search = ""
-    @State private var exporting = false
 
     private var filtered: [AuditRow] {
         let tokens = ArabicText.normalize(ArabicText.cleanQuery(search)).split(separator: " ").map(String.init)
@@ -369,18 +368,15 @@ struct AuditCheckView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                ReportShareMenu(isWorking: exporting, pdf: { export(excel: false) },
-                                excel: { export(excel: true) })
+                ReportFileShareMenu(pdf: { try await file(.pdf) }, excel: { try await file(.excel) })
             }
         }
     }
 
-    private func export(excel: Bool) {
-        exporting = true
-        Task {
-            let files = try? await AuditExport.check(check, month: month)
-            exporting = false
-            if let files { ActivityShare.present([excel ? files.excel : files.pdf]) }
+    private func file(_ format: ExportFormat) async throws -> URL {
+        let rows = filtered, title = check.title + " - " + month
+        return try await ReportFiles.table(name: title, format: format) {
+            AuditExport.sheet(title: title, rows: rows, detailTitle: check.detailTitle, amountTitle: check.amountTitle)
         }
     }
 }

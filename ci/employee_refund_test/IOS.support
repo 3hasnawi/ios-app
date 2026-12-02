@@ -24,3 +24,11 @@ enum PDFWork { static func run<T>(_ body: @escaping () throws -> T) async throws
 
 @MainActor final class WorkspaceSync { static let shared = WorkspaceSync(); func rememberPoint(_ reason:String) async {} }
 @MainActor final class BackupManager { static let shared = BackupManager(); func markChanged() {} }
+
+// يختبر هذا الهدف واجهة الإعادة دون ربط حزمة كتابة المصنفات.
+enum ExportFormat { case pdf, excel }
+enum ReportFiles {
+    static func table(name: String, format: ExportFormat, sheet: @escaping () throws -> ReportSheet) async throws -> URL {
+        throw CocoaError(.featureUnsupported)
+    }
+}

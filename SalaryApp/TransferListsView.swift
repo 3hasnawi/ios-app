@@ -48,7 +48,6 @@ private struct TransferEntityListView: View {
     @State private var rows: [ReportRow]?
     @State private var error: String?
     @State private var showPreview = false
-    @State private var showExport = false
 
     private var current: Bool {
         let record = months.first { $0.name == entity.group.month }
@@ -65,7 +64,6 @@ private struct TransferEntityListView: View {
                     LabeledContent(tr("عدد السطور", "Rows"), value: Num.format(rows.count))
                     LabeledContent(tr("المجموع", "Total"), value: Money.format(entity.group.total))
                     Button(tr("معاينة القائمة", "Preview list"), systemImage: "doc.text.magnifyingglass") { showPreview = true }
-                    Button(tr("تصدير القائمة", "Export list"), systemImage: "square.and.arrow.up") { showExport = true }
                 }
                 Section(tr("الأسماء", "Names")) {
                     ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
@@ -95,12 +93,14 @@ private struct TransferEntityListView: View {
             } catch is CancellationError { return }
             catch { guard !Task.isCancelled, current else { return }; self.error = error.localizedDescription }
         }
-        .onChange(of: current) { if !current { showPreview = false; showExport = false } }
+        .onChange(of: current) { if !current { showPreview = false } }
         .sheet(isPresented: $showPreview) {
             if current, let rows { ReportPreviewSheet(group: entity.group, rows: rows) }
         }
-        .sheet(isPresented: $showExport) {
-            if current, let rows { ReportExportSheet(group: entity.group, rows: rows) }
+        .toolbar {
+            if current, let rows {
+                ToolbarItem(placement: .primaryAction) { GroupReportShare(group: entity.group, rows: rows) }
+            }
         }
     }
 }

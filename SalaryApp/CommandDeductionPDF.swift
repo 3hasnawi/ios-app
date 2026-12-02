@@ -3,12 +3,19 @@ import UIKit
 nonisolated enum CommandDeductionPDF {
     static let page = CGRect(x: 0, y: 0, width: 841.68, height: 595.2)
 
+    static var headers: [String] {
+        ["ت", "نوع الاستقطاع"] + FundReport.categories.map(\.name) + ["مجموع التسديد الشهري"]
+    }
+
+    static func rates(_ kind: CommandDeduction) -> [Int64] {
+        kind == .fund ? FundReport.categories.map { Int64($0.rate) } : [4000, 2000, 2000, 0]
+    }
+
     static func render(month: String, amounts: [CommandDeduction: Int64], in context: UIGraphicsPDFRendererContext) {
         context.beginPage(withBounds: page, pageInfo: [:])
         let cg = context.cgContext
         let widths: [CGFloat] = [32, 182.5, 54.5, 54.5, 54, 54.5, 149]
         let right: CGFloat = 737.4, top: CGFloat = 109.8, height: CGFloat = 17.2
-        let headers = ["ت", "نوع الاستقطاع"] + FundReport.categories.map(\.name) + ["مجموع التسديد الشهري"]
         let formatter = NumberFormatter()
         formatter.locale = Locale(identifier: "ar_IQ@numbers=arab")
         formatter.numberStyle = .decimal
@@ -48,7 +55,7 @@ nonisolated enum CommandDeductionPDF {
             if kind == .health {
                 cell("لكل فرد بالعائلة " + number(Int64(HealthCareReport.perMember)), row: row, column: 2, span: 4)
             } else {
-                let rates: [Int64] = kind == .fund ? FundReport.categories.map { Int64($0.rate) } : [4000, 2000, 2000, 0]
+                let rates = Self.rates(kind)
                 for (index, rate) in rates.enumerated() { cell(number(rate), row: row, column: index + 2) }
             }
             cell(amounts[kind].map(number) ?? "—", row: row, column: 6)

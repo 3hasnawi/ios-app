@@ -31,7 +31,7 @@ nonisolated enum BankReconciliationPDF {
         let prefix = value < 0 ? "−" : ""
         return prefix + (try TransferWordValues.groupedAmount(Double(abs(value))))
     }
-    private static func date(_ value: Date) -> String {
+    static func date(_ value: Date) -> String {
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -86,7 +86,7 @@ nonisolated enum BankReconciliationPDF {
         let readText = String(actual.dropFirst(digits.count))
         return TransferAnbarTablePDF.matchesExtractedCell(readText, expected: text)
     }
-    static func make(_ period: BankReconciliation.Period, complete: Bool = false, account: BankReconciliation.AccountDetails = .init()) async throws -> URL {
+    static func make(_ period: BankReconciliation.Period, complete: Bool = false, account: BankReconciliation.AccountDetails = .init(), issuedAt: Date = Date()) async throws -> URL {
         try await PDFWork.run {
             let totals = try BankReconciliation.calculate(period)
             guard !totals.lines.isEmpty else { throw Failure.empty }
@@ -141,7 +141,6 @@ nonisolated enum BankReconciliationPDF {
             let tableTop = periodTop + periodHeight
             let rowTop = tableTop + headerHeight
             // يتبع كل سطر توقيع ارتفاع الخط فقط، مع احتساب التفاف المنصب الطويل.
-            let issuedAt = Date()
             let signatures = [BankReconciliation.signatureLines(period, first: true, issuedAt: issuedAt), BankReconciliation.signatureLines(period, first: false, issuedAt: issuedAt)]
             var signatureHeights: [[CGFloat]] = []
             for values in signatures {

@@ -1,13 +1,19 @@
 import UIKit
 
 extension GroupedExecutionBook {
-    static func pdf(_ sections: [GroupedExecutionSection], title: String) async throws -> URL {
+    static func file(_ sections: [GroupedExecutionSection], title: String, format: ExportFormat) async throws -> URL {
         guard !sections.isEmpty, sections.allSatisfy(\.matches) else { throw TransferIndividualPlan.Failure.mismatchedRows }
         return try await PDFWork.run {
             let sheets = sections.map { section in
                 let s = ReportSheet.make(group: section.entity.group, rows: section.rows)
                 return ReportSheet(header: s.header, title: title + " · " + s.title, columns: s.columns,
                                    rows: s.rows, amounts: s.amounts, entityDeduction: true, deductionList: true)
+            }
+            if format == .excel {
+                let names = BulkExport.sheetNames(sections.map { $0.entity.group.title })
+                return try ReportFiles.output(name: "تنفيذات مجمعة", format: .excel) {
+                    try XLSXWriter.writeWorkbook(Array(zip(names, sheets)).map { (name: $0.0, sheet: $0.1) }, to: $0)
+                }
             }
             let layouts = try sheets.map(EntityDeductionPDF.prepare)
             let blocks = try EntityDeductionPDF.bookBlocks(layouts)

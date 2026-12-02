@@ -922,7 +922,7 @@ struct HomeDashboard: View {
                 .contextMenu {
                     if let item {
                         Button(tr("فتح الكشف", "Open report"), systemImage: "doc.text") { openReports(.group(group(item, month: month)), month: month) }
-                        Button(tr("تصدير", "Export"), systemImage: ReportSymbols.export) {
+                        Button(tr("مشاركة", "Share"), systemImage: ReportSymbols.export) {
                             UserDefaults.standard.set(true, forKey: "homeExportReport")
                             openReports(.group(group(item, month: month)), month: month)
                         }

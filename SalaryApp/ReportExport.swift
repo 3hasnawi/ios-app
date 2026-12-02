@@ -501,174 +501,108 @@ nonisolated enum PDFReportWriter {
 
 // MARK: - نافذة التصدير
 
+/// عند وجود قائمة أسماء وكشف خاص يحدد المستخدم أيهما يشارك.
 struct ReportExportSheet: View {
     let group: ReportGroup
     let rows: [ReportRow]
-    /// صندوق الشهداء: كشف حسب الفئة بشكله المعتمد.
     var fundRows: [FundReport.Row]? = nil
-    /// شركة عراق الجوال: كشف عقد الإطعام.
     var foodRows: [FoodContractReport.Row]? = nil
-    /// الرعاية الصحية: ورقتا المشتركين وغير المشتركين.
     var healthLists: HealthCareReport.Lists? = nil
-    @State private var healthFiles: (excel: URL, pdf: URL)?
-    @State private var fundFiles: (excel: URL, pdf: URL)?
-    @State private var foodFiles: (excel: URL, pdf: URL)?
+    @State private var special = true
     @Environment(\.dismiss) private var dismiss
-    @State private var excel: URL?
-    @State private var pdf: URL?
-    @State private var failed: String?
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(group.title).font(.headline)
-                        Text(tr("\(group.month) · \(Num.format(rows.count)) موظف · المجموع \(Money.format(group.total))",
-                                "\(group.month) · \(rows.count) employees · total \(Money.format(group.total))"))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+            Form {
+                LabeledContent(group.title, value: group.month)
+                if fundRows != nil || foodRows != nil || healthLists != nil {
+                    Picker(tr("الكشف", "Report"), selection: $special) {
+                        Text(group.title).tag(true)
+                        Text(tr("قائمة الأسماء", "Name list")).tag(false)
                     }
-                }
-                if let healthLists {
-                    Section {
-                        if let healthFiles {
-                            Button { ActivityShare.present([healthFiles.excel]) } label: {
-                                Label(tr("Excel (ورقتان)", "Excel (two sheets)"), systemImage: ReportSymbols.excel)
-                            }
-                            Button { ActivityShare.present([healthFiles.pdf]) } label: {
-                                Label("PDF", systemImage: ReportSymbols.pdf)
-                            }
-                        } else {
-                            ProgressView()
-                        }
-                    } header: {
-                        Text(tr("اشتراكات الرعاية الصحية", "Health care subscriptions"))
-                    } footer: {
-                        Text(tr("المشتركون (\(Num.format(healthLists.subscribers.count))) مع عدد أفراد الأسرة، وغير المشتركين (\(Num.format(healthLists.others.count))).",
-                                "Subscribers (\(healthLists.subscribers.count)) with family size, and non-subscribers (\(healthLists.others.count))."))
-                    }
-                }
-                if foodRows != nil {
-                    Section {
-                        if let foodFiles {
-                            Button { ActivityShare.present([foodFiles.excel]) } label: {
-                                Label(tr("Excel (عقد الإطعام)", "Excel (food contract)"), systemImage: ReportSymbols.excel)
-                            }
-                            Button { ActivityShare.present([foodFiles.pdf]) } label: {
-                                Label(tr("PDF (عقد الإطعام)", "PDF (food contract)"), systemImage: ReportSymbols.pdf)
-                            }
-                        } else {
-                            ProgressView()
-                        }
-                    } header: {
-                        Text(tr("كشف عقد الإطعام", "Food contract"))
-                    } footer: {
-                        Text(tr("المشتركون حسب مبلغ الاستقطاع، وتفاصيل النسبة (صندوق الشهداء ٣٪، ضريبة ١٫٨٪، حصة الشركة).",
-                                "Subscribers by amount, and the split (martyrs fund 3%, tax 1.8%, company share)."))
-                    }
-                }
-                if fundRows != nil {
-                    Section {
-                        if let fundFiles {
-                            Button { ActivityShare.present([fundFiles.excel]) } label: {
-                                Label(tr("Excel (حسب الفئة)", "Excel (by category)"), systemImage: ReportSymbols.excel)
-                            }
-                            Button { ActivityShare.present([fundFiles.pdf]) } label: {
-                                Label(tr("PDF (حسب الفئة)", "PDF (by category)"), systemImage: ReportSymbols.pdf)
-                            }
-                        } else {
-                            ProgressView()
-                        }
-                    } header: {
-                        Text(tr("كشف صندوق الشهداء", "Martyrs fund summary"))
-                    } footer: {
-                        Text(tr("ضباط، موظفين، مراتب، عقود: العدد والمقرر والمجموع.", "Officers, staff, ranks, contracts: count, rate and total."))
-                    }
-                }
-                Section {
-                    if let excel, let pdf {
-                        Button { ActivityShare.present([excel]) } label: {
-                            Label {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("Excel").font(.body.weight(.semibold))
-                                    Text(tr("جدول بالتنسيق ومعادلة المجموع", "Formatted table with a SUM formula")).font(.caption).foregroundStyle(.secondary)
-                                }
-                            } icon: {
-                                Image(systemName: ReportSymbols.excel).foregroundStyle(.green)
-                            }
-                        }
-                        .accessibilityIdentifier("reportListExcel")
-                        Button { ActivityShare.present([pdf]) } label: {
-                            Label {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("PDF").font(.body.weight(.semibold))
-                                    Text(tr("كشف جاهز للطباعة بحجم A4", "Print-ready A4 list")).font(.caption).foregroundStyle(.secondary)
-                                }
-                            } icon: {
-                                Image(systemName: ReportSymbols.pdf).foregroundStyle(.red)
-                            }
-                        }
-                        .accessibilityIdentifier("reportListPDF")
-                    } else if let failed {
-                        Text(failed).foregroundStyle(.red)
-                    } else {
-                        HStack {
-                            ProgressView()
-                            Text(tr("جارٍ تجهيز الملفات…", "Preparing files…")).foregroundStyle(.secondary)
-                        }
-                    }
-                } header: {
-                    Text(fundRows != nil || foodRows != nil || healthLists != nil ? tr("قائمة الأسماء", "Name list") : tr("الصيغة", "Format"))
                 }
             }
-            .navigationTitle(tr("تصدير الكشف", "Export list"))
+            .navigationTitle(tr("مشاركة الكشف", "Share report"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(tr("إغلاق", "Close"), systemImage: "xmark") { dismiss() }
+                ToolbarItem(placement: .cancellationAction) { Button(tr("إغلاق", "Close")) { dismiss() } }
+                ToolbarItem(placement: .primaryAction) {
+                    GroupReportShare(group: group, rows: rows, fundRows: special ? fundRows : nil,
+                                     foodRows: special ? foodRows : nil, healthLists: special ? healthLists : nil)
                 }
             }
         }
         .environment(\.layoutDirection, AppSettings.isEnglish ? .leftToRight : .rightToLeft)
-        .presentationDetents([.medium, .large])
-        .task {
-            do {
-                let files = try await ReportFiles.make(group: group, rows: rows)
-                excel = files.excel
-                pdf = files.pdf
-                if let fundRows {
-                    fundFiles = try await FundReport.files(fundRows, month: group.month)
-                }
-                if let foodRows {
-                    foodFiles = try await FoodContractReport.files(foodRows, month: group.month)
-                }
-                if let healthLists {
-                    healthFiles = try await HealthCareReport.files(healthLists, month: group.month)
-                }
-            } catch {
-                failed = error.localizedDescription
-            }
-        }
+        .presentationDetents([.medium])
+    }
+}
+
+struct GroupReportShare: View {
+    let group: ReportGroup
+    let rows: [ReportRow]
+    var fundRows: [FundReport.Row]? = nil
+    var foodRows: [FoodContractReport.Row]? = nil
+    var healthLists: HealthCareReport.Lists? = nil
+    var preview: URL? = nil
+
+    var body: some View {
+        ReportFileShareMenu(pdf: {
+            if let preview { return preview }
+            return try await file(.pdf)
+        }, excel: { try await file(.excel) })
+    }
+
+    private func file(_ format: ExportFormat) async throws -> URL {
+        try await ReportFiles.file(group: group, rows: rows, fundRows: fundRows,
+                                   foodRows: foodRows, healthLists: healthLists, format: format)
     }
 }
 
 enum ReportFiles {
-    /// المعاينة تحتاج PDF فقط؛ لا نجهّز Excel أو الكشوف غير المعروضة.
     static func preview(group: ReportGroup, rows: [ReportRow], fundRows: [FundReport.Row]? = nil,
                         foodRows: [FoodContractReport.Row]? = nil, healthLists: HealthCareReport.Lists? = nil) async throws -> URL {
+        try await file(group: group, rows: rows, fundRows: fundRows, foodRows: foodRows, healthLists: healthLists, format: .pdf)
+    }
+
+    static func file(group: ReportGroup, rows: [ReportRow], fundRows: [FundReport.Row]? = nil,
+                     foodRows: [FoodContractReport.Row]? = nil, healthLists: HealthCareReport.Lists? = nil,
+                     format: ExportFormat) async throws -> URL {
         try await PDFWork.run {
-            let started = Date()
-            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("report-preview", isDirectory: true)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let url = folder.appendingPathComponent(UUID().uuidString + ".pdf")
-            if let fundRows { try FundReport.writePDF(fundRows, month: group.month, to: url) }
-            else if let foodRows { try FoodContractReport.writePDF(foodRows, month: group.month, to: url) }
-            else if let healthLists { try HealthCareReport.writePDF(healthLists, month: group.month, to: url) }
-            else { try PDFReportWriter.write(ReportSheet.make(group: group, rows: rows), to: url) }
-            try PDFDecor.apply(to: url)
-            PerfLog.record("reportPreview", since: started)
-            return url
+            let name: String
+            if fundRows != nil { name = FundReport.fileName(month: group.month) }
+            else if foodRows != nil { name = FoodContractReport.fileName(month: group.month) }
+            else if healthLists != nil { name = HealthCareReport.fileName(month: group.month) }
+            else { name = ReportSheet.fileName(for: group) }
+            return try output(name: name, format: format) { url in
+                if format == .pdf {
+                    if let fundRows { try FundReport.writePDF(fundRows, month: group.month, to: url) }
+                    else if let foodRows { try FoodContractReport.writePDF(foodRows, month: group.month, to: url) }
+                    else if let healthLists { try HealthCareReport.writePDF(healthLists, month: group.month, to: url) }
+                    else { try PDFReportWriter.write(ReportSheet.make(group: group, rows: rows), to: url) }
+                    try PDFDecor.apply(to: url)
+                } else if let fundRows { try FundReport.writeExcel(fundRows, month: group.month, to: url) }
+                else if let foodRows { try FoodContractReport.writeExcel(foodRows, month: group.month, to: url) }
+                else if let healthLists { try HealthCareReport.writeExcel(healthLists, month: group.month, to: url) }
+                else { try XLSXWriter.write(ReportSheet.make(group: group, rows: rows), to: url) }
+            }
+        }
+    }
+
+    nonisolated static func output(name: String, format: ExportFormat, write: (URL) throws -> Void) throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appendingPathComponent(name.replacingOccurrences(of: "/", with: "-")).appendingPathExtension(format == .pdf ? "pdf" : "xlsx")
+        do { try write(url); return url }
+        catch { try? FileManager.default.removeItem(at: folder); throw error }
+    }
+
+    static func table(name: String, format: ExportFormat, sheet: @escaping () throws -> ReportSheet) async throws -> URL {
+        try await PDFWork.run {
+            let report = try sheet()
+            return try output(name: name, format: format) { url in
+                if format == .excel { try XLSXWriter.write(report, to: url) }
+                else { try PDFReportWriter.write(report, to: url); try PDFDecor.apply(to: url) }
+            }
         }
     }
 

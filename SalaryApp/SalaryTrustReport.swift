@@ -109,6 +109,15 @@ nonisolated enum SalaryTrustReport {
         }
         return xml + "</sheetData></worksheet>"
     }
+    static func previewExcel(_ request: SalaryTrustReportRequest) async throws -> URL {
+        if let period = request.monthlyPeriod {
+            return try await ReportFiles.table(name: "كشف أمانات الرواتب - " + SalaryTrust.monthLabel(period), format: .excel) {
+                try monthlySheet(SalaryTrust.decode(request.ledgerData), period: period)
+            }
+        }
+        return try await makeExcel(request)
+    }
+
     static func makeExcel(_ request: SalaryTrustReportRequest) async throws -> URL {
         try await PDFWork.run {
             let report = try sheet(request)
@@ -184,7 +193,7 @@ struct SalaryTrustPreviewSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button(tr("إغلاق", "Close")) { dismiss() } }
                 ToolbarItem(placement: .primaryAction) {
                     ReportShareMenu(isWorking: busy, pdf: { share(excel: false) },
-                                    excel: request.monthlyPeriod == nil ? { share(excel: true) } : nil)
+                                    excel: { share(excel: true) })
                         .disabled(stored != request.ledgerData)
                 }
             }
@@ -204,7 +213,7 @@ struct SalaryTrustPreviewSheet: View {
             defer { busy = false }
             do {
                 let file: URL
-                if excel { file = try await SalaryTrustReport.makeExcel(request) }
+                if excel { file = try await SalaryTrustReport.previewExcel(request) }
                 else if let pdf { file = pdf }
                 else { file = try await SalaryTrustReport.makePDF(request) }
                 guard stored == request.ledgerData else { message = tr("تغيّرت بيانات الأمانات؛ أعد فتح الكشف.", "Trust data changed; reopen the report."); return }
@@ -229,8 +238,11 @@ struct SalaryTrustExportSheet: View {
                     Text(tr("تغيّرت بيانات الأمانات؛ أغلق التصدير وأعد فتحه.", "Trust data changed; close and reopen export."))
                         .foregroundStyle(.orange)
                 }
-                if !request.fullExcel { Button { export(excel: false) } label: { Label(tr("تصدير PDF", "Export PDF"), systemImage: "doc.richtext") } }
-                Button { export(excel: true) } label: { Label(tr("تصدير Excel", "Export Excel"), systemImage: "tablecells") }
+                if request.fullExcel {
+                    Button("Excel", systemImage: ReportSymbols.excel) { export(excel: true) }
+                } else {
+                    ReportShareMenu(isWorking: busy, pdf: { export(excel: false) }, excel: { export(excel: true) })
+                }
                 if busy { ProgressView(tr("جارٍ تجهيز الكشف…", "Preparing report…")) }
             }
             .disabled(busy || stored != request.ledgerData)

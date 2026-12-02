@@ -15,7 +15,6 @@ struct ReportPreviewSheet: View {
     @State private var listPDF: URL?
     @State private var specialPDF: URL?
     @State private var failed: String?
-    @State private var showExport = false
     @Environment(\.dismiss) private var dismiss
 
     private var hasSpecial: Bool { fundRows != nil || foodRows != nil || healthLists != nil }
@@ -58,13 +57,13 @@ struct ReportPreviewSheet: View {
                     Button(tr("إغلاق", "Close"), systemImage: "xmark") { dismiss() }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Button { showExport = true } label: { ReportToolbarLabel() }
+                    GroupReportShare(group: group, rows: rows, fundRows: part == .special ? fundRows : nil,
+                                     foodRows: part == .special ? foodRows : nil, healthLists: part == .special ? healthLists : nil,
+                                     preview: current)
+                        .id(current)
                         .accessibilityIdentifier("previewExport")
                         .disabled(current == nil)
                 }
-            }
-            .sheet(isPresented: $showExport) {
-                ReportExportSheet(group: group, rows: rows, fundRows: fundRows, foodRows: foodRows, healthLists: healthLists)
             }
         }
         .environment(\.layoutDirection, AppSettings.isEnglish ? .leftToRight : .rightToLeft)

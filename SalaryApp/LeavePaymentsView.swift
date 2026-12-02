@@ -18,6 +18,7 @@ struct LeavePaymentLabel: View {
 struct LeavePaymentsView: View {
     @AppStorage(LeaveRegister.key) private var data = Data()
     @State private var query = ""
+    @State private var applied: SearchKey?
     @State private var rows: [LeavePayment] = []
     @State private var importing = false
     @State private var adding = false
@@ -46,11 +47,20 @@ struct LeavePaymentsView: View {
         }
         .navigationTitle(WorkReport.leavePayments.title)
         .searchable(text: $query, prompt: tr("بحث باسم المنتسب","Search by name"))
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                let selection = rows
+                ReportFileShareMenu(pdf: { try await Self.file(selection, .pdf) },
+                                    excel: { try await Self.file(selection, .excel) })
+                    .disabled(selection.isEmpty || applied != SearchKey(data: data, query: query) || busy)
+            }
+        }
         .task(id: SearchKey(data: data, query: query)) {
             do {
                 let result = try await LeavePaymentSearch.shared.find(query, data: data)
                 try Task.checkCancellation()
                 rows = result
+                applied = SearchKey(data: data, query: query)
             } catch { if !Task.isCancelled { rows = []; message = error.localizedDescription } }
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [UTType(filenameExtension: "xlsx") ?? .spreadsheet]) { result in
@@ -106,6 +116,18 @@ struct LeavePaymentsView: View {
         } message: { Text(message ?? "") }
         .sheet(isPresented: $adding) { LeaveEntryForm { try save([$0], expected: data) } }
     }
+    private static func file(_ rows: [LeavePayment], _ format: ExportFormat) async throws -> URL {
+        try await ReportFiles.table(name: "كشف الإجازات المتراكمة", format: format) {
+            ReportSheet(header: ReportSheet.defaultHeader, title: "كشف الإجازات المتراكمة",
+                        columns: [.init(title: "ت", width: 6, kind: .serial), .init(title: "الرتبة", width: 16, kind: .text),
+                                  .init(title: "الاسم", width: 33, kind: .text), .init(title: "الشهر", width: 16, kind: .text),
+                                  .init(title: "السنة", width: 10, kind: .text), .init(title: "المبلغ المستلم", width: 19, kind: .amount),
+                                  .init(title: "الملاحظات", width: 30, kind: .text)],
+                        rows: rows.map { ["", $0.rank, $0.name, $0.month, String($0.year), "", $0.note] },
+                        amounts: rows.map { Double($0.amount) })
+        }
+    }
+
     private struct SearchKey: Equatable { let data: Data; let query: String }
     private func save(_ incoming: [LeavePayment], expected: Data, replacing: Bool = false) throws {
         guard !blocked, expected == data else { throw LeaveRegister.Failure.changed }

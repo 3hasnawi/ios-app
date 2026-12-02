@@ -179,24 +179,10 @@ struct DeductionExportSheet: View {
 
     private var buttons: some View {
         let count = members(category).count
-        return HStack(spacing: 10) {
-            exportButton(.excel,
-                         title: mode == .single ? "Excel" : tr("Excel · \(Num.format(count + (summary ? 1 : 0))) ورقة", "Excel · \(count + (summary ? 1 : 0)) sheets"),
-                         systemImage: ReportSymbols.excel, color: Color(red: 0.12, green: 0.48, blue: 0.27), filled: true)
-            exportButton(.pdf,
-                         title: mode == .single ? "PDF" : tr("PDF مجمّع", "Combined PDF"),
-                         systemImage: ReportSymbols.pdf, color: Color(red: 0.78, green: 0.16, blue: 0.16), filled: mode == .single)
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 10)
-        .padding(.bottom, 16)
-        .disabled(working != nil || (mode == .single ? selected == nil : count == 0))
-    }
-
-    private func exportButton(_ format: ExportFormat, title: String, systemImage: String, color: Color, filled: Bool) -> some View {
-        ReportActionButton(title: title, systemImage: systemImage, prominent: true,
-                           tint: color, isWorking: working == format) { export(format) }
-            .accessibilityIdentifier(format == .excel ? "exportExcelButton" : "exportPDFButton")
+        return ReportShareMenu(isWorking: working != nil, pdf: { export(.pdf) }, excel: { export(.excel) })
+            .glassButtonStyle()
+            .padding(.bottom, 12)
+            .disabled(mode == .single ? selected == nil : count == 0)
     }
 
     private func export(_ format: ExportFormat) {
@@ -212,8 +198,7 @@ struct DeductionExportSheet: View {
                     let rows = try await Task.detached(priority: .userInitiated) {
                         try await ReportEngine(modelContainer: container).rows(for: group)
                     }.value
-                    let files = try await ReportFiles.make(group: group, rows: rows)
-                    url = format == .excel ? files.excel : files.pdf
+                    url = try await ReportFiles.file(group: group, rows: rows, format: format)
                 } else {
                     let list = try await QuickExporter.entities(category: category, month: month, byEntity: byEntity, groups: groups)
                     url = format == .excel

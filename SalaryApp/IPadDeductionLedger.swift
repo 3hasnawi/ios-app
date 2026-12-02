@@ -65,7 +65,7 @@ private nonisolated struct LedgerResult: Sendable {
         hasAmounts = amounts
     }
 
-    func preview(month: String) async throws -> URL {
+    func preview(month: String, format: ExportFormat = .pdf) async throws -> URL {
         let numeric = rows.filter { $0.amount != nil }
         let entities = Dictionary(grouping: numeric, by: \.agency).map { agency, records in
             let reportRows = records.enumerated().compactMap { i, entry -> ReportRow? in
@@ -77,8 +77,9 @@ private nonisolated struct LedgerResult: Sendable {
             return BulkExport.Entity(group: group.forMonth(month, rows: reportRows), rows: reportRows)
         }
         if let single = entities.first, entities.count == 1 {
-            return try await ReportFiles.preview(group: single.group, rows: single.rows)
+            return try await ReportFiles.file(group: single.group, rows: single.rows, format: format)
         }
+        if format == .excel { return try await BulkExport.excel(entities, category: .all, month: month, summary: true) }
         return try await BulkExport.pdf(entities, category: .all, month: month, summary: true)
     }
 }
@@ -227,7 +228,7 @@ private struct LedgerMonthView<MonthPicker: View>: View {
                 defer { preparing = false }
                 do {
                     let file = try await result.preview(month: month)
-                    if requested == filter { preview = StatementPDF(url: file) }
+                    if requested == filter { preview = StatementPDF(url: file, excel: { try await result.preview(month: month, format: .excel) }) }
                 } catch { self.error = error.localizedDescription }
             }
         } label: {
