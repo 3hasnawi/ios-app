@@ -256,7 +256,7 @@ struct ReportDetailView: View {
 
             if group.kind == .payroll {
                 Section {
-                    reportActions
+                    previewButton
                         .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 0))
                         .listRowBackground(Color.clear)
                 } footer: {
@@ -267,7 +267,7 @@ struct ReportDetailView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if group.kind == .deductions { reportActions.padding(.horizontal).padding(.vertical, 6).background(.bar) }
+            if group.kind == .deductions { previewButton.padding(.horizontal).padding(.vertical, 6).background(.bar) }
         }
         .listSectionSpacing(.compact)
         .contentMargins(.top, 8, for: .scrollContent)
@@ -361,23 +361,13 @@ struct ReportDetailView: View {
         }
     }
 
-    private var reportActions: some View {
-        HStack(spacing: 10) {
-                    actionButton(tr("معاينة الجدول", "Preview table"), systemImage: ReportSymbols.preview, filled: false) { showPreview = true }
-                        .accessibilityIdentifier("previewReport")
-                    if let rows, let activeGroup, fundRows == nil, foodRows == nil, healthLists == nil {
-                        GroupReportShare(group: activeGroup, rows: rows)
-                            .id(loadKey)
-                            .glassButtonStyle()
-                            .accessibilityIdentifier("exportReport")
-                    } else {
-                        actionButton(tr("مشاركة", "Share"), systemImage: ReportSymbols.export, filled: true) { showExport = true }
-                            .accessibilityIdentifier("exportReport")
-                    }
-                }
-                .disabled(rows?.isEmpty != false || loadError != nil || activeGroup == nil)
-                .overlay { if rows == nil && loadError == nil { ProgressView().allowsHitTesting(false) } }
-                .frame(maxWidth: .infinity)
+    private var previewButton: some View {
+        ReportActionButton(title: tr("معاينة الجدول", "Preview table"), systemImage: ReportSymbols.preview) {
+            showPreview = true
+        }
+        .accessibilityIdentifier("previewReport")
+        .disabled(rows?.isEmpty != false || loadError != nil || activeGroup == nil)
+        .overlay { if rows == nil && loadError == nil { ProgressView().allowsHitTesting(false) } }
     }
 
     private var loadingState: some View {
@@ -394,7 +384,4 @@ struct ReportDetailView: View {
         .presentationDragIndicator(.visible)
     }
 
-    private func actionButton(_ title: String, systemImage: String, filled: Bool, action: @escaping () -> Void) -> some View {
-        ReportActionButton(title: title, systemImage: systemImage, prominent: filled, action: action)
-    }
 }

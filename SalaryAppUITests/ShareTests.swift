@@ -18,16 +18,20 @@ final class ShareTests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: id).firstMatch
     }
 
-    /// يفتح نافذة تصدير الكشف ثم نافذة المشاركة لملف PDF.
-    private func openShareSheet(_ button: String = "PDF") {
-        let export = element("exportReport")
-        XCTAssertTrue(export.waitForExistence(timeout: 40), "زر التصدير")
-        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: export)
-        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 90), .completed, "زر التصدير لم يصبح جاهزاً: \(app.debugDescription)")
-        export.tap()
-        let pdf = app.buttons[button]
-        XCTAssertTrue(pdf.waitForExistence(timeout: 90), "زر الملف لم يظهر بعد إعداد الكشف: \(app.debugDescription)")
-        pdf.tap()
+    /// يختار صيغة الملف من المعاينة ثم يفتح نافذة المشاركة.
+    private func openShareSheet(_ format: String = "PDF") {
+        let preview = element("previewReport")
+        XCTAssertTrue(preview.waitForExistence(timeout: 40))
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: preview)
+        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 90), .completed)
+        preview.tap()
+        XCTAssertTrue(element("reportPDFPreview").waitForExistence(timeout: 90))
+        let share = element("previewExport")
+        XCTAssertTrue(share.isHittable)
+        share.tap()
+        let choice = app.buttons[format]
+        XCTAssertTrue(choice.waitForExistence(timeout: 5))
+        choice.tap()
     }
 
     /// زر في نافذة المشاركة (قد يحتاج تمريراً لقائمة الإجراءات).
