@@ -58,7 +58,7 @@ public partial class MainWindow
                 using var activity=BeginActivity(ActivityKind.Save,"حفظ القيد…");
                 await Task.Run(work);changed=true;
                 source=await Task.Run(()=>store.Snapshot());
-                Display();Status.Text=message;
+                Display();Status.Text=message;activity.Complete();
             }catch(Exception ex){DeskMessage.Show(dialog,ex.Message,"تعذّر الحفظ");}
             finally{draftAfterDelete=null;saving=false;dialog.IsEnabled=true;}
         }

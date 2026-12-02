@@ -47,14 +47,16 @@
             <Border Background="{TemplateBinding Background}" CornerRadius="10"/>
             <Border x:Name="Hover" Background="{TemplateBinding Foreground}" Opacity="0" CornerRadius="10"/>
             <Grid>
-              <Grid.ColumnDefinitions><ColumnDefinition Width="3"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-              <Border Background="{TemplateBinding BorderBrush}" Height="20" CornerRadius="1.5"/>
-              <Border x:Name="IconSlot" Grid.ColumnSpan="2" Width="32" Height="32" VerticalAlignment="Center" Margin="6,0" HorizontalAlignment="Left">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="46"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <Border Background="{TemplateBinding BorderBrush}" Width="3" HorizontalAlignment="Left" Height="20" CornerRadius="1.5"/>
+              <Border x:Name="IconSlot" Width="32" Height="32" VerticalAlignment="Center" HorizontalAlignment="Center">
                 <local:CenteredIcon x:Name="NavigationGlyph" Text="{Binding Icon}" FontWeight="Normal" FlowDirection="LeftToRight" FontFamily="{StaticResource FluentRegular}"
                            FontSize="21" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
               </Border>
-              <TextBlock x:Name="Label" Grid.ColumnSpan="2" Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}"
-                         Margin="45,5,8,5" TextAlignment="Left" TextWrapping="Wrap" VerticalAlignment="Center"/>
+              <Grid x:Name="LabelViewport" Grid.Column="1" ClipToBounds="True">
+                <TextBlock x:Name="Label" Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}"
+                           TextAlignment="Left" TextWrapping="NoWrap" VerticalAlignment="Center"/>
+              </Grid>
             </Grid>
           </Grid>
           <ControlTemplate.Triggers>
@@ -64,11 +66,6 @@
             </Trigger>
             <Trigger Property="Tag" Value="Compact">
               <Setter TargetName="Label" Property="Visibility" Value="Collapsed"/>
-              <Setter TargetName="IconSlot" Property="Width" Value="Auto"/>
-              <Setter TargetName="IconSlot" Property="Height" Value="Auto"/>
-              <Setter TargetName="IconSlot" Property="VerticalAlignment" Value="Stretch"/>
-              <Setter TargetName="IconSlot" Property="HorizontalAlignment" Value="Stretch"/>
-              <Setter TargetName="IconSlot" Property="Margin" Value="0"/>
             </Trigger>
             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hover" Property="local:InterfaceMotion.Tint" Value="0.10"/></Trigger>
             <Trigger Property="IsPressed" Value="True"><Setter TargetName="Hover" Property="local:InterfaceMotion.Tint" Value="0.14"/></Trigger>
@@ -84,7 +81,7 @@
     <Setter Property="FontWeight" Value="SemiBold"/>
   </Style>
 </Window.Resources>
-<Grid Background="{DynamicResource DeskPaper}"><Grid.ColumnDefinitions><ColumnDefinition x:Name="NavColumn" Width="194"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+<Grid Background="{DynamicResource DeskPaper}"><Grid.ColumnDefinitions><ColumnDefinition x:Name="NavColumn" Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 <Grid.RowDefinitions><RowDefinition Height="46"/><RowDefinition Height="*"/></Grid.RowDefinitions>
 <Border Grid.ColumnSpan="2" Style="{StaticResource DeskCaptionSurface}">
   <DockPanel FlowDirection="LeftToRight" LastChildFill="False">
@@ -94,19 +91,22 @@
             ToolTip="طي القائمة الجانبية" AutomationProperties.Name="طي القائمة الجانبية"/>
   </DockPanel>
 </Border>
-<Border Grid.Row="1" x:Name="SidePanel" Background="{DynamicResource DeskRail}" BorderBrush="{DynamicResource DeskLine}" BorderThickness="0,0,1,0" Padding="13,22,13,14">
+<Border Grid.Row="1" x:Name="SidePanel" Width="194" ClipToBounds="True" Background="{DynamicResource DeskRail}" BorderBrush="{DynamicResource DeskLine}" BorderThickness="0,0,1,0" Padding="8,14,7,10">
   <Grid>
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-    <StackPanel Margin="0,0,0,18">
-      <Border x:Name="BrandMark" Width="40" Height="40" CornerRadius="10" Background="{DynamicResource DeskPrimaryFill}" HorizontalAlignment="Center">
+    <Grid MinHeight="48" Margin="0,0,0,16">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="46"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+      <Border x:Name="BrandMark" Width="36" Height="36" CornerRadius="10" Background="{DynamicResource DeskPrimaryFill}" HorizontalAlignment="Center" VerticalAlignment="Center">
         <local:CenteredIcon Text="{x:Static local:FluentIcons.BookOpen}" FontSize="21" Foreground="{DynamicResource DeskPrimaryText}"/>
       </Border>
-      <StackPanel x:Name="BrandCaption" Margin="0,8,0,0">
-        <TextBlock Text="قسم الحسابات" TextAlignment="Center" FontSize="{DynamicResource UiFont17}" FontWeight="SemiBold" Foreground="{DynamicResource DeskInk}"/>
-        <TextBlock Text="قيادة شرطة محافظة الأنبار" TextAlignment="Center" Margin="0,2,0,0" FontSize="{DynamicResource UiFont11}" Foreground="{DynamicResource DeskDim}" TextWrapping="Wrap"/>
-      </StackPanel>
-    </StackPanel>
-    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch"><StackPanel x:Name="Nav"/></ScrollViewer>
+      <Grid x:Name="BrandCaption" Grid.Column="1" ClipToBounds="True">
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock Text="قسم الحسابات" FontSize="{DynamicResource UiFont17}" FontWeight="SemiBold" Foreground="{DynamicResource DeskInk}"/>
+          <TextBlock Text="قيادة شرطة محافظة الأنبار" Margin="0,2,0,0" FontSize="{DynamicResource UiFont11}" Foreground="{DynamicResource DeskDim}"/>
+        </StackPanel>
+      </Grid>
+    </Grid>
+    <ScrollViewer x:Name="NavScroller" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch"><StackPanel x:Name="Nav"/></ScrollViewer>
     <StackPanel x:Name="SyncTransferIndicator" Grid.Row="2" Width="46" Visibility="Collapsed"
                 HorizontalAlignment="{Binding HorizontalAlignment, ElementName=SettingsShortcut}" AutomationProperties.Name="تقدم العمليات">
       <Grid x:Name="ActivityDial" Width="34" Height="34" FlowDirection="LeftToRight">
@@ -116,6 +116,8 @@
         </Path>
         <local:DisplayText x:Name="SyncPercent" FontFamily="{StaticResource InterfaceFontFamily}" FontSize="10.5" FontWeight="SemiBold"
                            HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"/>
+        <local:CenteredIcon x:Name="ActivityResultMark" FontFamily="{StaticResource FluentRegular}" FontSize="18"
+                            Foreground="{Binding Foreground, ElementName=SyncPercent}" IsHitTestVisible="False"/>
       </Grid>
       <TextBlock x:Name="ActivityCaption" TextAlignment="Center" TextWrapping="Wrap" FontSize="10.5" FontWeight="Normal"
                  Foreground="{DynamicResource DeskDim}" Margin="0,3,0,0"/>

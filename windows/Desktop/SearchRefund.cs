@@ -44,7 +44,7 @@ public partial class MainWindow
                     var nextRevision=await Task.Run(()=>store.SaveRefund(updated,revision,asDraft:true));
                     applySearchDraft?.Invoke(updated,nextRevision);
                     Status.Text="حُفظ مبلغ "+candidate.Name+" في مسودة الإعادة.";
-                    saving=false;dialog.DialogResult=true;
+                    activity.Complete();saving=false;dialog.DialogResult=true;
                 }catch(Exception ex){note.Text=ex.Message;}
                 finally{saving=false;dialog.IsEnabled=true;}
             };

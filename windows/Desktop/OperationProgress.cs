@@ -3,6 +3,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Threading;
 
 namespace AnbarPayroll.Desktop;
 
@@ -23,17 +24,41 @@ public partial class MainWindow
             if(host.activities.LastOrDefault()==this)host.DrawActivity();
         }
 
-        public void Dispose()
-        {
-            if(host.activities.Remove(this))host.DrawActivity();
-        }
+        // An exception leaving the scope must never display a success mark.
+        public bool? Succeeded {get;private set;}=false;
+        public void Complete()=>Succeeded=true;
+        public void Cancel()=>Succeeded=null;
+        public void Dispose()=>host.EndActivity(this);
     }
 
     readonly List<DeskActivity> activities=[];
-    (ActivityKind? Kind,int? Percent)? ringState;
+    (ActivityKind? Kind,int? Percent,bool? Succeeded)? ringState;
+    (ActivityKind Kind,bool Succeeded)? activityResult;
+    readonly DispatcherTimer activityResultTimer=new(){Interval=TimeSpan.FromSeconds(3)};
+
+    void HideActivityResult(object? sender,EventArgs e)
+    {
+        activityResultTimer.Stop();
+        activityResult=null;
+        DrawActivity();
+    }
+
+    void EndActivity(DeskActivity activity)
+    {
+        if(!activities.Remove(activity))return;
+        if(activity.Succeeded==false || (activities.Count==0 && activityResult==null && activity.Succeeded==true))
+            activityResult=(activity.Kind,activity.Succeeded.Value);
+        if(activities.Count==0 && activityResult!=null)activityResultTimer.Start();
+        DrawActivity();
+    }
+
     DeskActivity BeginActivity(ActivityKind kind,string label)
     {
         var activity=new DeskActivity(this,kind,label);
+        if(activities.Count==0){
+            activityResultTimer.Stop();
+            activityResult=null;
+        }
         activities.Add(activity);
         DrawActivity();
         return activity;
@@ -42,38 +67,48 @@ public partial class MainWindow
     async Task<T> InspectImport<T>(Func<T> read)
     {
         using var activity=BeginActivity(ActivityKind.Import,"جارٍ فحص ملف الاستيراد…");
-        return await Task.Run(read);
+        try{
+            var result=await Task.Run(read);
+            activity.Cancel(); // The file has only been inspected. Import still needs confirmation.
+            return result;
+        }catch(OperationCanceledException){activity.Cancel();throw;}
     }
 
     void DrawActivity()
     {
         var current=activities.LastOrDefault();
         bool active=current!=null;
-        string label=current?.Label??"لا توجد عملية جارية";
-        SyncTransferIndicator.Visibility=active?Visibility.Visible:Visibility.Collapsed;
-        StatusBand.Visibility=active?Visibility.Collapsed:Visibility.Visible;
+        var result=active?null:activityResult;
+        var kind=current?.Kind??result?.Kind;
+        bool visible=kind.HasValue;
+        string operation=kind switch{
+            ActivityKind.Save=>"حفظ", ActivityKind.Import=>"استيراد", ActivityKind.Upload=>"رفع نسخة",
+            ActivityKind.Download=>"تنزيل نسخة", ActivityKind.Sync=>"مزامنة", ActivityKind.Execute=>"تنفيذ", _=>""
+        };
+        string label=current?.Label??(result is {} finished?operation+(finished.Succeeded?" · اكتملت العملية":" · تعذّرت العملية"):"لا توجد عملية جارية");
+        SyncTransferIndicator.Visibility=visible?Visibility.Visible:Visibility.Collapsed;
+        StatusBand.Visibility=visible?Visibility.Collapsed:Visibility.Visible;
         int? percent=null;
         if(current?.Fraction is double f)percent=f>=1?100:Math.Min(99,(int)(100*(decimal)f));
         SyncPercent.Text=active ? (percent.HasValue?$"{percent}%":"…") : "";
-        string description=active && percent.HasValue?label+" · "+SyncPercent.Text:label;
+        string description=percent.HasValue?label+" · "+SyncPercent.Text:label;
         SyncTransferIndicator.ToolTip=description;
         AutomationProperties.SetItemStatus(SyncTransferIndicator,description);
-        var state=(current?.Kind,percent);
+        var state=(kind,percent,result?.Succeeded);
         if(ringState==state)return;
         ringState=state;
         SyncTransferRotation.BeginAnimation(RotateTransform.AngleProperty,null);
         SyncArc.BeginAnimation(OpacityProperty,null);
+        ActivityCaption.Text=operation;
+        SyncPercent.SetResourceReference(TextBlock.ForegroundProperty,result?.Succeeded switch{
+            true=>"DeskActivitySuccess",false=>"DeskActivityFailure",_=>"DeskDim"
+        });
+        ActivityResultMark.Text=result?.Succeeded switch{true=>FluentIcons.Checkmark,false=>FluentIcons.Dismiss,_=>""};
+        double center=ActivityDial.Width/2, radius=center-SyncArc.StrokeThickness/2;
         if(current==null){
-            ActivityCaption.Text="";
-            SyncArc.Data=null;
+            SyncArc.Data=result.HasValue?new EllipseGeometry(new Point(center,center),radius,radius):null;
             return;
         }
-        ActivityCaption.Text=current.Kind switch{
-            ActivityKind.Save=>"حفظ", ActivityKind.Import=>"استيراد", ActivityKind.Upload=>"رفع نسخة",
-            ActivityKind.Download=>"تنزيل نسخة", ActivityKind.Sync=>"مزامنة", _=>"تنفيذ"
-        };
-        SyncPercent.SetResourceReference(TextBlock.ForegroundProperty,"DeskActivity"+current.Kind);
-        double center=ActivityDial.Width/2, radius=center-SyncArc.StrokeThickness/2;
         if(percent==0){SyncArc.Data=null;return;}
         if(percent==100){SyncArc.Data=new EllipseGeometry(new Point(center,center),radius,radius);return;}
         double fraction=(percent??28)/100d;

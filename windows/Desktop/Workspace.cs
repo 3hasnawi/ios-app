@@ -108,7 +108,9 @@ public partial class MainWindow
             if(syncNote!=null)await MarkWorkspacePoint(syncNote);
             var measured=new Progress<double>(value=>progress.Report(progress.Label,value));
             await Task.Run(()=>action(measured));
-        }catch(Exception ex){failure=ex;}finally{busy=false;progress.Dispose();}
+            progress.Complete();
+        }catch(OperationCanceledException ex){progress.Cancel();failure=ex;}
+        catch(Exception ex){failure=ex;}finally{busy=false;progress.Dispose();}
         if(failure!=null){Error(failure);return;}
         try{
             if(origin==generation && !SearchIsOpen)finish?.Invoke();

@@ -134,6 +134,8 @@ public partial class MainWindow : Window
             e.Cancel=true;
             DeskMessage.Show(this,"توجد عملية بيانات جارية. يمكنك متابعة استخدام التطبيق إلى أن تكتمل.","عملية جارية");
         };
+        activityResultTimer.Tick+=HideActivityResult;
+        Closed+=(_,_)=>activityResultTimer.Stop();
         SizeChanged+=(_,_)=>AdaptNavigation();
         debounce.Tick+=async (_,_)=>{debounce.Stop();await LoadGrid();};
         PreviewKeyDown+=(_,e)=>{
@@ -269,26 +271,34 @@ public partial class MainWindow : Window
     {
         if(NarrowWindow)narrowSidebarExpanded=!narrowSidebarExpanded;
         else wideSidebarCollapsed=!wideSidebarCollapsed;
-        AdaptNavigation();
+        AdaptNavigation(animate:true);
     }
 
-    void AdaptNavigation()
+    void AdaptNavigation(bool animate=false)
     {
         bool compact=SidebarCollapsed;
-        NavColumn.Width=new GridLength(compact?62:194);
+        double target=compact?62:194;
+        if((double)SidePanel.GetAnimationBaseValue(WidthProperty)!=target){
+            double from=SidePanel.Width;
+            SidePanel.Width=target;
+            DoubleAnimation? transition=null;
+            if(animate && IsLoaded && InterfaceMotion.Enabled){
+                double milliseconds=Math.Clamp(220*Math.Abs(target-from)/132,70,220);
+                transition=new DoubleAnimation(from,target,TimeSpan.FromMilliseconds(milliseconds)){
+                    EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut}, FillBehavior=FillBehavior.Stop
+                };
+            }
+            SidePanel.BeginAnimation(WidthProperty,transition);
+        }
         var action=compact?"توسيع القائمة الجانبية":"طي القائمة الجانبية";
         SidebarToggle.ToolTip=action;
         AutomationProperties.SetName(SidebarToggle,action);
-        BrandMark.Width=BrandMark.Height=compact?32:40;
-        BrandCaption.Visibility=compact?Visibility.Collapsed:Visibility.Visible;
-        SidePanel.Padding=compact?new Thickness(3,12,3,8):new Thickness(13,22,13,14);
+        NavScroller.VerticalScrollBarVisibility=compact?ScrollBarVisibility.Hidden:ScrollBarVisibility.Auto;
         bool shortWindow=ActualHeight<500;
         SectionHeaderRow.Height=new GridLength(shortWindow?42:65);
         StatusBand.Padding=shortWindow?new Thickness(8,1,8,1):new Thickness(25,6,25,6);
         BodyViewport.Margin=shortWindow?new Thickness(6,1,6,1):NarrowWindow?new Thickness(6):new Thickness(26,22,26,10);
-        SettingsShortcut.HorizontalAlignment=compact?HorizontalAlignment.Center:HorizontalAlignment.Left;
         foreach(var button in Nav.Children.OfType<Button>()){
-            button.Tag=compact?"Compact":null;
             button.ToolTip=compact?AutomationProperties.GetName(button):null;
         }
     }
@@ -349,7 +359,9 @@ public partial class MainWindow : Window
             await InstallVerifiedRestore(d.FileName,stamp,verified,keepDeviceTheme:false);
             RefreshBackgroundPage();
             SetSyncStatus("تم التحقق من النسخة واستيراد بياناتها.");
-        }catch(Exception ex){SetSyncStatus("تعذّر استرجاع النسخة: "+ex.Message);}
+            activity.Complete();
+        }catch(OperationCanceledException){activity.Cancel();SetSyncStatus("أُلغي الاسترجاع.");}
+        catch(Exception ex){SetSyncStatus("تعذّر استرجاع النسخة: "+ex.Message);}
         finally{syncing=false;transferActivity=null;ShowSyncProgress();}
     }
     void Books(string? monthFilter=null,string term="",Guid? selectedId=null)
@@ -551,10 +563,9 @@ public partial class MainWindow : Window
             var sideBounds=ScreenBounds(SidePanel);
             var dpi=VisualTreeHelper.GetDpi(this);
             var logo=ScreenBounds(BrandMark);
-            if(!BrandMark.IsVisible || BrandCaption.IsVisible==compact ||
-               Math.Abs((logo.Left+logo.Right-sideBounds.Left-sideBounds.Right)/(2*dpi.DpiScaleX))>1 ||
-               (!compact && ScreenBounds(BrandCaption).Top<logo.Bottom))
-                throw new InvalidDataException("يجب توسيط شعار التطبيق ووضع النص أسفله عند توسيع القائمة.");
+            if(!BrandMark.IsVisible || (BrandCaption.ActualWidth<1)!=compact ||
+               Math.Abs((logo.Left+logo.Right-settingsBounds.Left-settingsBounds.Right)/(2*dpi.DpiScaleX))>1)
+                throw new InvalidDataException("اختلت محاذاة الشعار مع عمود الأيقونات.");
             double sideGap=(sideBounds.Right-settingsBounds.Right)/dpi.DpiScaleX;
             if(!SettingsShortcut.IsVisible || sideGap>(compact?10:15) ||
                 (sideBounds.Bottom-settingsBounds.Bottom)/dpi.DpiScaleY>16 ||
@@ -576,7 +587,8 @@ public partial class MainWindow : Window
                     throw new InvalidDataException("تعذّر تحميل أيقونة القسم من حزمة Fluent.");
                 static double Center(FrameworkElement e)=>e.PointToScreen(new Point(e.ActualWidth/2,e.ActualHeight/2)).X;
                 double mid=Center(button),iconX=Center(icon),tolerance=VisualTreeHelper.GetDpi(button).DpiScaleX;
-                if(label.IsVisible==compact || (compact?Math.Abs(iconX-mid)>tolerance:
+                var viewport=(Grid)button.Template.FindName("LabelViewport",button);
+                if((viewport.ActualWidth<1)!=compact || (compact?Math.Abs(iconX-mid)>tolerance:
                     label.TextAlignment!=TextAlignment.Left || iconX<=Center(label)) ||
                     alignedIcon.HasValue && Math.Abs(iconX-alignedIcon.Value)>tolerance)
                     throw new InvalidDataException("اختل توسيط عناوين القائمة أو محاذاة أيقوناتها.");
@@ -1232,14 +1244,28 @@ public partial class MainWindow : Window
                 using(var save=BeginActivity(ActivityKind.Save,"حفظ حساب")){
                     save.Report("حفظ حساب",0);
                     if(!SyncTransferIndicator.IsVisible || ActivityCaption.Text!="حفظ" ||
-                        SyncPercent.Text!=DisplayNumerals.Format("0%") || SyncPercent.Foreground!=FindResource("DeskActivitySave"))
+                        SyncPercent.Text!=DisplayNumerals.Format("0%") || ActivityResultMark.Text!="" || SyncPercent.Foreground!=FindResource("DeskDim"))
                         throw new InvalidDataException("اختل عرض الحفظ الجاري.");
+                    save.Complete();
                 }
                 if(ActivityCaption.Text!="مزامنة" || SyncPercent.Text!=DisplayNumerals.Format("64%"))
                     throw new InvalidDataException("اختفى تقدم المزامنة بعد انتهاء العملية المتداخلة.");
+                probe.Complete();
             }
-            if(SyncTransferIndicator.Visibility!=Visibility.Collapsed || ActivityCaption.Text.Length!=0)
-                throw new InvalidDataException("بقي مؤشر العمليات ظاهراً بعد اكتمال العملية.");
+            if(!SyncTransferIndicator.IsVisible || ActivityResultMark.Text!=FluentIcons.Checkmark ||
+               SyncPercent.Text!="" || SyncPercent.Foreground!=FindResource("DeskActivitySuccess"))
+                throw new InvalidDataException("لم تظهر علامة اكتمال المزامنة.");
+            using(var parent=BeginActivity(ActivityKind.Download,"اختبار التنزيل")){
+                using(var failed=BeginActivity(ActivityKind.Import,"اختبار فشل الاستيراد")){}
+                if(ActivityResultMark.Text!="" || ActivityCaption.Text!="تنزيل نسخة")
+                    throw new InvalidDataException("حجبت نتيجة العملية نسبة التنزيل الجاري.");
+                parent.Complete();
+            }
+            if(ActivityResultMark.Text!=FluentIcons.Dismiss || SyncPercent.Foreground!=FindResource("DeskActivityFailure"))
+                throw new InvalidDataException("لم تظهر علامة فشل العملية.");
+            using(var cancelled=BeginActivity(ActivityKind.Sync,"اختبار الإلغاء"))cancelled.Cancel();
+            if(SyncTransferIndicator.IsVisible || ActivityResultMark.Text!="")
+                throw new InvalidDataException("ظهرت نتيجة لعملية ملغاة.");
         }
         using(var release=new System.Threading.ManualResetEventSlim()){
             bool staleCallback=false;
@@ -1249,17 +1275,38 @@ public partial class MainWindow : Window
                 if(!IsEnabled || page!=DirectoryName || !ActivityCaption.IsVisible || ActivityCaption.Text!="استيراد" || SyncPercent.Text!="…")
                     throw new InvalidDataException("تعذّر التنقل أو عرض التقدم أثناء الاستيراد.");
             }finally{release.Set();await import;}
-            if(staleCallback || busy || SyncTransferIndicator.IsVisible)
+            if(staleCallback || busy || ActivityResultMark.Text!=FluentIcons.Checkmark)
                 throw new InvalidDataException("تغيرت وجهة المستخدم عند اكتمال الاستيراد.");
         }
-        bool wasCollapsed=SidebarCollapsed;
+        await Task.Delay(activityResultTimer.Interval+TimeSpan.FromMilliseconds(200));
+        if(SyncTransferIndicator.IsVisible || activityResultTimer.IsEnabled)
+            throw new InvalidDataException("بقي مؤشر النتيجة ظاهراً بعد انقضاء المدة.");
+        Point[] IconPositions()=>Nav.Children.OfType<Button>().Select(button=>(FrameworkElement)button.Template.FindName("NavigationGlyph",button))
+            .Append(BrandMark).Append(SettingsShortcut).Select(icon=>icon.TranslatePoint(new Point(icon.ActualWidth/2,icon.ActualHeight/2),this)).ToArray();
+        UpdateLayout();
+        var fixedPositions=IconPositions();
+        void CheckPinnedIcons(){
+            UpdateLayout();
+            if(IconPositions().Zip(fixedPositions,(now,start)=>(now-start).Length).Any(distance=>distance>1))
+                throw new InvalidDataException("تحركت أيقونات القائمة أثناء الطي أو الفتح.");
+        }
+        async Task FinishSidebarMotion(){
+            await Task.Delay(250);
+            CheckPinnedIcons();
+            CheckNavigationRows(SidebarCollapsed);
+        }
         SidebarToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Click(Nav,DirectoryName);
-        CheckNavigationRows(!wasCollapsed);
+        await Task.Delay(55);
+        CheckPinnedIcons();
+        SidebarToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await FinishSidebarMotion();
         CheckSidebarSyncRing();
         SidebarToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        CheckNavigationRows(wasCollapsed);
+        await FinishSidebarMotion();
         CheckSidebarSyncRing();
+        SidebarToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await FinishSidebarMotion();
         await workPageLoad;
         var accountGrid=Controls<DataGrid>(CanvasArea).Single();
         if(page!=DirectoryName || accountGrid.Items.Count!=store.Snapshot().Accounts.Count)
@@ -1276,7 +1323,7 @@ public partial class MainWindow : Window
         try{
             Width=820;Height=560;UpdateLayout();
             await Dispatcher.InvokeAsync(()=>UpdateLayout(),DispatcherPriority.ApplicationIdle);
-            if(NavColumn.Width.Value>70||agency.SelectedItem?.ToString()!=sample.Agency||grid!.ActualHeight<80)
+            if(NavColumn.ActualWidth>70||agency.SelectedItem?.ToString()!=sample.Agency||grid!.ActualHeight<80)
                 throw new InvalidDataException("تعذّر تصغير نافذة الاستقطاعات مع الاحتفاظ بالجهة والجدول.");
             CheckNavigationRows(true);
             CaptureWindow((FrameworkElement)Content,"deductions-compact");

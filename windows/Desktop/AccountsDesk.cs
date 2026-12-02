@@ -102,6 +102,7 @@ public partial class MainWindow
                 saving=true;feedback.Text="جارٍ حفظ الحساب…";dialog.IsEnabled=false;
                 using var activity=BeginActivity(ActivityKind.Save,"حفظ الحساب…");
                 await Task.Run(()=>store.SaveDirectoryAccount(snapshot,original,account));
+                activity.Complete();
                 result=account;saving=false;dialog.DialogResult=true;
             }catch(Exception ex){feedback.Text=ex.Message;}
             finally{saving=false;if(dialog.IsVisible)dialog.IsEnabled=true;}

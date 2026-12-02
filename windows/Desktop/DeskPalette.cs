@@ -55,12 +55,8 @@ internal static class DeskPalette
         Set("DeskSelectedText", "#242625", "#EFF3EF", SystemColors.HighlightTextBrush);
         Set("DeskPrimaryFill", "#212522", "#DFEBE1", SystemColors.HighlightBrush);
         Set("DeskPrimaryText", "#FFFFFF", "#17211A", SystemColors.HighlightTextBrush);
-        Set("DeskActivitySave", "#237748", "#82D6A3", SystemColors.WindowTextBrush);
-        Set("DeskActivityUpload", "#7546AB", "#CEABF4", SystemColors.WindowTextBrush);
-        Set("DeskActivityDownload", "#2365AF", "#92C6FF", SystemColors.WindowTextBrush);
-        Set("DeskActivitySync", "#08767A", "#75D9D7", SystemColors.WindowTextBrush);
-        Set("DeskActivityImport", "#945614", "#EAC184", SystemColors.WindowTextBrush);
-        Set("DeskActivityExecute", "#655565", "#CDB9CD", SystemColors.WindowTextBrush);
+        Set("DeskActivitySuccess", "#237748", "#82D6A3", SystemColors.WindowTextBrush);
+        Set("DeskActivityFailure", "#B53535", "#FF9696", SystemColors.WindowTextBrush);
         Set("DeskHero", "#25392F", "#293D33", SystemColors.WindowBrush);
         Set("DeskHeroText", "#F4F8F5", "#F4F8F5", SystemColors.WindowTextBrush);
         Set("DeskHeroLine", "#52665A", "#53685C", SystemColors.WindowTextBrush);

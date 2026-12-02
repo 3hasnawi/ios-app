@@ -23,6 +23,7 @@ public partial class MainWindow
         if(!File.Exists(AccountPath))return;
         using var note=BeginActivity(ActivityKind.Sync,"جارٍ تحديث سجل المزامنة…");
         await CallWorkspace(new(){{"dir",SyncDir},{"action","note"},{"reason",reason}});
+        note.Complete();
     }
     sealed record SyncResult(string status,string? error,string? warning,string? file,string? transaction,string? head,HistoryPoint[]? points);
     IPublicClientApplication? account;
@@ -176,6 +177,7 @@ public partial class MainWindow
         try{
             var result=await Task.Run(()=>store.ApplyWorkspace(file,stamp,appearance.Theme,verified,keepDeviceTheme));
             Reload(preservePeriod:true);
+            install.Complete();
             return result;
         }finally{busy=false;}
     }
@@ -193,7 +195,7 @@ public partial class MainWindow
             if(action is "backup-upload" or "backup-download")syncDialog?.Close();
             SetSyncStatus("جارٍ الاتصال بـ OneDrive…");DrawWorkspaceSync();
             var auth=await BackupLogin(reconnect);
-            if(action=="history" && syncDialog==null)return;
+            if(action=="history" && syncDialog==null){activity.Cancel();return;}
             if(((App)Application.Current).DeviceLock.SyncLocked)throw new IOException("افتح التطبيق ثم أعد المحاولة.");
             var args=new Dictionary<string,object>{{"action",action},{"dir",SyncDir},{"token",auth.AccessToken},{"stamp",stamp},{"recentBackups",true}};
             if(point!=null){args["head"]=historyHead!;args["revision"]=point.id;}
@@ -209,7 +211,7 @@ public partial class MainWindow
             var reply=await CallWorkspace(args);
             if(reply.status=="history"){
                 historyPoints.AddRange(reply.points??[]);historyHead=reply.head;
-                syncStatus=historyPoints.Count==0?"لا توجد نسخة محفوظة على OneDrive.":"اختر النسخة المراد استيرادها.";return;
+                syncStatus=historyPoints.Count==0?"لا توجد نسخة محفوظة على OneDrive.":"اختر النسخة المراد استيرادها.";activity.Complete();return;
             }
             if(action=="backup-download" && reply.status=="downloaded" && reply.file is {} file){
                 received=file;
@@ -226,7 +228,10 @@ public partial class MainWindow
             else if(action=="backup-download" && reply.status=="imported")syncStatus="اكتمل استيراد النسخة على هذا الجهاز";
             else throw new IOException("تعذّر إكمال نقل النسخة.");
             if(action=="backup-download")historyPoints.Clear();
+            activity.Complete();
         }
+        catch(OperationCanceledException){activity.Cancel();syncStatus="أُلغيت العملية.";}
+        catch(MsalClientException ex) when(ex.ErrorCode=="authentication_canceled"){activity.Cancel();syncStatus="أُلغي تسجيل الدخول.";}
         catch(Exception ex){cloudFailed=true;syncStatus=ex is MsalException?"تعذّر تسجيل الدخول إلى Microsoft.":ex.Message;}
         finally{
             SetSyncStatus(syncStatus);

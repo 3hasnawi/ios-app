@@ -96,7 +96,7 @@ public partial class MainWindow
                     activity.Report(status.Text,total>0?(double)done/total:null);
                 });
                 token.ThrowIfCancellationRequested();
-                if(send){status.Text="اكتمل إرسال الملف. أكمل الاستيراد على الآيفون.";SetSyncStatus(status.Text);return;}
+                if(send){status.Text="اكتمل إرسال الملف. أكمل الاستيراد على الآيفون.";SetSyncStatus(status.Text);activity.Complete();return;}
                 status.Text="جارٍ فحص النسخة المستلمة…";activity.Report(status.Text);
                 using var verified=await Task.Run(()=>store.PrepareWorkspace(temp,true),token);
                 token.ThrowIfCancellationRequested();
@@ -108,14 +108,14 @@ public partial class MainWindow
                     created=new DateTime(2001,1,1,0,0,0,DateTimeKind.Utc).AddSeconds(manifest.RootElement.GetProperty("createdAt").GetDouble()).ToLocalTime();
                 }
                 var details=DisplayNumerals.Format($"تاريخ النسخة {created:g} · حجمها {new FileInfo(temp).Length/1048576d:N2} ميغابايت.\nهل تريد استبدال بيانات هذه الحاسبة بالنسخة المستلمة؟");
-                if(DeskMessage.Show(this,details,"استيراد نسخة",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes){SetSyncStatus("أُلغي الاستيراد.");return;}
+                if(DeskMessage.Show(this,details,"استيراد نسخة",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes){activity.Cancel();SetSyncStatus("أُلغي الاستيراد.");return;}
                 token.ThrowIfCancellationRequested();
                 if(((App)Application.Current).DeviceLock.SyncLocked)throw new IOException("افتح التطبيق ثم أعد الاستيراد.");
                 wifiInstalling=true;
                 window.Hide();
                 await InstallVerifiedRestore(temp,stamp,verified);
-                RefreshBackgroundPage();SetSyncStatus("اكتمل استرجاع النسخة عبر الواي فاي.");
-            }catch(OperationCanceledException){SetSyncStatus("أُلغي النقل.");}
+                RefreshBackgroundPage();SetSyncStatus("اكتمل استرجاع النسخة عبر الواي فاي.");activity.Complete();
+            }catch(OperationCanceledException){activity.Cancel();SetSyncStatus("أُلغي النقل.");}
             catch(Exception ex){if(wifiInstalling)SetSyncStatus("تعذّر استرجاع النسخة: "+ex.Message);else{status.Text=ex.Message;SetSyncStatus(status.Text);}}
             finally{
                 if(wifiInstalling){

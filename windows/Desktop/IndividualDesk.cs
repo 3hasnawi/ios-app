@@ -84,6 +84,7 @@ public partial class MainWindow
                 using var activity=BeginActivity(ActivityKind.Execute,"جارٍ تجهيز معاينة الكتاب…");
                 busy=true;
                 pdf=await Task.Run(generate);
+                activity.Complete();
             }
             catch(Exception ex){Error(ex);return;}
             finally{busy=false;}

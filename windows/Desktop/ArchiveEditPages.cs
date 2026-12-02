@@ -117,9 +117,9 @@ public partial class MainWindow
                 token.ThrowIfCancellationRequested();
                 currentPdf=merged.Pdf;
                 thumbnails=AddRows(extra,merged.AddedPages);
-                view.UpdateLayout();view.ScrollToEnd();
+                view.UpdateLayout();view.ScrollToEnd();activity.Complete();
             }catch(Exception ex){if(!token.IsCancellationRequested){owner.IsEnabled=true;DeskMessage.Show(owner,ex.Message,"تعذّرت إضافة الصفحات");}}
-            finally{if(!token.IsCancellationRequested)owner.IsEnabled=true;}
+            finally{if(token.IsCancellationRequested)activity.Cancel();else owner.IsEnabled=true;}
             if(thumbnails!=null)await thumbnails;
         };
         return view;
