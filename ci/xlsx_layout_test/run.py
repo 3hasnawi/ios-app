@@ -52,10 +52,10 @@ enum HealthCareReport {
     audit = (root / "SalaryApp/Audit.swift").read_text()
     salary = (root / "SalaryApp/SalaryAudit.swift").read_text()
     models = salary[salary.index("nonisolated enum SalaryChangeKind"):salary.index("nonisolated struct SalaryAudit:")]
-    method = audit[audit.index("    private static func salarySheet("):audit.index("    /// الكشف الشامل:")]
+    method = audit[audit.index("static func salarySheet("):audit.index("    /// الكشف الشامل:")]
     digits = source[source.index("    static func easternDigits("):source.index("    static var defaultHeader")]
     (directory / "Salary.swift").write_text("import Foundation\n" + models + "enum AuditExport {\nstatic let header = \"اختبار\"\n" +
-        method.replace("private static func salarySheet", "static func salarySheet") + "}\nextension ReportSheet {\n" + digits + "}\n")
+        method + "}\nextension ReportSheet {\n" + digits + "}\n")
     (directory / "Stubs.swift").write_text(stubs + "\nenum AppSettings { static let locale = Locale(identifier: \"ar_IQ\") }\n")
     importer = (root / "SalaryApp/ExcelImporter.swift").read_text()
     synonyms = importer[importer.index("    enum Synonyms {"):importer.index("    private struct EmployeeColumns")]
