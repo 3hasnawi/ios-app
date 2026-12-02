@@ -6,7 +6,7 @@
   <UserControl.Resources>
     <Style x:Key="Caption" TargetType="Button">
       <Setter Property="FocusVisualStyle" Value="{StaticResource DeskKeyboardFocus}"/>
-      <Setter Property="Width" Value="60"/>
+      <Setter Property="Width" Value="54"/>
       <Setter Property="Height" Value="46"/>
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
@@ -15,14 +15,17 @@
           <ControlTemplate TargetType="Button">
             <Grid Background="{TemplateBinding Background}">
               <Border Name="Tint" Background="{TemplateBinding Foreground}" Opacity="0"/>
-              <Grid Width="16" Height="16" IsHitTestVisible="False">
-                <Path Data="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}"
-                      Stroke="{TemplateBinding Foreground}" StrokeThickness="1.4" Stretch="None"/>
-              </Grid>
+              <Viewbox Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+                <Grid Width="16" Height="16">
+                  <Path Data="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}"
+                        Stroke="{TemplateBinding Foreground}" StrokeThickness="1.5" Stretch="None"/>
+                </Grid>
+              </Viewbox>
             </Grid>
             <ControlTemplate.Triggers>
               <Trigger Property="Tag" Value="SnapHover"><Setter TargetName="Tint" Property="Opacity" Value=".09"/></Trigger>
               <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tint" Property="Opacity" Value=".09"/></Trigger>
+              <Trigger Property="Tag" Value="SnapPressed"><Setter TargetName="Tint" Property="Opacity" Value=".16"/></Trigger>
               <Trigger Property="IsPressed" Value="True"><Setter TargetName="Tint" Property="Opacity" Value=".16"/></Trigger>
               <MultiTrigger>
                 <MultiTrigger.Conditions><Condition Property="Tag" Value="Close"/><Condition Property="IsMouseOver" Value="True"/></MultiTrigger.Conditions>
@@ -47,7 +50,7 @@
     <Geometry x:Key="MinMark">M1.5,8 H14.5</Geometry>
   </UserControl.Resources>
   <StackPanel Orientation="Horizontal">
-    <Button Style="{StaticResource Caption}" Tag="Close" Content="{StaticResource CloseMark}" ToolTip="إغلاق" AutomationProperties.Name="إغلاق" Click="CloseClick"/>
+    <Button Style="{StaticResource Caption}" Tag="Close" AutomationProperties.AutomationId="FrameClose" Content="{StaticResource CloseMark}" ToolTip="إغلاق" AutomationProperties.Name="إغلاق" Click="CloseClick"/>
     <Button x:Name="MaximizeButton" AutomationProperties.AutomationId="FrameMaximize" Click="MaxClick">
       <Button.Style>
         <Style TargetType="Button" BasedOn="{StaticResource Caption}">
@@ -66,6 +69,6 @@
         </Style>
       </Button.Style>
     </Button>
-    <Button Style="{StaticResource MinCaption}" Content="{StaticResource MinMark}" ToolTip="تصغير" AutomationProperties.Name="تصغير" Click="MinClick"/>
+    <Button Style="{StaticResource MinCaption}" AutomationProperties.AutomationId="FrameMinimize" Content="{StaticResource MinMark}" ToolTip="تصغير" AutomationProperties.Name="تصغير" Click="MinClick"/>
   </StackPanel>
 </UserControl>

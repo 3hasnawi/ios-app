@@ -18,6 +18,16 @@ public static class PayrollFrame {
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr other, int x, int y, int w, int height, uint flags);
     [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h,int message,IntPtr w,IntPtr l);
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
+    [StructLayout(LayoutKind.Sequential)] public struct Pixel { public int X, Y; }
+    [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr h,ref Pixel point);
+    public static void PressMax(IntPtr h,int x,int y) {
+        SendMessage(h,0xa1,new IntPtr(9),new IntPtr((y << 16) | (x & 0xffff)));
+    }
+    public static void ReleaseAt(IntPtr h,int x,int y) {
+        Pixel p=new Pixel{X=x,Y=y};
+        if(!ScreenToClient(h,ref p))throw new InvalidOperationException("ScreenToClient");
+        SendMessage(h,0x202,IntPtr.Zero,new IntPtr((p.Y << 16) | (p.X & 0xffff)));
+    }
     public static int Hit(IntPtr h, int x, int y) {
         return SendMessage(h,0x84,IntPtr.Zero,new IntPtr((y << 16) | (x & 0xffff))).ToInt32();
     }
@@ -84,11 +94,41 @@ try {
     $box=$maximize.Current.BoundingRectangle
     Test-FrameHit ($box.Left+$box.Width/2) ($box.Top+$box.Height/2) 9
     Test-FrameHit $middleX ($box.Top+$box.Height/2) 2
+    function Click-Maximum([bool]$inside,[bool]$expected) {
+        $box=$maximize.Current.BoundingRectangle
+        $x=[int]($box.Left+$box.Width/2); $y=[int]($box.Top+$box.Height/2)
+        Test-FrameHit $x $y 9
+        $before=[PayrollFrame]::IsZoomed($h)
+        [PayrollFrame]::PressMax($h,$x,$y)
+        if ([PayrollFrame]::IsZoomed($h) -ne $before) { throw 'Maximize acted before release' }
+        if (!$inside) { $x=[int]($box.Right+12) }
+        [PayrollFrame]::ReleaseAt($h,$x,$y)
+        Start-Sleep -Milliseconds 300
+        if ([PayrollFrame]::IsZoomed($h) -ne $expected) { throw 'Maximize/restore click did not produce the expected state' }
+    }
+    Click-Maximum $false $false
+    Click-Maximum $true $true
+    Click-Maximum $true $false
+    $restored=[PayrollFrame+Rect]::new()
+    [void][PayrollFrame]::GetWindowRect($h,[ref]$restored)
+    if ($restored.Left -ne $r.Left -or $restored.Top -ne $r.Top -or $restored.Right -ne $r.Right -or $restored.Bottom -ne $r.Bottom) { throw 'Restore did not return to previous window bounds' }
     $bmp=[Drawing.Bitmap]::new($w,$height)
     $graphics=[Drawing.Graphics]::FromImage($bmp)
     $dc=$graphics.GetHdc()
     try {if (![PayrollFrame]::PrintWindow($h,$dc,2)) {throw 'Native frame capture failed'}} finally {$graphics.ReleaseHdc($dc);$graphics.Dispose()}
     try {$bmp.Save($Image,[Drawing.Imaging.ImageFormat]::Png)} finally {$bmp.Dispose()}
+    function Invoke-Caption([string]$id) {
+        $condition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty,$id)
+        $button=$root.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$condition)
+        $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    }
+    Invoke-Caption 'FrameMinimize'
+    Start-Sleep -Milliseconds 300
+    if (![PayrollFrame]::IsIconic($h)) { throw 'Minimize button did not minimize' }
+    [void][PayrollFrame]::ShowWindowAsync($h,9)
+    Start-Sleep -Milliseconds 300
+    Invoke-Caption 'FrameClose'
+    if (!$p.WaitForExit(5000)) { throw 'Close button did not close the window' }
 } finally {
     if (!$p.HasExited) { [void]$p.CloseMainWindow(); if (!$p.WaitForExit(5000)) { $p.Kill() } }
     [void][PayrollFrame]::SetThreadDpiAwarenessContext($oldDpi)
