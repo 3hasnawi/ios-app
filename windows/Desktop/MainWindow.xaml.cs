@@ -844,9 +844,14 @@ public partial class MainWindow : Window
                     MouseButtonEventArgs DoubleClick(object origin,MouseButton button)=>new(Mouse.PrimaryDevice,Environment.TickCount,button){
                         RoutedEvent=Control.MouseDoubleClickEvent,Source=origin};
                     var cashCell=books.Columns[0].GetCellContent(cashRow)!;
+                    var optionsColumn=books.Columns.OfType<DataGridTemplateColumn>().Single();
+                    books.ScrollIntoView(cashLetter,optionsColumn);books.UpdateLayout();
+                    var optionsCell=(ContentPresenter)optionsColumn.GetCellContent(cashRow);
+                    optionsCell.ApplyTemplate();
+                    var optionsButton=(DeskOptionsButton)VisualTreeHelper.GetChild(optionsCell,0);
                     if(IndividualPreviewRow(books,DoubleClick(cashCell,MouseButton.Left))!=cashLetter ||
                         IndividualPreviewRow(books,DoubleClick(cashCell,MouseButton.Right))!=null ||
-                        IndividualPreviewRow(books,DoubleClick(Controls<DeskOptionsButton>(cashRow).Single(),MouseButton.Left))!=null)
+                        IndividualPreviewRow(books,DoubleClick(optionsButton,MouseButton.Left))!=null)
                         throw new InvalidDataException("تعذّر تمييز النقرتين على الكتاب عن أوامر الصف.");
                     var blankClick=DoubleClick(books,MouseButton.Left);
                     books.RaiseEvent(blankClick);
