@@ -59,6 +59,7 @@ extension SalaryTrustStore {
 }
 
 struct SalaryTrustView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @Query private var payrollMonths: [PayrollMonth]
     @AppStorage(SalaryTrust.settingsKey) private var stored = Data()
     @State private var search = ""
@@ -86,17 +87,16 @@ struct SalaryTrustView: View {
         List {
             if ledger != nil {
                 Section {
-                    ViewThatFits(in: .horizontal) {
-                        HStack { periodControls(months) }
-                        VStack(alignment: .leading) { periodControls(months) }
+                    VStack(spacing: 12) {
+                        periodControls(months)
+                        TrustBalanceCard(remaining: SalaryTrust.outstanding(visible),
+                            detail: filterStatus == .all ? tr("حسب القيود المعروضة", "For the visible entries") : filterStatus.title)
+                            .background(Color(uiColor: .secondarySystemGroupedBackground))
+                            .clipShape(RoundedRectangle(cornerRadius: 21, style: .continuous))
                     }
-                    .buttonStyle(.bordered)
                     .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
-                    TrustBalanceCard(remaining: SalaryTrust.outstanding(visible),
-                        detail: filterStatus == .all ? tr("حسب القيود المعروضة", "For the visible entries") : filterStatus.title)
-                        .listRowInsets(EdgeInsets())
-                        .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
                 }
                 Section {
                     ForEach(people) { person in
@@ -218,16 +218,48 @@ struct SalaryTrustView: View {
             Button(tr("حسناً", "OK"), role: .cancel) { problem = nil }
         } message: { Text(problem ?? "") }
     }
-    @ViewBuilder private func periodControls(_ months: [Int]) -> some View {
-        Menu {
-            Picker(tr("الشهر", "Month"), selection: $filterMonth) {
-                Text(tr("كل الأشهر", "All months")).tag(0)
-                ForEach(months, id: \.self) { Text(SalaryTrust.monthLabel($0)).tag($0) }
+    private func periodControls(_ months: [Int]) -> some View {
+        let period = filterMonth == 0 ? tr("كل الأشهر", "All months") : SalaryTrust.monthLabel(filterMonth)
+        return HStack(spacing: 0) {
+            Menu {
+                Picker(tr("الشهر", "Month"), selection: $filterMonth) {
+                    Text(tr("كل الأشهر", "All months")).tag(0)
+                    ForEach(months, id: \.self) { Text(SalaryTrust.monthLabel($0)).tag($0) }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Text(period)
+                    Image(systemName: "chevron.down").font(.caption2).accessibilityHidden(true)
+                }
+                .padding(.horizontal, 8)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(colorScheme == .dark ? Color(uiColor: .systemGray2) : .white, in: Capsule())
+                .contentShape(Rectangle())
             }
-        } label: { Label(filterMonth == 0 ? tr("كل الأشهر", "All months") : SalaryTrust.monthLabel(filterMonth), systemImage: "calendar") }
-        Button(tr("كشف شهري", "Monthly statement"), systemImage: "doc.text.magnifyingglass") {
-            if filterMonth == 0 { choosingReportMonth = true } else { monthlyReport(filterMonth) }
-        }.disabled(months.isEmpty)
+            .menuIndicator(.hidden)
+            .accessibilityLabel(tr("اختيار الشهر", "Choose month"))
+            .accessibilityValue(period)
+
+            Button {
+                if filterMonth == 0 { choosingReportMonth = true } else { monthlyReport(filterMonth) }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "doc.text").font(.subheadline).accessibilityHidden(true)
+                    Text(tr("كشف شهري", "Monthly statement"))
+                }
+                .padding(.horizontal, 8)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .disabled(months.isEmpty)
+            .foregroundStyle(months.isEmpty ? .secondary : .primary)
+        }
+        .font(.callout.weight(.medium))
+        .multilineTextAlignment(.center)
+        .buttonStyle(.plain)
+        .foregroundStyle(.primary)
+        .padding(3)
+        .background(Color(uiColor: .systemGray5), in: Capsule())
     }
 
     private func monthlyReport(_ month: Int) {
