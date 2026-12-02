@@ -14,6 +14,24 @@ nonisolated struct RefundLetterSettings: Codable, Sendable {
     static let copiesTo = "نسخة منه إلى\nشعبة المصروفات / شعبة الموازنة / شعبة الرواتب / إجراء اللازم والمتابعة."
     // حافظ على مفتاح footer في ترميز المسودات القديمة. النص المطبوع موحّد للكتابين.
     private(set) var footer = copiesTo
+    var editorTemplate: CustomTransferTemplate {
+        var form = template ?? CustomTransferTemplate()
+        form.title = tr("إعادة المبالغ", "Refund letter")
+        form.header = header; form.number = Self.fixedNumber; form.recipient = recipient
+        form.subject = "تحويل مبلغ"; form.body = tr("يُحتسب متن إعادة المبالغ من بيانات الدفعة.", "The refund letter body is generated from the batch.")
+        form.firstSigner = first; form.secondSigner = second; form.thirdSigner = third
+        form.attachments = "١. قرص CD"; form.footer = Self.copiesTo
+        form.signatureVerticalOffset = signatureOffset
+        return form
+    }
+
+    mutating func applyEditor(_ form: CustomTransferTemplate) throws {
+        try form.validate()
+        header = form.header; recipient = form.recipient
+        first = form.firstSigner; second = form.secondSigner; third = form.thirdSigner
+        signatureOffset = form.signatureVerticalOffset ?? 0; template = form
+    }
+
 }
 
 nonisolated struct RefundLetters: Codable, Sendable {

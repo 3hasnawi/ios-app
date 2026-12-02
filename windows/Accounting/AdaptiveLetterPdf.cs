@@ -38,7 +38,6 @@ public sealed record LetterBlock(LetterParagraph? Paragraph = null, LetterTable?
 public static class AdaptiveLetterPdf
 {
     private const float PageWidth = 595.3f, PageHeight = 841.9f, Margin = 38, Bottom = 803, ContentWidth = 519.3f;
-    private const string Closing = "للتفضل بالاطلاع وإجراء اللازم وإعلامنا... مع التقدير.";
 
     private sealed class Face(byte[] bytes) : IDisposable
     {
@@ -214,7 +213,7 @@ public static class AdaptiveLetterPdf
         if(fraction==0||line.Length is <2 or >4096)return line;
         const string joining="بتثجحخسشصضطظعغفقكلمنهيئ";
         const string following="ابتثجحخدذرزسشصضطظعغفقكلمنهويأإآؤئىة";
-        var positions=Enumerable.Range(1,line.Length-1).Where(i=>joining.Contains(line[i-1])&&following.Contains(line[i])).ToArray();
+        var positions=Enumerable.Range(1,line.Length-1).Where(i=>joining.Contains(line[i-1])&&following.Contains(line[i])&&!(line[i-1]=='ل'&&"اأإآٱ".Contains(line[i]))).ToArray();
         if(positions.Length==0)return line;
         float original=Width(line,face,paint),limit=Math.Min(width-.5f,original+Math.Max(0,width-original)*fraction);
         if(limit<=original)return line;
@@ -297,10 +296,12 @@ public static class AdaptiveLetterPdf
         var afterBreak = false; var needsClosing = false;
         void AddClosing()
         {
-            var closing = new LetterParagraph(Closing, "Times New Roman", Size("closing",32), true, true);
+            needsClosing = false;
+            var text = template?.ClosingText ?? LetterTemplate.DefaultClosing;
+            if (string.IsNullOrWhiteSpace(text)) return;
+            var closing = new LetterParagraph(text, "Times New Roman", Size("closing",32), true, true);
             y += compact ? 6 : 15;
             AddLines(Lines(closing.Text, FaceOf(closing), SizeOf(closing.HalfPoints), ContentWidth), Margin, ContentWidth, 0.5f);
-            needsClosing = false;
         }
 
         for (int blockIndex = 0; blockIndex < blocks.Count - 2; blockIndex++)
@@ -318,9 +319,14 @@ public static class AdaptiveLetterPdf
                 if (blockIndex == 2)
                 {
                     y += compact ? 7 : 18;
-                    var salutation = new LetterParagraph("تحية طيبة ..", "Times New Roman", Size("salutation",28), true);
+                    needsClosing = true;
+                }
+                var opening = template?.OpeningText ?? LetterTemplate.DefaultOpening;
+                if (blockIndex == 2 && !string.IsNullOrWhiteSpace(opening))
+                {
+                    var salutation = new LetterParagraph(opening, "Times New Roman", Size("salutation",28), true);
                     AddLines(Lines(salutation.Text, FaceOf(salutation), SizeOf(salutation.HalfPoints), ContentWidth), Margin, ContentWidth, 1);
-                    y += 7; needsClosing = true;
+                    y += 7;
                 }
                 string? part=expectingFooter?"footer":afterBreak?null:blockIndex switch{0=>"recipient",1=>"subject",2=>"body",_=>p.Text.StartsWith("المرفقات:")?"attachments":null};
                 bool isBody=part=="body";

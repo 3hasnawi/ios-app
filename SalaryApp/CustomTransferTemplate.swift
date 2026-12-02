@@ -47,6 +47,18 @@ nonisolated struct CustomTransferTemplate: Codable, Identifiable, Equatable, Sen
     var bodyBold: Bool? = nil
     var signatureVerticalOffset: Int? = nil
     var signatureHorizontalOffset: Int? = nil
+    static let defaultOpening = "تحية طيبة .."
+    static let defaultClosing = "للتفضل بالاطلاع وإجراء اللازم وإعلامنا... مع التقدير."
+    var openingText: String?
+    var closingText: String?
+    struct BeneficiaryLink: Codable, Equatable, Sendable {
+        var entity: String
+        var branch: String
+        var entryId: String?
+    }
+    var transferLink: BeneficiaryLink?
+    static let linkedBody = "نرجو تحويل مبلغ قدره ({{المبلغ}}) ({{المبلغ كتابة}}) إلى حساب {{المستفيد}} المرقم ({{الحساب}}) لدى {{المصرف والفرع}} عن شهر {{الشهر}} {{السنة}}."
+    var treasuryItems: [String]?
     var attachments: String? = nil
     var foodContractReference: String? = nil
     var bodyMonth: String? = nil
@@ -55,14 +67,43 @@ nonisolated struct CustomTransferTemplate: Codable, Identifiable, Equatable, Sen
     var committeeDate: String? = nil
 
     static let settingsKey = "customTransferTemplatesV1"
-    private struct Archive: Codable { var version: Int; var templates: [CustomTransferTemplate] }
+    struct BeneficiaryDefaults: Codable {
+        var attachments: String
+        var copies: String
+    }
+    private struct Archive: Codable {
+        var version: Int
+        var templates: [CustomTransferTemplate]
+        var beneficiaryDefaults: [String: BeneficiaryDefaults]?
+    }
+    static func defaultsKey(entity: String, account: String) -> String {
+        ArabicText.normalize(entity) + "|" + ArabicText.latinDigits(account).uppercased().filter { !$0.isWhitespace && $0 != "-" }
+    }
+    static func defaults(entity: String, account: String, data: Data) throws -> BeneficiaryDefaults? {
+        guard !data.isEmpty else { return nil }
+        return try JSONDecoder().decode(Archive.self, from: data).beneficiaryDefaults?[defaultsKey(entity: entity, account: account)]
+    }
+    static func saving(_ edited: Self, in data: Data) throws -> Data {
+        var templates = try decode(data)
+        if let index = templates.firstIndex(where: { $0.id == edited.id }) { templates[index] = edited }
+        else { templates.append(edited) }
+        var defaults = data.isEmpty ? nil : try JSONDecoder().decode(Archive.self, from: data).beneficiaryDefaults
+        if let link = edited.transferLink {
+            var profiles = defaults ?? [:]
+            profiles[defaultsKey(entity: link.entity, account: edited.account)] = .init(attachments: edited.attachments ?? "", copies: edited.footer)
+            defaults = profiles
+        }
+        let encoded = try JSONEncoder().encode(Archive(version: 1, templates: templates, beneficiaryDefaults: defaults))
+        _ = try decode(encoded)
+        return encoded
+    }
     static func decode(_ data: Data) throws -> [Self] {
         if data.isEmpty { return [] }
         guard data.count <= 2_000_000 else { throw invalid() }
         // لا نكتب فوق حقول أضافها إصدار أحدث لا يفهمه هذا الإصدار.
-        let known: Set<String> = ["id", "title", "header", "number", "recipient", "subject", "body", "footer", "firstSigner", "secondSigner", "thirdSigner", "source", "sourceName", "account", "bodyAlignment", "bodyKashida", "fontSizes", "bodySpacing", "bodyBold", "signatureVerticalOffset", "signatureHorizontalOffset", "attachments", "foodContractReference", "bodyMonth", "outgoingMonth", "outgoingDate", "committeeDate"]
+        let known: Set<String> = ["id", "title", "header", "number", "recipient", "subject", "body", "footer", "firstSigner", "secondSigner", "thirdSigner", "source", "sourceName", "account", "bodyAlignment", "bodyKashida", "fontSizes", "bodySpacing", "bodyBold", "signatureVerticalOffset", "signatureHorizontalOffset", "attachments", "foodContractReference", "bodyMonth", "outgoingMonth", "outgoingDate", "committeeDate", "openingText", "closingText", "treasuryItems", "transferLink"]
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              Set(root.keys).isSubset(of: ["version", "templates"]),
+              Set(root.keys).isSubset(of: ["version", "templates", "beneficiaryDefaults"]),
               let records = root["templates"] as? [[String: Any]],
               records.allSatisfy({ Set($0.keys).isSubset(of: known) }) else { throw invalid() }
         let archive = try JSONDecoder().decode(Archive.self, from: data)
@@ -109,7 +150,10 @@ nonisolated struct CustomTransferTemplate: Codable, Identifiable, Equatable, Sen
     func validate() throws {
         _ = try TransferLetterCustomValues.bodyMonth(bodyMonth, source: "")
         _ = try LetterIssueDates(template: self)
-        let values = [title, header, number, recipient, subject, body, footer, firstSigner, secondSigner, thirdSigner, sourceName, account, attachments ?? "", foodContractReference ?? "", bodyMonth ?? "", outgoingMonth ?? ""]
+        let values = [title, header, number, recipient, subject, body, footer, firstSigner, secondSigner, thirdSigner, sourceName, account, openingText ?? "", closingText ?? "", attachments ?? "", foodContractReference ?? "", bodyMonth ?? "", outgoingMonth ?? ""]
+        if let link = transferLink {
+            guard !link.entity.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, [link.entity, link.branch, link.entryId ?? ""].allSatisfy({ $0.utf8.count <= 12000 }), !account.isEmpty else { throw Self.invalid() }
+        }
         guard (fontSizes ?? [:]).allSatisfy({ key, value in FontPart.allCases.contains(where: { $0.rawValue == key }) && (8...24).contains(value) }),
               (-60...60).contains(signatureVerticalOffset ?? 0), (-30...30).contains(signatureHorizontalOffset ?? 0),
               values.allSatisfy({ $0.utf8.count <= 12_000 && !$0.unicodeScalars.contains(where: { $0.value < 32 && $0.value != 10 && $0.value != 13 && $0.value != 9 }) }),

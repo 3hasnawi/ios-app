@@ -18,7 +18,7 @@ public static class TemplateLetterPdf
     }
     public static string[] Items(BackupSnapshot s,string month)=>Summary(s,month).Where(p=>p.Value.Total!=0).Select(p=>p.Key).Order().ToArray();
     public static long Whole(decimal value)=>value>0&&value<=9_007_199_254_740_991m&&value==decimal.Truncate(value)?checked((long)value):throw new InvalidDataException("المبلغ يجب أن يكون عدداً صحيحاً موجباً.");
-    public static byte[] LayoutPreview(LetterTemplate t,string month,LetterFonts fonts,bool includeAccount=false){
+    public static byte[] LayoutPreview(LetterTemplate t,string month,LetterFonts fonts,bool includeAccount=false,TransferEntry? linkedEntry=null){
         string Or(string? s,string hint)=>string.IsNullOrWhiteSpace(s)?hint:LetterTemplate.FormatNumbers(s);
         string Signer(string s){
             var parts=s.Trim().Split('\n');
@@ -33,18 +33,42 @@ public static class TemplateLetterPdf
         string body=System.Text.RegularExpressions.Regex.Replace(Or(t.Body,"متن الكتاب"),@"\{\{([^{}]+)\}\}",m=>m.Groups[1].Value switch{
             "الشهر" when key!=0=>AdaptiveLetterPdf.MonthName(key%100),
             "السنة" when key!=0=>AdaptiveLetterPdf.Eastern((key/100).ToString()),
+            "المبلغ" when linkedEntry!=null=>AdaptiveLetterPdf.Eastern(AdaptiveLetterPdf.Grouped(Whole(linkedEntry.Amount))),
+            "المبلغ كتابة" when linkedEntry!=null=>ArabicAmountWords.Dinars(Whole(linkedEntry.Amount)),
+            "المستفيد" when t.TransferLink!=null=>t.TransferLink.Entity,
+            "المصرف والفرع" when t.TransferLink!=null=>t.TransferLink.Branch,
             "الحساب" when includeAccount&&!string.IsNullOrWhiteSpace(t.Account)=>t.Account,
             var field=>"«"+field+"»"});
         return Document(preview,body,fonts,null,[],fitFooterWritingSpace:true);
     }
-    public static byte[] Custom(LetterTemplate t,BackupSnapshot s,string month,LetterFonts fonts){
-        if(t.Source is "manual" or "none")return LayoutPreview(t,month,fonts,includeAccount:true);
+    public static bool MatchesBeneficiary(LetterTemplate t,TransferEntry entry){
+        if(t.TransferLink is not {} link || entry.Account is not {} account)return false;
+        var number=TransferPreparation.NormalizeAccount(t.Account);
+        return PayrollAnalysis.Normalize(account.Entity)==PayrollAnalysis.Normalize(link.Entity) && number.Length>0 &&
+            new[]{account.Iban,account.LocalAccount??""}.Any(n=>TransferPreparation.NormalizeAccount(n)==number);
+    }
+    public static TransferEntry LinkedEntry(LetterTemplate t,string month,TransferSnapshot transfers){
+        var entries=transfers.Entries.Where(e=>e.Month==month && MatchesBeneficiary(t,e) &&
+            (t.TransferLink!.EntryId==null || e.Id==t.TransferLink.EntryId)).ToArray();
+        if(entries.Length!=1 || entries[0].Group==TransferGroup.Unresolved || TransferPreparation.Issues(entries[0]).Count>0)
+            throw new InvalidDataException("راجع قيد المستفيد في تبويب ربط لهذا الشهر.");
+        return entries[0];
+    }
+    public static byte[] Custom(LetterTemplate t,BackupSnapshot s,string month,LetterFonts fonts,TransferSnapshot? transfers=null){
+        if(t.TransferLink==null && t.Source is ("manual" or "none"))return LayoutPreview(t,month,fonts,includeAccount:true);
         t.Validate();
         if(MonthNames.SortKey(month)==0)throw new InvalidDataException("اختر شهر الكتاب.");
         var key=LetterDates.BodyKey(month,t.BodyMonth);
         var values=new Dictionary<string,string>{{"الشهر",AdaptiveLetterPdf.MonthName(key%100)},{"السنة",AdaptiveLetterPdf.Eastern((key/100).ToString())}};
         var checks=new List<string>();
-        decimal amount=t.Source switch{
+        decimal amount;
+        if(t.TransferLink is {} link){
+            var entry=LinkedEntry(t,month,transfers??throw new InvalidDataException("تعذّر تحميل تحويلات الشهر."));
+            amount=entry.Amount;
+            values["المستفيد"]=entry.Account!.Entity;
+            values["المصرف والفرع"]=entry.Account.Branch;
+            if(t.Recipient==link.Branch)t=t with{Recipient=entry.Account.Branch};
+        }else amount=t.Source switch{
             "payroll"=>Summary(s,month).GetValueOrDefault(t.SourceName)?.Total??throw new InvalidDataException("بند الرواتب غير موجود في الشهر المختار."),
             "execution"=>PayrollAnalysis.Groups(s,month).SingleOrDefault(g=>g.Title==t.SourceName&&g.MissingAmounts==0)?.Total??throw new InvalidDataException("راجع مبالغ الجهة في الشهر المختار."),
             _=>throw new InvalidDataException("مصدر المبلغ غير معروف.")};

@@ -75,6 +75,13 @@ with tempfile.TemporaryDirectory() as tmp:
                        + section("ReportPreview.swift", "struct PDFPreview:", "/// يحمّل صفوف الكشف")
                        + "enum AppSettings { enum Numerals { case arabicIndic, latin }; static let numerals = Numerals.latin; static var isEnglish: Bool { false } }\n"
                        + "enum PerfLog { static func record(_ name: String, since: Date) {} }\n")
+    # يغطّي فحص التطبيق الكامل المحرر الفعلي؛ هنا نعزل شاشة الإعادات عن قاعدة الرواتب.
+    editor = work / "EditorInterface.swift"
+    editor.write_text("import SwiftUI\n" + section("CustomTransferTemplatesView.swift", "struct CustomTransferTemplateEditor: View", "    private var payrollNames:")
+                      + "    var body: some View { EmptyView() }\n}\n")
+    header = editor.read_text().replace("import SwiftUI", "import SwiftUI\nenum ContractTransferPhase { case current, deferred }")
+    editor.write_text(header[:header.index("    @Environment")] + "    @State private var template: CustomTransferTemplate\n"
+                      + header[header.index("    let monthName:"):])
     sdk = subprocess.check_output(["xcrun", "--sdk", "iphoneos", "--show-sdk-path"], text=True).strip()
     subprocess.run(["xcrun", "swiftc", "-typecheck", "-sdk", sdk, "-target", "arm64-apple-ios26.0",
-                    *files, str(preview), str(app / "OneDriveAuthorizationReply.swift"), str(app / "OneDriveTrialView.swift"), str(app / "TransferAdaptivePDF.swift"), str(app / "DocumentPicker.swift"), *shared, str(app / "RefundAmountField.swift"), str(app / "RefundHistoryView.swift"), str(app / "EmployeeRefundView.swift"), str(app / "RefundSearchEntrySheet.swift")], check=True)
+                    *files, str(editor), str(preview), str(app / "OneDriveAuthorizationReply.swift"), str(app / "OneDriveTrialView.swift"), str(app / "TransferAdaptivePDF.swift"), str(app / "DocumentPicker.swift"), *shared, str(app / "RefundAmountField.swift"), str(app / "RefundHistoryView.swift"), str(app / "EmployeeRefundView.swift"), str(app / "RefundSearchEntrySheet.swift")], check=True)

@@ -6,6 +6,8 @@ using System.Text.RegularExpressions;
 
 namespace SalaryDesktop.Core;
 
+public sealed record LetterBeneficiaryLink(string Entity,string Branch,string? EntryId);
+
 public sealed record LetterTemplate
 {
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web){DefaultIgnoreCondition=JsonIgnoreCondition.WhenWritingNull};
@@ -31,6 +33,12 @@ public sealed record LetterTemplate
     public bool? BodyBold {get;init;}
     public int? SignatureVerticalOffset {get;init;}
     public int? SignatureHorizontalOffset {get;init;}
+    public const string DefaultOpening = "تحية طيبة ..";
+    public const string DefaultClosing = "للتفضل بالاطلاع وإجراء اللازم وإعلامنا... مع التقدير.";
+    public string? OpeningText {get;init;}
+    public string? ClosingText {get;init;}
+    public LetterBeneficiaryLink? TransferLink {get;init;}
+    public const string LinkedBody = "نرجو تحويل مبلغ قدره ({{المبلغ}}) ({{المبلغ كتابة}}) إلى حساب {{المستفيد}} المرقم ({{الحساب}}) لدى {{المصرف والفرع}} عن شهر {{الشهر}} {{السنة}}.";
     public string? Attachments {get;init;}
     public string? FoodContractReference {get;init;}
     public string? BodyMonth {get;init;}
@@ -72,7 +80,9 @@ public sealed record LetterTemplate
     }
     static string Default(string? s,string fallback)=>string.IsNullOrWhiteSpace(s)?fallback:s;
     public void Validate(bool issuing=true){
-        var texts=new[]{Title,Header,Number,Recipient,Subject,Body,Footer,FirstSigner,SecondSigner,ThirdSigner,Account,SourceName,BodyMonth??"",OutgoingMonth??"",FoodContractReference??"",Attachments??""};
+        var texts=new[]{Title,Header,Number,Recipient,Subject,Body,Footer,FirstSigner,SecondSigner,ThirdSigner,Account,SourceName,BodyMonth??"",OutgoingMonth??"",FoodContractReference??"",OpeningText??"",ClosingText??"",Attachments??""};
+        if(TransferLink is {} link && (string.IsNullOrWhiteSpace(link.Entity)||string.IsNullOrWhiteSpace(Account)||link.Branch==null||new[]{link.Entity,link.Branch,link.EntryId??""}.Any(v=>Encoding.UTF8.GetByteCount(v)>12000)))
+            throw new InvalidDataException("راجع ربط المستفيد.");
         if(TreasuryItems is {} items && (items.Length is <1 or >2 || items.Any(i=>string.IsNullOrWhiteSpace(i)||i.Length>1000) || items.Distinct().Count()!=items.Length))
             throw new InvalidDataException("راجع بنود مبلغ كتاب الخزينة.");
         if(texts.Any(s=>s==null||Encoding.UTF8.GetByteCount(s)>12000||s.Any(c=>char.IsControl(c)&&c!='\n'&&c!='\t'))||Id==Guid.Empty||string.IsNullOrWhiteSpace(Title)

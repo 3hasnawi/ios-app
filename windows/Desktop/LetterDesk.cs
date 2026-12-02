@@ -26,7 +26,7 @@ public partial class MainWindow
             else if(BookTitles.ContainsKey(kind))A.IndividualLetterBody.Validate(kind,result.Body);
             extra?.Invoke(result);
         }
-        var dialog=new LetterWindow(t,kind,s,month,account,Validate,render??(draft=>A.TemplateLetterPdf.LayoutPreview(draft,month,DocumentFonts(),includeAccount:kind=="custom"))){Owner=this};
+        var dialog=new LetterWindow(t,kind,s,month,account,Validate,render??(draft=>A.TemplateLetterPdf.LayoutPreview(draft,month,DocumentFonts(),includeAccount:kind=="custom",linkedEntry:draft.TransferLink==null?null:A.TemplateLetterPdf.LinkedEntry(draft,month,store.LetterTransfers(s,month)))),()=>store.LetterTransfers(s,month)){Owner=this};
         if(render==null)dialog.PreviewCaption="معاينة تنسيق القالب";
         return dialog.ShowDialog()==true?dialog.Result:null;
     }
@@ -45,7 +45,7 @@ public partial class MainWindow
                     var book=template;
                     var snapshot=source;
                     var preview=new ReportWindow(book.Title,()=>
-                        A.TemplateLetterPdf.Custom(book,Store.CustomBookData(snapshot,month,book.Source),month,DocumentFonts())){Owner=this};
+                        A.TemplateLetterPdf.Custom(book,book.TransferLink==null?Store.CustomBookData(snapshot,month,book.Source):snapshot,month,DocumentFonts(),book.TransferLink==null?null:store.LetterTransfers(snapshot,month))){Owner=this};
                     preview.ShowDialog();
                     if(!preview.EditRequested)return;
                     var saved=await SaveEditedLetter(source,month,"custom",template);

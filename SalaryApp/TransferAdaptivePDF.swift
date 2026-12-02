@@ -122,7 +122,7 @@ nonisolated enum TransferAdaptivePDF {
         // الاقتصار على الوصلات العربية البسيطة يحمي الحسابات والأرقام وعلامات التشكيل.
         let forwardJoining = Set("بتثجحخسشصضطظعغفقكلمنهيئ")
         let letters = Set("ابتثجحخدذرزسشصضطظعغفقكلمنهويأإآؤئىة")
-        let positions = (0..<(characters.count - 1)).filter { forwardJoining.contains(characters[$0]) && letters.contains(characters[$0 + 1]) }
+        let positions = (0..<(characters.count - 1)).filter { forwardJoining.contains(characters[$0]) && letters.contains(characters[$0 + 1]) && !(characters[$0] == "ل" && "اأإآٱ".contains(characters[$0 + 1])) }
         guard !positions.isEmpty else { return text }
         func measured(_ value: String) -> CGFloat {
             let attributed = NSAttributedString(string: value, attributes: [
@@ -248,11 +248,13 @@ nonisolated enum TransferAdaptivePDF {
         var afterBreak = false
         var needsClosing = false
         func addClosing() throws {
-            let closing = TransferWordDocument.Paragraph(text: "للتفضل بالاطلاع وإجراء اللازم وإعلامنا... مع التقدير.", font: "Times New Roman", halfPoints: template?.halfPoints(.closing, default: 32) ?? 32, bold: true, centered: true)
+            needsClosing = false
+            let text = template?.closingText ?? CustomTransferTemplate.defaultClosing
+            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            let closing = TransferWordDocument.Paragraph(text: text, font: "Times New Roman", halfPoints: template?.halfPoints(.closing, default: 32) ?? 32, bold: true, centered: true)
             let closingFont = try font(closing, sakkal: sakkalBold)
             y += compact ? 6 : 15
             try addLines(lines(closing.text, font: closingFont, width: contentWidth), x: margin, width: contentWidth, flush: 0.5)
-            needsClosing = false
         }
         for (blockIndex, block) in blocks.dropFirst(2).enumerated() {
             try Task.checkCancellation()
@@ -264,10 +266,14 @@ nonisolated enum TransferAdaptivePDF {
                 if needsClosing && p.text.hasPrefix("المرفقات:") { try addClosing() }
                 if blockIndex == 2 {
                     y += compact ? 7 : 18
-                    let salutation = TransferWordDocument.Paragraph(text: "تحية طيبة ..", font: "Times New Roman", halfPoints: template?.halfPoints(.salutation, default: 28) ?? 28, bold: true)
+                    needsClosing = true
+                }
+                let opening = template?.openingText ?? CustomTransferTemplate.defaultOpening
+                if blockIndex == 2, !opening.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    let salutation = TransferWordDocument.Paragraph(text: opening, font: "Times New Roman", halfPoints: template?.halfPoints(.salutation, default: 28) ?? 28, bold: true)
                     let salutationFont = try font(salutation, sakkal: sakkalBold)
                     try addLines(lines(salutation.text, font: salutationFont, width: contentWidth), x: margin, width: contentWidth, flush: 1)
-                    y += 7; needsClosing = true
+                    y += 7
                 }
                 let face = try font(p, sakkal: sakkalBold)
                 let justify = p.alignment == .justified || (p.alignment == nil && blockIndex == 2)

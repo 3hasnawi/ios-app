@@ -16,7 +16,7 @@ nonisolated enum LetterTemplateQuickPreview {
         }
         return result as String
     }
-    static func make(template: CustomTransferTemplate, month: String, includeAccount: Bool = false) throws -> URL {
+    static func make(template: CustomTransferTemplate, month: String, includeAccount: Bool = false, linkedAmount: Double? = nil) throws -> URL {
         guard (-60...60).contains(template.signatureVerticalOffset ?? 0),
               (-30...30).contains(template.signatureHorizontalOffset ?? 0),
               (template.fontSizes ?? [:]).allSatisfy({ key, value in
@@ -30,6 +30,11 @@ nonisolated enum LetterTemplateQuickPreview {
             monthValues["السنة"] = values["YEAR"].map(ReportSheet.easternDigits)
         }
         if includeAccount && !template.account.isEmpty { monthValues["الحساب"] = template.account }
+        if let link = template.transferLink { monthValues["المستفيد"] = link.entity; monthValues["المصرف والفرع"] = link.branch }
+        if let linkedAmount {
+            let amount = try TransferWordValues.make(month: month, amount: linkedAmount, custom: .init(), requested: ["AMOUNT", "AMOUNT_WORDS"])
+            monthValues["المبلغ"] = amount["AMOUNT"].map(ReportSheet.easternDigits); monthValues["المبلغ كتابة"] = amount["AMOUNT_WORDS"]
+        }
         let dates = try LetterIssueDates(template: template)
         let date = dates.outgoing
         var signers = [template.firstSigner, template.secondSigner, template.thirdSigner]

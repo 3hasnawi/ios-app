@@ -93,6 +93,10 @@ nonisolated enum EntityRenamePlan {
             if template["source"] as? String == "execution", template["sourceName"] as? String == source {
                 template["sourceName"] = destination
             }
+            if var link = template["transferLink"] as? [String: Any], link["entryId"] as? String == "deduction|" + source {
+                link["entryId"] = "deduction|" + destination
+                template["transferLink"] = link
+            }
             return template
         }
         func renameCustomization(_ input: [String: Any]) -> [String: Any] {

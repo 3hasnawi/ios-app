@@ -756,6 +756,10 @@ jobs:
           sleep 6
           xcrun simctl io "$UDID" screenshot ci-output/screenshots/08e3-backup-after-auto.png || true
 
+      - name: Verify opening and closing phrases survived the letter backup restore
+        if: ${{ !cancelled() && (inputs.quick != true || inputs.backup_only == true || inputs.safety_only == true) }}
+        run: grep -q 'letterPhrases=ok' ci-output/backup-report.txt
+
       - name: Check salary trust filters and optional payment fields
         if: ${{ !cancelled() && (inputs.quick != true || inputs.backup_only == true || inputs.safety_only == true) }}
         run: |

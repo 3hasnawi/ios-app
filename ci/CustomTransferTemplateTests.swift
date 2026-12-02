@@ -8,6 +8,8 @@ import Foundation
         template.source = .execution
         template.sourceName = "جهة وهمية"
         template.account = "123456789012345"
+        template.openingText = ""
+        template.closingText = "ختامية تجريبية"
         let encoded = try CustomTransferTemplate.encode([template])
         let decoded = try CustomTransferTemplate.decode(encoded)
         precondition(decoded == [template])
@@ -23,6 +25,12 @@ import Foundation
         json["version"] = 1
         json["futureKey"] = "data"
         do { _ = try CustomTransferTemplate.decode(JSONSerialization.data(withJSONObject: json)); fatalError("unknown data accepted") } catch {}
+        template.transferLink = .init(entity: "جهة تجريبية", branch: "مصرف تجريبي", entryId: "deduction|قيد تجريبي")
+        template.attachments = "قائمة تجريبية"; template.footer = "نسخة تجريبية"
+        let library = try CustomTransferTemplate.saving(template, in: Data())
+        let restored = try CustomTransferTemplate.decode(library)
+        let defaults = try CustomTransferTemplate.defaults(entity: "جهة تجريبية", account: template.account, data: library)
+        precondition(restored == [template] && defaults?.attachments == template.attachments && defaults?.copies == template.footer)
         print("Custom transfer template tests passed")
     }
 }

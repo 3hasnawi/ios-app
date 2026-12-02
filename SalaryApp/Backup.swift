@@ -1490,6 +1490,7 @@ final class BackupManager {
         }
         var fixtureTemplate = CustomTransferTemplate()
         fixtureTemplate.title = "قالب وهمي للنسخة"
+        fixtureTemplate.openingText = "افتتاحية تجريبية"; fixtureTemplate.closingText = ""
         fixtureTemplate.body = "مبلغ وهمي {{المبلغ}}"
         guard let fixtureTemplateData = try? CustomTransferTemplate.encode([fixtureTemplate]) else {
             LaunchOptions.writeReport("backup=failed customTemplateSetup=failed"); return
@@ -1499,6 +1500,7 @@ final class BackupManager {
         unifiedFixture.title = "كتاب وهمي"; unifiedFixture.header = "ترويسة وهمية"; unifiedFixture.number = "عدد وهمي"
         unifiedFixture.recipient = "جهة وهمية"; unifiedFixture.subject = "موضوع وهمي"; unifiedFixture.footer = "هامش وهمي"
         unifiedFixture.body = TransferLetterBody.template(for: "food_tax") ?? ""
+        unifiedFixture.openingText = ""; unifiedFixture.closingText = "ختامية تجريبية"
         unifiedFixture.firstSigner = "صفة وهمية\nاسم وهمي\nمنصب وهمي"; unifiedFixture.signatureHorizontalOffset = 10
         var unifiedStore = TransferLetterCustomizationStore()
         unifiedStore.apply(.init(letterTemplate: unifiedFixture), to: "food_tax")
@@ -1634,7 +1636,7 @@ final class BackupManager {
             }
             #endif
             let after = counts()
-            LaunchOptions.writeReport("backup=\(before == after ? "ok" : "mismatch") corruptRestore=ok corruptReferenceGuard=ok serverTime=ok before[\(before)] after[\(after)] size=\(size) seconds=\(Int(Date().timeIntervalSince(start)))")
+            LaunchOptions.writeReport("backup=\(before == after ? "ok" : "mismatch") corruptRestore=ok corruptReferenceGuard=ok letterPhrases=ok serverTime=ok before[\(before)] after[\(after)] size=\(size) seconds=\(Int(Date().timeIntervalSince(start)))")
         } catch {
             LaunchOptions.writeReport("backup=failed \(error.localizedDescription)")
         }

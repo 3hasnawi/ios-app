@@ -12,6 +12,18 @@ public sealed partial class Store
         if(PropertyListParser.Parse(bytes) is not NSData data)throw new InvalidDataException("تعذرت قراءة إعدادات الكتب.");
         return data.Bytes.Length==0?new():JsonNode.Parse(data.Bytes)?.AsObject()??throw new InvalidDataException("تعذرت قراءة قوالب الكتب.");
     }
+    public sealed record BeneficiaryDefaults(string Attachments,string Copies);
+    static string ProfileKey(string entity,string number)=>A.PayrollAnalysis.Normalize(entity)+"|"+A.TransferPreparation.NormalizeAccount(number);
+    public static BeneficiaryDefaults? LetterDefaults(A.BackupSnapshot source,string entity,string number)=>
+        LetterData(source,LibraryKey)["beneficiaryDefaults"]?[ProfileKey(entity,number)]?.Deserialize<BeneficiaryDefaults>(A.LetterTemplate.Json);
+    public A.TransferSnapshot LetterTransfers(A.BackupSnapshot source,string month){
+        if(ActiveBatch(source,month) is {} batch){
+            if(source.Months.Single(m=>m.Name==month).ImportedAt!=batch.ImportedAt)throw new InvalidDataException("تغير استيراد الشهر بعد اعتماد الفصل.");
+            return batch.Plan(false);
+        }
+        var monthly=ReadSnapshot([month],null,source.SourcePath);
+        return A.TransferPreparation.Prepare(monthly,month);
+    }
     public static List<A.LetterTemplate> LetterLibrary(A.BackupSnapshot s){
         var data=LetterData(s,LibraryKey);
         if(data.Count==0)return [];
@@ -33,6 +45,10 @@ public sealed partial class Store
             if(remove){if(index<0)throw new InvalidDataException("القالب غير موجود.");list.RemoveAt(index);}
             else {
                 t.Validate(false);
+                if(t.TransferLink is {} linked){
+                    root["beneficiaryDefaults"]??=new JsonObject();
+                    root["beneficiaryDefaults"]![ProfileKey(linked.Entity,t.Account)]=JsonSerializer.SerializeToNode(new BeneficiaryDefaults(t.Attachments??"",t.Footer),A.LetterTemplate.Json);
+                }
                 if(index<0){if(list.Count>=250)throw new InvalidDataException("بلغ عدد القوالب ٢٥٠.");list.Add(node);}
                 else MergeTemplate(list[index]!.AsObject(),node);
             }

@@ -657,6 +657,9 @@ private struct TransferCategoryView: View {
                     if unresolvedCount > 0 { Text(tr("\(Num.format(unresolvedCount)) جهة لم يُحدد مصرفها؛ ارجع إلى قسم الجهات غير المصنفة في صفحة ملفات التحويل قبل التصدير.", "\(unresolvedCount) entities have no determined bank; return to the unclassified entities section in transfer files before export.")).foregroundStyle(.orange) }
                 }
             }
+            if !splitActive && sourceIsCurrent && category != .unresolved {
+                LinkedTransferLettersSection(month: month, entries: entities)
+            }
             if category == .anbar {
                 if !sourceIsCurrent {
                     Section { Text(tr("تغيّرت البيانات؛ ارجع إلى ملفات التحويل لإعادة التحميل.", "Data changed; return to transfer files to reload.")).foregroundStyle(.orange) }

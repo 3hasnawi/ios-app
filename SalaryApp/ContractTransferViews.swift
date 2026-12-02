@@ -217,6 +217,9 @@ struct ContractTransferRecordView: View {
                 Picker(tr("الدفعة", "Batch"), selection: $phase) {
                     ForEach(ContractTransferPhase.allCases, id: \.self) { Text($0.title).tag($0) }
                 }.pickerStyle(.segmented)
+                if record.cancelledAt == nil && !changed {
+                    LinkedTransferLettersSection(month: batch.month, entries: batch.parts.compactMap { $0.portion(phase) }, phase: phase)
+                }
                 let destinations = ContractTransferDestination.all(batch, phase)
                 ForEach(destinations) { dest in
                     Section {

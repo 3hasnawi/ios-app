@@ -182,7 +182,6 @@ private struct RefundBookPreview: View {
     @State private var editing = false
     @State private var saving = false
     @State private var draft = RefundLetterSettings()
-    @State private var error: String?
 
     init(file: StatementPDF, record: RefundStorage.Archived, rafidain: Bool, storage: RefundStorage, onSaved: @escaping (RefundStorage.Archived) -> Void) {
         self.file = file
@@ -198,43 +197,33 @@ private struct RefundBookPreview: View {
         }
         .sheet(isPresented: $editing) {
             NavigationStack {
-                Form { RefundLetterFields(settings: $draft) }
-                    .navigationTitle(tr("تعديل القالب", "Edit template"))
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) { Button(tr("إلغاء", "Cancel")) { editing = false } }
-                        ToolbarItem(placement: .confirmationAction) { Button(tr("حفظ", "Save")) { Task { await save() } } }
-                    }
-                    .disabled(saving)
-                    .interactiveDismissDisabled(saving)
-                    .alert(tr("تعذّر حفظ القالب", "Could not save template"), isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
-                        Button(tr("حسناً", "OK")) {}
-                    } message: { Text(error ?? "") }
+                CustomTransferTemplateEditor(template: draft.editorTemplate, monthName: record.snapshot.month ?? "", bookID: "refund", canEditAccount: false) { form in
+                    try draft.applyEditor(form)
+                    try await save()
+                }
             }
         }
         .onDisappear { if let replacement { try? FileManager.default.removeItem(at: replacement.url.deletingLastPathComponent()) } }
     }
-    private func save() async {
+    private func save() async throws {
         guard !saving else { return }
         saving = true
         defer { saving = false }
         var updated = record.snapshot
         if rafidain { updated.letters.rafidain = draft } else { updated.letters.otherBanks = draft }
-        do {
-            let (saved, url) = try await Task.detached { [updated, record, storage, rafidain] in
-                let batch = try updated.plan()
-                let files = try EmployeeRefundExport.make(batch, date: updated.date, letters: updated.letters, only: .letter(rafidain: rafidain))
-                guard let url = files.first else { throw CocoaError(.fileNoSuchFile) }
-                do { return (try storage.replace(record, with: updated), url) }
-                catch { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()); throw error }
-            }.value
-            let previous = replacement
-            replacement = StatementPDF(url: url)
-            record = saved
-            onSaved(saved)
-            BackupManager.shared.markChanged()
-            editing = false
-            if let previous { try? FileManager.default.removeItem(at: previous.url.deletingLastPathComponent()) }
-        } catch { self.error = error.localizedDescription }
+        let (saved, url) = try await Task.detached { [updated, record, storage, rafidain] in
+            let batch = try updated.plan()
+            let files = try EmployeeRefundExport.make(batch, date: updated.date, letters: updated.letters, only: .letter(rafidain: rafidain))
+            guard let url = files.first else { throw CocoaError(.fileNoSuchFile) }
+            do { return (try storage.replace(record, with: updated), url) }
+            catch { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()); throw error }
+        }.value
+        let previous = replacement
+        replacement = StatementPDF(url: url)
+        record = saved
+        onSaved(saved)
+        BackupManager.shared.markChanged()
+        editing = false
+        if let previous { try? FileManager.default.removeItem(at: previous.url.deletingLastPathComponent()) }
     }
 }

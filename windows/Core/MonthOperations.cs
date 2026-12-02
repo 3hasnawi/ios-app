@@ -215,7 +215,10 @@ public sealed partial class Store
             categories[key]=category.DeepClone();Put("transferEntityCategories",categories);
         }
         if(Get("homePinnedEntityNames") is JsonArray pins)Put("homePinnedEntityNames",JsonSerializer.SerializeToNode(pins.Select(x=>(string?)x==from?target:(string?)x).Distinct())!);
-        void Template(JsonNode? t){if((string?)t?["source"]=="execution"&&(string?)t["sourceName"]==from)t["sourceName"]=target;}
+        void Template(JsonNode? t){
+            if((string?)t?["source"]=="execution"&&(string?)t["sourceName"]==from)t["sourceName"]=target;
+            if(t?["transferLink"] is JsonObject link && (string?)link["entryId"]=="deduction|"+from)link["entryId"]="deduction|"+target;
+        }
         void Customize(JsonNode? c){if((string?)c?["beneficiarySource"]==from)c!["beneficiarySource"]=target;Template(c?["letterTemplate"]);}
         if(Get(BuiltinKey) is JsonObject customs){Customize(customs["common"]);if(customs["individual"] is JsonObject all)foreach(var item in all)Customize(item.Value);Put(BuiltinKey,customs);}
         if(Get(LibraryKey) is JsonObject library){if((int?)library["version"]!=1)throw new InvalidDataException("إصدار غير معروف للقوالب.");foreach(var t in library["templates"]!.AsArray())Template(t);Put(LibraryKey,library);}

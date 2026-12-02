@@ -364,6 +364,19 @@ public partial class MainWindow
                 });
                 TransferIcons.Children.Add(gear);
             }
+            var linkedLetters=Store.LetterLibrary(s).Where(t=>t.TransferLink!=null && rows.Any(e=>A.TemplateLetterPdf.MatchesBeneficiary(t,e) && (t.TransferLink.EntryId==null || t.TransferLink.EntryId==e.Id))).ToArray();
+            if(linkedLetters.Length>0){
+                var linkedMenu=OptionsButton(menu=>{
+                    foreach(var letter in linkedLetters){
+                        MenuAction(menu,letter.Title,()=>{
+                            CheckSource();
+                            _=PreviewTransferLetter(letter.Title,()=>A.TemplateLetterPdf.Custom(letter,s,month,DocumentFonts(),plan));
+                        });
+                    }
+                },FluentIcons.Link);
+                linkedMenu.ToolTip="الكتب المرتبطة";System.Windows.Automation.AutomationProperties.SetName(linkedMenu,"الكتب المرتبطة");
+                AddBatchAction(actions,linkedMenu,"الكتب المرتبطة");
+            }
             if(bankGroup){
                 var id=g==A.TransferGroup.Rafidain?"rafidain_group":"other_banks_group";
                 var preview=TransferIcon("معاينة كتاب المجموعة",FluentIcons.Eye,()=>{

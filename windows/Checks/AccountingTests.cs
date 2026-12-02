@@ -418,7 +418,7 @@ static class AccountingTests
         var partial=new A.ContractOverride(770,0,20,2,2);
         var encoded=A.ContractOverrides.Set(null,month,partial);
         check(A.ContractOverrides.Read(snap with{SettingsPlists=new Dictionary<string,byte[]>{{A.ContractOverrides.SettingsKey,encoded}}},month)==partial,"iPhone approval with two missing nominal salaries is readable");
-        var custom=new A.LetterTemplate{Title="كتاب اختبار",Source="payroll",SourceName="تضمين",Body="مبلغ ({{المبلغ}})",OutgoingDate="٤/١٢/٢٠٢٦",FirstSigner="صفة\nاسم\nمنصب",CommitteeDate="۲۹/٢/2024",BodyBold=true,BodyKashida="high",FontSizes=new(){{"body",13}},SignatureHorizontalOffset=-10};
+        var custom=new A.LetterTemplate{Title="كتاب اختبار",OpeningText="افتتاحية تجريبية",ClosingText="",Source="payroll",SourceName="تضمين",Body="مبلغ ({{المبلغ}})",OutgoingDate="٤/١٢/٢٠٢٦",FirstSigner="صفة\nاسم\nمنصب",CommitteeDate="۲۹/٢/2024",BodyBold=true,BodyKashida="high",FontSizes=new(){{"body",13}},SignatureHorizontalOffset=-10};
         snap=s.Snapshot(month);
         var lookupBeforeTemplate=File.ReadAllBytes(Path.Combine(s.Active!,"lookup.db"));
         // تمثيل تثبيت قديم لم يحفظ بصمات الملفات المحلية مسبقاً.
@@ -434,6 +434,7 @@ static class AccountingTests
             "manual letters and saved payroll summaries need no monthly scan; linked letters read the selected deductions");
         try{s.SaveLetterTemplate(snap,null,custom);throw new Exception("stale template write");}catch(IOException){check(true,"concurrent template edits preserve archive");}
         snap=s.Snapshot(month);var savedTemplate=Store.LetterLibrary(snap).Single();
+        check(savedTemplate.OpeningText==custom.OpeningText && savedTemplate.ClosingText=="","portable letter phrases preserve an intentionally empty closing");
         var december=new DateTimeOffset(2026,11,30,21,5,0,TimeSpan.Zero);
         var automatic=new A.LetterTemplate().Style();
         check(A.LetterDates.Resolve(automatic,december)==new A.LetterDates(" / ١٢ / ٢٠٢٦"," / ١٢ / ٢٠٢٦") && A.LetterDates.BodyKey("تشرين الثاني 2026",null)==202611,"Baghdad December issue for November data");
@@ -442,6 +443,11 @@ static class AccountingTests
         check(A.AdaptiveLetterPdf.SignatureCells(savedTemplate.Style()," / ١ / ٢٠٢٦")[2].EndsWith("\n٢٩ / ٢ / ٢٠٢٤"),"manual date survives custom template save");
         check((custom with{CommitteeDate="١٢/٢٠٢٦"}).SignatureDate("")==" / ١٢ / ٢٠٢٦","blank signing day");
         try{(custom with{CommitteeDate="29/2/2025"}).Validate(false);throw new Exception("invalid signing day accepted");}catch(InvalidDataException){}
+        var linkPlan=s.LetterTransfers(snap,month);
+        var beneficiary=linkPlan.Entries.First(e=>e.Account!=null && e.Group!=A.TransferGroup.Unresolved && A.TransferPreparation.Issues(e).Count==0);
+        var linkedLetter=custom with{Id=Guid.NewGuid(),Account=beneficiary.Account!.Iban,TransferLink=new(beneficiary.Account.Entity,beneficiary.Account.Branch,beneficiary.Id)};
+        check(A.TemplateLetterPdf.LinkedEntry(linkedLetter,month,linkPlan)==beneficiary,"linked letter reads the transfer plan entry for this period");
+        try{A.TemplateLetterPdf.LinkedEntry(linkedLetter,month,linkPlan with{Entries=[beneficiary,beneficiary]});throw new Exception("ambiguous source accepted");}catch(InvalidDataException){}
         var built=custom with{Title="كتاب المجموعة",Source="none",SourceName="",Body=A.GroupLetterPdf.DefaultBodyTemplate};
         s.SaveLetterTemplate(snap,"rafidain_group",built);snap=s.Snapshot(month);
         check(A.GroupLetterSettingsReader.Read(snap,"rafidain_group").Template?.BodyKashida=="high"&&Store.LetterLibrary(snap).Single().Id==custom.Id,"group edit preserves custom library");
