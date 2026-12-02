@@ -68,12 +68,18 @@ static class PrintChecks
         var trust=new A.SalaryTrustEntry(Guid.NewGuid().ToString(),"اسم أمانة تجريبي","عقد","مركز تجريبي",2026,11,3500,"حالة تجريبية","ملاحظة طويلة","مصروف",true,false,[],null,"٢٠٢٦/١١/١٠");
         var trustSheet=A.SalaryTrustReports.Sheet(new(2,[trust],true),[trust],"اختبار","الكل","الكل","");
         Pdf("trust",A.SalaryTrustReports.Pdf(trustSheet,assets,DateTime.UtcNow),n=>n==1);
-        var monthly=A.SalaryTrustReports.MonthlySheet(new(2,[trust,trust with{Id=Guid.NewGuid().ToString(),Year=2025,Amount=100},trust with{Id=Guid.NewGuid().ToString(),Month=12,Amount=200}],true),2026,11,"اختبار");
-        check(!monthly.Landscape && monthly.Total==trust.Amount && monthly.Rows.Single().SequenceEqual(new[]{"",trust.Rank,trust.Name,"",trust.Workplace}) &&
-            monthly.Columns.Select(c=>c.Title).SequenceEqual(new[]{"ت","الرتبة","الاسم الكامل","المبلغ","محل العمل"}),"monthly trust includes the original amount for the selected year and month");
-        var monthPdf=A.ReportPdf.Generate([monthly],assets,DateTime.UtcNow);
+        var trustMonth=A.SalaryTrustReports.MonthlySheet(new(2,[trust,trust with{Id=Guid.NewGuid().ToString(),Year=2025,Amount=100},trust with{Id=Guid.NewGuid().ToString(),Month=12,Amount=200}],true),2026,11,"اختبار");
+        check(!trustMonth.Landscape && trustMonth.Total==trust.Amount && trustMonth.Rows.Single().SequenceEqual(new[]{"",trust.Rank,trust.Name,"",trust.Workplace}) &&
+            trustMonth.Columns.Select(c=>c.Title).SequenceEqual(new[]{"ت","الرتبة","الاسم الكامل","المبلغ","محل العمل"}),"monthly trust includes the original amount for the selected year and month");
+        var monthPdf=A.ReportPdf.Generate([trustMonth],assets,DateTime.UtcNow);
         using(var doc=PdfDocument.Open(monthPdf))check(doc.GetPages().All(p=>p.Height>p.Width),"monthly trust portrait pages");
         Pdf("trust-monthly",monthPdf,n=>n==1);
+        var entries = Enumerable.Range(1, 43).Select(i => trust with { Id = Guid.NewGuid().ToString(), Amount = 1000 + i }).ToArray();
+        var denseMonth = A.SalaryTrustReports.MonthlySheet(new(2, entries, true), 2026, 11, "اختبار");
+        Pdf("trust-monthly-43", A.ReportPdf.Generate([denseMonth], assets, DateTime.UtcNow), n => n == 1);
+        var longWorkplace = string.Join(" ", Enumerable.Repeat("قسم تجريبي", 10));
+        var wrappedMonth = denseMonth with { Rows = denseMonth.Rows.Select(r => new[] { r[0], r[1], r[2], r[3], longWorkplace }).ToArray() };
+        Pdf("trust-monthly-wrapped", A.ReportPdf.Generate([wrappedMonth], assets, DateTime.UtcNow), n => n > 1);
         using var xl=new XLWorkbook(new MemoryStream(A.SalaryTrustReports.Excel(trustSheet,[trust])));
         check(xl.Worksheet(1).Cell(4,10).GetString()==trust.ImportedPaymentDate,"trust date and notes survive Excel output");
     }

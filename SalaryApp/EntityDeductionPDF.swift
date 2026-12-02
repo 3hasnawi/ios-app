@@ -81,20 +81,29 @@ nonisolated enum EntityDeductionPDF {
         let tableTop = margin + headerHeight + titleHeight + columnsHeight
         let room = bottom - tableTop
         guard room > 48 else { throw invalid("عنوان الكشف طويل جداً لصفحة A4.") }
-        let rowHeights: [CGFloat] = try sheet.rows.enumerated().map { index, row in
+        let textHeights: [CGFloat] = try sheet.rows.enumerated().map { index, row in
             if index.isMultiple(of: 256) { try Task.checkCancellation() }
-            var height: CGFloat = sheet.deductionList ? 20 : 24
+            var height: CGFloat = 0
             for c in sheet.columns.indices {
                 let column = sheet.columns[c]
                 let value: String = switch column.kind { case .serial: String(index + 1); case .amount: money(sheet.amounts[index]); case .text: row[c] }
                 let font = dataFont(column, sheet: sheet)
                 let count = try lines(value, width: widths[c] - 8, font: font)
                 if column.kind != .text && count > 1 { throw invalid("مبلغ أو تسلسل لا يتسع في الكشف؛ صدّر Excel.") }
-                height = max(height, ceil(CGFloat(count) * font.lineHeight + (sheet.deductionList ? 4 : 8)))
+                height = max(height, ceil(CGFloat(count) * font.lineHeight))
             }
-            guard height + (sheet.showTotal ? columnsHeight : 0) <= room else { throw invalid("أحد صفوف الكشف أطول من الصفحة؛ صدّر Excel.") }
             return height
         }
+        let totalHeight = sheet.showTotal ? columnsHeight : 0
+        var rowHeights = textHeights.map { max(sheet.deductionList ? 20 : 24, $0 + (sheet.deductionList ? 4 : 8)) }
+        if sheet.fitMonthlyTrustRows {
+            // نختار أوسع تباعد يتّسع للمجموع، ونحمي ارتفاع النص الملتف في كل صف.
+            for reduction in 1...9 {
+                if rowHeights.reduce(0, +) + totalHeight <= room { break }
+                rowHeights = textHeights.map { max(24 - CGFloat(reduction), $0 + CGFloat(max(1, 8 - reduction))) }
+            }
+        }
+        guard rowHeights.allSatisfy({ $0 + totalHeight <= room }) else { throw invalid("أحد صفوف الكشف أطول من الصفحة؛ صدّر Excel.") }
         var pages: [Range<Int>] = [], start = 0
         while start < rowHeights.count {
             var end = start, used: CGFloat = 0

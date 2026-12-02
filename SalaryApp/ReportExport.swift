@@ -25,6 +25,7 @@ nonisolated struct ReportSheet: Sendable {
     var showTotal = true
     /// كشف الجهة المفردة يبقى A4 عمودياً مهما طال الاسم أو رقم الإضبارة.
     var entityDeduction = false
+    var fitMonthlyTrustRows = false
     /// تنسيق قوائم الاستقطاعات فقط؛ لا يغيّر كشوف الرواتب والخلاصات الأخرى.
     var deductionList = false
     /// Numeric source for additional currency columns displayed as formatted text in a PDF.
@@ -59,7 +60,7 @@ nonisolated struct ReportSheet: Sendable {
             let width = min(48, max(Double(column.title.count) + 2, Double(longest) * factor + padding, column.kind == .serial ? 5 : 8))
             return Column(title: column.title, width: width.rounded(deductionList ? .up : .toNearestOrAwayFromZero), kind: column.kind)
         }
-        return ReportSheet(header: header, title: title, columns: fittedColumns, rows: rows, amounts: amounts, showTotal: showTotal, entityDeduction: entityDeduction, deductionList: deductionList, workbookNumbers: workbookNumbers, wholeDinarWorkbookNumbers: wholeDinarWorkbookNumbers)
+        return ReportSheet(header: header, title: title, columns: fittedColumns, rows: rows, amounts: amounts, showTotal: showTotal, entityDeduction: entityDeduction, fitMonthlyTrustRows: fitMonthlyTrustRows, deductionList: deductionList, workbookNumbers: workbookNumbers, wholeDinarWorkbookNumbers: wholeDinarWorkbookNumbers)
     }
 
     /// "ايلول 2026" ← "ايلول ٢٠٢٦" كما في النموذج.

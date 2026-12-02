@@ -20,6 +20,7 @@ public sealed record ReportColumn(string Title, double Width, ReportColumnKind K
 /// قيم الصفوف نصوص، وعمود المبلغ رقم في Amounts؛ ونص غير فارغ في خانة المبلغ (مثل «غير محتسب») يُعرض بدل الرقم ومبلغه صفر.
 public sealed record ReportSheet(string Header, string Title, IReadOnlyList<ReportColumn> Columns, IReadOnlyList<string[]> Rows, IReadOnlyList<decimal> Amounts, bool ShowTotal = true, bool ForcePortrait = false)
 {
+    public bool FitMonthlyTrustRows { get; init; }
     public const string DefaultHeader = "قيادة شرطة محافظة الانبار";
     public decimal Total => Amounts.Sum();
     public int AmountColumn => Columns.ToList().FindIndex(c => c.Kind == ReportColumnKind.Amount);
@@ -375,9 +376,16 @@ public static class ReportPdf
             _ => [value],
         }).ToArray()).ToArray();
         var spacing = Math.Max(name.FontSpacing, text.FontSpacing);
-        var heights = cells.Select(row => MathF.Ceiling(Math.Max(MinRow, row.Max(l => l.Count) * spacing + 8))).ToArray();
+        var textHeights = cells.Select(row => MathF.Ceiling(row.Max(l => l.Count) * spacing)).ToArray();
+        var heights = textHeights.Select(h => Math.Max(MinRow, h + 8)).ToArray();
         // توزيع الصفوف على الصفحات بارتفاعاتها الفعلية، مع ترك مكان سطر المجموع في الصفحة الأخيرة.
         var tableTop = Margin + 24 + TitleHeight + ColumnsHeight; var bottom = height - Margin - 18; var room = bottom - tableTop;
+        if (sheet.FitMonthlyTrustRows)
+        {
+            var available = room - (sheet.HasTotal ? ColumnsHeight : 0);
+            for (int reduction = 1; reduction <= 9 && heights.Sum() > available; reduction++)
+                heights = textHeights.Select(h => Math.Max(MinRow - reduction, h + Math.Max(1, 8 - reduction))).ToArray();
+        }
         if (heights.Any(h => h > room - ColumnsHeight)) throw new InvalidDataException("أحد صفوف الكشف أطول من صفحة كاملة؛ صدّر Excel.");
         var pages = new List<(int First, int End)>(); var first = 0; float used = 0;
         for (int i = 0; i < heights.Length; i++)
@@ -385,7 +393,13 @@ public static class ReportPdf
             if (used + heights[i] > room) { pages.Add((first, i)); first = i; used = 0; }
             used += heights[i];
         }
-        if (sheet.HasTotal && used + ColumnsHeight > room && heights.Length > 0) { pages.Add((first, heights.Length)); first = heights.Length; }
+        if (sheet.HasTotal && used + ColumnsHeight > room && heights.Length > 0)
+        {
+            // في كشف الأمانات الشهري يبقى آخر قيد مع المجموع.
+            var split = sheet.FitMonthlyTrustRows ? heights.Length - 1 : heights.Length;
+            pages.Add((first, split));
+            first = split;
+        }
         pages.Add((first, heights.Length));
         return new Layout(sheet, widths, xs, cells, heights, pages);
     }

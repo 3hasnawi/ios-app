@@ -79,3 +79,24 @@ let shortLayout = try EntityDeductionPDF.prepare(shortAgency)
 let flow = try EntityDeductionPDF.bookBlocks([shortLayout, shortLayout, compactLayout])
 precondition(flow.count >= 3 && flow[0].newPage && !flow[1].newPage && flow[1].top > flow[0].top)
 precondition(flow.filter { $0.section == 2 }.flatMap { Array($0.range) } == Array(compact.rows.indices))
+
+let trustColumns: [ReportSheet.Column] = [
+    .init(title: "ت", width: 5, kind: .serial), .init(title: "الرتبة", width: 13, kind: .text),
+    .init(title: "الاسم الكامل", width: 30, kind: .text), .init(title: "المبلغ", width: 16, kind: .amount),
+    .init(title: "محل العمل", width: 29, kind: .text)
+]
+func trustLayout(_ count: Int, fit: Bool, workplace: String = "شعبة وهمية") throws -> EntityDeductionPDF.Layout {
+    let row = ["", "مفوض", "منتسب وهمي", "", workplace]
+    let month = ReportSheet(header: "ترويسة وهمية", title: "كشف أمانات الرواتب", columns: trustColumns,
+                            rows: Array(repeating: row, count: count), amounts: Array(repeating: 1250, count: count),
+                            entityDeduction: true, fitMonthlyTrustRows: fit)
+    return try EntityDeductionPDF.prepare(month)
+}
+let smallMonth = try trustLayout(8, fit: true)
+let regularSmall = try trustLayout(8, fit: false)
+precondition(smallMonth.rowHeights == regularSmall.rowHeights)
+let denseMonth = try trustLayout(43, fit: true)
+precondition(denseMonth.pages == [0..<43] && denseMonth.rowHeights.min()! >= 15)
+let wrappedMonth = try trustLayout(43, fit: true, workplace: String(repeating: "قسم وشعبة تجريبية ", count: 5))
+precondition(wrappedMonth.pages.count > 1 && wrappedMonth.pages.flatMap(Array.init) == Array(0..<43))
+precondition(wrappedMonth.rowHeights.min()! > denseMonth.rowHeights.max()!)

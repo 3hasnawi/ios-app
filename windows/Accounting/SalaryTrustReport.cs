@@ -40,7 +40,7 @@ public static class SalaryTrustReports
             new("الاسم الكامل", 30, ReportColumnKind.Text), new("المبلغ", 16, ReportColumnKind.Amount), new("محل العمل", 29, ReportColumnKind.Text)];
         var rows = entries.Select(e => new[] { "", Clean(e.Rank), Clean(e.Name), "", Clean(e.Workplace) }).ToArray();
         return new ReportSheet(header, "كشف أمانات الرواتب · " + SalaryTrust.MonthLabel(year, month), columns,
-            rows, entries.Select(e => (decimal)e.Amount).ToArray(), ForcePortrait: true);
+            rows, entries.Select(e => (decimal)e.Amount).ToArray(), ForcePortrait: true) { FitMonthlyTrustRows = true };
     }
 
     /// PDF متعدد الأسطر والصفحات دون اقتطاع (SalaryTrustPdf)، مثل الآيفون بعد إصلاح 575e5ce.

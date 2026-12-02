@@ -72,7 +72,7 @@ nonisolated enum SalaryTrustReport {
         return ReportSheet(header: UserDefaults.standard.string(forKey: ReportSheet.headerKey) ?? ReportSheet.defaultHeader,
             title: tr("كشف أمانات الرواتب · \(month)", "Salary trust · \(month)"), columns: columns,
             rows: entries.map { ["", clean($0.rank), clean($0.name), "", clean($0.workplace)] },
-            amounts: entries.map { Double($0.amount) }, entityDeduction: true)
+            amounts: entries.map { Double($0.amount) }, entityDeduction: true, fitMonthlyTrustRows: true)
     }
 
     static func makePDF(_ request: SalaryTrustReportRequest) async throws -> URL {

@@ -26,6 +26,7 @@ struct ReportSheet {
     var amounts: [Double]
     var showTotal = true
     var entityDeduction = false
+    var fitMonthlyTrustRows = false
     var deductionList = false
     var workbookNumbers: [Int: [Double?]] = [:]
     var wholeDinarWorkbookNumbers = false
