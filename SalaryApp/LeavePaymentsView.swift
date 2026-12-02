@@ -19,9 +19,18 @@ struct LeavePaymentsView: View {
     @AppStorage(LeaveRegister.key) private var data = Data()
     @State private var query = ""
     @State private var rows: [LeavePayment] = []
-    @State private var importing = false, adding = false, busy = false, confirm = false
-    @State private var pending: [LeavePayment] = []
-    @State private var baseline = Data()
+    @State private var importing = false
+    @State private var adding = false
+    @State private var busy = false
+    private struct ImportReview: Identifiable {
+        let id = UUID()
+        let filename: String
+        let baseline: Data
+        let rows: [LeavePayment]
+        let additions, removals: Int
+    }
+    @State private var review: ImportReview?
+    @State private var replacing = false
     @State private var message: String?
     private var blocked: Bool { BackupManager.shared.isWorking || ImportCenter.shared.isBusy || StaffImportState.shared.isImporting }
     var body: some View {
@@ -46,39 +55,63 @@ struct LeavePaymentsView: View {
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [UTType(filenameExtension: "xlsx") ?? .spreadsheet]) { result in
             guard case .success(let url) = result else { return }
-            baseline = data
             let original = data
             busy = true
             Task {
                 defer { busy = false }
                 do {
-                    pending = try await Task.detached {
-                        let ids = Set(try LeaveRegister.decode(original).rows.map(\.id))
-                        return try LeavePayment.workbook(url).filter { !ids.contains($0.id) }
+                    let result = try await Task.detached {
+                        let oldIDs = Set(try LeaveRegister.decode(original).rows.map(\.id))
+                        let incoming = try LeavePayment.workbook(url)
+                        let fileIDs = Set(incoming.map(\.id))
+                        return (incoming, fileIDs.subtracting(oldIDs).count, oldIDs.subtracting(fileIDs).count)
                     }.value
-                    if pending.isEmpty { message = tr("كل دفعات الملف محفوظة مسبقاً.","All payments in this file are already saved.") }
-                    else { confirm = true }
+                    replacing = false
+                    review = ImportReview(filename: url.lastPathComponent, baseline: original, rows: result.0, additions: result.1, removals: result.2)
                 } catch { message = error.localizedDescription }
             }
         }
-        .alert(tr("استيراد الإجازات المتراكمة","Import accumulated leave"), isPresented: $confirm) {
-            Button(tr("حفظ","Save")) {
-                do { try save(pending, expected: baseline) } catch { message = error.localizedDescription }
-                pending = []
-            }
-            Button(tr("إلغاء","Cancel"), role: .cancel) { pending = [] }
-        } message: { Text(tr("عدد الدفعات الجديدة", "New payments") + " · " + Num.format(pending.count)) }
+        .sheet(item: $review) { item in
+            NavigationStack {
+                Form {
+                    Text(item.filename)
+                    Picker(tr("طريقة الاستيراد","Import mode"), selection: $replacing) {
+                        Text(tr("إضافة","Append")).tag(false)
+                        Text(tr("استبدال","Replace")).tag(true)
+                    }.pickerStyle(.segmented)
+                    if replacing {
+                        LabeledContent(tr("الدفعات بعد الاستبدال","Payments after replacement"), value: Num.format(item.rows.count))
+                        LabeledContent(tr("دفعات حالية ستُزال","Existing payments to remove"), value: Num.format(item.removals))
+                    } else {
+                        LabeledContent(tr("دفعات جديدة","New payments"), value: Num.format(item.additions))
+                        LabeledContent(tr("دفعات محفوظة مسبقاً","Already saved"), value: Num.format(item.rows.count - item.additions))
+                    }
+                }
+                .navigationTitle(tr("استيراد الإجازات المتراكمة","Import accumulated leave"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button(tr("إلغاء","Cancel")) { review = nil } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(replacing ? tr("استبدال","Replace") : tr("إضافة","Append"), role: replacing ? .destructive : nil) {
+                            do { try save(item.rows, expected: item.baseline, replacing: replacing) }
+                            catch { message = error.localizedDescription }
+                            review = nil
+                        }.disabled(!replacing && item.additions == 0)
+                    }
+                }
+            }.presentationDetents([.medium, .large])
+        }
         .alert(tr("الإجازات المتراكمة","Accumulated leave"), isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button(tr("حسناً","OK")) { message = nil }
         } message: { Text(message ?? "") }
         .sheet(isPresented: $adding) { LeaveEntryForm { try save([$0], expected: data) } }
     }
     private struct SearchKey: Equatable { let data: Data; let query: String }
-    private func save(_ additions: [LeavePayment], expected: Data) throws {
+    private func save(_ incoming: [LeavePayment], expected: Data, replacing: Bool = false) throws {
         guard !blocked, expected == data else { throw LeaveRegister.Failure.changed }
-        var ledger = try LeaveRegister.decode(data)
-        ledger.rows += additions
-        try ledger.validate()
+        let original = try LeaveRegister.decode(data)
+        let ledger = try original.importing(incoming, replacing: replacing)
+        guard ledger.rows != original.rows else { return }
         data = try JSONEncoder().encode(ledger)
         BackupManager.shared.markSettingChanged(LeaveRegister.key)
     }
@@ -86,7 +119,12 @@ struct LeavePaymentsView: View {
 
 private struct LeaveEntryForm: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var name = "", rank = "", amount = "", month = "", year = "", note = ""
+    @State private var name = ""
+    @State private var rank = ""
+    @State private var amount = ""
+    @State private var month = ""
+    @State private var year = ""
+    @State private var note = ""
     @State private var error: String?
     let save: (LeavePayment) throws -> Void
     var body: some View {

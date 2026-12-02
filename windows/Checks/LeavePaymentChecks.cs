@@ -22,9 +22,9 @@ static class LeavePaymentChecks
         }
         var incoming=A.LeaveRegister.Import(path);
         var store=new Store(Path.Combine(folder,"leave-source"));
-        store.AddLeavePayments(null,incoming);
+        store.SaveLeavePayments(null,incoming);
         string revision=store.Active!;
-        store.AddLeavePayments(store.Snapshot(),A.LeaveRegister.Import(path));
+        store.SaveLeavePayments(store.Snapshot(),A.LeaveRegister.Import(path));
         check(store.Active==revision && incoming.Select(r=>r.Id).Distinct().Count()==3,"leave import retains repeated payments and is idempotent");
         var restored=new Store(Path.Combine(folder,"leave-restored"));
         restored.Import(store.Archive);
@@ -35,5 +35,20 @@ static class LeavePaymentChecks
         restored.ApplyExcel(new("أيلول 2026",[],[new("أيلول 2026",person.Name,"جهة تجريبية",25,"","")],[]),restored.Active);
         check(restored.SearchPeople("احمد مثال").Single() is {Leave:true,Deductions:true} && restored.EmployeeDetails(person.Name).Leave.Count==3,
             "deduction import preserves leave payments alongside other results for the same name");
+        var next=Path.Combine(folder,"next-leave.xlsx");
+        using(var workbook=new XLWorkbook(path)){
+            var sheet=workbook.Worksheet(1);
+            sheet.Row(5).Delete();
+            sheet.Cell(4,5).Value="نيسان";
+            workbook.SaveAs(next);
+        }
+        var nextRows=A.LeaveRegister.Import(next);
+        restored.SaveLeavePayments(restored.Snapshot(),nextRows);
+        var appended=restored.EmployeeDetails(person.Name).Leave;
+        check(appended.Count==4 && appended.Count(r=>r.Month=="نيسان")==1,"append a second workbook with overlapping rows");
+        restored.SaveLeavePayments(restored.Snapshot(),nextRows,true);
+        var replaced=restored.EmployeeDetails(person.Name).Leave;
+        check(replaced.Count==2 && replaced.All(nextRows.Contains) && restored.SearchPeople(person.Name).Single().Deductions,
+            "replace the leave register with the full second workbook and preserve other sections");
     }
 }

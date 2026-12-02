@@ -35,6 +35,18 @@ nonisolated struct LeaveRegister: Codable, Sendable {
         try result.validate()
         return result
     }
+    func importing(_ fileRows: [LeavePayment], replacing: Bool) throws -> Self {
+        guard !fileRows.isEmpty else { throw Failure.invalid }
+        var result = self
+        if replacing {
+            result.rows = fileRows
+        } else {
+            var ids = Set(rows.map(\.id))
+            result.rows += fileRows.filter { ids.insert($0.id).inserted }
+        }
+        try result.validate()
+        return result
+    }
     static func backupCount(_ settings: [String: Data]) throws -> Int? {
         guard let wrapped = settings[key] else { return nil }
         guard let bytes = try PropertyListSerialization.propertyList(from: wrapped, format: nil) as? Data else { throw Failure.invalid }

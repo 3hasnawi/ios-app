@@ -24,17 +24,28 @@ public partial class MainWindow
                 grid.ItemsSource=rows.Select(r=>new{r.Name,r.Rank,Money=Arabic.Money(r.Amount),r.Month,r.Year,r.Note});
                 count.Text=$"عدد الدفعات　{rows.Length:N0}　 ·　 المجموع　{Arabic.Money(rows.Sum(r=>(decimal)r.Amount))} د.ع";
             }
-            Task Save(IReadOnlyList<A.LeavePayment> rows)=>Working(()=>store.AddLeavePayments(source,rows),"حُفظت دفعات الإجازات المتراكمة.",()=>ShowPage(LeaveName));
+            Task Save(IReadOnlyList<A.LeavePayment> rows,bool replace=false)=>Working(()=>store.SaveLeavePayments(source,rows,replace),"حُفظت دفعات الإجازات المتراكمة.",()=>ShowPage(LeaveName));
             var import=ButtonFor("استيراد Excel",async ()=>{
                 var file=new OpenFileDialog{Filter="Excel (*.xlsx)|*.xlsx"};
                 if(file.ShowDialog(this)!=true)return;
                 try{
                     var rows=await InspectImport(()=>A.LeaveRegister.Import(file.FileName));
                     var ids=ledger.Rows.Select(r=>r.Id).ToHashSet();
-                    var added=rows.Where(r=>!ids.Contains(r.Id)).ToList();
-                    if(added.Count==0){Status.Text="كل دفعات الملف محفوظة مسبقاً.";return;}
-                    if(Form("استيراد الإجازات المتراكمة",Text(System.IO.Path.GetFileName(file.FileName)),Text($"عدد الدفعات الجديدة　{added.Count:N0}　 ·　 {Arabic.Money(added.Sum(r=>(decimal)r.Amount))} د.ع")))
-                        await Save(added);
+                    var fileIds=rows.Select(r=>r.Id).ToHashSet();
+                    int additions=fileIds.Count(id=>!ids.Contains(id));
+                    int removals=ids.Count(id=>!fileIds.Contains(id));
+                    var mode=Choices(["إضافة","استبدال"]);
+                    var impact=Text("");
+                    void UpdateImpact()=>impact.Text=mode.SelectedIndex==1
+                        ?$"بعد الاستبدال: {rows.Count:N0} دفعة. عدد الدفعات الحالية التي ستُزال: {removals:N0}."
+                        :$"دفعات جديدة: {additions:N0}. الدفعات المحفوظة مسبقاً: {rows.Count-additions:N0}.";
+                    mode.SelectionChanged+=(_,_)=>UpdateImpact();
+                    UpdateImpact();
+                    if(!ConfirmForm("استيراد الإجازات المتراكمة","تنفيذ الاستيراد",Text(System.IO.Path.GetFileName(file.FileName)),
+                        Labeled("طريقة الاستيراد",mode,320),impact))return;
+                    bool replace=mode.SelectedIndex==1;
+                    if(!replace && additions==0){Status.Text="كل دفعات الملف محفوظة مسبقاً.";return;}
+                    await Save(rows,replace);
                 }catch(Exception ex){Error(ex);}
             },FluentIcons.DocumentArrowDown);
             var add=ButtonFor("إضافة دفعة",async ()=>{

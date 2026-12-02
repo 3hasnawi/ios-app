@@ -9,6 +9,11 @@ let leave = try LeavePayment.workbook(leaveFile)
 let reopenedLeave = try LeavePayment.workbook(leaveFile)
 precondition(leave == reopenedLeave && Set(leave.map(\.id)).count == 2)
 precondition(leave[0].month == "اذار#1" && leave[0].note == "42" && leave[0].amount == 12345 && leave[0].year == 2024)
+let later = try LeavePayment.entered(name: leave[0].name, rank: "", amount: "3200", month: "أيلول", year: "2026", note: "")
+let mixed = [leave[1], later]
+let appended = try LeaveRegister(rows: leave).importing(mixed, replacing: false)
+let replaced = try appended.importing(mixed, replacing: true)
+precondition(appended.rows == leave + [later] && replaced.rows == mixed)
 let leaveData = try JSONEncoder().encode(LeaveRegister(rows: leave))
 let leaveWrapped = try PropertyListSerialization.data(fromPropertyList: leaveData, format: .binary, options: 0)
 let leaveSettings = [LeaveRegister.key: leaveWrapped]
