@@ -28,6 +28,18 @@ final class NavigationTests: XCTestCase {
         XCTAssertFalse(element("homeNetCard").exists)
     }
 
+    func testPinnedArchiveOpensDirectly() {
+        continueAfterFailure = false
+        app.launchArguments += ["-skipLock", "YES", "-homePinnedWorkItems", "archive"]
+        app.launch()
+        let archive = element("pinned-archive")
+        XCTAssertTrue(archive.waitForExistence(timeout: 30))
+        for _ in 0..<4 where !archive.isHittable { app.swipeUp() }
+        XCTAssertTrue(archive.isEnabled)
+        archive.tap()
+        XCTAssertTrue(app.navigationBars["الأرشيف"].waitForExistence(timeout: 10))
+    }
+
     func testPinnedTransferFilesOpensRefundBatch() {
         continueAfterFailure = false
         app.launchArguments += ["-skipLock", "YES", "-seedReportNavigation", "YES", "-homePinnedWorkItems", "transferFiles"]

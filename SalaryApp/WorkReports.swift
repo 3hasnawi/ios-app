@@ -3,6 +3,7 @@ import SwiftUI
 extension WorkReport {
     var title: String {
         switch self {
+        case .archive: tr("الأرشيف", "Archive")
         case .reports: tr("التقارير", "Reports")
         case .transferFiles: tr("ملفات التحويل", "Transfer files")
         case .deductionAudit: tr("تدقيق الاستقطاعات", "Deduction audit")
@@ -24,6 +25,7 @@ extension WorkReport {
     }
     var icon: String {
         switch self {
+        case .archive: "doc.viewfinder"
         case .reports: "doc.text"
         case .transferFiles: "arrow.left.arrow.right"
         case .deductionAudit: "checkmark.shield"

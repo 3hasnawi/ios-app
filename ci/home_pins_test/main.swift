@@ -1,10 +1,10 @@
-precondition(WorkReport.pins(saved: nil, legacyHidden: "") == WorkReport.statements)
-precondition(WorkReport.pins(saved: nil, legacyHidden: "food|health") == [.entities, .mobileTax, .fund, .commandDeductions, .transferGroupAgencies])
-precondition(WorkReport.pins(saved: nil, legacyHidden: "entities|food|fund|health") == [.mobileTax, .commandDeductions, .transferGroupAgencies])
+precondition(WorkReport.pins(saved: nil, legacyHidden: "") == WorkReport.statements + [.archive])
+precondition(WorkReport.pins(saved: nil, legacyHidden: "food|health") == [.entities, .mobileTax, .fund, .commandDeductions, .transferGroupAgencies, .archive])
+precondition(WorkReport.pins(saved: nil, legacyHidden: "entities|food|fund|health") == [.mobileTax, .commandDeductions, .transferGroupAgencies, .archive])
 precondition(WorkReport.pins(saved: "", legacyHidden: "") == [])
 precondition(WorkReport.pins(saved: "salaryAudit|unknown|transferFiles|salaryAudit", legacyHidden: "")
              == [.salaryAudit, .transferFiles])
-let expanded: [WorkReport] = [.salaryTrust, .fundingExpenses, .expenseVariance, .employeeDeductions, .payrollItems, .refunds]
+let expanded: [WorkReport] = [.salaryTrust, .fundingExpenses, .expenseVariance, .employeeDeductions, .payrollItems, .refunds, .archive]
 precondition(WorkReport.sections == [.reports, .transferFiles, .deductionAudit, .salaryAudit] + expanded)
 let selected = [.fund, .salaryAudit, .commandDeductions] + expanded
 precondition(WorkReport.pins(saved: selected.map(\.rawValue).joined(separator: "|"), legacyHidden: "") == selected)
