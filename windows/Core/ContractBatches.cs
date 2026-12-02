@@ -89,6 +89,15 @@ public sealed partial class Store
             changes[A.BankStatementCalculator.ManualSettingsKey]=Plist(new NSData(A.BankStatementCalculator.UpdatedManualJson(source,month,amounts)));
         if(changes.Count>0)SaveUnindexedSettings(source,changes);
     }
+    public void UnlinkTransferAccount(A.BackupSnapshot snapshot,A.TransferEntry entry,string expected){
+        const string key="transferPayrollAccountLinks";
+        var links=A.TransferPreparation.SettingDictionary(snapshot,key);
+        var source=A.TransferPreparation.AccountLinkKey(entry);
+        if(!links.TryGetValue(source,out var linked) || linked!=expected)
+            throw new InvalidDataException("تغيّر ربط الحساب. افتح الجهة من جديد.");
+        links.Remove(source);
+        SaveUnindexedSettings(snapshot,new Dictionary<string,byte[]>{{key,Plist(new NSData(JsonSerializer.SerializeToUtf8Bytes(links)))}});
+    }
     public void SaveAccounts(A.BackupSnapshot s,string payer,string iban,IReadOnlyCollection<A.ExecutionAccount> accounts,IReadOnlyDictionary<string,string>? addedLinks=null){
         var keys=accounts.Select(a=>A.PayrollAnalysis.Normalize(a.Entity)).ToHashSet();if(keys.Contains("")||keys.Count!=accounts.Count)throw new InvalidDataException("اسم حساب مكرر أو فارغ.");
         var settings=new Dictionary<string,byte[]>{{"bankStatementAccountName",PayerNameSetting(payer)},{"bankStatementIBAN",PayerIbanSetting(iban)}};

@@ -21,7 +21,7 @@ nonisolated struct TransferBookCoverage {
     var excess: Double { rows.reduce(0) { $0 + max(0, -$1.difference) } }
     var complete: Bool { warnings.isEmpty && rows.allSatisfy { !$0.needsReview } && required == covered }
 
-    static func individualBooks(_ entities: [TransferEntity], revision: TransferDraftRevision, saved: Data) throws -> [String: [String]] {
+    static func individualBooks(_ entities: [TransferEntity], revision: TransferDraftRevision, saved: Data, library: Data = Data()) throws -> [String: [String]] {
         let links = try TransferLetterEntityLinks.decode(saved)
         let settings = try revision.customization.isEmpty ? TransferLetterCustomizationStore() :
             JSONDecoder().decode(TransferLetterCustomizationStore.self, from: revision.customization)
@@ -39,6 +39,17 @@ nonisolated struct TransferBookCoverage {
                     references: revision.references, payerIBAN: revision.payerIBAN, accountLinks: revision.payrollLinks)
             }
             if let found { result[found.id, default: []].append(kind.title) }
+        }
+        let templates = try CustomTransferTemplate.decode(library).filter { $0.transferLink != nil }
+        for entry in entities where entry.category == .anbar && result[entry.id] == nil {
+            let titles = templates.compactMap { template -> String? in
+                guard LinkedLetterTransfers.matches(template, entry) else { return nil }
+                if let source = template.transferLink?.entryId {
+                    return source == LinkedLetterTransfers.sourceID(entry) ? template.title : nil
+                }
+                return entities.filter { LinkedLetterTransfers.matches(template, $0) }.count == 1 ? template.title : nil
+            }
+            if !titles.isEmpty { result[entry.id] = titles }
         }
         return result
     }

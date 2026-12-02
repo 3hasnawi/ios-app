@@ -9,6 +9,7 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
     @ViewBuilder var reviewLinks: () -> ReviewLinks
     @AppStorage(TransferLetterEntityLinks.settingsKey) private var links = Data()
     @AppStorage("bankStatementManualAmounts") private var manualData = Data()
+    @AppStorage(CustomTransferTemplate.settingsKey) private var library = Data()
     @State private var result: Result?
     @State private var failure: String?
     @State private var all = false
@@ -26,6 +27,7 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
         let revision: TransferDraftRevision
         let record: UUID?
         let links: Data
+        let library: Data
         let manual: Data
     }
     private struct Result {
@@ -34,7 +36,7 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
         let manual: BankManualAmounts
         let inputs: Inputs
     }
-    private var inputs: Inputs { Inputs(key: month, revision: revision, record: record?.id, links: links, manual: manualData) }
+    private var inputs: Inputs { Inputs(key: month, revision: revision, record: record?.id, links: links, library: library, manual: manualData) }
 
     var body: some View {
         List {
@@ -73,6 +75,9 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
                             if row.needsReview, record == nil,
                                let entity = entities.first(where: { $0.payrollRecipient == nil && row.id == "deduction|" + $0.group.title }),
                                entity.category == .anbar, TransferRules.issues(entity).isEmpty {
+                                if row.books.isEmpty, entity.account != nil {
+                                    CreateEntityLetterButton(entry: entity, month: month.name, revision: revision)
+                                }
                                 Button(tr("ربط الجهة بكتاب", "Link entity to a letter"), systemImage: "link") {
                                     pending = LinkChoice(entity: entity, source: inputs)
                                 }
@@ -144,7 +149,7 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
             let manual = try source.manual.isEmpty ? [:] : JSONDecoder().decode([String: BankManualAmounts].self, from: source.manual)
             let task = Task.detached(priority: .userInitiated) { [record, entities, figures] in
                 let batch = try record?.batch()
-                let books = try batch == nil ? TransferBookCoverage.individualBooks(entities, revision: source.revision, saved: source.links) : [:]
+                let books = try batch == nil ? TransferBookCoverage.individualBooks(entities, revision: source.revision, saved: source.links, library: source.library) : [:]
                 return TransferBookCoverage.calculate(bank: bank, figures: figures, entities: entities, batch: batch, individual: books,
                     stale: batch.map { $0.importedAt != source.key.importedAt } ?? false)
             }

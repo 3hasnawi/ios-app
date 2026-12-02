@@ -233,15 +233,16 @@ public partial class MainWindow
                     batch==null?plan:A.TransferPreparation.Prepare(s,month),hasPayroll);
                 return;
             }
+            void PreviewBook(IndividualBook book){
+                CheckSource();
+                OpenIndividual(s,plan,batch,held,book,BookCommand.Preview);
+            }
+            var accountLinks=A.TransferPreparation.SettingDictionary(s,"transferPayrollAccountLinks");
             if(branch){
                 var list=branchBooks.Value.Select(book=>BookRow(book,s,month,batch,originals,hasPayroll,bank,items)).ToArray();
                 table.ItemsSource=list;
                 System.Windows.Automation.AutomationProperties.SetName(table,"كتب فردية");
                 info.Text="عدد الجهات والكتب　"+list.Length+"　·　مجموع قيود التحويل　"+Arabic.Money(rows.Sum(e=>e.Amount));
-                void PreviewBook(IndividualBook book){
-                    CheckSource();
-                    OpenIndividual(s,plan,batch,held,book,BookCommand.Preview);
-                }
                 table.MouseDoubleClick+=(_,e)=>{
                     var clicked=IndividualPreviewRow(table,e);
                     if(clicked?.Book is not {} book)return;
@@ -249,79 +250,85 @@ public partial class MainWindow
                     e.Handled=true;
                     Guard(()=>PreviewBook(book));
                 };
-                void OpenActions(DataGridRow row,PlacementMode placement,Button? trigger=null,string? cellValue=null){
-                    if(row.Item is not TransferRow {Book:{} book} || ItemsControl.ItemsControlFromItemContainer(row)!=table)return;
-                    table.SelectedItem=row.Item;
-                    var menu=new ContextMenu{FlowDirection=FlowDirection.RightToLeft,PlacementTarget=row,Placement=placement};
-                    if(book.Id!="entry_only"){
-                        MenuAction(menu,"معاينة الكتاب",()=>PreviewBook(book),!book.NeedsLink);
-                        MenuAction(menu,"تصدير الكتاب",()=>{CheckSource();OpenIndividual(s,plan,batch,held,book,BookCommand.Export);},!book.NeedsLink);
-                        if(book.Id=="split")
-                            MenuAction(menu,"تعديل وتصدير كتاب هذه الدفعة",()=>{CheckSource();OpenIndividual(s,plan,batch,held,book,BookCommand.EditForExport);});
-                        else MenuAction(menu,"تعديل الكتاب",()=>{CheckSource();OpenIndividual(s,plan,batch,held,book,BookCommand.Edit);});
-                    }
-                    if(batch==null && LinkableBooks.Contains(book.Id))
-                        MenuAction(menu,"ربط جهة بالكتاب",()=>LinkBook(s,book,rows,book.Entry));
-                    if(batch==null && book.Entry is {} entry && entry.Id.StartsWith("deduction|"))
-                        MenuAction(menu,"ربط الجهة بكتاب",()=>ChooseBookForEntry(s,entry,rows));
-                    if(!held && book.Entry is {} accountEntry)
-                        MenuAction(menu,batch==null?"تعديل الحساب وربط الجهة":"حساب الجهة للتحويلات اللاحقة",()=>{
-                            var live=batch==null?plan:A.TransferPreparation.Prepare(s,month);
-                            TransferAccounts(s,live,live.Entries.SingleOrDefault(e=>e.Id==accountEntry.Id),batch!=null);
-                        });
-                    FieldCopy.AddCellAction(menu,cellValue,row);
-                    if(menu.Items.Count==0)return;
-                    row.ContextMenu=menu;
-                    menu.Closed+=(_,_)=>{if(ReferenceEquals(row.ContextMenu,menu))row.ClearValue(ContextMenuProperty);};
-                    DeskOptionsButton.Open(menu,trigger);
-                }
-                DeskOptionsButton.AddTo(table,(row,anchor)=>OpenActions(row,PlacementMode.Bottom,anchor));
-                DataGridCell? pressedCell=null;
-                TransferRow? pressedItem=null;
-                Point pressPoint=default;
-                DataGridCell? HitCell(DependencyObject? hit){
-                    for(var element=hit;element!=null && element!=table;element=ElementTree.Parent(element))
-                        if(element is DeskOptionsButton)return null;
-                        else if(element is DataGridCell cell)return cell;
-                    return null;
-                }
-                table.AddHandler(Mouse.PreviewMouseDownEvent,new MouseButtonEventHandler((_,e)=>{
-                    if(e.ChangedButton!=MouseButton.Right)return;
-                    pressPoint=e.GetPosition(table);
-                    pressedCell=HitCell(e.OriginalSource as DependencyObject);
-                    pressedItem=pressedCell?.DataContext as TransferRow;
-                }),true);
-                table.AddHandler(Mouse.MouseUpEvent,new MouseButtonEventHandler((_,e)=>{
-                    if(e.ChangedButton!=MouseButton.Right || pressedCell==null)return;
-                    var cell=pressedCell;var clicked=pressedItem;
-                    pressedCell=null;pressedItem=null;
-                    var point=e.GetPosition(table);
-                    var hit=e.OriginalSource as DependencyObject;
-                    if(hit==table)hit=table.InputHitTest(point) as DependencyObject;
-                    if(clicked==null || HitCell(hit)!=cell || Math.Abs(point.X-pressPoint.X)>SystemParameters.MinimumHorizontalDragDistance ||
-                        Math.Abs(point.Y-pressPoint.Y)>SystemParameters.MinimumVerticalDragDistance)return;
-                    e.Handled=true;
-                    Dispatcher.InvokeAsync(()=>{
-                        if(!cell.IsLoaded || !ReferenceEquals(cell.DataContext,clicked) ||
-                            ItemsControl.ContainerFromElement(table,cell) is not DataGridRow row)return;
-                        table.CurrentCell=new DataGridCellInfo(clicked,cell.Column);
-                        OpenActions(row,PlacementMode.MousePoint,cellValue:FieldCopy.ValueAt(cell));
-                    },System.Windows.Threading.DispatcherPriority.Input);
-                }),true);
-                table.ContextMenuOpening+=(_,e)=>{
-                    if(e.CursorLeft<0 && table.SelectedItem!=null && table.ItemContainerGenerator.ContainerFromItem(table.SelectedItem) is DataGridRow row){
-                        e.Handled=true;OpenActions(row,PlacementMode.Bottom,cellValue:FieldCopy.CurrentCellValue(table));
-                    }else if(HitCell(e.OriginalSource as DependencyObject)!=null)e.Handled=true;
-                };
-                table.PreviewKeyDown+=(_,e)=>{
-                    if(e.Key==Key.Enter && table.SelectedItem!=null && table.ItemContainerGenerator.ContainerFromItem(table.SelectedItem) is DataGridRow row){
-                        e.Handled=true;OpenActions(row,PlacementMode.Bottom);
-                    }
-                };
             }else{
                 table.ItemsSource=rows.Select(e=>new TransferRow(e,null,e.Title,"",originals.GetValueOrDefault(e.Id,e.Amount),e.Amount,string.Join("، ",A.TransferPreparation.Issues(e)))).ToArray();
                 info.Text="عدد الجهات والبنود　"+rows.Length+"　·　مجموع المجموعة　"+Arabic.Money(rows.Sum(e=>e.Amount));
             }
+            void OpenActions(DataGridRow row,PlacementMode placement,Button? trigger=null,string? cellValue=null){
+                if(row.Item is not TransferRow transferRow || ItemsControl.ItemsControlFromItemContainer(row)!=table)return;
+                table.SelectedItem=row.Item;
+                var menu=new ContextMenu{FlowDirection=FlowDirection.RightToLeft,PlacementTarget=row,Placement=placement};
+                var book=transferRow.Book;
+                if(book!=null && book.Id!="entry_only"){
+                    MenuAction(menu,"معاينة الكتاب",()=>PreviewBook(book),!book.NeedsLink);
+                    MenuAction(menu,"تصدير الكتاب",()=>{CheckSource();OpenIndividual(s,plan,batch,held,book,BookCommand.Export);},!book.NeedsLink);
+                    if(book.Id=="split")
+                        MenuAction(menu,"تعديل وتصدير كتاب هذه الدفعة",()=>{CheckSource();OpenIndividual(s,plan,batch,held,book,BookCommand.EditForExport);});
+                    else MenuAction(menu,"تعديل الكتاب",()=>{CheckSource();OpenIndividual(s,plan,batch,held,book,BookCommand.Edit);});
+                }
+                if(batch==null && book!=null && LinkableBooks.Contains(book.Id))
+                    MenuAction(menu,"ربط جهة بالكتاب",()=>LinkBook(s,book,rows,book.Entry));
+                if(batch==null && book?.Entry is {} entry && entry.Id.StartsWith("deduction|"))
+                    MenuAction(menu,"ربط الجهة بكتاب",()=>ChooseBookForEntry(s,entry,rows));
+                if(batch==null && book is {Id:"entry_only",Entry:{Account:not null} candidate} && A.TransferPreparation.Issues(candidate).Count==0)
+                    MenuAction(menu,"إنشاء كتاب لهذه الجهة",()=>{CheckSource();CreateBeneficiaryLetter(s,plan,candidate);});
+                if(batch==null && transferRow.Entry is {} linkedEntry &&
+                    accountLinks.TryGetValue(A.TransferPreparation.AccountLinkKey(linkedEntry),out var linked))
+                    MenuAction(menu,"فك ربط الحساب",()=>{CheckSource();UnlinkAccount(s,linkedEntry,linked,route);});
+                if(!held && transferRow.Entry is {} accountEntry)
+                    MenuAction(menu,batch==null?"تعديل الحساب وربط الجهة":"حساب الجهة للتحويلات اللاحقة",()=>{
+                        var live=batch==null?plan:A.TransferPreparation.Prepare(s,month);
+                        TransferAccounts(s,live,live.Entries.SingleOrDefault(e=>e.Id==accountEntry.Id),batch!=null);
+                    });
+                FieldCopy.AddCellAction(menu,cellValue,row);
+                if(menu.Items.Count==0)return;
+                row.ContextMenu=menu;
+                menu.Closed+=(_,_)=>{if(ReferenceEquals(row.ContextMenu,menu))row.ClearValue(ContextMenuProperty);};
+                DeskOptionsButton.Open(menu,trigger);
+            }
+            DeskOptionsButton.AddTo(table,(row,anchor)=>OpenActions(row,PlacementMode.Bottom,anchor));
+            DataGridCell? pressedCell=null;
+            TransferRow? pressedItem=null;
+            Point pressPoint=default;
+            DataGridCell? HitCell(DependencyObject? hit){
+                for(var element=hit;element!=null && element!=table;element=ElementTree.Parent(element))
+                    if(element is DeskOptionsButton)return null;
+                    else if(element is DataGridCell cell)return cell;
+                return null;
+            }
+            table.AddHandler(Mouse.PreviewMouseDownEvent,new MouseButtonEventHandler((_,e)=>{
+                if(e.ChangedButton!=MouseButton.Right)return;
+                pressPoint=e.GetPosition(table);
+                pressedCell=HitCell(e.OriginalSource as DependencyObject);
+                pressedItem=pressedCell?.DataContext as TransferRow;
+            }),true);
+            table.AddHandler(Mouse.MouseUpEvent,new MouseButtonEventHandler((_,e)=>{
+                if(e.ChangedButton!=MouseButton.Right || pressedCell==null)return;
+                var cell=pressedCell;var clicked=pressedItem;
+                pressedCell=null;pressedItem=null;
+                var point=e.GetPosition(table);
+                var hit=e.OriginalSource as DependencyObject;
+                if(hit==table)hit=table.InputHitTest(point) as DependencyObject;
+                if(clicked==null || HitCell(hit)!=cell || Math.Abs(point.X-pressPoint.X)>SystemParameters.MinimumHorizontalDragDistance ||
+                    Math.Abs(point.Y-pressPoint.Y)>SystemParameters.MinimumVerticalDragDistance)return;
+                e.Handled=true;
+                Dispatcher.InvokeAsync(()=>{
+                    if(!cell.IsLoaded || !ReferenceEquals(cell.DataContext,clicked) ||
+                        ItemsControl.ContainerFromElement(table,cell) is not DataGridRow row)return;
+                    table.CurrentCell=new DataGridCellInfo(clicked,cell.Column);
+                    OpenActions(row,PlacementMode.MousePoint,cellValue:FieldCopy.ValueAt(cell));
+                },System.Windows.Threading.DispatcherPriority.Input);
+            }),true);
+            table.ContextMenuOpening+=(_,e)=>{
+                if(e.CursorLeft<0 && table.SelectedItem!=null && table.ItemContainerGenerator.ContainerFromItem(table.SelectedItem) is DataGridRow row){
+                    e.Handled=true;OpenActions(row,PlacementMode.Bottom,cellValue:FieldCopy.CurrentCellValue(table));
+                }else if(HitCell(e.OriginalSource as DependencyObject)!=null)e.Handled=true;
+            };
+            table.PreviewKeyDown+=(_,e)=>{
+                if(e.Key==Key.Enter && table.SelectedItem!=null && table.ItemContainerGenerator.ContainerFromItem(table.SelectedItem) is DataGridRow row){
+                    e.Handled=true;OpenActions(row,PlacementMode.Bottom);
+                }
+            };
             if(batch!=null){
                 var category=System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(g.ToString());
                 var before=(categoryBefore?.GetValueOrDefault(category)??0)+(branch?batch.Guarantee:0);
@@ -456,6 +463,39 @@ public partial class MainWindow
         });
     }
 
+    void UnlinkAccount(A.BackupSnapshot s,A.TransferEntry entry,string linked,string route){
+        var name=entry.Account?.Entity??s.Accounts.FirstOrDefault(a=>A.PayrollAnalysis.Normalize(a.Entity)==linked)?.Entity??linked;
+        if(!ConfirmForm("فك ربط الحساب","فك الربط",
+            Text("مصدر المبلغ: "+entry.Title),Text("الحساب المرتبط: "+name),
+            Text("سيُعاد تحديد الحساب من اسم المصدر. إذا لم يوجد حساب مطابق، يظهر القيد للمراجعة.")))return;
+        _=Working(()=>store.UnlinkTransferAccount(s,entry,linked),"فُكّ الربط وأُعيد توزيع القيود.",()=>ShowPage(route));
+    }
+
+    async void CreateBeneficiaryLetter(A.BackupSnapshot source,A.TransferSnapshot plan,A.TransferEntry entry){
+        if(entry.Group!=A.TransferGroup.Anbar || entry.Account is not {} account || A.TransferPreparation.Issues(entry).Count!=0)
+            throw new InvalidDataException("راجع بيانات الجهة وحسابها في فرع الأنبار.");
+        var number=string.IsNullOrWhiteSpace(account.Iban)?A.TransferPreparation.LocalAccount(account)!:account.Iban;
+        var defaults=Store.LetterDefaults(source,account.Entity,number);
+        var standard=Builtin(source,"rafidain_group");
+        var formats=new[]{standard}.Concat(Store.LetterLibrary(source)).ToArray();
+        var picker=Choices(new[]{"قالب الكتاب المعتمد"}.Concat(formats.Skip(1).Select(t=>t.Title)).ToArray());
+        picker.SelectedIndex=0;
+        if(!ConfirmForm("إنشاء كتاب لهذه الجهة","فتح المحرّر",Text(entry.Title),Labeled("تنسيق الكتاب",picker,320)))return;
+        var style=formats[picker.SelectedIndex];
+        var book=new A.LetterTemplate{
+            Title=entry.Title,Recipient=account.Branch,Body=A.LetterTemplate.LinkedBody,Account=number,
+            TransferLink=new(account.Entity,account.Branch,entry.Id),Header=style.Header,Number=standard.Number,
+            FirstSigner=style.FirstSigner,SecondSigner=style.SecondSigner,ThirdSigner=style.ThirdSigner,
+            Footer=defaults?.Copies??standard.Footer,Attachments=defaults?.Attachments,
+            BodyAlignment=style.BodyAlignment,BodySpacing=style.BodySpacing,BodyKashida=style.BodyKashida,BodyBold=style.BodyBold,
+            FontSizes=style.FontSizes,SignatureVerticalOffset=style.SignatureVerticalOffset,SignatureHorizontalOffset=style.SignatureHorizontalOffset,
+            OpeningText=style.OpeningText,ClosingText=style.ClosingText
+        };
+        try{
+            await SaveEditedLetter(source,plan.Month,"custom",book,t=>A.TemplateLetterPdf.Custom(t,source,plan.Month,DocumentFonts(),plan),checkPdf:true);
+        }catch(Exception ex){Error(ex);}
+    }
+
     void TransferAccounts(A.BackupSnapshot s,A.TransferSnapshot plan,A.TransferEntry? selected,bool frozen)
     {
         var payer=A.TransferPreparation.Payer(s);var name=new TextBox{Text=payer.Name};var iban=new TextBox{Text=payer.Iban};
@@ -473,7 +513,7 @@ public partial class MainWindow
             if(saved.SelectedItem is A.ExecutionAccount old&&old.Entity!=a.Entity)throw new InvalidDataException("احتفظ باسم الحساب لتعديل بياناته.");
             var group=A.TransferPreparation.Classify(a);if(group==A.TransferGroup.Unresolved||(group==A.TransferGroup.Anbar?A.TransferPreparation.LocalAccount(a)==null:!A.TransferPreparation.ValidIban(a.Iban)||!A.TransferPreparation.ValidSwift(a.Swift)))throw new InvalidDataException("راجع الفرع ورموز الحساب.");
             accounts.RemoveAll(x=>A.PayrollAnalysis.Normalize(x.Entity)==A.PayrollAnalysis.Normalize(a.Entity));accounts.Add(a);
-            if(link.SelectedItem is A.TransferEntry item)links=new(){{item.Id.StartsWith("payroll|")?item.Id[8..]:"deduction|"+A.PayrollAnalysis.Normalize(item.Title),A.PayrollAnalysis.Normalize(a.Entity)}};
+            if(link.SelectedItem is A.TransferEntry item)links=new(){{A.TransferPreparation.AccountLinkKey(item),A.PayrollAnalysis.Normalize(a.Entity)}};
         }
         string who=name.Text,value=iban.Text;_=Working(()=>store.SaveAccounts(s,who,value,accounts,links),"حُفظت الحسابات.",()=>ShowPage(CurrentTransfers));
     }

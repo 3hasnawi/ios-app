@@ -9,7 +9,7 @@ public partial class MainWindow
             [new("ت",5,A.ReportColumnKind.Serial),new("الرتبة",15,A.ReportColumnKind.Text),new("الاسم الكامل",35,A.ReportColumnKind.Text),new("المبلغ",15,A.ReportColumnKind.Amount),new("رقم وتاريخ الاضبارة",28,A.ReportColumnKind.Text)],
             rows.Select((r,i)=>new[]{(i+1).ToString(),r.Rank,r.Name,Arabic.Money(r.Amount),r.Note}).ToArray(),rows.Select(r=>r.Amount).ToArray());
     }
-    record IndividualBook(string Title,string Id,A.TransferEntry? Entry=null)
+    record IndividualBook(string Title,string Id,A.TransferEntry? Entry=null,A.LetterTemplate? Template=null)
     {
         public bool NeedsLink => Entry==null && LinkableBooks.Contains(Id);
     }
@@ -34,7 +34,13 @@ public partial class MainWindow
         }
         if(split==null){
             var linked=books.Select(b=>b.Entry?.Id).ToHashSet();
-            books.AddRange(entities.Where(e=>!linked.Contains(e.Id)).Select(e=>new IndividualBook(e.Title,"entry_only",e)));
+            var templates=Store.LetterLibrary(source).Where(t=>t.TransferLink!=null).ToArray();
+            foreach(var entry in entities.Where(e=>!linked.Contains(e.Id))){
+                var matches=templates.Where(t=>A.TemplateLetterPdf.MatchesBeneficiary(t,entry) &&
+                    (t.TransferLink!.EntryId==entry.Id || t.TransferLink.EntryId==null && transfer.Entries.Count(e=>A.TemplateLetterPdf.MatchesBeneficiary(t,e))==1)).ToArray();
+                if(matches.Length==0)books.Add(new(entry.Title,"entry_only",entry));
+                else books.AddRange(matches.Select(t=>new IndividualBook(t.Title,"beneficiary",entry,t)));
+            }
         }
         if(!held)foreach(var id in new[]{"food_company","food_tax","tax_social","cash_salary","treasury_guarantee","treasury_schools"})
             books.Add(new(BookTitles[id],id));
@@ -54,6 +60,7 @@ public partial class MainWindow
                 sourceName=entry.Title;
                 var notes=A.TransferPreparation.Issues(entry).ToList();
                 if(book.Id=="entry_only")notes.Add("قيد تحويل بلا كتاب منفرد مرتبط");
+                else if(book.Template!=null)notes.Insert(0,"كتاب الجهة");
                 else if(LinkableBooks.Contains(book.Id))notes.Insert(0,"مرتبط بكتاب «"+BookTitles[book.Id]+"»");
                 issue=string.Join("، ",notes);
             }else if(book.NeedsLink)issue="اختر جهة استقطاع الشهر من خيارات الربط";
@@ -97,7 +104,19 @@ public partial class MainWindow
     }
 
     void OpenIndividual(A.BackupSnapshot s,A.TransferSnapshot transfer,ContractBatch? split,bool held,IndividualBook selected,BookCommand command){
-        var (title,id,entity)=selected;
+        var (title,id,entity,_)=selected;
+        if(selected.Template is {} template){
+            byte[] RenderLinked(A.LetterTemplate t)=>A.TemplateLetterPdf.Custom(t,s,transfer.Month,DocumentFonts(),transfer);
+            async Task Edit(){
+                var updated=await SaveEditedLetter(s,transfer.Month,"custom",template,RenderLinked);
+                if(updated!=null){s=updated;template=Store.LetterLibrary(updated).Single(t=>t.Id==template.Id);}
+            }
+            void ExportLinked()=>_=SaveFile(template.Title,"pdf",()=>RenderLinked(template));
+            if(command==BookCommand.Preview)_=PreviewTransferLetter(template.Title,()=>RenderLinked(template),ExportLinked,Edit);
+            else if(command==BookCommand.Edit)EditTransferTemplate(s,transfer.Month,"custom",template);
+            else ExportLinked();
+            return;
+        }
         if(selected.NeedsLink)throw new System.IO.InvalidDataException("اربط جهة التنفيذ بهذا الكتاب أولاً.");
         if(id.StartsWith("treasury_")){TreasuryBook(s,transfer.Month,id,command);return;}
         string marker=(held?"deferred":"current")+"|"+(entity==null?"guarantee":("entity|deductions|"+transfer.Month+"|false|"+entity.Title+"|execution"));

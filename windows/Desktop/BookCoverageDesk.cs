@@ -9,8 +9,8 @@ public partial class MainWindow
     void CoverageDesk(Grid body,Grid metrics,TextBlock footer,A.BackupSnapshot source,string month,ContractBatch? batch,
         A.BankSummary bank,List<IndividualBook> books,A.TransferSnapshot plan,bool hasPayroll)
     {
-        var links=books.Where(b=>b.Entry!=null && LinkableBooks.Contains(b.Id)).GroupBy(b=>b.Entry!.Id)
-            .ToDictionary(g=>g.Key,g=>g.Select(b=>BookTitles[b.Id]).ToArray());
+        var links=books.Where(b=>b.Entry!=null && (b.Template!=null || LinkableBooks.Contains(b.Id))).GroupBy(b=>b.Entry!.Id)
+            .ToDictionary(g=>g.Key,g=>g.Select(b=>b.Template?.Title??BookTitles[b.Id]).ToArray());
         var staleSplit=batch!=null && source.Months.Single(m=>m.Name==month).ImportedAt!=batch.ImportedAt;
         var report=BookCoverage.Calculate(bank,plan,batch,hasPayroll,staleSplit,links);
         var panel=new DockPanel();body.Children.Add(panel);
@@ -20,10 +20,24 @@ public partial class MainWindow
         var table=GridView(("البند / الجهة","Title",1.5),("مبلغ كشف البنك","Expected",1),("الكتاب","Book",1.4),
             ("الشاملة","Current",1),("المؤجلة","Deferred",1),("المتبقي","Difference",1),("المراجعة","Note",1.5));
         panel.Children.Add(table);
+        var missingBooks=books.Where(b=>batch==null && b.Id=="entry_only" && b.Entry?.Account!=null &&
+            A.TransferPreparation.Issues(b.Entry).Count==0).ToDictionary(b=>b.Entry!.Id,b=>b.Entry!);
+        if(missingBooks.Count>0){
+            var create=new FrameworkElementFactory(typeof(Button));
+            create.SetValue(ContentControl.ContentProperty,"إنشاء كتاب");
+            create.SetBinding(UIElement.VisibilityProperty,new System.Windows.Data.Binding("CreateVisibility"));
+            create.SetBinding(FrameworkElement.TagProperty,new System.Windows.Data.Binding("Line.Key"));
+            create.AddHandler(Button.ClickEvent,new RoutedEventHandler((sender,e)=>{
+                if(sender is Button {Tag:string key} && missingBooks.TryGetValue(key,out var entry))
+                    Guard(()=>CreateBeneficiaryLetter(source,plan,entry));
+                e.Handled=true;
+            }));
+            table.Columns.Add(new DataGridTemplateColumn{Header="الإجراء",CellTemplate=new DataTemplate{VisualTree=create}});
+        }
         var all=false;
         void DrawRows(){
             table.ItemsSource=report.Rows.Where(r=>all||r.NeedsReview).Select(r=>new{
-                Line=r,r.Title,Expected=Arabic.Money(r.Expected),Book=string.Join("، ",r.Books),Current=Arabic.Money(r.Current),
+                Line=r,CreateVisibility=missingBooks.ContainsKey(r.Key)?Visibility.Visible:Visibility.Collapsed,r.Title,Expected=Arabic.Money(r.Expected),Book=string.Join("، ",r.Books),Current=Arabic.Money(r.Current),
                 Deferred=Arabic.Money(r.Deferred),Difference=Arabic.Money(r.Difference),Note=string.Join("، ",r.Notes.Distinct())}).ToArray();
             if(table.Items.Count>0)table.SelectedIndex=0;
         }

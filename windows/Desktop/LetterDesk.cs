@@ -103,7 +103,7 @@ public partial class MainWindow
     async void EditTransferTemplate(A.BackupSnapshot s,string month,string kind,A.LetterTemplate? initial=null){
         try{await SaveEditedLetter(s,month,kind,initial);}catch(Exception ex){Error(ex);}
     }
-    async Task<A.BackupSnapshot?> SaveEditedLetter(A.BackupSnapshot s,string month,string kind,A.LetterTemplate? initial=null,Func<A.LetterTemplate,byte[]>? render=null){
+    async Task<A.BackupSnapshot?> SaveEditedLetter(A.BackupSnapshot s,string month,string kind,A.LetterTemplate? initial=null,Func<A.LetterTemplate,byte[]>? render=null,bool checkPdf=false){
         var t=initial??Builtin(s,kind);
         var binding=BookAccount(s,kind,month);
         if(binding!=null)t=t with{Account=A.IndividualAccountCustomization.Read(s,kind)?.Value??binding.Original};
@@ -127,6 +127,7 @@ public partial class MainWindow
         if(edited==null)return null;
         A.BackupSnapshot? saved=null;
         await Working(()=>{
+            if(checkPdf)render!(edited);
             saved=store.SaveLetterTemplate(s,kind=="custom"?null:kind,edited,account:update);
         },"حُفظ القالب ضمن النسخة الاحتياطية.",()=>{
             if(kind=="custom")selectedCustomBook=edited.Id;

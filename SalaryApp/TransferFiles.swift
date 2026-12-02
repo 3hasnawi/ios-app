@@ -11,7 +11,7 @@ nonisolated enum TransferCategory: String, CaseIterable, Identifiable, Codable, 
         case .rafidain: tr("الرافدين · عدا فرع الأنبار", "Rafidain · excluding Anbar branch")
         case .otherBanks: tr("مجموعة رشيد ومصارف أخرى", "Rasheed and other banks group")
         case .anbar: tr("فرع الانبار", "Anbar branch")
-        case .unresolved: tr("جهات تحتاج تصنيفاً", "Entities needing classification")
+        case .unresolved: tr("جهات تحتاج مراجعة", "Entities needing review")
         }
     }
     var icon: String { self == .anbar ? "doc.text" : self == .unresolved ? "exclamationmark.triangle" : "building.columns" }
@@ -335,7 +335,7 @@ struct TransferFilesView: View {
     @ViewBuilder private func categoryRow(_ category: TransferCategory) -> some View {
         let items = entities.filter { $0.category == category }
         NavigationLink {
-            TransferCategoryView(category: category,
+            TransferCategoryView(category: category, revision: draftRevision,
                 allEntities: Binding(get: { entities }, set: { _ in }),
                 accounts: Binding(get: { accounts }, set: { _ in }),
                 month: month?.name ?? "", sourceKey: loadKey, sourceRevision: loadedRevision,
@@ -350,7 +350,10 @@ struct TransferFilesView: View {
         let reviewCount = items.filter { !TransferRules.issues($0).isEmpty }.count
         VStack(alignment: .leading, spacing: 7) {
             Label(category.title, systemImage: category.icon).font(.headline)
-            if linksValid && categoriesValid {
+            if category == .unresolved && linksValid && categoriesValid {
+                Text(tr("حسابات تحتاج تصنيفاً وكتب فرع الأنبار الجديدة", "Unclassified accounts and new Anbar branch letters"))
+                    .font(.subheadline).foregroundStyle(.secondary)
+            } else if linksValid && categoriesValid {
                 Text(tr("\(Num.format(items.count)) جهة · \(Money.format(total))", "\(items.count) entities · \(Money.format(total))"))
                     .font(.subheadline).foregroundStyle(.secondary)
             } else {
@@ -596,6 +599,22 @@ struct TransferAnbarContext {
 
 private struct TransferCategoryView: View {
     let category: TransferCategory
+    let revision: TransferDraftRevision
+    @AppStorage(CustomTransferTemplate.settingsKey) private var library = Data()
+    @AppStorage(TransferLetterEntityLinks.settingsKey) private var bookLinks = Data()
+    @State private var reviewEntries: [TransferEntity] = []
+    @State private var reviewLoaded: ReviewInputs?
+    @State private var pendingUnlink: TransferEntity?
+    private struct ReviewInputs: Equatable {
+        let revision: TransferDraftRevision
+        let links: Data
+        let library: Data
+        let entries: [String]
+        let split: Bool
+    }
+    private var reviewInputs: ReviewInputs {
+        ReviewInputs(revision: revision, links: bookLinks, library: library, entries: allEntities.map(\.id), split: splitActive)
+    }
     @Binding var allEntities: [TransferEntity]
     @Binding var accounts: [SavedExecutionAccount]
     let month: String
@@ -651,7 +670,7 @@ private struct TransferCategoryView: View {
         List {
             Section {
                 LabeledContent(tr("الشهر", "Month"), value: month)
-                if !splitActive && sourceIsCurrent && linksValidHere && categoriesValidHere {
+                if category != .unresolved && !splitActive && sourceIsCurrent && linksValidHere && categoriesValidHere {
                     LabeledContent(category == .anbar ? tr("عدد جهات الاستقطاع", "Deduction entities") : tr("عدد الجهات", "Entities"), value: Num.format(entities.count))
                     LabeledContent(category == .anbar ? tr("مجموع جهات الاستقطاع", "Deduction entity total") : tr("المجموع", "Total"), value: Money.format(entities.reduce(0) { $0 + $1.group.total }))
                 }
@@ -704,10 +723,24 @@ private struct TransferCategoryView: View {
                     if allIssues > 0 { Text(tr("عالج بيانات الجهات المعلّمة قبل التصدير.", "Resolve flagged entities before exporting.")).font(.footnote).foregroundStyle(.secondary) }
                 }
             }
+            if category == .unresolved && reviewLoaded == reviewInputs && !reviewEntries.isEmpty {
+                Section(tr("جهات فرع الأنبار بلا كتاب", "Anbar beneficiaries without a letter")) {
+                    ForEach(reviewEntries) { entry in
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text(entry.group.title)
+                                Text(Money.format(entry.group.total)).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            CreateEntityLetterButton(entry: entry, month: month, revision: revision)
+                        }
+                    }
+                }
+            }
             if category == .unresolved {
                 Section {
                     if unresolved.isEmpty {
-                        Text(tr("لا توجد جهات تحتاج تصنيفاً.", "No entities need classification.")).foregroundStyle(.secondary)
+                        Text(tr("لا توجد جهات مجهولة المصرف.", "All banks are identified.")).foregroundStyle(.secondary)
                     }
                     ForEach(unresolved) { entity in
                         VStack(alignment: .leading, spacing: 7) {
@@ -724,6 +757,7 @@ private struct TransferCategoryView: View {
                             }
                             Button(tr("ربط حساب الجهة", "Link beneficiary account"), systemImage: "link") { beginLink(entity) }
                                 .disabled(!sourceIsCurrent || !linksValidHere || !categoriesValidHere)
+                            unlinkAction(entity)
                             ForEach(TransferRules.issues(entity), id: \.self) { issue in Text(issue).font(.caption).foregroundStyle(.orange) }
                         }.padding(.vertical, 5)
                     }
@@ -753,6 +787,19 @@ private struct TransferCategoryView: View {
             }
         }
         .navigationTitle(category.title).navigationBarTitleDisplayMode(.inline)
+        .task(id: reviewInputs) {
+            guard category == .unresolved, !splitActive else { return }
+            let inputs = reviewInputs, entries = allEntities
+            do {
+                let missing = try await Task.detached(priority: .userInitiated) {
+                    let covered = try TransferBookCoverage.individualBooks(entries, revision: inputs.revision, saved: inputs.links, library: inputs.library)
+                    return entries.filter { $0.category == .anbar && $0.account != nil && covered[$0.id] == nil && TransferRules.issues($0).isEmpty }
+                }.value
+                guard !Task.isCancelled, reviewInputs == inputs else { return }
+                reviewEntries = missing
+                reviewLoaded = inputs
+            } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+        }
         .sheet(item: $linkEntity) { entity in
             NavigationStack {
                 TransferAccountLinkPicker(entity: entity, accounts: accounts,
@@ -805,6 +852,31 @@ private struct TransferCategoryView: View {
         .navigationTitle(tr("الجهات", "Entities"))
         .navigationBarTitleDisplayMode(.inline)
     }
+    private func explicitAccount(for entity: TransferEntity) -> String? {
+        let key = entity.payrollRecipient ?? TransferAccountLinks.sourceKey(entity.group.title)
+        return (try? TransferAccountLinks.decode(currentPayrollLinks))?[key]
+    }
+    @ViewBuilder private func unlinkAction(_ entity: TransferEntity) -> some View {
+        if !splitActive, explicitAccount(for: entity) != nil {
+            Button(tr("فك ربط الحساب", "Unlink account"), systemImage: "link.badge.minus") {
+                linkMappingsSnapshot = currentPayrollLinks
+                pendingUnlink = entity
+            }
+            .disabled(!sourceIsCurrent)
+            .confirmationDialog(tr("فك ربط الحساب؟", "Unlink this account?"), isPresented: Binding(
+                get: { pendingUnlink?.id == entity.id }, set: { if !$0 { pendingUnlink = nil } }
+            ), titleVisibility: .visible) {
+                Button(tr("فك الربط", "Unlink"), role: .destructive) {
+                    guard sourceIsCurrent, linkMappingsSnapshot == currentPayrollLinks, explicitAccount(for: entity) != nil,
+                          setTransferAccount(entity, nil) else { error = tr("تغيّر الربط. افتح الجهة من جديد.", "The link changed. Reopen the beneficiary."); return }
+                }
+            } message: {
+                Text(tr("مصدر المبلغ: ", "Amount source: ") + entity.group.title + "\n" +
+                     tr("الحساب المرتبط: ", "Linked account: ") + (entity.account?.entity ?? explicitAccount(for: entity) ?? "") + "\n" +
+                     tr("سيُعاد تحديد الحساب من اسم المصدر.", "The account will be matched again using the source name."))
+            }
+        }
+    }
     @ViewBuilder private func entityDetails(_ entity: TransferEntity) -> some View {
         if let account = entity.account {
             if entity.payrollRecipient == nil && ArabicText.normalize(account.entity) != ArabicText.normalize(entity.group.title) {
@@ -828,6 +900,7 @@ private struct TransferCategoryView: View {
             Text(tr("لم يُعثر على الحساب؛ اربط جهة الاستقطاع بحساب محفوظ أو استورد حسابها.", "No account found; link this deduction entity to a saved account or import it."))
                 .font(.caption).foregroundStyle(.orange)
         }
+        unlinkAction(entity)
         if !entity.isDirectAnbarBank {
             Button(tr("ربط حساب الجهة", "Link beneficiary account"), systemImage: "link") { beginLink(entity) }
                 .disabled(!sourceIsCurrent || !linksValidHere || !categoriesValidHere)

@@ -49,6 +49,9 @@ public static class TransferPreparation
         var bic = value.Trim().ToUpperInvariant();
         return bic.Length is 8 or 11 && bic.Take(6).All(c => c is >= 'A' and <= 'Z') && bic.Skip(6).All(char.IsAsciiLetterOrDigit);
     }
+    public static string AccountLinkKey(TransferEntry entry) => entry.Id.StartsWith("payroll|",StringComparison.Ordinal)
+        ? entry.Id[8..] : "deduction|"+PayrollAnalysis.Normalize(entry.Title);
+
     public static TransferGroup Classify(ExecutionAccount? account)
     {
         if (account is null) return TransferGroup.Unresolved;

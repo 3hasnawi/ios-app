@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 import Foundation
 
 enum LinkedLetterTransfers {
@@ -65,5 +66,104 @@ struct LinkedTransferLettersSection: View {
                 }
             }
         }
+    }
+}
+
+struct CreateEntityLetterButton: View {
+    let entry: TransferEntity
+    let month: String
+    let revision: TransferDraftRevision
+    @Query private var months: [PayrollMonth]
+    @AppStorage(CustomTransferTemplate.settingsKey) private var library = Data()
+    @AppStorage(TransferLetterEntityLinks.settingsKey) private var bookLinks = Data()
+    @State private var editing: CustomTransferTemplate?
+    @State private var choosing = false
+    @State private var formats: [CustomTransferTemplate] = []
+    @State private var openingLibrary = Data()
+    @State private var openingLinks = Data()
+    @State private var error: String?
+
+    var body: some View {
+        Button(tr("إنشاء كتاب", "Create letter"), systemImage: "doc.badge.plus") {
+            do {
+                formats = try CustomTransferTemplate.decode(library)
+                openingLibrary = library
+                openingLinks = bookLinks
+                choosing = true
+            } catch { self.error = error.localizedDescription }
+        }
+        .buttonStyle(.borderless)
+        .confirmationDialog(tr("تنسيق الكتاب", "Letter format"), isPresented: $choosing, titleVisibility: .visible) {
+            Button(tr("قالب الكتاب المعتمد", "Standard letter template")) { start(nil) }
+            ForEach(formats) { style in Button(style.title) { start(style) } }
+        }
+        .sheet(item: $editing) { book in
+            NavigationStack {
+                CustomTransferTemplateEditor(template: book, monthName: month) { edited in
+                    guard library == openingLibrary, bookLinks == openingLinks,
+                          !BackupManager.shared.isWorking, !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting,
+                          try ContractTransferArchive.read(UserDefaults.standard.data(forKey: ContractTransferArchive.key) ?? Data()).activeRecord(for: month) == nil,
+                          let link = edited.transferLink, link.entryId == LinkedLetterTransfers.sourceID(entry),
+                          LinkedLetterTransfers.matches(edited, entry) else { throw TransferWordDraftGenerator.Failure.sourceChanged }
+                    guard let period = months.first(where: { $0.name == month }) else { throw TransferWordDraftGenerator.Failure.sourceChanged }
+                    let latest = try await LinkedLetterTransfers.entries(period)
+                    let match = try LinkedLetterTransfers.resolve(edited, in: latest)
+                    guard match.id == entry.id, match.category == .anbar, match.group.total == entry.group.total else {
+                        throw TransferWordDraftGenerator.Failure.sourceChanged
+                    }
+                    try edited.validate()
+                    let pdf = try await CustomLetterDocument.make(edited, month: period, monthName: month, phase: .current)
+                    defer { try? FileManager.default.removeItem(at: pdf.deletingLastPathComponent()) }
+                    guard library == openingLibrary, bookLinks == openingLinks, !BackupManager.shared.isWorking,
+                          !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting,
+                          (UserDefaults.standard.data(forKey: "transferPayrollAccountLinks") ?? Data()) == revision.payrollLinks,
+                          (UserDefaults.standard.data(forKey: ExecutionAccountStore.storageKey) ?? Data()) == revision.accounts,
+                          try ContractTransferArchive.read(UserDefaults.standard.data(forKey: ContractTransferArchive.key) ?? Data()).activeRecord(for: month) == nil
+                    else { throw TransferWordDraftGenerator.Failure.sourceChanged }
+                    library = try CustomTransferTemplate.saving(edited, in: library)
+                    BackupManager.shared.markSettingChanged(CustomTransferTemplate.settingsKey)
+                    editing = nil
+                }
+            }
+        }
+        .alert(tr("تعذّر إنشاء الكتاب", "Could not create letter"), isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            Button(tr("حسناً", "OK"), role: .cancel) {}
+        } message: { Text(error ?? "") }
+    }
+
+    private func start(_ selected: CustomTransferTemplate?) {
+        do {
+            guard entry.category == .anbar, let account = entry.account, TransferRules.issues(entry).isEmpty,
+                  library == openingLibrary, bookLinks == openingLinks else { throw TransferWordDraftGenerator.Failure.sourceChanged }
+            let settings = try revision.customization.isEmpty ? TransferLetterCustomizationStore() :
+                JSONDecoder().decode(TransferLetterCustomizationStore.self, from: revision.customization)
+            let common = settings.effective(for: "rafidain_group")
+            let style = selected ?? common.letterTemplate
+            var form = CustomTransferTemplate()
+            form.title = entry.group.title
+            form.header = style?.header ?? common.header ?? "جمهورية العراق\nوزارة الداخلية\nقيادة شرطة محافظة الأنبار\nقسم الحسابات"
+            form.number = common.letterTemplate?.number ?? common.fixedNumber ?? RefundLetterSettings.fixedNumber
+            form.subject = "تحويل مبلغ"
+            form.recipient = account.branch
+            form.account = account.iban.isEmpty ? (account.localAccount ?? "") : account.iban
+            form.transferLink = .init(entity: account.entity, branch: account.branch, entryId: LinkedLetterTransfers.sourceID(entry))
+            form.body = CustomTransferTemplate.linkedBody
+            let profile = try CustomTransferTemplate.defaults(entity: account.entity, account: form.account, data: library)
+            form.footer = profile?.copies ?? common.letterTemplate?.footer ?? common.footer ?? RefundLetterSettings.copiesTo
+            form.attachments = profile?.attachments
+            form.firstSigner = style?.firstSigner ?? common.committeeFirst ?? ""
+            form.secondSigner = style?.secondSigner ?? common.committeeSecond ?? ""
+            form.thirdSigner = style?.thirdSigner ?? common.committeeThird ?? ""
+            form.fontSizes = style?.fontSizes
+            form.bodyBold = style?.bodyBold
+            form.bodySpacing = style?.bodySpacing
+            form.bodyKashida = style?.bodyKashida
+            form.bodyAlignment = style?.bodyAlignment
+            form.signatureHorizontalOffset = style?.signatureHorizontalOffset
+            form.signatureVerticalOffset = style?.signatureVerticalOffset
+            form.openingText = style?.openingText
+            form.closingText = style?.closingText
+            editing = form
+        } catch { self.error = error.localizedDescription }
     }
 }
