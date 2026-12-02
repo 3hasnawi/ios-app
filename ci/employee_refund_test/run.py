@@ -77,7 +77,7 @@ with tempfile.TemporaryDirectory() as tmp:
                        + "enum PerfLog { static func record(_ name: String, since: Date) {} }\n")
     # يغطّي فحص التطبيق الكامل المحرر الفعلي؛ هنا نعزل شاشة الإعادات عن قاعدة الرواتب.
     editor = work / "EditorInterface.swift"
-    editor.write_text("import SwiftUI\n" + section("CustomTransferTemplatesView.swift", "struct CustomTransferTemplateEditor: View", "    private var payrollNames:")
+    editor.write_text("import SwiftUI\n" + section("CustomTransferTemplatesView.swift", "struct CustomTransferTemplateEditor: View", "    private var accounts:")
                       + "    var body: some View { EmptyView() }\n}\n")
     header = editor.read_text().replace("import SwiftUI", "import SwiftUI\nenum ContractTransferPhase { case current, deferred }")
     editor.write_text(header[:header.index("    @Environment")] + "    @State private var template: CustomTransferTemplate\n"

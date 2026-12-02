@@ -26,8 +26,10 @@ public partial class MainWindow
             else if(BookTitles.ContainsKey(kind))A.IndividualLetterBody.Validate(kind,result.Body);
             extra?.Invoke(result);
         }
-        var dialog=new LetterWindow(t,kind,s,month,account,Validate,render??(draft=>A.TemplateLetterPdf.LayoutPreview(draft,month,DocumentFonts(),includeAccount:kind=="custom",linkedEntry:draft.TransferLink==null?null:A.TemplateLetterPdf.LinkedEntry(draft,month,store.LetterTransfers(s,month)))),()=>store.LetterTransfers(s,month)){Owner=this};
-        if(render==null)dialog.PreviewCaption="معاينة تنسيق القالب";
+        var plan=new Lazy<A.TransferSnapshot>(()=>store.LetterTransfers(s,month));
+        var source=new Lazy<A.BackupSnapshot>(()=>Store.CustomBookData(s,month,t.Source));
+        byte[] Custom(A.LetterTemplate book)=>A.TemplateLetterPdf.Custom(book,book.TransferLink==null?source.Value:s,month,DocumentFonts(),book.TransferLink==null?null:plan.Value);
+        var dialog=new LetterWindow(t,kind,s,account,Validate,render??Custom){Owner=this};
         return dialog.ShowDialog()==true?dialog.Result:null;
     }
     Guid? selectedCustomBook;
@@ -101,7 +103,7 @@ public partial class MainWindow
     async void EditTransferTemplate(A.BackupSnapshot s,string month,string kind,A.LetterTemplate? initial=null){
         try{await SaveEditedLetter(s,month,kind,initial);}catch(Exception ex){Error(ex);}
     }
-    async Task<A.BackupSnapshot?> SaveEditedLetter(A.BackupSnapshot s,string month,string kind,A.LetterTemplate? initial=null){
+    async Task<A.BackupSnapshot?> SaveEditedLetter(A.BackupSnapshot s,string month,string kind,A.LetterTemplate? initial=null,Func<A.LetterTemplate,byte[]>? render=null){
         var t=initial??Builtin(s,kind);
         var binding=BookAccount(s,kind,month);
         if(binding!=null)t=t with{Account=A.IndividualAccountCustomization.Read(s,kind)?.Value??binding.Original};
@@ -111,7 +113,7 @@ public partial class MainWindow
             t=t with{Account=A.LetterReferencePack.IndividualAccount(refs,"tax_social",A.TransferPreparation.Payer(s).Iban)??""};
         }
         A.IndividualAccountOverride? update=null;
-        var edited=EditLetter(t,kind,s,month,kind=="custom"||binding!=null||treasury,extra:draft=>{
+        var edited=EditLetter(t,kind,s,month,kind=="custom"||binding!=null||treasury,render,extra:draft=>{
             if(treasury&&draft.Account.Length>0&&(!A.TransferPreparation.ValidIban(draft.Account)||draft.Account==A.TransferPreparation.Payer(s).Iban))throw new InvalidDataException("راجع آيبان حساب الخزينة.");
             if(binding!=null){
                 string value=A.TransferPreparation.NormalizeAccount(draft.Account);

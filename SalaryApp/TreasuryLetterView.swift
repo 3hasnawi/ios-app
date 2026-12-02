@@ -119,7 +119,7 @@ struct TreasuryLetterView: View {
                             closePreview()
                         }
                     }) {
-                        NavigationStack { UnifiedBuiltInLetterTemplate(bookID: templateID, title: title, month: monthName) }
+                        NavigationStack { UnifiedBuiltInLetterTemplate(bookID: templateID, title: title, month: monthName, render: editorPDF) }
                     }
                 }
             }
@@ -182,7 +182,7 @@ struct TreasuryLetterView: View {
             Section(tr("بيانات الكتاب والتواقيع", "Letter details and signatures")) {
                 if kind == .guarantee { TextField(tr("سبب التضمين في متن الكتاب", "Reason in the letter"), text: $guaranteeReason, axis: .vertical).lineLimit(2...5) }
                 NavigationLink {
-                    UnifiedBuiltInLetterTemplate(bookID: templateID, title: title, month: monthName)
+                    UnifiedBuiltInLetterTemplate(bookID: templateID, title: title, month: monthName, render: editorPDF)
                 } label: { Label(tr("قالب الكتاب", "Letter template"), systemImage: "slider.horizontal.3") }
                 if savedTemplate == nil {
                     Text(tr("افتح قالب الكتاب لضبط الترويسة والتواقيع والمتن.", "Open the letter template to configure the header, signatures and body.")).font(.footnote).foregroundStyle(.secondary)
@@ -273,6 +273,30 @@ struct TreasuryLetterView: View {
         if let preview { try? FileManager.default.removeItem(at: preview.deletingLastPathComponent()) }
         preview = nil
     }
+    private func editorPDF(_ style: TransferLetterCustomization) async throws -> URL {
+        guard let template = style.letterTemplate else { throw TreasuryLetterRules.Failure.incomplete }
+        let account = template.account.isEmpty ? beneficiaryIBAN : template.account
+        let draft = try TreasuryLetterDraft.make(kind: kind, monthName: monthName, payerIBAN: payerIBAN, beneficiaryIBAN: account,
+            header: header, number: number, firstSigner: firstSigner, secondSigner: secondSigner, thirdSigner: thirdSigner,
+            guaranteeReason: guaranteeReason, firstRows: firstRows, secondRows: secondRows, notes: notes, template: template)
+        return try await writeLetter(blocks: draft.blocks, required: draft.required, template: template)
+    }
+    private func writeLetter(blocks: [TransferWordDocument.Block], required: [String], template: CustomTransferTemplate?) async throws -> URL {
+        let worker = Task.detached(priority: .userInitiated) {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("treasury-letter-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let url = dir.appendingPathComponent("كتاب الخزينة.pdf")
+            do {
+                try TransferAdaptivePDF.write(blocks: blocks, destination: url, sakkalBold: nil, group: false,
+                    signatureOffset: template?.signatureVerticalOffset ?? 0, verifyNumericTableCells: true,
+                    signatureHorizontalOffset: template?.signatureHorizontalOffset ?? 0, template: template)
+                guard let document = PDFDocument(url: url), document.pageCount == 1 else { throw TreasuryLetterRules.Failure.pageCount }
+                try TransferAdaptivePDF.verify(url, required: required)
+                return url
+            } catch { try? FileManager.default.removeItem(at: dir); throw error }
+        }
+        return try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
+    }
     private func prepare() {
         guard isReady, !working, !BackupManager.shared.isWorking, !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting else { return }
         do {
@@ -289,20 +313,7 @@ struct TreasuryLetterView: View {
                 defer { working = false }
                 var temporary: URL?
                 do {
-                    let worker = Task.detached(priority: .userInitiated) {
-                        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("treasury-letter-\(UUID().uuidString)", isDirectory: true)
-                        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                        let url = dir.appendingPathComponent("كتاب الخزينة.pdf")
-                        do {
-                            try TransferAdaptivePDF.write(blocks: blocks, destination: url, sakkalBold: nil, group: false,
-                                signatureOffset: template?.signatureVerticalOffset ?? 0, verifyNumericTableCells: true,
-                                signatureHorizontalOffset: template?.signatureHorizontalOffset ?? 0, template: template)
-                            guard let document = PDFDocument(url: url), document.pageCount == 1 else { throw TreasuryLetterRules.Failure.pageCount }
-                            try TransferAdaptivePDF.verify(url, required: required)
-                            return url
-                        } catch { try? FileManager.default.removeItem(at: dir); throw error }
-                    }
-                    let url = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
+                    let url = try await writeLetter(blocks: blocks, required: required, template: template)
                     temporary = url
                     guard !Task.isCancelled, key == loadKey, payerSnapshot == payerIBAN, accountSnapshot == beneficiaryIBAN, customizationData == settings,
                           !BackupManager.shared.isWorking, !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting else { throw TreasuryLetterRules.Failure.sourceChanged }

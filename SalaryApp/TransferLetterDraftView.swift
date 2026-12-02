@@ -154,7 +154,7 @@ struct TransferLetterDraftView: View {
             Section {
                 NavigationLink {
                     UnifiedBuiltInLetterTemplate(bookID: kind.rawValue, title: kind.title, month: month, entityTitle: selectedEntity?.group.title,
-                        entityAccount: entityAccountForSettings, entityAccountKey: selectedEntity?.account?.key)
+                        entityAccount: entityAccountForSettings, entityAccountKey: selectedEntity?.account?.key, render: editorPDF)
                 } label: {
                     Label(tr("قالب الكتاب", "Letter template"), systemImage: "slider.horizontal.3")
                 }
@@ -322,7 +322,7 @@ struct TransferLetterDraftView: View {
                         NavigationStack {
                             UnifiedBuiltInLetterTemplate(bookID: kind.rawValue, title: kind.title, month: month,
                                 entityTitle: selectedEntity?.group.title, entityAccount: entityAccountForSettings,
-                                entityAccountKey: selectedEntity?.account?.key)
+                                entityAccountKey: selectedEntity?.account?.key, render: editorPDF)
                         }
                     }
                     .sheet(isPresented: $showWordCSV) {
@@ -420,6 +420,33 @@ struct TransferLetterDraftView: View {
             guard !Task.isCancelled, current else { return }
             selectionNotice = tr("تعذّر تحديد الجهة من مرجع الكتاب؛ اختر الجهة وراجع الحساب.", "The letter reference could not identify the beneficiary; choose it and review the account.")
         }
+    }
+    private func editorPDF(_ style: TransferLetterCustomization) async throws -> URL {
+        guard current else { throw TransferWordDraftGenerator.Failure.sourceChanged }
+        let data = preparedFigures, entries = entities, entity = selectedEntity, refs = references
+        let links = sourceLinks, payer = payerName, iban = payerIBAN, font = boldFont, choice = kind, period = month
+        let container = SharedModel.container
+        return try await Task.detached(priority: .userInitiated) {
+            var plan: TransferIndividualPlan?
+            var cash: TransferCashList?
+            if choice.requiresEntity {
+                guard let entity else { throw TransferWordDraftGenerator.Failure.incomplete }
+                let rows = try await ReportEngine(modelContainer: container).rows(for: entity.group)
+                let type: TransferIndividualPlan.Kind = switch choice {
+                case .ramadi: .ramadi
+                case .housing: .housing
+                case .water: .water
+                default: .rafidainAnbar
+                }
+                plan = try TransferIndividualPlan(kind: type, group: entity.group, rows: rows, missingAmounts: entity.missingAmounts)
+            } else if choice == .cash {
+                cash = try await TransferCashListEngine(modelContainer: container).list(month: period)
+            }
+            try Task.checkCancellation()
+            return try TransferWordDraftGenerator.make(bookID: choice.rawValue, figures: data, entities: entries, entity: entity,
+                individualPlan: plan, cashList: cash, references: refs, accountLinks: links, payerName: payer, payerIBAN: iban,
+                customization: style, sakkalBold: font.isEmpty ? nil : font, adaptivePDF: true).letter
+        }.value
     }
     private func prepareWord() {
         guard current, !working else { return }

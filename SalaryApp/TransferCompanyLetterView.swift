@@ -54,7 +54,7 @@ struct TransferCompanyLetterView: View {
             }
             Section {
                 NavigationLink {
-                    UnifiedBuiltInLetterTemplate(bookID: "food_company", title: tr("شركة عراق الجوال", "Iraq Al-Jawwal Company"), month: figures.month)
+                    UnifiedBuiltInLetterTemplate(bookID: "food_company", title: tr("شركة عراق الجوال", "Iraq Al-Jawwal Company"), month: figures.month, render: editorPDF)
                 } label: {
                     Label(tr("قالب الكتاب", "Letter template"), systemImage: "slider.horizontal.3")
                 }
@@ -133,13 +133,22 @@ struct TransferCompanyLetterView: View {
                         }
                     }) {
                         NavigationStack {
-                            UnifiedBuiltInLetterTemplate(bookID: "food_company", title: tr("شركة عراق الجوال", "Iraq Al-Jawwal Company"), month: figures.month)
+                            UnifiedBuiltInLetterTemplate(bookID: "food_company", title: tr("شركة عراق الجوال", "Iraq Al-Jawwal Company"), month: figures.month, render: editorPDF)
                         }
                     }
                 }
             }
         }
         .onDisappear { generation?.cancel() }
+    }
+    private func editorPDF(_ style: TransferLetterCustomization) async throws -> URL {
+        guard sourceIsCurrent else { throw TransferWordDraftGenerator.Failure.sourceChanged }
+        let data = figures, refs = references, iban = payerIBAN, font = currentBoldFont
+        return try await Task.detached(priority: .userInitiated) {
+            try TransferWordDraftGenerator.make(bookID: "food_company", figures: data, entities: [], entity: nil,
+                individualPlan: nil, cashList: nil, references: refs, accountLinks: Data(), payerName: "", payerIBAN: iban,
+                customization: style, sakkalBold: font.isEmpty ? nil : font, adaptivePDF: true).letter
+        }.value
     }
     private func prepareWord() {
         guard sourceIsCurrent, !working else { return }

@@ -18,8 +18,8 @@ public static class TemplateLetterPdf
     }
     public static string[] Items(BackupSnapshot s,string month)=>Summary(s,month).Where(p=>p.Value.Total!=0).Select(p=>p.Key).Order().ToArray();
     public static long Whole(decimal value)=>value>0&&value<=9_007_199_254_740_991m&&value==decimal.Truncate(value)?checked((long)value):throw new InvalidDataException("المبلغ يجب أن يكون عدداً صحيحاً موجباً.");
-    public static byte[] LayoutPreview(LetterTemplate t,string month,LetterFonts fonts,bool includeAccount=false,TransferEntry? linkedEntry=null){
-        string Or(string? s,string hint)=>string.IsNullOrWhiteSpace(s)?hint:LetterTemplate.FormatNumbers(s);
+    public static byte[] LayoutPreview(LetterTemplate t,string month,LetterFonts fonts,bool includeAccount=false,TransferEntry? linkedEntry=null,bool original=false){
+        string Or(string? s,string hint)=>string.IsNullOrWhiteSpace(s)?(original?"":hint):LetterTemplate.FormatNumbers(s);
         string Signer(string s){
             var parts=s.Trim().Split('\n');
             if(parts.Length==1)return s;
@@ -28,7 +28,7 @@ public static class TemplateLetterPdf
         }
         bool noSigners=new[]{t.FirstSigner,t.SecondSigner,t.ThirdSigner}.All(string.IsNullOrWhiteSpace);
         var preview=t with{Header=Or(t.Header,"الترويسة"),Number=Or(t.Number,"العدد"),Recipient=Or(t.Recipient,"الجهة المرسل إليها"),Subject=Or(t.Subject,"الموضوع"),
-            FirstSigner=noSigners?"التوقيع":Signer(t.FirstSigner),SecondSigner=Signer(t.SecondSigner),ThirdSigner=Signer(t.ThirdSigner),Footer=Or(t.Footer,"نسخة منه إلى")};
+            FirstSigner=noSigners && !original?"التوقيع":Signer(t.FirstSigner),SecondSigner=Signer(t.SecondSigner),ThirdSigner=Signer(t.ThirdSigner),Footer=Or(t.Footer,"نسخة منه إلى")};
         int key=string.IsNullOrWhiteSpace(month)&&string.IsNullOrWhiteSpace(t.BodyMonth)?0:LetterDates.BodyKey(month,t.BodyMonth);
         string body=System.Text.RegularExpressions.Regex.Replace(Or(t.Body,"متن الكتاب"),@"\{\{([^{}]+)\}\}",m=>m.Groups[1].Value switch{
             "الشهر" when key!=0=>AdaptiveLetterPdf.MonthName(key%100),
@@ -38,7 +38,7 @@ public static class TemplateLetterPdf
             "المستفيد" when t.TransferLink!=null=>t.TransferLink.Entity,
             "المصرف والفرع" when t.TransferLink!=null=>t.TransferLink.Branch,
             "الحساب" when includeAccount&&!string.IsNullOrWhiteSpace(t.Account)=>t.Account,
-            var field=>"«"+field+"»"});
+            var field=>original?m.Value:"«"+field+"»"});
         return Document(preview,body,fonts,null,[],fitFooterWritingSpace:true);
     }
     public static bool MatchesBeneficiary(LetterTemplate t,TransferEntry entry){
@@ -51,11 +51,11 @@ public static class TemplateLetterPdf
         var entries=transfers.Entries.Where(e=>e.Month==month && MatchesBeneficiary(t,e) &&
             (t.TransferLink!.EntryId==null || e.Id==t.TransferLink.EntryId)).ToArray();
         if(entries.Length!=1 || entries[0].Group==TransferGroup.Unresolved || TransferPreparation.Issues(entries[0]).Count>0)
-            throw new InvalidDataException("راجع قيد المستفيد في تبويب ربط لهذا الشهر.");
+            throw new InvalidDataException("راجع قيد المستفيد في تحويلات هذا الشهر.");
         return entries[0];
     }
     public static byte[] Custom(LetterTemplate t,BackupSnapshot s,string month,LetterFonts fonts,TransferSnapshot? transfers=null){
-        if(t.TransferLink==null && t.Source is ("manual" or "none"))return LayoutPreview(t,month,fonts,includeAccount:true);
+        if(t.TransferLink==null && t.Source is ("manual" or "none"))return LayoutPreview(t,month,fonts,includeAccount:true,original:true);
         t.Validate();
         if(MonthNames.SortKey(month)==0)throw new InvalidDataException("اختر شهر الكتاب.");
         var key=LetterDates.BodyKey(month,t.BodyMonth);
@@ -89,7 +89,10 @@ public static class TemplateLetterPdf
         var style=t.Style();var dates=LetterDates.Resolve(style);
         var blocks=AdaptiveLetterPdf.Opening(style,dates.Outgoing,body);
         if(table!=null)blocks.Add(LetterBlock.Of(table));
-        blocks.Add(AdaptiveLetterPdf.Signatures(style,dates.Committee));blocks.Add(AdaptiveLetterPdf.Footer(style, fitFooterWritingSpace));
+        if(fitFooterWritingSpace && new[]{style.First,style.Second,style.Third}.All(string.IsNullOrWhiteSpace))
+            blocks.Add(LetterBlock.Of(new LetterTable([], [new[]{"","",""}], "Times New Roman",32,[1,1,1],ShowBorders:false)));
+        else blocks.Add(AdaptiveLetterPdf.Signatures(style,dates.Committee));
+        blocks.Add(AdaptiveLetterPdf.Footer(style, fitFooterWritingSpace));
         return AdaptiveLetterPdf.Write(blocks,fonts,false,style.SignatureOffset,checks,t);
     }
 }

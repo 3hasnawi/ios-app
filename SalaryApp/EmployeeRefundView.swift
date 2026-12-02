@@ -157,10 +157,10 @@ struct EmployeeRefundView: View {
                     TextField(tr("اسم الجهة الدافعة", "Payer name"), text: $draft.payer)
                     TextField(tr("آيبان الجهة الدافعة", "Payer IBAN"), text: $draft.account).autocorrectionDisabled().textInputAutocapitalization(.characters)
                     if codes.contains(EmployeeRefund.rafidainCode) {
-                        RefundTemplateButton(title: tr("كتاب الرافدين", "Rafidain letter"), month: month, settings: $draft.letters.rafidain)
+                        RefundTemplateButton(title: tr("كتاب الرافدين", "Rafidain letter"), month: month, settings: $draft.letters.rafidain) { form in try await EmployeeRefundExport.preview(form, snapshot: draft.snapshot, rafidain: true) }
                     }
                     if codes.contains(where: { $0 != EmployeeRefund.rafidainCode }) {
-                        RefundTemplateButton(title: tr("كتاب الرشيد والمصارف الأخرى", "Rasheed and other banks letter"), month: month, settings: $draft.letters.otherBanks)
+                        RefundTemplateButton(title: tr("كتاب الرشيد والمصارف الأخرى", "Rasheed and other banks letter"), month: month, settings: $draft.letters.otherBanks) { form in try await EmployeeRefundExport.preview(form, snapshot: draft.snapshot, rafidain: false) }
                     }
                 }
             }
@@ -343,12 +343,13 @@ private struct RefundTemplateButton: View {
     let title: String
     let month: String
     @Binding var settings: RefundLetterSettings
+    let preview: (CustomTransferTemplate) async throws -> URL
     @State private var editing = false
     var body: some View {
         Button(title) { editing = true }
             .sheet(isPresented: $editing) {
                 NavigationStack {
-                    CustomTransferTemplateEditor(template: settings.editorTemplate, monthName: month, bookID: "refund", canEditAccount: false) { form in
+                    CustomTransferTemplateEditor(template: settings.editorTemplate, monthName: month, bookID: "refund", canEditAccount: false, originalPDF: preview) { form in
                         try settings.applyEditor(form)
                     }
                 }

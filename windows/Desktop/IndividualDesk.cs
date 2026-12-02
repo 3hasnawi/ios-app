@@ -73,7 +73,7 @@ public partial class MainWindow
         return new(entry,book,book.Title,sourceName,entry==null||!originals.TryGetValue(entry.Id,out var original)?amount:original,amount,issue);
     }
 
-    enum BookCommand { Preview, Export, EditForExport }
+    enum BookCommand { Preview, Export, EditForExport, Edit }
 
     async Task PreviewTransferLetter(string title,Func<byte[]> generate,Action? export=null,Func<Task>? edit=null)
     {
@@ -103,7 +103,7 @@ public partial class MainWindow
         string marker=(held?"deferred":"current")+"|"+(entity==null?"guarantee":("entity|deductions|"+transfer.Month+"|false|"+entity.Title+"|execution"));
         // Payroll letters unrelated to the suspended amounts are issued from the current month.
         bool mark=split!=null&&(id=="contracts"||entity!=null);
-        Dictionary<string,byte[]> Generate(A.GroupLetterSettings style){
+        Dictionary<string,byte[]> Generate(A.GroupLetterSettings style,string? account=null,bool letterOnly=false){
             var files=new Dictionary<string,byte[]>();var refs=id=="split"?new Dictionary<string,byte[]>():A.LetterReferencePack.Read(s);
             if(entity!=null){
                 A.IndividualEntityPlan plan;
@@ -114,8 +114,9 @@ public partial class MainWindow
                     var local=entity.Account==null?null:A.TransferPreparation.LocalAccount(entity.Account)??throw new System.IO.InvalidDataException("راجع الحساب المحلي للجهة.");
                     var amount=checked((long)entity.Amount);
                     plan=new(local==null?"rafidain_anbar":"ramadi",transfer.Month,entity.Title,transfer.Payer,transfer.PayerAccount,local,entity.Account?.Entity??entity.Title,entity.Account?.Branch,amount,A.ArabicAmountWords.Dinars(amount),persons,entity.People);
-                    files["قائمة الجهة.pdf"]=A.ReportPdf.Generate([SplitSheet(s,part,held)],Fonts(),DateTime.Now);
+                    if(!letterOnly)files["قائمة الجهة.pdf"]=A.ReportPdf.Generate([SplitSheet(s,part,held)],Fonts(),DateTime.Now);
                 }
+                if(!string.IsNullOrWhiteSpace(account))plan=plan with{BeneficiaryAccount=A.TransferPreparation.NormalizeAccount(account)};
                 files["الكتاب.pdf"]=A.IndividualEntityPdf.Generate(plan,style,LetterFont(),Logo(),id=="split");
             }else{
                 A.IndividualLetterPlan plan;
@@ -129,6 +130,7 @@ public partial class MainWindow
                     plan=new(id,transfer.Month,split.Payer,split.Iban,acc,total,A.ArabicAmountWords.Dinars(total),lines,null,null,[]);
                 }else plan=A.IndividualLetterPreparation.Payroll(id,A.BankStatementCalculator.Calculate(s,transfer.Month),transfer.Payer,transfer.PayerAccount,refs,customization:s);
                 var cash=id=="cash_salary"?A.CashSalaryListPreparation.Prepare(s,transfer.Month):null;
+                if(!string.IsNullOrWhiteSpace(account))plan=plan with{BeneficiaryAccount=A.TransferPreparation.NormalizeAccount(account)};
                 files["الكتاب.pdf"]=A.IndividualPayrollPdf.Generate(plan,style,LetterFont(),Fonts().Bold,Logo(),style.FoodContractReference,cash);
             }
             return files;
@@ -136,8 +138,15 @@ public partial class MainWindow
         var book=id=="split"?(entity?.Account==null?"rafidain_anbar":"ramadi"):id;
         var initial=Builtin(s,book);
         if(id=="split")initial=initial with{Body=DefaultBody(book)};
+        byte[] Render(A.LetterTemplate bookTemplate)=>Generate(bookTemplate.Style(),bookTemplate.Account,true)["الكتاب.pdf"];
+        if(command==BookCommand.Edit){
+            _=EditOriginal();return;
+        }
+        async Task EditOriginal(){
+            try{await SaveEditedLetter(s,transfer.Month,book,render:Render);}catch(Exception ex){Error(ex);}
+        }
         if(command==BookCommand.EditForExport){
-            var draft=EditLetter(initial,book,s,transfer.Month,render:t=>Generate(t.Style())["الكتاب.pdf"]);
+            var draft=EditLetter(initial,book,s,transfer.Month,render:Render);
             if(draft==null)return;
             initial=draft;
         }
@@ -150,11 +159,11 @@ public partial class MainWindow
             mark?()=>ShowPage(held?DeferredTransfers:CurrentTransfers):null);
         if(command==BookCommand.Preview)_=PreviewTransferLetter(title,()=>files.Value["الكتاب.pdf"],Export,async ()=>{
             if(id=="split"){
-                var draft=EditLetter(initial,book,s,transfer.Month,render:t=>Generate(t.Style())["الكتاب.pdf"]);
+                var draft=EditLetter(initial,book,s,transfer.Month,render:Render);
                 if(draft==null)return;
                 initial=draft;
             }else{
-                var saved=await SaveEditedLetter(s,transfer.Month,book);
+                var saved=await SaveEditedLetter(s,transfer.Month,book,render:Render);
                 if(saved==null)return;
                 s=saved;initial=Builtin(s,book);
             }

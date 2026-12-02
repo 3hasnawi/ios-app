@@ -528,7 +528,14 @@ struct TransferFilesView: View {
                         }.disabled(importingReferences)
                         if !referenceData.isEmpty { Label(tr("مراجع الكتب محفوظة", "Letter references saved"), systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
                         if let referenceError { Text(referenceError).font(.footnote).foregroundStyle(.red) }
-                        NavigationLink { UnifiedLetterTemplateList() } label: { Label(tr("قالب الكتاب", "Letter template"), systemImage: "slider.horizontal.3") }
+                        NavigationLink {
+                            UnifiedLetterTemplateList(month: month?.name ?? "", context: figures.flatMap { data in
+                                guard data.month == month?.name, loadedKey == loadKey, figuresError == nil else { return nil }
+                                return TransferAnbarContext(figures: data, entities: entities, sourceKey: loadKey, accounts: accountData,
+                                    categories: categoriesData, links: payrollLinksData, customization: customizationData,
+                                    references: referenceData, payerName: payerName, payerIBAN: payerIBAN, boldFont: boldFontData, regularFont: regularFontData)
+                            })
+                        } label: { Label(tr("قالب الكتاب", "Letter template"), systemImage: "slider.horizontal.3") }
                     } footer: { Text(tr("تُحفظ المراجع ضمن النسخة الاحتياطية.", "References are included in the backup.")) }
                     if let figures, error == nil, loadedArchive == heldData, archiveError == nil, splitRecord == nil {
                         Section {
@@ -572,7 +579,7 @@ struct TransferFilesView: View {
     }
 }
 
-private struct TransferAnbarContext {
+struct TransferAnbarContext {
     let figures: TransferLetterFigures
     let entities: [TransferEntity]
     let sourceKey: String

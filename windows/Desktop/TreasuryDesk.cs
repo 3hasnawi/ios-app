@@ -75,11 +75,13 @@ public partial class MainWindow
             if(document.NumberOfPages!=1)throw new InvalidDataException("لا يتسع كتاب الخزينة في صفحة واحدة. راجع حجم الخط وطول المتن والجدول.");
             return result;
         }
+        if(command==BookCommand.Edit){_=EditOriginal();return;}
+        async Task EditOriginal(){try{await SaveEditedLetter(s,month,id,template,Render);}catch(Exception ex){Error(ex);}}
         var pdf=new Lazy<byte[]>(()=>Render(template));
         void Export()=>_=SaveFile(BookTitles[id],"pdf",()=>pdf.Value,
             ()=>store.SaveLetterTemplate(s,id,template),()=>ShowPage(CurrentTransfers));
         if(command==BookCommand.Preview)_=PreviewTransferLetter(BookTitles[id],()=>pdf.Value,Export,async ()=>{
-            var saved=await SaveEditedLetter(s,month,id,template);
+            var saved=await SaveEditedLetter(s,month,id,template,Render);
             if(saved==null)return;
             s=saved;template=Builtin(s,id);
             pdf=new Lazy<byte[]>(()=>Render(template));

@@ -9,6 +9,7 @@ struct UnifiedBuiltInLetterTemplate: View {
     var entityTitle: String? = nil
     var entityAccount: String? = nil
     var entityAccountKey: String? = nil
+    var render: ((TransferLetterCustomization) async throws -> URL)? = nil
     @AppStorage(TransferLetterCustomizationStore.settingsKey) private var stored = Data()
     @AppStorage(TransferReferencePack.settingsKey) private var references = Data()
     @AppStorage(ExecutionAccountStore.storageKey) private var accounts = Data()
@@ -28,7 +29,7 @@ struct UnifiedBuiltInLetterTemplate: View {
     var body: some View {
         Group {
             if let initial {
-                CustomTransferTemplateEditor(template: initial, monthName: month, bookID: bookID, canEditAccount: isTreasury || originalAccount != nil && referenceAccount != nil, save: save)
+                CustomTransferTemplateEditor(template: initial, monthName: month, bookID: bookID, canEditAccount: isTreasury || originalAccount != nil && referenceAccount != nil, originalPDF: render.map { generator in { form in try await generator(try editedStore(form).effective(for: bookID)) } }, save: save)
             } else if let error {
                 ContentUnavailableView(tr("تعذّر فتح القالب", "Could not open template"), systemImage: "exclamationmark.triangle", description: Text(error))
             } else { ProgressView(tr("جارٍ تحميل قالب الكتاب…", "Loading letter template…")) }
@@ -80,7 +81,7 @@ struct UnifiedBuiltInLetterTemplate: View {
             snapshot = settings; initial = form
         } catch { self.error = error.localizedDescription }
     }
-    private func save(_ form: CustomTransferTemplate) throws {
+    private func editedStore(_ form: CustomTransferTemplate) throws -> TransferLetterCustomizationStore {
         guard stored == snapshot, !BackupManager.shared.isWorking, !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting else {
             throw CustomTransferTemplate.invalid(tr("تغيّرت البيانات أو توجد عملية جارية؛ أعد فتح القالب.", "Data changed or an operation is running; reopen the template."))
         }
@@ -128,33 +129,48 @@ struct UnifiedBuiltInLetterTemplate: View {
             }
             store.common.foodContractReference = reference
         }
-        stored = try JSONEncoder().encode(store)
+        return store
+    }
+    private func save(_ form: CustomTransferTemplate) throws {
+        stored = try JSONEncoder().encode(editedStore(form))
         BackupManager.shared.markChanged()
         snapshot = stored
     }
 }
 
 struct UnifiedLetterTemplateList: View {
-    @Query(sort: [SortDescriptor(\PayrollMonth.sortKey, order: .reverse)]) private var months: [PayrollMonth]
+    let month: String
+    let context: TransferAnbarContext?
     var body: some View {
         List {
             Section(tr("اختر الكتاب", "Choose a letter")) {
                 NavigationLink(tr("شركة عراق الجوال", "Iraq Al-Jawwal Company")) {
-                    UnifiedBuiltInLetterTemplate(bookID: "food_company", title: tr("شركة عراق الجوال", "Iraq Al-Jawwal Company"), month: months.first?.name ?? "")
+                    if let context {
+                        TransferCompanyLetterView(figures: context.figures, sourceKey: context.sourceKey, payerIBAN: context.payerIBAN, references: context.references)
+                    } else {
+                        UnifiedBuiltInLetterTemplate(bookID: "food_company", title: tr("شركة عراق الجوال", "Iraq Al-Jawwal Company"), month: month)
+                    }
                 }
                 ForEach(TransferLetterDraftKind.allCases) { kind in
                     NavigationLink(kind.title) {
-                        UnifiedBuiltInLetterTemplate(bookID: kind.rawValue, title: kind.title, month: months.first?.name ?? "")
+                        if let context {
+                            TransferLetterDraftView(kind: kind, month: month, figures: context.figures, entities: context.entities,
+                                sourceKey: context.sourceKey, sourceAccounts: context.accounts, sourceCategories: context.categories,
+                                sourceLinks: context.links, sourceCustomization: context.customization, references: context.references,
+                                payerName: context.payerName, payerIBAN: context.payerIBAN, boldFont: context.boldFont, regularFont: context.regularFont)
+                        } else {
+                            UnifiedBuiltInLetterTemplate(bookID: kind.rawValue, title: kind.title, month: month)
+                        }
                     }
                 }
                 NavigationLink(tr("كتاب التضمين", "Guarantee letter")) {
-                    UnifiedBuiltInLetterTemplate(bookID: "treasury_guarantee", title: tr("كتاب التضمين", "Guarantee letter"), month: months.first?.name ?? "")
+                    TreasuryLetterView(kind: .guarantee, monthName: month)
                 }
                 NavigationLink(tr("رسم الطابع وبناء المدارس", "Stamp duty and school construction")) {
-                    UnifiedBuiltInLetterTemplate(bookID: "treasury_schools", title: tr("رسم الطابع وبناء المدارس", "Stamp duty and school construction"), month: months.first?.name ?? "")
+                    TreasuryLetterView(kind: .schools, monthName: month)
                 }
                 NavigationLink(tr("الكتب المخصصة", "Custom letters")) {
-                    CustomTransferTemplatesView(monthName: months.first?.name ?? "")
+                    CustomTransferTemplatesView(monthName: month)
                 }
             }
         }

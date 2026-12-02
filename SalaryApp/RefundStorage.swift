@@ -167,3 +167,17 @@ extension RefundStorage {
         }
     }
 }
+
+extension EmployeeRefundExport {
+    static func preview(_ form: CustomTransferTemplate, snapshot: RefundSnapshot, rafidain: Bool) async throws -> URL {
+        try await Task.detached(priority: .userInitiated) {
+            var letters = snapshot.letters
+            if rafidain { try letters.rafidain.applyEditor(form) } else { try letters.otherBanks.applyEditor(form) }
+            let batch = try snapshot.plan()
+            guard batch.groups.contains(where: { $0.isRafidain == rafidain }) else { throw CustomTransferTemplate.invalid(tr("لا توجد قيود لهذا المصرف.", "No entries for this bank.")) }
+            let urls = try make(batch, date: snapshot.date, letters: letters, only: .letter(rafidain: rafidain))
+            guard let url = urls.first else { throw CocoaError(.fileNoSuchFile) }
+            return url
+        }.value
+    }
+}

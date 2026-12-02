@@ -258,7 +258,7 @@ public partial class MainWindow
                         MenuAction(menu,"تصدير الكتاب",()=>{CheckSource();OpenIndividual(s,plan,batch,held,book,BookCommand.Export);},!book.NeedsLink);
                         if(book.Id=="split")
                             MenuAction(menu,"تعديل وتصدير كتاب هذه الدفعة",()=>{CheckSource();OpenIndividual(s,plan,batch,held,book,BookCommand.EditForExport);});
-                        else MenuAction(menu,"تعديل الكتاب",()=>EditTransferTemplate(s,month,book.Id));
+                        else MenuAction(menu,"تعديل الكتاب",()=>{CheckSource();OpenIndividual(s,plan,batch,held,book,BookCommand.Edit);});
                     }
                     if(batch==null && LinkableBooks.Contains(book.Id))
                         MenuAction(menu,"ربط جهة بالكتاب",()=>LinkBook(s,book,rows,book.Entry));
@@ -401,10 +401,10 @@ public partial class MainWindow
                 var preview=TransferIcon("معاينة كتاب المجموعة",FluentIcons.Eye,()=>{
                     CheckSource();
                     var source=s;
-                    byte[] Render()=>A.GroupLetterPdf.Generate(A.GroupLetterPreparation.Prepare(plan,g,A.BankReconciliation.BaghdadDay(DateTimeOffset.UtcNow)),
-                        Builtin(source,id).Style(),LetterFont(),Fonts().Bold,Logo());
-                    _=PreviewTransferLetter(BookTitles[id],Render,edit:async ()=>{
-                        source=await SaveEditedLetter(source,month,id)??source;
+                    byte[] Render(A.LetterTemplate book)=>A.GroupLetterPdf.Generate(A.GroupLetterPreparation.Prepare(plan,g,A.BankReconciliation.BaghdadDay(DateTimeOffset.UtcNow)),
+                        book.Style(),LetterFont(),Fonts().Bold,Logo());
+                    _=PreviewTransferLetter(BookTitles[id],()=>Render(Builtin(source,id)),edit:async ()=>{
+                        source=await SaveEditedLetter(source,month,id,render:Render)??source;
                     });
                 });
                 preview.IsEnabled=rows.Length>0;TransferIcons.Children.Add(preview);

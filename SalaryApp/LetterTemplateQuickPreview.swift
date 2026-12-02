@@ -5,18 +5,19 @@ nonisolated enum LetterTemplateQuickPreview {
     private static func displayed(_ text: String, placeholder: String) -> String {
         text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? placeholder : CustomTransferTemplate.formatBodyNumbers(text)
     }
-    static func body(_ input: String, monthValues: [String: String] = [:]) throws -> String {
-        let normalized = displayed(input, placeholder: tr("متن الكتاب", "Letter body"))
+    static func body(_ input: String, monthValues: [String: String] = [:], original: Bool = false) throws -> String {
+        let normalized = displayed(input, placeholder: original ? "" : tr("متن الكتاب", "Letter body"))
         let pattern = try NSRegularExpression(pattern: "\\{\\{([^{}]+)\\}\\}")
         let matches = pattern.matches(in: normalized, range: NSRange(normalized.startIndex..., in: normalized))
         let result = NSMutableString(string: normalized)
         for match in matches.reversed() {
             let key = (normalized as NSString).substring(with: match.range(at: 1))
-            result.replaceCharacters(in: match.range, with: monthValues[key] ?? "«\(key)»")
+            result.replaceCharacters(in: match.range, with: monthValues[key] ?? (original ? "{{\(key)}}" : "«\(key)»"))
         }
         return result as String
     }
-    static func make(template: CustomTransferTemplate, month: String, includeAccount: Bool = false, linkedAmount: Double? = nil) throws -> URL {
+    static func make(template: CustomTransferTemplate, month: String, includeAccount: Bool = false, linkedAmount: Double? = nil, original: Bool = false) throws -> URL {
+        func field(_ text: String, placeholder: String) -> String { displayed(text, placeholder: original ? "" : placeholder) }
         guard (-60...60).contains(template.signatureVerticalOffset ?? 0),
               (-30...30).contains(template.signatureHorizontalOffset ?? 0),
               (template.fontSizes ?? [:]).allSatisfy({ key, value in
@@ -38,7 +39,7 @@ nonisolated enum LetterTemplateQuickPreview {
         let dates = try LetterIssueDates(template: template)
         let date = dates.outgoing
         var signers = [template.firstSigner, template.secondSigner, template.thirdSigner]
-        if signers.allSatisfy({ $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+        if !original && signers.allSatisfy({ $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
             signers[0] = tr("التوقيع", "Signature")
         }
         // الإدخال متعدد الأسطر غير المكتمل يبقى قابلاً للمعاينة، دون حفظه أو اعتباره توقيعاً مكتملاً.
@@ -49,18 +50,18 @@ nonisolated enum LetterTemplateQuickPreview {
             guard parts.count <= 3 else { return tr("توقيع غير مكتمل", "Incomplete signature") }
             return (0..<3).map { index in index < parts.count && !parts[index].isEmpty ? parts[index] : "…" }.joined(separator: "\n")
         }
-        let signatures = try CustomTransferTemplate.signatureCells(signers, date: dates.committee)
-        let header = displayed(template.header, placeholder: tr("الترويسة", "Header"))
-        let number = displayed(template.number, placeholder: tr("العدد", "Reference"))
-        let recipient = displayed(template.recipient, placeholder: tr("الجهة", "Recipient"))
-        let subject = displayed(template.subject, placeholder: tr("الموضوع", "Subject"))
-        let footer = displayed(template.footer, placeholder: tr("نسخة منه إلى", "Copies to"))
+        let signatures = try signers.allSatisfy(\.isEmpty) ? ["", "", ""] : CustomTransferTemplate.signatureCells(signers, date: dates.committee)
+        let header = field(template.header, placeholder: tr("الترويسة", "Header"))
+        let number = field(template.number, placeholder: tr("العدد", "Reference"))
+        let recipient = field(template.recipient, placeholder: tr("الجهة", "Recipient"))
+        let subject = field(template.subject, placeholder: tr("الموضوع", "Subject"))
+        let footer = field(template.footer, placeholder: tr("نسخة منه إلى", "Copies to"))
         var blocks: [TransferWordDocument.Block] = [
             .paragraph(.init(text: header, font: "Times New Roman", halfPoints: template.halfPoints(.header, default: 32), bold: true)),
             .paragraph(.init(text: TransferWordGroupDraft.referenceText(number: number, date: date, adaptivePDF: true), font: "Times New Roman", halfPoints: template.halfPoints(.reference, default: 30), bold: true)),
             .paragraph(.init(text: "إلى / " + recipient, font: "Arial", halfPoints: template.halfPoints(.recipient, default: 32), bold: true, centered: true)),
             .paragraph(.init(text: "م / " + subject, font: "Arial", halfPoints: template.halfPoints(.subject, default: 32), bold: true, centered: true)),
-            .paragraph(TransferWordGroupDraft.bodyParagraph(try body(template.body, monthValues: monthValues), template: template))
+            .paragraph(TransferWordGroupDraft.bodyParagraph(try body(template.body, monthValues: monthValues, original: original), template: template))
         ]
         if let attachments = template.attachmentParagraph {
             blocks.append(.paragraph(.init(text: attachments, halfPoints: template.halfPoints(.attachments, default: 22))))

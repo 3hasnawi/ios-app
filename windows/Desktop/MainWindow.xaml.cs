@@ -1426,9 +1426,12 @@ public partial class MainWindow : Window
         await OpenPerson(hit,target=>CaptureWindow(target,"employee-profile"));
         var editorMonth="تشرين الثاني 2026";
         var editorSource=store.Snapshot(editorMonth);
-        var demoTemplate=new SalaryDesktop.Core.LetterTemplate{Title="كتاب تجريبي",Body="يرجى تحويل مبلغ ({{المبلغ}}) إلى الحساب ({{الحساب}}).",FirstSigner="عضو اللجنة"};
-        var editor=new LetterWindow(demoTemplate,"custom",editorSource,editorMonth,true,t=>t.Validate(),t=>SalaryDesktop.Core.TemplateLetterPdf.LayoutPreview(t,editorMonth,DocumentFonts(),includeAccount:true)){Owner=this};
-        editor.Show();editor.UpdateLayout();CheckFrame(editor);CaptureWindow(editor,"letter-editor");
+        var demoTemplate=new SalaryDesktop.Core.LetterTemplate{Title="كتاب تجريبي",Body="يرجى التفضل بمراجعة الكشف المرفق.\nوإعلامنا بنتيجة المطابقة.",FirstSigner="عضو اللجنة"};
+        var editor=new LetterWindow(demoTemplate,"custom",editorSource,true,t=>t.Validate(),t=>SalaryDesktop.Core.TemplateLetterPdf.Custom(t,editorSource,editorMonth,DocumentFonts())){Owner=this};
+        editor.Show();editor.UpdateLayout();CheckFrame(editor);
+        for(int i=0;i<200 && !editor.DocumentVisible;i++)await Task.Delay(100);
+        if(!editor.DocumentVisible)throw new InvalidDataException("تعذّر عرض صفحات الكتاب داخل المحرر.");
+        CaptureWindow(editor,"letter-editor");
         var samplePdf=SalaryDesktop.Core.TemplateLetterPdf.LayoutPreview(demoTemplate,editorMonth,DocumentFonts(),includeAccount:true);
         var letterPreview=new ReportWindow(samplePdf){Owner=editor};letterPreview.Show();
         if(!await letterPreview.Ready.WaitAsync(TimeSpan.FromSeconds(20)))throw new InvalidDataException("تعذّرت معاينة القالب في العارض المحلي.");

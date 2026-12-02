@@ -60,36 +60,28 @@ struct CustomTransferTemplateEditor: View {
     @Query private var months: [PayrollMonth]
     @AppStorage(ExecutionAccountStore.storageKey) private var accountData = Data()
     @State private var template: CustomTransferTemplate
-    @State private var groups: [ReportGroup] = []
-    @State private var sourceError: String?
     @State private var saveError: String?
-    @AppStorage(CustomTransferTemplate.settingsKey) private var libraryData = Data()
-    @State private var choosingLink = false
-    @State private var linkEntries: [TransferEntity] = []
-    @State private var linkError: String?
     @State private var choosingAccount = false
     @State private var templatePreviewURL: URL?
     @State private var templatePreviewError: String?
-    @State private var templatePreviewWorking = false
     @State private var fontPart: CustomTransferTemplate.FontPart = .body
     let monthName: String
     let bookID: String?
+    let originalPDF: ((CustomTransferTemplate) async throws -> URL)?
     let canEditAccount: Bool
     let phase: ContractTransferPhase
     let save: (CustomTransferTemplate) async throws -> Void
 
-    init(template: CustomTransferTemplate, monthName: String, bookID: String? = nil, canEditAccount: Bool = true, phase: ContractTransferPhase = .current, save: @escaping (CustomTransferTemplate) async throws -> Void) {
-        _template = State(initialValue: template); self.monthName = monthName; self.bookID = bookID; self.canEditAccount = canEditAccount; self.phase = phase; self.save = save
-    }
-    private var payrollNames: [String] {
-        Array((PayrollItems.decodeSummary(months.first { $0.name == monthName }?.itemSummaryData) ?? [:]).keys).sorted()
+    init(template: CustomTransferTemplate, monthName: String, bookID: String? = nil, canEditAccount: Bool = true, phase: ContractTransferPhase = .current, originalPDF: ((CustomTransferTemplate) async throws -> URL)? = nil, save: @escaping (CustomTransferTemplate) async throws -> Void) {
+        _template = State(initialValue: template); self.monthName = monthName; self.bookID = bookID; self.canEditAccount = canEditAccount; self.phase = phase; self.originalPDF = originalPDF; self.save = save
     }
     private var accounts: [SavedExecutionAccount] { (try? ExecutionAccountStore.decode(accountData)) ?? [] }
     @State private var saving = false
     private var isRefund: Bool { bookID == "refund" }
-    @State private var part = LetterEditorPart.info
+    @State private var part = LetterEditorPart.body
 
-    var body: some View {
+    @Environment(\.layoutDirection) private var direction
+    private var tools: some View {
         Form {
             switch part {
             case .info: infoFields
@@ -97,10 +89,28 @@ struct CustomTransferTemplateEditor: View {
             case .body: bodyFields
             case .committee: signatureFields
             case .copies: copyFields
-            case .linking: linkFields
             }
-            Section(tr("الكتاب", "Letter")) {
-                LetterEditorPaper(template: template, select: { part = $0 })
+        }
+    }
+    @ViewBuilder private var document: some View {
+        if let templatePreviewURL { PDFPreview(url: templatePreviewURL) }
+        else if let templatePreviewError { Text(templatePreviewError).font(.footnote).foregroundStyle(.secondary).padding() }
+        else { ProgressView() }
+    }
+    var body: some View {
+        GeometryReader { area in
+            if area.size.width >= 650 {
+                HStack(spacing: 0) {
+                    document.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Divider()
+                    tools.environment(\.layoutDirection, direction).frame(width: min(410, area.size.width * 0.42))
+                }.environment(\.layoutDirection, .leftToRight)
+            } else {
+                VStack(spacing: 0) {
+                    document.frame(maxWidth: .infinity).frame(height: area.size.height * 0.38)
+                    Divider()
+                    tools
+                }
             }
         }
         .navigationBarTitleDisplayMode(.inline)
@@ -108,16 +118,12 @@ struct CustomTransferTemplateEditor: View {
         .sheet(isPresented: $choosingAccount) {
             SavedLetterAccountPicker(accounts: accounts) { account in
                 template.account = account.iban.isEmpty ? (account.localAccount ?? "") : account.iban
-                if choosingLink { linkAccount(account) } else if bookID == nil { template.transferLink = nil }
             }
         }
         .toolbar {
             ToolbarItem(placement: .principal) { LetterPartMenu(part: $part) }
-            ToolbarItem(placement: .cancellationAction) { Button(tr("إلغاء", "Cancel")) { dismiss() }.disabled(templatePreviewWorking) }
+            ToolbarItem(placement: .cancellationAction) { Button(tr("إلغاء", "Cancel")) { dismiss() }.disabled(saving) }
             ToolbarItemGroup(placement: .confirmationAction) {
-                Button { prepareTemplatePreview() } label: { Image(systemName: "doc.text.magnifyingglass") }
-                    .accessibilityLabel(tr("معاينة تنسيق القالب", "Preview template formatting"))
-                    .disabled(templatePreviewWorking)
                 Button(tr("حفظ", "Save")) {
                     guard !saving else { return }
                     saving = true
@@ -127,45 +133,16 @@ struct CustomTransferTemplateEditor: View {
                         catch { saveError = error.localizedDescription }
                     }
                 }
-                    .disabled(templatePreviewWorking)
+                    .disabled(saving)
             }
         }
         .alert(tr("تعذّر حفظ القالب", "Couldn't save template"), isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })) {
             Button(tr("حسناً", "OK"), role: .cancel) { saveError = nil }
         } message: { Text(saveError ?? "") }
         .disabled(saving)
-        .interactiveDismissDisabled(templatePreviewWorking || saving)
-        .overlay { if templatePreviewWorking { ProgressView(tr("إعداد المعاينة…", "Preparing preview…")).padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16)) } }
-        .sheet(isPresented: Binding(get: { templatePreviewURL != nil }, set: { if !$0 { closeTemplatePreview() } })) {
-            NavigationStack {
-                if let url = templatePreviewURL {
-                    VStack(spacing: 0) {
-                        Text(tr("معاينة للتنسيق فقط؛ الحقول بين « » توضيحية، ولا تشمل الجداول أو المبالغ الفعلية.", "Formatting preview only; fields between « » are placeholders and actual tables and amounts are not included."))
-                            .font(.footnote).foregroundStyle(.secondary).padding(10)
-                        PDFPreview(url: url)
-                    }
-                    .navigationTitle(tr("معاينة القالب", "Template preview"))
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button(tr("تعديل", "Edit")) { closeTemplatePreview() } } }
-                }
-            }
-        }
-        .alert(tr("تعذّرت معاينة القالب", "Could not preview template"), isPresented: Binding(get: { templatePreviewError != nil }, set: { if !$0 { templatePreviewError = nil } })) {
-            Button(tr("حسناً", "OK"), role: .cancel) { templatePreviewError = nil }
-        } message: { Text(templatePreviewError ?? "") }
-        .onChange(of: template.source) { _, _ in template.sourceName = "" }
-        .task(id: part == .linking && template.transferLink == nil && template.source == .execution ? monthName : nil) {
-            groups = []
-            sourceError = nil
-            guard part == .linking, bookID == nil, template.transferLink == nil, template.source == .execution, !monthName.isEmpty else { return }
-            do {
-                let result = try await ReportEngine(modelContainer: SharedModel.container).deductionGroups(month: monthName, byEntity: false)
-                try Task.checkCancellation()
-                groups = result
-            } catch {
-                if !Task.isCancelled { sourceError = error.localizedDescription }
-            }
-        }
+        .interactiveDismissDisabled(saving)
+        .task(id: template) { await refreshDocument(template) }
+        .onDisappear { closeTemplatePreview() }
     }
     @ViewBuilder private var infoFields: some View {
         Section(tr("بيانات القالب", "Template details")) {
@@ -184,6 +161,14 @@ struct CustomTransferTemplateEditor: View {
                 template.outgoingDate = monthOnly || value.isEmpty ? nil : value
             }), prompt: Text(tr("تلقائي حسب شهر الإصدار", "Automatic from issue month")))
         }
+        if canEditAccount {
+            Section(tr("حساب المستفيد", "Beneficiary account")) {
+                TextField("IBAN", text: $template.account).textInputAutocapitalization(.characters).autocorrectionDisabled()
+                if !accounts.isEmpty {
+                    Button(tr("اختيار حساب محفوظ", "Choose saved account")) { choosingAccount = true }
+                }
+            }.disabled(template.transferLink != nil)
+        }
         if bookID == "food_company" || bookID == "food_tax" {
             Section(tr("عقد الإطعام", "Food contract")) {
                 TextField(tr("رقم العقد وتاريخه", "Contract number and date"), text: Binding(get: { template.foodContractReference ?? "" }, set: { template.foodContractReference = $0 }))
@@ -194,96 +179,10 @@ struct CustomTransferTemplateEditor: View {
     }
 
 
-    private func linkAccount(_ account: SavedExecutionAccount) {
-        let changedBeneficiary = template.transferLink.map { $0.entity != account.entity } ?? false
-        let profile = try? CustomTransferTemplate.defaults(entity: account.entity, account: template.account, data: libraryData)
-        if template.transferLink?.entity != account.entity {
-            template.transferLink = .init(entity: account.entity, branch: account.branch, entryId: nil)
-        } else { template.transferLink?.branch = account.branch }
-        template.recipient = account.branch
-        if template.title.isEmpty { template.title = account.entity }
-        if template.body.isEmpty { template.body = CustomTransferTemplate.linkedBody }
-        if template.subject.isEmpty { template.subject = "تحويل مبلغ" }
-        if let profile { template.attachments = profile.attachments; template.footer = profile.copies }
-        else if changedBeneficiary { template.attachments = nil; template.footer = "" }
-        let defaults = UserDefaults.standard.data(forKey: TransferLetterCustomizationStore.settingsKey)
-            .flatMap { try? JSONDecoder().decode(TransferLetterCustomizationStore.self, from: $0) }?.common
-        if profile == nil && template.footer.isEmpty { template.footer = defaults?.footer ?? RefundLetterSettings.copiesTo }
-        if template.header.isEmpty { template.header = defaults?.header ?? RefundLetterSettings().header }
-        if template.number.isEmpty { template.number = defaults?.fixedNumber ?? RefundLetterSettings.fixedNumber }
-        if [template.firstSigner,template.secondSigner,template.thirdSigner].allSatisfy(\.isEmpty) {
-            template.firstSigner = defaults?.committeeFirst ?? ""; template.secondSigner = defaults?.committeeSecond ?? ""; template.thirdSigner = defaults?.committeeThird ?? ""
-        }
-    }
-
-    @ViewBuilder private var linkFields: some View {
-        if bookID == nil {
-            Section(tr("ربط الكتاب بالتحويلات", "Link letter to transfers")) {
-                Button(tr("اختيار حساب المستفيد", "Choose beneficiary account"), systemImage: "link") { choosingLink = true; choosingAccount = true }
-                if let link = template.transferLink {
-                    LabeledContent(tr("المستفيد", "Beneficiary"), value: link.entity)
-                    LabeledContent(tr("المصرف والفرع", "Bank and branch"), value: link.branch)
-                    LabeledContent(tr("رقم الحساب", "Account number"), value: template.account)
-                    let entries = linkEntries.filter { LinkedLetterTransfers.matches(template, $0) }
-                    let chosen = try? LinkedLetterTransfers.resolve(template, in: entries)
-                    if !entries.isEmpty {
-                        Picker(tr("قيد التحويل", "Transfer entry"), selection: Binding(get: { link.entryId ?? "" }, set: { template.transferLink?.entryId = $0.isEmpty ? nil : $0 })) {
-                            Text(tr("تلقائي عند وجود قيد واحد", "Automatic for one entry")).tag("")
-                            ForEach(entries) { entry in Text(entry.group.title).tag(LinkedLetterTransfers.sourceID(entry)) }
-                        }
-                    }
-                    if let entry = chosen {
-                        LabeledContent(monthName, value: Money.format(entry.group.total))
-                    } else { Text(linkError ?? tr("راجع قيد المستفيد في تحويلات هذا الشهر.", "Review the beneficiary entry in this month’s transfers.")).foregroundStyle(.secondary) }
-                    TextField(tr("وصف المرفقات", "Attachment description"), text: Binding(get: { template.attachments ?? "" }, set: { template.attachments = $0 }), axis: .vertical)
-                    TextField(tr("نسخة منه إلى", "Copies to"), text: $template.footer, axis: .vertical)
-                    Button(tr("إلغاء الربط بالتحويلات", "Unlink transfers")) { template.transferLink = nil }
-                }
-            }.task(id: monthName + (template.transferLink?.entity ?? "")) {
-                linkEntries = []; linkError = nil
-                guard template.transferLink != nil, let period = months.first(where: { $0.name == monthName }) else { return }
-                do { let result = try await LinkedLetterTransfers.entries(period, phase: phase); try Task.checkCancellation(); linkEntries = result }
-                catch { if !Task.isCancelled { linkError = error.localizedDescription } }
-            }
-        }
-        if template.transferLink == nil { legacyLinkFields }
-    }
-
-    @ViewBuilder private var legacyLinkFields: some View {
-        if bookID == nil { Section(tr("مصدر المبلغ", "Amount source")) {
-            Picker(tr("المصدر", "Source"), selection: $template.source) {
-                Text(tr("بدون ربط", "None")).tag(CustomTransferTemplate.Source.none)
-                Text(tr("مبلغ يدوي", "Manual amount")).tag(CustomTransferTemplate.Source.manual)
-                Text(tr("بند رواتب", "Payroll item")).tag(CustomTransferTemplate.Source.payroll)
-                Text(tr("جهة تنفيذ", "Execution entity")).tag(CustomTransferTemplate.Source.execution)
-            }
-            if template.source == .payroll || template.source == .execution {
-                let names = template.source == .payroll ? payrollNames : groups.map(\.title).sorted()
-                Picker(tr("البند", "Item"), selection: $template.sourceName) {
-                    Text(tr("اختر البند", "Choose item")).tag("")
-                    if !template.sourceName.isEmpty && !names.contains(template.sourceName) { Text(template.sourceName + " ⚠").tag(template.sourceName) }
-                    ForEach(names, id: \.self) { Text($0).tag($0) }
-                }
-                if template.source == .payroll {
-                    Text(tr("يُستخدم مجموع البند المستورد كاملاً، دون حساب نسبة خاصة تلقائياً.", "The full imported item total is used; special percentages are not applied automatically.")).font(.footnote).foregroundStyle(.secondary)
-                }
-                if let sourceError { Text(sourceError).foregroundStyle(.red) }
-            }
-        } } else { Section(tr("مصدر المبلغ", "Amount source")) { Text(tr("يُحسب المبلغ من بيانات الكتاب والشهر المختار تلقائياً.", "The amount is calculated from the letter data and selected month.")).foregroundStyle(.secondary) } }
-        if bookID == nil || canEditAccount { Section(tr("الحساب المرتبط اختيارياً", "Optional linked account")) {
-            TextField(tr("رقم الحساب أو IBAN", "Account number or IBAN"), text: $template.account).disabled(template.transferLink != nil).textInputAutocapitalization(.characters).autocorrectionDisabled()
-            if !accounts.isEmpty {
-                Button(tr("اختيار من الحسابات المحفوظة", "Choose a saved account")) { choosingLink = false; choosingAccount = true }
-            }
-            Text(tr("تأكد من رقم الحساب عند كل إصدار للكتاب.", "Verify the account number for each letter.")).font(.footnote).foregroundStyle(.secondary)
-        } } else if !isRefund { Section(tr("الحساب المرتبط", "Linked account")) {
-            Text(tr("يُحدّد الحساب من بيانات الكتاب أو الجهة؛ لتعديله افتح القالب من الكتاب بعد اختيار الجهة وتوفّر المراجع.", "The account comes from the letter or beneficiary. To change it, open the template from the letter after selecting the beneficiary and loading references.")).font(.footnote).foregroundStyle(.secondary)
-        } }
-    }
-
     @ViewBuilder private var bodyFields: some View {
         Section(tr("المتن", "Body")) {
-            TextField(tr("المتن", "Body"), text: $template.body, axis: .vertical).lineLimit(4...12).disabled(isRefund)
+            TextEditor(text: $template.body).frame(minHeight: 112).disabled(isRefund)
+                .accessibilityLabel(tr("المتن", "Body"))
             HStack(spacing: 4) {
                 ForEach(Array(CustomTransferTemplate.Kashida.allCases.enumerated()), id: \.element) { index, mode in
                     let names = [tr("ضبط", "Justify"), tr("صغيرة", "Small"), tr("متوسطة", "Medium"), tr("كبيرة", "Large")]
@@ -305,34 +204,37 @@ struct CustomTransferTemplateEditor: View {
                 Text(tr("المحاذاة السابقة محفوظة. اختر درجة الكشيدة لتطبيق ضبط الطرفين.", "The previous alignment is preserved. Choose a kashida level to justify the body."))
                     .font(.footnote).foregroundStyle(.secondary)
             }
-            Picker(tr("تباعد أسطر المتن", "Body line spacing"), selection: Binding(get: { template.bodySpacing ?? .medium }, set: { template.bodySpacing = $0 })) {
-                Text(tr("صغير", "Compact")).tag(CustomTransferTemplate.BodySpacing.compact)
-                Text(tr("متوسط", "Medium")).tag(CustomTransferTemplate.BodySpacing.medium)
-                Text(tr("كبير", "Large")).tag(CustomTransferTemplate.BodySpacing.wide)
-            }
-            Toggle(tr("متن عريض", "Bold body"), isOn: Binding(get: { template.bodyBold ?? false }, set: { template.bodyBold = $0 }))
-            Text(tr("يُطبّق التنسيق على المتن كاملاً في معاينة الكتاب.", "Formatting applies to the entire body in the letter preview.")).font(.footnote).foregroundStyle(.secondary)
-            if bookID != nil && !isRefund { Text(tr("احتفظ بالحقول المحاسبية بين {{ }} كما هي؛ يملؤها التطبيق تلقائياً من بيانات الكتاب.", "Keep the accounting fields in {{ }} intact; the app fills them from the letter data.")).font(.footnote).foregroundStyle(.secondary) }
-            if !isRefund { Menu(tr("إضافة حقل إلى المتن", "Insert field into body")) {
-                ForEach(bookID.map { TransferLetterBody.fieldNames(for: $0) } ?? (["المبلغ", "المبلغ كتابة", "الشهر", "السنة", "الحساب"] + (template.transferLink == nil ? [] : ["المستفيد", "المصرف والفرع"])), id: \.self) { key in
-                    Button(key) { template.body += "{{\(key)}}" }
-                }
-            } }
         }
-        Section(tr("حجم الخط", "Font size")) {
+        Section(tr("تنسيق النص", "Text formatting")) {
             Picker(tr("جزء الكتاب", "Letter part"), selection: $fontPart) {
                 ForEach(CustomTransferTemplate.FontPart.allCases) { part in Text(part.title).tag(part) }
             }
-            Picker(tr("الحجم", "Size"), selection: Binding(get: { template.fontSizes?[fontPart.rawValue] ?? 0 }, set: { value in
-                var sizes = template.fontSizes ?? [:]
-                if value == 0 { sizes.removeValue(forKey: fontPart.rawValue) } else { sizes[fontPart.rawValue] = value }
-                template.fontSizes = sizes.isEmpty ? nil : sizes
-            })) {
-                Text(tr("الافتراضي", "Default")).tag(0)
-                ForEach(8...24, id: \.self) { size in Text("\(size)").tag(size) }
-            }
-            Text(tr("اختر الجزء ثم حجم خطه. تُراجع النتيجة في المعاينة؛ قد يحتاج النص الطويل إلى حجم أصغر.", "Choose a part and its font size. Review the preview; long text may need a smaller size."))
-                .font(.footnote).foregroundStyle(.secondary)
+            HStack(spacing: 14) {
+                Menu {
+                    Button(tr("تلقائي", "Automatic")) { template.fontSizes?.removeValue(forKey: fontPart.rawValue) }
+                    ForEach(8...24, id: \.self) { size in
+                        Button("\(size)") {
+                            var sizes = template.fontSizes ?? [:]
+                            sizes[fontPart.rawValue] = size
+                            template.fontSizes = sizes
+                        }
+                    }
+                } label: {
+                    Label(template.fontSizes?[fontPart.rawValue].map(String.init) ?? (fontPart == .body ? "14" : tr("تلقائي", "Auto")), systemImage: "textformat.size")
+                }.accessibilityLabel(tr("حجم الخط بالنقاط", "Font size in points"))
+                Toggle(isOn: Binding(get: { template.bodyBold ?? false }, set: { template.bodyBold = $0 })) {
+                    Image(systemName: "bold").frame(minWidth: 30).accessibilityLabel(tr("خط عريض للمتن", "Bold body"))
+                }.toggleStyle(.button)
+                Menu {
+                    Picker(tr("تباعد الأسطر", "Line spacing"), selection: Binding(get: { template.bodySpacing ?? .medium }, set: { template.bodySpacing = $0 })) {
+                        Text("+0").tag(CustomTransferTemplate.BodySpacing.compact)
+                        Text("+3").tag(CustomTransferTemplate.BodySpacing.medium)
+                        Text("+8").tag(CustomTransferTemplate.BodySpacing.wide)
+                    }
+                } label: {
+                    Label(template.bodySpacing == .wide ? "+8" : template.bodySpacing == .compact ? "+0" : "+3", systemImage: "arrow.up.and.down.text.horizontal")
+                }.accessibilityLabel(tr("تباعد أسطر المتن بالنقاط", "Body line spacing in points"))
+            }.buttonStyle(.bordered)
         }
         if !isRefund { Section(tr("شهر المتن", "Body month")) {
             Text(tr("شهر المتن وسنته", "Body month and year")).font(.subheadline.weight(.semibold))
@@ -367,25 +269,24 @@ struct CustomTransferTemplateEditor: View {
         }
     }
 
-    private func prepareTemplatePreview() {
-        guard !templatePreviewWorking else { return }
-        templatePreviewWorking = true
-        let snapshot = template, selectedMonth = monthName, includeAccount = bookID == nil
-        Task {
-            defer { templatePreviewWorking = false }
-            do {
-                var amount: Double?
-                if snapshot.transferLink != nil {
-                    guard let month = months.first(where: { $0.name == selectedMonth }) else { throw CustomTransferTemplate.invalid(tr("اختر شهر الكتاب.", "Choose the letter month.")) }
-                    let entries = try await LinkedLetterTransfers.entries(month, phase: phase)
-                    amount = try LinkedLetterTransfers.resolve(snapshot, in: entries).group.total
-                }
-                let linkedAmount = amount
-                let url = try await Task.detached(priority: .userInitiated) {
-                    try LetterTemplateQuickPreview.make(template: snapshot, month: selectedMonth, includeAccount: includeAccount, linkedAmount: linkedAmount)
-                }.value
-                templatePreviewURL = url
-            } catch { templatePreviewError = error.localizedDescription }
+    private func refreshDocument(_ form: CustomTransferTemplate) async {
+        do {
+            try await Task.sleep(for: .milliseconds(350))
+            let url: URL
+            if let originalPDF { url = try await originalPDF(form) }
+            else if bookID == nil {
+                url = try await CustomLetterDocument.make(form, month: months.first { $0.name == monthName }, monthName: monthName, phase: phase)
+            } else {
+                throw CustomTransferTemplate.invalid(tr("افتح القالب من الكتاب بعد اختيار بياناته لعرض صفحاته هنا.", "Open the editor from the selected letter to see its pages here."))
+            }
+            guard !Task.isCancelled else { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()); return }
+            closeTemplatePreview()
+            templatePreviewError = nil
+            templatePreviewURL = url
+        } catch {
+            guard !Task.isCancelled else { return }
+            closeTemplatePreview()
+            templatePreviewError = error.localizedDescription
         }
     }
     private func closeTemplatePreview() {
@@ -487,18 +388,24 @@ struct CustomTransferLetterView: View {
         guard !Task.isCancelled, request == input else { return }
         closePreview(); error = nil
         guard !input.unavailable else { return }
-        var selected = input.template
         do {
-            if selected.transferLink == nil && (selected.source == .manual || selected.source == .none) {
-                let monthLabel = monthName
-                let url = try await Task.detached(priority: .userInitiated) {
-                    try LetterTemplateQuickPreview.make(template: selected, month: monthLabel, includeAccount: true)
-                }.value
-                guard !Task.isCancelled && request == input else {
-                    try? FileManager.default.removeItem(at: url.deletingLastPathComponent()); return
-                }
-                displayed = input; previewURL = url; return
-            }
+            let url = try await CustomLetterDocument.make(input.template, month: month, monthName: monthName, phase: phase)
+            guard !Task.isCancelled && request == input else { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()); return }
+            displayed = input; previewURL = url
+        } catch {
+            if !Task.isCancelled && request == input { self.error = error.localizedDescription }
+        }
+    }
+}
+
+@MainActor enum CustomLetterDocument {
+    static func make(_ form: CustomTransferTemplate, month: PayrollMonth?, monthName: String, phase: ContractTransferPhase) async throws -> URL {
+        if form.transferLink == nil && (form.source == .manual || form.source == .none) {
+            return try await Task.detached(priority: .userInitiated) {
+                try LetterTemplateQuickPreview.make(template: form, month: monthName, includeAccount: true, original: true)
+            }.value
+        }
+        var selected = form
             guard let month else { throw CustomTransferTemplate.invalid(tr("اختر شهر الكتاب.", "Choose the letter month.")) }
             let summaryData = month.itemSummaryData
             let bodyMonth = try TransferLetterCustomValues.bodyMonth(selected.bodyMonth, source: monthName)
@@ -514,7 +421,7 @@ struct CustomTransferLetterView: View {
                 values["المستفيد"] = account.entity; values["المصرف والفرع"] = account.branch
             } else {
                 switch selected.source {
-                case .none, .manual: return
+                case .none, .manual: throw CustomTransferTemplate.invalid()
                 case .payroll:
                     guard let summary = PayrollItems.decodeSummary(summaryData), let item = summary[selected.sourceName] else { throw CustomTransferTemplate.invalid(tr("بند الرواتب غير موجود في الشهر المختار.", "The payroll item is unavailable for this month.")) }
                     amount = item.total
@@ -568,11 +475,7 @@ struct CustomTransferLetterView: View {
                 if !account.isEmpty { checks.append(account) }
                 try TransferAdaptivePDF.verify(url, required: checks)
                 try Task.checkCancellation()
-                guard request == input else { throw CancellationError() }
-                displayed = input; previewURL = url
+                return url
             } catch { try? FileManager.default.removeItem(at: dir); throw error }
-        } catch {
-            if !Task.isCancelled && request == input { self.error = error.localizedDescription }
-        }
     }
 }

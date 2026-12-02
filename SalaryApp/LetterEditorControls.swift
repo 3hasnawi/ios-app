@@ -1,14 +1,13 @@
 import SwiftUI
 
 enum LetterEditorPart: CaseIterable, Hashable {
-    case info, phrases, body, committee, copies, linking
+    case info, phrases, body, committee, copies
     var title: String {
         switch self {
         case .info: tr("بيانات الكتاب", "Letter details")
         case .phrases: tr("الافتتاحية والختامية", "Opening and closing")
         case .body: tr("المتن", "Body")
         case .committee: tr("اللجنة والتواقيع", "Committee and signatures")
-        case .linking: tr("ربط", "Link")
         case .copies: tr("المرفقات والنسخ", "Attachments and copies")
         }
     }
@@ -72,44 +71,5 @@ struct SignatureArrows: View {
         } label: {
             Image(systemName: symbol).frame(width: 44, height: 44)
         }.accessibilityLabel(title).disabled(nextX == (x ?? 0) && nextY == (y ?? 0))
-    }
-}
-
-struct LetterEditorPaper: View {
-    let template: CustomTransferTemplate
-    let select: (LetterEditorPart) -> Void
-    var body: some View {
-        VStack(spacing: 10) {
-            HStack {
-                Spacer().frame(maxWidth: .infinity)
-                Image("IraqEmblem").resizable().scaledToFit().frame(width: 43, height: 53).accessibilityHidden(true)
-                line(template.header, .info, .center)
-            }
-            line([template.number, (try? LetterIssueDates(template: template))?.outgoing].compactMap { $0 }.joined(separator: "   "), .info, .trailing)
-            if !template.recipient.isEmpty { line("إلى / " + template.recipient, .info, .center) }
-            if !template.subject.isEmpty { line("م / " + template.subject, .info, .center) }
-            line(template.openingText ?? CustomTransferTemplate.defaultOpening, .phrases)
-            line(template.body, .body)
-            line(template.closingText ?? CustomTransferTemplate.defaultClosing, .phrases, .center)
-            line(template.attachmentParagraph ?? "", .copies)
-            let names = [template.firstSigner, template.secondSigner, template.thirdSigner].filter { !$0.isEmpty }
-            if !names.isEmpty {
-                VStack {
-                    line(names.joined(separator: "     "), .committee, .center)
-                    line((try? LetterIssueDates(template: template))?.committee ?? "", .committee, .center)
-                }.offset(x: CGFloat(template.signatureHorizontalOffset ?? 0) / 2, y: CGFloat(template.signatureVerticalOffset ?? 0) / 2)
-                .padding(.vertical, 20)
-            }
-            line(template.footer, .copies)
-        }.font(.footnote).foregroundStyle(.black).padding(16)
-            .background(.white, in: RoundedRectangle(cornerRadius: 4))
-            .environment(\.layoutDirection, .rightToLeft)
-    }
-    @ViewBuilder private func line(_ value: String, _ part: LetterEditorPart, _ alignment: Alignment = .leading) -> some View {
-        if !value.isEmpty {
-            Button { select(part) } label: {
-                Text(verbatim: value).frame(maxWidth: .infinity, alignment: alignment).contentShape(Rectangle())
-            }.buttonStyle(.borderless).tint(.black)
-        }
     }
 }

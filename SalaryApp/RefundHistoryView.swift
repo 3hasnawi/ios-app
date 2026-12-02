@@ -197,7 +197,9 @@ private struct RefundBookPreview: View {
         }
         .sheet(isPresented: $editing) {
             NavigationStack {
-                CustomTransferTemplateEditor(template: draft.editorTemplate, monthName: record.snapshot.month ?? "", bookID: "refund", canEditAccount: false) { form in
+                CustomTransferTemplateEditor(template: draft.editorTemplate, monthName: record.snapshot.month ?? "", bookID: "refund", canEditAccount: false, originalPDF: { form in
+                    try await EmployeeRefundExport.preview(form, snapshot: record.snapshot, rafidain: rafidain)
+                }) { form in
                     try draft.applyEditor(form)
                     try await save()
                 }
