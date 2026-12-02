@@ -104,6 +104,7 @@ public partial class MainWindow
                 Filter="صور JPEG أو ملف PDF|*.jpg;*.jpeg;*.pdf|صور JPEG|*.jpg;*.jpeg|ملف PDF|*.pdf"};
             if(picker.ShowDialog(owner)!=true)return;
             Task? thumbnails=null;
+            using var activity=BeginActivity(ActivityKind.Import,"جارٍ إضافة صفحات الكتاب…");
             owner.IsEnabled=false;
             try{
                 var paths=BookImport.PageOrder(picker.FileNames);

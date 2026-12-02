@@ -6,7 +6,7 @@ namespace AnbarPayroll.Desktop;
 
 public partial class MainWindow
 {
-    bool ShowArchiveBookEditor(TextBox title,TextBox number,ComboBox month,ComboBox agency,FrameworkElement pages)
+    Task<bool> ShowArchiveBookEditor(TextBox title,TextBox number,ComboBox month,ComboBox agency,FrameworkElement pages)
     {
         var dialog=new Window{Owner=this,Title="تعديل معلومات الكتاب",FlowDirection=FlowDirection.RightToLeft,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,ShowInTaskbar=false,Width=Math.Min(840,ActualWidth*.96),
@@ -15,8 +15,11 @@ public partial class MainWindow
         dialog.SetResourceReference(ForegroundProperty,"DeskInk");
         var layout=new DockPanel();
 
-        var save=ButtonFor("حفظ",()=>dialog.DialogResult=true,FluentIcons.Save,true);
-        var cancel=ButtonFor("إلغاء",()=>dialog.DialogResult=false);cancel.IsCancel=true;
+        var result=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool accepted=false;
+        var save=ButtonFor("حفظ",()=>{accepted=true;dialog.Close();},FluentIcons.Save,true);
+        var cancel=ButtonFor("إلغاء",()=>dialog.Close());
+        dialog.PreviewKeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.Escape){e.Handled=true;dialog.Close();}};
         var buttons=Bar(save,cancel);buttons.HorizontalAlignment=HorizontalAlignment.Right;
         var footer=new Border{Child=buttons,Padding=new Thickness(14,6,14,6),BorderThickness=new Thickness(0,1,0,0)};
         footer.SetResourceReference(Border.BorderBrushProperty,"DeskLine");
@@ -52,6 +55,7 @@ public partial class MainWindow
         void Validate()=>save.IsEnabled=!string.IsNullOrWhiteSpace(title.Text) && month.SelectedItem!=null;
         title.MaxLength=300;title.TextChanged+=(_,_)=>Validate();month.SelectionChanged+=(_,_)=>Validate();Validate();
         dialog.Content=layout;dialog.Loaded+=(_,_)=>title.Focus();
-        return dialog.ShowDialog()==true;
+        dialog.Closed+=(_,_)=>result.TrySetResult(accepted);
+        dialog.Show();return result.Task;
     }
 }

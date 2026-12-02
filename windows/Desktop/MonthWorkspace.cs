@@ -12,6 +12,7 @@ public partial class MainWindow
         var dialog=new OpenFileDialog{Title="استيراد ملف بيانات",Filter="الملفات المدعومة|*.xlsx;*.accdb;*.mdb;*.zip"};
         if(dialog.ShowDialog(this)!=true)return;
         var file=dialog.FileName;
+        var origin=generation;
         var revision=store.Active;
         var extension=Path.GetExtension(file).ToLowerInvariant();
         try{
@@ -20,32 +21,32 @@ public partial class MainWindow
             // يبقى ملف Excel نفسه مفتوحاً للقراءة من التعرف على أوراقه إلى مراجعة بياناته.
             using var workbook=extension==".xlsx"?File.Open(file,FileMode.Open,FileAccess.Read,FileShare.Read):null;
             if(workbook!=null){
-                var inspection=await Task.Run(()=>ImportWorkbook.Inspect(workbook));
+                var inspection=await InspectImport(()=>ImportWorkbook.Inspect(workbook));
                 if(inspection.Kind==ImportData.Staff){
                     kind="الملاك";review=$"{inspection.Members.Count:N0} منتسب";
                     save=()=>store.ImportStaff(inspection.Members,file,revision);
                 }else if(inspection.Kind==ImportData.Trust){
                     kind="الأمانات";
-                    var ledger=await Task.Run(()=>A.SalaryTrustSpreadsheet.Read(file));
+                    var ledger=await InspectImport(()=>A.SalaryTrustSpreadsheet.Read(file));
                     review=$"{ledger.Entries.Count:N0} قيد　·　المجموع {Arabic.Money(ledger.Entries.Sum(e=>(decimal)e.Amount))} دينار";
                     save=()=>store.ImportTrust(ledger,revision);
                 }else{
-                    var preview=ReviewPayrollFile(file,inspection.Kind);
+                    var preview=await ReviewPayrollFile(file,inspection.Kind);
                     if(preview!=null)
-                        await Working(()=>store.ApplyExcel(preview,revision),"حُفظت بيانات "+preview.Month+".",()=>{Reload();ShowPage(keepPage?page:"الرئيسية");},"import");
+                        await Working(()=>store.ApplyExcel(preview,revision),"حُفظت بيانات "+preview.Month+".",()=>{Reload(preservePeriod:origin!=generation);ShowPage(keepPage||origin!=generation?page:"الرئيسية");},"import");
                     return;
                 }
             }else if(extension is ".accdb" or ".mdb"){
-                kind="الملاك";var members=await Task.Run(()=>StaffAccess.Read(file));
+                kind="الملاك";var members=await InspectImport(()=>StaffAccess.Read(file));
                 review=$"{members.Count:N0} منتسب";save=()=>store.ImportStaff(members,file,revision);
             }else if(extension==".zip"){
                 kind="مراجع الكتب";
-                var (bytes,count)=await Task.Run(()=>{if(new FileInfo(file).Length>10_000_000)throw new InvalidDataException("حزمة المراجع كبيرة جداً.");var raw=File.ReadAllBytes(file);return (raw,A.LetterReferencePack.ReadArchive(raw).Count);});
+                var (bytes,count)=await InspectImport(()=>{if(new FileInfo(file).Length>10_000_000)throw new InvalidDataException("حزمة المراجع كبيرة جداً.");var raw=File.ReadAllBytes(file);return (raw,A.LetterReferencePack.ReadArchive(raw).Count);});
                 review=count+" نموذج كتاب";save=()=>store.ImportReferences(bytes,revision);
             }else throw new InvalidDataException("صيغة الملف غير مدعومة.");
             var impact=kind=="الأمانات"?"تُحدّث قيود الملف وتُحفظ أمانات الكاش والقيود المعدّلة والصرفيات وروابط الكتب المطابقة.":"سيحل محتوى هذا الملف محل "+kind+" المحفوظة.";
             if(!Form("استيراد "+kind,Text(Path.GetFileName(file)),Text(review,17,true),Text(impact)))return;
-            await Working(save,"حُفظت "+kind+" في النسخة المحلية.",()=>{Reload();ShowPage(keepPage?page:"الإعدادات");},"import");
+            await Working(save,"حُفظت "+kind+" في النسخة المحلية.",()=>{Reload(preservePeriod:origin!=generation);ShowPage(keepPage||origin!=generation?page:"الإعدادات");},"import");
         }catch(Exception e){
             DeskMessage.Show(this,Path.GetFileName(file)+"\n"+ImportFailure(e),"تعذّر استيراد الملف",MessageBoxButton.OK,MessageBoxImage.Warning);
         }
@@ -63,7 +64,7 @@ public partial class MainWindow
         var pages=ordered.Length>1?Labeled("ترتيب الصفحات · اسحب المقبض للأعلى أو للأسفل",ArchivePageOrder(ordered),370):null;
         ArchiveSigned(Path.GetFileNameWithoutExtension(ordered[0]),()=>BookImport.Read(ordered),pages);
     }
-    (string Title,string Number,string Month,string Entity)? BookInformation(string initialTitle,ArchivedBook? book=null,FrameworkElement? pages=null)
+    async Task<(string Title,string Number,string Month,string Entity)?> BookInformation(string initialTitle,ArchivedBook? book=null,FrameworkElement? pages=null)
     {
         var available=months.Select(m=>m.Name);
         if(book!=null)available=available.Append(book.Month).Distinct();
@@ -71,7 +72,7 @@ public partial class MainWindow
         var title=new TextBox{Text=initialTitle};var number=new TextBox{Text=book?.Number??""};
         var entity=Choices(agencies);entity.IsEditable=true;entity.SelectedIndex=-1;entity.Text=book?.Agency??"";
         if(book!=null){
-            if(!ShowArchiveBookEditor(title,number,period,entity,pages!))return null;
+            if(!await ShowArchiveBookEditor(title,number,period,entity,pages!))return null;
         }else{
             var fields=new List<FrameworkElement>{Labeled("اسم الكتاب",title,370),Labeled("رقم الكتاب",number,370),
                 Labeled("شهر الكتاب",period,370),Labeled("الجهة (اختياري)",entity,370)};
@@ -80,13 +81,15 @@ public partial class MainWindow
         }
         return (title.Text.Trim(),number.Text.Trim(),(string?)period.SelectedItem??"",entity.Text.Trim());
     }
-    void ArchiveSigned(string initialTitle,Func<byte[]> read,FrameworkElement? pages=null){
+    async void ArchiveSigned(string initialTitle,Func<byte[]> read,FrameworkElement? pages=null){
         var revision=store.Active;
-        if(BookInformation(initialTitle,pages:pages) is not {} info)return;
-        _=Working(()=>{
-            if(revision==null)throw new IOException("اختر نسخة أولاً.");
-            store.ArchivePdf(revision,info.Title,info.Month,info.Entity.Length==0?null:info.Entity,read(),number:info.Number);
-        },"أُضيف الكتاب إلى الأرشيف.",()=>ShowPage(ArchiveName));
+        try{
+            if(await BookInformation(initialTitle,pages:pages) is not {} info)return;
+            await Working(()=>{
+                if(revision==null)throw new IOException("اختر نسخة أولاً.");
+                store.ArchivePdf(revision,info.Title,info.Month,info.Entity.Length==0?null:info.Entity,read(),number:info.Number);
+            },"أُضيف الكتاب إلى الأرشيف.",()=>ShowPage(ArchiveName),kind:ActivityKind.Import);
+        }catch(Exception ex){Error(ex);}
     }
     void RenameAgency(string? selected=null)
     {
@@ -102,13 +105,22 @@ public partial class MainWindow
         var dialog=new OpenFileDialog{Multiselect=true,Filter="ملفات إعادة المبالغ|*.csv"};
         if(dialog.ShowDialog(this)!=true)return;
         try{
-            var files=dialog.FileNames;var batch=await Task.Run(()=>RefundRecovery.Read(files,month,source.Employees));
-            if(store.Active!=Path.GetDirectoryName(source.SourcePath)||page!=RefundTransfers||month!=SelectedMonth?.Name)return;
+            var files=dialog.FileNames;var batch=await InspectImport(()=>RefundRecovery.Read(files,month,source.Employees));
+            if(store.Active!=Path.GetDirectoryName(source.SourcePath))throw new IOException("تغيّرت البيانات أثناء قراءة الدفعة. أعد فتح الملف.");
             if(!Form("استرجاع دفعة للمراجعة",Text(batch.Date.ToString("yyyy/MM/dd")+"　·　"+batch.People.Count+" منتسب　·　"+Arabic.Money(batch.People.Sum(p=>(decimal)p.Amount))),
                 Text(hasRows?"سيُستبدل محتوى المحرر الحالي. تُحفظ الدفعة المسترجعة عند اختيار حفظ الدفعة.":"راجع الجهة والمستفيدين ثم اختر حفظ الدفعة.")))return;
             foreach(var code in batch.People.Where(p=>p.Bank==p.Iban.Substring(4,4)).Select(p=>p.Bank).Distinct().ToArray()){
                 var name=new TextBox();if(!Form("اسم المصرف للكتاب",Labeled(code,name,340))||string.IsNullOrWhiteSpace(name.Text))return;
                 batch=batch with{People=batch.People.Select(p=>p.Bank==code?p with{Bank=name.Text.Trim()}:p).ToList()};
+            }
+            if(page!=RefundTransfers || SelectedMonth?.Name!=month || SearchIsOpen){
+                var selected=months.Single(m=>m.Name==month);
+                initializing=true;
+                try{Period.SelectedItem=selected;}finally{initializing=false;}
+                ShowPage(RefundTransfers);
+                int request=generation;
+                await workPageLoad;
+                if(generation!=request || store.Active!=Path.GetDirectoryName(source.SourcePath))return;
             }
             RefundDesk(source,month,batch);
         }catch(Exception e){Error(e);}

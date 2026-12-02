@@ -78,13 +78,16 @@ public partial class MainWindow
     async Task PreviewTransferLetter(string title,Func<byte[]> generate,Action? export=null,Func<Task>? edit=null)
     {
         while(!busy){
+            var origin=generation;
             byte[] pdf;
             try{
-                busy=true;IsEnabled=false;
+                using var activity=BeginActivity(ActivityKind.Execute,"جارٍ تجهيز معاينة الكتاب…");
+                busy=true;
                 pdf=await Task.Run(generate);
             }
             catch(Exception ex){Error(ex);return;}
-            finally{busy=false;IsEnabled=true;}
+            finally{busy=false;}
+            if(origin!=generation)return;
             var preview=new ReportWindow(pdf,title,exportLetter:export!=null,editable:edit!=null){Owner=this};
             if(preview.ShowDialog()==true){export?.Invoke();return;}
             if(!preview.EditRequested || edit==null)return;

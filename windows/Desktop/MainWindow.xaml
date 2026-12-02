@@ -107,14 +107,14 @@
       </StackPanel>
     </StackPanel>
     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch"><StackPanel x:Name="Nav"/></ScrollViewer>
-    <Grid x:Name="SyncTransferIndicator" Grid.Row="2" Width="46" Height="46" Visibility="Collapsed"
-          HorizontalAlignment="{Binding HorizontalAlignment, ElementName=SettingsShortcut}" AutomationProperties.Name="تقدم مزامنة OneDrive">
+    <Grid x:Name="SyncTransferIndicator" Grid.Row="2" Width="46" Height="46"
+          HorizontalAlignment="{Binding HorizontalAlignment, ElementName=SettingsShortcut}" AutomationProperties.Name="تقدم العمليات" ToolTip="لا توجد عملية جارية">
       <Grid Width="40" Height="40" FlowDirection="LeftToRight">
         <Ellipse Stroke="{DynamicResource DeskLine}" StrokeThickness="3"/>
         <Path x:Name="SyncArc" Stroke="{DynamicResource DeskInk}" StrokeThickness="3" RenderTransformOrigin=".5,.5">
           <Path.RenderTransform><RotateTransform x:Name="SyncTransferRotation"/></Path.RenderTransform>
         </Path>
-        <local:DisplayText x:Name="SyncPercent" FontFamily="{StaticResource InterfaceFontFamily}" FontSize="11" FontWeight="SemiBold"
+        <local:DisplayText x:Name="SyncPercent" Text="0%" FontFamily="{StaticResource InterfaceFontFamily}" FontSize="11" FontWeight="SemiBold"
                            Foreground="{DynamicResource DeskInk}" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"/>
       </Grid>
     </Grid>

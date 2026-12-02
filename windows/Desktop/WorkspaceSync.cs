@@ -5,8 +5,6 @@ using System.Text;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Globalization;
 using Microsoft.Identity.Client;
 
@@ -22,7 +20,9 @@ public partial class MainWindow
     string? historyHead;
     bool cloudUpload, cloudFailed;
     async Task MarkWorkspacePoint(string reason){
-        if(File.Exists(AccountPath))await CallWorkspace(new(){{"dir",SyncDir},{"action","note"},{"reason",reason}});
+        if(!File.Exists(AccountPath))return;
+        using var note=BeginActivity(ActivityKind.Sync,"جارٍ تحديث سجل المزامنة…");
+        await CallWorkspace(new(){{"dir",SyncDir},{"action","note"},{"reason",reason}});
     }
     sealed record SyncResult(string status,string? error,string? warning,string? file,string? transaction,string? head,HistoryPoint[]? points);
     IPublicClientApplication? account;
@@ -32,7 +32,7 @@ public partial class MainWindow
     string syncStatus="نقل النسخ يدوي";
     TextBlock? dialogStatus;
     ProgressBar? dialogProgress;
-    bool manualTransfer;
+    DeskActivity? transferActivity;
     string SyncDir=>Path.Combine(store.Root,"OneDriveWorkspace");
     string AccountPath=>Path.Combine(SyncDir,"account");
 
@@ -58,11 +58,14 @@ public partial class MainWindow
     }
     void OpenWorkspaceSync(bool upload)
     {
-        if(busy || syncing || syncDialog!=null)return;
+        if(syncDialog!=null){syncDialog.Activate();return;}
+        if(busy || syncing)return;
+        bool retryUpload=upload && cloudUpload && cloudFailed;
         cloudUpload=upload;
-        cloudFailed=false;
+        if(upload && !retryUpload){_=WorkspaceRun("backup-upload");return;}
+        cloudFailed=retryUpload;
         historyPoints.Clear();
-        syncStatus="جارٍ الاتصال بـ OneDrive…";
+        if(!retryUpload)syncStatus="جارٍ الاتصال بـ OneDrive…";
         syncPanel=new StackPanel{Margin=new Thickness(16)};
         var layout=new DockPanel();
         var header=new StackPanel{Margin=new Thickness(16,12,16,0)};
@@ -76,9 +79,10 @@ public partial class MainWindow
         syncDialog=new Window{Owner=this,Title=upload?"رفع نسخة · OneDrive":"استيراد نسخة · OneDrive",FlowDirection=FlowDirection.RightToLeft,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,Width=480,SizeToContent=SizeToContent.Height,MaxHeight=460,Content=layout};
         syncDialog.PreviewKeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.Escape)syncDialog.Close();};
-        ShowSyncProgress(SyncOperationProgress.IsIndeterminate?null:SyncOperationProgress.Value);
-        syncDialog.ContentRendered+=async (_,_)=>await WorkspaceRun(upload?"backup-upload":"history");
-        syncDialog.ShowDialog();syncDialog=null;syncPanel=null;dialogProgress=null;dialogStatus=null;
+        ShowSyncProgress();
+        syncDialog.ContentRendered+=async (_,_)=>{if(retryUpload)DrawWorkspaceSync();else await WorkspaceRun("history");};
+        syncDialog.Closed+=(_,_)=>{syncDialog=null;syncPanel=null;dialogProgress=null;dialogStatus=null;};
+        syncDialog.Show();
     }
     void DrawWorkspaceSync()
     {
@@ -106,74 +110,31 @@ public partial class MainWindow
     {
         syncStatus=message;
         if(dialogStatus!=null)dialogStatus.Text=DisplayNumerals.Format(message);
-        if(manualTransfer)TransferStatus.Text=message;
-        if(manualTransfer || syncDialog==null)Status.Text=message;
+        transferActivity?.Report(message,transferActivity.Fraction);
+        Status.Text=message;
     }
     void ShowSyncProgress(double? fraction=null)
     {
-        TransferStatus.Visibility=manualTransfer?Visibility.Visible:Visibility.Collapsed;
-        Status.Visibility=manualTransfer?Visibility.Collapsed:Visibility.Visible;
-        foreach(var bar in new[]{SyncOperationProgress,dialogProgress}){
-            if(bar==null)continue;
-            bar.Visibility=manualTransfer?Visibility.Visible:Visibility.Collapsed;
-            bar.IsIndeterminate=manualTransfer && !fraction.HasValue;
-            bar.Maximum=1;
-            bar.Value=Math.Clamp(fraction??0,0,1);
-        }
-    }
-    void SetSyncRing(bool active,int? percent=null)
-    {
-        SyncTransferIndicator.Visibility=active?Visibility.Visible:Visibility.Collapsed;
-        SyncTransferRotation.BeginAnimation(RotateTransform.AngleProperty,null);
-        if(!active)return;
-
-        SyncPercent.Text=percent.HasValue?$"{percent}%":"…";
-        string description=percent.HasValue?"مزامنة OneDrive · "+SyncPercent.Text:"جارٍ نقل بيانات OneDrive";
-        SyncTransferIndicator.ToolTip=description;
-        System.Windows.Automation.AutomationProperties.SetItemStatus(SyncTransferIndicator,description);
-        const double center=20,radius=18.5;
-        if(percent==100){SyncArc.Data=new EllipseGeometry(new Point(center,center),radius,radius);return;}
-        if(percent==0){SyncArc.Data=null;return;}
-        double fraction=(percent??25)/100d;
-        double angle=2*Math.PI*fraction;
-        var arc=new StreamGeometry();
-        using(var path=arc.Open()){
-            path.BeginFigure(new Point(center,center-radius),false,false);
-            path.ArcTo(new Point(center+radius*Math.Sin(angle),center-radius*Math.Cos(angle)),
-                new Size(radius,radius),0,fraction>.5,SweepDirection.Clockwise,true,false);
-        }
-        arc.Freeze();SyncArc.Data=arc;
-        if(!percent.HasValue && InterfaceMotion.Enabled)
-            SyncTransferRotation.BeginAnimation(RotateTransform.AngleProperty,new DoubleAnimation(0,360,TimeSpan.FromSeconds(1.3)){RepeatBehavior=RepeatBehavior.Forever});
+        transferActivity?.Report(syncStatus,fraction);
+        if(dialogProgress==null)return;
+        dialogProgress.Visibility=transferActivity!=null?Visibility.Visible:Visibility.Collapsed;
+        dialogProgress.IsIndeterminate=transferActivity!=null && fraction==null;
+        dialogProgress.Maximum=1;
+        dialogProgress.Value=fraction??0;
     }
     async Task ReadTransferEvents(StreamReader events)
     {
-        bool active=false;
-        int? lastPercent=null;
-        try{
-            while(await events.ReadLineAsync() is {} line){
-                if(line.Split(' ') is ["progress", var phase, var done, var total] &&
-                    long.TryParse(done,NumberStyles.None,CultureInfo.InvariantCulture,out var received) &&
-                    long.TryParse(total,NumberStyles.None,CultureInfo.InvariantCulture,out var size)){
-                    string label=phase=="1"?"رفع النسخة":"تنزيل النسخة";
-                    int? percent=size>0?(int)(100m*Math.Clamp(received,0,size)/size):null;
-                    if(active && percent!=lastPercent){
-                        SetSyncRing(true,percent);
-                        lastPercent=percent;
-                    }
-                    ShowSyncProgress(size>0?(double)received/size:null);
-                    SetSyncStatus($"{label} · {received/1048576d:N1} من {size/1048576d:N1} ميغابايت");
-                    continue;
-                }
-                if(line!="transfer true" && line!="transfer false")continue;
-                active=line=="transfer true";
+        while(await events.ReadLineAsync() is {} line){
+            if(line.Split(' ') is ["progress", var phase, var done, var total] &&
+                long.TryParse(done,NumberStyles.None,CultureInfo.InvariantCulture,out var received) &&
+                long.TryParse(total,NumberStyles.None,CultureInfo.InvariantCulture,out var size)){
+                string label=phase=="1"?"رفع النسخة":"تنزيل النسخة";
+                SetSyncStatus($"{label} · {received/1048576d:N1} من {size/1048576d:N1} ميغابايت");
+                ShowSyncProgress(size>0?Math.Clamp((double)received/size,0,1):null);
+            }else if(line=="transfer false"){
+                SetSyncStatus("جارٍ إكمال النقل…");
                 ShowSyncProgress();
-                if(!active)SetSyncStatus("جارٍ إكمال النقل…");
-                lastPercent=null;
-                SetSyncRing(active);
             }
-        }finally{
-            if(active)SetSyncRing(false);
         }
     }
     async Task<SyncResult> CallWorkspace(Dictionary<string,object> args)
@@ -218,31 +179,29 @@ public partial class MainWindow
         if(store.WorkspaceStamp!=stamp)throw new IOException("تغيّرت البيانات منذ تأكيد الاسترجاع. راجع التعديلات ثم أعد المحاولة.");
         SetSyncStatus("جارٍ استرجاع بيانات النسخة…");
         ShowSyncProgress();
-        void KeepOpen(object? sender,System.ComponentModel.CancelEventArgs e)=>e.Cancel=true;
-        Closing+=KeepOpen;
         busy=true;
-        var workspace=(UIElement)Content;
-        workspace.IsEnabled=false;
+        using var install=BeginActivity(ActivityKind.Execute,"جارٍ تطبيق النسخة الاحتياطية…");
         try{
             var result=await Task.Run(()=>store.ApplyWorkspace(file,stamp,appearance.Theme,verified,keepDeviceTheme));
-            Reload();
+            Reload(preservePeriod:true);
             return result;
-        }finally{Closing-=KeepOpen;busy=false;workspace.IsEnabled=true;}
+        }finally{busy=false;}
     }
     async Task WorkspaceRun(string action,HistoryPoint? point=null,bool reconnect=false)
     {
         if(syncing || busy || ((App)Application.Current).DeviceLock.SyncLocked)return;
-        manualTransfer=action=="backup-upload" || action=="backup-download";
+        using var activity=BeginActivity(action switch{"backup-upload"=>ActivityKind.Upload,"backup-download"=>ActivityKind.Download,_=>ActivityKind.Sync},"جارٍ الاتصال بـ OneDrive…");
+        transferActivity=activity;
         ShowSyncProgress();
         cloudFailed=false;
         if(action=="history"){historyPoints.Clear();historyHead=null;}
         syncing=true;string? exported=null, received=null;
         try {
             var stamp=store.WorkspaceStamp;
-            if(action=="backup-download")syncDialog?.Close();
+            if(action is "backup-upload" or "backup-download")syncDialog?.Close();
             SetSyncStatus("جارٍ الاتصال بـ OneDrive…");DrawWorkspaceSync();
             var auth=await BackupLogin(reconnect);
-            if(action!="backup-download" && syncDialog==null)return;
+            if(action=="history" && syncDialog==null)return;
             if(((App)Application.Current).DeviceLock.SyncLocked)throw new IOException("افتح التطبيق ثم أعد المحاولة.");
             var args=new Dictionary<string,object>{{"action",action},{"dir",SyncDir},{"token",auth.AccessToken},{"stamp",stamp},{"recentBackups",true}};
             if(point!=null){args["head"]=historyHead!;args["revision"]=point.id;}
@@ -267,7 +226,7 @@ public partial class MainWindow
                 var validationProgress=new Progress<string>(SetSyncStatus);
                 using var verified=await Task.Run(()=>store.PrepareWorkspace(file,true,validationProgress));
                 stamp=await InstallVerifiedRestore(file,stamp,verified);
-                ShowPage(page);
+                RefreshBackgroundPage();
                 try{reply=await CallWorkspace(new(){{"action","backup-ack"},{"dir",SyncDir},{"stamp",stamp},{"transaction",reply.transaction!}});}
                 catch(Exception ex){throw new IOException("تم الاسترجاع على هذه الحاسبة، وتعذّر تأكيده مع OneDrive.",ex);}
             }
@@ -279,7 +238,7 @@ public partial class MainWindow
         catch(Exception ex){cloudFailed=true;syncStatus=ex is MsalException?"تعذّر تسجيل الدخول إلى Microsoft.":ex.Message;}
         finally{
             SetSyncStatus(syncStatus);
-            manualTransfer=false;ShowSyncProgress();syncing=false;
+            transferActivity=null;ShowSyncProgress();syncing=false;
             try{if(received!=null)File.Delete(received);if(exported!=null)File.Delete(exported);}
             catch(IOException ex){Debug.WriteLine(ex);}
             DrawWorkspaceSync();

@@ -93,11 +93,26 @@ public partial class MainWindow
             try{File.WriteAllBytes(temp,bytes);record?.Invoke();File.Move(temp,dialog.FileName,true);}finally{if(File.Exists(temp))File.Delete(temp);}
         },"حُفظ الملف.",finish);
     }
-    async Task Working(Action action,string message,Action? finish=null,string? syncNote=null)
+    Task Working(Action action,string message,Action? finish=null,string? syncNote=null,ActivityKind kind=ActivityKind.Execute)
+        =>Working(_=>action(),message,finish,syncNote,kind);
+
+    async Task Working(Action<IProgress<double>> action,string message,Action? finish=null,string? syncNote=null,ActivityKind kind=ActivityKind.Execute)
     {
-        if(busy)return;busy=true;IsEnabled=false;Status.Text="جارٍ تنفيذ العملية…";
-        try{if(syncNote!=null)await MarkWorkspacePoint(syncNote);await Task.Run(action);busy=false;finish?.Invoke();Status.Text=message;}
-        catch(Exception ex){Error(ex);}finally{busy=false;IsEnabled=true;}
+        if(busy || syncing){DeskMessage.Show(this,"أكمل عملية البيانات الجارية ثم أعد المحاولة.","عملية جارية");return;}
+        var origin=generation;
+        if(syncNote=="import")kind=ActivityKind.Import;
+        var progress=BeginActivity(kind,kind switch{ActivityKind.Import=>"جارٍ استيراد البيانات…",ActivityKind.Upload=>"جارٍ تصدير النسخة…",_=>"جارٍ تنفيذ العملية…"});
+        busy=true;
+        try{
+            if(syncNote!=null)await MarkWorkspacePoint(syncNote);
+            var measured=new Progress<double>(value=>progress.Report(progress.Label,value));
+            await Task.Run(()=>action(measured));
+        }catch(Exception ex){Error(ex);return;}finally{busy=false;progress.Dispose();}
+        try{
+            if(origin==generation && !SearchIsOpen)finish?.Invoke();
+            else if(finish!=null && !string.IsNullOrEmpty(message)){Reload(preservePeriod:true);RefreshBackgroundPage();}
+            Status.Text=message;
+        }catch(Exception ex){Error(ex);}
     }
     bool Form(string title,params FrameworkElement[] fields)=>ConfirmForm(title,"متابعة",fields);
     bool ConfirmForm(string title,string accept,params FrameworkElement[] fields)

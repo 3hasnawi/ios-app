@@ -4,6 +4,14 @@ using A=SalaryDesktop.Core;
 
 static class MobileTaxChecks
 {
+    sealed class ExportProgress:IProgress<double>
+    {
+        public double Last {get;private set;}
+        public void Report(double value){
+            if(value<Last || value>1)throw new Exception("Invalid backup progress");
+            Last=value;
+        }
+    }
     internal static void Run(string dir)
     {
         var root=Directory.CreateTempSubdirectory("tax-ledger-");
@@ -33,7 +41,10 @@ static class MobileTaxChecks
             store.ImportMobileTax(store.Active,[old]);
             store.ImportMobileTax(store.Active,[old with{Tax=1}]);
             Directory.CreateDirectory(dir);
-            string file=Path.Combine(dir,"tax-backup.zip");store.ExportBackup(file);
+            string file=Path.Combine(dir,"tax-backup.zip");
+            var progress=new ExportProgress();
+            store.ExportBackup(file,progress);
+            if(progress.Last!=1)throw new Exception("Backup copy did not report completion");
             var restored=new Store(Path.Combine(root.FullName,"restored"));restored.Import(file);
             if(Rows(restored)[202505]!=old || Rows(restored)[202612]!=saved)throw new Exception("Lost historical or approved amounts in backup");
             var history=new Store(Path.Combine(root.FullName,"history"));

@@ -39,12 +39,12 @@ public partial class MainWindow
                 var file=new OpenFileDialog{Filter="Excel (*.xlsx)|*.xlsx"};
                 if(file.ShowDialog(this)!=true)return;
                 try{
-                    var data=await Task.Run(()=>A.MobileTaxLedger.Import(file.FileName));
-                    if(!Current())return;
+                    var data=await InspectImport(()=>A.MobileTaxLedger.Import(file.FileName));
+                    if(revision!=store.Active)throw new IOException("تغيرت البيانات أثناء قراءة الملف. أعد الاستيراد.");
                     int count=data.Count(r=>!rows.ContainsKey(r.Period));
                     if(count==0){Status.Text="كل أشهر الملف محفوظة مسبقاً.";return;}
                     if(!Form("استيراد أمانات ضريبية",Text(Path.GetFileName(file.FileName)),Text($"تُضاف {count} أشهر تاريخية بقيمها المسجّلة. تبقى الأشهر المحفوظة بقيمها الأصلية.")))return;
-                    await Working(()=>store.ImportMobileTax(revision,data),"حُفظت الأشهر ضمن النسخة الاحتياطية.",()=>{Reload();ShowPage(TaxName);},"import");
+                    await Working(()=>store.ImportMobileTax(revision,data),"حُفظت الأشهر ضمن النسخة الاحتياطية.",()=>{Reload(preservePeriod:true);ShowPage(page);},"import");
                 }catch(Exception ex){Error(ex);}
             },FluentIcons.DocumentArrowDown);
             void Draw(){

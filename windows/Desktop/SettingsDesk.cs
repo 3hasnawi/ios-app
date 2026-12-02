@@ -82,7 +82,7 @@ public partial class MainWindow
                 });
         };
         SettingsShortcut.ContextMenu=menu;
-        SettingsShortcut.Click+=(_,_)=>{if(!busy)DeskOptionsButton.Open(menu,SettingsShortcut);};
+        SettingsShortcut.Click+=(_,_)=>{DeskOptionsButton.Open(menu,SettingsShortcut);};
     }
 
     void ShowQuickSettings(int? index)

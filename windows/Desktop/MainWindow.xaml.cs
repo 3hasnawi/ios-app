@@ -67,7 +67,6 @@ public partial class MainWindow : Window
 
     void NavigateBack()
     {
-        if(busy)return;
         if(SearchIsOpen){CloseKeyboardSearch();return;}
         if(subpageBack!=null){Guard(subpageBack);return;}
         if(pageHistory.TryPop(out var previous))ShowPage(previous,goingBack:true);
@@ -76,7 +75,7 @@ public partial class MainWindow : Window
     void HandleBackKey(object sender,KeyEventArgs e)
     {
         if(e.Key is not (Key.Back or Key.Escape) || e.KeyboardDevice.Modifiers!=ModifierKeys.None ||
-           busy || !BackButton.IsEnabled)return;
+           !BackButton.IsEnabled)return;
         for(var item=e.OriginalSource as DependencyObject;item!=null;item=ElementTree.Parent(item)){
             if(item is MenuBase or System.Windows.Interop.HwndHost ||
                item is ComboBox {IsDropDownOpen:true} or DatePicker {IsDropDownOpen:true})return;
@@ -88,7 +87,6 @@ public partial class MainWindow : Window
 
     void OpenKeyboardSearch()
     {
-        if(busy)return;
         if(SearchIsOpen){overlaySearchInput?.Focus();return;}
         focusBeforeSearch=Keyboard.FocusedElement;
         BodyViewport.Visibility=PageTitle.Visibility=Visibility.Hidden;TransferRail.Visibility=Visibility.Collapsed;
@@ -98,7 +96,14 @@ public partial class MainWindow : Window
         InterfaceMotion.Reveal(SearchLayer);
     }
 
-    void CloseKeyboardSearch()
+    bool refreshAfterSearch;
+    void RefreshBackgroundPage()
+    {
+        if(SearchIsOpen)refreshAfterSearch=true;
+        else ShowPage(page);
+    }
+
+    void CloseKeyboardSearch(bool navigating=false)
     {
         if(!SearchIsOpen)return;
         overlaySearchInput=null;
@@ -108,6 +113,10 @@ public partial class MainWindow : Window
         InterfaceMotion.Reveal(BodyViewport);
         if(focusBeforeSearch is UIElement {IsVisible:true,IsEnabled:true} target)target.Focus();
         focusBeforeSearch=null;
+        if(refreshAfterSearch){
+            refreshAfterSearch=false;
+            if(!navigating)ShowPage(page);
+        }
     }
     public MainWindow(Store source)
     {
@@ -120,10 +129,15 @@ public partial class MainWindow : Window
         }
         SettingsShortcut.DataContext=new { Icon=FluentIcons.Settings, Filled=FluentIcons.SettingsFilled };
         ConfigureSettingsMenu();
+        Closing+=(_,e)=>{
+            if(!busy && !syncing)return;
+            e.Cancel=true;
+            DeskMessage.Show(this,"توجد عملية بيانات جارية. يمكنك متابعة استخدام التطبيق إلى أن تكتمل.","عملية جارية");
+        };
         SizeChanged+=(_,_)=>AdaptNavigation();
         debounce.Tick+=async (_,_)=>{debounce.Stop();await LoadGrid();};
         PreviewKeyDown+=(_,e)=>{
-            if(e.Key is (Key.K or Key.F) && Keyboard.Modifiers==ModifierKeys.Control && !busy){OpenKeyboardSearch();e.Handled=true;}
+            if(e.Key is (Key.K or Key.F) && Keyboard.Modifiers==ModifierKeys.Control){OpenKeyboardSearch();e.Handled=true;}
         };
         KeyDown+=HandleBackKey;
         Loaded+=async (_,_)=>{
@@ -136,7 +150,7 @@ public partial class MainWindow : Window
     }
     void Guard(Action work){try{work();}catch(Exception e){Error(e);}}
     void Error(Exception e){Status.Text="تعذّر إكمال العملية. "+e.Message;DeskMessage.Show(this,e.Message,"قسم الحسابات",MessageBoxButton.OK,MessageBoxImage.Warning);}
-    void Reload(){LoadWorkPreferences();initializing=true;months=store.Months();agencies=store.Agencies();Period.ItemsSource=months;Period.SelectedIndex=months.Count>0?0:-1;initializing=false;}
+    void Reload(bool preservePeriod=false){var key=preservePeriod?SelectedMonth?.Key:null;LoadWorkPreferences();initializing=true;months=store.Months();agencies=store.Agencies();Period.ItemsSource=months;Period.SelectedItem=months.FirstOrDefault(m=>m.Key==key)??months.FirstOrDefault();initializing=false;}
     static Brush BrushOf(string c)=>new SolidColorBrush((Color)ColorConverter.ConvertFromString(c));
     static TextBlock Text(string s,double size=15,bool bold=false){
         var text=new DisplayText{Text=s,FontWeight=bold?FontWeights.SemiBold:FontWeights.Normal,TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center};
@@ -217,17 +231,16 @@ public partial class MainWindow : Window
         var textStyle=(Style)g.FindResource("GridValueText");
         foreach(var c in cols)g.Columns.Add(new DataGridTextColumn{ElementStyle=textStyle,Header=c.Title,Binding=new Binding(c.Field){Mode=BindingMode.OneWay,Converter=(DisplayNumberConverter)Application.Current.FindResource("NumeralConverter")},Width=new DataGridLength(c.Width,DataGridLengthUnitType.Star),MinWidth=65});return g;
     }
-    void PeriodChanged(object s,SelectionChangedEventArgs e){if(!initializing&&!busy&&page!=DirectoryName)ShowPage(page);}
+    void PeriodChanged(object s,SelectionChangedEventArgs e){if(!initializing&&page!=DirectoryName)ShowPage(page);}
     void ShowPage(string name,Review? review=null,bool goingBack=false)
     {
-        if(busy)return;
         if(name==VarianceName){OpenExpenseVariance();return;}
         if(name==FundingName){workPageLoad=OpenExpenses();return;}
         if(name is "التحويلات" or TransfersName)name=CurrentTransfers;
         if(name is DeductionsName or EmployeePage or HistoryPage)name=AgencyPage;
         LedgerPeriodHeader.Visibility=name==AgencyPage?Visibility.Visible:Visibility.Collapsed;
         Period.Visibility=name==AgencyPage?Visibility.Collapsed:Visibility.Visible;
-        CloseKeyboardSearch();
+        CloseKeyboardSearch(navigating:true);
         if(name=="الرئيسية")pageHistory.Clear();
         else if(page!=name && !goingBack)pageHistory.Push(page);
         subpageBack=null;UpdateBackButton();
@@ -313,7 +326,7 @@ public partial class MainWindow : Window
         var dialog=new SaveFileDialog{Title="رفع نسخة · محلي",FileName=Store.BackupName,
             Filter="نسخة احتياطية مشتركة (*.zip)|*.zip",DefaultExt=".zip"};
         if(dialog.ShowDialog(this)!=true)return;
-        _=Working(()=>store.ExportBackup(dialog.FileName),"صُدّرت النسخة. يمكنك استرجاع هذا الملف على الآيفون أو استيراده على حاسبة أخرى.");
+        _=Working(measured=>store.ExportBackup(dialog.FileName,measured),"صُدّرت النسخة. يمكنك استرجاع هذا الملف على الآيفون أو استيراده على حاسبة أخرى.",kind:ActivityKind.Upload);
     }
     async Task ImportBackup()
     {
@@ -323,7 +336,9 @@ public partial class MainWindow : Window
         if(store.Active!=null && DeskMessage.Show(this,
             "سيستبدل استيراد «"+Path.GetFileName(d.FileName)+"» بيانات هذه الحاسبة، بما فيها الدفعات المحفوظة. هل تريد المتابعة؟",
             "استيراد نسخة",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-        syncing=manualTransfer=true;
+        syncing=true;
+        using var activity=BeginActivity(ActivityKind.Import,"جارٍ التحقق من ملف النسخة…");
+        transferActivity=activity;
         ShowSyncProgress();
         try{
             var stamp=store.WorkspaceStamp;
@@ -332,10 +347,10 @@ public partial class MainWindow : Window
             var progress=new Progress<string>(SetSyncStatus);
             using var verified=await Task.Run(()=>store.PrepareWorkspace(d.FileName,true,progress));
             await InstallVerifiedRestore(d.FileName,stamp,verified,keepDeviceTheme:false);
-            ShowPage(page);
+            RefreshBackgroundPage();
             SetSyncStatus("تم التحقق من النسخة واستيراد بياناتها.");
         }catch(Exception ex){SetSyncStatus("تعذّر استرجاع النسخة: "+ex.Message);}
-        finally{syncing=manualTransfer=false;ShowSyncProgress();}
+        finally{syncing=false;transferActivity=null;ShowSyncProgress();}
     }
     void Books(string? monthFilter=null,string term="",Guid? selectedId=null)
     {
@@ -365,14 +380,15 @@ public partial class MainWindow : Window
         var top=Column(HomeHeading("أرشيف الكتب",Bar(add,scan)),FilterBar(("بحث في بيانات الكتاب ونص صفحاته",searchBook,1),("شهر الكتاب",picker,.45)));
         DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
         var list=GridView(("اسم الكتاب","Title",2.3),("رقم الكتاب","Number",1),("الجهة","Agency",1.5),("الشهر","Month",1),("الصفحات","Pages",.6),("الصفحة المطابقة","MatchPage",.8),("من نص الصفحة","Snippet",2));
-        void EditBook(ArchivedBook book){
+        async Task EditBook(ArchivedBook book){
             if(revision==null)return;
             var pages=ArchiveEditPages(book,out var preparePages);
-            if(BookInformation(book.Title,book,pages) is not {} info)return;
+            if(await BookInformation(book.Title,book,pages) is not {} info)return;
             var buildPdf=preparePages();
             if(buildPdf==null && (book.Title,book.Number??"",book.Month,book.Agency)==info)return;
-            _=Working(()=>store.EditBook(revision,book.Id,info.Title,info.Month,info.Entity,info.Number,buildPdf?.Invoke()),
+            await Working(()=>store.EditBook(revision,book.Id,info.Title,info.Month,info.Entity,info.Number,buildPdf?.Invoke()),
                 buildPdf==null?"حُفظت معلومات الكتاب.":"حُفظ الكتاب بترتيب الصفحات المعروض.",()=>{
+                    if(!list.IsLoaded){RefreshBackgroundPage();return;}
                     CanvasArea.Children.Clear();
                     Books(picker.SelectedItem as string,searchBook.Text,book.Id);
                 });
@@ -391,7 +407,7 @@ public partial class MainWindow : Window
         void ShowBookMenu(ArchivedBook book,ContextMenu menu){
             if(revision==null)return;
             var edit=new MenuItem{Header="تعديل",Icon=Glyph(FluentIcons.Edit)};
-            edit.Click+=(_,_)=>Guard(()=>EditBook(book));menu.Items.Insert(0,edit);DeskOptionsButton.Open(menu);
+            edit.Click+=async (_,_)=>{try{await EditBook(book);}catch(Exception ex){Error(ex);}};menu.Items.Insert(0,edit);DeskOptionsButton.Open(menu);
         }
         DeskOptionsButton.AddTo(list,(row,anchor)=>{
             if(row.Item is not ArchivedBook book)return;
@@ -1203,8 +1219,8 @@ public partial class MainWindow : Window
         }
         void CheckSidebarSyncRing()
         {
-            try {
-                SetSyncRing(true,64);
+            using(var probe=BeginActivity(ActivityKind.Sync,"اختبار التقدّم")){
+                probe.Report("اختبار التقدّم",.64);
                 UpdateLayout();
                 var ring=ScreenBounds(SyncTransferIndicator);
                 var gear=ScreenBounds(SettingsShortcut);
@@ -1213,9 +1229,19 @@ public partial class MainWindow : Window
                    SyncPercent.Text!=DisplayNumerals.Format("64%"))
                     throw new InvalidDataException("يجب توسيط نسبة المزامنة فوق ترس الإعدادات.");
                 if(SidebarCollapsed)CaptureWindow((FrameworkElement)Content,"sidebar-sync-progress");
-            } finally {
-                SetSyncRing(false);
             }
+            if(SyncPercent.Text!=DisplayNumerals.Format("0%"))throw new InvalidDataException("لم يعد مؤشر العمليات إلى السكون.");
+        }
+        using(var release=new System.Threading.ManualResetEventSlim()){
+            bool staleCallback=false;
+            var import=Working(()=>release.Wait(TimeSpan.FromSeconds(10)),"اكتمل الاختبار",()=>staleCallback=true,kind:ActivityKind.Import);
+            try{
+                Click(Nav,DirectoryName);
+                if(!IsEnabled || page!=DirectoryName || !TransferStatus.IsVisible || SyncPercent.Text!="…")
+                    throw new InvalidDataException("تعذّر التنقل أو عرض التقدم أثناء الاستيراد.");
+            }finally{release.Set();await import;}
+            if(staleCallback || busy || SyncPercent.Text!=DisplayNumerals.Format("0%"))
+                throw new InvalidDataException("تغيرت وجهة المستخدم عند اكتمال الاستيراد.");
         }
         bool wasCollapsed=SidebarCollapsed;
         SidebarToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

@@ -15,7 +15,7 @@ public partial class MainWindow
         _=>"تعذّرت قراءة محتوى الملف. تحقق من سلامته ومن حفظه بالصيغة الصحيحة."
     };
 
-    A.PayrollImportPreview? ReviewPayrollFile(string file,ImportData detected)
+    async Task<A.PayrollImportPreview?> ReviewPayrollFile(string file,ImportData detected)
     {
         var dialog=new Window{Title="استيراد ملف Excel",Owner=this,ShowInTaskbar=false,FlowDirection=FlowDirection.RightToLeft,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,Width=Math.Min(490,SystemParameters.WorkArea.Width),
@@ -38,11 +38,13 @@ public partial class MainWindow
         AutomationProperties.SetLiveSetting(feedback,AutomationLiveSetting.Polite);
 
         A.PayrollImportPreview? preview=null;
-        var save=ButtonFor("استيراد",()=>dialog.DialogResult=true,FluentIcons.DocumentArrowDown,true);
+        var completion=new TaskCompletionSource<A.PayrollImportPreview?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool approved=false;
+        var save=ButtonFor("استيراد",()=>{approved=true;dialog.Close();},FluentIcons.DocumentArrowDown,true);
         Button review=null!;
         review=ButtonFor("مراجعة الاستيراد",()=>_=Review(),FluentIcons.Eye,true);
-        var cancel=ButtonFor("إلغاء",()=>dialog.DialogResult=false);
-        cancel.IsCancel=true;
+        var cancel=ButtonFor("إلغاء",()=>dialog.Close());
+        dialog.PreviewKeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.Escape){e.Handled=true;dialog.Close();}};
 
         void Reset(){
             preview=null;
@@ -61,7 +63,7 @@ public partial class MainWindow
             feedback.Children.Clear();
             feedback.Children.Add(Text("جارٍ فحص البيانات…",14));
             try{
-                var result=await Task.Run(()=>store.PreviewExcel(file,label,parts));
+                var result=await InspectImport(()=>store.PreviewExcel(file,label,parts));
                 if(!dialog.IsVisible)return;
                 var counts=new List<string>();
                 if(result.Employees.Count>0)counts.Add($"{result.Employees.Count:N0} راتب");
@@ -99,6 +101,8 @@ public partial class MainWindow
         var heading=Bar(Glyph(FluentIcons.DocumentArrowDown,besideText:true),Text("استيراد ملف Excel",19,true));
         layout.Children.Add(new ScrollViewer{Content=Column(heading,Box(inputs),feedback),VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
         dialog.Content=layout;
-        return dialog.ShowDialog()==true?preview:null;
+        dialog.Closed+=(_,_)=>completion.TrySetResult(approved?preview:null);
+        dialog.Show();
+        return await completion.Task;
     }
 }

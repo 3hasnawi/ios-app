@@ -102,9 +102,9 @@ public sealed partial class Store
         var theme = keepDeviceTheme ? ReadWorkPreferences().GetValueOrDefault("appAppearance") ?? fallbackTheme : null;
         return Stamp(Install(archive,null,default,true,revision,pending,restoring:true,localTheme:theme,verified:verified),null);
     }
-    public string ExportBackup(string destination) => ExportArchive(destination,forWorkspace:false);
+    public string ExportBackup(string destination,IProgress<double>? progress=null) => ExportArchive(destination,forWorkspace:false,progress);
     public string ExportWorkspace(string destination) => ExportArchive(destination,forWorkspace:true);
-    private string ExportArchive(string destination,bool forWorkspace)
+    private string ExportArchive(string destination,bool forWorkspace,IProgress<double>? progress=null)
     {
         var revision = Active ?? throw new InvalidOperationException("اختر نسخة أولاً.");
         bool NeedsRewrite(byte[]? pending) => forWorkspace
@@ -120,7 +120,18 @@ public sealed partial class Store
         if (Active != revision || NeedsRewrite(PendingSettings(revision))) throw new IOException("تغيّرت الإعدادات أثناء الحفظ. أعد حفظ النسخة.");
         var temp = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try {
-            File.Copy(Archive, temp);
+            if(progress==null)File.Copy(Archive,temp);
+            else{
+                using var input=File.OpenRead(Archive);
+                using var output=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None);
+                var buffer=new byte[128*1024];
+                int last=-1,count;
+                while((count=input.Read(buffer))>0){
+                    output.Write(buffer,0,count);
+                    int percent=(int)(100m*input.Position/input.Length);
+                    if(last!=percent){progress.Report(percent/100d);last=percent;}
+                }
+            }
             File.Move(temp, destination, true);
         } finally { File.Delete(temp); }
         return Stamp(revision,null);
