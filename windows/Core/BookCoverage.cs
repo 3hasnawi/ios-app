@@ -69,8 +69,8 @@ public sealed class BookCoverage
             foreach(var entry in plan.Entries){
                 var row=report.Get(entry.Id,entry.Title);
                 string[] books=entry.Group switch{
-                    A.TransferGroup.Rafidain=>["مجموعة الرافدين"],
-                    A.TransferGroup.OtherBanks=>["مجموعة الرشيد والمصارف الأخرى"],
+                    A.TransferGroup.Rafidain=>["مجموعة الرافدين",..individualBooks.GetValueOrDefault(entry.Id,[])],
+                    A.TransferGroup.OtherBanks=>["مجموعة الرشيد والمصارف الأخرى",..individualBooks.GetValueOrDefault(entry.Id,[])],
                     A.TransferGroup.Anbar when batch!=null && entry.Id.StartsWith("deduction|")=>[entry.Title],
                     A.TransferGroup.Anbar=>individualBooks.GetValueOrDefault(entry.Id)??[],
                     _=>[]};

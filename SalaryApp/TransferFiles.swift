@@ -418,6 +418,11 @@ struct TransferFilesView: View {
                     Label(tr("الكتب المخصصة", "Custom letters"), systemImage: "doc.text")
                 }
             }
+            if let key = calculationKey, let figures, loadedKey == loadKey, loadedRevision == key.revision,
+               loadedArchive == heldData, archiveError == nil, categoriesValid, linksValid {
+                TransferBookCoverageView(month: key, revision: draftRevision, figures: figures, entities: entities,
+                    record: splitRecord, summaryOnly: true) { EmptyView() }
+            }
             if let month {
                 Section {
                     LabeledContent(tr("الشهر المختار", "Selected month"), value: month.name)
@@ -792,7 +797,7 @@ private struct TransferCategoryView: View {
             let inputs = reviewInputs, entries = allEntities
             do {
                 let missing = try await Task.detached(priority: .userInitiated) {
-                    let covered = try TransferBookCoverage.individualBooks(entries, revision: inputs.revision, saved: inputs.links, library: inputs.library)
+                    let covered = try LinkedLetterTransfers.coverage(entries, revision: inputs.revision, saved: inputs.links, library: inputs.library)
                     return entries.filter { $0.category == .anbar && $0.account != nil && covered[$0.id] == nil && TransferRules.issues($0).isEmpty }
                 }.value
                 guard !Task.isCancelled, reviewInputs == inputs else { return }
@@ -856,6 +861,12 @@ private struct TransferCategoryView: View {
         let key = entity.payrollRecipient ?? TransferAccountLinks.sourceKey(entity.group.title)
         return (try? TransferAccountLinks.decode(currentPayrollLinks))?[key]
     }
+    private func unlinkMessage(_ entry: TransferEntity) -> String {
+        let account = entry.account?.entity ?? explicitAccount(for: entry) ?? ""
+        let source = tr("مصدر المبلغ: \(entry.group.title)", "Amount source: \(entry.group.title)")
+        let target = tr("الحساب المرتبط: \(account)", "Linked account: \(account)")
+        return [source, target, tr("سيُعاد تحديد الحساب من اسم المصدر.", "The account will be matched again using the source name.")].joined(separator: "\n")
+    }
     @ViewBuilder private func unlinkAction(_ entity: TransferEntity) -> some View {
         if !splitActive, explicitAccount(for: entity) != nil {
             Button(tr("فك ربط الحساب", "Unlink account"), systemImage: "link.badge.minus") {
@@ -871,9 +882,7 @@ private struct TransferCategoryView: View {
                           setTransferAccount(entity, nil) else { error = tr("تغيّر الربط. افتح الجهة من جديد.", "The link changed. Reopen the beneficiary."); return }
                 }
             } message: {
-                Text(tr("مصدر المبلغ: ", "Amount source: ") + entity.group.title + "\n" +
-                     tr("الحساب المرتبط: ", "Linked account: ") + (entity.account?.entity ?? explicitAccount(for: entity) ?? "") + "\n" +
-                     tr("سيُعاد تحديد الحساب من اسم المصدر.", "The account will be matched again using the source name."))
+                Text(unlinkMessage(entity))
             }
         }
     }

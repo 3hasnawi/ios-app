@@ -35,10 +35,10 @@ public partial class MainWindow
         if(split==null){
             var linked=books.Select(b=>b.Entry?.Id).ToHashSet();
             var templates=Store.LetterLibrary(source).Where(t=>t.TransferLink!=null).ToArray();
-            foreach(var entry in entities.Where(e=>!linked.Contains(e.Id))){
+            foreach(var entry in entities){
                 var matches=templates.Where(t=>A.TemplateLetterPdf.MatchesBeneficiary(t,entry) &&
                     (t.TransferLink!.EntryId==entry.Id || t.TransferLink.EntryId==null && transfer.Entries.Count(e=>A.TemplateLetterPdf.MatchesBeneficiary(t,e))==1)).ToArray();
-                if(matches.Length==0)books.Add(new(entry.Title,"entry_only",entry));
+                if(matches.Length==0 && !linked.Contains(entry.Id))books.Add(new(entry.Title,"entry_only",entry));
                 else books.AddRange(matches.Select(t=>new IndividualBook(t.Title,"beneficiary",entry,t)));
             }
         }

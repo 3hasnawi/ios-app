@@ -6,13 +6,48 @@ namespace AnbarPayroll.Desktop;
 
 public partial class MainWindow
 {
-    void CoverageDesk(Grid body,Grid metrics,TextBlock footer,A.BackupSnapshot source,string month,ContractBatch? batch,
-        A.BankSummary bank,List<IndividualBook> books,A.TransferSnapshot plan,bool hasPayroll)
-    {
+    static BookCoverage MonthlyCoverage(A.BankSummary bank,A.TransferSnapshot live,ContractBatch? batch,
+        List<IndividualBook> books,A.BackupSnapshot source,bool hasPayroll,bool staleSplit){
         var links=books.Where(b=>b.Entry!=null && (b.Template!=null || LinkableBooks.Contains(b.Id))).GroupBy(b=>b.Entry!.Id)
             .ToDictionary(g=>g.Key,g=>g.Select(b=>b.Template?.Title??BookTitles[b.Id]).ToArray());
-        var staleSplit=batch!=null && source.Months.Single(m=>m.Name==month).ImportedAt!=batch.ImportedAt;
-        var report=BookCoverage.Calculate(bank,plan,batch,hasPayroll,staleSplit,links);
+        if(batch==null){
+            var custom=Store.LetterLibrary(source).Where(t=>t.TransferLink!=null);
+            foreach(var t in custom){
+                var matches=live.Entries.Where(e=>e.Group is A.TransferGroup.Rafidain or A.TransferGroup.OtherBanks &&
+                    A.TemplateLetterPdf.MatchesBeneficiary(t,e) && (t.TransferLink!.EntryId==null || t.TransferLink.EntryId==e.Id)).Take(2).ToArray();
+                if(matches.Length==1){
+                    var key=matches[0].Id;
+                    links[key]=[..links.GetValueOrDefault(key,[]),t.Title];
+                }
+            }
+        }
+        return BookCoverage.Calculate(bank,live,batch,hasPayroll,staleSplit,links);
+    }
+
+    static string CoverageWarning(BookCoverage report,string month){
+        var lines=report.Rows.Where(r=>r.Difference!=0).ToArray();
+        if(lines.Length==0 && report.Required==report.Covered)return "";
+        string Money(decimal n)=>Arabic.Money(n)+" د.ع";
+        string Delta(decimal n)=>(n>0?"نقص ":"زيادة ")+Money(Math.Abs(n));
+        var messages=new List<string>{"تنبيه مطابقة الكتب · "+month+"　|　أساس الدفعة "+Money(report.Required)+"　·　مجموع الكتب "+Money(report.Covered)};
+        if(report.Missing>0)messages.Add("إجمالي النقص "+Money(report.Missing));
+        if(report.Excess>0)messages.Add("إجمالي الزيادة "+Money(report.Excess));
+        foreach(var row in lines){
+            if(row.Key=="bank-difference"){
+                messages.Add(row.Title+"　·　"+Delta(row.Difference)+"　·　راجِع استقطاعات كشف البنك وملف الجهات");
+                continue;
+            }
+            string location=row.Books.Count>0?string.Join("، ",row.Books):string.Join("، ",row.Notes.DefaultIfEmpty("بلا كتاب"));
+            messages.Add(row.Title+"　·　"+Delta(row.Difference)+"　|　المطلوب "+Money(row.Expected)+"　·　في الكتب "+Money(row.Covered)+"　·　"+location);
+        }
+        var remainder=report.Required-report.Rows.Sum(r=>r.Expected);
+        if(remainder!=0)messages.Add("فرق بين أساس الدفعة وتفصيل البنود　·　"+Delta(remainder));
+        return string.Join("\n",messages);
+    }
+
+    void CoverageDesk(Grid body,Grid metrics,TextBlock footer,A.BackupSnapshot source,string month,ContractBatch? batch,
+        List<IndividualBook> books,A.TransferSnapshot plan,A.BankSummary bank,BookCoverage report)
+    {
         var panel=new DockPanel();body.Children.Add(panel);
         var summary=BatchMetrics(("المطلوب حسب كشف البنك",Arabic.Money(report.Required)),("موزّع على الكتب",Arabic.Money(report.Covered)),
             ("متبقٍ بلا تغطية",Arabic.Money(report.Missing)));

@@ -25,6 +25,22 @@ enum LinkedLetterTransfers {
         return entry
     }
 
+    static func coverage(_ entities: [TransferEntity], revision: TransferDraftRevision, saved: Data, library: Data) throws -> [String: [String]] {
+        var result = try TransferBookCoverage.individualBooks(entities, revision: revision, saved: saved)
+        let templates = try CustomTransferTemplate.decode(library).filter { $0.transferLink != nil }
+        for entry in entities where entry.category != .unresolved {
+            let titles = templates.compactMap { template -> String? in
+                guard LinkedLetterTransfers.matches(template, entry) else { return nil }
+                if let source = template.transferLink?.entryId {
+                    return source == LinkedLetterTransfers.sourceID(entry) ? template.title : nil
+                }
+                return entities.filter { LinkedLetterTransfers.matches(template, $0) }.count == 1 ? template.title : nil
+            }
+            if !titles.isEmpty { result[entry.id, default: []].append(contentsOf: titles) }
+        }
+        return result
+    }
+
     @MainActor static func entries(_ month: PayrollMonth, phase: ContractTransferPhase = .current) async throws -> [TransferEntity] {
         let defaults = UserDefaults.standard
         let name = month.name, stamp = month.importedAt

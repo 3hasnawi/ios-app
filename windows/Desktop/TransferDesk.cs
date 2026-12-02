@@ -205,6 +205,21 @@ public partial class MainWindow
         var items=new Lazy<Dictionary<string,A.TemplateLetterPdf.ItemSummary>>(()=>A.TemplateLetterPdf.Summary(s,month));
         var hasPayroll=s.Employees.Any(e=>e.Month==month);
         var branchBooks=new Lazy<List<IndividualBook>>(()=>BranchBooks(s,plan,batch,held));
+        var live=new Lazy<A.TransferSnapshot>(()=>batch==null?plan:A.TransferPreparation.Prepare(s,month));
+        var assessed=new Lazy<BookCoverage>(()=>MonthlyCoverage(bank.Value,live.Value,batch,branchBooks.Value,s,hasPayroll,
+            batch!=null && s.Months.Single(m=>m.Name==month).ImportedAt!=batch.ImportedAt));
+        var warning=Text("",14,true);
+        warning.TextWrapping=TextWrapping.Wrap;
+        warning.SetResourceReference(TextBlock.ForegroundProperty,"SystemFillColorCriticalBrush");
+        var warningPanel=new ScrollViewer{Content=warning,MaxHeight=122,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Visibility=Visibility.Collapsed};
+        head.Children.Add(warningPanel);
+        async void ShowCoverageWarning(object sender,RoutedEventArgs e){
+            head.Loaded-=ShowCoverageWarning;
+            try{warning.Text=await Task.Run(()=>CoverageWarning(assessed.Value,month));}
+            catch(Exception ex){warning.Text="تعذّرت مطابقة كتب "+month+" · "+ex.Message;}
+            warningPanel.Visibility=warning.Text.Length>0?Visibility.Visible:Visibility.Collapsed;
+        }
+        head.Loaded+=ShowCoverageWarning;
         void Draw(){
             var g=(A.TransferGroup)group.SelectedIndex;
             if(held)deferredGroup=g;else currentGroup=g;
@@ -229,8 +244,7 @@ public partial class MainWindow
             info.ClearValue(TextBlock.ForegroundProperty);
             if(coverage){
                 body.Children.Clear();
-                CoverageDesk(body,summaryHost,info,s,month,batch,bank.Value,branchBooks.Value,
-                    batch==null?plan:A.TransferPreparation.Prepare(s,month),hasPayroll);
+                CoverageDesk(body,summaryHost,info,s,month,batch,branchBooks.Value,live.Value,bank.Value,assessed.Value);
                 return;
             }
             void PreviewBook(IndividualBook book){
