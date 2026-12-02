@@ -9,10 +9,10 @@ namespace AnbarPayroll;
 internal sealed class PersonIndexWriter:IDisposable
 {
     readonly SqliteCommand insert;
-    internal PersonIndexWriter(SqliteConnection db,SqliteTransaction transaction){
+    internal PersonIndexWriter(SqliteConnection db,SqliteTransaction transaction,bool existing=false){
         using var schema=db.CreateCommand();schema.Transaction=transaction;
         schema.CommandText="CREATE TABLE profile_rows (person TEXT NOT NULL,kind TEXT NOT NULL,payload BLOB NOT NULL)";
-        schema.ExecuteNonQuery();
+        if(!existing)schema.ExecuteNonQuery();
         insert=db.CreateCommand();insert.Transaction=transaction;
         insert.CommandText="INSERT INTO profile_rows VALUES($person,$kind,$payload)";
         foreach(string key in new[]{"$person","$kind","$payload"})insert.Parameters.Add(new SqliteParameter(key,DBNull.Value));
@@ -38,7 +38,7 @@ internal sealed class PersonIndexWriter:IDisposable
     }
     public void Finish(){
         using var cmd=insert.Connection!.CreateCommand();cmd.Transaction=insert.Transaction;
-        cmd.CommandText="CREATE INDEX profile_name ON profile_rows(person); PRAGMA user_version=3";cmd.ExecuteNonQuery();
+        cmd.CommandText="CREATE INDEX IF NOT EXISTS profile_name ON profile_rows(person); PRAGMA user_version=3";cmd.ExecuteNonQuery();
     }
     public void Dispose()=>insert.Dispose();
 }

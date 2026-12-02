@@ -259,7 +259,7 @@ public partial class MainWindow
                 filter.SelectionChanged+=(_,_)=>Draw();Draw();dock.Children.Add(list);CanvasArea.Children.Add(dock);Status.Text=string.Join("　·　",result.Notes.Prepend(result.Rows.Count+" حالة"));return;
             }
             if(key==CustomBooks){
-                var source=await Task.Run(()=>store.Snapshot(month));
+                var source=await Task.Run(()=>store.Snapshot());
                 if(!CanvasArea.Children.Contains(loading)||requestGeneration!=generation || revision!=store.Active)return;
                 CanvasArea.Children.Remove(loading);
                 TemplatesDesk(source,month);

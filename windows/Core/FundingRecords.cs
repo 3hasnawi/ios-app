@@ -94,6 +94,6 @@ public sealed partial class Store
             records.Add(JsonSerializer.SerializeToNode(record,IosJson));
         }
         var data=JsonSerializer.SerializeToUtf8Bytes(ledger);if(data.Length>16000000)throw new InvalidDataException("سجل الاعتمادات أكبر من الحد المدعوم.");
-        Rewrite(Path.GetDirectoryName(s.SourcePath),null,new Dictionary<string,byte[]>{{FundingKey,Plist(new NSData(data))}},m=>m["contentVersion"]=Math.Max(8,(int?)m["contentVersion"]??5));
+        SaveUnindexedSettings(s,new Dictionary<string,byte[]>{{FundingKey,Plist(new NSData(data))}},m=>m["contentVersion"]=Math.Max(8,(int?)m["contentVersion"]??5));
     }
 }

@@ -115,7 +115,9 @@ public sealed partial class Store
             migrateTrust=archive.GetEntry(BackupReader.TrustFile)==null &&
                 (ReadJson<Dictionary<string,byte[]>>(archive,"settings.json")?.ContainsKey(SalaryDesktop.Core.SalaryTrust.SettingsKey) ?? false);
         }
-        if (migrateTrust || NeedsRewrite(PendingSettings(revision))) revision = Rewrite(revision, null, null);
+        if (migrateTrust) revision = Rewrite(revision, null, null);
+        else if(NeedsRewrite(PendingSettings(revision)))
+            revision=SaveUnindexedSettings(ReadSnapshot([],null,Path.Combine(revision,BackupName)),new Dictionary<string,byte[]>());
         using var lease = new FileStream(Path.Combine(Root, "import.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         if (Active != revision || NeedsRewrite(PendingSettings(revision))) throw new IOException("تغيّرت الإعدادات أثناء الحفظ. أعد حفظ النسخة.");
         var temp = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";

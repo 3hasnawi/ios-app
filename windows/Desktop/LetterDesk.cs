@@ -45,7 +45,7 @@ public partial class MainWindow
                     var book=template;
                     var snapshot=source;
                     var preview=new ReportWindow(book.Title,()=>
-                        A.TemplateLetterPdf.Custom(book,snapshot,month,DocumentFonts())){Owner=this};
+                        A.TemplateLetterPdf.Custom(book,Store.CustomBookData(snapshot,month,book.Source),month,DocumentFonts())){Owner=this};
                     preview.ShowDialog();
                     if(!preview.EditRequested)return;
                     var saved=await SaveEditedLetter(source,month,"custom",template);
@@ -125,10 +125,12 @@ public partial class MainWindow
         if(edited==null)return null;
         A.BackupSnapshot? saved=null;
         await Working(()=>{
-            store.SaveLetterTemplate(s,kind=="custom"?null:kind,edited,account:update);
-            saved=store.Snapshot(month);
+            saved=store.SaveLetterTemplate(s,kind=="custom"?null:kind,edited,account:update);
         },"حُفظ القالب ضمن النسخة الاحتياطية.",()=>{
             if(kind=="custom")selectedCustomBook=edited.Id;
+            else if(saved!=null && page is (CurrentTransfers or DeferredTransfers) &&
+                    transferMonthKey==(Path.GetDirectoryName(s.SourcePath),month))
+                _=LoadTransferMonth(Path.GetDirectoryName(saved.SourcePath)!,month,saved);
             ShowPage(page);
         });
         return saved;

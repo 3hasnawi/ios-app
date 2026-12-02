@@ -72,7 +72,7 @@ internal sealed class LetterWindow:Window
             var source=Pick("source","مصدر المبلغ",sources,template.Source switch{"manual"=>sources[1],"payroll"=>sources[2],"execution"=>sources[3],_=>sources[0]});
             var item=Pick("sourceName","البند أو الجهة",[],null);
             string[]? payroll=null,entities=null;
-            void Bind(string? selected){var names=source.SelectedIndex switch{2=>payroll??=A.TemplateLetterPdf.Items(snapshot,month),3=>entities??=A.PayrollAnalysis.Groups(snapshot,month).Select(g=>g.Title).Order().ToArray(),_=>Array.Empty<string>()};item.ItemsSource=names.Concat(string.IsNullOrEmpty(selected)?[]:[selected]).Distinct().ToArray();item.SelectedItem=selected;item.IsEnabled=source.SelectedIndex>=2;}
+            void Bind(string? selected){var names=source.SelectedIndex switch{2=>payroll??=A.TemplateLetterPdf.Items(Store.CustomBookData(snapshot,month,"payroll"),month),3=>entities??=A.PayrollAnalysis.Groups(Store.CustomBookData(snapshot,month,"execution"),month).Select(g=>g.Title).Order().ToArray(),_=>Array.Empty<string>()};item.ItemsSource=names.Concat(string.IsNullOrEmpty(selected)?[]:[selected]).Distinct().ToArray();item.SelectedItem=selected;item.IsEnabled=source.SelectedIndex>=2;}
             Bind(template.SourceName);source.SelectionChanged+=(_,_)=>Bind(null);
         }
         if(accountEnabled){

@@ -21,7 +21,7 @@ public sealed partial class Store
         if(result.Select(t=>t.Id).Distinct().Count()!=result.Count)throw new InvalidDataException("معرّف قالب مكرر.");
         return result;
     }
-    public void SaveLetterTemplate(A.BackupSnapshot s,string? book,A.LetterTemplate t,bool remove=false, A.IndividualAccountOverride? account=null){
+    public A.BackupSnapshot SaveLetterTemplate(A.BackupSnapshot s,string? book,A.LetterTemplate t,bool remove=false, A.IndividualAccountOverride? account=null){
         var key=book==null?LibraryKey:BuiltinKey;
         var root=LetterData(s,key);
         var node=JsonSerializer.SerializeToNode(t,A.LetterTemplate.Json)!.AsObject();
@@ -54,7 +54,9 @@ public sealed partial class Store
         byte[] payload=JsonSerializer.SerializeToUtf8Bytes(root);
         if(payload.Length>2_000_000)throw new InvalidDataException("حجم قوالب الكتب يتجاوز الحد المدعوم.");
         var plist=Plist(new NSData(payload));
-        Rewrite(Path.GetDirectoryName(s.SourcePath),null,new Dictionary<string,byte[]>{{key,plist}},m=>m["contentVersion"]=Math.Max((int?)m["contentVersion"]??5,book==null?9:10));
+        var revision=SaveUnindexedSettings(s,new Dictionary<string,byte[]>{{key,plist}},m=>m["contentVersion"]=Math.Max((int?)m["contentVersion"]??5,book==null?9:10));
+        // تعديل القالب لا يغير صفوف الشهر التي قرأها العارض مسبقاً.
+        return ReadSnapshot([],null,Path.Combine(revision,BackupName)) with{Employees=s.Employees,Deductions=s.Deductions};
     }
     static void MergeTemplate(JsonObject target,JsonObject source){
         foreach(var prop in typeof(A.LetterTemplate).GetProperties()){

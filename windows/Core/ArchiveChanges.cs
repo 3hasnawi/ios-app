@@ -47,6 +47,27 @@ public sealed partial class Store
         Bytes(row.Items);Bytes(row.Details);Bytes(row.RawColumns);
     }
     public A.BackupSnapshot Snapshot(params string[] periods)=>ReadSnapshot(periods,null);
+    public static A.BackupSnapshot CustomBookData(A.BackupSnapshot source,string month,string amountSource)
+    {
+        if(amountSource=="execution"){
+            var rows=new List<A.Deduction>();
+            using var archive=ZipFile.OpenRead(source.SourcePath);
+            Records(archive,"deductions.jsonl",row=>{
+                if(row.GetProperty("month").GetString()==month)rows.Add(row.Deserialize<A.Deduction>(IosJson)!);
+            });
+            return source with{Deductions=rows};
+        }
+        if(amountSource=="payroll" && source.Months.FirstOrDefault(m=>m.Name==month)?.Summary is not {Length:>0}){
+            var rows=new List<A.Employee>();
+            using var archive=ZipFile.OpenRead(source.SourcePath);
+            var schemas=ReadJson<byte[][]>(archive,"payroll-headers.json")??[];
+            Records(archive,"employees.jsonl",row=>{
+                if(row.GetProperty("month").GetString()==month)rows.Add(Expanded(row,schemas));
+            });
+            return source with{Employees=rows};
+        }
+        return source;
+    }
     public static List<A.StaffMember> StaffForPerson(A.BackupSnapshot snapshot,string name){
         using var zip=ZipFile.OpenRead(snapshot.SourcePath);var list=new List<A.StaffMember>();var key=A.PersonProfiles.Key(name);
         Records(zip,"staff.jsonl",row=>{
@@ -55,14 +76,16 @@ public sealed partial class Store
         return list;
     }
     public A.BackupSnapshot PersonSnapshot(string name)=>ReadSnapshot([],A.PersonProfiles.Key(name));
-    A.BackupSnapshot ReadSnapshot(string[] periods,string? person)
+    A.BackupSnapshot ReadSnapshot(string[] periods,string? person,string? path=null)
     {
-        var file=Archive;using var zip=ZipFile.OpenRead(file);
+        var file=path??Archive;using var zip=ZipFile.OpenRead(file);
         var manifest=ReadJson<JsonObject>(zip,"manifest.json")!;
-        var schemas=ReadJson<byte[][]>(zip,"payroll-headers.json")??[];
         var emps=new List<A.Employee>();var deductions=new List<A.Deduction>();var accounts=new List<A.ExecutionAccount>();var months=new List<A.PayrollMonth>();
         bool Selected(JsonElement row)=>person!=null?A.PersonProfiles.Key(row.GetProperty("name").GetString()??"")==person:periods.Contains(row.GetProperty("month").GetString(),StringComparer.Ordinal);
-        if(periods.Length>0||person!=null)Records(zip,"employees.jsonl",r=>{if(Selected(r))emps.Add(Expanded(r,schemas));});
+        if(periods.Length>0||person!=null){
+            var schemas=ReadJson<byte[][]>(zip,"payroll-headers.json")??[];
+            Records(zip,"employees.jsonl",r=>{if(Selected(r))emps.Add(Expanded(r,schemas));});
+        }
         if(periods.Length>0||person!=null)Records(zip,"deductions.jsonl",r=>{if(Selected(r))deductions.Add(r.Deserialize<A.Deduction>(IosJson)!);});
         Records(zip,"accounts.jsonl",r=>accounts.Add(r.Deserialize<A.ExecutionAccount>(IosJson)!));
         Records(zip,"months.jsonl",r=>months.Add(r.Deserialize<A.PayrollMonth>(IosJson)!));
@@ -91,7 +114,7 @@ public sealed partial class Store
         var value=new A.ContractOverride(total,summary.ContractNominal,summary.ContractRetirement,summary.ContractCount,summary.MissingContractNominal);
         var key=A.ContractOverrides.SettingsKey;
         var data=A.ContractOverrides.Set(snapshot.SettingsPlists.GetValueOrDefault(key),month,value);
-        Rewrite(Path.GetDirectoryName(snapshot.SourcePath),null,new Dictionary<string,byte[]>{{key,data}},
+        SaveUnindexedSettings(snapshot,new Dictionary<string,byte[]>{{key,data}},
             manifest=>{if((int?)manifest["contentVersion"]==5)manifest["contentVersion"]=6;});
     }
     public void SaveBank(A.BackupSnapshot snapshot,IReadOnlyList<A.BankPeriod> periods, decimal? judicial=null)
@@ -148,14 +171,11 @@ public sealed partial class Store
             var manifest=ReadJson<JsonObject>(source,manifestName)??throw new InvalidDataException("بيانات النسخة مفقودة.");
             prepare(source,manifest,updates);
             if((int)manifest["version"]!>=12){
-                var hashes=new SortedDictionary<string,byte[]>(StringComparer.Ordinal);
-                foreach(var entry in source.Entries){
-                    if(entry.FullName is manifestName or "employees.jsonl" || updates.ContainsKey(entry.FullName))continue;
-                    using var stream=entry.Open();
-                    hashes.Add(entry.FullName,SHA256.HashData(stream));
-                }
-                foreach(var (name,bytes) in updates)hashes.Add(name,SHA256.HashData(bytes));
+                var hashes=SupportingHashes(path,source,manifest);
+
+                foreach(var (name,bytes) in updates)hashes[name]=SHA256.HashData(bytes);
                 manifest["supportingDigest"]=SupportingDigest(hashes);
+                SaveSupportingHashes(path,hashes);
             }
             manifest["createdAt"]=NowIos;
             var manifestBytes=JsonSerializer.SerializeToUtf8Bytes(manifest,IosJson);
@@ -170,13 +190,78 @@ public sealed partial class Store
         }
     }
 
-    static string SupportingDigest(SortedDictionary<string,byte[]> hashes)
+    const string SupportingHashFile="supporting-hashes.json";
+    internal static void SaveSupportingHashes(string archive,SortedDictionary<string,byte[]> hashes)
+        =>File.WriteAllBytes(Path.Combine(Path.GetDirectoryName(archive)!,SupportingHashFile),JsonSerializer.SerializeToUtf8Bytes(hashes));
+
+    static SortedDictionary<string,byte[]> SupportingHashes(string path,ZipArchive archive,JsonObject manifest)
+    {
+        var cache=Path.Combine(Path.GetDirectoryName(path)!,SupportingHashFile);
+        string expected=Convert.ToBase64String(Convert.FromBase64String((string)manifest["supportingDigest"]!));
+        if(File.Exists(cache)){
+            try{
+                var values=JsonSerializer.Deserialize<Dictionary<string,byte[]>>(File.ReadAllBytes(cache));
+                if(values!=null && values.Values.All(hash=>hash?.Length==32)){
+                    var cached=new SortedDictionary<string,byte[]>(values,StringComparer.Ordinal);
+                    if(SupportingDigest(cached)==expected)return cached;
+                }
+            }catch(JsonException){ /* يعاد اشتقاق الفهرس المحلي من النسخة الموثقة. */ }
+        }
+        var hashes=new SortedDictionary<string,byte[]>(StringComparer.Ordinal);
+        foreach(var entry in archive.Entries){
+            if(entry.FullName is "manifest.json" or "employees.jsonl")continue;
+            using var stream=entry.Open();
+            hashes.Add(entry.FullName,SHA256.HashData(stream));
+        }
+        if(SupportingDigest(hashes)!=expected)throw new InvalidDataException("بصمة ملفات النسخة غير مطابقة.");
+        return hashes;
+    }
+
+    internal static string SupportingDigest(SortedDictionary<string,byte[]> hashes)
     {
         using var combined=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         foreach(var (name,digest) in hashes){
             combined.AppendData(Encoding.UTF8.GetBytes(name));combined.AppendData([0]);combined.AppendData(digest);
         }
         return Convert.ToBase64String(combined.GetHashAndReset());
+    }
+    // للحقول التي لا تدخل في فهرس الرواتب والأشخاص والمطابقة.
+    string SaveUnindexedSettings(A.BackupSnapshot? source,IReadOnlyDictionary<string,byte[]> changes,
+        Action<JsonObject>? changeManifest=null,IReadOnlyCollection<A.ExecutionAccount>? accounts=null)
+    {
+        var revision=source==null?null:Path.GetDirectoryName(source.SourcePath);
+        if(revision!=Active)throw new IOException("تغيّرت النسخة بعد فتح الشاشة.");
+        if(source==null || source.Version<12 || (source.Version<15 && source.SettingsPlists.ContainsKey(A.SalaryTrust.SettingsKey)))
+            return Rewrite(revision,null,changes,changeManifest,accounts:accounts);
+        var pending=PendingSettings(revision);
+        return Install(source.SourcePath,null,default,true,revision,pending,consumePending:true,changeSupportingFiles:path=>
+            PatchSupportingEntries(path,(archive,manifest,updates)=>{
+                if(changes.Count>0 || pending!=null){
+                    var settings=ReadJson<Dictionary<string,byte[]>>(archive,"settings.json")!;
+                    foreach(var (key,value) in Changes(pending))settings[key]=value;
+                    foreach(var (key,value) in changes){
+                        if(value.Length==0)settings.Remove(key);
+                        else settings[key]=value;
+                    }
+                    var bytes=JsonSerializer.SerializeToUtf8Bytes(settings,IosJson);
+                    if(bytes.Length>64_000_000)throw new InvalidDataException("تجاوزت إعدادات النسخة الحجم المدعوم.");
+                    updates.Add("settings.json",bytes);
+                }
+                if(accounts!=null){
+                    using var lines=new MemoryStream();
+                    foreach(var account in accounts){
+                        long start=lines.Position;
+                        JsonSerializer.Serialize(lines,account,IosJson);
+                        if(lines.Position-start>64L*1024*1024)throw new InvalidDataException("تجاوز سجل الحساب الحجم المدعوم.");
+                        lines.WriteByte(10);
+                    }
+                    updates.Add("accounts.jsonl",lines.ToArray());
+                    manifest["accounts"]=accounts.Count;
+                    if(accounts.Count==0)BackupReader.RequireContents(JsonSerializer.SerializeToElement(manifest),
+                        (int)manifest["version"]! == 15 && archive.GetEntry(BackupReader.TrustFile)!=null);
+                }
+                changeManifest?.Invoke(manifest);
+            }));
     }
     internal string Rewrite(string? expected,A.PayrollImportPreview? payroll,IReadOnlyDictionary<string,byte[]>? changes, Action<JsonObject>? changeManifest=null, IReadOnlyDictionary<string,byte[]?>? refunds=null,IReadOnlyCollection<A.ExecutionAccount>? accounts=null, IReadOnlyList<A.StaffMember>? staff=null, (A.ArchiveBook Book,byte[] Pdf)? book=null, (string From,string To)? rename=null, Func<JsonElement,JsonElement>? editDeduction=null)
     {
@@ -185,7 +270,9 @@ public sealed partial class Store
         var pending = PendingSettings(expected);
         string output=Path.Combine(Root,"edit-"+Guid.NewGuid().ToString("N")+".zip");
         try {
-            using(var source=expected==null?null:ZipFile.OpenRead(Path.Combine(expected,BackupName)))
+            BackupReader.RetainedIndex? retainedIndex=null;
+            using(var input=expected==null?null:File.OpenRead(Path.Combine(expected,BackupName)))
+            using(var source=input==null?null:new ZipArchive(input,ZipArchiveMode.Read,true))
             using(var target=ZipFile.Open(output,ZipArchiveMode.Create)){
                 var manifest=ReadJson<JsonObject>(source,"manifest.json")??new JsonObject{["version"]=12,["contentVersion"]=5,["staff"]=0,["accounts"]=0,["books"]=0};
                 int version=(int)manifest["version"]!;
@@ -200,7 +287,15 @@ public sealed partial class Store
                 }
                 var content=(int?)manifest["contentVersion"]??Math.Max(5,version);
                 if(version<12){manifest["contentVersion"]=content;manifest["version"]=12;}
-                var schemas=ReadJson<List<byte[]>>(source,"payroll-headers.json")??[];
+                bool copyPayroll=source!=null&&version>=12&&!(payroll?.Employees.Count>0);
+                bool copyDeductions=source!=null && !(payroll?.Deductions.Count>0) && rename==null && editDeduction==null;
+                if(copyPayroll){
+                    // نعيد استخدام فهرس المراجعة نفسها بعد توثيق الملف المفتوح الذي ننسخ منه.
+                    input!.Position=0;
+                    if(Convert.ToHexString(SHA256.HashData(input))!=File.ReadAllText(Path.Combine(expected!,"archive.sha256")))
+                        throw new InvalidDataException("تغيّرت بيانات النسخة أثناء الحفظ.");
+                    retainedIndex=new(copyDeductions,staff==null,changes?.ContainsKey(A.SalaryTrust.SettingsKey)!=true);
+                }
                 var outputSchemas=new List<byte[]>();var schemaIndex=new Dictionary<string,int>();
                 var months=new Dictionary<string,JsonObject>();
                 Records(source,"months.jsonl",r=>months.Add(r.GetProperty("name").GetString()!,r.Deserialize<JsonObject>()!));
@@ -244,34 +339,36 @@ public sealed partial class Store
                 }
                 foreach(var name in new[]{"accounts.jsonl","staff.jsonl","books/index.json"})if(!digests.ContainsKey(name))Entry(name,s=>{if(name.EndsWith(".json"))s.Write("[]"u8);});
                 using var payHash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-                bool copyPayroll=source!=null&&version>=12&&!(payroll?.Employees.Count>0);
                 if(copyPayroll){
                     Entry("employees.jsonl",s=>{using var original=source!.GetEntry("employees.jsonl")!.Open();original.CopyTo(s);},false);
                     Entry("payroll-headers.json",s=>{using var original=source!.GetEntry("payroll-headers.json")!.Open();original.CopyTo(s);});
                 }else{
-                Entry("employees.jsonl",s=>{
-                    void Emit(JsonElement row,bool existing){
-                        var month=row.GetProperty("month").GetString()!;
-                        if(existing&&payroll?.Employees.Count>0&&(!retained.Contains(month)||month==replacing))return;
-                        var person=existing?Expanded(row,schemas):row.Deserialize<A.Employee>(IosJson)!;
-                        Fingerprint(payHash,person);payCounts[month]=payCounts.GetValueOrDefault(month)+1;
-                        var node=row.Deserialize<JsonObject>()!;node.Remove("headerIndex");node.Remove("headerOffset");
-                        if(person.RawColumns!=null){
-                            var parts=A.SharedPayrollColumns.Split(person.RawColumns);
-                            if(parts!=null&&parts.Prefix.Length>=32){
-                                if(!schemaIndex.TryGetValue(parts.SchemaId,out int index)){index=outputSchemas.Count;outputSchemas.Add(parts.Prefix);schemaIndex.Add(parts.SchemaId,index);}
-                                node["headerIndex"]=index;node["headerOffset"]=parts.Before.Length;node["rawColumns"]=Convert.ToBase64String([..parts.Before,..parts.Tail]);
-                            }else node["rawColumns"]=Convert.ToBase64String(person.RawColumns);
+                    var schemas=ReadJson<List<byte[]>>(source,"payroll-headers.json")??[];
+                    Entry("employees.jsonl",s=>{
+                        void Emit(JsonElement row,bool existing){
+                            var month=row.GetProperty("month").GetString()!;
+                            if(existing&&payroll?.Employees.Count>0&&(!retained.Contains(month)||month==replacing))return;
+                            var person=existing?Expanded(row,schemas):row.Deserialize<A.Employee>(IosJson)!;
+                            Fingerprint(payHash,person);payCounts[month]=payCounts.GetValueOrDefault(month)+1;
+                            var node=row.Deserialize<JsonObject>()!;node.Remove("headerIndex");node.Remove("headerOffset");
+                            if(person.RawColumns!=null){
+                                var parts=A.SharedPayrollColumns.Split(person.RawColumns);
+                                if(parts!=null&&parts.Prefix.Length>=32){
+                                    if(!schemaIndex.TryGetValue(parts.SchemaId,out int index)){index=outputSchemas.Count;outputSchemas.Add(parts.Prefix);schemaIndex.Add(parts.SchemaId,index);}
+                                    node["headerIndex"]=index;node["headerOffset"]=parts.Before.Length;node["rawColumns"]=Convert.ToBase64String([..parts.Before,..parts.Tail]);
+                                }else node["rawColumns"]=Convert.ToBase64String(person.RawColumns);
+                            }
+                            Line(s,JsonSerializer.SerializeToElement(node));
                         }
-                        Line(s,JsonSerializer.SerializeToElement(node));
-                    }
-                    Records(source,"employees.jsonl",r=>Emit(r,true));
-                    if(payroll!=null)foreach(var p in payroll.Employees)Emit(JsonSerializer.SerializeToElement(p with{Month=replacing!},IosJson),false);
-                },false);
-                Json("payroll-headers.json",outputSchemas);
-                manifest["employees"]=payCounts.Values.Sum();manifest["payrollDigest"]=Convert.ToBase64String(payHash.GetHashAndReset());
+                        Records(source,"employees.jsonl",r=>Emit(r,true));
+                        if(payroll!=null)foreach(var p in payroll.Employees)Emit(JsonSerializer.SerializeToElement(p with{Month=replacing!},IosJson),false);
+                    },false);
+                    Json("payroll-headers.json",outputSchemas);
+                    manifest["employees"]=payCounts.Values.Sum();manifest["payrollDigest"]=Convert.ToBase64String(payHash.GetHashAndReset());
                 }
-                Entry("deductions.jsonl",s=>{
+                if(copyDeductions){
+                    Entry("deductions.jsonl",s=>{using var original=source!.GetEntry("deductions.jsonl")!.Open();original.CopyTo(s);});
+                }else Entry("deductions.jsonl",s=>{
                     void Emit(JsonElement row){string m=row.GetProperty("month").GetString()!;cutCounts[m]=cutCounts.GetValueOrDefault(m)+1;
                         if(rename is {} edit&&row.GetProperty("title").GetString()==edit.From){var node=row.Deserialize<JsonObject>()!;node["title"]=edit.To;row=JsonSerializer.SerializeToElement(node);}
                         Line(s,editDeduction==null?row:editDeduction(row));}
@@ -310,12 +407,12 @@ public sealed partial class Store
                     manifest["taxDepositMonths"]=A.MobileTaxLedger.Read(bankData).Count;
                 Json("settings.json",settings);
                 manifest["createdAt"]=NowIos;manifest["months"]=JsonSerializer.SerializeToNode(months.Keys.OrderByDescending(Arabic.Period));
-                manifest["deductions"]=cutCounts.Values.Sum();
+                if(!copyDeductions)manifest["deductions"]=cutCounts.Values.Sum();
                 manifest["accounts"]??=0;manifest["books"]??=0;
                 manifest["supportingDigest"]=SupportingDigest(digests);
                 Json("manifest.json",manifest,false);
             }
-            return Install(output,null,default,true,expected,pending);
+            return Install(output,null,default,true,expected,pending,retainedIndex:retainedIndex);
         }finally{if(File.Exists(output))File.Delete(output);}
     }
 }

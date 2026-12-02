@@ -27,11 +27,11 @@ public partial class MainWindow
     Task<TransferMonth>? transferMonth;
     (string Revision,string Month) transferMonthKey;
 
-    Task<TransferMonth> LoadTransferMonth(string revision,string month){
+    Task<TransferMonth> LoadTransferMonth(string revision,string month,A.BackupSnapshot? saved=null){
         if(transferMonthKey!=(revision,month)||transferMonth==null||transferMonth.IsFaulted){
             transferMonthKey=(revision,month);
             transferMonth=Task.Run(()=>{
-                var source=store.Snapshot(month);
+                var source=saved??store.Snapshot(month);
                 if(Path.GetDirectoryName(source.SourcePath)!=revision)throw new IOException("تغيّرت نسخة الشهر أثناء الفتح.");
                 var frozen=Store.ActiveBatch(source,month);
                 return new TransferMonth(source,frozen,Store.CancelledContracts(source),frozen?.Plan(false)??A.TransferPreparation.Prepare(source,month),

@@ -21,7 +21,7 @@ public sealed partial class Store(string root)
     public const string BackupName="نسخة الرواتب.zip";
     public string Archive=>Path.Combine(Active??throw new InvalidOperationException("اختر نسخة أولاً."),BackupName);
     public void Import(string source,IProgress<string>? progress=null,CancellationToken token=default) => Install(source,progress,token, false,null,imported:true);
-    private string Install(string source,IProgress<string>? progress,CancellationToken token,bool checkRevision,string? expected,byte[]? pending=null,bool restoring=false,string? localTheme=null,WorkspaceValidation? verified=null,bool imported=false,Action<string>? changeSupportingFiles=null)
+    private string Install(string source,IProgress<string>? progress,CancellationToken token,bool checkRevision,string? expected,byte[]? pending=null,bool restoring=false,string? localTheme=null,WorkspaceValidation? verified=null,bool imported=false,Action<string>? changeSupportingFiles=null,bool consumePending=false,BackupReader.RetainedIndex? retainedIndex=null)
     {
         Directory.CreateDirectory(Root);
         using var lease=new FileStream(Path.Combine(Root,"import.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
@@ -44,19 +44,28 @@ public sealed partial class Store(string root)
             if(changeSupportingFiles!=null){
                 if(expected==null || digest!=File.ReadAllText(Path.Combine(expected,"archive.sha256")))
                     throw new InvalidDataException("تغيّرت بيانات النسخة أثناء الحفظ.");
+                var cache=Path.Combine(expected,SupportingHashFile);
+                if(File.Exists(cache))File.Copy(cache,Path.Combine(stage,SupportingHashFile));
                 changeSupportingFiles(zip);
                 using var updated=File.OpenRead(zip);
                 digest=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(updated));
                 // يبقى فهرس الرواتب والاستقطاعات صالحاً عند تعديل الكتب أو حسابات الدليل.
-                File.Copy(Path.Combine(expected,"lookup.db"),Path.Combine(stage,"lookup.db"));
-                if(pending!=null)File.WriteAllBytes(Path.Combine(stage,PendingFile),pending);
+                ReuseLookup(expected,stage);
+                if(!consumePending && pending!=null)File.WriteAllBytes(Path.Combine(stage,PendingFile),pending);
             }else if(verified!=null){
                 if(digest!=File.ReadAllText(Path.Combine(verified.Revision,"archive.sha256")))
                     throw new InvalidDataException("تغيّر ملف المزامنة بعد التحقق منه.");
                 File.Copy(Path.Combine(verified.Revision,"lookup.db"),Path.Combine(stage,"lookup.db"));
             }else{
                 using var db=Connect(stage,false);
-                BackupReader.Index(zip,db,progress,token,localLedger:!imported && !restoring);
+                if(retainedIndex!=null){
+                    using var previous=Connect(expected!);
+                    using var schema=previous.CreateCommand();
+                    schema.CommandText="PRAGMA user_version";
+                    if(Convert.ToInt32(schema.ExecuteScalar())==3)previous.BackupDatabase(db);
+                    else retainedIndex=null;
+                }
+                BackupReader.Index(zip,db,progress,token,localLedger:!imported && !restoring,retained:retainedIndex);
             }
             File.WriteAllText(Path.Combine(stage,"archive.sha256"),digest);
             if((restoring || !checkRevision) && Active is {} before)CheckRestoredTransfers(Path.Combine(before,BackupName),zip);
@@ -84,6 +93,28 @@ public sealed partial class Store(string root)
                 try{Directory.Delete(dir,true);}catch(IOException){}catch(UnauthorizedAccessException){}
         return stage;
     }
+    [System.Runtime.InteropServices.DllImport("kernel32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode,ExactSpelling=true)]
+    static extern bool CreateHardLinkW(string link,string existing,IntPtr security);
+    [System.Runtime.InteropServices.DllImport("libc",EntryPoint="link")]
+    static extern int LinkFile(string existing,string link);
+
+    void ReuseLookup(string previous,string stage)
+    {
+        lock(profileIndexLock){
+            string source=Path.Combine(previous,"lookup.db"),destination=Path.Combine(stage,"lookup.db");
+            using var read=Connect(previous);
+            using var version=read.CreateCommand();version.CommandText="PRAGMA user_version";
+            // الفهرس المكتمل يُقرأ فقط. تحتفظ كل مراجعة باسم مستقل للملف نفسه.
+            if(Convert.ToInt32(version.ExecuteScalar())==3){
+                bool linked=OperatingSystem.IsWindows()?CreateHardLinkW(destination,source,IntPtr.Zero):LinkFile(source,destination)==0;
+                if(!linked)File.Copy(source,destination);
+                return;
+            }
+            using var copy=Connect(stage,false);
+            read.BackupDatabase(copy);
+        }
+    }
+
     internal static SqliteConnection Connect(string dir,bool read=true)
     {
         var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=Path.Combine(dir,"lookup.db"),Pooling=false,

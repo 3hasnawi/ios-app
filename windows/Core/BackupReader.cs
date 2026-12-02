@@ -61,7 +61,18 @@ internal static class BackupReader
         }
         Finish();return count;
     }
-    internal static void Index(string path,SqliteConnection db,IProgress<string>? progress,CancellationToken token,bool localLedger=false)
+    internal static void RequireContents(JsonElement manifest,bool localTrust)
+    {
+        if(localTrust || manifest.GetProperty("months").GetArrayLength()>0)return;
+        string[] counts=["employees","deductions","staff","accounts","books","taxDepositMonths","salaryTrustEntries","contractBatchCount","refundBatchCount"];
+        if(counts.Any(key=>Count(manifest,key)>0))return;
+        if(manifest.TryGetProperty("hasRefundDraft",out var draft) && draft.ValueKind==JsonValueKind.True)return;
+        throw new InvalidDataException("النسخة فارغة.");
+    }
+
+    internal sealed record RetainedIndex(bool Deductions,bool Staff,bool Trust);
+
+    internal static void Index(string path,SqliteConnection db,IProgress<string>? progress,CancellationToken token,bool localLedger=false,RetainedIndex? retained=null)
     {
         using var zip=ZipFile.OpenRead(path);
         if(zip.Entries.Count>65536)throw Invalid();
@@ -70,8 +81,7 @@ internal static class BackupReader
         using var manifest=Read(Entry("manifest.json"),1_000_000);var m=manifest.RootElement;var version=Count(m,"version");
         if(version is <1 or 7 or >15)throw new InvalidDataException("صيغة النسخة غير مدعومة في هذه النسخة.");
         if(version>=12 && Count(m,"contentVersion") is not (5 or 6 or 8 or 9 or 10 or 11))throw Invalid();
-        bool hasData=m.GetProperty("months").GetArrayLength()>0||new[]{"employees","deductions","staff","accounts","books","taxDepositMonths","salaryTrustEntries","contractBatchCount","refundBatchCount"}.Any(key=>Count(m,key)>0)||m.TryGetProperty("hasRefundDraft",out var draftFlag)&&draftFlag.ValueKind==JsonValueKind.True;
-        if(!hasData && !(localLedger && version==15 && entries.ContainsKey(TrustFile)))throw new InvalidDataException("النسخة فارغة.");
+        RequireContents(m,localLedger && version==15 && entries.ContainsKey(TrustFile));
         if(version>=3){
             using var books=Read(Entry("books/index.json"),10_000_000);
             if(books.RootElement.GetArrayLength()!=Count(m,"books"))throw Invalid();
@@ -80,21 +90,32 @@ internal static class BackupReader
         var headers=Array.Empty<byte[]>();
         if(version>=12){
             progress?.Report("التحقق من بصمات الملفات…");
-            using var schemas=Read(Entry("payroll-headers.json"),48*1024*1024);
-            headers=schemas.RootElement.EnumerateArray().Select(v=>v.GetBytesFromBase64()).ToArray();
-            using var combined=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            foreach(var e in entries.Values.Where(e=>e.FullName is not ("manifest.json" or "employees.jsonl")).OrderBy(e=>e.FullName,StringComparer.Ordinal)){
-                combined.AppendData(Encoding.UTF8.GetBytes(e.FullName));combined.AppendData([0]);
+            if(retained==null){
+                using var schemas=Read(Entry("payroll-headers.json"),48*1024*1024);
+                headers=schemas.RootElement.EnumerateArray().Select(v=>v.GetBytesFromBase64()).ToArray();
+            }
+            var hashes=new SortedDictionary<string,byte[]>(StringComparer.Ordinal);
+            foreach(var e in entries.Values.Where(e=>e.FullName is not ("manifest.json" or "employees.jsonl"))){
                 using var digest=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);using var stream=e.Open();byte[] buf=new byte[262144];int n;
                 while((n=stream.Read(buf))>0){token.ThrowIfCancellationRequested();digest.AppendData(buf,0,n);}
-                combined.AppendData(digest.GetHashAndReset());
+                hashes.Add(e.FullName,digest.GetHashAndReset());
             }
-            if(!combined.GetHashAndReset().SequenceEqual(Data(m,"supportingDigest")??[]))throw Invalid();
+            if(!Convert.FromBase64String(Store.SupportingDigest(hashes)).SequenceEqual(Data(m,"supportingDigest")??[]))throw Invalid();
+            Store.SaveSupportingHashes(path,hashes);
         }
         progress?.Report("التحقق من الرواتب وفهرسة الاستقطاعات…");
-        Store.Exec(db,"PRAGMA journal_mode=DELETE; CREATE TABLE months(name TEXT PRIMARY KEY,key INTEGER,expected INTEGER,actual INTEGER DEFAULT 0); CREATE TABLE people(kind TEXT,person TEXT,month TEXT,info TEXT,search TEXT); CREATE TABLE payidentity(period INTEGER,personkey TEXT,rank TEXT); CREATE TABLE deductions(id INTEGER PRIMARY KEY,month TEXT,period INTEGER,person TEXT,rank TEXT,agency TEXT,reference TEXT,casekey TEXT,amount TEXT,status TEXT,search TEXT); CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT)");
+        if(retained==null)Store.Exec(db,"PRAGMA journal_mode=DELETE; CREATE TABLE months(name TEXT PRIMARY KEY,key INTEGER,expected INTEGER,actual INTEGER DEFAULT 0); CREATE TABLE people(kind TEXT,person TEXT,month TEXT,info TEXT,search TEXT); CREATE TABLE payidentity(period INTEGER,personkey TEXT,rank TEXT); CREATE TABLE deductions(id INTEGER PRIMARY KEY,month TEXT,period INTEGER,person TEXT,rank TEXT,agency TEXT,reference TEXT,casekey TEXT,amount TEXT,status TEXT,search TEXT); CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT)");
         using var tx=db.BeginTransaction();
-        using var profiles=new PersonIndexWriter(db,tx);
+        if(retained!=null){
+            using var reset=db.CreateCommand();
+            reset.Transaction=tx;
+            reset.CommandText="DELETE FROM months; DELETE FROM meta WHERE key NOT IN ('profileTrustVersion','profileTrustOpening');";
+            if(!retained.Deductions)reset.CommandText+="DELETE FROM deductions;";
+            if(!retained.Staff)reset.CommandText+="DELETE FROM people WHERE kind='ملاك'; DELETE FROM profile_rows WHERE kind='staff';";
+            if(!retained.Trust)reset.CommandText+="DELETE FROM people WHERE kind='أمانات'; DELETE FROM profile_rows WHERE kind='trust'; DELETE FROM meta WHERE key IN ('profileTrustVersion','profileTrustOpening');";
+            reset.ExecuteNonQuery();
+        }
+        using var profiles=new PersonIndexWriter(db,tx,existing:retained!=null);
         SqliteCommand Command(string sql,params string[] keys){var c=db.CreateCommand();c.Transaction=tx;c.CommandText=sql;foreach(var k in keys)c.Parameters.Add(new SqliteParameter(k,DBNull.Value));return c;}
         static void Insert(SqliteCommand c,params object?[] values){for(int i=0;i<values.Length;i++)c.Parameters[i].Value=values[i]??DBNull.Value;c.ExecuteNonQuery();}
         using var month=Command("INSERT INTO months(name,key,expected) VALUES($a,$b,$c)","$a","$b","$c");
@@ -107,38 +128,40 @@ internal static class BackupReader
         using var personIndex=Command("INSERT INTO people VALUES($k,$p,$m,$i,$s)","$k","$p","$m","$i","$s");
         void Person(string kind,string person,string month,string info,string extra="")=>Insert(personIndex,kind,person,month,info,Arabic.Key(person+" "+month+" "+info+" "+extra));
         using var identity=Command("INSERT INTO payidentity VALUES($k,$p,$r)","$k","$p","$r");
-        var paid=Lines(Entry("employees.jsonl"),r=>{
-            if(!names.Contains(Text(r,"month")))throw Invalid();
-            var info=Text(r,"rank")+" · "+Text(r,"workplace");
-            var fields=Data(r,"details");
-            string extra=fields==null?"":string.Join(" ",JsonSerializer.Deserialize<Dictionary<string,string>>(fields)!.Values);
-            Person("راتب",Text(r,"name"),Text(r,"month"),info,extra);
-            Insert(identity,Arabic.Period(Text(r,"month")),Arabic.Match(Text(r,"name")),Text(r,"rank"));
-            profiles.Payroll(r);
-            if(version<12)return;
-            foreach(var key in new[]{"month","name","rank","workplace"})Field(Encoding.UTF8.GetBytes(Text(r,key)));
-            if(r.TryGetProperty("net",out var net)&&net.ValueKind!=JsonValueKind.Null){Int(1);Int(BitConverter.DoubleToUInt64Bits(net.GetDouble()));}else Int(0);
-            Field(Data(r,"items"));Field(Data(r,"details"));var raw=Data(r,"rawColumns");
-            bool hasIndex=r.TryGetProperty("headerIndex",out var idx)&&idx.ValueKind!=JsonValueKind.Null;
-            bool hasOffset=r.TryGetProperty("headerOffset",out var ofs)&&ofs.ValueKind!=JsonValueKind.Null;
-            if(hasIndex!=hasOffset)throw Invalid();
-            if(hasIndex){
-                var i=idx.GetInt32();var offset=ofs.GetInt32();
-                if(raw==null||i<0||i>=headers.Length||offset<0||offset>raw.Length)throw Invalid();
-                Int((ulong)raw.Length+(ulong)headers[i].Length);payHash.AppendData(raw,0,offset);payHash.AppendData(headers[i]);payHash.AppendData(raw,offset,raw.Length-offset);
-            }else Field(raw);
-        },token);
-        if(paid!=Count(m,"employees")||version>=12&&!payHash.GetHashAndReset().SequenceEqual(Data(m,"payrollDigest")??[]))throw Invalid();
+        if(retained==null){
+            var paid=Lines(Entry("employees.jsonl"),r=>{
+                if(!names.Contains(Text(r,"month")))throw Invalid();
+                var info=Text(r,"rank")+" · "+Text(r,"workplace");
+                var fields=Data(r,"details");
+                string extra=fields==null?"":string.Join(" ",JsonSerializer.Deserialize<Dictionary<string,string>>(fields)!.Values);
+                Person("راتب",Text(r,"name"),Text(r,"month"),info,extra);
+                Insert(identity,Arabic.Period(Text(r,"month")),Arabic.Match(Text(r,"name")),Text(r,"rank"));
+                profiles.Payroll(r);
+                if(version<12)return;
+                foreach(var key in new[]{"month","name","rank","workplace"})Field(Encoding.UTF8.GetBytes(Text(r,key)));
+                if(r.TryGetProperty("net",out var net)&&net.ValueKind!=JsonValueKind.Null){Int(1);Int(BitConverter.DoubleToUInt64Bits(net.GetDouble()));}else Int(0);
+                Field(Data(r,"items"));Field(Data(r,"details"));var raw=Data(r,"rawColumns");
+                bool hasIndex=r.TryGetProperty("headerIndex",out var idx)&&idx.ValueKind!=JsonValueKind.Null;
+                bool hasOffset=r.TryGetProperty("headerOffset",out var ofs)&&ofs.ValueKind!=JsonValueKind.Null;
+                if(hasIndex!=hasOffset)throw Invalid();
+                if(hasIndex){
+                    var i=idx.GetInt32();var offset=ofs.GetInt32();
+                    if(raw==null||i<0||i>=headers.Length||offset<0||offset>raw.Length)throw Invalid();
+                    Int((ulong)raw.Length+(ulong)headers[i].Length);payHash.AppendData(raw,0,offset);payHash.AppendData(headers[i]);payHash.AppendData(raw,offset,raw.Length-offset);
+                }else Field(raw);
+            },token);
+            if(paid!=Count(m,"employees")||version>=12&&!payHash.GetHashAndReset().SequenceEqual(Data(m,"payrollDigest")??[]))throw Invalid();
+        }
         using var deduct=Command("INSERT INTO deductions(month,period,person,rank,agency,reference,casekey,amount,status,search) VALUES($a,$b,$c,$d,$e,$f,$g,$h,$i,$j)","$a","$b","$c","$d","$e","$f","$g","$h","$i","$j");
-        int cuts=Lines(Entry("deductions.jsonl"),r=>{
+        if(retained?.Deductions!=true && Lines(Entry("deductions.jsonl"),r=>{
             var mo=Text(r,"month");if(!names.Contains(mo))throw Invalid();
             var person=Text(r,"name");var rank=Text(r,"rank");var agency=Text(r,"title");var note=Text(r,"note").Trim();
             decimal? amount=r.TryGetProperty("amount",out var a)&&a.ValueKind!=JsonValueKind.Null?a.GetDecimal():null;
             if(amount<0)throw Invalid();
             var (reference,status,_)=ReadReference(note,amount==null);
             Insert(deduct,mo,Arabic.Period(mo),person,rank,agency,reference,Arabic.CaseKey(reference),amount?.ToString(CultureInfo.InvariantCulture),status,Arabic.Key(person+" "+agency+" "+reference));
-        },token);
-        if(cuts!=Count(m,"deductions")||Lines(Entry("staff.jsonl"),r=>{profiles.Staff(r);Person("ملاك",Text(r,"name"),"",Text(r,"rank")+" · "+Text(r,"workplace"),Text(r,"mother")+" "+Text(r,"stat")+" "+Text(r,"unified"));},token)!=Count(m,"staff"))throw Invalid();
+        },token)!=Count(m,"deductions"))throw Invalid();
+        if(retained?.Staff!=true && Lines(Entry("staff.jsonl"),r=>{profiles.Staff(r);Person("ملاك",Text(r,"name"),"",Text(r,"rank")+" · "+Text(r,"workplace"),Text(r,"mother")+" "+Text(r,"stat")+" "+Text(r,"unified"));},token)!=Count(m,"staff"))throw Invalid();
         if(version>=2&&Lines(Entry("accounts.jsonl"),_=>{},token)!=Count(m,"accounts"))throw Invalid();
         bool hasRefunds=version==14 || (version==15 && m.TryGetProperty("refundBatchCount",out _));
         if(version==15 && (hasRefunds!=entries.ContainsKey("refunds.jsonl") || hasRefunds!=m.TryGetProperty("hasRefundDraft",out _)))throw Invalid();
@@ -169,14 +192,14 @@ internal static class BackupReader
                 var books=bookIndex.RootElement.Deserialize<List<SalaryDesktop.Core.ArchiveBook>>(new JsonSerializerOptions{PropertyNameCaseInsensitive=true})!;
                 SalaryDesktop.Core.SalaryTrust.ValidateBooks(ledger,books);
             }
-            if(data.Length>0){
+            if(data.Length>0 && retained?.Trust!=true){
                 profiles.Trust(ledger);
                 foreach(var item in ledger.Entries)
                     Person("أمانات",item.Name,SalaryDesktop.Core.SalaryTrust.MonthLabel(item.Year,item.Month),Arabic.Money(item.Amount)+" · "+item.ImportedStatus+" · "+item.ImportedPaymentDate);
             }
         }
         if(settings.RootElement.TryGetProperty("reportHeader",out var head))Insert(meta,"header",PlistData.String(head.GetBytesFromBase64()));
-        using var finish=Command("CREATE INDEX pay_name ON payidentity(personkey,period); CREATE INDEX d_name ON deductions(person_key(person)); CREATE INDEX d_month ON deductions(month); CREATE INDEX d_person ON deductions(person,agency,casekey); CREATE INDEX d_agency ON deductions(agency,period); UPDATE months SET actual=(SELECT count(*) FROM deductions WHERE month=months.name)");
+        using var finish=Command("CREATE INDEX IF NOT EXISTS pay_name ON payidentity(personkey,period); CREATE INDEX IF NOT EXISTS d_name ON deductions(person_key(person)); CREATE INDEX IF NOT EXISTS d_month ON deductions(month); CREATE INDEX IF NOT EXISTS d_person ON deductions(person,agency,casekey); CREATE INDEX IF NOT EXISTS d_agency ON deductions(agency,period); UPDATE months SET actual=(SELECT count(*) FROM deductions WHERE month=months.name)");
         finish.ExecuteNonQuery();profiles.Finish();token.ThrowIfCancellationRequested();tx.Commit();
     }
 }

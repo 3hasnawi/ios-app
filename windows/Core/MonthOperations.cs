@@ -67,7 +67,7 @@ public sealed partial class Store
     public void ImportReferences(byte[] bytes,string? revision){
         if(revision==null)throw new InvalidDataException("استورد الرواتب أو الملاك أو الأمانات أولاً لحفظ مراجع الكتب ضمن نسختها.");
         _=A.LetterReferencePack.ReadArchive(bytes);
-        Rewrite(revision,null,new Dictionary<string,byte[]>{{"transferReferenceArchiveData",Plist(new NSData(bytes))}});
+        SaveUnindexedSettings(ReadSnapshot([],null,Path.Combine(revision,BackupName)),new Dictionary<string,byte[]>{{"transferReferenceArchiveData",Plist(new NSData(bytes))}});
     }
     public string LinkIndividual(A.BackupSnapshot s,string id,A.TransferEntry entry,IReadOnlyList<A.TransferEntry> monthEntries){
         if(id is not ("ramadi" or "housing" or "water" or "rafidain_anbar")||entry.Group!=A.TransferGroup.Anbar)throw new InvalidDataException("اختر جهة من الكتب المنفردة.");
@@ -80,7 +80,7 @@ public sealed partial class Store
         var proposed=s with { SettingsPlists=new Dictionary<string,byte[]>(s.SettingsPlists){[key]=encoded} };
         if(A.IndividualLetterLinks.Resolve(proposed,id,monthEntries.Where(e=>e.Month==entry.Month).ToArray())?.Id!=entry.Id)
             throw new InvalidDataException("تعذّر تمييز جهة واحدة لهذا الكتاب. راجع جهة الشهر وحسابها.");
-        return Rewrite(Path.GetDirectoryName(s.SourcePath),null,new Dictionary<string,byte[]>{{key,encoded}});
+        return SaveUnindexedSettings(s,new Dictionary<string,byte[]>{{key,encoded}});
     }
     public void UpdateTrustBook(A.BackupSnapshot s,IReadOnlySet<string> rows,Guid bookId,bool unlink=false){
         if(s.Books.All(b=>b.Id!=bookId))throw new InvalidDataException("الكتاب غير موجود في الأرشيف.");

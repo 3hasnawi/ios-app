@@ -419,7 +419,19 @@ static class AccountingTests
         var encoded=A.ContractOverrides.Set(null,month,partial);
         check(A.ContractOverrides.Read(snap with{SettingsPlists=new Dictionary<string,byte[]>{{A.ContractOverrides.SettingsKey,encoded}}},month)==partial,"iPhone approval with two missing nominal salaries is readable");
         var custom=new A.LetterTemplate{Title="كتاب اختبار",Source="payroll",SourceName="تضمين",Body="مبلغ ({{المبلغ}})",OutgoingDate="٤/١٢/٢٠٢٦",FirstSigner="صفة\nاسم\nمنصب",CommitteeDate="۲۹/٢/2024",BodyBold=true,BodyKashida="high",FontSizes=new(){{"body",13}},SignatureHorizontalOffset=-10};
-        snap=s.Snapshot(month);s.SaveLetterTemplate(snap,null,custom);
+        snap=s.Snapshot(month);
+        var lookupBeforeTemplate=File.ReadAllBytes(Path.Combine(s.Active!,"lookup.db"));
+        // تمثيل تثبيت قديم لم يحفظ بصمات الملفات المحلية مسبقاً.
+        File.Delete(Path.Combine(s.Active!,"supporting-hashes.json"));
+        var editedSnapshot=s.SaveLetterTemplate(snap,null,custom);
+        check(ReferenceEquals(editedSnapshot.Employees,snap.Employees) && ReferenceEquals(editedSnapshot.Deductions,snap.Deductions) &&
+            lookupBeforeTemplate.SequenceEqual(File.ReadAllBytes(Path.Combine(s.Active!,"lookup.db"))),
+            "template edits retain loaded monthly rows and the verified search index");
+        var librarySource=s.Snapshot();
+        check(ReferenceEquals(Store.CustomBookData(librarySource,month,"manual"),librarySource) &&
+            ReferenceEquals(Store.CustomBookData(librarySource,month,"payroll"),librarySource) &&
+            Store.CustomBookData(librarySource,month,"execution").Deductions.SequenceEqual(snap.Deductions),
+            "manual letters and saved payroll summaries need no monthly scan; linked letters read the selected deductions");
         try{s.SaveLetterTemplate(snap,null,custom);throw new Exception("stale template write");}catch(IOException){check(true,"concurrent template edits preserve archive");}
         snap=s.Snapshot(month);var savedTemplate=Store.LetterLibrary(snap).Single();
         var december=new DateTimeOffset(2026,11,30,21,5,0,TimeSpan.Zero);

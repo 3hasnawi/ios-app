@@ -91,22 +91,6 @@ public sealed partial class Store
             }
             if(changed)settings["transferLetterEntityLinks"]=A.IndividualLetterLinks.Encode(letters);
         }
-        if(snapshot is {Version:>=12} && settings.Count==0){
-            var revision=Path.GetDirectoryName(snapshot.SourcePath)!;
-            Install(snapshot.SourcePath,null,default,true,revision,PendingSettings(revision),changeSupportingFiles:path=>
-                PatchSupportingEntries(path,(_,manifest,updates)=>{
-                    using var lines=new MemoryStream();
-                    foreach(var row in accounts){
-                        long start=lines.Position;
-                        JsonSerializer.Serialize(lines,row,IosJson);
-                        if(lines.Position-start>64L*1024*1024)throw new InvalidDataException("تجاوز سجل الحساب الحجم المدعوم.");
-                        lines.WriteByte(10);
-                    }
-                    updates.Add("accounts.jsonl",lines.ToArray());
-                    manifest["accounts"]=accounts.Count;
-                }));
-            return;
-        }
-        Rewrite(snapshot==null?null:Path.GetDirectoryName(snapshot.SourcePath),null,settings,accounts:accounts);
+        SaveUnindexedSettings(snapshot,settings,accounts:accounts);
     }
 }

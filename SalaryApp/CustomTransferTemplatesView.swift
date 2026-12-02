@@ -248,12 +248,17 @@ struct CustomTransferTemplateEditor: View {
             Button(tr("حسناً", "OK"), role: .cancel) { templatePreviewError = nil }
         } message: { Text(templatePreviewError ?? "") }
         .onChange(of: template.source) { _, _ in template.sourceName = "" }
-        .task(id: monthName) {
-            guard bookID == nil, !monthName.isEmpty else { return }
+        .task(id: template.source == .execution ? monthName : nil) {
+            groups = []
+            sourceError = nil
+            guard bookID == nil, template.source == .execution, !monthName.isEmpty else { return }
             do {
-                let container = SharedModel.container
-                groups = try await TransferDataEngine(modelContainer: container).read(month: monthName).0
-            } catch { sourceError = error.localizedDescription }
+                let result = try await ReportEngine(modelContainer: SharedModel.container).deductionGroups(month: monthName, byEntity: false)
+                try Task.checkCancellation()
+                groups = result
+            } catch {
+                if !Task.isCancelled { sourceError = error.localizedDescription }
+            }
         }
     }
     private func prepareTemplatePreview() {

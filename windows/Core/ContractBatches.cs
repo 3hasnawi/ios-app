@@ -87,7 +87,7 @@ public sealed partial class Store
             changes["bankStatementIBAN"]=PayerIbanSetting(iban);
         if(amounts!=null && amounts!=A.BankStatementCalculator.Manual(source,month))
             changes[A.BankStatementCalculator.ManualSettingsKey]=Plist(new NSData(A.BankStatementCalculator.UpdatedManualJson(source,month,amounts)));
-        if(changes.Count>0)Rewrite(Path.GetDirectoryName(source.SourcePath),null,changes);
+        if(changes.Count>0)SaveUnindexedSettings(source,changes);
     }
     public void SaveAccounts(A.BackupSnapshot s,string payer,string iban,IReadOnlyCollection<A.ExecutionAccount> accounts,IReadOnlyDictionary<string,string>? addedLinks=null){
         var keys=accounts.Select(a=>A.PayrollAnalysis.Normalize(a.Entity)).ToHashSet();if(keys.Contains("")||keys.Count!=accounts.Count)throw new InvalidDataException("اسم حساب مكرر أو فارغ.");
@@ -97,7 +97,7 @@ public sealed partial class Store
             foreach(var (k,v) in addedLinks){if(!keys.Contains(v))throw new InvalidDataException("حساب الربط غير موجود.");links[k]=v;}
             settings["transferPayrollAccountLinks"]=Plist(new NSData(JsonSerializer.SerializeToUtf8Bytes(links)));
         }
-        Rewrite(Path.GetDirectoryName(s.SourcePath),null,settings,accounts:accounts);
+        SaveUnindexedSettings(s,settings,accounts:accounts);
     }
     static List<NSDictionary> ContractRecords(A.BackupSnapshot s){
         if(!s.SettingsPlists.TryGetValue(ContractKey,out var bytes))return [];
