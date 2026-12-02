@@ -41,6 +41,14 @@ public partial class MainWindow
         return transferMonth;
     }
 
+    static TransferRow? IndividualPreviewRow(DataGrid table,MouseButtonEventArgs e)
+    {
+        if(e.ChangedButton!=MouseButton.Left || DeskOptionsButton.ContainsHit(e.OriginalSource) ||
+            e.OriginalSource is not DependencyObject hit ||
+            ItemsControl.ContainerFromElement(table,hit) is not DataGridRow {Item:TransferRow row})return null;
+        return row.Book is {NeedsLink:false,Id:not "entry_only"}?row:null;
+    }
+
     void UpdateTransferTabs(string route)
     {
         TransferTabs.Children.Clear();
@@ -173,7 +181,7 @@ public partial class MainWindow
             if(batch!=null&&s.Months.Single(m=>m.Name==month).ImportedAt!=batch.ImportedAt)
                 throw new InvalidDataException("تغير استيراد الشهر بعد اعتماد الفصل. راجع المبالغ في الدفعات المؤجلة.");
         }
-        var group=Choices(["الرافدين","الرشيد والمصارف الأخرى","فرع الأنبار والكتب المنفردة",held?"جهات تحتاج مراجعة":"جهات تحتاج مراجعة · مطابقة الكتب"]);
+        var group=Choices(["الرافدين","الرشيد والمصارف الأخرى","فرع الانبار",held?"جهات تحتاج مراجعة":"جهات تحتاج مراجعة · مطابقة الكتب"]);
         group.SelectedIndex=(int)(held?deferredGroup:currentGroup);
         var date=new Label{Content="يوم التصدير تلقائياً",VerticalContentAlignment=VerticalAlignment.Center};
         var fields=new Grid();
@@ -228,14 +236,25 @@ public partial class MainWindow
             if(branch){
                 var list=branchBooks.Value.Select(book=>BookRow(book,s,month,batch,originals,hasPayroll,bank,items)).ToArray();
                 table.ItemsSource=list;
-                System.Windows.Automation.AutomationProperties.SetName(table,"كتب فرع الأنبار والكتب المنفردة");
+                System.Windows.Automation.AutomationProperties.SetName(table,"كتب فردية");
                 info.Text="عدد الجهات والكتب　"+list.Length+"　·　مجموع قيود التحويل　"+Arabic.Money(rows.Sum(e=>e.Amount));
+                void PreviewBook(IndividualBook book){
+                    CheckSource();
+                    OpenIndividual(s,plan,batch,held,book,BookCommand.Preview);
+                }
+                table.MouseDoubleClick+=(_,e)=>{
+                    var clicked=IndividualPreviewRow(table,e);
+                    if(clicked?.Book is not {} book)return;
+                    table.SelectedItem=clicked;
+                    e.Handled=true;
+                    Guard(()=>PreviewBook(book));
+                };
                 void OpenActions(DataGridRow row,PlacementMode placement,Button? trigger=null,string? cellValue=null){
                     if(row.Item is not TransferRow {Book:{} book} || ItemsControl.ItemsControlFromItemContainer(row)!=table)return;
                     table.SelectedItem=row.Item;
                     var menu=new ContextMenu{FlowDirection=FlowDirection.RightToLeft,PlacementTarget=row,Placement=placement};
                     if(book.Id!="entry_only"){
-                        MenuAction(menu,"معاينة الكتاب",()=>{CheckSource();OpenIndividual(s,plan,batch,held,book,BookCommand.Preview);},!book.NeedsLink);
+                        MenuAction(menu,"معاينة الكتاب",()=>PreviewBook(book),!book.NeedsLink);
                         MenuAction(menu,"تصدير الكتاب",()=>{CheckSource();OpenIndividual(s,plan,batch,held,book,BookCommand.Export);},!book.NeedsLink);
                         if(book.Id=="split")
                             MenuAction(menu,"تعديل وتصدير كتاب هذه الدفعة",()=>{CheckSource();OpenIndividual(s,plan,batch,held,book,BookCommand.EditForExport);});
@@ -389,13 +408,6 @@ public partial class MainWindow
                     });
                 });
                 preview.IsEnabled=rows.Length>0;TransferIcons.Children.Add(preview);
-            }else if(branch){
-                var preview=TransferIcon("معاينة الكتاب المحدد",FluentIcons.Eye,()=>{
-                    CheckSource();
-                    if(table.SelectedItem is TransferRow {Book:{} book})OpenIndividual(s,plan,batch,held,book,BookCommand.Preview);
-                });
-                void UpdatePreview()=>preview.IsEnabled=table.SelectedItem is TransferRow {Book:{NeedsLink:false} book} && book.Id!="entry_only";
-                table.SelectionChanged+=(_,_)=>UpdatePreview();UpdatePreview();TransferIcons.Children.Add(preview);
             }
         }
         group.SelectionChanged+=(_,_)=>Guard(Draw);

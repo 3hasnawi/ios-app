@@ -10,7 +10,7 @@ nonisolated enum TransferCategory: String, CaseIterable, Identifiable, Codable, 
         switch self {
         case .rafidain: tr("الرافدين · عدا فرع الأنبار", "Rafidain · excluding Anbar branch")
         case .otherBanks: tr("مجموعة رشيد ومصارف أخرى", "Rasheed and other banks group")
-        case .anbar: tr("الكتب المنفردة · الرافدين فرع الأنبار", "Individual letters · Rafidain Anbar")
+        case .anbar: tr("فرع الانبار", "Anbar branch")
         case .unresolved: tr("جهات تحتاج تصنيفاً", "Entities needing classification")
         }
     }
@@ -358,7 +358,7 @@ struct TransferFilesView: View {
                     .font(.caption).foregroundStyle(.orange)
             }
             if category == .anbar {
-                Text(tr("كتب منفردة", "Individual documents")).font(.caption).foregroundStyle(.secondary)
+                Text(tr("كتب فردية", "Individual letters")).font(.caption).foregroundStyle(.secondary)
             }
             if reviewCount > 0 {
                 Text(tr("\(Num.format(reviewCount)) جهات تحتاج مراجعة", "\(reviewCount) entities need review"))
@@ -682,7 +682,7 @@ private struct TransferCategoryView: View {
                         ForEach(TransferLetterDraftKind.allCases.filter { $0 != .rafidain && $0 != .otherBanks && (!splitActive || (!$0.requiresEntity && $0 != .contracts)) }) { kind in
                             Label(kind.title, systemImage: "doc.text").foregroundStyle(.secondary)
                         }
-                    } header: { Text(tr("الكتب المنفردة", "Individual letters")) }
+                    } header: { Text(tr("كتب فردية", "Individual letters")) }
                 }
             }
             if category == .rafidain || category == .otherBanks {
@@ -901,7 +901,7 @@ private struct TransferCategoryView: View {
                     }
                 }
             }
-        } header: { Text(tr("الكتب المنفردة", "Individual letters")) } footer: { Text(tr("المبالغ حسب بيانات الشهر. اختر جهة الاستقطاع للكتب المرتبطة بها، وراجع الحساب والمبلغ قبل اعتماد أي كتاب. المعاينات قيد التحقق.", "Amounts come from this month. Select the deduction entity for linked letters and review accounts and amounts. Previews are under verification.")) }
+        } header: { Text(tr("كتب فردية", "Individual letters")) } footer: { Text(tr("المبالغ حسب بيانات الشهر. اختر جهة الاستقطاع للكتب المرتبطة بها، وراجع الحساب والمبلغ قبل اعتماد أي كتاب. المعاينات قيد التحقق.", "Amounts come from this month. Select the deduction entity for linked letters and review accounts and amounts. Previews are under verification.")) }
         if !splitActive { Section {
             NavigationLink {
                 TransferListsView(month: month, sourceKey: sourceKey, entities: context.entities)

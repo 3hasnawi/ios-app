@@ -27,7 +27,8 @@ public partial class MainWindow
         first.SelectedItem=sources[0];if(schools)second.SelectedItem=sources[1];
         var inputs=Column(Labeled(schools?"بند رسم الطابع الضريبي":"بند التضمين",first,360));
         inputs.Children.Add(schools?Labeled("بند بناء المدارس",second,360):Labeled("سبب التضمين",reason,360));
-        if(!Form(BookTitles[id],inputs))return;
+        bool readyForPreview=command==BookCommand.Preview && schools && sources[0]!=null && sources[1]!=null && sources[0]!=sources[1];
+        if(!readyForPreview && !Form(BookTitles[id],inputs))return;
         if(first.SelectedItem is not string firstName || schools && second.SelectedItem is not string)throw new InvalidDataException("اختر بنود مبلغ كتاب الخزينة.");
         string secondName=second.SelectedItem as string??"";
         if(schools&&firstName==secondName)throw new InvalidDataException("اختر بندين مختلفين.");

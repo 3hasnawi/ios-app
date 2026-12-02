@@ -784,8 +784,9 @@ public partial class MainWindow : Window
                     if(SearchIsOpen || !group.IsVisible || page!=CurrentTransfers)throw new InvalidDataException("تعذّر الرجوع إلى الدفعة من البحث.");
                     group.SelectedIndex=(int)SalaryDesktop.Core.TransferGroup.Anbar;
                     if(Controls<Button>(TransferActions).Any(b=>AutomationProperties.GetName(b)=="CSV"))throw new InvalidDataException("ظهر زر CSV لمجموعة الكتب المنفردة.");
-                    var branchPreview=FindAction(TransferIcons,"معاينة الكتاب المحدد");
-                    var books=Controls<DataGrid>(CanvasArea).Single(c=>AutomationProperties.GetName(c)=="كتب فرع الأنبار والكتب المنفردة");
+                    if(!Equals(group.SelectedItem,"فرع الانبار") || Controls<Button>(TransferIcons).Any(b=>AutomationProperties.GetName(b)=="معاينة الكتاب المحدد"))
+                        throw new InvalidDataException("تسمية فرع الانبار أو أوامر شريطه غير صحيحة.");
+                    var books=Controls<DataGrid>(CanvasArea).Single(c=>AutomationProperties.GetName(c)=="كتب فردية");
                     var letters=books.Items.Cast<TransferRow>().ToArray();
                     if(!BookTitles.Keys.Where(id=>!id.EndsWith("_group") && !LinkableBooks.Contains(id)).All(id=>letters.Count(row=>row.Book?.Id==id)==1))
                         throw new InvalidDataException("جدول فرع الأنبار يفتقد كتاباً منفرداً أو يعرضه مرتين.");
@@ -836,9 +837,20 @@ public partial class MainWindow : Window
                     if(letters.FirstOrDefault(row=>row.Book!=null && LinkableBooks.Contains(row.Book.Id)) is {} linkedBook)
                         await CheckActions(linkedBook,true);
                     await CheckActions(letters.Single(row=>row.Book?.Id=="cash_salary"),false);
-                    if(!branchPreview.IsEnabled)throw new InvalidDataException("تعذرت معاينة كتاب الرواتب النقدية المحدد.");
                     books.SelectedIndex=-1;
-                    if(branchPreview.IsEnabled)throw new InvalidDataException("ظهرت معاينة كتاب دون تحديد.");
+                    var cashLetter=letters.Single(item=>item.Book?.Id=="cash_salary");
+                    books.ScrollIntoView(cashLetter);books.UpdateLayout();
+                    var cashRow=(DataGridRow)books.ItemContainerGenerator.ContainerFromItem(cashLetter);
+                    MouseButtonEventArgs DoubleClick(object origin,MouseButton button)=>new(Mouse.PrimaryDevice,Environment.TickCount,button){
+                        RoutedEvent=Control.MouseDoubleClickEvent,Source=origin};
+                    var cashCell=books.Columns[0].GetCellContent(cashRow)!;
+                    if(IndividualPreviewRow(books,DoubleClick(cashCell,MouseButton.Left))!=cashLetter ||
+                        IndividualPreviewRow(books,DoubleClick(cashCell,MouseButton.Right))!=null ||
+                        IndividualPreviewRow(books,DoubleClick(Controls<DeskOptionsButton>(cashRow).Single(),MouseButton.Left))!=null)
+                        throw new InvalidDataException("تعذّر تمييز النقرتين على الكتاب عن أوامر الصف.");
+                    var blankClick=DoubleClick(books,MouseButton.Left);
+                    books.RaiseEvent(blankClick);
+                    if(blankClick.Handled || books.SelectedIndex!=-1)throw new InvalidDataException("استجابت المعاينة لنقرة خارج صف الكتاب.");
                     books.SelectedIndex=0;
                     UpdateLayout();
                     await Dispatcher.InvokeAsync(()=>UpdateLayout(),DispatcherPriority.ApplicationIdle);
