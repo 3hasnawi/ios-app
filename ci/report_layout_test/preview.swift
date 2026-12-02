@@ -52,8 +52,8 @@ var groupedBounds = shortLayout.page
 let groupedContext = CGContext(groupedURL as CFURL, mediaBox: &groupedBounds, nil)!
 let groupedRenderer = UIGraphicsPDFRendererContext(groupedContext)
 let chosenSheets = [shortAgency, previewSheet]
-let chosenLayouts = try chosenSheets.map(EntityDeductionPDF.prepare)
-for block in try EntityDeductionPDF.bookBlocks(chosenLayouts) {
+let (chosenLayouts, chosenBlocks) = try EntityDeductionPDF.prepareDeductionBook(chosenSheets)
+for block in chosenBlocks {
     if block.newPage { groupedRenderer.beginPage(withBounds: groupedBounds, pageInfo: [:]) }
     EntityDeductionPDF.renderBlock(chosenSheets[block.section], layout: chosenLayouts[block.section],
         range: block.range, top: block.top, in: groupedRenderer)

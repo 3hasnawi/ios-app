@@ -44,6 +44,6 @@ public static class GroupAgencyReport
             var rows=section.Rows.Select((r,i)=>new object?[]{i+1,r.Rank,r.Name,r.Amount,r.Reference}).ToList();
             sheets.Add(new(section.Entry.Title,section.Entry.Title,["ت","الرتبة","الاسم الكامل","المبلغ","رقم وتاريخ الإضبارة"],rows,3,section.DetailTotal));
         }
-        return new Statement(header,sheets){GroupBookTitle=title};
+        return new Statement(header,sheets){GroupBookTitle=title,FitDeductionRows=true};
     }
 }

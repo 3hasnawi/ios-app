@@ -21,7 +21,7 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
             var rows=sheets.Select((s,i)=>new object?[]{i+1,s.Title,s.Rows.Count,s.Total}).ToList();
             sheets.Insert(0,new("الخلاصة","خلاصة استقطاعات الجهات",["ت","جهة التنفيذ والفترة","عدد الاستقطاعات","المجموع"],rows,3,sheets.Sum(s=>s.Total)));
         }
-        return new(header,sheets);
+        return new(header,sheets){FitDeductionRows=true};
     }
     public static IEnumerable<Deduction> EmployeeRows(IEnumerable<Deduction> input,string person,string agency,string reference)
     {
@@ -63,6 +63,7 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
     public bool WholeDinarAmounts {get;init;}
     string Display(object? v)=>WebUtility.HtmlEncode(v switch{decimal d=>WholeDinarAmounts?Arabic.WholeDinars(d):Arabic.Money(d),_=>v?.ToString()??""});
     public string? GroupBookTitle { get; init; }
+    public bool FitDeductionRows { get; init; }
     public bool WideTable {get;init;}
     public bool Landscape=>WideTable||Person!=""||Sheets.Count==1&&Sheets[0].Command;
     public string Html()
@@ -83,6 +84,7 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
         b.Append("; @bottom-right{content:'"+footer+"';font:bold 8.5pt Arial;color:#444}@bottom-center{content:'صفحة ' counter(page,arabic-indic) ' من ' counter(pages,arabic-indic);font:8.5pt Arial;color:#444}@bottom-left{content:'"+stamp+"';font:8.5pt Arial;color:#444}");
         b.Append("}@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}body,section{background:white;margin:0;padding:0;max-width:none}}");
         if(GroupBookTitle!=null)b.Append("section{break-after:auto;margin-bottom:8pt}.agency tbody tr:nth-last-child(2){break-after:avoid}");
+        if(FitDeductionRows)b.Append("@media print{.compact-deductions .agency tbody tr:not(.sum) td{height:18pt;padding-block:1pt}}");
         b.Append("</style>");
         void Table(Sheet s,bool entity){
             bool variance=s.Name=="فروقات المصروفات" && s.Columns.Length==5 && s.Columns[0]=="الجهة أو البند";

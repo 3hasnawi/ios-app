@@ -61,8 +61,9 @@ for column in ["B", "C", "E"] {
     precondition(compactXML.contains("<c r=\"\(column)5\" s=\"15\""))
 }
 precondition(compactXML.contains("<c r=\"D4\" s=\"16\"") && compactXML.contains("<c r=\"D5\" s=\"17\""))
+precondition(compactXML.contains("r=\"A4\" s=\"20\"") && compactXML.contains("r=\"A5\" s=\"21\""))
 precondition(compactXML.contains("SUM(D4:D5)") && compactXML.contains("<v>255000</v>"))
-precondition(XLSXWriter.styles.contains("<cellXfs count=\"20\">"))
+precondition(XLSXWriter.styles.contains("<cellXfs count=\"22\">"))
 print("Deduction Excel fields share bold 11.5 styles, 20-point rows and unchanged numerical totals")
 
 let healthLongName = String(repeating: "اسم وهمي طويل ", count: 8)

@@ -206,6 +206,27 @@ internal sealed class ReportWindow : Window
         }finally{if(!token.IsCancellationRequested)web.NavigationCompleted-=Completed;}
     }
 
+    static int PageCount(string path)
+    {
+        using var document=UglyToad.PdfPig.PdfDocument.Open(path);
+        return document.NumberOfPages;
+    }
+
+    async Task FitDeductionRows(CoreWebView2 web,CoreWebView2PrintSettings settings,int minimumPages,CancellationToken token)
+    {
+        var normalPages=await Task.Run(()=>PageCount(PdfPath),token);
+        if(normalPages<=minimumPages)return;
+        var candidate=Path.ChangeExtension(PdfPath,"compact.pdf");
+        var applied=await web.ExecuteScriptAsync("document.documentElement.classList.add('compact-deductions'); true");
+        if(applied!="true")return;
+        token.ThrowIfCancellationRequested();
+        if(!await web.PrintToPdfAsync(candidate,settings))return;
+        var compactPages=await Task.Run(()=>PageCount(candidate),token);
+        token.ThrowIfCancellationRequested();
+        if(compactPages<normalPages)File.Move(candidate,PdfPath,true);
+        else File.Delete(candidate);
+    }
+
     async Task<bool> LoadPreview(Statement? report,byte[]? pdf)
     {
         var token=lifetime.Token;
@@ -238,6 +259,7 @@ internal sealed class ReportWindow : Window
                 settings.Orientation=report.Landscape?CoreWebView2PrintOrientation.Landscape:CoreWebView2PrintOrientation.Portrait;
                 settings.PageWidth=8.2677;settings.PageHeight=11.6929;settings.ShouldPrintBackgrounds=true;settings.ShouldPrintHeaderAndFooter=false;
                 if(!await web.PrintToPdfAsync(PdfPath,settings))throw new IOException("تعذّر إنشاء PDF.");
+                if(report.FitDeductionRows)await FitDeductionRows(web,settings,report.GroupBookTitle==null?report.Sheets.Count:1,token);
                 token.ThrowIfCancellationRequested();
                 web.Settings.IsScriptEnabled=true;
             }else{

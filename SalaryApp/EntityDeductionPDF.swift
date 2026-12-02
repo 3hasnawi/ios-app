@@ -10,8 +10,8 @@ nonisolated enum EntityDeductionPDF {
         let headerHeight: CGFloat
         let titleHeight: CGFloat
         let columnsHeight: CGFloat
-        let rowHeights: [CGFloat]
-        let pages: [Range<Int>]
+        var rowHeights: [CGFloat]
+        var pages: [Range<Int>]
     }
     private static let margin: CGFloat = 28
     private static let nameFont = ReportFont.bold(11.5)
@@ -20,12 +20,11 @@ nonisolated enum EntityDeductionPDF {
     private static let amountFont = ReportFont.bold(11)
 
     static func dataFont(_ column: ReportSheet.Column, sheet: ReportSheet) -> UIFont {
+        if sheet.deductionList { return nameFont }
         switch column.kind {
         case .serial: return amountFont
-        case .amount: return sheet.deductionList ? nameFont : amountFont
-        case .text:
-            let emphasized = isName(column) || (sheet.deductionList && ["الرتبة", "رقم وتاريخ الاضبارة"].contains(column.title))
-            return emphasized ? nameFont : textFont
+        case .amount: return amountFont
+        case .text: return isName(column) ? nameFont : textFont
         }
     }
 
@@ -56,7 +55,7 @@ nonisolated enum EntityDeductionPDF {
     }
     private static func isName(_ column: ReportSheet.Column) -> Bool { column.title.contains("الاسم") || column.title.hasPrefix("اسم") }
 
-    static func prepare(_ sheet: ReportSheet) throws -> Layout {
+    static func prepare(_ sheet: ReportSheet, forContinuousBook: Bool = false) throws -> Layout {
         guard !sheet.columns.isEmpty, sheet.rows.count == sheet.amounts.count,
               sheet.rows.allSatisfy({ $0.count == sheet.columns.count }), sheet.amounts.allSatisfy({ $0.isFinite }), sheet.total.isFinite,
               sheet.columns.filter({ $0.kind == .amount }).count == 1,
@@ -103,23 +102,42 @@ nonisolated enum EntityDeductionPDF {
                 rowHeights = textHeights.map { max(24 - CGFloat(reduction), $0 + CGFloat(max(1, 8 - reduction))) }
             }
         }
+        if sheet.showTotal, sheet.columns.indices.contains(sheet.amountColumn),
+           try lines(money(sheet.total), width: widths[sheet.amountColumn] - 8, font: ReportFont.bold(11.5)) > 1 {
+            throw invalid("مجموع الكشف لا يتسع في الصفحة؛ صدّر Excel.")
+        }
+        var layout = Layout(page: page, widths: widths, positions: positions, headerHeight: headerHeight, titleHeight: titleHeight,
+                      columnsHeight: columnsHeight, rowHeights: rowHeights, pages: [])
+        layout.pages = try pageRanges(rowHeights, room: room, totalHeight: totalHeight)
+        if sheet.deductionList && !forContinuousBook && layout.pages.count > 1 {
+            let compact = try compactDeductionLayout(layout, totalHeight: totalHeight)
+            if compact.pages.count < layout.pages.count { return compact }
+        }
+        return layout
+    }
+
+    static func compactDeductionLayout(_ layout: Layout, totalHeight: CGFloat) throws -> Layout {
+        var compact = layout
+        // ننقص الحشوة فقط؛ ارتفاع الأسطر المقاسة وحجم الخط محفوظان.
+        compact.rowHeights = layout.rowHeights.map { $0 - 2 }
+        let room = layout.page.height - 2 * margin - 18 - layout.headerHeight - layout.titleHeight - layout.columnsHeight
+        compact.pages = try pageRanges(compact.rowHeights, room: room, totalHeight: totalHeight)
+        return compact
+    }
+
+    private static func pageRanges(_ rowHeights: [CGFloat], room: CGFloat, totalHeight: CGFloat) throws -> [Range<Int>] {
         guard rowHeights.allSatisfy({ $0 + totalHeight <= room }) else { throw invalid("أحد صفوف الكشف أطول من الصفحة؛ صدّر Excel.") }
         var pages: [Range<Int>] = [], start = 0
         while start < rowHeights.count {
             var end = start, used: CGFloat = 0
             while end < rowHeights.count && used + rowHeights[end] <= room { used += rowHeights[end]; end += 1 }
             guard end > start else { throw invalid("تعذّر تقسيم كشف الاستقطاعات إلى صفحات.") }
-            if end == rowHeights.count && sheet.showTotal && used + columnsHeight > room { end -= 1 }
+            if end == rowHeights.count && used + totalHeight > room { end -= 1 }
             guard end > start else { throw invalid("تعذّر إظهار مجموع الكشف في الصفحة الأخيرة.") }
             pages.append(start..<end); start = end
         }
         if pages.isEmpty { pages = [0..<0] }
-        if sheet.showTotal, sheet.columns.indices.contains(sheet.amountColumn),
-           try lines(money(sheet.total), width: widths[sheet.amountColumn] - 8, font: ReportFont.bold(11.5)) > 1 {
-            throw invalid("مجموع الكشف لا يتسع في الصفحة؛ صدّر Excel.")
-        }
-        return Layout(page: page, widths: widths, positions: positions, headerHeight: headerHeight, titleHeight: titleHeight,
-                      columnsHeight: columnsHeight, rowHeights: rowHeights, pages: pages)
+        return pages
     }
 
     struct BookBlock {
@@ -127,6 +145,21 @@ nonisolated enum EntityDeductionPDF {
         let range: Range<Int>
         let top: CGFloat
         let newPage: Bool
+    }
+
+    static func prepareDeductionBook(_ sheets: [ReportSheet]) throws -> ([Layout], [BookBlock]) {
+        var layouts = try sheets.map { try prepare($0, forContinuousBook: true) }
+        var blocks = try bookBlocks(layouts)
+        let pageCount = blocks.filter(\.newPage).count
+        if pageCount > 1 {
+            let compact = try layouts.map { try compactDeductionLayout($0, totalHeight: $0.columnsHeight) }
+            let candidate = try bookBlocks(compact)
+            if candidate.filter(\.newPage).count < pageCount {
+                layouts = compact
+                blocks = candidate
+            }
+        }
+        return (layouts, blocks)
     }
 
     /// Keep each agency total with its last member. A short section shares the preceding page.

@@ -293,7 +293,9 @@ nonisolated enum XLSXWriter {
             for (c, column) in sheet.columns.enumerated() {
                 let ref = "\(letter(c))\(r)"
                 switch column.kind {
-                case .serial: cells += "<c r=\"\(ref)\" s=\"\(i.isMultiple(of: 2) ? 5 : 12)\"><v>\(i + 1)</v></c>"
+                case .serial:
+                    let style = sheet.deductionList ? (i.isMultiple(of: 2) ? 20 : 21) : (i.isMultiple(of: 2) ? 5 : 12)
+                    cells += "<c r=\"\(ref)\" s=\"\(style)\"><v>\(i + 1)</v></c>"
                 case .amount:
                     let style = sheet.deductionList ? (i.isMultiple(of: 2) ? 16 : 17) : (i.isMultiple(of: 2) ? 6 : 13)
                     cells += "<c r=\"\(ref)\" s=\"\(style)\"><v>\(number(sheet.amounts[i]))</v></c>"
@@ -304,7 +306,7 @@ nonisolated enum XLSXWriter {
                         continue
                     }
                     let nameColumn = column.title.contains("الاسم") || column.title.hasPrefix("اسم")
-                    let boldColumn = nameColumn || (sheet.deductionList && ["الرتبة", "رقم وتاريخ الاضبارة"].contains(column.title))
+                    let boldColumn = sheet.deductionList || nameColumn
                     let style = i.isMultiple(of: 2) ? (boldColumn ? 11 : 10) : (boldColumn ? 15 : 14)
                     cells += textCell(ref, values[c], style: style)
                 }
@@ -375,7 +377,7 @@ nonisolated enum XLSXWriter {
     <border><left style="thin"><color rgb="FF9BB7D4"/></left><right style="thin"><color rgb="FF9BB7D4"/></right><top style="thin"><color rgb="FF9BB7D4"/></top><bottom style="thin"><color rgb="FF9BB7D4"/></bottom><diagonal/></border>
     </borders>
     <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-    <cellXfs count="20">
+    <cellXfs count="22">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
     <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center" vertical="center" readingOrder="2"/></xf>
     <xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" readingOrder="2"/></xf>
@@ -396,6 +398,8 @@ nonisolated enum XLSXWriter {
     <xf numFmtId="164" fontId="6" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
     <xf numFmtId="3" fontId="4" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
     <xf numFmtId="3" fontId="4" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="6" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="6" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
     </cellXfs>
     <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
     </styleSheet>
@@ -475,7 +479,7 @@ nonisolated enum PDFReportWriter {
             let need: CGFloat
             switch column.kind {
             case .serial:
-                need = max(measure(String(max(sheet.rows.count, 1)), 10), measure(column.title, 10.5)) + 14
+                need = max(measure(String(max(sheet.rows.count, 1)), sheet.deductionList ? 11.5 : 10), measure(column.title, 10.5)) + 14
             case .amount:
                 let largest = max(abs(sheet.total), sheet.amounts.map(abs).max() ?? 0)
                 let size: CGFloat = sheet.deductionList ? 11.5 : 11

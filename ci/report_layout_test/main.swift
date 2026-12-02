@@ -42,7 +42,7 @@ let deductionColumns: [ReportSheet.Column] = [
 ]
 var compact = ReportSheet(header: "قيادة وهمية", title: "قائمة استقطاعات تجريبية", columns: deductionColumns,
     rows: [["1", "مفوض", "أحمد سامر محمود", "", "١٢٣ / ٢٠٢٦"]], amounts: [125000], entityDeduction: true, deductionList: true)
-for column in deductionColumns.dropFirst() {
+for column in deductionColumns {
     let font = EntityDeductionPDF.dataFont(column, sheet: compact)
     precondition(font.pointSize == 11.5 && font.fontName.lowercased().contains("bold"))
 }
@@ -79,6 +79,18 @@ let shortLayout = try EntityDeductionPDF.prepare(shortAgency)
 let flow = try EntityDeductionPDF.bookBlocks([shortLayout, shortLayout, compactLayout])
 precondition(flow.count >= 3 && flow[0].newPage && !flow[1].newPage && flow[1].top > flow[0].top)
 precondition(flow.filter { $0.section == 2 }.flatMap { Array($0.range) } == Array(compact.rows.indices))
+
+func deductionNames(_ count: Int) -> ReportSheet {
+    ReportSheet(header: shortAgency.header, title: shortAgency.title, columns: deductionColumns,
+                rows: Array(repeating: shortAgency.rows[0], count: count), amounts: Array(repeating: 1250, count: count),
+                entityDeduction: true, deductionList: true)
+}
+let singlePage = try EntityDeductionPDF.prepare(deductionNames(35))
+precondition(singlePage.pages == [0..<35] && singlePage.rowHeights.allSatisfy { $0 == 18 })
+let twoPage = try EntityDeductionPDF.prepare(deductionNames(43))
+precondition(twoPage.pages.count == 2 && twoPage.rowHeights.allSatisfy { $0 == 20 })
+let (bookLayouts, bookPages) = try EntityDeductionPDF.prepareDeductionBook([deductionNames(15), deductionNames(15)])
+precondition(bookPages.filter(\.newPage).count == 1 && bookLayouts.allSatisfy { $0.rowHeights.allSatisfy { $0 == 18 } })
 
 let trustColumns: [ReportSheet.Column] = [
     .init(title: "ت", width: 5, kind: .serial), .init(title: "الرتبة", width: 13, kind: .text),

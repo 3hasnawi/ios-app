@@ -15,8 +15,7 @@ extension GroupedExecutionBook {
                     try XLSXWriter.writeWorkbook(Array(zip(names, sheets)).map { (name: $0.0, sheet: $0.1) }, to: $0)
                 }
             }
-            let layouts = try sheets.map(EntityDeductionPDF.prepare)
-            let blocks = try EntityDeductionPDF.bookBlocks(layouts)
+            let (layouts, blocks) = try EntityDeductionPDF.prepareDeductionBook(sheets)
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let url = folder.appendingPathComponent("تنفيذات مجمعة.pdf")
