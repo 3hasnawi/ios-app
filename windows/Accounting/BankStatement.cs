@@ -22,6 +22,7 @@ public sealed record BankSummary(string Month, decimal Cash, decimal Card, decim
     decimal ContractNominal, decimal ContractRetirement, int ContractCount, int MissingContractNominal,
     IReadOnlyDictionary<string, decimal> Breakdown, BankManualAmounts Manual, IReadOnlyList<string> Warnings, IReadOnlyList<string> TransferWarnings)
 {
+    public decimal? FoodPayrollTotal { get; init; }
     public decimal Net => Cash + Card + Unclassified;
     public decimal ContractNominalShare => decimal.Round(ContractNominal * 12m / 1000m, 0, MidpointRounding.AwayFromZero) * 10m;
     public ContractOverride? ManualContractOverride { get; init; }
@@ -136,6 +137,7 @@ public static class BankStatementCalculator
         var observed = new HashSet<string>(StringComparer.Ordinal);
         var invalid = new HashSet<string>(StringComparer.Ordinal);
         var foodObserved = false;
+        bool hasFoodAmount = false;
         var peopleCount = 0;
         foreach (var employee in snapshot.Employees.Where(x => x.Month == month))
         {
@@ -194,7 +196,7 @@ public static class BankStatementCalculator
             {
                 var key = Key(item.Key);
                 if (Tracked(key) && (item.Value < 0 || item.Value != decimal.Truncate(item.Value))) invalid.Add(item.Key);
-                if (key.Contains(FoodKey, StringComparison.Ordinal)) { foodObserved = true; breakdown["شركة عراق الجوال"] += item.Value; }
+                if (key.Contains(FoodKey, StringComparison.Ordinal)) { foodObserved = true; hasFoodAmount = true; breakdown["شركة عراق الجوال"] += item.Value; }
             }
         }
         foreach (var entry in snapshot.Deductions.Where(d => d.Month == month && !PayrollAnalysis.IsInactive(d)))
@@ -219,7 +221,7 @@ public static class BankStatementCalculator
         warnings.AddRange(transferWarnings);
         var summary = new BankSummary(month, cash, card, unclassified, unclassifiedCount, missingNet, bank, execution, executionCount,
             missingExecution, nominal, retirement, contractCount, missingNominal, breakdown, Manual(snapshot, month), warnings, transferWarnings)
-            { ManualContractOverride = ContractOverrides.Read(snapshot, month) };
+            { ManualContractOverride = ContractOverrides.Read(snapshot, month), FoodPayrollTotal = hasFoodAmount ? breakdown["شركة عراق الجوال"] : null };
         if (summary.ContractOverrideStale) warnings.Add("تغير أساس العقود بعد التعديل اليدوي؛ راجع المبلغ قبل التصدير.");
         return summary;
     }

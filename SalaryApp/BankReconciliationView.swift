@@ -4,7 +4,7 @@ import UIKit
 
 /// دفتر محلي للمراجعة مقابل كشف المصرف الورقي، لا يثبت حصول الحركات آلياً.
 struct BankReconciliationView: View {
-    private var foodTotal: Double? { summary.foodReportTotal }
+    private var foodTotal: Double? { summary.breakdown["شركة عراق الجوال"] }
     let month: String
     let summary: BankStatementSummary
     let manual: BankManualAmounts

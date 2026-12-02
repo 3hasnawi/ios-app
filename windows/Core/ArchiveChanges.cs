@@ -117,6 +117,12 @@ public sealed partial class Store
         SaveUnindexedSettings(snapshot,new Dictionary<string,byte[]>{{key,data}},
             manifest=>{if((int?)manifest["contentVersion"]==5)manifest["contentVersion"]=6;});
     }
+    public decimal? MobileTaxGross(A.BackupSnapshot source,string month)
+    {
+        if(!source.Months.Any(m=>m.Name==month))return null;
+        var payroll=source.Employees.Any(e=>e.Month==month)?source:ReadSnapshot([month],null,source.SourcePath);
+        return A.BankStatementCalculator.Calculate(payroll,month).FoodPayrollTotal;
+    }
     public void SaveBank(A.BackupSnapshot snapshot,IReadOnlyList<A.BankPeriod> periods, decimal? judicial=null)
     {
         var before=A.BankReconciliation.ReadFromBackup(snapshot);
@@ -126,9 +132,8 @@ public sealed partial class Store
         foreach(var period in periods.Where(p=>p.IsConfirmed && !before.Any(old=>old.Id==p.Id && old.IsConfirmed))){
             int key=A.MonthNames.SortKey(period.Month);
             if(key<202601 || ledger.ContainsKey(key))continue;
-            var food=A.FoodContractReport.RowsForMonth(Snapshot(period.Month),period.Month);
-            if(food.Count==0)continue;
-            var row=A.MobileTaxLedger.FromFood(key,food.Sum(r=>r.Total),judicial)
+            if(MobileTaxGross(snapshot,period.Month) is not decimal gross)continue;
+            var row=A.MobileTaxLedger.FromFood(key,gross,judicial)
                 ?? throw new InvalidDataException("أدخل رسم الطابع العدلي المسجّل لهذا الشهر.");
             ledger.Add(key,row);
         }

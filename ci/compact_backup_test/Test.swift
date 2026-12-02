@@ -194,7 +194,7 @@ import CoreGraphics
             expectedMethods[month, default: [:]][method, default: 0] += net ?? 0
             let details = ["رقم": String(i), "طريقة الدفع": ["بطاقة","كاش",""][method]]
             var items = [title: amount, "مجموع استقطاعات المصارف": amount, "الرعاية الصحية": 3500,
-                         "صندوق شهداء الشرطة": 250, "الضريبة": 500, "الحماية الاجتماعية": 125, "عراق الجوال": 1000]
+                         "صندوق شهداء الشرطة": 250, "الضريبة": 500, "الحماية الاجتماعية": 125, "عراق الجوال": 750, "عراق الجوال الإضافي": 250]
             if i < 6 {
                 items["الاسمي"] = [60_000_000, 60_000_000, 58_723_001][i / 2]
                 items["توقيفات تقاعدية"] = [40_000, 40_000, 45_000][i / 2]
@@ -302,7 +302,10 @@ import CoreGraphics
                 precondition(statement.breakdown["الرعاية الصحية"] == 3500 * perMonth && statement.breakdown["شركة عراق الجوال"] == 1000 * perMonth)
                 let expectedTotal = expectedNet[month]! + expectedExecution + (3500 + 250 + 500 + 125 + 1000) * perMonth + expectedContribution
                 precondition(statement.bankTotal == expectedTotal)
-                let split = FoodContractReport.Split(total: 1000 * perMonth)
+                let gross = statement.breakdown["شركة عراق الجوال"]!
+                let taxMonth = try MobileTaxMonth.fromFood(gross, period: 202612, judicial: nil)
+                let split = FoodContractReport.Split(total: gross)
+                precondition(taxMonth.gross == Decimal(1000 * perMonth) && taxMonth.tax == Decimal(split.tax) && taxMonth.company == Decimal(split.company))
                 precondition(split.fund == 48_000 && split.tax == 27_936 && split.company == 1_524_064)
             }
         }

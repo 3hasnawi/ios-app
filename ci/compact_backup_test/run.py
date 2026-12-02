@@ -54,6 +54,7 @@ with tempfile.TemporaryDirectory(prefix="payroll-backup-test-") as folder:
         section(read("BankStatement"), "nonisolated enum ContractNominalValue", "/// ملخصات مؤقتة"),
         section(read("BankStatement"), "@ModelActor", "struct BankStatementView"),
         section(read("ExcelImporter"), "nonisolated enum DeductionStatus", "nonisolated enum AnnualDeductionAmount"),
+        section(read("MobileTaxLedger"), "extension MobileTaxMonth", "    nonisolated static func readWorkbook") + "}",
         section(read("FoodContractReport"), "nonisolated enum FoodContractReport", "    static func rows(") + "}", books
     ]
     (src / "Production.swift").write_text(imports + "\n".join(code))

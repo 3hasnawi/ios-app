@@ -237,7 +237,7 @@ public partial class MainWindow
                     if(!p.IsConfirmed && key is >=202601 and <202607 &&
                         !A.MobileTaxLedger.Read(source.SettingsPlists.GetValueOrDefault(A.BankReconciliation.SettingsKey)).ContainsKey(key)){
                         bool hasFood;
-                        try{hasFood=await Task.Run(()=>A.FoodContractReport.RowsForMonth(store.Snapshot(p.Month),p.Month).Count>0);}
+                        try{hasFood=await Task.Run(()=>store.MobileTaxGross(source,p.Month).HasValue);}
                         catch(Exception ex){Error(ex);return;}
                         if(!current()||Period()?.Id!=p.Id)return;
                         if(!hasFood){await Save(A.BankReconciliation.Confirm(p,DateTime.UtcNow));return;}

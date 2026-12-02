@@ -19,7 +19,7 @@ static class MobileTaxChecks
             var store=new Store(root.FullName);
             const string month="كانون الأول 2026";
             void Payroll(string period, int amount){
-                var items=JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string,decimal>{{"شركة عراق الجوال",amount}});
+                var items=JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string,decimal>{{"شركة عراق الجوال",amount*3/4},{"عراق الجوال الإضافي",amount/4}});
                 store.ApplyExcel(new(period,[new A.Employee(period,"منتسب تجريبي","ضابط","قسم تجريبي",1000,items,null,null)],[],[]),store.Active);
             }
             var day=new DateOnly(2026,12,1);
@@ -31,6 +31,11 @@ static class MobileTaxChecks
             var confirmed=A.BankReconciliation.Confirm(period,DateTime.UtcNow);
             store.SaveBank(store.Snapshot(),[confirmed]);
             var saved=Rows(store)[202612];
+            var statement=A.BankStatementCalculator.Calculate(store.Snapshot(month),month);
+            if(saved.Gross!=statement.Breakdown["شركة عراق الجوال"] || saved.Gross!=1000000 ||
+               saved.Tax!=A.IndividualLetterPreparation.PayrollFigures("food_tax",statement).Total ||
+               saved.Company!=A.IndividualLetterPreparation.PayrollFigures("food_company",statement).Total)
+                throw new Exception("Tax month differs from the bank or transfer totals across food payroll items");
             if(saved.Bank!=970000 || saved.Tax!=17460 || saved.Company!=952540 || saved.Fiscal!=0 || saved.Judicial!=0)throw new Exception("Incorrect confirmed tax split");
             store.SaveBank(store.Snapshot(),[period]);
             Payroll(month,2000000);
