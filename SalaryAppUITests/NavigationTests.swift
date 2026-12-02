@@ -20,6 +20,31 @@ final class NavigationTests: XCTestCase {
         app.launchArguments = ["-AppleLanguages", "(ar)", "-AppleLocale", "ar_IQ", "-perfLog", "YES"]
     }
 
+    func testCaptureReportShareMenu() {
+        continueAfterFailure = false
+        app.launchArguments += ["-skipLock", "YES", "-homePinnedWorkItems", "fundingExpenses"]
+        app.launch()
+        let pin = element("pinned-fundingExpenses")
+        XCTAssertTrue(pin.waitForExistence(timeout: 45))
+        for _ in 0..<4 where !pin.isHittable { app.swipeUp() }
+        pin.tap()
+        let share = element("fundingExpensesShare")
+        XCTAssertTrue(share.waitForExistence(timeout: 30))
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: share)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 60), .completed)
+        func capture(_ name: String) {
+            let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+        capture("Report-share-button")
+        share.tap()
+        XCTAssertTrue(app.buttons["PDF"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Excel"].isHittable)
+        capture("Report-share-menu")
+    }
+
     func testLockedScreenHidesPayrollFromAccessibility() {
         app.launchArguments += ["-faceIDLock", "YES", "-lockPreview", "YES"]
         app.launch()
