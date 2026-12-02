@@ -13,7 +13,7 @@ public static class BankCsvWorkbook
 {
     static readonly string[][] Headings = [
         ["اسم المستلم", "اسم المستفيد", "Beneficiary Name"], ["المبلغ المدفوع", "المبلغ", "Amount"],
-        ["المصرف", "اسم المصرف", "Bank"], ["سوفت كود", "سويفت كود", "SWIFT", "BIC", "Receiver BIC"],
+        ["المصرف", "اسم المصرف", "Bank"], ["سوفت كود", "سويفت كود", "سويفت", "رمز السويفت", "SWIFT", "SWIFT Code", "BIC", "Receiver BIC"],
         ["رقم الايبان", "ايبان", "IBAN", "Beneficiary Account"]
     ];
     static string Key(string value) => PayrollAnalysis.Normalize(value).Trim().ToLowerInvariant();
@@ -38,23 +38,32 @@ public static class BankCsvWorkbook
                     var matches = Headings.Select(aliases => Enumerable.Range(0, keys.Length).Where(i => aliases.Any(a => Key(a) == keys[i])).ToArray()).ToArray();
                     if (matches.Count(m => m.Length > 0) < 3) continue;
                     int invalid = Array.FindIndex(matches, m => m.Length != 1);
-                    if (invalid >= 0) throw Error("راجع عنوان عمود «" + Headings[invalid][0] + "».");
+                    if (invalid >= 0) throw Error(matches[invalid].Length == 0
+                        ? $"عمود «{Headings[invalid][0]}» مفقود." : $"عنوان العمود «{Headings[invalid][0]}» مكرر.");
                     columns = matches.Select(m => m[0]).ToArray();
                     continue;
                 }
                 if (cells.All(string.IsNullOrEmpty)) continue;
                 var values = columns.Select(Cell).ToArray();
                 var amount = PayrollSpreadsheet.ParseMoney(values[1]);
-                if (values[3] == "" && values[4] == "" && cells.Any(c => Key(c) == Key("المجموع") || Key(c) == Key("الاجمالي"))) {
-                    if (amount != sum) throw Error("المجموع لا يطابق مبالغ الحوالات في الورقة.");
-                    continue;
+                if (values[3] == "" && values[4] == "") {
+                    var labels = cells.Where((v, i) => i != columns[1] && v.Length > 0).Select(Key).ToArray();
+                    if (labels.Length == 1 && (labels[0] == Key("المجموع") || labels[0] == Key("الاجمالي"))) {
+                        if (amount != sum) throw Error("المجموع لا يطابق مبالغ الحوالات في الورقة.");
+                        continue;
+                    }
                 }
                 if (!TransferPreparation.SafeField(values[0]) || values[2] == "") throw Error("راجع اسم المستلم والمصرف.");
                 if (amount is null or <= 0 or > 999999999999999m || decimal.Truncate(amount.Value) != amount) throw Error("راجع المبلغ المدفوع بالدينار.");
                 var iban = TransferPreparation.NormalizeAccount(values[4]);
                 var bic = values[3].ToUpperInvariant();
-                if (!TransferPreparation.ValidIban(iban) || !iban.Substring(4, 4).All(char.IsAsciiLetter)) throw Error("رقم IBAN غير صالح.");
-                if (!TransferPreparation.ValidSwift(bic)) throw Error("رمز SWIFT غير صالح.");
+                if (iban.Length == 0) throw Error("خانة الآيبان فارغة.");
+                if (iban.Length != 23) throw Error($"طول الآيبان العراقي ٢٣ خانة. عدد الخانات في الملف: {iban.Length}.");
+                if (!TransferPreparation.ValidIban(iban) || !iban.Substring(2, 2).All(char.IsAsciiDigit) ||
+                    !iban.Substring(4, 4).All(char.IsAsciiLetter) || !iban.Substring(8, 3).All(char.IsAsciiDigit))
+                    throw Error("الآيبان غير صالح. تحقّق من حروفه وأرقامه.");
+                if (bic.Length == 0) throw Error("خانة السويفت (SWIFT) فارغة.");
+                if (!TransferPreparation.ValidSwift(bic)) throw Error("صيغة السويفت غير صالحة. راجع الرمز المصرفي المكوّن من ٨ أو ١١ خانة.");
                 if (payments.Count >= 100000) throw Error("تجاوز الملف عدد الحوالات المدعوم.");
                 payments.Add(new(values[0], (long)amount.Value, values[2], bic, iban));
                 sum += amount.Value;

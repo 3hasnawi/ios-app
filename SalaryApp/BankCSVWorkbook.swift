@@ -16,7 +16,7 @@ nonisolated enum BankCSVWorkbook {
     }
     static let headings = [
         ["اسم المستلم", "اسم المستفيد", "Beneficiary Name"], ["المبلغ المدفوع", "المبلغ", "Amount"],
-        ["المصرف", "اسم المصرف", "Bank"], ["سوفت كود", "سويفت كود", "SWIFT", "BIC", "Receiver BIC"],
+        ["المصرف", "اسم المصرف", "Bank"], ["سوفت كود", "سويفت كود", "سويفت", "رمز السويفت", "SWIFT", "SWIFT Code", "BIC", "Receiver BIC"],
         ["رقم الايبان", "ايبان", "IBAN", "Beneficiary Account"]
     ]
     static func read(_ url: URL) throws -> [BankCSVPayment] {
@@ -52,7 +52,10 @@ nonisolated enum BankCSVWorkbook {
                         let matches = aliases.map { alias in keys.indices.filter { alias.contains(keys[$0]) } }
                         guard matches.filter({ !$0.isEmpty }).count >= 3 else { return }
                         if let invalid = matches.firstIndex(where: { $0.count != 1 }) {
-                            throw error(tr("راجع عنوان عمود", "Check the column heading") + " «" + headings[invalid][0] + "».")
+                            let title = "«" + headings[invalid][0] + "»"
+                            throw error(matches[invalid].isEmpty
+                                ? tr("عمود \(title) مفقود.", "Missing column \(title).")
+                                : tr("عنوان العمود \(title) مكرر.", "Duplicate column heading \(title)."))
                         }
                         columns = matches.map { $0[0] }
                         return
@@ -60,15 +63,27 @@ nonisolated enum BankCSVWorkbook {
                     if cells.allSatisfy(\.isEmpty) { return }
                     let c = columns.map { cells.indices.contains($0) ? cells[$0] : "" }
                     let amount = ArabicText.number(from: c[1])
-                    if c[3].isEmpty && c[4].isEmpty && cells.contains(where: { ["المجموع","الاجمالي"].map(ArabicText.normalize).contains(ArabicText.normalize($0)) }) {
-                        guard let amount, Decimal(amount) == sum else { throw error(tr("المجموع لا يطابق مبالغ الحوالات.", "Total does not match the payments.")) }
-                        return
+                    if c[3].isEmpty && c[4].isEmpty {
+                        let labels = cells.enumerated().compactMap { i, value in i != columns[1] && !value.isEmpty ? ArabicText.normalize(value) : nil }
+                        if labels.count == 1 && ["المجموع","الاجمالي"].map(ArabicText.normalize).contains(labels[0]) {
+                            guard let amount, Decimal(amount) == sum else { throw error(tr("المجموع لا يطابق مبالغ الحوالات.", "Total does not match the payments.")) }
+                            return
+                        }
                     }
                     guard TransferRules.safeField(c[0]), !c[2].isEmpty else { throw error(tr("راجع اسم المستلم والمصرف.", "Check beneficiary and bank.")) }
                     guard let amount, amount > 0, amount.rounded() == amount else { throw error(tr("راجع المبلغ المدفوع بالدينار.", "Check the amount in dinars.")) }
                     let iban = ArabicText.latinDigits(c[4]).uppercased().filter { !$0.isWhitespace && $0 != "-" }
-                    guard TransferRules.validIBAN(iban), iban.dropFirst(4).prefix(4).utf8.allSatisfy({ (65...90).contains($0) }) else { throw error(tr("رقم IBAN غير صالح.", "Invalid IBAN.")) }
-                    guard TransferRules.validBIC(c[3]) else { throw error(tr("رمز SWIFT غير صالح.", "Invalid SWIFT.")) }
+                    guard !iban.isEmpty else { throw error(tr("خانة الآيبان فارغة.", "The IBAN cell is empty.")) }
+                    guard iban.count == 23 else {
+                        throw error(tr("طول الآيبان العراقي ٢٣ خانة. عدد الخانات في الملف: \(iban.count).", "An Iraqi IBAN must have 23 characters. Found \(iban.count)."))
+                    }
+                    guard TransferRules.validIBAN(iban), iban.dropFirst(2).prefix(2).utf8.allSatisfy({ (48...57).contains($0) }),
+                          iban.dropFirst(4).prefix(4).utf8.allSatisfy({ (65...90).contains($0) }),
+                          iban.dropFirst(8).prefix(3).utf8.allSatisfy({ (48...57).contains($0) }) else {
+                        throw error(tr("الآيبان غير صالح. تحقّق من حروفه وأرقامه.", "Invalid Iraqi IBAN. Check its letters and digits."))
+                    }
+                    guard !c[3].isEmpty else { throw error(tr("خانة السويفت (SWIFT) فارغة.", "The SWIFT cell is empty.")) }
+                    guard TransferRules.validBIC(c[3]) else { throw error(tr("صيغة السويفت غير صالحة. راجع الرمز المصرفي المكوّن من ٨ أو ١١ خانة.", "Invalid SWIFT format. Check the 8- or 11-character bank code.")) }
                     guard payments.count < 100_000 else { throw CheckedArchive.Failure.tooLarge }
                     payments.append(.init(beneficiary: c[0], amount: Int64(amount), bank: c[2], bic: c[3].uppercased(), iban: iban))
                     sum += Decimal(Int64(amount))

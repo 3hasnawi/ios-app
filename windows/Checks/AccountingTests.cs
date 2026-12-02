@@ -156,6 +156,20 @@ static class AccountingTests
             sheet.Cell(7,3).Value=302;workbook.Save();
             bool rejected=false;try{A.BankCsvWorkbook.Read(path);}catch(InvalidDataException){rejected=true;}
             check(rejected,"mismatched workbook total prevents a partial bank export");
+            sheet.Cell(7,3).Value=303;
+            foreach(var (row,col,value,detail) in new[] {
+                (3,5,"","خانة السويفت"),(3,5,"BAD","صيغة السويفت"),(3,6,"","خانة الآيبان"),
+                (3,6,Iban("TEST",1)[..^1],"22"),(3,6,"IQ00"+Iban("TEST",1)[4..],"الآيبان غير صالح"),
+                (2,5,"","مفقود")
+            }){
+                string original=sheet.Cell(row,col).GetString();
+                sheet.Cell(row,col).Value=value;workbook.Save();
+                string? error=null;try{A.BankCsvWorkbook.Read(path);}catch(InvalidDataException e){error=e.Message;}
+                check(error!=null && error.Contains("القوائم") && error.Contains("الصف "+row) && error.Contains(detail),
+                      "bank workbook identifies invalid or missing field at row "+row+" column "+col);
+                sheet.Cell(row,col).Value=original;
+            }
+
         }
         PayrollRetention(dir,check);
         BookCoverageChecks.Run(check);
