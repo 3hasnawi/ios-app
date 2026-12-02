@@ -147,6 +147,9 @@ priorUnpaid.year=2026;priorUnpaid.amount=2500
 var priorReview=review
 priorReview.id=UUID().uuidString;priorReview.name=paid.name
 let groupedLedger=SalaryTrust.Ledger(version:2,entries:[priorUnpaid,paid,unpaid,priorReview],openingImported:true)
+let monthlyTrust = try SalaryTrustReport.monthlySheet(groupedLedger, period: 202711)
+precondition(monthlyTrust.entityDeduction && monthlyTrust.columns.map(\.title) == ["ت","الرتبة","الاسم الكامل","المبلغ","محل العمل"])
+precondition(monthlyTrust.rows.map { $0[2] } == [paid.name, unpaid.name] && monthlyTrust.amounts == [Double(paid.amount), Double(unpaid.amount)])
 let groupedData=try SalaryTrust.encode(groupedLedger)
 let people=SalaryTrust.people(groupedLedger.entries)
 precondition(people.count==2)

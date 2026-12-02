@@ -1,7 +1,6 @@
 import SwiftUI
 import SwiftData
 import UniformTypeIdentifiers
-import VisionKit
 
 /// يحفظ الدفتر كاملاً دفعة واحدة بعد الفحص، ويمنع استبداله أثناء النسخ أو الاسترجاع.
 @MainActor enum SalaryTrustStore {
@@ -29,17 +28,6 @@ import VisionKit
         UserDefaults.standard.set(data, forKey: SalaryTrust.settingsKey)
         BackupManager.shared.markChanged()
     }
-    static func link(_ book: OfficialBook, to ids: Set<String>) throws {
-        guard !ids.isEmpty, OfficialBookStore.shared.books.contains(where: { $0.id == book.id }) else {
-            throw SalaryTrust.invalid(tr("اختر كتاباً وقيوداً موجودة.", "Choose an existing document and entries."))
-        }
-        try OfficialBookFiles.validate(book)
-        let expected = UserDefaults.standard.data(forKey: SalaryTrust.settingsKey) ?? Data()
-        let ledger = try SalaryTrust.decode(expected)
-        let linked = try SalaryTrust.linking(ledger, bookID: book.id, entries: ids)
-        try save(linked, expected: expected)
-    }
-
 }
 
 extension SalaryTrustStore {
@@ -83,9 +71,8 @@ struct SalaryTrustView: View {
     @State private var showingPreview = false
     @State private var loading = false
     @State private var selectedPerson: SalaryTrust.Person?
-    @State private var selectingBooks = false
+    @State private var selectingEntries = false
     @State private var selectedIDs = Set<String>()
-    @State private var showBookPicker = false
     init(initialStatus: SalaryTrust.PaymentFilter = .all) {
         _filterStatus = State(initialValue: initialStatus)
     }
@@ -129,21 +116,16 @@ struct SalaryTrustView: View {
                     }.disabled(loading || !payrollMonths.contains { $0.employeeCount > 0 && MonthName.sortKey($0.name) >= SalaryTrust.firstCashMonth })
 
                 }
-                if selectingBooks {
-                    Section {
-                        Button(tr("معاينة المحدد PDF", "Preview selected PDF"), systemImage: "doc.richtext") {
-                            let entries = visible.filter { selectedIDs.contains($0.id) }
-                            reportRequest = .init(entries: entries, month: tr("القيود المحددة", "Selected entries"), status: filterStatus.title, query: search, ledgerData: stored, preview: true)
-                        }.disabled(selectedIDs.isEmpty)
-                        Button(tr("ربط المحدد بكتاب صرف (\(Num.format(selectedIDs.count)))", "Link selected entries (\(selectedIDs.count))"), systemImage: "link") { showBookPicker = true }
-                            .disabled(selectedIDs.isEmpty)
-                        Text(tr("ربط الكتاب لا يسجّل صرفاً ولا يغيّر الرصيد.", "Linking a document does not record payment or change the balance.")).font(.caption).foregroundStyle(.secondary)
-                    }
+                Section {
+                    Button(tr("كشف شهري", "Monthly statement"), systemImage: "doc.text.magnifyingglass") {
+                        reportRequest = .init(entries: [], month: SalaryTrust.monthLabel(filterMonth), status: "", query: "",
+                            ledgerData: stored, preview: true, monthlyPeriod: filterMonth)
+                    }.disabled(filterMonth == 0 || !ledger.entries.contains { $0.year * 100 + $0.month == filterMonth })
                 }
                 Section(tr("الأسماء", "People")) {
                     ForEach(people) { person in
                         let row = HStack(alignment: .top) {
-                                if selectingBooks {
+                                if selectingEntries {
                                     Image(systemName: person.entryIDs.isSubset(of: selectedIDs) ? "checkmark.circle.fill" : selectedIDs.isDisjoint(with: person.entryIDs) ? "circle" : "minus.circle.fill")
                                         .foregroundStyle(.teal)
                                 }
@@ -161,7 +143,7 @@ struct SalaryTrustView: View {
                                 Spacer(minLength: 0)
                             }.contentShape(Rectangle())
                         Group {
-                            if selectingBooks {
+                            if selectingEntries {
                                 Button {
                                     if person.entryIDs.isSubset(of: selectedIDs) { selectedIDs.subtract(person.entryIDs) }
                                     else { selectedIDs.formUnion(person.entryIDs) }
@@ -171,12 +153,12 @@ struct SalaryTrustView: View {
                         }
                         .contextMenu {
                             Button(tr("تعديل", "Edit"), systemImage: "pencil") { selectedPerson = person }
-                            Button(tr("تحديد الأشهر الظاهرة للربط بكتاب", "Select visible months for linking"), systemImage: "checkmark.circle") {
-                                selectingBooks = true; selectedIDs.formUnion(person.entryIDs)
+                            Button(tr("معاينة المحدد PDF", "Preview selected PDF"), systemImage: "doc.richtext") {
+                                let ids = selectedIDs.isDisjoint(with: person.entryIDs) ? person.entryIDs : selectedIDs
+                                reportRequest = .init(entries: visible.filter { ids.contains($0.id) }, month: tr("القيود المحددة", "Selected entries"),
+                                    status: filterStatus.title, query: search, ledgerData: stored, preview: true)
                             }
-                            Button(tr("ربط الأشهر الظاهرة بكتاب", "Link visible months to a document"), systemImage: "link") {
-                                selectedIDs = person.entryIDs; selectingBooks = true; showBookPicker = true
-                            }
+
                         }
                     }
                 }
@@ -215,16 +197,11 @@ struct SalaryTrustView: View {
                         reportRequest = .init(entries: SalaryTrust.filtered(ledger.entries, month: 0, status: .all, search: ""), month: tr("كل الأشهر", "All months"), status: SalaryTrust.PaymentFilter.all.title, query: "", ledgerData: stored, preview: false, fullExcel: true, bookTitles: Dictionary(uniqueKeysWithValues: OfficialBookStore.shared.books.map { ($0.id, $0.title) }))
                     }.disabled(ledger?.entries.isEmpty != false)
                     Button(tr("تصدير الكشف", "Export report"), systemImage: "square.and.arrow.up") { prepareReport(preview: false) }.disabled(visible.isEmpty)
-                    Button(selectingBooks ? tr("إلغاء التحديد", "Cancel selection") : tr("تحديد للتصدير أو الربط بكتاب", "Select for export or document linking"), systemImage: selectingBooks ? "xmark.circle" : "checkmark.circle") {
-                        selectingBooks.toggle(); selectedIDs.removeAll()
+                    Button(selectingEntries ? tr("إلغاء التحديد", "Cancel selection") : tr("تحديد للمعاينة", "Select for preview"), systemImage: selectingEntries ? "xmark.circle" : "checkmark.circle") {
+                        selectingEntries.toggle(); selectedIDs.removeAll()
                     }.disabled(ledger?.entries.isEmpty != false)
                 } label: { Image(systemName: "ellipsis").rotationEffect(.degrees(90)) }
                 .accessibilityLabel(tr("خيارات الأمانات", "Trust options"))
-            }
-        }
-        .sheet(isPresented: $showBookPicker) {
-            SalaryTrustBookPicker(ids: selectedIDs, months: Array(Set((ledger?.entries ?? []).filter { selectedIDs.contains($0.id) }.map { SalaryTrust.monthLabel($0.year * 100 + $0.month) })).sorted()) {
-                selectedIDs.removeAll(); selectingBooks = false
             }
         }
         .sheet(item: $selectedPerson) { person in
@@ -235,7 +212,7 @@ struct SalaryTrustView: View {
                 guard let preview else { return }
                 do {
                     try SalaryTrustStore.save(preview, expected: previewBase)
-                    selectedIDs.removeAll(); selectingBooks = false
+                    selectedIDs.removeAll(); selectingEntries = false
                 } catch { problem = error.localizedDescription }
                 self.preview = nil
             }
@@ -306,37 +283,47 @@ struct SalaryTrustPersonView: View {
                 SalaryTrustMonthlyPayout(person: person, stored: $stored)
                 Section(tr("تفاصيل الأشهر وتحرير القيود", "Monthly details and entry editing")) {
                     ForEach(person.entries) { entry in
-                        if selectingPDF {
-                            Button {
-                                if reportMonths.contains(entry.id) { reportMonths.remove(entry.id) } else { reportMonths.insert(entry.id) }
+                        Group {
+                            if selectingPDF {
+                                Button {
+                                    if reportMonths.contains(entry.id) { reportMonths.remove(entry.id) } else { reportMonths.insert(entry.id) }
+                                } label: {
+                                    Label(SalaryTrust.monthLabel(entry.year * 100 + entry.month), systemImage: reportMonths.contains(entry.id) ? "checkmark.circle.fill" : "circle")
+                                }
+                            } else {
+                            NavigationLink {
+                                SalaryTrustEntryView(entry: entry, stored: $stored)
                             } label: {
-                                Label(SalaryTrust.monthLabel(entry.year * 100 + entry.month), systemImage: reportMonths.contains(entry.id) ? "checkmark.circle.fill" : "circle")
-                            }
-                        } else {
-                        NavigationLink {
-                            SalaryTrustEntryView(entry: entry, stored: $stored)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack {
-                                    Text(SalaryTrust.monthLabel(entry.year * 100 + entry.month)).font(.headline)
-                                    Spacer()
-                                    Text(Money.format(Double(entry.amount))).font(.headline).monospacedDigit()
-                                }
-                                Text(SalaryTrust.paymentStatus(entry)).font(.caption.weight(.semibold))
-                                    .foregroundStyle(entry.reviewPending ? Color.orange : Color.secondary)
-                                Text(tr("الحالة بالملف: \(entry.importedStatus.orDash)", "File status: \(entry.importedStatus.orDash)"))
-                                    .font(.caption).privacySensitive()
-                                Text(tr("تاريخ الصرف: \(entry.displayPaymentDate.orDash)", "Payment date: \(entry.displayPaymentDate.orDash)"))
-                                    .font(.caption).foregroundStyle(.secondary).privacySensitive()
-                                if !entry.displayNotes.isEmpty {
-                                    Text(tr("الملاحظات: \(entry.displayNotes)", "Notes: \(entry.displayNotes)"))
+                                VStack(alignment: .leading, spacing: 6) {
+                                    HStack {
+                                        Text(SalaryTrust.monthLabel(entry.year * 100 + entry.month)).font(.headline)
+                                        Spacer()
+                                        Text(Money.format(Double(entry.amount))).font(.headline).monospacedDigit()
+                                    }
+                                    Text(SalaryTrust.paymentStatus(entry)).font(.caption.weight(.semibold))
+                                        .foregroundStyle(entry.reviewPending ? Color.orange : Color.secondary)
+                                    Text(tr("الحالة بالملف: \(entry.importedStatus.orDash)", "File status: \(entry.importedStatus.orDash)"))
+                                        .font(.caption).privacySensitive()
+                                    Text(tr("تاريخ الصرف: \(entry.displayPaymentDate.orDash)", "Payment date: \(entry.displayPaymentDate.orDash)"))
                                         .font(.caption).foregroundStyle(.secondary).privacySensitive()
+                                    if !entry.displayNotes.isEmpty {
+                                        Text(tr("الملاحظات: \(entry.displayNotes)", "Notes: \(entry.displayNotes)"))
+                                            .font(.caption).foregroundStyle(.secondary).privacySensitive()
+                                    }
+                                    if !(entry.bookIds ?? []).isEmpty {
+                                        Label(tr("كتاب مرتبط", "Linked document"), systemImage: "paperclip").font(.caption).foregroundStyle(.teal)
+                                    }
                                 }
-                                if !(entry.bookIds ?? []).isEmpty {
-                                    Label(tr("كتاب مرتبط", "Linked document"), systemImage: "paperclip").font(.caption).foregroundStyle(.teal)
-                                }
+                            }
                             }
                         }
+                        .contextMenu {
+                            Button(tr("معاينة المحدد PDF", "Preview selected PDF"), systemImage: "doc.richtext") {
+                                let ids = reportMonths.contains(entry.id) ? reportMonths : [entry.id]
+                                let entries = person.entries.filter { ids.contains($0.id) }
+                                monthReport = .init(entries: entries, month: tr("الأشهر المحددة", "Selected months"),
+                                    status: person.name, query: "", ledgerData: stored, preview: true)
+                            }
                         }
                     }
                 }
@@ -351,14 +338,6 @@ struct SalaryTrustPersonView: View {
                 Menu {
                     Button(selectingPDF ? tr("إلغاء تحديد الأشهر", "Cancel month selection") : tr("تحديد أشهر للتصدير PDF", "Select months for PDF")) {
                         selectingPDF.toggle(); reportMonths.removeAll()
-                    }
-                    if selectingPDF {
-                        Button(tr("معاينة المحدد PDF", "Preview selected PDF")) {
-                            guard let person else { return }
-                            let entries = person.entries.filter { reportMonths.contains($0.id) }
-                            guard !entries.isEmpty else { return }
-                            monthReport = .init(entries: entries, month: tr("الأشهر المحددة", "Selected months"), status: person.name, query: "", ledgerData: stored, preview: true)
-                        }.disabled(reportMonths.isEmpty)
                     }
                 } label: { Image(systemName: "doc.richtext") }
                 .accessibilityLabel(tr("تصدير أشهر المنتسب", "Export selected months"))
@@ -375,8 +354,6 @@ private struct SalaryTrustEntryView: View {
     @Binding var stored: Data
     @Environment(\.dismiss) private var dismiss
     @State private var archive = OfficialBookStore.shared
-    @State private var showBookPicker = false
-    @Query private var months: [PayrollMonth]
     @State private var amount = ""
     @State private var bookNumber = ""
     @State private var paymentNote = ""
@@ -410,17 +387,17 @@ private struct SalaryTrustEntryView: View {
                 TextField(tr("أضف ملاحظات", "Add notes"), text: $entryNote, axis: .vertical).privacySensitive()
                 Button(tr("حفظ الحالة والملاحظات", "Save status and notes")) { change { $0.caseStatus = caseStatus; $0.note = entryNote } }
             }
-            Section(tr("كتب الصرف المرتبطة", "Linked payment documents")) {
-                Button(tr("ربط بكتاب من الأرشيف أو مسحه", "Link an archived document or scan one"), systemImage: "link") { showBookPicker = true }
-                ForEach(entry.bookIds ?? [], id: \.self) { rawID in
-                    if let uuid = UUID(uuidString: rawID), let book = archive.books.first(where: { $0.id == uuid }) {
-                        NavigationLink { OfficialBookDetailView(id: uuid) } label: { Text(book.title) }
-                        Button(tr("إزالة ارتباط الكتاب", "Unlink document"), role: .destructive) {
-                            change { $0.bookIds = ($0.bookIds ?? []).filter { UUID(uuidString: $0) != uuid } }
-                        }
-                    } else { Text(tr("كتاب مرتبط غير موجود؛ راجع الأرشيف.", "A linked document is missing; check the archive.")).foregroundStyle(.red) }
+            if !(entry.bookIds ?? []).isEmpty {
+                Section(tr("كتب الصرف المرتبطة", "Linked payment documents")) {
+                    ForEach(entry.bookIds ?? [], id: \.self) { rawID in
+                        if let uuid = UUID(uuidString: rawID), let book = archive.books.first(where: { $0.id == uuid }) {
+                            NavigationLink { OfficialBookDetailView(id: uuid) } label: { Text(book.title) }
+                            Button(tr("إزالة ارتباط الكتاب", "Unlink document"), role: .destructive) {
+                                change { $0.bookIds = ($0.bookIds ?? []).filter { UUID(uuidString: $0) != uuid } }
+                            }
+                        } else { Text(tr("كتاب مرتبط غير موجود؛ راجع الأرشيف.", "A linked document is missing; check the archive.")).foregroundStyle(.red) }
+                    }
                 }
-                Text(tr("ربط الكتاب لا يسجّل صرفاً ولا يغيّر الرصيد.", "Linking a document does not record payment or change the balance.")).font(.caption).foregroundStyle(.secondary)
             }
             if entry.reviewPending {
                 Section {
@@ -471,11 +448,6 @@ private struct SalaryTrustEntryView: View {
                 ledger.entries[index].locallyManaged = true
                 try SalaryTrustStore.save(ledger, expected: expected)
                 entry = ledger.entries[index]
-            }
-        }
-        .sheet(isPresented: $showBookPicker) {
-            SalaryTrustBookPicker(ids: [entry.id], months: Array(Set(months.map(\.name) + ["\(entry.month) \(entry.year)"])).sorted()) {
-                if let updated = try? SalaryTrust.decode(stored).entries.first(where: { $0.id == entry.id }) { entry = updated }
             }
         }
         .navigationTitle(tr("تفاصيل الأمانة", "Trust details"))
@@ -572,100 +544,5 @@ private struct SalaryTrustPaymentEditor: View {
         let c = calendar.dateComponents([.year, .month, .day], from: date)
         updated.bookDate = hasDate ? String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0) : ""
         do { try save(updated); dismiss() } catch { self.error = error.localizedDescription }
-    }
-}
-
-/// الكتاب يبقى نسخة واحدة في الأرشيف؛ الربط بالمجموعة يسجل المعرّف فقط دون أي حركة مالية.
-private struct SalaryTrustBookPicker: View {
-    let ids: Set<String>
-    let months: [String]
-    let onLinked: () -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var store = OfficialBookStore.shared
-    @State private var showScanner = false
-    @State private var draft: ScannedBookDraft?
-    @State private var search = ""
-    @State private var notice: String?
-    @State private var didLink = false
-    @State private var editorResult: String?
-    @State private var pendingBook: OfficialBook?
-    private var selectedEntries: [SalaryTrust.Entry] {
-        ((try? SalaryTrustStore.load())?.entries ?? []).filter { ids.contains($0.id) }
-    }
-    private var visible: [OfficialBook] {
-        let text = ArabicText.normalize(search)
-        return store.books.filter { text.isEmpty || ArabicText.normalize($0.title + " " + $0.month + " " + ($0.entity ?? "")).contains(text) }
-    }
-    var body: some View {
-        NavigationStack {
-            List {
-                Section(tr("القيود المحددة", "Selected entries")) {
-                    ForEach(selectedEntries) { entry in
-                        VStack(alignment: .leading) {
-                            Text(entry.name).privacySensitive()
-                            Text("\(entry.month)/\(entry.year)").font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    if selectedEntries.count != ids.count { Text(tr("تغيّرت بعض القيود؛ أعد اختيارها.", "Some entries changed; select them again.")).foregroundStyle(.red) }
-                }
-                Section {
-                    Button(tr("مسح كتاب جديد", "Scan a new document"), systemImage: "doc.viewfinder") {
-                        if VNDocumentCameraViewController.isSupported { showScanner = true }
-                        else { notice = OfficialBookError.unavailableCamera.localizedDescription }
-                    }
-                    .disabled(months.isEmpty)
-                    Text(tr("يُحفظ الكتاب في الأرشيف ثم يُربط بالقيود المحددة. لا يُسجَّل صرف تلقائياً.", "The document is saved to the archive and linked to the selected entries. No payment is recorded."))
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Section(tr("اختر كتاباً من الأرشيف", "Choose an archived document")) {
-                    if let error = store.loadError { Text(error).foregroundStyle(.red) }
-                    else if visible.isEmpty { Text(tr("لا توجد كتب مطابقة.", "No matching documents.")) }
-                    ForEach(visible) { book in
-                        Button { pendingBook = book } label: {
-                            VStack(alignment: .leading) {
-                                Text(book.title)
-                                Text(book.month).font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-            }
-            .searchable(text: $search, prompt: tr("اسم الكتاب أو الشهر", "Document name or month"))
-            .navigationTitle(tr("ربط كتاب الصرف", "Link payment document"))
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(tr("إغلاق", "Close")) { dismiss() } } }
-            .sheet(isPresented: $showScanner) {
-                OfficialBookScanner(onComplete: { images in
-                    showScanner = false
-                    Task { @MainActor in try? await Task.sleep(for: .milliseconds(250)); draft = ScannedBookDraft(images: images) }
-                }, onFailure: { text in showScanner = false; notice = text }, onCancel: { showScanner = false })
-            }
-            .sheet(item: $draft, onDismiss: {
-                if let result = editorResult { notice = result; editorResult = nil }
-            }) { draft in
-                OfficialBookEditor(months: months, initialMonth: months.first ?? "", images: draft.images, existing: nil) { book in
-                    do {
-                        try SalaryTrustStore.link(book, to: ids)
-                        didLink = true
-                        editorResult = tr("حُفظ الكتاب في الأرشيف ورُبط بالقيود المحددة.", "The document was saved and linked to the selected entries.")
-                    } catch {
-                        editorResult = tr("حُفظ الكتاب في الأرشيف، لكن تعذّر ربطه: \(error.localizedDescription)", "The document was saved, but linking failed: \(error.localizedDescription)")
-                    }
-                }
-            }
-            .confirmationDialog(tr("ربط الكتاب بالقيود المحددة؟", "Link this document to the selected entries?"), isPresented: Binding(
-                get: { pendingBook != nil }, set: { if !$0 { pendingBook = nil } }), titleVisibility: .visible, presenting: pendingBook) { book in
-                Button(tr("ربط الكتاب", "Link document")) {
-                    do { try SalaryTrustStore.link(book, to: ids); pendingBook = nil; onLinked(); dismiss() }
-                    catch { pendingBook = nil; notice = error.localizedDescription }
-                }
-                Button(tr("إلغاء", "Cancel"), role: .cancel) { pendingBook = nil }
-            } message: { _ in Text(tr("الربط لا يسجّل صرفاً ولا يغيّر الرصيد.", "Linking does not record payment or change the balance.")) }
-            .alert(tr("ربط كتاب الصرف", "Link payment document"), isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
-                Button(tr("حسناً", "OK"), role: .cancel) {
-                    notice = nil
-                    if didLink { onLinked(); dismiss() }
-                }
-            } message: { Text(notice ?? "") }
-        }
     }
 }

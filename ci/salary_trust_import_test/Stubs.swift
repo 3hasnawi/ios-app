@@ -25,6 +25,7 @@ struct ReportSheet {
     struct Column { let title:String;let width:Double;let kind:Kind }
     let header:String,title:String;let columns:[Column];let rows:[[String]];let amounts:[Double]
     var showTotal=true
+    var entityDeduction=false
     static let headerKey="fictional-trust-header",defaultHeader="قيادة وهمية"
 }
 #if os(Linux)

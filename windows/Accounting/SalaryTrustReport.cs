@@ -31,6 +31,18 @@ public static class SalaryTrustReports
         return new ReportSheet(header, "أمانات الرواتب · " + filters, columns, rows, [], ShowTotal: false);
     }
 
+    public static ReportSheet MonthlySheet(SalaryTrustLedger ledger, int year, int month, string header)
+    {
+        var entries = ledger.Entries.Where(e => e.Year == year && e.Month == month)
+            .OrderBy(e => e.Name, StringComparer.Ordinal).ThenBy(e => e.Id, StringComparer.Ordinal).ToArray();
+        if (entries.Length == 0) throw new InvalidDataException("لا توجد قيود أمانات لهذا الشهر.");
+        ReportColumn[] columns = [new("ت", 5, ReportColumnKind.Serial), new("الرتبة", 13, ReportColumnKind.Text),
+            new("الاسم الكامل", 30, ReportColumnKind.Text), new("المبلغ", 16, ReportColumnKind.Amount), new("محل العمل", 29, ReportColumnKind.Text)];
+        var rows = entries.Select(e => new[] { "", Clean(e.Rank), Clean(e.Name), "", Clean(e.Workplace) }).ToArray();
+        return new ReportSheet(header, "كشف أمانات الرواتب · " + SalaryTrust.MonthLabel(year, month), columns,
+            rows, entries.Select(e => (decimal)e.Amount).ToArray(), ForcePortrait: true);
+    }
+
     /// PDF متعدد الأسطر والصفحات دون اقتطاع (SalaryTrustPdf)، مثل الآيفون بعد إصلاح 575e5ce.
     public static byte[] Pdf(ReportSheet sheet, ReportAssets assets, DateTime stamp) => SalaryTrustPdf.Generate(sheet, assets, stamp);
 

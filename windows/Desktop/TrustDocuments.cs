@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Globalization;
 using A=SalaryDesktop.Core;
@@ -9,28 +10,23 @@ namespace AnbarPayroll.Desktop;
 
 public partial class MainWindow
 {
-    void TrustDocument(A.BackupSnapshot source,A.SalaryTrustEntry[] entries,Window? owner=null,Action<Action,string>? commit=null){
-        owner??=this;
-        commit??=(work,message)=>{_=Working(work,message,()=>ShowPage(TrustName));};
-        if(entries.Length==0)throw new InvalidDataException("اختر قيود الأمانات التي تريد ربطها.");
-        var ids=entries.Select(e=>e.Id).ToHashSet();
-        var books=source.Books.OrderByDescending(b=>b.CreatedAt).ToArray();
-        var choice=Choices(new[]{"مسح كتاب جديد بالسكنر"}.Concat(books.Select(b=>b.Title+" · "+b.Month)));
-        choice.SelectedIndex=books.Length>0?1:0;
-        if(!ConfirmFormFor(owner,"ربط كتاب بالأمانات","متابعة",Text("عدد القيود المحددة　"+ids.Count),Labeled("الكتاب",choice,390)))return;
-        if(choice.SelectedIndex>0){
-            var book=books[choice.SelectedIndex-1];
-            commit(()=>store.UpdateTrustBook(source,ids,book.Id),"رُبط الكتاب بالقيود المحددة.");
-            return;
-        }
-        var title=new TextBox{Text="كتاب أمانات الرواتب"};
-        var periods=entries.Select(e=>A.SalaryTrust.MonthLabel(e.Year,e.Month)).Concat(source.Months.Select(m=>m.Name)).Distinct();
-        var month=Choices(periods);var agency=new TextBox();
-        if(!ConfirmFormFor(owner,"أرشفة كتاب الأمانات","متابعة",Labeled("عنوان الكتاب",title,360),Labeled("الشهر",month,360),Labeled("الجهة (اختياري)",agency,360)))return;
-        var name=title.Text.Trim();if(name.Length==0)throw new InvalidDataException("أدخل عنوان الكتاب.");
-        var period=(string)month.SelectedItem;var entity=agency.Text.Trim();
-        if(ArchiveScanner.Scan(owner) is not {} pdf)return;
-        commit(()=>store.ArchivePdf(source,name,period,entity.Length==0?null:entity,pdf,ids),"حُفظ الكتاب ورُبط بالقيود المحددة.");
+    void TrustSelectionMenu(DataGrid grid,Action preview)
+    {
+        grid.ContextMenuOpening+=(_,e)=>{
+            if(e.OriginalSource is not DependencyObject hit)return;
+            for(var node=hit;node!=null && node!=grid;node=ElementTree.Parent(node))
+                if(node is TextBoxBase)return;
+            var row=ItemsControl.ContainerFromElement(grid,hit) as DataGridRow;
+            if(row!=null && !row.IsSelected)grid.SelectedItem=row.Item;
+            if((row==null && e.CursorLeft>=0) || grid.SelectedItems.Count==0)return;
+            var target=(UIElement?)row??grid;
+            var menu=new ContextMenu{PlacementTarget=target,FlowDirection=FlowDirection.RightToLeft,
+                Placement=e.CursorLeft<0?PlacementMode.Bottom:PlacementMode.MousePoint};
+            MenuAction(menu,"معاينة المحدد PDF",preview);
+            FieldCopy.AddCellAction(menu,e.CursorLeft<0?FieldCopy.CurrentCellValue(grid):FieldCopy.ValueAt(hit),target);
+            e.Handled=true;
+            DeskOptionsButton.Open(menu);
+        };
     }
 
     sealed class TrustMonthRow(A.SalaryTrustEntry entry,string month,string amount,string remaining,string status,string fileStatus,string date,string note) {
@@ -76,7 +72,6 @@ public partial class MainWindow
             if(draftAfterDelete!=null)
                 foreach(var row in rows)row.Payment=draftAfterDelete.GetValueOrDefault(row.Entry.Id,"");
             A.SalaryTrustEntry[] Selected()=>grid.SelectedItems.Cast<TrustMonthRow>().Select(r=>r.Entry).ToArray();
-            var link=ButtonFor("ربط الأشهر المحددة بكتاب",()=>Guard(()=>TrustDocument(source,Selected(),dialog,Commit)),FluentIcons.Link);
             var linked=new ComboBox{DisplayMemberPath="Title",MinWidth=160};
             var preview=PreviewButton("الكتاب المرتبط",()=>{
                 var b=(A.ArchiveBook)linked.SelectedItem;
@@ -99,7 +94,7 @@ public partial class MainWindow
             }),FluentIcons.Delete);
             delete.SetResourceReference(Control.ForegroundProperty,"SystemFillColorCriticalBrush");
             void Draw(){
-                var selected=Selected();link.IsEnabled=selected.Length>0;edit.IsEnabled=delete.IsEnabled=selected.Length==1;
+                var selected=Selected();edit.IsEnabled=delete.IsEnabled=selected.Length==1;
                 var ids=selected.SelectMany(e=>e.BookIds??[]).Select(Guid.Parse).ToHashSet();
                 linked.ItemsSource=source.Books.Where(b=>ids.Contains(b.Id)).ToArray();linked.SelectedIndex=0;
                 linked.IsEnabled=preview.IsEnabled=unlink.IsEnabled=linked.SelectedItem!=null;
@@ -137,16 +132,14 @@ public partial class MainWindow
                 grid.Items.Refresh();Calculate();
             });all.IsEnabled=rows.Any(r=>r.Payable);
             Calculate();
-            var selectedPreview=ButtonFor("معاينة الأشهر المحددة PDF",()=>Guard(()=>{
+            TrustSelectionMenu(grid,()=>{
                 var selected=Selected();
                 if(selected.Length==0)return;
                 var report=A.SalaryTrustReports.Sheet(ledger,selected,A.ReportSheet.HeaderFor(source),"الأشهر المحددة","",name);
                 _=ShowPreparedPreview(grid,TrustName+" - "+name,()=>Task.Run(()=>A.SalaryTrustReports.Pdf(report,Fonts(),DateTime.Now)),null);
-            }));
-            selectedPreview.IsEnabled=Selected().Length>0;
-            grid.SelectionChanged+=(_,_)=>selectedPreview.IsEnabled=Selected().Length>0;
+            });
             var actions=Bar(Text("المجموع　"+Arabic.Money(entries.Sum(e=>e.Amount)),16,true),
-                PreviewButton(TrustName+" - "+name,()=>Task.Run(()=>A.SalaryTrustReports.Pdf(sheet,Fonts(),DateTime.Now)),excel:()=>A.SalaryTrustReports.Excel(sheet,entries)),selectedPreview,edit,delete,link);
+                PreviewButton(TrustName+" - "+name,()=>Task.Run(()=>A.SalaryTrustReports.Pdf(sheet,Fonts(),DateTime.Now)),excel:()=>A.SalaryTrustReports.Excel(sheet,entries)),edit,delete);
             var top=Column(actions,Bar(Text("الكتب المرتبطة"),linked,preview,unlink));var dock=new DockPanel();
             DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
             var footer=Bar(all,total,review,ButtonFor("إغلاق",dialog.Close));DockPanel.SetDock(footer,Dock.Bottom);dock.Children.Add(footer);dock.Children.Add(grid);

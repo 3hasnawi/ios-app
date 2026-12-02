@@ -11,6 +11,7 @@ nonisolated struct SalaryTrustReportRequest: Identifiable, Sendable {
     let query: String
     let ledgerData: Data
     let preview: Bool
+    var monthlyPeriod: Int?
     var fullExcel: Bool = false
     var bookTitles: [UUID: String] = [:]
 }
@@ -55,8 +56,35 @@ nonisolated enum SalaryTrustReport {
             rows: rows, amounts: Array(repeating: 0, count: rows.count), showTotal: false)
     }
 
+    static func monthlySheet(_ ledger: SalaryTrust.Ledger, period: Int) throws -> ReportSheet {
+        let entries = ledger.entries.filter { $0.year * 100 + $0.month == period }.sorted {
+            $0.name == $1.name ? $0.id < $1.id : $0.name < $1.name
+        }
+        guard !entries.isEmpty else { throw SalaryTrust.invalid(tr("لا توجد قيود أمانات لهذا الشهر.", "There are no trust entries for this month.")) }
+        let columns: [ReportSheet.Column] = [
+            .init(title: tr("ت", "No."), width: 5, kind: .serial),
+            .init(title: tr("الرتبة", "Rank"), width: 13, kind: .text),
+            .init(title: tr("الاسم الكامل", "Full name"), width: 30, kind: .text),
+            .init(title: tr("المبلغ", "Amount"), width: 16, kind: .amount),
+            .init(title: tr("محل العمل", "Workplace"), width: 29, kind: .text)
+        ]
+        let month = SalaryTrust.monthLabel(period)
+        return ReportSheet(header: UserDefaults.standard.string(forKey: ReportSheet.headerKey) ?? ReportSheet.defaultHeader,
+            title: tr("كشف أمانات الرواتب · \(month)", "Salary trust · \(month)"), columns: columns,
+            rows: entries.map { ["", clean($0.rank), clean($0.name), "", clean($0.workplace)] },
+            amounts: entries.map { Double($0.amount) }, entityDeduction: true)
+    }
+
     static func makePDF(_ request: SalaryTrustReportRequest) async throws -> URL {
-        try await PDFWork.run { try SalaryTrustPDF.write(sheet(request)) }
+        try await PDFWork.run {
+            guard let period = request.monthlyPeriod else { return try SalaryTrustPDF.write(sheet(request)) }
+            let report = try monthlySheet(SalaryTrust.decode(request.ledgerData), period: period)
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("trust-report-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let url = folder.appendingPathComponent("كشف أمانات الرواتب - \(SalaryTrust.monthLabel(period)).pdf")
+            do { try PDFReportWriter.write(report, to: url); return url }
+            catch { try? FileManager.default.removeItem(at: folder); throw error }
+        }
     }
     static func detailWorksheet(_ entries: [SalaryTrust.Entry], bookTitles: [UUID: String]) throws -> String {
         let headers = ["الاسم", "الشهر", "الرتبة", "محل العمل", "حالة القيد / ملاحظات الملف", "ملاحظة القيد", "حالة الصرف الأصلية", "تاريخ الصرف المستورد", "الكتب المرتبطة", "مبلغ الدفعة", "رقم الكتاب", "تاريخ الكتاب", "ملاحظة الصرف"]
@@ -157,7 +185,7 @@ struct SalaryTrustPreviewSheet: View {
                 ToolbarItem(placement: .primaryAction) {
                     Menu(tr("تصدير", "Export")) {
                         Button("PDF") { share(excel: false) }
-                        Button("Excel") { share(excel: true) }
+                        if request.monthlyPeriod == nil { Button("Excel") { share(excel: true) } }
                     }.disabled(busy || stored != request.ledgerData)
                 }
             }

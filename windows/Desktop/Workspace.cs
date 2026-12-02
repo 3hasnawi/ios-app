@@ -385,11 +385,20 @@ public partial class MainWindow
                 (month.SelectedIndex<=0 || (e.Year,e.Month)==periods[month.SelectedIndex-1])).OrderByDescending(e=>e.Year).ThenByDescending(e=>e.Month).ToArray();
         }
         var pdf=new ContentControl();
+        var monthlyPdf=new ContentControl();
         void Draw(){
             if(month.SelectedItem is not string period || month.SelectedIndex>periods.Length)return;
             var entries=Visible();
             g.ItemsSource=entries.GroupBy(e=>A.PersonProfiles.Key(e.Name)).Select(group=>new TrustPerson(group.Key,group.First().Name,group.Count(),
                 Arabic.Money(group.Sum(e=>e.Amount)),Arabic.Money(A.SalaryTrust.Outstanding(group)))).ToList();
+            var selectedMonth=month.SelectedIndex>0 ? periods[month.SelectedIndex-1] : default;
+            var monthLedger=ledger;
+            var header=A.ReportSheet.HeaderFor(s);
+            var monthly=PreviewButton("كشف أمانات الرواتب · "+period,()=>Task.Run(()=>A.ReportPdf.Generate(
+                [A.SalaryTrustReports.MonthlySheet(monthLedger,selectedMonth.Year,selectedMonth.Month,header)],Fonts(),DateTime.Now)),caption:"كشف شهري");
+            monthly.IsEnabled=month.SelectedIndex>0;
+            monthly.ToolTip=monthly.IsEnabled?"عرض كل قيود "+period:"اختر شهراً لمعاينة الكشف";
+            monthlyPdf.Content=monthly;
             string state=(string)status.SelectedItem, query=q.Text;
             var sheet=new Lazy<A.ReportSheet>(()=>A.SalaryTrustReports.Sheet(ledger,entries,A.ReportSheet.HeaderFor(s),period,state,query));
             pdf.Content=PreviewButton(TrustName,()=>Task.Run(()=>A.SalaryTrustReports.Pdf(sheet.Value,Fonts(),DateTime.Now)),
@@ -407,18 +416,14 @@ public partial class MainWindow
             return Visible().Where(e=>keys.Contains(A.PersonProfiles.Key(e.Name))).ToArray();
         }
         g.SelectionMode=DataGridSelectionMode.Extended;g.SelectionUnit=DataGridSelectionUnit.FullRow;
-        var link=ButtonFor("ربط القيود الظاهرة للمحددين بكتاب",()=>Guard(()=>TrustDocument(s,SelectedPeople())),FluentIcons.Link);link.IsEnabled=false;
-        var selectedPdf=new ContentControl();
-        void UpdateSelection(){
+        TrustSelectionMenu(g,()=>{
             var entries=SelectedPeople();
-            link.IsEnabled=entries.Length>0;
-            var selectedLedger=ledger;var header=A.ReportSheet.HeaderFor(s);
-            var button=PreviewButton("الأمانات المحددة",()=>Task.Run(()=>A.SalaryTrustReports.Pdf(
-                A.SalaryTrustReports.Sheet(selectedLedger,entries,header,"القيود المحددة","",""),Fonts(),DateTime.Now)),caption:"معاينة المحدد PDF");
-            button.IsEnabled=entries.Length>0;selectedPdf.Content=button;
-        }
-        g.SelectionChanged+=(_,_)=>UpdateSelection();UpdateSelection();
-        top.Children.Add(Bar(pdf,selectedPdf,excel,link));
+            var selectedLedger=ledger;
+            var header=A.ReportSheet.HeaderFor(s);
+            _=ShowPreparedPreview(g,"الأمانات المحددة",()=>Task.Run(()=>A.SalaryTrustReports.Pdf(
+                A.SalaryTrustReports.Sheet(selectedLedger,entries,header,"القيود المحددة","",""),Fonts(),DateTime.Now)),null);
+        });
+        top.Children.Add(Bar(pdf,excel,monthlyPdf));
         void OpenTrust(TrustPerson person){
             TrustDetails(s,person.Key,person.Name,updated=>{
                 s=updated;ledger=A.SalaryTrust.ReadFromBackup(s);
