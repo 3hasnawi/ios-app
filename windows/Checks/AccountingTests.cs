@@ -256,6 +256,21 @@ static class AccountingTests
             var resolved=A.IndividualLetterLinks.Resolve(fresh,"housing",refreshed);
             check(resolved==refreshed.Single(e=>e.Id==housing.Id) && resolved.Title==account.Entity && resolved.Amount==125000,
                 "monthly housing transfer resolves its saved book after reopening and rebuilding from payroll data");
+            var unused=AccountDirectory.Account("جهة تجريبية بلا مبلغ","الرافدين / فرع آخر",Iban("RAFB",76),"RAFBIQBA222","");
+            var linkKey=A.TransferPreparation.AccountLinkKey(housing);
+            var wrongAccount=A.PayrollAnalysis.Normalize(unused.Entity);
+            store.SaveAccounts(fresh,"جهة دافعة تجريبية",Iban("RAFB",77),[account,unused],new Dictionary<string,string>{{linkKey,wrongAccount}});
+            var mislinked=store.Snapshot(linkMonth);
+            var routed=A.TransferPreparation.Prepare(mislinked,linkMonth).Entries.Single(e=>e.Id==housing.Id);
+            check(routed.Account==unused && routed.Amount==125000 && routed.Group==A.TransferGroup.Rafidain,
+                "explicit mapping changes the recipient but never the source amount");
+            store.UnlinkTransferAccount(mislinked,routed,wrongAccount);
+            var corrected=new Store(folder).Snapshot(linkMonth);
+            var rerouted=A.TransferPreparation.Prepare(corrected,linkMonth).Entries;
+            check(corrected.Accounts.Contains(unused) && rerouted.Single(e=>e.Id==housing.Id).Account==account &&
+                !rerouted.Any(e=>e.Title==unused.Entity) && A.IndividualLetterLinks.Resolve(corrected,"housing",rerouted)?.Amount==125000,
+                "unlink keeps the unused account in the directory and restores the original Anbar book");
+
         }
         var bank="مصرف الرشيد / فرع تجريبي";var other="مديرية تنفيذ تجريبية";
         string[] names=["أول مثال","ثاني مثال","ثالث مثال"];string[] ranks=["عقود","عقد","ر.ع"];

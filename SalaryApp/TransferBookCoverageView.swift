@@ -44,6 +44,7 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
             Group {
                 if let value = result, value.inputs == inputs { discrepancy(value.report) }
                 else if let failure { Text(failure).bold().foregroundStyle(.red) }
+                else { ProgressView(tr("مطابقة مبالغ الكتب…", "Checking letter amounts…")) }
             }.task(id: inputs) { await load() }
         } else { detail }
     }
@@ -58,17 +59,11 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
                             "Batch basis \(Money.format(report.required)) · Letter total \(Money.format(report.covered))"))
                     if report.missing > 0 { Text(tr("إجمالي النقص", "Total shortfalls") + " " + Money.format(report.missing)) }
                     if report.excess > 0 { Text(tr("إجمالي الزيادة", "Total excess") + " " + Money.format(report.excess)) }
-                    ForEach(rows) { row in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(row.title + " · " + delta(row.difference))
-                            if row.id == "bank-difference" {
-                                Text(tr("راجِع استقطاعات كشف البنك وملف الجهات.", "Review the bank statement and deduction sources."))
-                            } else {
-                                Text(tr("المطلوب \(Money.format(row.expected)) · في الكتب \(Money.format(row.current + row.deferred))",
-                                        "Expected \(Money.format(row.expected)) · In letters \(Money.format(row.current + row.deferred))"))
-                                Text((row.books.isEmpty ? row.notes : row.books).joined(separator: "، "))
-                            }
-                        }.font(.footnote)
+                    ForEach(Array(rows.prefix(3))) { row in discrepancyLine(row) }
+                    if rows.count > 3 {
+                        DisclosureGroup(tr("بقية الفروقات (\(rows.count - 3))", "More differences (\(rows.count - 3))")) {
+                            ForEach(Array(rows.dropFirst(3))) { row in discrepancyLine(row) }
+                        }.tint(.red)
                     }
                     let remainder = report.required - report.rows.reduce(0) { $0 + $1.expected }
                     if remainder != 0 {
@@ -77,6 +72,19 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
                 }.fontWeight(.bold).foregroundStyle(.red)
             }
         }
+    }
+
+    private func discrepancyLine(_ row: TransferBookCoverage.Line) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(row.title + " · " + delta(row.difference))
+            if row.id == "bank-difference" {
+                Text(tr("راجِع استقطاعات كشف البنك وملف الجهات.", "Review the bank statement and deduction sources."))
+            } else {
+                Text(tr("المطلوب \(Money.format(row.expected)) · في الكتب \(Money.format(row.current + row.deferred))",
+                        "Expected \(Money.format(row.expected)) · In letters \(Money.format(row.current + row.deferred))"))
+                Text((row.books.isEmpty ? row.notes : row.books).joined(separator: "، "))
+            }
+        }.font(.footnote)
     }
 
     private func delta(_ amount: Double) -> String {

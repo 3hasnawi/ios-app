@@ -69,6 +69,25 @@ public partial class MainWindow
             }));
             table.Columns.Add(new DataGridTemplateColumn{Header="الإجراء",CellTemplate=new DataTemplate{VisualTree=create}});
         }
+        if(batch==null){
+            var accountLinks=A.TransferPreparation.SettingDictionary(source,"transferPayrollAccountLinks");
+            table.ContextMenuOpening+=(_,e)=>{
+                var hit=e.OriginalSource as DependencyObject;
+                var row=e.CursorLeft<0?table.ItemContainerGenerator.ContainerFromItem(table.SelectedItem) as DataGridRow:
+                    hit==null?null:ItemsControl.ContainerFromElement(table,hit) as DataGridRow;
+                if(row==null)return;
+                table.SelectedItem=row.Item;
+                if(table.SelectedValue is not BookCoverage.Line line ||
+                    plan.Entries.FirstOrDefault(entry=>entry.Id==line.Key) is not {} entry ||
+                    !accountLinks.TryGetValue(A.TransferPreparation.AccountLinkKey(entry),out var linked))return;
+                e.Handled=true;
+                var menu=DeskOptionsButton.Menu(row);
+                if(e.CursorLeft>=0)menu.Placement=System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+                MenuAction(menu,"فك ربط الحساب",()=>UnlinkAccount(source,entry,linked,CurrentTransfers));
+                FieldCopy.AddCellAction(menu,e.CursorLeft<0?FieldCopy.CurrentCellValue(table):FieldCopy.ValueAt(hit),row);
+                DeskOptionsButton.Open(menu);
+            };
+        }
         var all=false;
         void DrawRows(){
             table.ItemsSource=report.Rows.Where(r=>all||r.NeedsReview).Select(r=>new{

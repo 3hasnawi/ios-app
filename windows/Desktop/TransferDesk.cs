@@ -265,7 +265,13 @@ public partial class MainWindow
                     Guard(()=>PreviewBook(book));
                 };
             }else{
-                table.ItemsSource=rows.Select(e=>new TransferRow(e,null,e.Title,"",originals.GetValueOrDefault(e.Id,e.Amount),e.Amount,string.Join("، ",A.TransferPreparation.Issues(e)))).ToArray();
+                table.ItemsSource=rows.Select(e=>{
+                    var notes=A.TransferPreparation.Issues(e).ToList();
+                    if(e.Account is {} account && accountLinks.ContainsKey(A.TransferPreparation.AccountLinkKey(e)) &&
+                        A.PayrollAnalysis.Normalize(e.Title)!=A.PayrollAnalysis.Normalize(account.Entity))
+                        notes.Add("الحساب المرتبط: "+account.Entity);
+                    return new TransferRow(e,null,e.Title,"",originals.GetValueOrDefault(e.Id,e.Amount),e.Amount,string.Join("، ",notes));
+                }).ToArray();
                 info.Text="عدد الجهات والبنود　"+rows.Length+"　·　مجموع المجموعة　"+Arabic.Money(rows.Sum(e=>e.Amount));
             }
             void OpenActions(DataGridRow row,PlacementMode placement,Button? trigger=null,string? cellValue=null){
