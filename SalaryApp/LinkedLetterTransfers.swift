@@ -19,7 +19,7 @@ enum LinkedLetterTransfers {
             Self.matches(template, entry) && (template.transferLink?.entryId == nil || template.transferLink?.entryId == sourceID(entry))
         }
         guard matches.count == 1, let entry = matches.first, entry.category != .unresolved, TransferRules.issues(entry).isEmpty else {
-            throw CustomTransferTemplate.invalid(tr("راجع قيد المستفيد في تبويب ربط لهذا الشهر.", "Review the beneficiary entry in the Link section for this month."))
+            throw CustomTransferTemplate.invalid(tr("راجع قيد المستفيد في تحويلات هذا الشهر.", "Review the beneficiary entry in the transfers for this month."))
         }
         return entry
     }

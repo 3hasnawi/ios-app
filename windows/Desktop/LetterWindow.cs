@@ -185,6 +185,7 @@ internal sealed class LetterWindow:Window
         kashida=saved;
         Label("الكشيدة");
         var row=new WrapPanel();page.Children.Add(row);
+        var choices=new List<ToggleButton>();
         string[] values=["none","low","medium","high"], labels=["ضبط","صغيرة","متوسطة","كبيرة"];
         for(int index=0;index<values.Length;index++){
             string value=values[index],label=labels[index];
@@ -194,9 +195,14 @@ internal sealed class LetterWindow:Window
                 stroke.SetResourceReference(Border.BackgroundProperty,"TextFillColorPrimaryBrush");glyph.Children.Add(stroke);
             }
             glyph.Children.Add(new TextBlock{Text=label,HorizontalAlignment=HorizontalAlignment.Center});
-            var choice=new RadioButton{GroupName="LetterKashida",Content=glyph,Margin=new Thickness(5,2,5,2),IsChecked=(saved??"none")==value};
+            var choice=new ToggleButton{Content=glyph,ToolTip="الكشيدة "+label,Margin=new Thickness(2),MinWidth=48,Padding=new Thickness(4),IsChecked=(saved??"none")==value};
+            choices.Add(choice);
             AutomationProperties.SetName(choice,"الكشيدة "+label);
-            choice.Click+=(_,_)=>{kashida=value;kashidaChanged=true;QueuePreview();};row.Children.Add(choice);
+            choice.Click+=(_,_)=>{
+                foreach(var button in choices)button.IsChecked=button==choice;
+                kashida=value;kashidaChanged=true;QueuePreview();
+            };
+            row.Children.Add(choice);
         }
     }
 

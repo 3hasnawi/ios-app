@@ -103,11 +103,15 @@ public partial class MainWindow
         string marker=(held?"deferred":"current")+"|"+(entity==null?"guarantee":("entity|deductions|"+transfer.Month+"|false|"+entity.Title+"|execution"));
         // Payroll letters unrelated to the suspended amounts are issued from the current month.
         bool mark=split!=null&&(id=="contracts"||entity!=null);
+        var references=new Lazy<IReadOnlyDictionary<string,byte[]>>(()=>id=="split"?new Dictionary<string,byte[]>():A.LetterReferencePack.Read(s));
+        var cashList=new Lazy<A.CashSalaryList?>(()=>id=="cash_salary"?A.CashSalaryListPreparation.Prepare(s,transfer.Month):null);
+        A.IndividualLetterPlan? payroll=null;
+        A.IndividualEntityPlan? individual=null;
         Dictionary<string,byte[]> Generate(A.GroupLetterSettings style,string? account=null,bool letterOnly=false){
-            var files=new Dictionary<string,byte[]>();var refs=id=="split"?new Dictionary<string,byte[]>():A.LetterReferencePack.Read(s);
+            var files=new Dictionary<string,byte[]>();var refs=references.Value;
             if(entity!=null){
                 A.IndividualEntityPlan plan;
-                if(split==null)plan=A.IndividualEntityPreparation.Prepare(s,transfer,id,entity.Id,refs);
+                if(split==null)plan=individual??=A.IndividualEntityPreparation.Prepare(s,transfer,id,entity.Id,refs);
                 else{
                     var part=split.Parts.Single(p=>p.Entity.Group.Title==entity.Title);var rows=held?part.Deferred:part.Current;
                     var persons=rows.Select(r=>new A.IndividualEntityPerson(r.Name,r.Rank,checked((long)r.Amount))).ToArray();
@@ -128,8 +132,8 @@ public partial class MainWindow
                     var lines=new List<A.IndividualLetterLine>{new("حصة التقاعد من الراتب الاسمي",share),new("التوقيفات التقاعدية",retirement)};
                     if(total!=share+retirement)lines.Add(new("التعديل اليدوي",total-share-retirement));
                     plan=new(id,transfer.Month,split.Payer,split.Iban,acc,total,A.ArabicAmountWords.Dinars(total),lines,null,null,[]);
-                }else plan=A.IndividualLetterPreparation.Payroll(id,A.BankStatementCalculator.Calculate(s,transfer.Month),transfer.Payer,transfer.PayerAccount,refs,customization:s);
-                var cash=id=="cash_salary"?A.CashSalaryListPreparation.Prepare(s,transfer.Month):null;
+                }else plan=payroll??=A.IndividualLetterPreparation.Payroll(id,A.BankStatementCalculator.Calculate(s,transfer.Month),transfer.Payer,transfer.PayerAccount,refs,customization:s);
+                var cash=cashList.Value;
                 if(!string.IsNullOrWhiteSpace(account))plan=plan with{BeneficiaryAccount=A.TransferPreparation.NormalizeAccount(account)};
                 files["الكتاب.pdf"]=A.IndividualPayrollPdf.Generate(plan,style,LetterFont(),Fonts().Bold,Logo(),style.FoodContractReference,cash);
             }
@@ -165,7 +169,7 @@ public partial class MainWindow
             }else{
                 var saved=await SaveEditedLetter(s,transfer.Month,book,render:Render);
                 if(saved==null)return;
-                s=saved;initial=Builtin(s,book);
+                s=saved;initial=Builtin(s,book);payroll=null;individual=null;
             }
             style=initial.Style();
             files=new Lazy<Dictionary<string,byte[]>>(()=>Generate(style));
