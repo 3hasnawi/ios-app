@@ -142,7 +142,7 @@ public partial class MainWindow
                 MenuAction(menu,"حذف الدفعة الملغاة",()=>{
                     if(!Form("حذف الدفعة الملغاة؟",Text(item.Month+"　·　"+item.Date+"　·　"+item.Amount),
                         Text("تُحذف من القائمة وتُحفظ إثباتات التنفيذ.")))return;
-                    _=Working(()=>store.DeleteCancelledContract(s,item.Id),"حُذفت الدفعة الملغاة من السجل.",()=>ShowPage(DeferredTransfers));
+                    _=Working(()=>store.DeleteCancelledContract(s,item.Id),"حُذفت الدفعة الملغاة من السجل.",()=>ShowPage(DeferredTransfers),kind:ActivityKind.Execute);
                 });
                 FieldCopy.AddCellAction(menu,e.CursorLeft<0?FieldCopy.CurrentCellValue(history):FieldCopy.ValueAt(source),history);
                 DeskOptionsButton.Open(menu);

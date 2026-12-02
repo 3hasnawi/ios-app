@@ -55,6 +55,7 @@ public partial class MainWindow
             if(saving)return;
             saving=true;dialog.IsEnabled=false;
             try{
+                using var activity=BeginActivity(ActivityKind.Save,"حفظ القيد…");
                 await Task.Run(work);changed=true;
                 source=await Task.Run(()=>store.Snapshot());
                 Display();Status.Text=message;

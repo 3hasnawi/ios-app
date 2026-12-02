@@ -100,6 +100,7 @@ public partial class MainWindow
             try{
                 var account=AccountDirectory.Account(entity.Text,branch.Text,iban.Text,swift.Text,local.Text);
                 saving=true;feedback.Text="جارٍ حفظ الحساب…";dialog.IsEnabled=false;
+                using var activity=BeginActivity(ActivityKind.Save,"حفظ الحساب…");
                 await Task.Run(()=>store.SaveDirectoryAccount(snapshot,original,account));
                 result=account;saving=false;dialog.DialogResult=true;
             }catch(Exception ex){feedback.Text=ex.Message;}

@@ -40,6 +40,7 @@ public partial class MainWindow
                 try{
                     var updated=batch.SetSearchAmount(candidate,RefundBatch.ParseAmount(value.Text));
                     saving=true;dialog.IsEnabled=false;
+                    using var activity=BeginActivity(ActivityKind.Save,"حفظ المسودة…");
                     var nextRevision=await Task.Run(()=>store.SaveRefund(updated,revision,asDraft:true));
                     applySearchDraft?.Invoke(updated,nextRevision);
                     Status.Text="حُفظ مبلغ "+candidate.Name+" في مسودة الإعادة.";

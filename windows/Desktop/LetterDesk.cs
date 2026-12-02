@@ -66,7 +66,7 @@ public partial class MainWindow
             MenuAction(menu,"تعديل القالب",()=>EditTransferTemplate(s,month,"custom",t));
             MenuAction(menu,"نسخ الكتاب",()=>EditTransferTemplate(s,month,"custom",t with{Id=Guid.NewGuid(),Title=t.Title+" (نسخة)"}));
             MenuAction(menu,"حذف الكتاب",()=>{
-                if(Form("حذف القالب",Text(t.Title)))_=Working(()=>store.SaveLetterTemplate(s,null,t,true),"حُذف القالب.",()=>ShowPage(CustomBooks));
+                if(Form("حذف القالب",Text(t.Title)))_=Working(()=>store.SaveLetterTemplate(s,null,t,true),"حُذف القالب.",()=>ShowPage(CustomBooks),kind:ActivityKind.Execute);
             });
         };
         DeskOptionsButton.AddTo(table,(row,anchor)=>{

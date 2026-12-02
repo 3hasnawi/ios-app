@@ -8,7 +8,7 @@ namespace AnbarPayroll.Desktop;
 
 public partial class MainWindow
 {
-    enum ActivityKind { Import, Upload, Download, Sync, Execute }
+    enum ActivityKind { Save, Import, Upload, Download, Sync, Execute }
 
     sealed class DeskActivity(MainWindow host,ActivityKind kind,string label):IDisposable
     {
@@ -50,16 +50,11 @@ public partial class MainWindow
         var current=activities.LastOrDefault();
         bool active=current!=null;
         string label=current?.Label??"لا توجد عملية جارية";
-        var visible=active?Visibility.Visible:Visibility.Collapsed;
-        TransferStatus.Text=label;
-        TransferStatus.Visibility=SyncOperationProgress.Visibility=visible;
-        Status.Visibility=active?Visibility.Collapsed:Visibility.Visible;
-        SyncOperationProgress.Maximum=1;
-        SyncOperationProgress.IsIndeterminate=active && current!.Fraction==null;
-        SyncOperationProgress.Value=current?.Fraction??0;
-        int? percent=active?null:0;
+        SyncTransferIndicator.Visibility=active?Visibility.Visible:Visibility.Collapsed;
+        StatusBand.Visibility=active?Visibility.Collapsed:Visibility.Visible;
+        int? percent=null;
         if(current?.Fraction is double f)percent=f>=1?100:Math.Min(99,(int)(100*(decimal)f));
-        SyncPercent.Text=percent.HasValue?$"{percent}%":"…";
+        SyncPercent.Text=active ? (percent.HasValue?$"{percent}%":"…") : "";
         string description=active && percent.HasValue?label+" · "+SyncPercent.Text:label;
         SyncTransferIndicator.ToolTip=description;
         AutomationProperties.SetItemStatus(SyncTransferIndicator,description);
@@ -68,11 +63,21 @@ public partial class MainWindow
         ringState=state;
         SyncTransferRotation.BeginAnimation(RotateTransform.AngleProperty,null);
         SyncArc.BeginAnimation(OpacityProperty,null);
-        const double center=20,radius=18.5;
+        if(current==null){
+            ActivityCaption.Text="";
+            SyncArc.Data=null;
+            return;
+        }
+        ActivityCaption.Text=current.Kind switch{
+            ActivityKind.Save=>"حفظ", ActivityKind.Import=>"استيراد", ActivityKind.Upload=>"رفع نسخة",
+            ActivityKind.Download=>"تنزيل نسخة", ActivityKind.Sync=>"مزامنة", _=>"تنفيذ"
+        };
+        SyncPercent.SetResourceReference(TextBlock.ForegroundProperty,"DeskActivity"+current.Kind);
+        double center=ActivityDial.Width/2, radius=center-SyncArc.StrokeThickness/2;
         if(percent==0){SyncArc.Data=null;return;}
         if(percent==100){SyncArc.Data=new EllipseGeometry(new Point(center,center),radius,radius);return;}
         double fraction=(percent??28)/100d;
-        bool reverse=current?.Kind==ActivityKind.Download;
+        bool reverse=current.Kind==ActivityKind.Download;
         double angle=2*Math.PI*fraction*(reverse?-1:1);
         var arc=new StreamGeometry();
         using(var path=arc.Open()){
@@ -82,7 +87,7 @@ public partial class MainWindow
         }
         arc.Freeze();SyncArc.Data=arc;
         if(percent.HasValue || !InterfaceMotion.Enabled)return;
-        if(current!.Kind==ActivityKind.Execute){
+        if(current.Kind is ActivityKind.Execute or ActivityKind.Save){
             SyncArc.BeginAnimation(OpacityProperty,new DoubleAnimation(.35,1,TimeSpan.FromSeconds(.7)){AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever});
         }else{
             var rotation=new DoubleAnimation(0,reverse?-360:360,TimeSpan.FromSeconds(current.Kind==ActivityKind.Sync?1.2:1.6)){RepeatBehavior=RepeatBehavior.Forever};

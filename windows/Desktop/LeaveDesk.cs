@@ -24,7 +24,7 @@ public partial class MainWindow
                 grid.ItemsSource=rows.Select(r=>new{r.Name,r.Rank,Money=Arabic.Money(r.Amount),r.Month,r.Year,r.Note});
                 count.Text=$"عدد الدفعات　{rows.Length:N0}　 ·　 المجموع　{Arabic.Money(rows.Sum(r=>(decimal)r.Amount))} د.ع";
             }
-            Task Save(IReadOnlyList<A.LeavePayment> rows,bool replace=false)=>Working(()=>store.SaveLeavePayments(source,rows,replace),"حُفظت دفعات الإجازات المتراكمة.",()=>ShowPage(LeaveName));
+            Task Save(IReadOnlyList<A.LeavePayment> rows,bool replace=false,ActivityKind kind=ActivityKind.Save)=>Working(()=>store.SaveLeavePayments(source,rows,replace),"حُفظت دفعات الإجازات المتراكمة.",()=>ShowPage(LeaveName),kind:kind);
             var import=ButtonFor("استيراد Excel",async ()=>{
                 var file=new OpenFileDialog{Filter="Excel (*.xlsx)|*.xlsx"};
                 if(file.ShowDialog(this)!=true)return;
@@ -45,7 +45,7 @@ public partial class MainWindow
                         Labeled("طريقة الاستيراد",mode,320),impact))return;
                     bool replace=mode.SelectedIndex==1;
                     if(!replace && additions==0){Status.Text="كل دفعات الملف محفوظة مسبقاً.";return;}
-                    await Save(rows,replace);
+                    await Save(rows,replace,ActivityKind.Import);
                 }catch(Exception ex){Error(ex);}
             },FluentIcons.DocumentArrowDown);
             var add=ButtonFor("إضافة دفعة",async ()=>{

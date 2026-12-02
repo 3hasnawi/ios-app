@@ -58,8 +58,6 @@ public partial class MainWindow
         var picture=new Image{Width=260,Height=260,Visibility=Visibility.Collapsed};
         System.Windows.Media.RenderOptions.SetBitmapScalingMode(picture,System.Windows.Media.BitmapScalingMode.NearestNeighbor);
         panel.Children.Add(picture);
-        var progress=new ProgressBar{Minimum=0,Maximum=1,Height=6,Margin=new Thickness(0,8,0,6),Visibility=Visibility.Collapsed};
-        panel.Children.Add(progress);
         var start=ButtonFor("إظهار رمز الاقتران",()=>{},FluentIcons.QrCode);panel.Children.Add(start);
         var stop=new CancellationTokenSource();
         bool running=false,closed=false;
@@ -93,7 +91,7 @@ public partial class MainWindow
                     status.Text=send?"على الآيفون اختر «استيراد نسخة ← عبر الواي فاي» وامسح الرمز خلال 5 دقائق.":"على الآيفون اختر «رفع نسخة ← عبر الواي فاي» وامسح الرمز خلال 5 دقائق.";
                 },(done,total)=>{
                     if(!paired){paired=true;window.Hide();}
-                    picture.Visibility=Visibility.Collapsed;progress.Visibility=Visibility.Visible;progress.Value=total>0?(double)done/total:0;
+                    picture.Visibility=Visibility.Collapsed;
                     status.Text=DisplayNumerals.Format($"{(send?"إرسال":"استلام")} النسخة · {done/1048576d:N1} من {total/1048576d:N1} ميغابايت");
                     activity.Report(status.Text,total>0?(double)done/total:null);
                 });
@@ -124,7 +122,7 @@ public partial class MainWindow
                     wifiInstalling=false;
                     window.Close();
                 }
-                picture.Source=null;picture.Visibility=Visibility.Collapsed;progress.Visibility=Visibility.Collapsed;
+                picture.Source=null;picture.Visibility=Visibility.Collapsed;
                 try{File.Delete(temp);}catch(IOException ex){Debug.WriteLine(ex);}
                 running=false;syncing=false;transferActivity=null;
                 if(closed)stop.Dispose();

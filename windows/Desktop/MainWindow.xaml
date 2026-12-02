@@ -107,17 +107,19 @@
       </StackPanel>
     </StackPanel>
     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch"><StackPanel x:Name="Nav"/></ScrollViewer>
-    <Grid x:Name="SyncTransferIndicator" Grid.Row="2" Width="46" Height="46"
-          HorizontalAlignment="{Binding HorizontalAlignment, ElementName=SettingsShortcut}" AutomationProperties.Name="تقدم العمليات" ToolTip="لا توجد عملية جارية">
-      <Grid Width="40" Height="40" FlowDirection="LeftToRight">
-        <Ellipse Stroke="{DynamicResource DeskLine}" StrokeThickness="3"/>
-        <Path x:Name="SyncArc" Stroke="{DynamicResource DeskInk}" StrokeThickness="3" RenderTransformOrigin=".5,.5">
+    <StackPanel x:Name="SyncTransferIndicator" Grid.Row="2" Width="46" Visibility="Collapsed"
+                HorizontalAlignment="{Binding HorizontalAlignment, ElementName=SettingsShortcut}" AutomationProperties.Name="تقدم العمليات">
+      <Grid x:Name="ActivityDial" Width="34" Height="34" FlowDirection="LeftToRight">
+        <Ellipse Stroke="{Binding Foreground, ElementName=SyncPercent}" StrokeThickness="2.5" Opacity=".24"/>
+        <Path x:Name="SyncArc" Stroke="{Binding Foreground, ElementName=SyncPercent}" StrokeThickness="2.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" RenderTransformOrigin=".5,.5">
           <Path.RenderTransform><RotateTransform x:Name="SyncTransferRotation"/></Path.RenderTransform>
         </Path>
-        <local:DisplayText x:Name="SyncPercent" Text="0%" FontFamily="{StaticResource InterfaceFontFamily}" FontSize="11" FontWeight="SemiBold"
-                           Foreground="{DynamicResource DeskInk}" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"/>
+        <local:DisplayText x:Name="SyncPercent" FontFamily="{StaticResource InterfaceFontFamily}" FontSize="10.5" FontWeight="SemiBold"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"/>
       </Grid>
-    </Grid>
+      <TextBlock x:Name="ActivityCaption" TextAlignment="Center" TextWrapping="Wrap" FontSize="10.5" FontWeight="Normal"
+                 Foreground="{DynamicResource DeskDim}" Margin="0,3,0,0"/>
+    </StackPanel>
     <Button x:Name="SettingsShortcut" Grid.Row="3" HorizontalAlignment="Left" Width="46" Height="46" MinHeight="0" Margin="0,6,0,0"
             Style="{StaticResource NavigationRow}" Tag="Compact" Content="الإعدادات" ToolTip="الوصول السريع إلى الإعدادات" AutomationProperties.Name="الإعدادات"/>
   </Grid>
@@ -156,8 +158,6 @@
   <Grid x:Name="SearchLayer" Visibility="Collapsed" Margin="{Binding Margin, ElementName=BodyViewport}"/>
   </Grid>
 </DockPanel>
-<Border x:Name="StatusBand" Grid.Row="2" Background="{DynamicResource DeskPaper}" Padding="25,6"><StackPanel>
-  <ProgressBar x:Name="SyncOperationProgress" Visibility="Collapsed" Height="4" Margin="0,0,0,4" AutomationProperties.Name="تقدم نقل النسخة"/>
-  <local:DisplayText x:Name="TransferStatus" Visibility="Collapsed" Foreground="{DynamicResource DeskInk}" FontSize="{DynamicResource UiFont12}" TextWrapping="Wrap"/>
-  <local:DisplayText x:Name="Status" Foreground="{DynamicResource DeskDim}" FontSize="{DynamicResource UiFont12}" TextWrapping="Wrap"/></StackPanel></Border></Grid>
+<Border x:Name="StatusBand" Grid.Row="2" Background="{DynamicResource DeskPaper}" Padding="25,6">
+  <local:DisplayText x:Name="Status" Foreground="{DynamicResource DeskDim}" FontSize="{DynamicResource UiFont12}" TextWrapping="Wrap"/></Border></Grid>
 </Grid></Window>

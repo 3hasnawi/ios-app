@@ -93,21 +93,23 @@ public partial class MainWindow
             try{File.WriteAllBytes(temp,bytes);record?.Invoke();File.Move(temp,dialog.FileName,true);}finally{if(File.Exists(temp))File.Delete(temp);}
         },"حُفظ الملف.",finish);
     }
-    Task Working(Action action,string message,Action? finish=null,string? syncNote=null,ActivityKind kind=ActivityKind.Execute)
+    Task Working(Action action,string message,Action? finish=null,string? syncNote=null,ActivityKind kind=ActivityKind.Save)
         =>Working(_=>action(),message,finish,syncNote,kind);
 
-    async Task Working(Action<IProgress<double>> action,string message,Action? finish=null,string? syncNote=null,ActivityKind kind=ActivityKind.Execute)
+    async Task Working(Action<IProgress<double>> action,string message,Action? finish=null,string? syncNote=null,ActivityKind kind=ActivityKind.Save)
     {
         if(busy || syncing){DeskMessage.Show(this,"أكمل عملية البيانات الجارية ثم أعد المحاولة.","عملية جارية");return;}
         var origin=generation;
         if(syncNote=="import")kind=ActivityKind.Import;
-        var progress=BeginActivity(kind,kind switch{ActivityKind.Import=>"جارٍ استيراد البيانات…",ActivityKind.Upload=>"جارٍ تصدير النسخة…",_=>"جارٍ تنفيذ العملية…"});
+        var progress=BeginActivity(kind,kind switch{ActivityKind.Import=>"جارٍ استيراد البيانات…",ActivityKind.Save=>"جارٍ حفظ البيانات…",ActivityKind.Upload=>"جارٍ رفع النسخة…",_=>"جارٍ تنفيذ العملية…"});
         busy=true;
+        Exception? failure=null;
         try{
             if(syncNote!=null)await MarkWorkspacePoint(syncNote);
             var measured=new Progress<double>(value=>progress.Report(progress.Label,value));
             await Task.Run(()=>action(measured));
-        }catch(Exception ex){Error(ex);return;}finally{busy=false;progress.Dispose();}
+        }catch(Exception ex){failure=ex;}finally{busy=false;progress.Dispose();}
+        if(failure!=null){Error(failure);return;}
         try{
             if(origin==generation && !SearchIsOpen)finish?.Invoke();
             else if(finish!=null && !string.IsNullOrEmpty(message)){Reload(preservePeriod:true);RefreshBackgroundPage();}

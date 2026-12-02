@@ -326,7 +326,7 @@ public partial class MainWindow : Window
         var dialog=new SaveFileDialog{Title="رفع نسخة · محلي",FileName=Store.BackupName,
             Filter="نسخة احتياطية مشتركة (*.zip)|*.zip",DefaultExt=".zip"};
         if(dialog.ShowDialog(this)!=true)return;
-        _=Working(measured=>store.ExportBackup(dialog.FileName,measured),"صُدّرت النسخة. يمكنك استرجاع هذا الملف على الآيفون أو استيراده على حاسبة أخرى.",kind:ActivityKind.Upload);
+        _=Working(measured=>store.ExportBackup(dialog.FileName,measured),"صُدّرت النسخة. يمكنك استرجاع هذا الملف على الآيفون أو استيراده على حاسبة أخرى.",kind:ActivityKind.Save);
     }
     async Task ImportBackup()
     {
@@ -1224,23 +1224,32 @@ public partial class MainWindow : Window
                 UpdateLayout();
                 var ring=ScreenBounds(SyncTransferIndicator);
                 var gear=ScreenBounds(SettingsShortcut);
-                if(!SyncTransferIndicator.IsVisible || ring.Bottom>gear.Top ||
+                if(!SyncTransferIndicator.IsVisible || ActivityCaption.Text!="مزامنة" || StatusBand.IsVisible || ring.Bottom>gear.Top ||
                    Math.Abs((ring.Left+ring.Right-gear.Left-gear.Right)/2)>1 ||
                    SyncPercent.Text!=DisplayNumerals.Format("64%"))
                     throw new InvalidDataException("يجب توسيط نسبة المزامنة فوق ترس الإعدادات.");
                 if(SidebarCollapsed)CaptureWindow((FrameworkElement)Content,"sidebar-sync-progress");
+                using(var save=BeginActivity(ActivityKind.Save,"حفظ حساب")){
+                    save.Report("حفظ حساب",0);
+                    if(!SyncTransferIndicator.IsVisible || ActivityCaption.Text!="حفظ" ||
+                        SyncPercent.Text!=DisplayNumerals.Format("0%") || SyncPercent.Foreground!=FindResource("DeskActivitySave"))
+                        throw new InvalidDataException("اختل عرض الحفظ الجاري.");
+                }
+                if(ActivityCaption.Text!="مزامنة" || SyncPercent.Text!=DisplayNumerals.Format("64%"))
+                    throw new InvalidDataException("اختفى تقدم المزامنة بعد انتهاء العملية المتداخلة.");
             }
-            if(SyncPercent.Text!=DisplayNumerals.Format("0%"))throw new InvalidDataException("لم يعد مؤشر العمليات إلى السكون.");
+            if(SyncTransferIndicator.Visibility!=Visibility.Collapsed || ActivityCaption.Text.Length!=0)
+                throw new InvalidDataException("بقي مؤشر العمليات ظاهراً بعد اكتمال العملية.");
         }
         using(var release=new System.Threading.ManualResetEventSlim()){
             bool staleCallback=false;
             var import=Working(()=>release.Wait(TimeSpan.FromSeconds(10)),"اكتمل الاختبار",()=>staleCallback=true,kind:ActivityKind.Import);
             try{
                 Click(Nav,DirectoryName);
-                if(!IsEnabled || page!=DirectoryName || !TransferStatus.IsVisible || SyncPercent.Text!="…")
+                if(!IsEnabled || page!=DirectoryName || !ActivityCaption.IsVisible || ActivityCaption.Text!="استيراد" || SyncPercent.Text!="…")
                     throw new InvalidDataException("تعذّر التنقل أو عرض التقدم أثناء الاستيراد.");
             }finally{release.Set();await import;}
-            if(staleCallback || busy || SyncPercent.Text!=DisplayNumerals.Format("0%"))
+            if(staleCallback || busy || SyncTransferIndicator.IsVisible)
                 throw new InvalidDataException("تغيرت وجهة المستخدم عند اكتمال الاستيراد.");
         }
         bool wasCollapsed=SidebarCollapsed;

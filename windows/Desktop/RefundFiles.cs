@@ -19,7 +19,7 @@ public partial class MainWindow
             if(editing?.ArchiveId=="draft" && editing.People.FirstOrDefault() is {} first)month=first.Month;
             payroll=store.Snapshot(month);
             if(Path.GetDirectoryName(payroll.SourcePath)!=revision)throw new IOException("تغيّرت النسخة. أعد فتح الدفعة.");
-        },"",()=>RefundDesk(payroll!,month,editing,hasHistory));
+        },"",()=>RefundDesk(payroll!,month,editing,hasHistory),kind:ActivityKind.Execute);
     }
 
     static A.GroupLetterSettings RefundStyle(RefundBatch batch,bool raf,A.BackupSnapshot source)
@@ -46,7 +46,7 @@ public partial class MainWindow
             MenuAction(menu,"تعديل الدفعة",()=>_=OpenRefundEditor(source,month,batch));
             MenuAction(menu,"حذف الدفعة",()=>{
                 if(Form("حذف الدفعة المحفوظة",Text(batch.Source+"　·　"+batch.Date)))
-                    _=Working(()=>store.SaveRefund(batch,Path.GetDirectoryName(source.SourcePath),true),"حُذفت الدفعة.",()=>ShowPage(RefundTransfers),"delete");
+                    _=Working(()=>store.SaveRefund(batch,Path.GetDirectoryName(source.SourcePath),true),"حُذفت الدفعة.",()=>ShowPage(RefundTransfers),"delete",ActivityKind.Execute);
             });
         }));
         CanvasArea.Children.Add(RefundDocumentPanel(batch,raf=>RefundStyle(batch,raf,source),picker,actions,this));

@@ -31,7 +31,6 @@ public partial class MainWindow
     bool syncing;
     string syncStatus="نقل النسخ يدوي";
     TextBlock? dialogStatus;
-    ProgressBar? dialogProgress;
     DeskActivity? transferActivity;
     string SyncDir=>Path.Combine(store.Root,"OneDriveWorkspace");
     string AccountPath=>Path.Combine(SyncDir,"account");
@@ -70,9 +69,7 @@ public partial class MainWindow
         var layout=new DockPanel();
         var header=new StackPanel{Margin=new Thickness(16,12,16,0)};
         dialogStatus=Text(syncStatus,17,true);
-        dialogProgress=new ProgressBar{Height=5,Margin=new Thickness(0,6,0,0)};
         header.Children.Add(dialogStatus);
-        header.Children.Add(dialogProgress);
         DockPanel.SetDock(header,Dock.Top);
         layout.Children.Add(header);
         layout.Children.Add(new ScrollViewer{Content=syncPanel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
@@ -81,7 +78,7 @@ public partial class MainWindow
         syncDialog.PreviewKeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.Escape)syncDialog.Close();};
         ShowSyncProgress();
         syncDialog.ContentRendered+=async (_,_)=>{if(retryUpload)DrawWorkspaceSync();else await WorkspaceRun("history");};
-        syncDialog.Closed+=(_,_)=>{syncDialog=null;syncPanel=null;dialogProgress=null;dialogStatus=null;};
+        syncDialog.Closed+=(_,_)=>{syncDialog=null;syncPanel=null;dialogStatus=null;};
         syncDialog.Show();
     }
     void DrawWorkspaceSync()
@@ -116,11 +113,6 @@ public partial class MainWindow
     void ShowSyncProgress(double? fraction=null)
     {
         transferActivity?.Report(syncStatus,fraction);
-        if(dialogProgress==null)return;
-        dialogProgress.Visibility=transferActivity!=null?Visibility.Visible:Visibility.Collapsed;
-        dialogProgress.IsIndeterminate=transferActivity!=null && fraction==null;
-        dialogProgress.Maximum=1;
-        dialogProgress.Value=fraction??0;
     }
     async Task ReadTransferEvents(StreamReader events)
     {
@@ -180,7 +172,7 @@ public partial class MainWindow
         SetSyncStatus("جارٍ استرجاع بيانات النسخة…");
         ShowSyncProgress();
         busy=true;
-        using var install=BeginActivity(ActivityKind.Execute,"جارٍ تطبيق النسخة الاحتياطية…");
+        using var install=BeginActivity(ActivityKind.Import,"جارٍ تطبيق النسخة الاحتياطية…");
         try{
             var result=await Task.Run(()=>store.ApplyWorkspace(file,stamp,appearance.Theme,verified,keepDeviceTheme));
             Reload(preservePeriod:true);
