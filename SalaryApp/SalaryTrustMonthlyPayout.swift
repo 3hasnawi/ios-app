@@ -3,6 +3,7 @@ import SwiftUI
 struct SalaryTrustMonthlyPayout: View {
     let person: SalaryTrust.Person
     @Binding var stored: Data
+    let onSaved: () -> Void
     @State private var fields: [String: String] = [:]
     @State private var review: Review?
     @State private var message: String?
@@ -31,9 +32,6 @@ struct SalaryTrustMonthlyPayout: View {
     var body: some View {
         if !due.isEmpty {
             Section(tr("الأشهر المستحقة", "Outstanding months")) {
-                Button(tr("صرف كامل المتبقي لكل الأشهر", "Pay all outstanding balances")) {
-                    fields = Dictionary(uniqueKeysWithValues: due.map { ($0.id, String($0.remaining)) })
-                }
                 ForEach(due) { entry in
                     HStack {
                         VStack(alignment: .leading) {
@@ -46,11 +44,14 @@ struct SalaryTrustMonthlyPayout: View {
                             .accessibilityLabel(tr("مبلغ صرف", "Payment for") + " " + SalaryTrust.monthLabel(entry.year * 100 + entry.month))
                     }
                 }
+                Button(tr("صرف كامل المتبقي لكل الأشهر", "Pay all outstanding balances")) {
+                    fields = Dictionary(uniqueKeysWithValues: due.map { ($0.id, String($0.remaining)) })
+                }
                 if let amounts {
                     LabeledContent(tr("مجموع الصرف الآن", "Payment total"), value: Money.format(Double(amounts.values.reduce(0,+))))
                     Button(tr("مراجعة الصرف", "Review payout")) {
                         review = Review(base: stored, amounts: amounts, entries: due.filter { amounts[$0.id] != nil })
-                    }.disabled(amounts.isEmpty)
+                    }.buttonStyle(.borderedProminent).tint(.teal).disabled(amounts.isEmpty)
                 } else {
                     Text(tr("أدخل مبلغاً صحيحاً ضمن المتبقي لكل شهر.", "Enter whole amounts within each month's balance.")).foregroundStyle(.red)
                 }
@@ -69,6 +70,7 @@ struct SalaryTrustMonthlyPayout: View {
                                 let ledger = try SalaryTrust.recordingPayments(in: SalaryTrust.decode(draft.base), personID: person.id, amounts: draft.amounts)
                                 try SalaryTrustStore.save(ledger, expected: draft.base)
                                 fields.removeAll()
+                                onSaved()
                             } catch { message = error.localizedDescription }
                             review = nil
                         }
