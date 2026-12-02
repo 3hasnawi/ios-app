@@ -251,9 +251,9 @@ public sealed partial class Store(string root)
         using(var db=Open()){using var cmd=db.CreateCommand();cmd.CommandText="PRAGMA user_version";if(Convert.ToInt32(cmd.ExecuteScalar())>=2&&File.Exists(Path.Combine(Active!,"archive.sha256")))return;}
         Install(Archive,null,default,false,null);
     }
-    public record SearchResult(string Name,bool Payroll,bool Deductions,bool Staff,bool Trust)
+    public record SearchResult(string Name,bool Payroll,bool Deductions,bool Staff,bool Trust,bool Leave=false)
     {
-        public string Sources=>string.Join(" · ",new[]{Payroll?"الرواتب":null,Deductions?"الاستقطاعات":null,Staff?"الملاك":null,Trust?"أمانات الرواتب":null}.Where(s=>s!=null));
+        public string Sources=>string.Join(" · ",new[]{Payroll?"الرواتب":null,Deductions?"الاستقطاعات":null,Staff?"الملاك":null,Trust?"أمانات الرواتب":null,Leave?"الإجازات المتراكمة":null}.Where(s=>s!=null));
     }
     public List<SearchResult> SearchPeople(string query)
     {
@@ -269,7 +269,7 @@ public sealed partial class Store(string root)
                 UNION ALL
                 SELECT DISTINCT person,'استقطاع' FROM deductions WHERE {where}
             )
-            SELECT min(person),max(kind='راتب'),max(kind='استقطاع'),max(kind='ملاك'),max(kind='أمانات')
+            SELECT min(person),max(kind='راتب'),max(kind='استقطاع'),max(kind='ملاك'),max(kind='أمانات'),max(kind='إجازات')
             FROM matches
             GROUP BY profile_key(person)
             HAVING profile_key(person)<>''
@@ -277,7 +277,7 @@ public sealed partial class Store(string root)
                      min(person) COLLATE ARABIC,min(person) LIMIT 301
             """;
         using var rows=cmd.ExecuteReader();var hits=new List<SearchResult>();
-        while(rows.Read())hits.Add(new(rows.GetString(0),rows.GetBoolean(1),rows.GetBoolean(2),rows.GetBoolean(3),rows.GetBoolean(4)));
+        while(rows.Read())hits.Add(new(rows.GetString(0),rows.GetBoolean(1),rows.GetBoolean(2),rows.GetBoolean(3),rows.GetBoolean(4),rows.GetBoolean(5)));
         return hits;
     }
     public List<ArchivedBook> Books()

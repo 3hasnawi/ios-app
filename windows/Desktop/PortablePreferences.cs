@@ -9,7 +9,7 @@ public partial class MainWindow
         [AgencyPage]="entities", [EmployeePage]="employeeDeductions", [HistoryPage]="deductionSearch",
         ["كشف البنك"]="bankStatement", [TransfersName]="transferFiles", [AuditName]="salaryAudit",
         [TrustName]="salaryTrust", [FundingName]="fundingExpenses", [VarianceName]="expenseVariance", [CommandName]="commandDeductions",
-        [GroupAgencyName]="transferGroupAgencies", [HealthName]="health", [FundName]="fund", [FoodName]="food", [TaxName]="mobileTax"
+        [GroupAgencyName]="transferGroupAgencies", [HealthName]="health", [FundName]="fund", [FoodName]="food", [TaxName]="mobileTax", [LeaveName]="leavePayments"
     };
 
     // الأحجام من «عادي» فما فوق. نحتفظ بدرجة ويندوز الدقيقة عندما تتقابل درجتان مع حجم واحد على الآيفون.
@@ -22,7 +22,7 @@ public partial class MainWindow
         workPreferences = store.ReadWorkPreferences();
         var migration = new Dictionary<string,string>();
         var oldPins = Path.Combine(store.Root,"pins.json");
-        var defaults = Cards.Take(4).Select(c=>c.Name).ToList();
+        var defaults = Cards.Take(4).Select(c=>c.Name).Append(LeaveName).ToList();
         if(workPreferences.TryGetValue("homePinnedWorkItems",out var saved)){
             pins = Names(saved);
         }else if(workPreferences.TryGetValue("homeHiddenWorkReports",out var hidden)){

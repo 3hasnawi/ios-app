@@ -53,7 +53,7 @@ with tempfile.TemporaryDirectory() as temp:
                  ('Arabic.swift', source('ArabicText.swift').split('\nenum Money')[0]),
                  ('Test.swift', (root / 'ci/automatic_search_test/Test.swift').read_text())]
     for name, text in generated: (path / name).write_text(text)
-    for name in ['Models.swift', 'SmartSearch.swift', 'SearchIndex.swift', 'AutomaticSearchQuery.swift', 'SalaryTrust.swift',
+    for name in ['Models.swift', 'LeaveRegister.swift', 'SmartSearch.swift', 'SearchIndex.swift', 'AutomaticSearchQuery.swift', 'SalaryTrust.swift',
                  'SalaryTrustSearch.swift', 'UnifiedHitMerge.swift', 'SmartPersonResolver.swift']:
         (path / name).write_text(source(name))
     subprocess.run(['swiftc', *[p.name for p in path.glob('*.swift')], '-o', 'test'], cwd=path, check=True)

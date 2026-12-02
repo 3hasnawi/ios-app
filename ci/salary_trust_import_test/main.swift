@@ -4,6 +4,16 @@ func rejected(_ action:()throws->Void) {
     do { try action();fatalError("Unsafe input was accepted") } catch {}
 }
 let root=URL(fileURLWithPath:FileManager.default.currentDirectoryPath)
+let leaveFile = root.appendingPathComponent("leave.xlsx")
+let leave = try LeavePayment.workbook(leaveFile)
+let reopenedLeave = try LeavePayment.workbook(leaveFile)
+precondition(leave == reopenedLeave && Set(leave.map(\.id)).count == 2)
+precondition(leave[0].month == "اذار#1" && leave[0].note == "42" && leave[0].amount == 12345 && leave[0].year == 2024)
+let leaveData = try JSONEncoder().encode(LeaveRegister(rows: leave))
+let leaveWrapped = try PropertyListSerialization.data(fromPropertyList: leaveData, format: .binary, options: 0)
+let leaveSettings = [LeaveRegister.key: leaveWrapped]
+let leaveCount = try LeaveRegister.backupCount(leaveSettings)
+precondition(leaveCount == 2 && BackupFormat.exportVersion(for: leaveSettings) == 12)
 let csv = root.appendingPathComponent("payroll.csv")
 let content = "\u{FEFF}Name_m;net\r\n\"مثال; اسم\";1234\r\n\"اسم \"\"ثان\"\"\";5678"
 try Data(content.utf8).write(to: csv)

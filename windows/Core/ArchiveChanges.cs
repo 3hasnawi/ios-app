@@ -294,7 +294,7 @@ public sealed partial class Store
                     input!.Position=0;
                     if(Convert.ToHexString(SHA256.HashData(input))!=File.ReadAllText(Path.Combine(expected!,"archive.sha256")))
                         throw new InvalidDataException("تغيّرت بيانات النسخة أثناء الحفظ.");
-                    retainedIndex=new(copyDeductions,staff==null,changes?.ContainsKey(A.SalaryTrust.SettingsKey)!=true);
+                    retainedIndex=new(copyDeductions,staff==null,changes?.ContainsKey(A.SalaryTrust.SettingsKey)!=true,changes?.ContainsKey(A.LeaveRegister.Key)!=true);
                 }
                 var outputSchemas=new List<byte[]>();var schemaIndex=new Dictionary<string,int>();
                 var months=new Dictionary<string,JsonObject>();
@@ -405,6 +405,7 @@ public sealed partial class Store
                 }
                 if(settings.TryGetValue(A.BankReconciliation.SettingsKey,out var bankData))
                     manifest["taxDepositMonths"]=A.MobileTaxLedger.Read(bankData).Count;
+                if(settings.ContainsKey(A.LeaveRegister.Key))manifest["contentVersion"]=12;
                 Json("settings.json",settings);
                 manifest["createdAt"]=NowIos;manifest["months"]=JsonSerializer.SerializeToNode(months.Keys.OrderByDescending(Arabic.Period));
                 if(!copyDeductions)manifest["deductions"]=cutCounts.Values.Sum();

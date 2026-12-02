@@ -260,7 +260,12 @@ func render(i *index, path string) {
 	if taxMonths > 0 {
 		man["taxDepositMonths"] = taxMonths
 	}
-	check(taxMonths+len(months)+len(books)+man["accounts"].(int)+man["staff"].(int)+man["refundBatchCount"].(int)+len(contracts)+len(array(decoded[trustKey]["entries"])) > 0 || man["hasRefundDraft"] == true, "Empty workspace requires explicit recovery")
+	leaveCount := len(array(decoded["accumulatedLeavePaymentsV1"]["rows"]))
+	if _, hasLeave := settings["accumulatedLeavePaymentsV1"]; hasLeave {
+		man["contentVersion"] = 12
+		man["leavePayments"] = leaveCount
+	}
+	check(leaveCount+taxMonths+len(months)+len(books)+man["accounts"].(int)+man["staff"].(int)+man["refundBatchCount"].(int)+len(contracts)+len(array(decoded[trustKey]["entries"])) > 0 || man["hasRefundDraft"] == true, "Empty workspace requires explicit recovery")
 	delete(digests, "employees.jsonl")
 	h := sha256.New()
 	names := []string{}

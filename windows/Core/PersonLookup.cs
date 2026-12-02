@@ -24,6 +24,7 @@ internal sealed class PersonIndexWriter:IDisposable
             row.TryGetProperty("net",out var net)&&net.ValueKind!=JsonValueKind.Null?net.GetDecimal():null,Bytes("items"),Bytes("details"),null);
         Add(pay.Name,"pay",pay);
     }
+    public void Leave(A.LeavePayment row)=>Add(row.Name,"leave",row);
     public void Staff(JsonElement row)=>Add(row.GetProperty("name").GetString()!,"staff",row);
     public void Trust(A.SalaryTrustLedger ledger){
         using var meta=insert.Connection!.CreateCommand();meta.Transaction=insert.Transaction;
@@ -43,7 +44,7 @@ internal sealed class PersonIndexWriter:IDisposable
     public void Dispose()=>insert.Dispose();
 }
 
-public sealed record EmployeeFile(string Name,A.ProfileMonth[] Months,List<Deduction> Deductions,List<A.StaffMember> Staff,A.SalaryTrustLedger Trust,string Header);
+public sealed record EmployeeFile(string Name,A.ProfileMonth[] Months,List<Deduction> Deductions,List<A.StaffMember> Staff,A.SalaryTrustLedger Trust,string Header,IReadOnlyList<A.LeavePayment> Leave);
 
 public sealed partial class Store
 {
@@ -74,12 +75,13 @@ public sealed partial class Store
         using var db=Connect(dir);using var query=db.CreateCommand();
         query.CommandText="SELECT kind,payload FROM profile_rows WHERE person=$name";
         string key=A.PersonProfiles.Key(name);query.Parameters.AddWithValue("$name",key);
-        var payroll=new List<A.Employee>();var staff=new List<A.StaffMember>();var trusts=new List<A.SalaryTrustEntry>();
+        var leave=new List<A.LeavePayment>();var payroll=new List<A.Employee>();var staff=new List<A.StaffMember>();var trusts=new List<A.SalaryTrustEntry>();
         using(var rows=query.ExecuteReader())while(rows.Read()){
             using var buffer=rows.GetStream(1);using var payload=new BrotliStream(buffer,CompressionMode.Decompress);
             T Read<T>()=>JsonSerializer.Deserialize<T>(payload,IosJson)??throw new InvalidDataException("تعذّر فتح بيانات المنتسب.");
             switch(rows.GetString(0)){
                 case "pay":payroll.Add(Read<A.Employee>());break;
+                case "leave":leave.Add(Read<A.LeavePayment>());break;
                 case "staff":staff.Add(Read<A.StaffMember>());break;
                 case "trust":trusts.Add(Read<A.SalaryTrustEntry>());break;
             }
@@ -93,6 +95,6 @@ public sealed partial class Store
         string header=Meta("header").Trim();
         var trust=new A.SalaryTrustLedger(Meta("profileTrustVersion")=="2"?2:1,trusts.OrderByDescending(t=>t.Year*100+t.Month).ToArray(),Meta("profileTrustOpening")=="1");
         return new(months.FirstOrDefault()?.Employees.First().Name??staff.FirstOrDefault()?.Name??name,months,records,staff,trust,
-            header.Length>0?header:A.ReportSheet.DefaultHeader);
+            header.Length>0?header:A.ReportSheet.DefaultHeader,leave);
     }
 }

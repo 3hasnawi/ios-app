@@ -8,9 +8,11 @@ struct SmartSearchResults {
     var accounts: [SavedExecutionAccount] = []
     var months: [String] = []
     var books: [OfficialBook] = []
+    var leave: [LeavePayment] = []
+    var leaveError: String? = nil
     var trustError: String? = nil
 
-    var isEmpty: Bool { people.isEmpty && groups.isEmpty && accounts.isEmpty && months.isEmpty && books.isEmpty && trustError == nil }
+    var isEmpty: Bool { people.isEmpty && groups.isEmpty && accounts.isEmpty && months.isEmpty && books.isEmpty && leave.isEmpty && leaveError == nil && trustError == nil }
 }
 
 /// يُحسب فهرس الجهات مرة لكل نسخة بيانات، بدلاً من جمع كل الاستقطاعات عند كل حرف.
@@ -282,6 +284,10 @@ enum SmartSearch {
             return Array(resolved.prefix(100)).map(UnifiedPerson.init)
         }
 
+        var leave: [LeavePayment] = []
+        var leaveError: String?
+        do { leave = try await LeavePaymentSearch.shared.find(query, data: UserDefaults.standard.data(forKey: LeaveRegister.key) ?? Data()) }
+        catch { leaveError = tr("تعذّرت قراءة كشف الإجازات المتراكمة.", "The accumulated leave register could not be read.") }
         var people = try await resolve(hits)
         let accounts = Array(try ExecutionAccountStore.decode(accountData).filter { account in
             text.matches([account.entity, account.branch, account.swift, account.iban, account.localAccount ?? ""].joined(separator: " "))
@@ -292,7 +298,7 @@ enum SmartSearch {
         }.prefix(30))
         var groups: [ReportGroup] = []
         func result() -> SmartSearchResults {
-            SmartSearchResults(people: people, groups: groups, accounts: accounts, months: matchedMonths, books: books, trustError: trustError)
+            SmartSearchResults(people: people, groups: groups, accounts: accounts, months: matchedMonths, books: books, leave: leave, leaveError: leaveError, trustError: trustError)
         }
         try Task.checkCancellation()
         publish?(result())

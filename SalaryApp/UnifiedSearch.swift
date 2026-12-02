@@ -120,7 +120,7 @@ struct UnifiedSearchView: View {
         return query.tokens.allSatisfy { name.contains($0) }
     }
     private var matchingReports: [WorkReport] {
-        WorkReport.statements.filter { $0 != .entities && matchesTask(tr("معاينة كشف ", "Preview report ") + $0.title) }
+        WorkReport.statements.filter { $0 != .entities && $0 != .leavePayments && matchesTask(tr("معاينة كشف ", "Preview report ") + $0.title) }
     }
     private var matchesRefund: Bool { matchesTask(tr("إعادة مبالغ دفعة إعادة المبالغ", "Refund batch")) && (refundDraft.month != nil || months.contains { $0.employeeCount > 0 }) }
     @ViewBuilder private var workActions: some View {
@@ -188,8 +188,13 @@ struct UnifiedSearchView: View {
                     if completingSearch {
                         Section { ProgressView(tr("جارٍ البحث في بقية الحقول…", "Searching remaining fields…")).font(.caption) }
                     }
-                    if let error = smartResults.trustError {
+                    ForEach([smartResults.trustError, smartResults.leaveError].compactMap { $0 }, id: \.self) { error in
                         Section { Label(error, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(.orange) }
+                    }
+                    if !smartResults.leave.isEmpty {
+                        Section(WorkReport.leavePayments.title) {
+                            ForEach(smartResults.leave) { LeavePaymentLabel(row: $0) }
+                        }
                     }
                     if !people.isEmpty {
                         Section {

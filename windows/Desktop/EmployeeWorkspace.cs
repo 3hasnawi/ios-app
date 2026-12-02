@@ -66,6 +66,11 @@ public partial class MainWindow
                 var pane=new DockPanel();DockPanel.SetDock(preview,Dock.Top);pane.Children.Add(preview);pane.Children.Add(grid);
                 Tab("الاستقطاعات",pane);
             }
+            if(profile.Leave.Count>0){
+                var grid=ProfileGrid(("المبلغ المستلم (د.ع)","Money",1),("الشهر","Month",1),("السنة","Year",.7),("الرتبة","Rank",.8),("الملاحظات","Note",1.4));
+                grid.ItemsSource=profile.Leave.OrderByDescending(r=>r.Year).Select(r=>new{Money=Arabic.Money(r.Amount),r.Month,r.Year,r.Rank,r.Note});
+                Tab(LeaveName,grid);
+            }
             if(trust.Count>0){
                 var grid=ProfileGrid(("الشهر","Month",1),("المبلغ","Amount",.8),("الحالة","Status",.9),("تاريخ الصرف","Date",.9),("الملاحظات","Note",1.4));
                 grid.ItemsSource=trust.Select(e=>new{Month=A.SalaryTrust.MonthLabel(e.Year,e.Month),Amount=Arabic.Money(e.Amount),Status=A.SalaryTrust.PaymentStatus(e),Date=e.ImportedPaymentDate??string.Join("، ",e.Payments.Select(p=>p.BookDate)),Note=string.Join(" · ",new[]{e.CaseStatus,e.Note}.Where(x=>x.Length>0).Distinct())});
@@ -86,7 +91,7 @@ public partial class MainWindow
                 var pane=new DockPanel();DockPanel.SetDock(preview,Dock.Top);pane.Children.Add(preview);pane.Children.Add(fields);
                 Tab(members.Count==1?"الملاك":"ملاك "+member.Stat,pane);
             }
-            var target=hit.Payroll?"قسيمة الراتب":hit.Deductions?"الاستقطاعات":hit.Staff?"الملاك":"أمانات الرواتب";
+            var target=hit.Leave?LeaveName:hit.Payroll?"قسيمة الراتب":hit.Deductions?"الاستقطاعات":hit.Staff?"الملاك":"أمانات الرواتب";
             foreach(TabItem item in tabs.Items)if(Equals(item.Header,target)){tabs.SelectedItem=item;break;}
             var panel=new DockPanel();var title=Text(profile.Name,21,true);DockPanel.SetDock(title,Dock.Top);
             panel.Children.Add(title);panel.Children.Add(tabs);

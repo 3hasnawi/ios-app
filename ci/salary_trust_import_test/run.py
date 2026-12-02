@@ -39,11 +39,12 @@ def prepare(work):
  methods.extend(re.search(r'    static let '+name+r' = """.*?\n    """',writer,re.S).group() for name in ('styles','rootRels'))
  writer='enum XLSXWriter {\n'+'\n'.join(methods)+'\n}'
  center=(root/'SalaryApp/ImportCenter.swift').read_text()
- parts=[importer,month,arabic,block(models,'nonisolated struct PayrollColumnSnapshot'),block(center,'nonisolated enum ImportKind'),block(center,'struct ImportCandidate')]+[(root/f'SalaryApp/{name}.swift').read_text() for name in ['SalaryTrust','SalaryTrustImport','SalaryTrustSpreadsheet','CheckedArchive','BoundedFile']]
+ parts=[importer,month,arabic,block(models,'nonisolated struct PayrollColumnSnapshot'),block(center,'nonisolated enum ImportKind'),block(center,'struct ImportCandidate')]+[(root/f'SalaryApp/{name}.swift').read_text() for name in ['SalaryTrust','SalaryTrustImport','SalaryTrustSpreadsheet','LeaveRegister','LeaveWorkbook','CheckedArchive','BoundedFile']]
  parts+=[block((root/'SalaryApp/SalaryTrustView.swift').read_text(),'@MainActor enum SalaryTrustStore'),block(backup,'nonisolated enum BackupFormat'),'enum BackupReplacement {\n'+block(backup,'    nonisolated static func checkMissingData(')+'\n}',report,writer]
  production='import Foundation\nimport CoreFoundation\n#if canImport(FoundationXML)\nimport FoundationXML\n#endif\n'+'\n'.join(parts)
  (src/'Production.swift').write_text(production.replace('nonisolated ',''))
  for name in ['Stubs.swift','main.swift']:(src/name).write_text((root/'ci/salary_trust_import_test'/name).read_text())
+ fixture(work/'leave.xlsx',[['اسم وهمي','رتبة',12345,'اذار#1',2024,42]]*2,headers=['الاسم','الرتبة','المبلغ','الشهر','السنة','الملاحظات'])
  fixture(work/'new.xlsx',[
   ['رتبة','منتسب وهمي أ',1000,'ملاحظة الملف','مديرية وهمية','تشرين الثاني',2027,'صرف','تشرين الثاني2027'],
   ['رتبة','منتسب وهمي ب',2000,'ملاحظة أخرى','مديرية وهمية','تشرين الثاني',2027,'',''],

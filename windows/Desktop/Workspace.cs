@@ -11,7 +11,7 @@ public partial class MainWindow
     const string FundingName="المصروفات", CommandName="استقطاعات القيادة", TrustName="أمانات الرواتب", HealthName="الرعاية الصحية", FundName="صندوق الشهداء", AuditName="تدقيق الرواتب", SearchName="البحث الشامل", TransfersName="ملفات التحويل";
     const string TaxName="أمانات ضريبية";
     const string FoodName="شركة عراق الجوال";
-    static readonly string[] WorkPages=[GroupAgencyName,CommandName,TrustName,HealthName,FundName,FoodName,TaxName,AuditName,SearchName,TransfersName];
+    static readonly string[] WorkPages=[GroupAgencyName,CommandName,TrustName,HealthName,FundName,FoodName,TaxName,LeaveName,AuditName,SearchName,TransfersName];
     const string VarianceName="فروقات المصروفات";
     void OpenExpenseVariance()
     {
@@ -154,7 +154,7 @@ public partial class MainWindow
     {
         const string prompt="ابحث بالاسم أو اسم الأم أو الرقم الإحصائي أو الجهة أو الإضبارة";
         var dock=new DockPanel();var input=new TextBox();var title=Text(prompt,15);
-        var top=Column(title,FilterBar(("بحث في الرواتب والملاك والاستقطاعات والأمانات",input,1)));DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
+        var top=Column(title,FilterBar(("بحث في الرواتب والملاك والاستقطاعات والأمانات والإجازات",input,1)));DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
         var list=GridView(("اسم المنتسب","Name",1.4),("مصادر المطابقة","Sources",1.6));
         var showFeedback=AddSearchResults(dock,list);
         var host=overlay??CanvasArea;
@@ -238,6 +238,7 @@ public partial class MainWindow
     async Task WorkPage(string key)
     {
         if(key==SearchName){SearchAll();return;}
+        if(key==LeaveName){await LeaveDesk();return;}
         if(key==TaxName){await MobileTaxDesk();return;}
         if(store.Active==null){CanvasArea.Children.Add(Text("استورد نسخة احتياطية أو ملف Excel من الإعدادات."));return;}
         var requestGeneration=generation;var month=SelectedMonth?.Name??"";var revision=store.Active;var loading=Text("جارٍ إعداد البيانات…",16);CanvasArea.Children.Add(loading);

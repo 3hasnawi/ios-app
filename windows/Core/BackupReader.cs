@@ -64,13 +64,13 @@ internal static class BackupReader
     internal static void RequireContents(JsonElement manifest,bool localTrust)
     {
         if(localTrust || manifest.GetProperty("months").GetArrayLength()>0)return;
-        string[] counts=["employees","deductions","staff","accounts","books","taxDepositMonths","salaryTrustEntries","contractBatchCount","refundBatchCount"];
+        string[] counts=["employees","deductions","staff","accounts","books","leavePayments","taxDepositMonths","salaryTrustEntries","contractBatchCount","refundBatchCount"];
         if(counts.Any(key=>Count(manifest,key)>0))return;
         if(manifest.TryGetProperty("hasRefundDraft",out var draft) && draft.ValueKind==JsonValueKind.True)return;
         throw new InvalidDataException("النسخة فارغة.");
     }
 
-    internal sealed record RetainedIndex(bool Deductions,bool Staff,bool Trust);
+    internal sealed record RetainedIndex(bool Deductions,bool Staff,bool Trust,bool Leave);
 
     internal static void Index(string path,SqliteConnection db,IProgress<string>? progress,CancellationToken token,bool localLedger=false,RetainedIndex? retained=null)
     {
@@ -80,7 +80,7 @@ internal static class BackupReader
         ZipArchiveEntry Entry(string name)=>entries.GetValueOrDefault(name)??throw Invalid();
         using var manifest=Read(Entry("manifest.json"),1_000_000);var m=manifest.RootElement;var version=Count(m,"version");
         if(version is <1 or 7 or >15)throw new InvalidDataException("صيغة النسخة غير مدعومة في هذه النسخة.");
-        if(version>=12 && Count(m,"contentVersion") is not (5 or 6 or 8 or 9 or 10 or 11))throw Invalid();
+        if(version>=12 && Count(m,"contentVersion") is not (5 or 6 or 8 or 9 or 10 or 11 or 12))throw Invalid();
         RequireContents(m,localLedger && version==15 && entries.ContainsKey(TrustFile));
         if(version>=3){
             using var books=Read(Entry("books/index.json"),10_000_000);
@@ -112,6 +112,7 @@ internal static class BackupReader
             reset.CommandText="DELETE FROM months; DELETE FROM meta WHERE key NOT IN ('profileTrustVersion','profileTrustOpening');";
             if(!retained.Deductions)reset.CommandText+="DELETE FROM deductions;";
             if(!retained.Staff)reset.CommandText+="DELETE FROM people WHERE kind='ملاك'; DELETE FROM profile_rows WHERE kind='staff';";
+            if(!retained.Leave)reset.CommandText+="DELETE FROM people WHERE kind='إجازات'; DELETE FROM profile_rows WHERE kind='leave';";
             if(!retained.Trust)reset.CommandText+="DELETE FROM people WHERE kind='أمانات'; DELETE FROM profile_rows WHERE kind='trust'; DELETE FROM meta WHERE key IN ('profileTrustVersion','profileTrustOpening');";
             reset.ExecuteNonQuery();
         }
@@ -174,6 +175,14 @@ internal static class BackupReader
         using var settings=Read(Entry("settings.json"),64_000_000);
         using var meta=Command("INSERT INTO meta VALUES($key,$value)","$key","$value");
         Insert(meta,"format",version.ToString());Insert(meta,"refunds",Count(m,"refundBatchCount").ToString());
+        var leave=SalaryDesktop.Core.LeaveRegister.Read(Data(settings.RootElement,SalaryDesktop.Core.LeaveRegister.Key));
+        if(settings.RootElement.TryGetProperty(SalaryDesktop.Core.LeaveRegister.Key,out _) != (Count(m,"contentVersion")==12) || leave.Rows.Count!=Count(m,"leavePayments"))throw Invalid();
+        if(retained?.Leave!=true){
+            foreach(var row in leave.Rows){
+                profiles.Leave(row);
+                Person("إجازات",row.Name,"",row.Rank);
+            }
+        }
         int taxMonths=0;
         if(settings.RootElement.TryGetProperty("bankReconciliations",out var wrapped)){
             taxMonths=SalaryDesktop.Core.MobileTaxLedger.Read(wrapped.GetBytesFromBase64()).Count;
@@ -187,7 +196,7 @@ internal static class BackupReader
             var ledger=data.Length==0 ? SalaryDesktop.Core.SalaryTrust.Empty : SalaryDesktop.Core.SalaryTrust.Decode(data);
             if(version==15){
                 if(m.GetProperty("salaryTrustEntries").GetInt32()!=ledger.Entries.Count ||
-                    (ledger.Version==2)!=(Count(m,"contentVersion")==11))throw Invalid();
+                    (Count(m,"contentVersion")!=12 && (ledger.Version==2)!=(Count(m,"contentVersion")==11)))throw Invalid();
                 using var bookIndex=Read(Entry("books/index.json"),10_000_000);
                 var books=bookIndex.RootElement.Deserialize<List<SalaryDesktop.Core.ArchiveBook>>(new JsonSerializerOptions{PropertyNameCaseInsensitive=true})!;
                 SalaryDesktop.Core.SalaryTrust.ValidateBooks(ledger,books);
