@@ -157,6 +157,16 @@ nonisolated enum TransferRules {
         formatter.timeZone = TimeZone(identifier: "Asia/Baghdad")!
         return formatter.string(from: date)
     }
+    static func bankRow(reference: String, day: String, payer: String, payerAccount: String, amount: String,
+                        bic: String, beneficiary: String, iban: String, information: String) throws -> String {
+        func normalize(_ account: String) -> String {
+            ArabicText.latinDigits(account).uppercased().filter { !$0.isWhitespace && $0 != "-" }
+        }
+        let fields = [reference, day, payer, normalize(payerAccount), amount, "IQD",
+                      bic.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(), beneficiary, normalize(iban), information, "SLEV"]
+        guard fields.allSatisfy(safeField) else { throw CocoaError(.fileWriteUnknown) }
+        return fields.joined(separator: "|")
+    }
     static func csv(_ entities: [TransferEntity], category: TransferCategory, month: String, payer: String, payerIBAN: String, date: Date = .now, referenceScope: String = "") throws -> Data {
         guard category == .rafidain || category == .otherBanks, !entities.isEmpty,
               safeField(payer), validIBAN(payerIBAN), safeField(month),
@@ -169,13 +179,10 @@ nonisolated enum TransferRules {
         for (index, entity) in entities.enumerated() {
             guard let account = entity.account else { throw CocoaError(.fileWriteUnknown) }
             let amount = String(format: "%.0f", locale: Locale(identifier: "en_US_POSIX"), entity.group.total)
-            let fields = [day + category.prefix + referenceScope + String(index + 1), day, payer,
-                          ArabicText.latinDigits(payerIBAN).uppercased().filter { !$0.isWhitespace && $0 != "-" },
-                          amount, "IQD", account.swift.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
-                          entity.beneficiaryName ?? entity.group.title, ArabicText.latinDigits(account.iban).uppercased().filter { !$0.isWhitespace && $0 != "-" },
-                          "استقطاعات \(month)", "SLEV"]
-            guard fields.allSatisfy(safeField) else { throw CocoaError(.fileWriteUnknown) }
-            rows.append(fields.joined(separator: "|"))
+            rows.append(try bankRow(reference: day + category.prefix + referenceScope + String(index + 1), day: day,
+                                    payer: payer, payerAccount: payerIBAN, amount: amount, bic: account.swift,
+                                    beneficiary: entity.beneficiaryName ?? entity.group.title, iban: account.iban,
+                                    information: "استقطاعات \(month)"))
         }
         return Data(rows.joined(separator: "\r\n").utf8)
     }

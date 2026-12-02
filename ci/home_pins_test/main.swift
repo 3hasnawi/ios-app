@@ -1,6 +1,6 @@
 precondition(WorkReport.pins(saved: nil, legacyHidden: "") == WorkReport.statements + [.archive])
-precondition(WorkReport.pins(saved: nil, legacyHidden: "food|health") == [.entities, .mobileTax, .fund, .commandDeductions, .transferGroupAgencies, .leavePayments, .archive])
-precondition(WorkReport.pins(saved: nil, legacyHidden: "entities|food|fund|health") == [.mobileTax, .commandDeductions, .transferGroupAgencies, .leavePayments, .archive])
+precondition(WorkReport.pins(saved: nil, legacyHidden: "food|health") == [.entities, .mobileTax, .fund, .commandDeductions, .transferGroupAgencies, .leavePayments, .bankCSV, .archive])
+precondition(WorkReport.pins(saved: nil, legacyHidden: "entities|food|fund|health") == [.mobileTax, .commandDeductions, .transferGroupAgencies, .leavePayments, .bankCSV, .archive])
 precondition(WorkReport.pins(saved: "", legacyHidden: "") == [])
 precondition(WorkReport.pins(saved: "salaryAudit|unknown|transferFiles|salaryAudit", legacyHidden: "")
              == [.salaryAudit, .transferFiles])

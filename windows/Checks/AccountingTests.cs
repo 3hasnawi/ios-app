@@ -135,6 +135,28 @@ static class AccountingTests
     }
 
     public static void Run(string dir, Action<bool,string> check){
+        {
+            var path=Path.Combine(dir,"sample-transfers.xlsx");
+            using var workbook=new XLWorkbook();
+            var sheet=workbook.Worksheets.Add("القوائم");
+            string[] headings=["ت","اسم المستلم","المبلغ المدفوع","المصرف","سوفت كود","رقم الايبان"];
+            for(int i=0;i<headings.Length;i++)sheet.Cell(2,i+1).Value=headings[i];
+            for(int i=0;i<3;i++){
+                int r=i+3;string code=i==1?"RAFB":"TEST";
+                sheet.Cell(r,1).Value=i+1;sheet.Cell(r,2).Value="مستفيد تجريبي";sheet.Cell(r,3).Value=100+i;
+                sheet.Cell(r,4).Value="مصرف تجريبي / فرع "+i;sheet.Cell(r,5).Value=code+"IQBA";sheet.Cell(r,6).Value=Iban(code,i+1);
+            }
+            sheet.Cell(7,1).Value="المجموع";sheet.Cell(7,3).Value=303;workbook.SaveAs(path);
+            var rows=A.BankCsvWorkbook.Read(path);
+            var files=A.BankCsvWorkbook.Files(rows,"دافع تجريبي",Iban("TEST",9),"بيان تجريبي",new DateOnly(2026,12,2));
+            var text=System.Text.Encoding.UTF8.GetString(files["TEST-20261202.csv"]);
+            check(rows.Count==3 && files.Count==2 && text.Split("\r\n").Length==3 &&
+                text.Contains("20261202200003|20261202|دافع تجريبي|") && text.EndsWith("|بيان تجريبي|SLEV"),
+                "Excel bank transfers preserve rows, bank grouping, references and remittance text");
+            sheet.Cell(7,3).Value=302;workbook.Save();
+            bool rejected=false;try{A.BankCsvWorkbook.Read(path);}catch(InvalidDataException){rejected=true;}
+            check(rejected,"mismatched workbook total prevents a partial bank export");
+        }
         PayrollRetention(dir,check);
         BookCoverageChecks.Run(check);
         CaseReferenceCycle(dir,check);

@@ -1,0 +1,83 @@
+using System.Globalization;
+using System.IO.Compression;
+using System.Text;
+
+namespace SalaryDesktop.Core;
+
+public sealed record BankCsvPayment(string Beneficiary, long Amount, string Bank, string Bic, string Iban)
+{
+    public string BankCode => Iban.Substring(4, 4);
+}
+
+public static class BankCsvWorkbook
+{
+    static readonly string[][] Headings = [
+        ["اسم المستلم", "اسم المستفيد", "Beneficiary Name"], ["المبلغ المدفوع", "المبلغ", "Amount"],
+        ["المصرف", "اسم المصرف", "Bank"], ["سوفت كود", "سويفت كود", "SWIFT", "BIC", "Receiver BIC"],
+        ["رقم الايبان", "ايبان", "IBAN", "Beneficiary Account"]
+    ];
+    static string Key(string value) => PayrollAnalysis.Normalize(value).Trim().ToLowerInvariant();
+    public static List<BankCsvPayment> Read(string path)
+    {
+        using var file = File.OpenRead(path);
+        if (file.Length > 32 * 1024 * 1024) throw new InvalidDataException("ملف Excel كبير جداً.");
+        using (var archive = new ZipArchive(file, ZipArchiveMode.Read, true))
+            if (archive.Entries.Sum(e => e.Length) > 128 * 1024 * 1024) throw new InvalidDataException("ملف Excel كبير جداً.");
+        file.Position = 0;
+        using var reader = PayrollSpreadsheet.OpenWorkbook(file);
+        var payments = new List<BankCsvPayment>();
+        do {
+            int[]? columns = null;
+            decimal sum = 0;
+            string Cell(int index) => index < reader.FieldCount ? Convert.ToString(reader.GetValue(index), CultureInfo.InvariantCulture)?.Trim() ?? "" : "";
+            InvalidDataException Error(string reason) => new($"ورقة {reader.Name}، الصف {reader.Depth + 1}. {reason}");
+            while (reader.Read()) {
+                var cells = Enumerable.Range(0, reader.FieldCount).Select(Cell).ToArray();
+                if (columns == null) {
+                    var keys = cells.Select(Key).ToArray();
+                    var matches = Headings.Select(aliases => Enumerable.Range(0, keys.Length).Where(i => aliases.Any(a => Key(a) == keys[i])).ToArray()).ToArray();
+                    if (matches.Count(m => m.Length > 0) < 3) continue;
+                    int invalid = Array.FindIndex(matches, m => m.Length != 1);
+                    if (invalid >= 0) throw Error("راجع عنوان عمود «" + Headings[invalid][0] + "».");
+                    columns = matches.Select(m => m[0]).ToArray();
+                    continue;
+                }
+                if (cells.All(string.IsNullOrEmpty)) continue;
+                var values = columns.Select(Cell).ToArray();
+                var amount = PayrollSpreadsheet.ParseMoney(values[1]);
+                if (values[3] == "" && values[4] == "" && cells.Any(c => Key(c) == Key("المجموع") || Key(c) == Key("الاجمالي"))) {
+                    if (amount != sum) throw Error("المجموع لا يطابق مبالغ الحوالات في الورقة.");
+                    continue;
+                }
+                if (!TransferPreparation.SafeField(values[0]) || values[2] == "") throw Error("راجع اسم المستلم والمصرف.");
+                if (amount is null or <= 0 or > 999999999999999m || decimal.Truncate(amount.Value) != amount) throw Error("راجع المبلغ المدفوع بالدينار.");
+                var iban = TransferPreparation.NormalizeAccount(values[4]);
+                var bic = values[3].ToUpperInvariant();
+                if (!TransferPreparation.ValidIban(iban) || !iban.Substring(4, 4).All(char.IsAsciiLetter)) throw Error("رقم IBAN غير صالح.");
+                if (!TransferPreparation.ValidSwift(bic)) throw Error("رمز SWIFT غير صالح.");
+                if (payments.Count >= 100000) throw Error("تجاوز الملف عدد الحوالات المدعوم.");
+                payments.Add(new(values[0], (long)amount.Value, values[2], bic, iban));
+                sum += amount.Value;
+            }
+        } while (reader.NextResult());
+        if (payments.Count == 0) throw new InvalidDataException("لم توجد حوالات تحت عناوين اسم المستلم والمبلغ والمصرف وسوفت كود ورقم الايبان.");
+        return payments;
+    }
+
+    public static Dictionary<string, byte[]> Files(IReadOnlyList<BankCsvPayment> rows, string payer, string account, string information, DateOnly date)
+    {
+        payer = payer.Trim(); information = information.Trim();
+        if (rows.Count == 0 || !TransferPreparation.SafeField(payer) || !TransferPreparation.SafeField(information) || !TransferPreparation.ValidIban(account))
+            throw new InvalidDataException("راجع اسم الجهة الدافعة ورقم IBAN للدافع وبيانات الحوالة.");
+        string day = date.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+        var groups = new Dictionary<string, List<string>>();
+        for (int i = 0; i < rows.Count; i++) {
+            var row = rows[i];
+            if (!groups.TryGetValue(row.BankCode, out var lines)) groups[row.BankCode] = lines = [TransferPreparation.CsvHeader];
+            string prefix = row.BankCode == "RAFB" ? "30000" : "20000";
+            lines.Add(TransferPreparation.BankRow(day + prefix + (i + 1).ToString(CultureInfo.InvariantCulture), day,
+                payer, account, row.Amount, row.Bic, row.Beneficiary, row.Iban, information));
+        }
+        return groups.ToDictionary(g => g.Key + "-" + day + ".csv", g => Encoding.UTF8.GetBytes(string.Join("\r\n", g.Value)));
+    }
+}

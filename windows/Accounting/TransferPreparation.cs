@@ -75,7 +75,7 @@ public static class TransferPreparation
         if (fromIban.Any(c => !char.IsAsciiDigit(c)) || (local is not null && local != fromIban)) return null;
         return fromIban;
     }
-    private static bool SafeField(string value) => !string.IsNullOrEmpty(value) && value.IndexOfAny(['|', '\n', '\r', '"']) < 0;
+    internal static bool SafeField(string value) => !string.IsNullOrEmpty(value) && value.IndexOfAny(['|', '\n', '\r', '"']) < 0;
     public static IReadOnlyList<string> Issues(TransferEntry entity)
     {
         var issues = new List<string>();
@@ -193,6 +193,15 @@ public static class TransferPreparation
         if (!bank.ExecutionMatched) warnings.Add("استقطاعات المصارف لا تطابق ملف جهات التنفيذ أو المطابقة غير مكتملة.");
         return new TransferSnapshot(month, SettingString(snapshot, "bankStatementAccountName"), SettingString(snapshot, "bankStatementIBAN"), entries, warnings);
     }
+    internal const string CsvHeader = "Reference|Value Date|Payer Name|Payer Account|Amount|Currency|Receiver BIC|Beneficiary Name|Beneficiary Account|Remittance Information|Details of Charges";
+    internal static string BankRow(string reference, string day, string payer, string payerAccount, decimal amount,
+        string bic, string beneficiary, string iban, string information)
+    {
+        string[] fields = [reference, day, payer, NormalizeAccount(payerAccount), amount.ToString("0",CultureInfo.InvariantCulture),
+            "IQD", bic.Trim().ToUpperInvariant(), beneficiary, NormalizeAccount(iban), information, "SLEV"];
+        if (fields.Any(x => !SafeField(x))) throw new InvalidDataException("تحتوي بيانات التحويل على رمز غير مسموح.");
+        return string.Join('|', fields);
+    }
     public static byte[] MakeCsv(TransferSnapshot snapshot, TransferGroup group, DateOnly date)
     {
         if (group is not (TransferGroup.Rafidain or TransferGroup.OtherBanks) || snapshot.SourceWarnings.Count != 0 ||
@@ -201,17 +210,14 @@ public static class TransferPreparation
         var entries = snapshot.Entries.Where(x => x.Group == group).ToArray();
         if (entries.Length == 0 || entries.Any(x => Issues(x).Count != 0) || entries.Select(e => e.Id).Distinct(StringComparer.Ordinal).Count() != entries.Length)
             throw new InvalidDataException("راجع حسابات ومبالغ جهات المجموعة قبل التصدير.");
-        const string header = "Reference|Value Date|Payer Name|Payer Account|Amount|Currency|Receiver BIC|Beneficiary Name|Beneficiary Account|Remittance Information|Details of Charges";
+        const string header = CsvHeader;
         var day = date.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
         var rows = new List<string> { header };
         for (var i = 0; i < entries.Length; i++)
         {
             var entry = entries[i]; var account = entry.Account ?? throw new InvalidDataException("حساب المستفيد غير متوفر.");
-            string[] fields = [day + (group == TransferGroup.Rafidain ? "30000" : "20000") + snapshot.ReferenceScope + (i + 1).ToString(CultureInfo.InvariantCulture), day,
-                snapshot.Payer, NormalizeAccount(snapshot.PayerAccount), entry.Amount.ToString("0", CultureInfo.InvariantCulture), "IQD", account.Swift.Trim().ToUpperInvariant(),
-                entry.Beneficiary ?? entry.Title, NormalizeAccount(account.Iban), "استقطاعات " + snapshot.Month, "SLEV"];
-            if (fields.Any(x => !SafeField(x))) throw new InvalidDataException("تحتوي بيانات التحويل على رمز غير مسموح.");
-            rows.Add(string.Join('|', fields));
+            rows.Add(BankRow(day + (group == TransferGroup.Rafidain ? "30000" : "20000") + snapshot.ReferenceScope + (i + 1).ToString(CultureInfo.InvariantCulture),
+                day, snapshot.Payer, snapshot.PayerAccount, entry.Amount, account.Swift, entry.Beneficiary ?? entry.Title, account.Iban, "استقطاعات " + snapshot.Month));
         }
         var output = new UTF8Encoding(false, true).GetBytes(string.Join("\r\n", rows));
         VerifyCsv(output, snapshot, group, date);
@@ -229,7 +235,7 @@ public static class TransferPreparation
             text.Replace("\r\n", "", StringComparison.Ordinal).Contains('\r')) throw new InvalidDataException("فواصل سطور ملف التحويل غير صالحة.");
         var lines = text.Split("\r\n", StringSplitOptions.None);
         var entities = snapshot.Entries.Where(e => e.Group == group).ToArray();
-        const string header = "Reference|Value Date|Payer Name|Payer Account|Amount|Currency|Receiver BIC|Beneficiary Name|Beneficiary Account|Remittance Information|Details of Charges";
+        const string header = CsvHeader;
         if (entities.Length == 0 || lines.Length != entities.Length + 1 || lines[0] != header ||
             entities.Select(e => e.Id).Distinct(StringComparer.Ordinal).Count() != entities.Length || entities.Any(e => Issues(e).Count != 0))
             throw new InvalidDataException("جدول التحويل لا يطابق الجهات المحددة.");

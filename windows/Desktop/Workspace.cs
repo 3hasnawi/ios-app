@@ -11,7 +11,7 @@ public partial class MainWindow
     const string FundingName="المصروفات", CommandName="استقطاعات القيادة", TrustName="أمانات الرواتب", HealthName="الرعاية الصحية", FundName="صندوق الشهداء", AuditName="تدقيق الرواتب", SearchName="البحث الشامل", TransfersName="ملفات التحويل";
     const string TaxName="أمانات ضريبية";
     const string FoodName="شركة عراق الجوال";
-    static readonly string[] WorkPages=[GroupAgencyName,CommandName,TrustName,HealthName,FundName,FoodName,TaxName,LeaveName,AuditName,SearchName,TransfersName];
+    static readonly string[] WorkPages=[GroupAgencyName,CommandName,TrustName,HealthName,FundName,FoodName,TaxName,LeaveName,BankCsvName,AuditName,SearchName,TransfersName];
     const string VarianceName="فروقات المصروفات";
     void OpenExpenseVariance()
     {
@@ -242,6 +242,7 @@ public partial class MainWindow
     async Task WorkPage(string key)
     {
         if(key==SearchName){SearchAll();return;}
+        if(key==BankCsvName){BankCsvDesk();return;}
         if(key==LeaveName){await LeaveDesk();return;}
         if(key==TaxName){await MobileTaxDesk();return;}
         if(store.Active==null){CanvasArea.Children.Add(Text("استورد نسخة احتياطية أو ملف Excel من الإعدادات."));return;}

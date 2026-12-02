@@ -709,7 +709,7 @@ nonisolated final class SheetParser {
 
 /// يربط اسم الورقة بمسارها الفعلي عبر علاقات المصنف، وليس بترتيب ملفات ZIP.
 nonisolated final class WorkbookSheetNames: NSObject, XMLParserDelegate {
-    private var sheetIDs: [String: String] = [:]
+    private var sheetIDs: [(String, String)] = []
     private var paths: [String: String] = [:]
     private var readingRelationships = false
     private static let yearRegex = try? NSRegularExpression(pattern: "(?<![0-9])(?:19|20|21|22)[0-9]{2}(?![0-9])")
@@ -722,7 +722,12 @@ nonisolated final class WorkbookSheetNames: NSObject, XMLParserDelegate {
     }
 
     static func read(archive: Archive, index: CheckedArchive.Index, directory: URL) throws -> [String: String] {
-        guard let workbook = index["xl/workbook.xml"], let relations = index["xl/_rels/workbook.xml.rels"] else { return [:] }
+        let sheets = try ordered(archive: archive, index: index, directory: directory)
+        return Dictionary(sheets.map { ($0.path, $0.name) }, uniquingKeysWith: { _, name in name })
+    }
+
+    static func ordered(archive: Archive, index: CheckedArchive.Index, directory: URL) throws -> [(path: String, name: String)] {
+        guard let workbook = index["xl/workbook.xml"], let relations = index["xl/_rels/workbook.xml.rels"] else { return [] }
         let reader = WorkbookSheetNames()
         for (entry, isRelations) in [(workbook, false), (relations, true)] {
             let file = directory.appendingPathComponent(UUID().uuidString + ".xml")
@@ -735,13 +740,11 @@ nonisolated final class WorkbookSheetNames: NSObject, XMLParserDelegate {
             parser.delegate = reader
             guard parser.parse() else { throw parser.parserError ?? ImportError.cannotOpen("workbook.xml") }
         }
-        var result: [String: String] = [:]
-        for (id, name) in reader.sheetIDs { if let path = reader.paths[id] { result[path] = name } }
-        return result
+        return reader.sheetIDs.compactMap { id, name in reader.paths[id].map { ($0, name) } }
     }
 
     func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName qName: String?, attributes: [String: String] = [:]) {
-        if !readingRelationships, localName(elementName) == "sheet", let id = attributes["r:id"], let name = attributes["name"] { sheetIDs[id] = name }
+        if !readingRelationships, localName(elementName) == "sheet", let id = attributes["r:id"], let name = attributes["name"] { sheetIDs.append((id, name)) }
         if readingRelationships, localName(elementName) == "Relationship", let id = attributes["Id"], let target = attributes["Target"] {
             let path = target.hasPrefix("/") ? String(target.dropFirst()) : "xl/" + target
             let normalized = (path as NSString).standardizingPath
@@ -823,6 +826,7 @@ nonisolated final class WorksheetReader: NSObject, XMLParserDelegate {
     private var fileSize: Double = 1
     private var onProgress: ((Double) -> Void)?
     private var rowsRead = 0
+    private var onRowNumber: ((Int) -> Void)?
     private var invalidCell = false
 
     private init(sharedStrings: [String], onRow: @escaping ([String]) -> Void) {
@@ -832,12 +836,14 @@ nonisolated final class WorksheetReader: NSObject, XMLParserDelegate {
 
     static func read(_ file: URL, sharedStrings: [String], onProgress: ((Double) -> Void)? = nil,
                      transformCell: ((Int, String?, String) -> String)? = nil,
+                     onRowNumber: ((Int) -> Void)? = nil,
                      onRow: @escaping ([String]) -> Void) throws {
         let reader = WorksheetReader(sharedStrings: sharedStrings, onRow: onRow)
         guard let stream = InputStream(url: file) else { throw ImportError.cannotOpen("worksheet") }
         reader.stream = stream
         reader.onProgress = onProgress
         reader.transformCell = transformCell
+        reader.onRowNumber = onRowNumber
         let attributes = try? FileManager.default.attributesOfItem(atPath: file.path)
         reader.fileSize = max(1, (attributes?[.size] as? NSNumber)?.doubleValue ?? 1)
         let parser = XMLParser(stream: stream)
@@ -850,6 +856,7 @@ nonisolated final class WorksheetReader: NSObject, XMLParserDelegate {
                 qualifiedName qName: String?, attributes: [String: String] = [:]) {
         switch localName(elementName) {
         case "row":
+            onRowNumber?(attributes["r"].flatMap(Int.init) ?? rowsRead + 1)
             row = []
             nextColumn = 0
         case "c":

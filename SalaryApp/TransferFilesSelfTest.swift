@@ -680,6 +680,22 @@ import CoreText
         } catch is Failure { throw Failure(errorDescription: "multiple water employees accepted") }
         catch { }
         let exportMidnight = ISO8601DateFormatter().date(from: "2026-12-01T21:00:00Z")!
+        do {
+            let xlsx = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".xlsx")
+            defer { try? FileManager.default.removeItem(at: xlsx) }
+            let titles = ["ت","اسم المستلم","المبلغ المدفوع","المصرف","سوفت كود","رقم الايبان"]
+            let table = ReportSheet(header: "نموذج تجريبي", title: "حوالات تجريبية", columns: titles.enumerated().map {
+                .init(title: $0.element, width: 24, kind: $0.offset == 2 ? .amount : .text)
+            }, rows: [["1","مستفيد تجريبي","","مصرف تجريبي","TESTIQBA",iban],
+                      ["2","مستفيد ثانٍ","","مصرف تجريبي / فرع آخر","TESTIQBA",fakeBeneficiary]],
+               amounts: [100, 200])
+            try XLSXWriter.write(table, to: xlsx)
+            let payments = try BankCSVWorkbook.read(xlsx)
+            let files = try BankCSVWorkbook.files(payments, payer: "جهة تجريبية", account: iban, information: "بيان تجريبي", date: exportMidnight)
+            let csv = String(decoding: files["TEST-20261202.csv"] ?? Data(), as: UTF8.self)
+            try check(payments.count == 2 && files.count == 1 && csv.components(separatedBy: "\r\n").count == 3 && csv.hasSuffix("|بيان تجريبي|SLEV"),
+                      "import the beneficiary workbook and export CSV by bank")
+        }
         for (instant, day) in [(exportMidnight.addingTimeInterval(-1), "20261201"), (exportMidnight, "20261202")] {
             let exported = try TransferRules.csv([item, secondItem], category: .rafidain, month: group.month, payer: "دافع وهمي", payerIBAN: iban, date: instant)
             let rows = String(decoding: exported, as: UTF8.self).components(separatedBy: "\r\n").dropFirst()
