@@ -36,6 +36,10 @@ targets:
       properties:
         NSSupportsLiveActivities: true
         CFBundleDisplayName: الرواتب
+        UIApplicationShortcutItems:
+          - UIApplicationShortcutItemType: com.example.SalaryApp.scanBackupQR
+            UIApplicationShortcutItemTitle: QR
+            UIApplicationShortcutItemIconSymbolName: qrcode.viewfinder
         CFBundleURLTypes:
           - CFBundleURLSchemes: [msauth.com.example.SalaryApp]
           - CFBundleURLSchemes: [payroll-transfer]

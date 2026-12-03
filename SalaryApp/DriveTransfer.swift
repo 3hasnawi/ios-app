@@ -577,6 +577,13 @@ final class DriveTransfer: NSObject, @preconcurrency URLSessionDownloadDelegate,
 }
 
 final class DriveAppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let configuration = UISceneConfiguration(name: nil, sessionRole: session.role)
+        configuration.delegateClass = BackupShortcutSceneDelegate.self
+        return configuration
+    }
+
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
                      completionHandler: @escaping () -> Void) {
         guard identifier == DriveTransfer.sessionID else { completionHandler(); return }

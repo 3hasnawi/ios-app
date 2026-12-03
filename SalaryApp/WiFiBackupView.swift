@@ -79,6 +79,7 @@ private struct BackupQRScanner: UIViewControllerRepresentable {
 
 struct WiFiBackupView: View {
     let operation: BackupOperation
+    var scanRequest = 0
     @State private var status = ""
     @Environment(\.scenePhase) private var scenePhase
     @State private var canRetry = false
@@ -116,8 +117,9 @@ struct WiFiBackupView: View {
             Spacer()
         }
         .padding().navigationTitle(tr("عبر الواي فاي", "Via Wi-Fi"))
-        .task {
-            guard code == nil else { return }
+        .task(id: scanRequest) {
+            guard !working, prepared == nil, !confirming, code == nil || scanRequest != 0 else { return }
+            if code != nil { code = nil }
             await enableCamera()
         }
         .task(id: code) { if let code { await transfer(code) } }
