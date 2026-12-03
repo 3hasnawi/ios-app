@@ -38,17 +38,17 @@ public partial class MainWindow
     Window? wifiDialog;
     bool wifiInstalling;
 
-    void OpenWiFiBackup(bool send)
+    void OpenWiFiBackup(bool send, Window? quickWindow = null)
     {
         if(wifiDialog!=null){
-            if(!wifiInstalling){wifiDialog.Show();wifiDialog.Activate();}
+            if(!wifiInstalling && (wifiDialog != quickBackup || wifiDialog.IsVisible)){wifiDialog.Show();wifiDialog.Activate();}
             return;
         }
         if(busy || syncing)return;
         var addresses=WiFiAddresses().ToArray();
-        if(addresses.Length==0){DeskMessage.Show(this,"اربط الحاسبة والآيفون بنفس الراوتر باستخدام الواي فاي أو الكيبل.","عبر الواي فاي");return;}
+        if(addresses.Length==0){quickWindow?.Close();DeskMessage.Show(this,"اربط الحاسبة والآيفون بنفس الراوتر باستخدام الواي فاي أو الكيبل.","عبر الواي فاي");return;}
         var panel=Column();
-        var window=new Window{Owner=this,Title=send?"رفع نسخة عبر الواي فاي":"استيراد نسخة عبر الواي فاي",Content=Box(panel),
+        var window=quickWindow ?? new Window{Owner=this,Title=send?"رفع نسخة عبر الواي فاي":"استيراد نسخة عبر الواي فاي",Content=Box(panel),
             FlowDirection=FlowDirection.RightToLeft,WindowStartupLocation=WindowStartupLocation.CenterOwner,
             Width=470,SizeToContent=SizeToContent.Height,MaxHeight=SystemParameters.WorkArea.Height};
         wifiDialog=window;
@@ -70,6 +70,16 @@ public partial class MainWindow
             bool paired=false;
             var token=stop.Token;
             start.Visibility=Visibility.Collapsed;address.IsEnabled=false;
+            if(quickWindow!=null){
+                var preparing=Text("تجهيز النسخة…",14);
+                preparing.TextAlignment=TextAlignment.Center;
+                var surface=Box(preparing);
+                surface.Margin=new Thickness(0);
+                window.Height=window.ActualHeight;
+                window.SizeToContent=SizeToContent.Manual;
+                window.Content=surface;
+                InterfaceMotion.Reveal(surface);
+            }
             var temp=Path.Combine(Path.GetTempPath(),"payroll-wifi-"+Guid.NewGuid().ToString("N")+".zip");
             try{
                 var ip=((WiFiAddress)address.SelectedItem).IP;
@@ -86,10 +96,16 @@ public partial class MainWindow
                     using var stream=new MemoryStream(png);
                     var bitmap=new BitmapImage();
                     bitmap.BeginInit();bitmap.CacheOption=BitmapCacheOption.OnLoad;bitmap.StreamSource=stream;bitmap.EndInit();bitmap.Freeze();
+                    if(closed || token.IsCancellationRequested)return;
                     picture.Source=bitmap;picture.Visibility=Visibility.Visible;
+                    if(quickWindow!=null){
+                        panel.Children.Remove(picture);
+                        ShowQuickPairingCode(window,picture);
+                    }
                     activity.Report("بانتظار اقتران الآيفون عبر الواي فاي…");
                     status.Text=send?"على الآيفون اختر «استيراد نسخة ← عبر الواي فاي» وامسح الرمز خلال 5 دقائق.":"على الآيفون اختر «رفع نسخة ← عبر الواي فاي» وامسح الرمز خلال 5 دقائق.";
                 },(done,total)=>{
+                    if(closed || token.IsCancellationRequested)return;
                     if(!paired){paired=true;window.Hide();}
                     picture.Visibility=Visibility.Collapsed;
                     status.Text=DisplayNumerals.Format($"{(send?"إرسال":"استلام")} النسخة · {done/1048576d:N1} من {total/1048576d:N1} ميغابايت");
@@ -126,6 +142,7 @@ public partial class MainWindow
                 try{File.Delete(temp);}catch(IOException ex){Debug.WriteLine(ex);}
                 running=false;syncing=false;transferActivity=null;
                 if(closed)stop.Dispose();
+                else if(quickWindow!=null)window.Close();
                 else if(!window.IsVisible)window.Close();
                 else{start.Visibility=Visibility.Visible;address.IsEnabled=true;}
             }
@@ -135,8 +152,10 @@ public partial class MainWindow
         watch.Tick+=(_,_)=>{if(((App)Application.Current).DeviceLock.SyncLocked && !wifiInstalling)window.Close();};
         window.Closing+=(_,e)=>{if(wifiInstalling)e.Cancel=true;};
         window.Closed+=(_,_)=>{closed=true;wifiDialog=null;watch.Stop();stop.Cancel();if(!running)stop.Dispose();};
+        watch.Start();
+        if(quickWindow!=null){_=Run();return;}
         if(addresses.Length==1)window.ContentRendered+=async (_,_)=>await Run();
-        watch.Start();window.Show();
+        window.Show();
     }
 
     static async Task RunWiFiHost(string ip,bool send,string path,CancellationToken token,Action<byte[]> ready,Action<long,long> report)
