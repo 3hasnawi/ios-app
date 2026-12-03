@@ -248,20 +248,19 @@ do {
     attachmentTemplate.attachments = "المرفقات: FIRSTITEM\r\nSECONDITEM"
     let attachmentText = attachmentTemplate.attachmentParagraph!
     precondition(attachmentText == "المرفقات:\nFIRSTITEM\nSECONDITEM")
-    let attachmentBlocks = blocks.map { block -> TransferWordDocument.Block in
-        if case .paragraph(var p) = block, p.text.hasPrefix("المرفقات:") {
-            p.text = attachmentText
-            return .paragraph(p)
-        }
-        return block
-    }
+    var attachmentBlocks = Array(blocks.prefix(4))
+    attachmentBlocks.append(.paragraph(.init(text: "تجدون القائمتين مرفقتين.")))
+    attachmentBlocks.append(.paragraph(.init(text: attachmentText)))
+    attachmentBlocks.append(contentsOf: blocks.suffix(2))
     let attachmentURL = directory.appendingPathComponent("attachments.pdf")
     try TransferAdaptivePDF.write(blocks: attachmentBlocks, destination: attachmentURL, sakkalBold: nil, group: false)
     let pdf = PDFDocument(url: attachmentURL)!
+    precondition(pdf.pageCount == 1)
     let page = pdf.page(at: 0)!
     let firstItem = pdf.findString("FIRSTITEM", withOptions: []).first!
     let secondItem = pdf.findString("SECONDITEM", withOptions: []).first!
-    precondition(firstItem.bounds(for: page).midY > secondItem.bounds(for: page).midY)
+    let firstY = firstItem.bounds(for: page).midY, secondY = secondItem.bounds(for: page).midY
+    precondition(firstY > secondY, "Attachment lines must descend the page: \(firstY), \(secondY)")
     for signed in ["", "+٢,٤٥٠", "−٢,٤٥٠"] {
         let total = signed.isEmpty ? "٢٥٣,١٩٠,٩١٥" : (signed.hasPrefix("+") ? "٢٥٣,١٩٣,٣٦٥" : "٢٥٣,١٨٨,٤٦٥")
         var headers = ["مبلغ نسبة ٥٪", "مبلغ نسبة ١٢٪"]
