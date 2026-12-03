@@ -69,6 +69,6 @@ struct TransferAccountLinkPicker: View {
         } message: { Text(entity.payrollRecipient == nil ? tr("سيبحث التطبيق مجدداً عن حساب مطابق لاسم جهة الاستقطاع.", "The app will again look for an account matching the deduction entity name.") : tr("سيحتاج بند الرواتب إلى اختيار حساب من جديد.", "The payroll item will need an account selected again.")) }
         .alert(tr("تعذّر حفظ الربط", "Could not save link"), isPresented: $error) {
             Button(tr("حسناً", "OK"), role: .cancel) { }
-        } message: { Text(tr("تحقق من انتهاء الاستيراد أو النسخ، ثم أعد فتح ملفات التحويل وحاول مجدداً.", "Wait for any import or backup to finish, reopen transfer files, and try again.")) }
+        } message: { Text(tr("تحقق من انتهاء الاستيراد أو النسخ، ثم أعد فتح «تحويلات مالية» وحاول مجدداً.", "Wait for any import or backup to finish, reopen Financial transfers, and try again.")) }
     }
 }

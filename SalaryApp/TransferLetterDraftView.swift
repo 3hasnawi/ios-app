@@ -183,7 +183,7 @@ struct TransferLetterDraftView: View {
                     Text(tr("يُطابق رقم حساب المستفيد في الكتاب مع حساب الجهة المحفوظ قبل المعاينة.", "The beneficiary account in the letter is checked against the saved entity account before preview."))
                         .font(.footnote).foregroundStyle(.secondary)
                 }
-                if !current { Text(tr("تغيّرت البيانات؛ ارجع إلى ملفات التحويل لإعادة التحميل.", "Data changed; return to transfer files to reload.")).foregroundStyle(.orange) }
+                if !current { Text(tr("تغيّرت البيانات؛ ارجع إلى «تحويلات مالية» لإعادة التحميل.", "Data changed; return to Financial transfers to reload.")).foregroundStyle(.orange) }
                 Button(tr("معاينة مسودة PDF", "Preview PDF draft"), systemImage: "doc.text.magnifyingglass") { prepareWord() }
                     .disabled(!current || references.isEmpty || !TransferRules.validIBAN(payerIBAN) || working || (kind.requiresEntity && selectedEntity == nil) || (kind == .contracts && preparedFigures.contractTotal == nil))
             } footer: { Text(tr("راجع البيانات والتواقيع وعدد الصفحات في المعاينة قبل تصدير الكتاب.", "Review the details, signatures and pages in the preview before exporting the letter.")) }
@@ -272,7 +272,7 @@ struct TransferLetterDraftView: View {
             if rebuildPreviewAfterEdit {
                 rebuildPreviewAfterEdit = false
                 if current { prepareWord() }
-                else { error = tr("تغيّرت البيانات؛ أعد فتح ملفات التحويل قبل تحديث المعاينة.", "Data changed; reopen transfer files before refreshing the preview.") }
+                else { error = tr("تغيّرت البيانات؛ أعد فتح «تحويلات مالية» قبل تحديث المعاينة.", "Data changed; reopen Financial transfers before refreshing the preview.") }
             }
         }) {
             NavigationStack {

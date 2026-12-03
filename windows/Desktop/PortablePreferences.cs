@@ -35,7 +35,7 @@ public partial class MainWindow
                 try { legacy = JsonSerializer.Deserialize<List<string>>(File.ReadAllText(oldPins)); }
                 catch(JsonException) { /* الاحتفاظ بالملف القديم مع عرض الاختصارات الافتراضية. */ }
                 if(legacy!=null){
-                    pins = legacy.Select(name=>name=="المصروفات والتمويل"?FundingName:name).Where(PinIds.ContainsKey).Distinct().ToList();
+                    pins = legacy.Select(name=>name switch { "المصروفات والتمويل"=>FundingName, "ملفات التحويل" or "التحويلات"=>TransfersName, _=>name }).Where(PinIds.ContainsKey).Distinct().ToList();
                     migration["homePinnedWorkItems"] = string.Join("|",pins.Select(p=>PinIds[p]));
                 }
             }

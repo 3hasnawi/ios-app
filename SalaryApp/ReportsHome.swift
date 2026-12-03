@@ -141,7 +141,7 @@ struct ReportsView: View {
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if let month {
-                        Button(tr("ملفات التحويل", "Transfer files"), systemImage: "arrow.left.arrow.right") {
+                        Button(WorkReport.transferFiles.title, systemImage: "arrow.left.arrow.right") {
                             monthName = month.name
                             open(.transferFiles)
                         }

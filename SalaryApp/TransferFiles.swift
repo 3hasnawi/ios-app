@@ -499,7 +499,7 @@ struct TransferFilesView: View {
         .navigationDestination(isPresented: $reviewingDifferences) {
             if let key = calculationKey, let figures { coverageDetail(key, figures) }
         }
-        .navigationTitle(tr("ملفات التحويل", "Transfer files"))
+        .navigationTitle(WorkReport.transferFiles.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -700,11 +700,11 @@ private struct TransferCategoryView: View {
                 if category == .rafidain || category == .otherBanks {
                     LabeledContent(tr("الجهة الدافعة", "Payer"), value: payerName.isEmpty ? tr("غير محددة", "Not set") : payerName)
                     if !payerIBAN.isEmpty { LabeledContent("IBAN", value: payerIBAN).privacySensitive() }
-                    if !sourceIsCurrent { Text(tr("تغيّرت البيانات؛ ارجع إلى قائمة ملفات التحويل لإعادة تحميلها.", "Data changed; return to transfer files to reload.")).foregroundStyle(.orange) }
+                    if !sourceIsCurrent { Text(tr("تغيّرت البيانات؛ ارجع إلى قائمة «تحويلات مالية» لإعادة تحميلها.", "Data changed; return to Financial transfers to reload.")).foregroundStyle(.orange) }
                     if !payrollComplete { Text(figuresError ?? tr("تعذّر تحميل استقطاعات الرواتب للشهر المختار.", "Could not load payroll deductions for the selected month.")).foregroundStyle(.orange) }
-                    if !TransferRules.safeField(payerName) { Text(tr("أدخل اسم الجهة الدافعة من إعدادات ملفات التحويل.", "Enter the payer name in transfer settings.")).foregroundStyle(.orange) }
-                    if !TransferRules.validIBAN(payerIBAN) { Text(tr("أدخل IBAN صالحاً للجهة الدافعة من إعدادات ملفات التحويل.", "Enter a valid payer IBAN in transfer settings.")).foregroundStyle(.orange) }
-                    if unresolvedCount > 0 { Text(tr("\(Num.format(unresolvedCount)) جهة لم يُحدد مصرفها؛ ارجع إلى قسم الجهات غير المصنفة في صفحة ملفات التحويل قبل التصدير.", "\(unresolvedCount) entities have no determined bank; return to the unclassified entities section in transfer files before export.")).foregroundStyle(.orange) }
+                    if !TransferRules.safeField(payerName) { Text(tr("أدخل اسم الجهة الدافعة من إعدادات «تحويلات مالية».", "Enter the payer name in Financial transfers settings.")).foregroundStyle(.orange) }
+                    if !TransferRules.validIBAN(payerIBAN) { Text(tr("أدخل IBAN صالحاً للجهة الدافعة من إعدادات «تحويلات مالية».", "Enter a valid payer IBAN in Financial transfers settings.")).foregroundStyle(.orange) }
+                    if unresolvedCount > 0 { Text(tr("\(Num.format(unresolvedCount)) جهة لم يُحدد مصرفها؛ ارجع إلى قسم الجهات غير المصنفة في صفحة «تحويلات مالية» قبل التصدير.", "\(unresolvedCount) entities have no determined bank; return to the unclassified entities section in Financial transfers before export.")).foregroundStyle(.orange) }
                 }
             }
             if !splitActive && sourceIsCurrent && category != .unresolved {
@@ -712,7 +712,7 @@ private struct TransferCategoryView: View {
             }
             if category == .anbar {
                 if !sourceIsCurrent {
-                    Section { Text(tr("تغيّرت البيانات؛ ارجع إلى ملفات التحويل لإعادة التحميل.", "Data changed; return to transfer files to reload.")).foregroundStyle(.orange) }
+                    Section { Text(tr("تغيّرت البيانات؛ ارجع إلى «تحويلات مالية» لإعادة التحميل.", "Data changed; return to Financial transfers to reload.")).foregroundStyle(.orange) }
                 }
                 if let context = anbarContext {
                     anbarBooks(context)

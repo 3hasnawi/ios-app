@@ -36,7 +36,7 @@ public partial class MainWindow : Window
     private static readonly (string Name,string Icon,string Filled)[] Sections=[
         ("الرئيسية",FluentIcons.Home,FluentIcons.HomeFilled),
         (DeductionsName,FluentIcons.TextBulletListLtr,FluentIcons.TextBulletListLtrFilled),
-        ("التحويلات",FluentIcons.ArrowSwap,FluentIcons.ArrowSwapFilled),
+        (TransfersName,FluentIcons.ArrowSwap,FluentIcons.ArrowSwapFilled),
         ("كشف البنك",FluentIcons.BuildingBank,FluentIcons.BuildingBankFilled),
         (ArchiveName,FluentIcons.FolderOpen,FluentIcons.FolderOpenFilled),
         (DirectoryName,FluentIcons.Payment,FluentIcons.PaymentFilled)];
@@ -238,7 +238,7 @@ public partial class MainWindow : Window
     {
         if(name==VarianceName){OpenExpenseVariance();return;}
         if(name==FundingName){workPageLoad=OpenExpenses();return;}
-        if(name is "التحويلات" or TransfersName)name=CurrentTransfers;
+        if(name is TransfersName or "التحويلات" or "ملفات التحويل")name=CurrentTransfers;
         if(name is DeductionsName or EmployeePage or HistoryPage)name=AgencyPage;
         LedgerPeriodHeader.Visibility=name==AgencyPage?Visibility.Visible:Visibility.Collapsed;
         Period.Visibility=name==AgencyPage?Visibility.Collapsed:Visibility.Visible;
@@ -247,12 +247,12 @@ public partial class MainWindow : Window
         else if(page!=name && !goingBack)pageHistory.Push(page);
         subpageBack=null;UpdateBackButton();
         query?.Cancel();generation++;debounce.Stop();page=name;
-        PageTitle.Text=name switch{AgencyPage=>DeductionsName,TransfersName=>"التحويلات",DirectoryName=>DirectoryTitle,_=>name};CanvasArea.Children.Clear();grid=null;
+        PageTitle.Text=name switch{AgencyPage=>DeductionsName,CurrentTransfers or DeferredTransfers=>TransfersName,DirectoryName=>DirectoryTitle,_=>name};CanvasArea.Children.Clear();grid=null;
         bool fitViewport=name is "الرئيسية" or "الإعدادات" or AgencyPage;
         CanvasArea.MinWidth=fitViewport?0:628;
         CanvasArea.MinHeight=fitViewport?0:400;
         UpdateTransferTabs(name);
-        string active=name switch{AgencyPage=>DeductionsName,TransfersName or CurrentTransfers or DeferredTransfers or RefundTransfers or CustomBooks=>"التحويلات",_=>name};
+        string active=name switch{AgencyPage=>DeductionsName,TransfersName or CurrentTransfers or DeferredTransfers or RefundTransfers or CustomBooks=>TransfersName,_=>name};
         foreach(var button in Nav.Children.OfType<Button>().Append(SettingsShortcut)){
             bool current=Equals(button.Content,active);
             button.Style=(Style)FindResource(current?"CurrentNavigationRow":"NavigationRow");
@@ -609,7 +609,7 @@ public partial class MainWindow : Window
             if(SelectedMonth!=month)throw new InvalidDataException("تعذر تغيير شهر العمل.");
             await workPageLoad;
         }
-        foreach(var (name,file) in new[]{("الرئيسية","home"),(DeductionsName,"deductions"),(EmployeePage,"employee-search"),("التحويلات","transfers"),("كشف البنك","bank"),("الإعدادات","settings"),(ArchiveName,"archive"),(CurrentTransfers,"transfer-files"),(FundingName,"funding"),(AuditName,"audit"),(SearchName,"search"),("إعادة المبالغ","refunds"),(TrustName,"trusts"),(DeferredTransfers,"deferred-transfers"),(HealthName,"health"),(FundName,"fund"),(FoodName,"food")}){
+        foreach(var (name,file) in new[]{("الرئيسية","home"),(DeductionsName,"deductions"),(EmployeePage,"employee-search"),(TransfersName,"transfers"),("كشف البنك","bank"),("الإعدادات","settings"),(ArchiveName,"archive"),(CurrentTransfers,"transfer-files"),(FundingName,"funding"),(AuditName,"audit"),(SearchName,"search"),("إعادة المبالغ","refunds"),(TrustName,"trusts"),(DeferredTransfers,"deferred-transfers"),(HealthName,"health"),(FundName,"fund"),(FoodName,"food")}){
             if(name==DeductionsName){
                 var order=Nav.Children.OfType<Button>().Select(AutomationProperties.GetName).ToList();
                 if(order.Contains("الإعدادات") || order.Last()!=DirectoryName || order[^2]!=ArchiveName || order.IndexOf(DeductionsName)!=1)throw new InvalidDataException("ترتيب قسم الاستقطاعات غير صحيح.");
@@ -702,7 +702,7 @@ public partial class MainWindow : Window
                     OpenEmployee(picked);
                     if(dialogError!=null)throw dialogError;
                 });
-            }else if(name=="التحويلات"){
+            }else if(name==TransfersName){
                 Click(Nav,name);await workPageLoad;
                 var names=Controls<Button>(TransferTabs).Select(AutomationProperties.GetName).ToArray();
                 if(page!=CurrentTransfers||!names.SequenceEqual(new[]{CurrentTransfers,DeferredTransfers,RefundTransfers,CustomBooks})||!Controls<DataGrid>(CanvasArea).Any())throw new InvalidDataException("لم تفتح الدفعة الشاملة مع جدول الشهر وتبويبات التحويلات.");

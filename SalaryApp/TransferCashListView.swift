@@ -17,7 +17,7 @@ struct TransferCashListView: View {
     var body: some View {
         List {
             if !sourceIsCurrent {
-                Text(tr("تغيّرت بيانات الشهر؛ ارجع إلى ملفات التحويل لإعادة التحميل.", "The month's data changed; return to transfer files to reload."))
+                Text(tr("تغيّرت بيانات الشهر؛ ارجع إلى «تحويلات مالية» لإعادة التحميل.", "The month's data changed; return to Financial transfers to reload."))
                     .foregroundStyle(.orange)
             } else if let list {
                 Section {

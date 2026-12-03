@@ -7,7 +7,7 @@ extension WorkReport {
         case .leavePayments: tr("الإجازات المتراكمة", "Accumulated leave")
         case .archive: tr("الأرشيف", "Archive")
         case .reports: tr("التقارير", "Reports")
-        case .transferFiles: tr("ملفات التحويل", "Transfer files")
+        case .transferFiles: tr("تحويلات مالية", "Financial transfers")
         case .deductionAudit: tr("تدقيق الاستقطاعات", "Deduction audit")
         case .salaryAudit: tr("تدقيق الرواتب", "Payroll audit")
         case .salaryTrust: tr("أمانات الرواتب", "Salary trust")

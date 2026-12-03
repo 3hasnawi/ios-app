@@ -43,7 +43,7 @@ struct ContractNominalReviewView: View {
                 Text(error).foregroundStyle(.red)
             } else if let rows {
                 Section {
-                    if rows.count != expected { Text(tr("تغيّر عدد السجلات؛ أعد فتح ملفات التحويل.", "The record count changed; reopen transfer files.")).foregroundStyle(.orange) }
+                    if rows.count != expected { Text(tr("تغيّر عدد السجلات؛ أعد فتح «تحويلات مالية».", "The record count changed; reopen Financial transfers.")).foregroundStyle(.orange) }
                     if rows.isEmpty { Text(tr("لم تُعثر على سجلات ناقصة.", "No missing records found.")).foregroundStyle(.secondary) }
                     ForEach(rows) { row in
                         VStack(alignment: .leading, spacing: 5) {

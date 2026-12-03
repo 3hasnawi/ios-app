@@ -63,9 +63,9 @@ struct TransferCompanyLetterView: View {
                 ForEach(customWarnings(currentCustomization), id: \.self) { warning in
                     Label(warning, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange)
                 }
-                if references.isEmpty { Text(tr("استورد حزمة مراجع الكتب من صفحة ملفات التحويل.", "Import the letter reference package from transfer files.")).font(.footnote).foregroundStyle(.secondary) }
-                if !TransferRules.validIBAN(payerIBAN) { Text(tr("أدخل IBAN الجهة الدافعة من إعدادات ملفات التحويل.", "Enter the payer IBAN in transfer settings.")).font(.footnote).foregroundStyle(.secondary) }
-                if !sourceIsCurrent { Text(tr("تغيّرت البيانات؛ ارجع إلى ملفات التحويل لإعادة التحميل.", "Data changed; return to transfer files to reload.")).font(.footnote).foregroundStyle(.orange) }
+                if references.isEmpty { Text(tr("استورد حزمة مراجع الكتب من صفحة «تحويلات مالية».", "Import the letter reference package from Financial transfers.")).font(.footnote).foregroundStyle(.secondary) }
+                if !TransferRules.validIBAN(payerIBAN) { Text(tr("أدخل IBAN الجهة الدافعة من إعدادات «تحويلات مالية».", "Enter the payer IBAN in Financial transfers settings.")).font(.footnote).foregroundStyle(.secondary) }
+                if !sourceIsCurrent { Text(tr("تغيّرت البيانات؛ ارجع إلى «تحويلات مالية» لإعادة التحميل.", "Data changed; return to Financial transfers to reload.")).font(.footnote).foregroundStyle(.orange) }
                 Text(tr("اضبط بيانات الكتاب من التخصيص، ثم راجع المعاينة قبل تصدير PDF.", "Customize the letter details, then review the preview before exporting the PDF.")).font(.footnote).foregroundStyle(.secondary)
             }
         }
@@ -96,7 +96,7 @@ struct TransferCompanyLetterView: View {
             if rebuildPreviewAfterEdit {
                 rebuildPreviewAfterEdit = false
                 if sourceIsCurrent { prepareWord() }
-                else { error = tr("تغيّرت البيانات؛ أعد فتح ملفات التحويل قبل تحديث المعاينة.", "Data changed; reopen transfer files before refreshing the preview.") }
+                else { error = tr("تغيّرت البيانات؛ أعد فتح «تحويلات مالية» قبل تحديث المعاينة.", "Data changed; reopen Financial transfers before refreshing the preview.") }
             }
         }) {
             NavigationStack {

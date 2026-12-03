@@ -8,7 +8,7 @@ using A=SalaryDesktop.Core;
 namespace AnbarPayroll.Desktop;
 public partial class MainWindow
 {
-    const string FundingName="المصروفات", CommandName="استقطاعات القيادة", TrustName="أمانات الرواتب", HealthName="الرعاية الصحية", FundName="صندوق الشهداء", AuditName="تدقيق الرواتب", SearchName="البحث الشامل", TransfersName="ملفات التحويل";
+    const string FundingName="المصروفات", CommandName="استقطاعات القيادة", TrustName="أمانات الرواتب", HealthName="الرعاية الصحية", FundName="صندوق الشهداء", AuditName="تدقيق الرواتب", SearchName="البحث الشامل", TransfersName="تحويلات مالية";
     const string TaxName="أمانات ضريبية";
     const string FoodName="شركة عراق الجوال";
     static readonly string[] WorkPages=[GroupAgencyName,CommandName,TrustName,HealthName,FundName,FoodName,TaxName,LeaveName,BankCsvName,AuditName,SearchName,TransfersName];

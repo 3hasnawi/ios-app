@@ -597,9 +597,9 @@ final class NavigationTests: XCTestCase {
             wait(app.navigationBars["التقارير"], "التقارير")
             wait(element("reportsMonthMenu"), "زر شهر التقارير")
             let transfers = element("transferFilesButton")
-            if wait(transfers, "زر ملفات التحويل في التقارير") {
+            if wait(transfers, "زر تحويلات مالية في التقارير") {
                 transfers.tap()
-                wait(app.navigationBars["ملفات التحويل"], "ملفات التحويل")
+                wait(app.navigationBars["تحويلات مالية"], "تحويلات مالية")
                 app.navigationBars.buttons.element(boundBy: 0).tap()
             }
             let expenses = element("fundingExpensesCard")
@@ -622,7 +622,7 @@ final class NavigationTests: XCTestCase {
             if wait(card, "بطاقة جهات التنفيذ") {
                 card.tap()
                 wait(app.navigationBars["جهات التنفيذ"], "صفحة جهات التنفيذ")
-                if element("transferFilesButton").isHittable { issue("زر ملفات التحويل لا يزال في جهات التنفيذ") }
+                if element("transferFilesButton").isHittable { issue("زر تحويلات مالية لا يزال في جهات التنفيذ") }
                 let row = element("reportGroup")
                 if wait(row, "قائمة الجهات") {
                     row.tap()

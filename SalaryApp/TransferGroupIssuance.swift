@@ -172,7 +172,7 @@ struct TransferGroupIssuanceSection: View {
     }
     @ViewBuilder private var statusContent: some View {
         if !current {
-            Text(tr("تغيّرت بيانات الشهر؛ أعد فتح ملفات التحويل.", "Month data changed; reopen transfer files.")).foregroundStyle(.orange)
+            Text(tr("تغيّرت بيانات الشهر؛ أعد فتح «تحويلات مالية».", "Month data changed; reopen Financial transfers.")).foregroundStyle(.orange)
         } else if checking {
             ProgressView(tr("تدقيق المجموعة", "Checking group"))
         } else if let error {

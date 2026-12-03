@@ -147,10 +147,10 @@
   <Button x:Name="UpdateNotice" DockPanel.Dock="Top" Visibility="Collapsed" Click="OpenUpdate" HorizontalContentAlignment="Center" Margin="8,4" Background="{DynamicResource SystemFillColorSuccessBackgroundBrush}"/>
   <Grid x:Name="TransferRail" SizeChanged="TransferRailResized" DockPanel.Dock="Top" Margin="10,6,10,0" Visibility="Collapsed">
     <Grid.ColumnDefinitions><ColumnDefinition Width="1.1*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-    <UniformGrid x:Name="TransferTabs" Rows="1" HorizontalAlignment="Left" AutomationProperties.Name="أقسام التحويلات"/>
+    <UniformGrid x:Name="TransferTabs" Rows="1" HorizontalAlignment="Left" AutomationProperties.Name="تبويبات قسم تحويلات مالية"/>
     <DockPanel Grid.Column="1" HorizontalAlignment="Right">
       <StackPanel x:Name="TransferIcons" DockPanel.Dock="Right" Orientation="Horizontal"/>
-      <UniformGrid x:Name="TransferActions" Rows="1" AutomationProperties.Name="أوامر قسم التحويلات"/>
+      <UniformGrid x:Name="TransferActions" Rows="1" AutomationProperties.Name="أوامر قسم تحويلات مالية"/>
     </DockPanel>
   </Grid>
   <Grid>
