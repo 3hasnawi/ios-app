@@ -43,7 +43,7 @@ jobs:
         timeout-minutes: 2
         run: dotnet run --project windows/DeviceLockChecks/DeviceLockChecks.csproj
       - name: Render a fictional payslip and verify scanned PDF pages
-        if: inputs.backup_exchange_only != true
+        if: "!cancelled() && inputs.backup_exchange_only != true"
         run: dotnet run --project windows/DocumentChecks -- "$env:RUNNER_TEMP/refund-pdfs"
       - name: Verify accounting cycles and export the same inputs for Apple
         if: inputs.backup_exchange_only != true

@@ -93,7 +93,9 @@ nonisolated enum ArchivePageReader {
                         let area = CGRect(x:cell.x,y:height - cell.y - cell.height,width:cell.width,height:cell.height)
                         if let text = nativePage.selection(for:area.applying(transform.inverted()))?.string { add(text) }
                     }
-                    let modes = cell.width > 2 * cell.height ? [PSM_SINGLE_BLOCK, PSM_RAW_LINE] : [PSM_SINGLE_BLOCK]
+                    // رأس C في الحزمة لا يسمّي نمط السطر الخام (13) الذي يدعمه محرك Tesseract 4.
+                    let rawLine = TessPageSegMode(rawValue:13)
+                    let modes = cell.width > 2 * cell.height ? [PSM_SINGLE_BLOCK, rawLine] : [PSM_SINGLE_BLOCK]
                     for mode in modes {
                         TessBaseAPISetPageSegMode(engine,mode)
                         TessBaseAPISetRectangle(engine,Int32(cell.x),Int32(cell.y),Int32(cell.width),Int32(cell.height))
