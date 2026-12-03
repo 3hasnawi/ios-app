@@ -20,7 +20,8 @@ nonisolated enum EntityDeductionPDF {
     private static let amountFont = ReportFont.bold(11)
 
     static func dataFont(_ column: ReportSheet.Column, sheet: ReportSheet) -> UIFont {
-        if sheet.deductionList { return nameFont }
+        if sheet.deductionList || (sheet.fitMonthlyTrustRows && column.kind == .text &&
+            ["الرتبة", "Rank", "الاسم الكامل", "Full name"].contains(column.title)) { return nameFont }
         switch column.kind {
         case .serial: return amountFont
         case .amount: return amountFont
@@ -55,6 +56,59 @@ nonisolated enum EntityDeductionPDF {
     }
     private static func isName(_ column: ReportSheet.Column) -> Bool { column.title.contains("الاسم") || column.title.hasPrefix("اسم") }
 
+    /// Measure the same shaped text and fonts used to print the monthly statement.
+    private static func monthlyWidths(_ sheet: ReportSheet, tableWidth: CGFloat) throws -> [CGFloat] {
+        func width(_ value: String, _ font: UIFont) -> CGFloat {
+            let text = NSAttributedString(string: value, attributes: [
+                .font: font, NSAttributedString.Key(kCTParagraphStyleAttributeName as String): PDFText.rtl
+            ])
+            let line = CTLineCreateWithAttributedString(text)
+            return ceil(CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))) + 9
+        }
+        var widths = sheet.columns.map { width($0.title, headingFont) }
+        var typical = widths, longest = widths
+        let textColumns = widths.indices.filter { sheet.columns[$0].kind == .text }
+        for (c, column) in sheet.columns.enumerated() {
+            let font = dataFont(column, sheet: sheet)
+            switch column.kind {
+            case .serial: widths[c] = max(widths[c], width(String(max(sheet.rows.count, 1)), font))
+            case .amount:
+                widths[c] = max(widths[c], width(money(sheet.amounts.max() ?? 0), font),
+                                width(money(sheet.total), ReportFont.bold(11.5)))
+            case .text:
+                var measured: [String: CGFloat] = [:]
+                var samples: [CGFloat] = []
+                for (index, row) in sheet.rows.enumerated() {
+                    if index.isMultiple(of: 256) { try Task.checkCancellation() }
+                    let value = row[c]
+                    let sample = measured[value] ?? width(value, font)
+                    measured[value] = sample
+                    samples.append(sample)
+                }
+                samples.sort()
+                if let last = samples.last {
+                    typical[c] = max(widths[c], samples[(samples.count - 1) * 9 / 10])
+                    longest[c] = max(widths[c], last)
+                }
+            }
+        }
+        // Fit ordinary rows first so that one exceptional value cannot crowd every other column.
+        var remaining = tableWidth - widths.reduce(0, +)
+        guard remaining >= 0 else { throw invalid("لا تتسع عناوين الكشف ومبالغه داخل الصفحة العمودية.") }
+        for target in [typical, longest] {
+            let byNeed = textColumns.sorted { target[$0] - widths[$0] < target[$1] - widths[$1] }
+            for c in byNeed {
+                let extra = min(remaining, max(0, target[c] - widths[c]))
+                widths[c] += extra
+                remaining -= extra
+            }
+        }
+        if let widest = textColumns.max(by: { sheet.columns[$0].width < sheet.columns[$1].width }) {
+            widths[widest] += remaining
+        }
+        return widths
+    }
+
     static func prepare(_ sheet: ReportSheet, forContinuousBook: Bool = false) throws -> Layout {
         guard !sheet.columns.isEmpty, sheet.rows.count == sheet.amounts.count,
               sheet.rows.allSatisfy({ $0.count == sheet.columns.count }), sheet.amounts.allSatisfy({ $0.isFinite }), sheet.total.isFinite,
@@ -65,7 +119,7 @@ nonisolated enum EntityDeductionPDF {
         let page = sheet.landscape ? CGRect(x: 0, y: 0, width: 842, height: 595) : CGRect(x: 0, y: 0, width: 595, height: 842)
         let bottom = page.height - margin - 18
         let tableWidth = page.width - margin * 2
-        let widths = PDFReportWriter.columnWidths(sheet, tableWidth: tableWidth)
+        let widths = sheet.fitMonthlyTrustRows ? try monthlyWidths(sheet, tableWidth: tableWidth) : PDFReportWriter.columnWidths(sheet, tableWidth: tableWidth)
         guard widths.count == sheet.columns.count, widths.allSatisfy({ $0.isFinite && $0 > 8 }),
               abs(widths.reduce(0, +) - tableWidth) <= 1 else {
             throw invalid("لا تتسع أعمدة الكشف داخل صفحة A4؛ صدّر Excel.")

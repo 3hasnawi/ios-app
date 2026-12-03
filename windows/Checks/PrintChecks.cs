@@ -74,10 +74,13 @@ static class PrintChecks
         var monthPdf=A.ReportPdf.Generate([trustMonth],assets,DateTime.UtcNow);
         using(var doc=PdfDocument.Open(monthPdf))check(doc.GetPages().All(p=>p.Height>p.Width),"monthly trust portrait pages");
         Pdf("trust-monthly",monthPdf,n=>n==1);
-        var entries = Enumerable.Range(1, 43).Select(i => trust with { Id = Guid.NewGuid().ToString(), Amount = 1000 + i }).ToArray();
+        var entries = Enumerable.Range(1, 43).Select(i => trust with { Id = Guid.NewGuid().ToString(), Amount = 1_100_000 + i,
+            Name = (i % 3 == 0 ? "اسم رباعي تجريبي " : "منتسب تجريبي ") + i,
+            Rank = i % 3 == 0 ? "مفوض أول" : "رقيب",
+            Workplace = i % 4 == 0 ? "مركز تجريبي" : "مديرية الشؤون الإدارية والمالية / قسم تجريبي" }).ToArray();
         var denseMonth = A.SalaryTrustReports.MonthlySheet(new(2, entries, true), 2026, 11, "اختبار");
         Pdf("trust-monthly-43", A.ReportPdf.Generate([denseMonth], assets, DateTime.UtcNow), n => n == 1);
-        var longWorkplace = string.Join(" ", Enumerable.Repeat("قسم تجريبي", 10));
+        var longWorkplace = string.Join(" ", Enumerable.Repeat("قسم تجريبي", 18));
         var wrappedMonth = denseMonth with { Rows = denseMonth.Rows.Select(r => new[] { r[0], r[1], r[2], r[3], longWorkplace }).ToArray() };
         Pdf("trust-monthly-wrapped", A.ReportPdf.Generate([wrappedMonth], assets, DateTime.UtcNow), n => n > 1);
         using var xl=new XLWorkbook(new MemoryStream(A.SalaryTrustReports.Excel(trustSheet,[trust])));

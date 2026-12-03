@@ -348,6 +348,9 @@ public static class ReportPdf
     /// عمود الاسم يُبرز (الاسم، الاسم الكامل، اسم المنتسب…).
     public static bool IsNameColumn(ReportColumn column) => column.Kind == ReportColumnKind.Text && (column.Title.Contains("الاسم", StringComparison.Ordinal) || column.Title.StartsWith("اسم", StringComparison.Ordinal));
 
+    private static bool UseNameFont(ReportSheet sheet, ReportColumn column) =>
+        IsNameColumn(column) || (sheet.FitMonthlyTrustRows && column.Title is "الرتبة" or "Rank" or "Full name");
+
     private sealed record Layout(ReportSheet Sheet, float[] Widths, float[] Xs, List<string>[][] Cells, float[] Heights, List<(int First, int End)> Pages);
 
     public static byte[] Generate(IReadOnlyList<ReportSheet> sheets, ReportAssets assets, DateTime stamp)
@@ -371,7 +374,7 @@ public static class ReportPdf
         using var name = canvas.Paint(NameSize, true); using var text = canvas.Paint(TextSize, false);
         var cells = sheet.Rows.Select(row => row.Select((value, c) => sheet.Columns[c].Kind switch
         {
-            ReportColumnKind.Text => canvas.Lines(IsNameColumn(sheet.Columns[c]) ? name : text, value, widths[c] - 8),
+            ReportColumnKind.Text => canvas.Lines(UseNameFont(sheet, sheet.Columns[c]) ? name : text, value, widths[c] - 8),
             ReportColumnKind.Amount when value.Length > 0 => canvas.Lines(text, value, widths[c] - 8),
             _ => [value],
         }).ToArray()).ToArray();
@@ -404,9 +407,63 @@ public static class ReportPdf
         return new Layout(sheet, widths, xs, cells, heights, pages);
     }
 
+    private static float[] MonthlyWidths(ReportCanvas canvas, ReportSheet sheet, float tableWidth)
+    {
+        using var heading = canvas.Paint(11, true);
+        using var serial = canvas.Paint(10.5f, true);
+        using var amount = canvas.Paint(11, true);
+        using var name = canvas.Paint(NameSize, true);
+        using var text = canvas.Paint(TextSize, false);
+        float Width(string value, SKPaint font) => MathF.Ceiling(canvas.Width(font, value)) + 9;
+        var widths = sheet.Columns.Select(c => Width(c.Title, heading)).ToArray();
+        var typical = widths.ToArray(); var longest = widths.ToArray();
+        var textColumns = new List<int>();
+        for (int c = 0; c < widths.Length; c++)
+        {
+            switch (sheet.Columns[c].Kind)
+            {
+                case ReportColumnKind.Serial:
+                    widths[c] = Math.Max(widths[c], Width(Math.Max(sheet.Rows.Count, 1).ToString(CultureInfo.InvariantCulture), serial));
+                    break;
+                case ReportColumnKind.Amount:
+                    widths[c] = Math.Max(widths[c], Math.Max(Width(ReportSheet.Money(sheet.Amounts.DefaultIfEmpty().Max()), amount),
+                        Width(ReportSheet.Money(sheet.Total), name)));
+                    break;
+                case ReportColumnKind.Text:
+                    textColumns.Add(c);
+                    var font = UseNameFont(sheet, sheet.Columns[c]) ? name : text;
+                    var measured = new Dictionary<string, float>();
+                    var samples = sheet.Rows.Select(row => {
+                        if (!measured.TryGetValue(row[c], out var sample)) measured[row[c]] = sample = Width(row[c], font);
+                        return sample;
+                    }).Order().ToArray();
+                    if (samples.Length > 0)
+                    {
+                        typical[c] = Math.Max(widths[c], samples[(samples.Length - 1) * 9 / 10]);
+                        longest[c] = Math.Max(widths[c], samples[^1]);
+                    }
+                    break;
+            }
+        }
+        float remaining = tableWidth - widths.Sum();
+        if (remaining < 0) throw new InvalidDataException("لا تتسع عناوين الكشف ومبالغه داخل الصفحة العمودية.");
+        foreach (var target in new[] { typical, longest })
+        {
+            foreach (int c in textColumns.OrderBy(c => target[c] - widths[c]))
+            {
+                var extra = Math.Min(remaining, Math.Max(0, target[c] - widths[c]));
+                widths[c] += extra;
+                remaining -= extra;
+            }
+        }
+        if (textColumns.Count > 0) widths[textColumns.MaxBy(c => sheet.Columns[c].Width)] += remaining;
+        return widths;
+    }
+
     /// التسلسل والمبالغ (ومنها المجموع) تظهر كاملة؛ والباقي يوزّع على أعمدة النص بنسبتها.
     private static float[] Widths(ReportCanvas canvas, ReportSheet sheet, float tableWidth)
     {
+        if (sheet.FitMonthlyTrustRows) return MonthlyWidths(canvas, sheet, tableWidth);
         var sum = sheet.Columns.Sum(c => c.Width);
         var widths = sheet.Columns.Select(c => (float)(c.Width / sum) * tableWidth).ToArray();
         var fixedColumns = new HashSet<int>();
@@ -471,7 +528,7 @@ public static class ReportPdf
                         if (sheet.Rows[i][c].Length > 0) Lines(text, lines, r, ReportCanvas.Align.Center, true);
                         else Lines(amount, [ReportSheet.Money(sheet.Amounts[i])], r, ReportCanvas.Align.Center, true);
                         break;
-                    default: Lines(IsNameColumn(sheet.Columns[c]) ? name : text, lines, r, ReportCanvas.Align.Right, true); break;
+                    default: Lines(UseNameFont(sheet, sheet.Columns[c]) ? name : text, lines, r, ReportCanvas.Align.Right, true); break;
                 }
             }
             y += h;

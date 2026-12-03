@@ -109,6 +109,16 @@ let regularSmall = try trustLayout(8, fit: false)
 precondition(smallMonth.rowHeights == regularSmall.rowHeights)
 let denseMonth = try trustLayout(43, fit: true)
 precondition(denseMonth.pages == [0..<43] && denseMonth.rowHeights.min()! >= 15)
-let wrappedMonth = try trustLayout(43, fit: true, workplace: String(repeating: "قسم وشعبة تجريبية ", count: 5))
+let wrappedMonth = try trustLayout(43, fit: true, workplace: String(repeating: "قسم وشعبة تجريبية ", count: 18))
 precondition(wrappedMonth.pages.count > 1 && wrappedMonth.pages.flatMap(Array.init) == Array(0..<43))
 precondition(wrappedMonth.rowHeights.min()! > denseMonth.rowHeights.max()!)
+
+
+let variedSheet = ReportSheet(header: "ترويسة وهمية", title: "كشف أمانات الرواتب", columns: trustColumns,
+    rows: (1...43).map { i in ["", i.isMultiple(of: 3) ? "مفوض أول" : "رقيب", "منتسب تجريبي " + String(i), "",
+                              i.isMultiple(of: 4) ? "مركز تجريبي" : "مديرية الشؤون الإدارية والمالية / قسم تجريبي"] },
+    amounts: (1...43).map { Double(1_100_000 + $0) }, entityDeduction: true, fitMonthlyTrustRows: true)
+let fittedMonth = try EntityDeductionPDF.prepare(variedSheet)
+precondition(fittedMonth.pages == [0..<43])
+precondition(fittedMonth.widths[4] > regularSmall.widths[4])
+precondition(EntityDeductionPDF.dataFont(trustColumns[1], sheet: variedSheet) == EntityDeductionPDF.dataFont(trustColumns[2], sheet: variedSheet))
