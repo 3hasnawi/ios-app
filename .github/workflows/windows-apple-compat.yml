@@ -78,7 +78,7 @@ jobs:
           path: ${{ runner.temp }}/windows.zip
   apple:
     needs: windows-export
-    runs-on: macos-26
+    runs-on: ${{ inputs.backup_exchange_only && 'macos-26-intel' || 'macos-26' }}
     steps:
       - uses: actions/checkout@v4
       - name: Verify stored identity used by the refund archive
