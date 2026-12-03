@@ -120,5 +120,10 @@ let variedSheet = ReportSheet(header: "ترويسة وهمية", title: "كشف 
     amounts: (1...43).map { Double(1_100_000 + $0) }, entityDeduction: true, fitMonthlyTrustRows: true)
 let fittedMonth = try EntityDeductionPDF.prepare(variedSheet)
 precondition(fittedMonth.pages == [0..<43])
-precondition(fittedMonth.widths[4] > regularSmall.widths[4])
+precondition(fittedMonth.widths[4] > smallMonth.widths[4])
+let workplaceFont = EntityDeductionPDF.dataFont(trustColumns[4], sheet: variedSheet)
+for value in Set(variedSheet.rows.map { $0[4] }) {
+    let lines = try EntityDeductionPDF.lines(value, width: fittedMonth.widths[4] - 8, font: workplaceFont)
+    precondition(lines == 1)
+}
 precondition(EntityDeductionPDF.dataFont(trustColumns[1], sheet: variedSheet) == EntityDeductionPDF.dataFont(trustColumns[2], sheet: variedSheet))
