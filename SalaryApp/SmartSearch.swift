@@ -16,19 +16,14 @@ struct SmartSearchResults {
 }
 
 /// يُحسب فهرس الجهات مرة لكل نسخة بيانات، بدلاً من جمع كل الاستقطاعات عند كل حرف.
-actor SmartGroupCatalog {
+@MainActor final class SmartGroupCatalog {
     static let shared = SmartGroupCatalog()
-    private var signature = ""
-    private var cached: [ReportGroup] = []
+    private let catalog = MonthlyCalculationCache<String, [ReportGroup]>()
 
-    func invalidate() {
-        signature = ""
-        cached = []
-    }
+    func invalidate() { catalog.invalidate() }
 
-    func groups(months: [String], signature next: String, container: ModelContainer) async throws -> [ReportGroup] {
-        if signature == next { return cached }
-        let work = Task.detached(priority: .utility) {
+    func groups(months: [String], signature: String, container: ModelContainer) async throws -> [ReportGroup] {
+        try await catalog.value(for: signature) {
             let engine = ReportEngine(modelContainer: container)
             var result: [ReportGroup] = []
             for month in months {
@@ -37,15 +32,6 @@ actor SmartGroupCatalog {
             }
             return result
         }
-        let result = try await withTaskCancellationHandler {
-            try await work.value
-        } onCancel: {
-            work.cancel()
-        }
-        try Task.checkCancellation()
-        signature = next
-        cached = result
-        return result
     }
 }
 
@@ -162,6 +148,14 @@ actor SmartFieldSearch {
     func find(_ input: String, months: [String]) throws -> [UnifiedHit] {
         let query = AutomaticSearchQuery(input)
         guard !query.isEmpty else { return [] }
+        // تتكرر الرتب ومواقع العمل وقيم الأعمدة في آلاف الصفوف من البحث نفسه.
+        var normalizedValues: [String: String] = [:]
+        func normalized(_ value: String) -> String {
+            if let cached = normalizedValues[value] { return cached }
+            let normalized = AutomaticSearchQuery.normalize(value)
+            if normalizedValues.count < 4096 && value.utf8.count <= 128 { normalizedValues[value] = normalized }
+            return normalized
+        }
         var hits: [UnifiedHit] = []
         var staffQuery = FetchDescriptor<StaffMember>(sortBy: [SortDescriptor(\.name)])
         staffQuery.fetchLimit = 128
@@ -180,7 +174,7 @@ actor SmartFieldSearch {
                         .init(label: tr("الرتبة", "Rank"), value: member.rank),
                         .init(label: tr("الحالة", "Status"), value: member.status)]
                     fields += member.sections.flatMap(\.fields).map { .init(label: $0.label, value: $0.value) }
-                    guard let label = query.match(fields) else { continue }
+                    guard let label = query.match(fields, normalize: normalized) else { continue }
                     var hit = UnifiedHit(key: ArabicText.matchKey(member.name), name: member.name,
                         subtitle: [member.rank, member.workplace].filter { !$0.isEmpty }.joined(separator: " · "),
                         employeeID: nil, staffID: member.persistentModelID, month: nil, netSalary: nil, staffStatus: member.status)
@@ -216,7 +210,7 @@ actor SmartFieldSearch {
                     if let raw = employee.rawColumns {
                         fields += zip(raw.headers, raw.values).map { .init(label: $0.0, value: $0.1) }
                     }
-                    guard let label = query.match(fields) else { continue }
+                    guard let label = query.match(fields, normalize: normalized) else { continue }
                     var hit = UnifiedHit(key: employee.matchKey, name: employee.name,
                         subtitle: [employee.rank, employee.workplace].filter { !$0.isEmpty }.joined(separator: " · "),
                         employeeID: employee.persistentModelID, staffID: nil, month: employee.month,
@@ -248,13 +242,17 @@ enum SmartSearch {
         var hits: [UnifiedHit] = []
         var modes: [StaffSearchMode] = [.name, .mother]
         if text.digits != nil { modes += [.statNumber, .unifiedNumber] }
+        let searchSource = try await SearchIndex.shared.snapshot(container: container)
         for mode in modes {
-            var found = try await SearchIndex.shared.hits(query, mode: mode, scope: .all, months: monthNames, container: container)
+            var found = try await SearchIndex.shared.hits(query, mode: mode, scope: .all, months: monthNames, container: container, source: searchSource)
             if mode != .name {
                 for index in found.indices where found[index].matchLabel == nil { found[index].matchLabel = tr("مطابقة في \(mode.title)", "Match in \(mode.title)") }
             }
             hits += found
             try Task.checkCancellation()
+            if mode == .name, !found.isEmpty {
+                publish?(SmartSearchResults(people: found.prefix(100).map(UnifiedPerson.init)))
+            }
         }
         do {
             let trustHits = try await SalaryTrustSearch.shared.find(query, data: trustSnapshot)
@@ -307,9 +305,13 @@ enum SmartSearch {
                 try await SmartFieldSearch(modelContainer: container).find(query, months: monthNames)
             }
             let extras = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
-            hits += extras.people
-            people = try await resolve(hits)
-            let signature = months.map { "\($0.name)@\($0.importedAt.timeIntervalSince1970)" }.joined(separator: "|")
+            if !extras.people.isEmpty {
+                hits += extras.people
+                people = try await resolve(hits)
+                try Task.checkCancellation()
+                publish?(result())
+            }
+            let signature = months.map { "\($0.name)@\($0.importedAt.timeIntervalSince1970):\($0.deductionCount)" }.joined(separator: "|")
             let catalog = try await SmartGroupCatalog.shared.groups(months: monthNames, signature: signature, container: container)
             groups = catalog.filter { group in text.matches(group.title) || extras.noteGroups.contains("\(group.month)|\(group.title)") }
             for month in months {
@@ -327,8 +329,11 @@ enum SmartSearch {
             let work = Task.detached(priority: .utility) {
                 try await SmartDetailSearch(modelContainer: container).find(query, months: monthNames)
             }
-            hits += try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
-            people = try await resolve(hits)
+            let details = try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+            if !details.isEmpty {
+                hits += details
+                people = try await resolve(hits)
+            }
         }
         try Task.checkCancellation()
         return result()

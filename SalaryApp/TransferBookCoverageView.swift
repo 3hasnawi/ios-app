@@ -1,6 +1,30 @@
 import SwiftUI
 
+@MainActor private final class RecentBookCoverage {
+    static let shared = RecentBookCoverage()
+    var latest: Result?
+    struct Inputs: Equatable {
+        let key: BankStatementCache.Key
+        let revision: TransferDraftRevision
+        let record: ContractTransferArchive.Record?
+        let locale: String
+        let links: Data
+        let library: Data
+        let itemSummary: Data?
+        let manual: Data
+    }
+    struct Result {
+        let pendingCount: Int
+        let report: TransferBookCoverage
+        let bank: BankStatementSummary
+        let manual: BankManualAmounts
+        let inputs: Inputs
+    }
+}
+
 struct TransferBookCoverageView<ReviewLinks: View>: View {
+    private typealias Inputs = RecentBookCoverage.Inputs
+    private typealias Result = RecentBookCoverage.Result
     let month: BankStatementCache.Key
     let revision: TransferDraftRevision
     let figures: TransferLetterFigures
@@ -27,22 +51,7 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
         var id: String { entity.id }
     }
 
-    private struct Inputs: Equatable {
-        let key: BankStatementCache.Key
-        let revision: TransferDraftRevision
-        let record: UUID?
-        let links: Data
-        let library: Data
-        let itemSummary: Data?
-        let manual: Data
-    }
-    private struct Result {
-        let report: TransferBookCoverage
-        let bank: BankStatementSummary
-        let manual: BankManualAmounts
-        let inputs: Inputs
-    }
-    private var inputs: Inputs { Inputs(key: month, revision: revision, record: record?.id, links: links, library: library, itemSummary: itemSummary, manual: manualData) }
+    private var inputs: Inputs { Inputs(key: month, revision: revision, record: record, locale: AppSettings.locale.identifier, links: links, library: library, itemSummary: itemSummary, manual: manualData) }
 
     var body: some View {
         if let reviewAction {
@@ -251,9 +260,21 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
 
     private func metric(_ title: String, _ value: Double) -> some View { LabeledContent(title, value: Money.format(value)) }
 
+    private func apply(_ value: Result) {
+        if let previous = confirmations[month.name], previous != value.report.discrepancy {
+            confirmations.removeValue(forKey: month.name)
+        }
+        updateGroupTotals?(value.report.groupTotals, value.pendingCount)
+        result = value
+    }
+
     private func load() async {
         let source = inputs
         failure = nil
+        if let previous = RecentBookCoverage.shared.latest, previous.inputs == source {
+            apply(previous)
+            return
+        }
         if result?.inputs != source { updateGroupTotals?([:], 0) }
         do {
             let bank = try await BankStatementCache.shared.summary(for: source.key)
@@ -281,11 +302,9 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
             }
             let (report, pendingCount) = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
             guard !Task.isCancelled, inputs == source else { return }
-            if let previous = confirmations[month.name], previous != report.discrepancy {
-                confirmations.removeValue(forKey: month.name)
-            }
-            updateGroupTotals?(report.groupTotals, pendingCount)
-            result = Result(report: report, bank: bank, manual: manual[bank.month] ?? BankManualAmounts(), inputs: source)
+            let value = Result(pendingCount: pendingCount, report: report, bank: bank, manual: manual[bank.month] ?? BankManualAmounts(), inputs: source)
+            RecentBookCoverage.shared.latest = value
+            apply(value)
         } catch {
             guard !Task.isCancelled, inputs == source else { return }
             updateGroupTotals?([:], 0)

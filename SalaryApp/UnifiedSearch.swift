@@ -104,6 +104,7 @@ struct UnifiedSearchView: View {
     @State private var people: [UnifiedPerson] = []
     @State private var smartResults = SmartSearchResults()
     @State private var loadedKey = ""
+    @State private var recentResults: [(key: String, result: SmartSearchResults)] = []
     @State private var searchError: String?
     @State private var autopilot = AutoPilot.shared
     @Query(sort: [SortDescriptor(\PayrollMonth.sortKey, order: .reverse), SortDescriptor(\PayrollMonth.importedAt, order: .reverse)])
@@ -352,6 +353,11 @@ struct UnifiedSearchView: View {
                 guard !trimmed.isEmpty else {
                     people = []; smartResults = SmartSearchResults(); searchError = nil; completingSearch = false; loadedKey = key; return
                 }
+                if let recent = recentResults.first(where: { $0.key == key }) {
+                    people = recent.result.people; smartResults = recent.result
+                    searchError = nil; completingSearch = false; loadedKey = key
+                    return
+                }
                 let started = Date()
                 completingSearch = true
                 do {
@@ -361,6 +367,10 @@ struct UnifiedSearchView: View {
                     }
                     guard !Task.isCancelled, key == queryKey else { return }
                     smartResults = found; people = found.people; searchError = nil
+                    if found.trustError == nil && found.leaveError == nil {
+                        recentResults.insert((key, found), at: 0)
+                        if recentResults.count > 4 { recentResults.removeLast() }
+                    }
                 } catch is CancellationError {
                     return
                 } catch {

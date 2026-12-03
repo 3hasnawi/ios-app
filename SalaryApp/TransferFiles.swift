@@ -538,11 +538,12 @@ struct TransferFilesView: View {
         loadedKey = ""; groupTotals = [:]; reviewCount = 0; error = nil; groups = []; missing = [:]; figures = nil; figuresError = nil
         guard let source = calculationKey else { loadedKey = key; loadedRevision = revision; return }
         do {
+            async let preparedFigures = bankCache.figures(for: source)
             let value = try await bankCache.groups(for: source)
             guard !Task.isCancelled, calculationKey == source else { return }
             groups = value.0; missing = value.1
             do {
-                let result = try await bankCache.figures(for: source)
+                let result = try await preparedFigures
                 guard !Task.isCancelled, calculationKey == source else { return }
                 figures = result
             } catch is CancellationError { return }

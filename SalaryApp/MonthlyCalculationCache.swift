@@ -6,9 +6,12 @@ final class MonthlyCalculationCache<Key: Hashable, Value: Sendable> {
     private struct Entry {
         let id = UUID()
         let work: Task<Value, Error>
+        var ready: Value? = nil
     }
     private var entries: [Key: Entry] = [:]
     private var order: [Key] = []
+
+    func readyValue(for key: Key) -> Value? { entries[key]?.ready }
 
     func value(for key: Key, load: @escaping @Sendable () async throws -> Value) async throws -> Value {
         try Task.checkCancellation()
@@ -29,7 +32,9 @@ final class MonthlyCalculationCache<Key: Hashable, Value: Sendable> {
             if case .failure(let error) = result { throw error }
             throw CancellationError()
         }
-        if case .failure = result {
+        if case .success(let value) = result {
+            entries[key]?.ready = value
+        } else {
             entries[key] = nil
             order.removeAll { $0 == key }
         }

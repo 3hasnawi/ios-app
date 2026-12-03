@@ -99,6 +99,8 @@ final class BankStatementCache {
         Key(id: month.persistentModelID, name: month.name, importedAt: month.importedAt,
             employees: month.employeeCount, deductions: month.deductionCount, revision: revision(for: month.name))
     }
+    func readySummary(for key: Key) -> BankStatementSummary? { summaries.readyValue(for: key) }
+
     func summary(for key: Key) async throws -> BankStatementSummary {
         guard revision(for: key.name) == key.revision else { throw CancellationError() }
         let container = SharedModel.container
@@ -146,18 +148,27 @@ actor BankStatementEngine {
         var result = BankStatementSummary(month: month)
         var payroll = FetchDescriptor<Employee>(predicate: #Predicate { $0.month == month })
         payroll.propertiesToFetch = [\.rank, \.netSalary, \.detailsData, \.itemsData]
-        for (index, employee) in try modelContext.fetch(payroll).enumerated() {
-            if index.isMultiple(of: 512) { try Task.checkCancellation() }
+        var normalizedHeaders: [String: String] = [:]
+        func headerKey(_ name: String) -> String {
+            if let existing = normalizedHeaders[name] { return existing }
+            let key = ArabicText.normalize(name)
+            normalizedHeaders[name] = key
+            return key
+        }
+        let mobileKey = ArabicText.normalize("الجوال")
+        let contractRank = ArabicText.normalize("عقود")
+        try modelContext.enumerate(payroll, batchSize: 256) { employee in
+            try Task.checkCancellation()
             result.payrollCount += 1
             let details = employee.details
             let items = employee.items
             func amount(_ keys: [String]) -> Double? {
                 for key in keys {
                     if let value = details[key].flatMap(ArabicText.number(from:)) ?? items[key] { return value }
-                    let normalized = ArabicText.normalize(key)
-                    if let raw = details.first(where: { ArabicText.normalize($0.key) == normalized })?.value,
+                    let normalized = headerKey(key)
+                    if let raw = details.first(where: { headerKey($0.key) == normalized })?.value,
                        let value = ArabicText.number(from: raw) { return value }
-                    if let value = items.first(where: { ArabicText.normalize($0.key) == normalized })?.value { return value }
+                    if let value = items.first(where: { headerKey($0.key) == normalized })?.value { return value }
                 }
                 return nil
             }
@@ -169,7 +180,7 @@ actor BankStatementEngine {
             } else { result.missingNet += 1 }
             result.bankDeductions += amount(["مجموع استقطاعات المصارف"]) ?? 0
             // «عقد» غير مشمول؛ المعادلة تخص الرتبة المكتوبة «عقود» فقط.
-            if ArabicText.normalize(employee.rank) == ArabicText.normalize("عقود") {
+            if ArabicText.normalize(employee.rank) == contractRank {
                 result.contractCount += 1
                 if let nominal = ContractNominalValue.read(details: details, items: items) { result.contractNominal += nominal }
                 else { result.missingContractNominal += 1 }
@@ -182,15 +193,15 @@ actor BankStatementEngine {
                                      (["حماية الاجتماعية", "الحماية الاجتماعية"], "الحماية الاجتماعية")] {
                 result.breakdown[label, default: 0] += amount(sources) ?? 0
             }
-            for (title, value) in items where FoodContractReport.applies(to: title) {
+            for (title, value) in items where headerKey(title).contains(mobileKey) {
                 result.breakdown["شركة عراق الجوال", default: 0] += value
             }
         }
         var deductions = FetchDescriptor<Deduction>(predicate: #Predicate { $0.month == month })
         deductions.propertiesToFetch = [\.amount, \.note]
-        for (index, item) in try modelContext.fetch(deductions).enumerated() {
-            if index.isMultiple(of: 512) { try Task.checkCancellation() }
-            if DeductionStatus.read(item.note, amount: item.amount) != nil { continue }
+        try modelContext.enumerate(deductions, batchSize: 256) { item in
+            try Task.checkCancellation()
+            if DeductionStatus.read(item.note, amount: item.amount) != nil { return }
             if let value = item.amount { result.executionDeductions += value }
             else { result.missingExecutionAmount += 1 }
             result.executionCount += 1
@@ -245,7 +256,7 @@ struct BankStatementView: View {
                     Section { Text(tr("تعذّر تحديث الكشف: \(loadError)", "Couldn't refresh the statement: \(loadError)"))
                         .foregroundStyle(.secondary) }
                 }
-                if let summary {
+                if let key = loadKey, let summary = displayedKey == key ? summary : cache.readySummary(for: key) {
                     Section {
                         VStack(alignment: .leading, spacing: 10) {
                             Text(accountName.isEmpty ? tr("حساب البنك", "Bank account") : accountName)

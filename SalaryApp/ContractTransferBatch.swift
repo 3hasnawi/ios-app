@@ -80,7 +80,7 @@ nonisolated struct ContractTransferBatch: Codable, Identifiable {
 // A sealed month keeps the original amounts and payees even after payroll retention expires.
 nonisolated struct ContractTransferArchive: Codable {
     static let key = "contractTransferBatchesV1"
-    struct Record: Codable, Identifiable {
+    struct Record: Codable, Identifiable, Equatable {
         let id: UUID
         let month: String
         let held: Double

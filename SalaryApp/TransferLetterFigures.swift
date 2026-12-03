@@ -140,21 +140,24 @@ actor TransferLetterFigureEngine {
         ]
         let relevant = contractsOnly ? sources.filter { $0.0 == "الاسمي" || $0.0 == "التوقيفات التقاعدية" } : sources
         let matching = relevant.map { ($0.0, Set($0.1.map(ArabicText.normalize))) }
-        func amountLabel(_ header: String) -> String? {
-            let key = ArabicText.normalize(header)
-            return matching.first { $0.1.contains(key) }?.0 ?? (!contractsOnly && FoodContractReport.applies(to: header) ? "شركة عراق الجوال" : nil)
-        }
+        let mobileKey = ArabicText.normalize("الجوال")
+        let paymentKey = ArabicText.normalize("طريقة الدفع")
+        let contractRank = ArabicText.normalize("عقود")
+        var labels: [String: String] = [:]
         var available: Set<String> = []
-        for (index, employee) in try modelContext.fetch(descriptor).enumerated() {
-            if index.isMultiple(of: 512) { try Task.checkCancellation() }
-            if contractsOnly && ArabicText.normalize(employee.rank) != ArabicText.normalize("عقود") { continue }
-            let raw = employee.rawColumns
-            let headers = (raw?.headers ?? []) + Array(employee.details.keys) + Array(employee.items.keys)
-            for header in headers {
-                if let label = amountLabel(header) { available.insert(label) }
-                if !contractsOnly && ArabicText.normalize(header) == ArabicText.normalize("طريقة الدفع") { available.insert("طريقة الدفع") }
-            }
-            if let raw {
+        func amountLabel(_ header: String) -> String? {
+            if let cached = labels[header] { return cached.isEmpty ? nil : cached }
+            let key = ArabicText.normalize(header)
+            let label = matching.first { $0.1.contains(key) }?.0 ?? (!contractsOnly && key.contains(mobileKey) ? "شركة عراق الجوال" : nil)
+            labels[header] = label ?? ""
+            if let label { available.insert(label) }
+            if !contractsOnly && key == paymentKey { available.insert("طريقة الدفع") }
+            return label
+        }
+        try modelContext.enumerate(descriptor, batchSize: 256) { employee in
+            try Task.checkCancellation()
+            if contractsOnly && ArabicText.normalize(employee.rank) != contractRank { return }
+            if let raw = employee.rawColumns {
                 for i in raw.headers.indices {
                     guard let label = amountLabel(raw.headers[i]) else { continue }
                     let value = raw.values[i].trimmingCharacters(in: .whitespacesAndNewlines)

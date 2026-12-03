@@ -17,7 +17,7 @@ nonisolated struct AutomaticSearchQuery: Sendable {
     static func normalize(_ value: String) -> String {
         ArabicText.normalize(ArabicText.latinDigits(ArabicText.cleanQuery(value)))
     }
-    func match(_ fields: [Field]) -> String? {
+    func match(_ fields: [Field], normalize: (String) -> String = Self.normalize) -> String? {
         guard !isEmpty else { return nil }
         if let digits {
             return fields.first { field in
@@ -25,10 +25,19 @@ nonisolated struct AutomaticSearchQuery: Sendable {
                 return value.contains(digits)
             }?.label
         }
-        let normalized = fields.map { Self.normalize($0.value) }
-        let combined = normalized.joined(separator: "\n")
-        guard tokens.allSatisfy({ combined.contains($0) }) else { return nil }
-        return fields.indices.first(where: { i in tokens.contains { normalized[i].contains($0) } }).map { fields[$0].label }
+        if tokens.count == 1, let token = tokens.first {
+            return fields.first { normalize($0.value).contains(token) }?.label
+        }
+        var remaining = tokens
+        var firstLabel: String?
+        for field in fields {
+            let value = normalize(field.value)
+            let before = remaining.count
+            remaining.removeAll { value.contains($0) }
+            if before != remaining.count, firstLabel == nil { firstLabel = field.label }
+            if remaining.isEmpty { return firstLabel }
+        }
+        return nil
     }
     func matches(anyOf values: [String]) -> Bool {
         match(values.map { Field(label: "value", value: $0) }) != nil

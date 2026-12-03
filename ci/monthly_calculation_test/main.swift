@@ -28,11 +28,13 @@ private actor Gate {
             }
         }
         await gate.waitUntilStarted()
+        precondition(cache.readyValue(for: "October") == nil)
         leaving.cancel()
         let returning = Task { try await cache.value(for: "October") { await counter.increment() } }
         await gate.release()
         do { _ = try await leaving.value; preconditionFailure("Cancelled view received a value") } catch is CancellationError {}
         let shared = try await returning.value
+        precondition(cache.readyValue(for: "October") == 1)
         let reopened = try await cache.value(for: "October") { await counter.increment() }
         precondition(shared == 1 && reopened == 1)
         let otherMonth = try await cache.value(for: "November") { await counter.increment() }
@@ -42,6 +44,7 @@ private actor Gate {
         let obsolete = Task { try await cache.value(for: "December") { await slow.wait(); return 99 } }
         await slow.waitUntilStarted()
         cache.invalidate()
+        precondition(cache.readyValue(for: "October") == nil)
         let refreshed = try await cache.value(for: "December") { await counter.increment() }
         await slow.release()
         do { _ = try await obsolete.value; preconditionFailure("Returned invalidated work") } catch is CancellationError {}

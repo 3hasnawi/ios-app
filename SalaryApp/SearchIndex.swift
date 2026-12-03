@@ -14,26 +14,32 @@ actor SearchIndex {
         recent.removeAll()
     }
 
-    private func currentSignature(_ context: ModelContext) throws -> String {
+    struct Snapshot: Sendable {
+        let generation: Int
+    }
+
+    func snapshot(container: ModelContainer) throws -> Snapshot {
+        let context = ModelContext(container)
         let staffCount = try context.fetchCount(FetchDescriptor<StaffMember>())
         let payCount = try context.fetchCount(FetchDescriptor<Employee>())
         let months = try context.fetch(FetchDescriptor<PayrollMonth>())
             .map { "\($0.name)@\($0.importedAt.timeIntervalSince1970)" }.sorted().joined(separator: ",")
-        return "\(staffCount)|\(StaffInfo.importedAt?.timeIntervalSince1970 ?? 0)|\(payCount)|\(months)"
+        let current = "\(staffCount)|\(StaffInfo.importedAt?.timeIntervalSince1970 ?? 0)|\(payCount)|\(months)"
+        if current != signature {
+            invalidate()
+            signature = current
+        }
+        return Snapshot(generation: generation)
     }
 
-    func hits(_ search: String, mode: StaffSearchMode, scope: UnifiedScope, months: [String], container: ModelContainer) async throws -> [UnifiedHit] {
+    func hits(_ search: String, mode: StaffSearchMode, scope: UnifiedScope, months: [String], container: ModelContainer, source: Snapshot? = nil) async throws -> [UnifiedHit] {
         try Task.checkCancellation()
         let tokens = UnifiedFinder.tokens(search, mode: mode)
         guard !tokens.isEmpty else { return [] }
-        let current = try currentSignature(ModelContext(container))
-        if current != signature {
-            signature = current
-            recent.removeAll()
-        }
+        let current = try source ?? snapshot(container: container)
+        guard current.generation == generation else { throw CancellationError() }
         let key = "\(tokens.joined(separator: "|"))|\(mode.rawValue)|\(scope.rawValue)|\(months.joined(separator: "|"))"
         if let cached = recent[key] { return cached }
-        let revision = generation
         let work = Task.detached(priority: .userInitiated) {
             let started = Date()
             try Task.checkCancellation()
@@ -47,7 +53,7 @@ actor SearchIndex {
             work.cancel()
         }
         try Task.checkCancellation()
-        guard revision == generation, signature == current else { throw CancellationError() }
+        guard current.generation == generation else { throw CancellationError() }
         if recent.count >= 12 { recent.removeAll() }
         recent[key] = result
         return result
