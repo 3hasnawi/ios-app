@@ -33,6 +33,7 @@ public partial class MainWindow
         offset=0;
         // الأشهر مرتبة من الأحدث، وقد يحتوي أحدث شهر رواتب فقط.
         var key=review==null ? months.FirstOrDefault(m=>m.Key>0 && m.Actual>0)?.Key??0 : Arabic.Period(review.Month);
+        if(review==null && reportOwner!=null && SelectedMonth is {Actual:>0} selected)key=selected.Key;
         var keys=months.Where(m=>m.Key>0 && m.Actual>0).Select(m=>m.Key).Distinct().ToArray();
         var years=keys.Select(k=>k/100).Distinct().OrderDescending();
         var dock=new DockPanel();

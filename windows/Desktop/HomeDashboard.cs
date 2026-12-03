@@ -55,7 +55,7 @@ public partial class MainWindow
         edit.Click+=(_,_)=>EditPins();menu.Items.Add(edit);menu.Items.Add(new Separator());
         foreach(var card in Cards){
             var item=new MenuItem{Header=card.Name,ToolTip=card.Desc};
-            item.Click+=(_,_)=>Activate(card.Name);menu.Items.Add(item);
+            item.Click+=(_,_)=>OpenReportCard(card.Name);menu.Items.Add(item);
         }
         menu.IsOpen=true;
     }
@@ -309,7 +309,7 @@ public partial class MainWindow
             int shown=Math.Min(pinCapacity,pins.Count-homePinPage*pinCapacity);
             foreach(var name in pins.Skip(homePinPage*pinCapacity).Take(pinCapacity)){
                 var card=Cards.First(c=>c.Name==name);
-                var button=HomeAction(name,()=>Activate(name));
+                var button=HomeAction(name,()=>OpenReportCard(name));
                 button.HorizontalContentAlignment=HorizontalAlignment.Stretch;
                 button.SetResourceReference(Control.BackgroundProperty,"DeskSoft");
                 button.Resources["GlassButtonRadius"]=new CornerRadius(15);

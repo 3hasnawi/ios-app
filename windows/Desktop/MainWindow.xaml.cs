@@ -26,7 +26,9 @@ public partial class MainWindow : Window
         var task=Task.Run(()=>SalaryDesktop.Core.SalaryReview.Prepare(store.Snapshot(month,prev),month));
         auditCache=(revision,month,task);return task;
     }
-    private bool initializing=true,busy;
+    private bool initializing=true,windowBusy;
+    readonly MainWindow? reportOwner;
+    bool busy {get=>windowBusy || reportOwner?.busy==true;set=>windowBusy=value;}
     private string page="الرئيسية";
     private List<MonthInfo> months=[];
     private List<string> agencies=[];
@@ -118,24 +120,50 @@ public partial class MainWindow : Window
             if(!navigating)ShowPage(page);
         }
     }
-    public MainWindow(Store source)
+    public MainWindow(Store source):this(source,null,null) {}
+
+    MainWindow(Store source,MainWindow? owner,string? reportName)
     {
-        store=source;appearance=Appearance.Read(store.Root);appearance.Apply();InitializeComponent();
-        foreach(var section in Sections){
-            var button=new Button{Content=section.Name,DataContext=new { section.Icon, section.Filled }};
-            AutomationProperties.SetName(button,section.Name);
-            button.Click+=(_,_)=>ShowPage(section.Name);
-            Nav.Children.Add(button);
+        store=source;
+        reportOwner=owner;
+        appearance=owner?.appearance??Appearance.Read(store.Root);
+        if(owner==null)appearance.Apply();
+        InitializeComponent();
+        if(owner==null){
+            foreach(var section in Sections){
+                var button=new Button{Content=section.Name,DataContext=new { section.Icon, section.Filled }};
+                AutomationProperties.SetName(button,section.Name);
+                button.Click+=(_,_)=>ShowPage(section.Name);
+                Nav.Children.Add(button);
+            }
+            SettingsShortcut.DataContext=new { Icon=FluentIcons.Settings, Filled=FluentIcons.SettingsFilled };
+            ConfigureSettingsMenu();
+        }else{
+            Owner=owner;
+            Title=reportName!;
+            ShowInTaskbar=false;
+            WindowStartupLocation=WindowStartupLocation.CenterOwner;
+            Width=Math.Clamp(owner.ActualWidth-80,MinWidth,1180);
+            Height=Math.Clamp(owner.ActualHeight-72,MinHeight,780);
+            SidePanel.Visibility=SidebarToggle.Visibility=Visibility.Collapsed;
+            ((Panel)SyncTransferIndicator.Parent).Children.Remove(SyncTransferIndicator);
+            PeriodTools.Children.Insert(0,SyncTransferIndicator);
         }
-        SettingsShortcut.DataContext=new { Icon=FluentIcons.Settings, Filled=FluentIcons.SettingsFilled };
-        ConfigureSettingsMenu();
         Closing+=(_,e)=>{
-            if(!busy && !syncing)return;
+            if(!windowBusy && !windowSyncing && (reportOwner==null || activities.Count==0))return;
             e.Cancel=true;
             DeskMessage.Show(this,"توجد عملية بيانات جارية. يمكنك متابعة استخدام التطبيق إلى أن تكتمل.","عملية جارية");
         };
         activityResultTimer.Tick+=HideActivityResult;
-        Closed+=(_,_)=>activityResultTimer.Stop();
+        Closed+=(_,_)=>{
+            activityResultTimer.Stop();
+            if(reportOwner==null)return;
+            page=string.Empty;
+            debounce.Stop();
+            query?.Cancel();
+            generation++;
+            CanvasArea.Children.Clear();
+        };
         SizeChanged+=(_,_)=>AdaptNavigation();
         debounce.Tick+=async (_,_)=>{debounce.Stop();await LoadGrid();};
         PreviewKeyDown+=(_,e)=>{
@@ -143,6 +171,16 @@ public partial class MainWindow : Window
         };
         KeyDown+=HandleBackKey;
         Loaded+=async (_,_)=>{
+            if(owner!=null){
+                months=owner.months;
+                agencies=owner.agencies;
+                workPreferences=new(owner.workPreferences);
+                Period.ItemsSource=months;
+                Period.SelectedItem=owner.SelectedMonth;
+                initializing=false;
+                Guard(()=>ShowPage(reportName!,goingBack:true));
+                return;
+            }
             Guard(()=>{store.UpgradeIndex();Reload();initializing=false;ShowPage("الرئيسية");});
             if(store.Active is {} revision){
                 try{await Task.Run(()=>store.PreparePersonIndex(revision));}
@@ -151,7 +189,7 @@ public partial class MainWindow : Window
         };
     }
     void Guard(Action work){try{work();}catch(Exception e){Error(e);}}
-    void Error(Exception e){Status.Text="تعذّر إكمال العملية. "+e.Message;DeskMessage.Show(this,e.Message,"قسم الحسابات",MessageBoxButton.OK,MessageBoxImage.Warning);}
+    void Error(Exception e){if(reportOwner!=null && !IsLoaded)return;Status.Text="تعذّر إكمال العملية. "+e.Message;DeskMessage.Show(this,e.Message,"قسم الحسابات",MessageBoxButton.OK,MessageBoxImage.Warning);}
     void Reload(bool preservePeriod=false){var key=preservePeriod?SelectedMonth?.Key:null;LoadWorkPreferences();initializing=true;months=store.Months();agencies=store.Agencies();Period.ItemsSource=months;Period.SelectedItem=months.FirstOrDefault(m=>m.Key==key)??months.FirstOrDefault();initializing=false;}
     static Brush BrushOf(string c)=>new SolidColorBrush((Color)ColorConverter.ConvertFromString(c));
     static TextBlock Text(string s,double size=15,bool bold=false){
@@ -247,7 +285,7 @@ public partial class MainWindow : Window
         else if(page!=name && !goingBack)pageHistory.Push(page);
         subpageBack=null;UpdateBackButton();
         query?.Cancel();generation++;debounce.Stop();page=name;
-        PageTitle.Text=name switch{AgencyPage=>DeductionsName,CurrentTransfers or DeferredTransfers=>TransfersName,DirectoryName=>DirectoryTitle,_=>name};CanvasArea.Children.Clear();grid=null;
+        PageTitle.Text=name switch{AgencyPage when reportOwner!=null && Title is (AgencyPage or EmployeePage or HistoryPage)=>Title,AgencyPage=>DeductionsName,CurrentTransfers or DeferredTransfers=>TransfersName,DirectoryName=>DirectoryTitle,_=>name};CanvasArea.Children.Clear();grid=null;
         bool fitViewport=name is "الرئيسية" or "الإعدادات" or AgencyPage;
         CanvasArea.MinWidth=fitViewport?0:628;
         CanvasArea.MinHeight=fitViewport?0:400;
@@ -302,6 +340,25 @@ public partial class MainWindow : Window
             button.ToolTip=compact?AutomationProperties.GetName(button):null;
         }
     }
+    void OpenReportCard(string name)
+    {
+        // هذان الكشفان يفتحان عارضهما مباشرة.
+        Guard(()=>{
+            if(name is FundingName or VarianceName){
+                if(SelectedMonth==null || store.Active==null)DeskMessage.Show(this,"اختر شهراً محفوظاً لعرض الكشف.",name);
+                else ShowPage(name);
+                return;
+            }
+            var revision=store.Active;
+            var report=new MainWindow(store,this,name);
+            report.ShowDialog();
+            if(store.Active!=revision){
+                Reload(preservePeriod:true);
+                RefreshBackgroundPage();
+            }
+        });
+    }
+
     void Activate(string name)
     {
         ShowPage(name);
@@ -1082,6 +1139,26 @@ public partial class MainWindow : Window
                     CheckHomeFit();
                     if(!HomeButtons("HomePin-").Select(b=>AutomationProperties.GetName(b)).SequenceEqual(pins))
                         throw new InvalidDataException("لم تظهر جميع الكشوف المثبتة بترتيبها رغم اتساع النافذة.");
+                    var homeContent=CanvasArea.Children[0];
+                    Exception? cardError=null;
+                    var inspectReport=Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(()=>{
+                        var popup=OwnedWindows.OfType<MainWindow>().SingleOrDefault();
+                        try{
+                            if(popup==null || popup.Owner!=this || popup.Title!=AgencyPage || popup.page!=AgencyPage ||
+                               popup.SidePanel.IsVisible || popup.SidebarToggle.IsVisible || popup.BackButton.IsEnabled ||
+                               popup.SelectedMonth?.Key!=SelectedMonth?.Key || !ReferenceEquals(homeContent,CanvasArea.Children[0]))
+                                throw new InvalidDataException("لم تفتح بطاقة الكشف بنافذة مستقلة على شهر العمل.");
+                            CheckFrame(popup);
+                            popup.UpdateLayout();
+                            if(popup.CanvasArea.Children.Count==0)throw new InvalidDataException("نافذة الكشف فارغة.");
+                            CaptureWindow((FrameworkElement)popup.Content,"report-card-window");
+                        }catch(Exception ex){cardError=ex;}finally{popup?.Close();}
+                    }));
+                    HomeButtons("HomePin-").Single(b=>AutomationProperties.GetName(b)==AgencyPage)
+                        .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    if(inspectReport.Abort() || page!="الرئيسية" || !ReferenceEquals(homeContent,CanvasArea.Children[0]))
+                        throw new InvalidDataException("غيّر فتح بطاقة الكشف موضع الرئيسية.");
+                    if(cardError!=null)throw cardError;
                     FindAction(CanvasArea,"دليل الكشوف وتخصيصها");
                     appearance=appearance with {Level=4};appearance.Apply();
                     Width=560;Height=390;ShowPage("الرئيسية");await homeLoad;

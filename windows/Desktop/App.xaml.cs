@@ -20,6 +20,7 @@ public partial class App : Application
         var window = (Window)sender;
         if (e.Key != Key.Escape || e.KeyboardDevice.Modifiers != ModifierKeys.None || window.Owner == null || !window.IsActive)
             return;
+        if(window is MainWindow desk && desk.BackButton.IsEnabled)return;
         e.Handled = true;
         // نغلق بعد انتهاء حدث لوحة المفاتيح حتى لا نتخلص من عارض PDF أثناء معالجته للحدث.
         if (!e.IsRepeat)

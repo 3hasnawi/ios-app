@@ -29,7 +29,8 @@ public partial class MainWindow
     IPublicClientApplication? account;
     Window? syncDialog;
     StackPanel? syncPanel;
-    bool syncing;
+    bool windowSyncing;
+    bool syncing {get=>windowSyncing || reportOwner?.syncing==true;set=>windowSyncing=value;}
     string syncStatus="نقل النسخ يدوي";
     TextBlock? dialogStatus;
     DeskActivity? transferActivity;
