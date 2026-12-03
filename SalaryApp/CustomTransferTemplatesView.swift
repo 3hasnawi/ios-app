@@ -62,6 +62,7 @@ struct CustomTransferTemplateEditor: View {
     @State private var template: CustomTransferTemplate
     @State private var saveError: String?
     @State private var choosingAccount = false
+    @State private var showingPreview = false
     @State private var templatePreviewURL: URL?
     @State private var templatePreviewError: String?
     @State private var fontPart: CustomTransferTemplate.FontPart = .body
@@ -98,20 +99,44 @@ struct CustomTransferTemplateEditor: View {
         else { ProgressView() }
     }
     var body: some View {
-        GeometryReader { area in
-            if area.size.width >= 650 {
-                HStack(spacing: 0) {
-                    document.frame(maxWidth: .infinity, maxHeight: .infinity)
-                    Divider()
-                    tools.environment(\.layoutDirection, direction).frame(width: min(410, area.size.width * 0.42))
-                }.environment(\.layoutDirection, .leftToRight)
+        Group {
+            if UIDevice.current.userInterfaceIdiom == .phone {
+                tools.safeAreaInset(edge: .bottom, spacing: 0) {
+                    Button {
+                        showingPreview = true
+                    } label: {
+                        Label(tr("معاينة", "Preview"), systemImage: "doc.text.magnifyingglass")
+                            .frame(maxWidth: .infinity, minHeight: 36)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .padding(.horizontal).padding(.vertical, 8)
+                    .background(.bar)
+                }
             } else {
-                VStack(spacing: 0) {
-                    document.frame(maxWidth: .infinity).frame(height: area.size.height * 0.38)
-                    Divider()
-                    tools
+                GeometryReader { area in
+                    if area.size.width >= 650 {
+                        HStack(spacing: 0) {
+                            liveDocument.frame(maxWidth: .infinity, maxHeight: .infinity)
+                            Divider()
+                            tools.environment(\.layoutDirection, direction).frame(width: min(410, area.size.width * 0.42))
+                        }.environment(\.layoutDirection, .leftToRight)
+                    } else {
+                        VStack(spacing: 0) {
+                            liveDocument.frame(maxWidth: .infinity).frame(height: area.size.height * 0.38)
+                            Divider()
+                            tools
+                        }
+                    }
                 }
             }
+        }
+        .navigationDestination(isPresented: $showingPreview) {
+            document
+                .navigationTitle(tr("معاينة الكتاب", "Letter preview"))
+                .navigationBarTitleDisplayMode(.inline)
+                .task { await refreshDocument(template) }
+                .onDisappear { closeTemplatePreview() }
         }
         .navigationBarTitleDisplayMode(.inline)
         .navigationTitle(tr("قالب الكتاب", "Letter template"))
@@ -141,8 +166,15 @@ struct CustomTransferTemplateEditor: View {
         } message: { Text(saveError ?? "") }
         .disabled(saving)
         .interactiveDismissDisabled(saving)
-        .task(id: template) { await refreshDocument(template) }
-        .onDisappear { closeTemplatePreview() }
+    }
+
+    private var liveDocument: some View {
+        document
+            .task(id: template) {
+                do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+                await refreshDocument(template)
+            }
+            .onDisappear { closeTemplatePreview() }
     }
     @ViewBuilder private var infoFields: some View {
         Section(tr("بيانات القالب", "Template details")) {
@@ -270,12 +302,17 @@ struct CustomTransferTemplateEditor: View {
     }
 
     private func refreshDocument(_ form: CustomTransferTemplate) async {
+        templatePreviewError = nil
         do {
-            try await Task.sleep(for: .milliseconds(350))
             let url: URL
             if let originalPDF { url = try await originalPDF(form) }
             else if bookID == nil {
                 url = try await CustomLetterDocument.make(form, month: months.first { $0.name == monthName }, monthName: monthName, phase: phase)
+            } else if UIDevice.current.userInterfaceIdiom == .phone {
+                let month = monthName
+                url = try await Task.detached(priority: .userInitiated) {
+                    try LetterTemplateQuickPreview.make(template: form, month: month, includeAccount: true)
+                }.value
             } else {
                 throw CustomTransferTemplate.invalid(tr("افتح القالب من الكتاب بعد اختيار بياناته لعرض صفحاته هنا.", "Open the editor from the selected letter to see its pages here."))
             }
