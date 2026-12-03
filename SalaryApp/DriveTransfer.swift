@@ -50,6 +50,7 @@ final class DriveTransfer: NSObject, @preconcurrency URLSessionDownloadDelegate,
     @ObservationIgnored var backgroundCompletion: (() -> Void)?
     @ObservationIgnored private var activity: Activity<TransferActivityState>?
     @ObservationIgnored private var activityTail: Task<Void, Never>?
+    @ObservationIgnored private var pendingActivityUpdate: Task<Void, Never>?
     @ObservationIgnored private var lastActivityUpdate = Date.distantPast
     @ObservationIgnored private var usedResumeTask: Int?
     @ObservationIgnored private var networkMonitor: NWPathMonitor?
@@ -108,11 +109,33 @@ final class DriveTransfer: NSObject, @preconcurrency URLSessionDownloadDelegate,
             activity = try? Activity.request(attributes: attrs, content: .init(state: state, staleDate: nil), pushType: nil)
         }
     }
-    private func display(_ stage: TransferActivityState.Stage, _ done: Int64 = 0, _ total: Int64 = 0) {
+    func updateRestore(_ value: Double, transaction: String) {
+        guard job?.transaction == transaction, state.stage == .restoring, value.isFinite else { return }
+        let fraction = min(0.99, max(0, value))
+        if fraction > (state.restoreFraction ?? 0) { display(.restoring, restored: fraction) }
+    }
+    private func display(_ stage: TransferActivityState.Stage, _ done: Int64 = 0, _ total: Int64 = 0, restored: Double? = nil, checkpoint: Bool = false) {
         let changed = state.stage != stage
-        state = .init(stage: stage, bytes: done, total: total)
-        guard let activity, changed || Date().timeIntervalSince(lastActivityUpdate) >= 3 || done == total && total > 0 else { return }
+        state = .init(stage: stage, bytes: done, total: total, restoreFraction: restored)
+        guard let activity else { return }
+        let remaining = 3 - Date().timeIntervalSince(lastActivityUpdate)
+        if !changed && !checkpoint && remaining > 0 && !(done == total && total > 0) {
+            if pendingActivityUpdate == nil {
+                pendingActivityUpdate = Task {
+                    do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+                    pendingActivityUpdate = nil
+                    if self.activity?.id == activity.id { publishActivity(activity) }
+                }
+            }
+            return
+        }
+        pendingActivityUpdate?.cancel()
+        pendingActivityUpdate = nil
+        publishActivity(activity)
+    }
+    private func publishActivity(_ activity: Activity<TransferActivityState>) {
         lastActivityUpdate = .now
+        let stage = state.stage
         let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(300))
         let previous = activityTail
         activityTail = Task {
@@ -216,7 +239,8 @@ final class DriveTransfer: NSObject, @preconcurrency URLSessionDownloadDelegate,
     private func finishWake() {
         guard !pumping, let completion = backgroundCompletion, eventsDelivered else { return }
         backgroundCompletion = nil; eventsDelivered = false
-        completion()
+        let lastUpdate = activityTail
+        Task { await lastUpdate?.value; completion() }
     }
     @ObservationIgnored private var eventsDelivered = false
 
@@ -270,18 +294,49 @@ final class DriveTransfer: NSObject, @preconcurrency URLSessionDownloadDelegate,
             guard let plan = j.plan else { throw BackupError.sourceChanged }
             let tasks = await session.allTasks
             guard job?.step == .transfer, job?.id == j.id, job?.error == nil else { return true }
-            if tasks.contains(where: { $0.taskDescription == j.id.uuidString && $0.state != .completed }) { return false }
+            if let active = tasks.first(where: { isCurrent($0, for: j) && $0.state != .completed }) {
+                if !j.upload && state.stage != .network {
+                    let count = active.originalRequest?.value(forHTTPHeaderField: "Range") == nil ? active.countOfBytesReceived : j.offset + active.countOfBytesReceived
+                    display(.downloading, min(plan.size, max(j.offset, count)), plan.size)
+                }
+                if active.state == .suspended { active.resume() }
+                return false
+            }
             if j.upload {
                 try await queueUpload(&j, plan: plan)
                 return j.step == .publish
             }
             if files.fileExists(atPath: archive.path) { j.step = .verify; break }
+            guard let part = DriveDownloadPart(offset: j.offset, total: plan.size) else { throw BackupError.notBackup }
+            let incoming = file(j, "received-\(part.start)")
+            if files.fileExists(atPath: incoming.path) {
+                let partial = file(j, "partial.zip")
+                try await Task.detached(priority: .utility) { try part.append(from: incoming, to: partial) }.value
+                j.offset = part.end + 1
+                if j.offset == plan.size {
+                    try files.moveItem(at: partial, to: archive)
+                    j.step = .verify
+                }
+                try save(j)
+                try? files.removeItem(at: incoming)
+                display(.downloading, j.offset, plan.size, checkpoint: true)
+                return true
+            }
             let resumeURL = file(j, "resume")
             let task: URLSessionDownloadTask
-            if let data = try? Data(contentsOf: resumeURL) { task = session.downloadTask(withResumeData: data); usedResumeTask = task.taskIdentifier; try? files.removeItem(at: resumeURL) }
-            else { task = session.downloadTask(with: plan.url) }
+            if j.offset == 0, let data = try? Data(contentsOf: resumeURL) {
+                task = session.downloadTask(withResumeData: data)
+                usedResumeTask = task.taskIdentifier
+                try? files.removeItem(at: resumeURL)
+            } else {
+                var request = URLRequest(url: plan.url)
+                request.setValue(part.header, forHTTPHeaderField: "Range")
+                request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+                task = session.downloadTask(with: request)
+            }
             task.taskDescription = j.id.uuidString
-            display(.downloading, 0, plan.size); task.resume()
+            display(.downloading, j.offset, plan.size)
+            task.resume()
             return false
         case .publish:
             display(.checking)
@@ -297,7 +352,7 @@ final class DriveTransfer: NSObject, @preconcurrency URLSessionDownloadDelegate,
             let (hash, size) = try await digest(archive)
             if hash != plan.sha || size != plan.size {
                 try files.removeItem(at: archive)
-                j.step = .prepare; j.plan = nil; try save(j)
+                j.step = .prepare; j.plan = nil; j.offset = 0; try save(j)
                 throw AccountError(tr("لم تتطابق النسخة المنزّلة. أعد التنزيل.", "The downloaded backup did not match. Retry the download."))
             }
             let reply = try await cloud.driveCall("native-received", fields: ["nativePlan": plan.fields, "sha": hash, "size": size])
@@ -315,12 +370,18 @@ final class DriveTransfer: NSObject, @preconcurrency URLSessionDownloadDelegate,
             guard store.workSyncAvailable else { display(.waiting); return false }
             guard j.stamp == store.workSyncStamp else { return try changed() }
             display(.checking)
-            let folder = try await store.workSyncValidate(archive)
+            let folder = try await BackupManager.extractForRestore(archive)
             defer { try? files.removeItem(at: folder) }
             guard store.workSyncAvailable else { display(.waiting); return false }
             guard store.workSyncStamp == j.stamp else { return try changed() }
-            display(.restoring)
-            j.stamp = try await store.workSyncApply(folder, expected: j.stamp, transaction: j.transaction)
+            display(.restoring, restored: 0)
+            do {
+                j.stamp = try await store.workSyncApply(folder, expected: j.stamp, transaction: j.transaction)
+            } catch BackupError.sourceChanged {
+                if store.workSyncStamp != j.stamp || SharedModel.container.mainContext.hasChanges { return try changed() }
+                display(.waiting)
+                return false
+            }
             j.step = .ack
         case .ack:
             guard let transaction = j.transaction else { throw BackupError.sourceChanged }
@@ -396,29 +457,46 @@ final class DriveTransfer: NSObject, @preconcurrency URLSessionDownloadDelegate,
         display(.uploading, offset, plan.size); task.resume()
     }
 
+    private func isCurrent(_ task: URLSessionTask, for job: DriveJob) -> Bool {
+        guard job.step == .transfer, job.error == nil, task.taskDescription == job.id.uuidString else { return false }
+        if job.upload { return true }
+        let range = task.originalRequest?.value(forHTTPHeaderField: "Range")
+        return DriveDownloadPart.isCurrent(range: range, offset: job.offset)
+    }
+
     func urlSession(_ session: URLSession, taskIsWaitingForConnectivity task: URLSessionTask) {
-        if task.taskDescription == job?.id.uuidString { display(.network) }
+        if let job, isCurrent(task, for: job) { display(.network) }
     }
     func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
                     totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
-        guard let j = job, task.taskDescription == j.id.uuidString, let plan = j.plan else { return }
+        guard let j = job, isCurrent(task, for: j), let plan = j.plan else { return }
         display(.uploading, min(plan.size, j.offset + totalBytesSent), plan.size)
     }
     func urlSession(_ session: URLSession, downloadTask task: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
                     totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-        guard let j = job, task.taskDescription == j.id.uuidString, let plan = j.plan else { return }
-        display(.downloading, min(totalBytesWritten, plan.size), plan.size)
+        guard let j = job, isCurrent(task, for: j), let plan = j.plan else { return }
+        let base = (task.response as? HTTPURLResponse)?.statusCode == 206 && task.originalRequest?.value(forHTTPHeaderField: "Range") != nil ? j.offset : 0
+        display(.downloading, min(base + totalBytesWritten, plan.size), plan.size)
     }
     func urlSession(_ session: URLSession, downloadTask task: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
-        guard let j = job, task.taskDescription == j.id.uuidString, let code = (task.response as? HTTPURLResponse)?.statusCode,
-              code == 200 || code == 206 else { return }
+        guard let j = job, isCurrent(task, for: j),
+              let plan = j.plan, let response = task.response as? HTTPURLResponse,
+              response.statusCode == 200 || response.statusCode == 206 else { return }
         do {
             try files.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: location.path)
-            if !files.fileExists(atPath: file(j, "backup.zip").path) { try files.moveItem(at: location, to: file(j, "backup.zip")) }
+            let size = (try files.attributesOfItem(atPath: location.path)[.size] as? NSNumber)?.int64Value
+            let destination: URL
+            if size == plan.size {
+                destination = file(j, "backup.zip")
+            } else if let part = DriveDownloadPart(offset: j.offset, total: plan.size),
+                      let size, part.matches(response: response, size: size) {
+                destination = file(j, "received-\(part.start)")
+            } else { throw BackupError.notBackup }
+            if !files.fileExists(atPath: destination.path) { try files.moveItem(at: location, to: destination) }
         } catch { fail(error) }
     }
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        guard var j = job, task.taskDescription == j.id.uuidString, j.error == nil, j.step == .transfer else { return }
+        guard var j = job, isCurrent(task, for: j) else { return }
         do {
             if let error = error as NSError? {
                 if !j.upload && task.taskDescription == j.id.uuidString && usedResumeTask == task.taskIdentifier {
@@ -427,7 +505,7 @@ final class DriveTransfer: NSObject, @preconcurrency URLSessionDownloadDelegate,
                     Task { await pump() }
                     return
                 }
-                if let data = error.userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
+                if !j.upload, task.originalRequest?.value(forHTTPHeaderField: "Range") == nil, let data = error.userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
                     try data.write(to: file(j, "resume"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
                 }
                 if error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled {
@@ -438,7 +516,10 @@ final class DriveTransfer: NSObject, @preconcurrency URLSessionDownloadDelegate,
             }
             let code = (task.response as? HTTPURLResponse)?.statusCode
             if j.upload && (code == 200 || code == 201) { j.step = .publish }
-            else if !j.upload && (code == 200 || code == 206) { j.step = .verify }
+            else if !j.upload && (code == 200 || code == 206) {
+                if files.fileExists(atPath: file(j, "backup.zip").path) { j.step = .verify }
+                else if !files.fileExists(atPath: file(j, "received-\(j.offset)").path) { throw BackupError.notBackup }
+            }
             else if !j.upload && (code == 401 || code == 403 || code == 404) {
                 j.step = .prepare; j.plan = nil; try save(j)
                 throw AccountError(tr("انتهى رابط التنزيل. أعد المحاولة لتجديده.", "Download link expired. Retry to renew it."))

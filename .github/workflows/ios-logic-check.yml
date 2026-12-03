@@ -47,6 +47,8 @@ jobs:
           swiftc SalaryApp/OneDriveAuthorizationReply.swift ci/onedrive_authorization_test/main.swift -o "$RUNNER_TEMP/onedrive-auth-check"
           "$RUNNER_TEMP/onedrive-auth-check"
           xcrun --sdk iphoneos swiftc -typecheck -swift-version 5 -target arm64-apple-ios26.0 -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" SalaryApp/Localization.swift SalaryApp/OneDriveAuthorizationReply.swift SalaryApp/OneDriveTrialView.swift
+      - name: Verify background download checkpoints and restore percentage
+        run: python3 ci/drive_progress_test/run.py
       - name: Persistent schema compatibility guard
         run: python3 ci/check_data_schema.py
       - name: Swift version

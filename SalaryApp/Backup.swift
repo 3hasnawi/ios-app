@@ -296,7 +296,7 @@ actor BackupActor {
     }
 
     /// يستبدل كل البيانات بمحتوى النسخة. يعيد الإعدادات المحفوظة فيها.
-    func restore(from folder: URL, progress: ProgressSink?, recoverable: Bool = false, validateOnly: Bool = false) throws -> [String: Data] {
+    func restore(from folder: URL, progress: ProgressSink?, recoverable: Bool = false, validateOnly: Bool = false, staging: URL? = nil) throws -> [String: Data] {
         let decoder = JSONDecoder()
         func records<T: Decodable>(_ name: String, _ type: T.Type) throws -> [T] {
             var result: [T] = []
@@ -449,25 +449,26 @@ actor BackupActor {
             }
         }
         // الواجهة تستخدم دفعات صغيرة مع نقطة رجوع على القرص؛ الاختبارات المعزولة تحتفظ بالمعاملة الواحدة.
+        let batched = recoverable || staging != nil
         func remove<T: PersistentModel>(_ type: T.Type) throws {
             var descriptor = FetchDescriptor<T>()
-            if recoverable { descriptor.fetchLimit = 256 }
+            if batched { descriptor.fetchLimit = 256 }
             while true {
-                let context = recoverable ? ModelContext(modelContainer) : modelContext
+                let context = batched ? ModelContext(modelContainer) : modelContext
                 context.autosaveEnabled = false
                 let items = try context.fetch(descriptor)
                 if items.isEmpty { break }
                 for item in items { context.delete(item) }
-                if recoverable { try context.save() } else { break }
+                if batched { try context.save() } else { break }
             }
         }
         try remove(Employee.self); try remove(Deduction.self)
         try remove(PayrollMonth.self); try remove(StaffMember.self)
-        var destination = recoverable ? ModelContext(modelContainer) : modelContext
+        var destination = batched ? ModelContext(modelContainer) : modelContext
         destination.autosaveEnabled = false
         func flush() throws {
             try destination.save()
-            if recoverable { destination = ModelContext(modelContainer); destination.autosaveEnabled = false }
+            if batched { destination = ModelContext(modelContainer); destination.autosaveEnabled = false }
         }
         for r in months {
             let m = PayrollMonth(name: r.name, employeeCount: r.employeeCount, deductionCount: r.deductionCount)
@@ -481,13 +482,13 @@ actor BackupActor {
             e.detailsData = r.details
             e.rawColumnsData = r.rawColumns
             destination.insert(e)
-            if recoverable && i % 256 == 255 { try flush() }
+            if batched && i % 256 == 255 { try flush() }
             if i % 1000 == 0 { progress?(0.6 * Double(i) / Double(max(1, manifest.employees))) }
         }
         guard insertedDigest == employeeDigest else { throw BackupError.notBackup }
         try insertRecords("deductions.jsonl", BackupFormat.DeductionRecord.self, expected: deductions) { i, r in
             destination.insert(Deduction(month: r.month, employeeName: r.name, title: r.title, amount: r.amount, note: r.note, rank: r.rank))
-            if recoverable && i % 256 == 255 { try flush() }
+            if batched && i % 256 == 255 { try flush() }
             if i % 1000 == 0 { progress?(0.6 + 0.1 * Double(i) / Double(max(1, deductions.count))) }
         }
         try insertRecords("staff.jsonl", BackupFormat.StaffRecord.self, expected: staff) { i, r in
@@ -496,8 +497,20 @@ actor BackupActor {
             s.motherKey = r.mother
             s.detailsData = r.details
             destination.insert(s)
-            if recoverable && i % 256 == 255 { try flush() }
+            if batched && i % 256 == 255 { try flush() }
             if i % 1000 == 0 { progress?(0.7 + 0.3 * Double(i) / Double(max(1, staff.count))) }
+        }
+        if let staging {
+            try destination.save()
+            if let preparedRefunds {
+                try RefundPayrollSearch.relinkDraft(in: RefundStorage(root: preparedRefunds), context: destination)
+                try FileManager.default.moveItem(at: preparedRefunds, to: staging.appendingPathComponent("refunds"))
+            }
+            try accountData.write(to: staging.appendingPathComponent("accounts"), options: .atomic)
+            try FileManager.default.moveItem(at: preparedBooks, to: staging.appendingPathComponent("books"))
+            progress?(1)
+            committed = true
+            return settings.filter { BackupFormat.settingsKeys.contains($0.key) }
         }
         previousBooks = try OfficialBookFiles.installPrepared(preparedBooks)
         booksInstalled = true
@@ -1335,6 +1348,8 @@ final class BackupManager {
         }
     }
 
+    private(set) var stagingDriveRestore = false
+    private var restoreSourceStamp: String?
     private var syncTransaction: String?
     private var syncCompletion: CheckedContinuation<String, Error>?
 
@@ -1378,6 +1393,7 @@ final class BackupManager {
         guard workSyncAvailable, workSyncStamp == expected else { throw BackupError.sourceChanged }
         let manifest = try JSONDecoder().decode(BackupFormat.Manifest.self, from: Data(contentsOf: folder.appendingPathComponent("manifest.json")))
         return try await withCheckedThrowingContinuation { continuation in
+            restoreSourceStamp = expected
             syncTransaction = transaction
             syncCompletion = continuation
             pendingRestore = (folder, manifest, nil)
@@ -1397,19 +1413,66 @@ final class BackupManager {
         let serverRestore = pendingServerRestore
         pendingServerRestore = nil
         isWorking = true
-        SharedModel.health.restoring = true
+        stagingDriveRestore = syncTransaction != nil
+        SharedModel.health.restoring = !stagingDriveRestore
         let changeWatermark = Self.backupChangeDate
         Task {
-            defer { isWorking = false; SharedModel.health.restoring = false; version += 1; try? FileManager.default.removeItem(at: pending.folder) }
+            defer { isWorking = false; stagingDriveRestore = false; restoreSourceStamp = nil; SharedModel.health.restoring = false; version += 1; try? FileManager.default.removeItem(at: pending.folder) }
             let progress = ImportProgress.shared
             if syncCompletion == nil { await WorkspaceSync.shared.rememberPoint("import") }
-            progress.begin(tr("استرجاع النسخة", "Restoring backup"))
-            let sink = progress.sink(0, 1, tr("استبدال البيانات", "Replacing data"))
+            let sink: ProgressSink
+            let silent = stagingDriveRestore
+            if silent, let transaction = syncTransaction {
+                sink = ProgressSink(start: 0, end: 1, detail: "") { fraction in
+                    DriveTransfer.shared.updateRestore(fraction, transaction: transaction)
+                }
+            } else {
+                progress.begin(tr("استرجاع النسخة", "Restoring backup"))
+                sink = progress.sink(0, 1, tr("استبدال البيانات", "Replacing data"))
+            }
             let container = SharedModel.container
             do {
-                var settings = try await Task.detached(priority: .userInitiated) {
-                    try await BackupActor(modelContainer: container).restore(from: pending.folder, progress: sink, recoverable: true)
-                }.value
+                var settings: [String: Data]
+                var replacement: (id: UUID, container: ModelContainer)?
+                if silent {
+                    let id = UUID()
+                    let storeURL = SharedModel.driveStoreURL(id)
+                    let staging = pending.folder.appendingPathComponent("installation-" + id.uuidString, isDirectory: true)
+                    let candidate: ModelContainer
+                    do {
+                        let result = try await Task.detached(priority: .utility) {
+                            try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+                            let candidate = try SharedModel.makeDriveStore(at: storeURL)
+                            let settings = try await BackupActor(modelContainer: candidate).restore(
+                                from: pending.folder, progress: sink, staging: staging)
+                            return (candidate, settings)
+                        }.value
+                        candidate = result.0
+                        settings = result.1
+                        guard restoreSourceStamp == workSyncStamp, !container.mainContext.hasChanges,
+                              !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting,
+                              !AppLock.shared.isLocked, !AppLock.shared.pendingForegroundCheck else { throw BackupError.sourceChanged }
+                        // تبقى القاعدة الحالية صالحة للقراءة حتى تجهيز آخر سجل وملف.
+                        stagingDriveRestore = false
+                        SharedModel.health.restoring = true
+                        guard let oldStore = container.configurations.first?.url else { throw BackupError.folderUnavailable }
+                        let stagedRefunds = staging.appendingPathComponent("refunds")
+                        let hasRefunds = FileManager.default.fileExists(atPath: stagedRefunds.path)
+                        let accounts = try Data(contentsOf: staging.appendingPathComponent("accounts"))
+                        try RestoreSafety.prepareSwitch(store: oldStore, includeRefunds: hasRefunds)
+                        _ = try OfficialBookFiles.installPrepared(staging.appendingPathComponent("books"))
+                        if hasRefunds { try RefundBackup.install(stagedRefunds, at: RefundStorage.local.root) }
+                        ExecutionAccountStore.saveEncoded(accounts)
+                        replacement = (id, candidate)
+                    } catch {
+                        try? FileManager.default.removeItem(at: storeURL.deletingLastPathComponent())
+                        throw error
+                    }
+                } else {
+                    settings = try await Task.detached(priority: .userInitiated) {
+                        try await BackupActor(modelContainer: container).restore(from: pending.folder, progress: sink, recoverable: true)
+                    }.value
+                }
                 if syncCompletion != nil { settings.removeValue(forKey: AppSettings.appearanceKey) }
                 BankStatementCache.shared.invalidate()
                 restoredSettingValues = settings.reduce(into: [:]) { result, item in
@@ -1426,6 +1489,17 @@ final class BackupManager {
                 }
                 try BackupFormat.installSettings(settings)
                 if pending.manifest.refundBatchCount != nil { RefundDraft.shared.reloadAfterRestore() }
+                if let replacement {
+                    SharedModel.selectDriveStore(replacement.container, id: replacement.id)
+                }
+                var installedStamp: String?
+                if let syncTransaction {
+                    UserDefaults.standard.set(UUID().uuidString, forKey: "oneDriveRestoredRevision")
+                    let stamp = workSyncStamp
+                    UserDefaults.standard.set(["transaction": syncTransaction, "stamp": stamp], forKey: "oneDriveInstallReceipt")
+                    UserDefaults.standard.synchronize()
+                    installedStamp = stamp
+                }
                 try RestoreSafety.finish()
                 for key in ["homeStatsCache", "homeOverviewCache", "homeAuditCache"] { UserDefaults.standard.removeObject(forKey: key) }
                 rememberTransfer(from: pending.folder, imported: true)
@@ -1445,22 +1519,22 @@ final class BackupManager {
                     UserDefaults.standard.removeObject(forKey: Self.errorAtKey)
                 }
                 integrityWarning = false
+                if silent {
+                    stagingDriveRestore = true
+                    SharedModel.health.restoring = false
+                }
                 await StaffImportState.shared.refreshStoredCount()
                 await SearchIndex.shared.invalidate()
                 await SmartGroupCatalog.shared.invalidate()
                 await AuditResults.shared.invalidate()
                 OfficialBookStore.shared.reload()
                 StaffImportState.shared.version += 1
-                progress.end()
-                UserDefaults.standard.set(UUID().uuidString, forKey:"oneDriveRestoredRevision")
+                if !silent { progress.end() }
+                if installedStamp == nil { UserDefaults.standard.set(UUID().uuidString, forKey: "oneDriveRestoredRevision") }
                 if let continuation = syncCompletion {
                     syncCompletion = nil
-                    let installed = workSyncStamp
-                    if let syncTransaction {
-                        UserDefaults.standard.set(["transaction": syncTransaction, "stamp": installed], forKey: "oneDriveInstallReceipt")
-                    }
                     syncTransaction = nil
-                    continuation.resume(returning: installed)
+                    continuation.resume(returning: installedStamp ?? workSyncStamp)
                     return
                 }
                 message = tr("تم الاسترجاع: \(pending.manifest.months.count) أشهر، \(Num.format(pending.manifest.staff)) في الملاك.",
@@ -1468,7 +1542,7 @@ final class BackupManager {
             } catch {
                 if RestoreSafety.pending { SharedModel.health.restartRequired = true }
                 BankStatementCache.shared.invalidate()
-                progress.end()
+                if !silent { progress.end() }
                 if let continuation = syncCompletion {
                     syncCompletion = nil
                     syncTransaction = nil

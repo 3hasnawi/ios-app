@@ -18,8 +18,8 @@ struct DatabaseLaunchView: View {
                 } description: {
                     Text("حُفظت نقطة رجوع محلية. أغلق التطبيق بالكامل وافتحه لإعادة بياناتك السابقة قبل متابعة العمل.")
                 }
-            } else if let container {
-                RootView().modelContainer(container)
+            } else if let container = health.replacement ?? container {
+                RootView().modelContainer(container).id(ObjectIdentifier(container))
             } else if let error {
                 ContentUnavailableView {
                     Label("تعذّر فتح البيانات", systemImage: "externaldrive.badge.exclamationmark")

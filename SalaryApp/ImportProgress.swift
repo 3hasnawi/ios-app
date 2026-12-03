@@ -41,7 +41,9 @@ nonisolated struct ProgressSink: Sendable {
     let detail: String
     private let throttle = Throttle()
 
-    init(start: Double, end: Double, detail: String) {
+    private let report: (@MainActor @Sendable (Double) -> Void)?
+    init(start: Double, end: Double, detail: String, report: (@MainActor @Sendable (Double) -> Void)? = nil) {
+        self.report = report
         self.start = start
         self.end = end
         self.detail = detail
@@ -53,6 +55,7 @@ nonisolated struct ProgressSink: Sendable {
         guard throttle.allow(overall) else { return }
         let detail = detail
         Task { @MainActor in
+            if let report { report(overall); return }
             let p = ImportProgress.shared
             if overall > p.fraction { p.fraction = overall }
             p.detail = detail
@@ -61,7 +64,7 @@ nonisolated struct ProgressSink: Sendable {
 
     /// جزء من هذه المرحلة.
     func sub(_ from: Double, _ to: Double, _ detail: String? = nil) -> ProgressSink {
-        ProgressSink(start: start + (end - start) * from, end: start + (end - start) * to, detail: detail ?? self.detail)
+        ProgressSink(start: start + (end - start) * from, end: start + (end - start) * to, detail: detail ?? self.detail, report: report)
     }
 
     private final class Throttle: @unchecked Sendable {

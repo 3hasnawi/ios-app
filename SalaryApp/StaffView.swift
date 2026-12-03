@@ -269,7 +269,7 @@ struct RootView: View {
         } message: {
             Text(backup.message ?? "")
         }
-        .disabled(backup.isWorking || importCenter.isBusy || staffImport.isImporting)
+        .disabled((backup.isWorking && !backup.stagingDriveRestore) || importCenter.isBusy || staffImport.isImporting)
     }
 }
 

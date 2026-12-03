@@ -25,7 +25,9 @@ struct TransferActivityState: ActivityAttributes {
         var stage: Stage
         var bytes: Int64 = 0
         var total: Int64 = 0
+        var restoreFraction: Double?
         var fraction: Double? {
+            if stage == .restoring { return restoreFraction }
             guard total > 0, stage == .uploading || stage == .downloading else { return nil }
             return min(1, max(0, Double(bytes) / Double(total)))
         }

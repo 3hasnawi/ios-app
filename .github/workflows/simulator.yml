@@ -65,6 +65,8 @@ jobs:
           cache: false
       - uses: actions/checkout@v4
 
+      - name: Verify background download checkpoints and restore percentage
+        run: python3 ci/drive_progress_test/run.py
       - name: Check OneDrive transfers, silent polls, merge and interrupted sessions with fictional records
         working-directory: sync/workspace
         run: go test ./...

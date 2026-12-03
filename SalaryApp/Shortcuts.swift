@@ -12,6 +12,7 @@ import UniformTypeIdentifiers
 final class DatabaseHealth {
     var restartRequired = false
     var restoring = false
+    var replacement: ModelContainer?
 }
 @MainActor enum SharedModel {
     static let health = DatabaseHealth()
@@ -35,7 +36,10 @@ final class DatabaseHealth {
         let work = Task { @MainActor in
             try await Task.detached(priority: .userInitiated) { try RestoreSafety.recoverIfNeeded() }.value
             let candidate: ModelContainer
-            if let id = UserDefaults.standard.string(forKey: "activeRecoveredDatabase") {
+            if let active = UserDefaults.standard.string(forKey: "activeDriveDatabase") {
+                guard let id = UUID(uuidString: active), FileManager.default.fileExists(atPath: driveStoreURL(id).path) else { throw CocoaError(.fileNoSuchFile) }
+                candidate = try makeRecoveredContainer(driveStoreURL(id))
+            } else if let id = UserDefaults.standard.string(forKey: "activeRecoveredDatabase") {
                 guard UUID(uuidString: id) != nil else { throw CocoaError(.fileReadCorruptFile) }
                 let url = recoveredURL(id)
                 guard FileManager.default.fileExists(atPath: url.path) else { throw CocoaError(.fileNoSuchFile) }
@@ -47,6 +51,7 @@ final class DatabaseHealth {
                 try await DeductionEntityEditor(modelContainer: candidate).recoverIfNeeded()
             }.value
             if completedRename { await EntityRenameEffects.refresh() }
+            cleanInactiveDriveStores()
             return candidate
         }
         opening = work
@@ -59,9 +64,31 @@ final class DatabaseHealth {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("RecoveredDatabases", isDirectory: true).appendingPathComponent(id + ".store")
     }
-    private static func makeRecoveredContainer(_ url: URL) throws -> ModelContainer {
+    nonisolated private static func makeRecoveredContainer(_ url: URL) throws -> ModelContainer {
         let schema = Schema([PayrollMonth.self, Employee.self, Deduction.self, StaffMember.self, ExecutionAccount.self])
         return try ModelContainer(for: schema, configurations: [ModelConfiguration(url: url)])
+    }
+    nonisolated static func driveStoreURL(_ id: UUID) -> URL {
+        URL.applicationSupportDirectory.appendingPathComponent("OneDriveDatabases", isDirectory: true)
+            .appendingPathComponent(id.uuidString, isDirectory: true).appendingPathComponent("payroll.store")
+    }
+    nonisolated static func makeDriveStore(at url: URL) throws -> ModelContainer {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        return try makeRecoveredContainer(url)
+    }
+    static func selectDriveStore(_ container: ModelContainer, id: UUID) {
+        UserDefaults.standard.set(id.uuidString, forKey: "activeDriveDatabase")
+        UserDefaults.standard.synchronize()
+        opened = container
+        health.replacement = container
+    }
+    private static func cleanInactiveDriveStores() {
+        let root = URL.applicationSupportDirectory.appendingPathComponent("OneDriveDatabases", isDirectory: true)
+        let active = UserDefaults.standard.string(forKey: "activeDriveDatabase")
+        for url in (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+            where UUID(uuidString: url.lastPathComponent) != nil && url.lastPathComponent != active {
+            try? FileManager.default.removeItem(at: url)
+        }
     }
     /// لا تُلمس القاعدة التي تعذر فتحها: لا يصبح البديل فعّالاً إلا بعد استرجاع ناجح كامل.
     static func recover(from archive: URL) async throws -> ModelContainer {
@@ -79,6 +106,7 @@ final class DatabaseHealth {
                 UserDefaults.standard.removeObject(forKey: key)
             }
             try BackupFormat.installSettings(settings)
+            UserDefaults.standard.removeObject(forKey: "activeDriveDatabase")
             UserDefaults.standard.set(id, forKey: "activeRecoveredDatabase")
             UserDefaults.standard.synchronize()
             try RestoreSafety.finish()

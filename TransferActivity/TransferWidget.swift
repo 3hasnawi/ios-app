@@ -47,9 +47,11 @@ struct TransferWidget: Widget {
             }.font(.subheadline)
             if let fraction = state.fraction {
                 ProgressView(value: fraction).tint(.primary)
-                Text(ByteCountFormatter.string(fromByteCount: state.bytes, countStyle: .file) +
-                     (en ? " of " : " من ") + ByteCountFormatter.string(fromByteCount: state.total, countStyle: .file))
-                    .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                if state.stage != .restoring {
+                    Text(ByteCountFormatter.string(fromByteCount: state.bytes, countStyle: .file) +
+                         (en ? " of " : " من ") + ByteCountFormatter.string(fromByteCount: state.total, countStyle: .file))
+                        .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                }
             }
         }
         .environment(\.layoutDirection, en ? .leftToRight : .rightToLeft)
