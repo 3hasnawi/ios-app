@@ -125,10 +125,33 @@ try {
     Invoke-Caption 'FrameMinimize'
     Start-Sleep -Milliseconds 300
     if (![PayrollFrame]::IsIconic($h)) { throw 'Minimize button did not minimize' }
-    [void][PayrollFrame]::ShowWindowAsync($h,9)
-    Start-Sleep -Milliseconds 300
-    Invoke-Caption 'FrameClose'
-    if (!$p.WaitForExit(5000)) { throw 'Close button did not close the window' }
+    # Launching again restores the minimized original and the second process exits.
+    $second=Start-Process $Executable -PassThru
+    try {
+        if (!$second.WaitForExit(10000) -or $second.ExitCode -ne 0) { throw 'Second launch did not hand off to the original window' }
+        if ($p.HasExited -or [PayrollFrame]::IsIconic($h)) { throw 'Original window was not restored' }
+    } finally { if (!$second.HasExited) { $second.Kill() }; $second.Dispose() }
+
+    # Keep a non-owning handle alive to reproduce the stale named-object case.
+    $observer=[Threading.Mutex]::OpenExisting('Local\AnbarPayroll.Desktop')
+    try {
+        Invoke-Caption 'FrameClose'
+        if (!$p.WaitForExit(5000)) { throw 'Close button did not close the window' }
+        $p=Start-Process $Executable -PassThru
+        for ($i=0; $i -lt 100; $i++) {
+            $p.Refresh()
+            if ($p.HasExited -or $p.MainWindowHandle -ne 0) { break }
+            Start-Sleep -Milliseconds 100
+        }
+        if ($p.HasExited -or $p.MainWindowHandle -eq 0) { throw 'Application did not reopen after closing' }
+        $ownsMutex=$false
+        try {
+            try { $ownsMutex=$observer.WaitOne(0) }
+            catch [Threading.AbandonedMutexException] { $ownsMutex=$true }
+            if ($ownsMutex) { throw 'Reopened application did not own the instance mutex' }
+        } finally { if ($ownsMutex) { $observer.ReleaseMutex() } }
+        if (!$p.CloseMainWindow() -or !$p.WaitForExit(5000)) { throw 'Reopened application did not close cleanly' }
+    } finally { $observer.Dispose() }
 } finally {
     if (!$p.HasExited) { [void]$p.CloseMainWindow(); if (!$p.WaitForExit(5000)) { $p.Kill() } }
     [void][PayrollFrame]::SetThreadDpiAwarenessContext($oldDpi)

@@ -6,7 +6,14 @@ using System.Windows.Input;
 namespace AnbarPayroll.Desktop;
 public partial class App : Application
 {
-    private Mutex? mutex;
+    private DesktopInstance? instance;
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        try { base.OnExit(e); }
+        finally { instance?.Dispose(); }
+    }
+
     internal DeviceLock DeviceLock {get;private set;}=null!;
     static void CloseOnEscape(object sender, KeyEventArgs e)
     {
@@ -34,8 +41,18 @@ public partial class App : Application
         EventManager.RegisterClassHandler(typeof(Window),Keyboard.KeyDownEvent,new KeyEventHandler(CloseOnEscape));
         bool capture=e.Args.Length==3&&e.Args[0]=="--capture";
         string root=capture?e.Args[1]:Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AnbarPayroll");
-        if(!capture){mutex=new Mutex(true,@"Local\AnbarPayroll.Desktop",out var created);if(!created){DeskMessage.Show("برنامج الحسابات مفتوح بالفعل.");Shutdown();return;}}
         ShutdownMode=ShutdownMode.OnExplicitShutdown;
+        if(!capture){
+            instance = new DesktopInstance();
+            if(!instance.StartOrActivate(out bool activated)){
+                // لا تحتفظ محاولة الفتح الثانوية بمقبض القفل أثناء عرض الرسالة.
+                instance.Dispose();
+                instance = null;
+                if(!activated) DeskMessage.Show("تعذّر إظهار نافذة الحسابات. إذا انتهى الحفظ أو النقل وبقيت النافذة مختفية، أنهِ AnbarPayroll.exe من إدارة المهام ثم افتح البرنامج مجدداً.");
+                Shutdown();
+                return;
+            }
+        }
         try {
             DeviceLock=new DeviceLock();
             if(!DeviceLock.Start()){Shutdown();return;}
