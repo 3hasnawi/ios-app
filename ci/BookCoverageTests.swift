@@ -42,6 +42,15 @@ precondition(!missing.complete && missing.missing == 50)
 links["water"] = TransferLetterEntityLinks.Link(a)
 let offset = try match()
 precondition(!offset.complete && offset.covered == offset.required && offset.missing == 50 && offset.excess == 50)
+precondition(all.discrepancy == nil && missing.discrepancy != nil)
+precondition(offset.discrepancy?.rows.count == 2 && missing.discrepancy != offset.discrepancy)
+let unchanged = try match()
+precondition(unchanged.discrepancy == offset.discrepancy)
+var moved = offset
+if let index = moved.rows.firstIndex(where: { $0.difference != 0 }) {
+    moved.rows[index].books.append("كتاب تجريبي جديد")
+}
+precondition(moved.covered == offset.covered && moved.discrepancy != offset.discrepancy)
 precondition(offset.rows.filter { $0.needsReview }.count == 2)
 func part(_ entity: TransferEntity, _ n: Int) -> ContractTransferPart {
     func row(_ id: Int, _ value: Double) -> ReportRow {

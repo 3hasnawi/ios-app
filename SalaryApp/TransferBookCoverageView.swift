@@ -6,7 +6,9 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
     let figures: TransferLetterFigures
     let entities: [TransferEntity]
     let record: ContractTransferArchive.Record?
-    var summaryOnly = false
+    @Binding var confirmations: [String: TransferBookCoverage.Discrepancy]
+    var reviewAction: (() -> Void)? = nil
+    @Environment(\.dismiss) private var dismiss
     @ViewBuilder var reviewLinks: () -> ReviewLinks
     @AppStorage(TransferLetterEntityLinks.settingsKey) private var links = Data()
     @AppStorage("bankStatementManualAmounts") private var manualData = Data()
@@ -40,37 +42,50 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
     private var inputs: Inputs { Inputs(key: month, revision: revision, record: record?.id, links: links, library: library, manual: manualData) }
 
     var body: some View {
-        if summaryOnly {
+        if let reviewAction {
             Group {
-                if let value = result, value.inputs == inputs { discrepancy(value.report) }
-                else if let failure { Text(failure).bold().foregroundStyle(.red) }
-                else { ProgressView(tr("مطابقة مبالغ الكتب…", "Checking letter amounts…")) }
+                if let value = result, value.inputs == inputs, let difference = value.report.discrepancy,
+                   confirmations[month.name] != difference {
+                    discrepancy(value.report, difference) {
+                        Button(tr("مراجعة الفروقات", "Review differences"), systemImage: "checklist", action: reviewAction)
+                        confirmButton(difference)
+                    }
+                } else if result?.inputs != inputs && failure == nil {
+                    ProgressView().accessibilityLabel(tr("مطابقة مبالغ الكتب", "Checking letter amounts"))
+                }
             }.task(id: inputs) { await load() }
         } else { detail }
     }
 
-    @ViewBuilder private func discrepancy(_ report: TransferBookCoverage) -> some View {
-        let rows = report.rows.filter { $0.difference != 0 }
-        if !rows.isEmpty || report.covered != report.required {
-            Section {
-                VStack(alignment: .leading, spacing: 8) {
-                    Label(tr("تنبيه مطابقة الكتب", "Letter amount discrepancy") + " · " + month.name, systemImage: "exclamationmark.triangle.fill")
-                    Text(tr("أساس الدفعة \(Money.format(report.required)) · مجموع الكتب \(Money.format(report.covered))",
-                            "Batch basis \(Money.format(report.required)) · Letter total \(Money.format(report.covered))"))
-                    if report.missing > 0 { Text(tr("إجمالي النقص", "Total shortfalls") + " " + Money.format(report.missing)) }
-                    if report.excess > 0 { Text(tr("إجمالي الزيادة", "Total excess") + " " + Money.format(report.excess)) }
-                    ForEach(Array(rows.prefix(3))) { row in discrepancyLine(row) }
-                    if rows.count > 3 {
-                        DisclosureGroup(tr("بقية الفروقات (\(rows.count - 3))", "More differences (\(rows.count - 3))")) {
-                            ForEach(Array(rows.dropFirst(3))) { row in discrepancyLine(row) }
-                        }.tint(.red)
-                    }
-                    let remainder = report.required - report.rows.reduce(0) { $0 + $1.expected }
-                    if remainder != 0 {
-                        Text(tr("فرق بين أساس الدفعة وتفصيل البنود", "Batch basis differs from the item breakdown") + " · " + delta(remainder))
-                    }
-                }.fontWeight(.bold).foregroundStyle(.red)
-            }
+    private func confirmButton(_ difference: TransferBookCoverage.Discrepancy) -> some View {
+        Button(tr("تأكيد الكتب", "Confirm letters"), systemImage: "checkmark") {
+            confirmations[month.name] = difference
+            if reviewAction == nil { dismiss() }
+        }
+    }
+
+    private func discrepancy<Actions: View>(_ report: TransferBookCoverage, _ difference: TransferBookCoverage.Discrepancy,
+                                           @ViewBuilder actions: () -> Actions) -> some View {
+        let rows = difference.rows
+        return Section {
+            VStack(alignment: .leading, spacing: 8) {
+                Label(tr("تنبيه مطابقة الكتب", "Letter amount discrepancy") + " · " + month.name, systemImage: "exclamationmark.triangle.fill")
+                Text(tr("أساس الدفعة \(Money.format(report.required)) · مجموع الكتب \(Money.format(report.covered))",
+                        "Batch basis \(Money.format(report.required)) · Letter total \(Money.format(report.covered))"))
+                if report.missing > 0 { Text(tr("إجمالي النقص", "Total shortfalls") + " " + Money.format(report.missing)) }
+                if report.excess > 0 { Text(tr("إجمالي الزيادة", "Total excess") + " " + Money.format(report.excess)) }
+                ForEach(Array(rows.prefix(3))) { row in discrepancyLine(row) }
+                if rows.count > 3 {
+                    DisclosureGroup(tr("بقية الفروقات (\(rows.count - 3))", "More differences (\(rows.count - 3))")) {
+                        ForEach(Array(rows.dropFirst(3))) { row in discrepancyLine(row) }
+                    }.tint(.red)
+                }
+                let remainder = report.required - report.rows.reduce(0) { $0 + $1.expected }
+                if remainder != 0 {
+                    Text(tr("فرق بين أساس الدفعة وتفصيل البنود", "Batch basis differs from the item breakdown") + " · " + delta(remainder))
+                }
+            }.fontWeight(.bold).foregroundStyle(.red)
+            actions()
         }
     }
 
@@ -95,7 +110,11 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
         List {
             if let value = result, value.inputs == inputs {
                 let report = value.report
-                discrepancy(report)
+                if let difference = report.discrepancy {
+                    discrepancy(report, difference) {
+                        if confirmations[month.name] != difference { confirmButton(difference) }
+                    }
+                }
                 Section {
                     Label(report.complete ? tr("جميع المبالغ مغطّاة", "All amounts covered") : tr("تحتاج المطابقة إلى مراجعة", "Review required"),
                           systemImage: report.complete ? "checkmark.circle.fill" : "exclamationmark.circle")
@@ -209,6 +228,9 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
             }
             let report = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
             guard !Task.isCancelled, inputs == source else { return }
+            if let previous = confirmations[month.name], previous != report.discrepancy {
+                confirmations.removeValue(forKey: month.name)
+            }
             result = Result(report: report, bank: bank, manual: manual[bank.month] ?? BankManualAmounts(), inputs: source)
         } catch {
             guard !Task.isCancelled, inputs == source else { return }

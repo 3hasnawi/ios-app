@@ -22,6 +22,9 @@ public partial class MainWindow
     static bool IsTransferPage(string route)=>route is CurrentTransfers or DeferredTransfers or RefundTransfers or CustomBooks;
     A.TransferGroup currentGroup=A.TransferGroup.Rafidain,deferredGroup=A.TransferGroup.Rafidain;
 
+    readonly Dictionary<string,string> confirmedCoverageWarnings=new();
+    (string Month,bool Deferred,A.TransferGroup Group)? coverageReturn;
+
     sealed record TransferMonth(A.BackupSnapshot Source,ContractBatch? Batch,IReadOnlyList<Store.CancelledContract> Cancelled,A.TransferSnapshot Plan,Lazy<Task<ContractBatch>> Proposal);
     (string Revision,string Month,string Book,string Entry)? savedBookSelection;
     Task<TransferMonth>? transferMonth;
@@ -211,12 +214,40 @@ public partial class MainWindow
         var warning=Text("",14,true);
         warning.TextWrapping=TextWrapping.Wrap;
         warning.SetResourceReference(TextBlock.ForegroundProperty,"SystemFillColorCriticalBrush");
-        var warningPanel=new ScrollViewer{Content=warning,MaxHeight=122,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Visibility=Visibility.Collapsed};
+        var warningText=new ScrollViewer{Content=warning,MaxHeight=122,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+        var warningPanel=Column(warningText);
+        warningPanel.Visibility=Visibility.Collapsed;
+        var reviewWarning=ButtonFor("مراجعة الفروقات",()=>Guard(()=>{
+            coverageReturn=(month,held,(A.TransferGroup)group.SelectedIndex);
+            if(held){
+                currentGroup=A.TransferGroup.Unresolved;
+                ShowPage(CurrentTransfers);
+            }else group.SelectedIndex=(int)A.TransferGroup.Unresolved;
+        }),FluentIcons.Search);
+        var confirmWarning=ButtonFor("تأكيد الكتب",()=>{
+            confirmedCoverageWarnings[month]=warning.Text;
+            warningPanel.Visibility=Visibility.Collapsed;
+            if(!held && group.SelectedIndex==(int)A.TransferGroup.Unresolved){
+                var origin=coverageReturn;
+                coverageReturn=null;
+                if(origin is {} previous && previous.Month==month && previous.Deferred){
+                    currentGroup=A.TransferGroup.Rafidain;
+                    deferredGroup=previous.Group;
+                    ShowPage(DeferredTransfers);
+                }else group.SelectedIndex=(int)(origin?.Month==month?origin.Value.Group:A.TransferGroup.Rafidain);
+            }
+        },FluentIcons.Checkmark);
+        var warningActions=new WrapPanel();
+        warningActions.Children.Add(reviewWarning);
+        warningActions.Children.Add(confirmWarning);
+        warningPanel.Children.Add(warningActions);
         head.Children.Add(warningPanel);
         async void ShowCoverageWarning(object sender,RoutedEventArgs e){
             head.Loaded-=ShowCoverageWarning;
             try{warning.Text=await Task.Run(()=>CoverageWarning(assessed.Value,month));}
-            catch(Exception ex){warning.Text="تعذّرت مطابقة كتب "+month+" · "+ex.Message;}
+            catch(Exception ex){Status.Text="تعذّرت مطابقة كتب "+month+" · "+ex.Message;return;}
+            if(!head.IsLoaded || confirmedCoverageWarnings.GetValueOrDefault(month)==warning.Text)return;
+            confirmedCoverageWarnings.Remove(month);
             warningPanel.Visibility=warning.Text.Length>0?Visibility.Visible:Visibility.Collapsed;
         }
         head.Loaded+=ShowCoverageWarning;
@@ -238,6 +269,7 @@ public partial class MainWindow
             if(change!=null)AddBatchAction(actions,change);
 
             bool coverage=!held && g==A.TransferGroup.Unresolved;
+            reviewWarning.Visibility=coverage?Visibility.Collapsed:Visibility.Visible;
             if(summaryHost.Children.Count>1)summaryHost.Children.RemoveAt(1);
             summary.Visibility=coverage?Visibility.Collapsed:Visibility.Visible;
             Grid.SetColumnSpan(groupField,bankGroup?1:2);

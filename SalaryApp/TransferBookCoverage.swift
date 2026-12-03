@@ -2,7 +2,7 @@ import Foundation
 
 /// مقارنة البنود قبل جمعها حتى لا تخفي زيادة في كتاب نقصاً في كتاب آخر.
 nonisolated struct TransferBookCoverage {
-    struct Line: Identifiable {
+    struct Line: Identifiable, Equatable {
         let id: String
         let title: String
         var expected = 0.0
@@ -13,6 +13,18 @@ nonisolated struct TransferBookCoverage {
         var difference: Double { expected - current - deferred }
         var needsReview: Bool { difference != 0 || !notes.isEmpty }
     }
+    struct Discrepancy: Equatable {
+        let required: Double
+        let covered: Double
+        let rows: [Line]
+    }
+
+    var discrepancy: Discrepancy? {
+        let differences = rows.filter { $0.difference != 0 }
+        guard !differences.isEmpty || covered != required else { return nil }
+        return Discrepancy(required: required, covered: covered, rows: differences)
+    }
+
     var required: Double
     var rows: [Line]
     var warnings: [String]

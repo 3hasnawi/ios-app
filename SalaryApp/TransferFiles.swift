@@ -224,6 +224,8 @@ struct TransferFilesView: View {
     @State private var loadedKey = ""
     @State private var error: String?
     @State private var showSettings = false
+    @State private var reviewingDifferences = false
+    @State private var confirmedDifferences: [String: TransferBookCoverage.Discrepancy] = [:]
     @State private var importingReferences = false
     @State private var referenceError: String?
     @State private var draftCoverage = TransferDraftCoverage.shared
@@ -406,6 +408,14 @@ struct TransferFilesView: View {
             }
         }
     }
+    private func coverageDetail(_ key: BankStatementCache.Key, _ figures: TransferLetterFigures) -> some View {
+        TransferBookCoverageView(month: key, revision: draftRevision, figures: figures, entities: entities,
+            record: splitRecord, confirmations: $confirmedDifferences) {
+            categoryRow(.anbar)
+            categoryRow(.unresolved)
+        }
+    }
+
     var body: some View {
         List {
             if let error { Section { Text(error).foregroundStyle(.red) } }
@@ -421,7 +431,7 @@ struct TransferFilesView: View {
             if let key = calculationKey, let figures, loadedKey == loadKey, loadedRevision == key.revision,
                loadedArchive == heldData, archiveError == nil, categoriesValid, linksValid {
                 TransferBookCoverageView(month: key, revision: draftRevision, figures: figures, entities: entities,
-                    record: splitRecord, summaryOnly: true) { EmptyView() }
+                    record: splitRecord, confirmations: $confirmedDifferences, reviewAction: { reviewingDifferences = true }) { EmptyView() }
             }
             if let month {
                 Section {
@@ -472,11 +482,7 @@ struct TransferFilesView: View {
                 Section {
                     if let key = calculationKey, let figures, loadedRevision == key.revision, categoriesValid, linksValid {
                         NavigationLink {
-                            TransferBookCoverageView(month: key, revision: draftRevision, figures: figures,
-                                entities: entities, record: splitRecord) {
-                                categoryRow(.anbar)
-                                categoryRow(.unresolved)
-                            }
+                            coverageDetail(key, figures)
                         } label: { Label(tr("مطابقة كتب التحويل", "Transfer letter coverage"), systemImage: "checklist") }
                     } else if let figuresError { Text(figuresError).foregroundStyle(.orange) }
                     if splitRecord == nil { categoryRow(.unresolved) }
@@ -487,6 +493,9 @@ struct TransferFilesView: View {
             guard let key = calculationKey else { return }
             bankCache.refresh(key)
             await loadTransfers()
+        }
+        .navigationDestination(isPresented: $reviewingDifferences) {
+            if let key = calculationKey, let figures { coverageDetail(key, figures) }
         }
         .navigationTitle(tr("ملفات التحويل", "Transfer files"))
         .navigationBarTitleDisplayMode(.inline)
