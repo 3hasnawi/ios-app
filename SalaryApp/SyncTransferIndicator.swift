@@ -74,7 +74,7 @@ struct SyncTransferIndicator: UIViewRepresentable {
             symbol.layer.cornerRadius = side / 2
             symbol.center = CGPoint(x: bar.bounds.midX, y: bar.bounds.maxY - side / 2)
             symbol.accessibilityLabel = DriveTransfer.shared.title
-            symbol.accessibilityValue = state.stage.label(english: AppSettings.locale.language.languageCode?.identifier == "en")
+            symbol.accessibilityValue = state.stage.label(english: AppSettings.isEnglish)
         }
     }
 }

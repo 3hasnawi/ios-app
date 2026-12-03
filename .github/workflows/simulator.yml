@@ -168,6 +168,9 @@ jobs:
           # تسجيل وجه في المحاكي حتى يظهر "Face ID" في شاشة القفل والإعدادات
           xcrun simctl spawn "$UDID" notifyutil -s com.apple.BiometricKit.enrollmentChanged 1 || true
           xcrun simctl spawn "$UDID" notifyutil -p com.apple.BiometricKit.enrollmentChanged || true
+          app=build/Build/Products/Release-iphonesimulator/SalaryApp.app
+          test "$(plutil -extract NSSupportsLiveActivities raw "$app/Info.plist")" = true
+          test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$app/PlugIns/TransferActivity.appex/Info.plist")" = com.apple.widgetkit-extension
           xcrun simctl install "$UDID" build/Build/Products/Release-iphonesimulator/SalaryApp.app
           DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)
           mkdir -p "$DATA/Documents"

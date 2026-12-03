@@ -50,6 +50,12 @@ struct SalaryApp: App {
                     if scenePhase == .active { await drive.checkChanges() }
                     else if scenePhase == .background { drive.schedule() }
                 }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
+                    Task { await drive.checkChanges() }
+                }
+                .onChange(of: AppLock.shared.pendingForegroundCheck) { _, pending in
+                    if !pending { Task { await drive.resume() } }
+                }
                 .onChange(of: AppLock.shared.isLocked) { _, locked in
                     if !locked { Task { await drive.checkChanges() } }
                 }

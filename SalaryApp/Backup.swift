@@ -1336,6 +1336,7 @@ final class BackupManager {
         }
     }
 
+    private var syncTransaction: String?
     private var syncCompletion: CheckedContinuation<String, Error>?
 
     var workSyncStamp: String {
@@ -1374,10 +1375,11 @@ final class BackupManager {
         }
     }
 
-    func workSyncApply(_ folder: URL, expected: String) async throws -> String {
+    func workSyncApply(_ folder: URL, expected: String, transaction: String? = nil) async throws -> String {
         guard workSyncAvailable, workSyncStamp == expected else { throw BackupError.sourceChanged }
         let manifest = try JSONDecoder().decode(BackupFormat.Manifest.self, from: Data(contentsOf: folder.appendingPathComponent("manifest.json")))
         return try await withCheckedThrowingContinuation { continuation in
+            syncTransaction = transaction
             syncCompletion = continuation
             pendingRestore = (folder, manifest, nil)
             confirmRestore()
@@ -1454,7 +1456,12 @@ final class BackupManager {
                 UserDefaults.standard.set(UUID().uuidString, forKey:"oneDriveRestoredRevision")
                 if let continuation = syncCompletion {
                     syncCompletion = nil
-                    continuation.resume(returning: workSyncStamp)
+                    let installed = workSyncStamp
+                    if let syncTransaction {
+                        UserDefaults.standard.set(["transaction": syncTransaction, "stamp": installed], forKey: "oneDriveInstallReceipt")
+                    }
+                    syncTransaction = nil
+                    continuation.resume(returning: installed)
                     return
                 }
                 message = tr("تم الاسترجاع: \(pending.manifest.months.count) أشهر، \(Num.format(pending.manifest.staff)) في الملاك.",
@@ -1465,6 +1472,7 @@ final class BackupManager {
                 progress.end()
                 if let continuation = syncCompletion {
                     syncCompletion = nil
+                    syncTransaction = nil
                     continuation.resume(throwing: error)
                     return
                 }
@@ -1743,6 +1751,15 @@ struct BackupView: View {
                 backupMenu(.restore)
             }
             .disabled(manager.isWorking || manager.pendingRestore != nil || WorkspaceSync.shared.busy)
+            if DriveTransfer.shared.visible { DriveTransferStatus() }
+            Section {
+                Toggle(tr("المزامنة التلقائية مع OneDrive", "Automatic OneDrive sync"), isOn: Binding(
+                    get: { DriveTransfer.shared.automaticEnabled }, set: { DriveTransfer.shared.setAutomatic($0) }))
+                    .accessibilityIdentifier("backgroundOneDriveSync")
+            } footer: {
+                Text(tr("تبدأ بعد أول رفع أو استرجاع ناجح. إذا تغيّرت النسختان معاً، تختار أنت اتجاه النقل.",
+                        "Starts after the first successful upload or restore. If both copies change, you choose the transfer direction."))
+            }
             archiveDetails
         }
         .task { await manager.measureExistingDataIfNeeded() }

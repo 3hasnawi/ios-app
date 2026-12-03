@@ -40,7 +40,7 @@ type Result struct {
 	Transaction string          `json:"transaction,omitempty"`
 	Apply       bool            `json:"apply,omitempty"`
 }
-type checkpoint struct{ Folder, Marker, Base, Stamp, Generation string }
+type checkpoint struct{ Folder, Marker, Base, Stamp, Generation, LastReceipt string }
 type prepared struct {
 	Transaction, ETag, Seen, Target, Stamp, Generation, Restore string
 	ChoicesDigest                                               string
@@ -118,8 +118,11 @@ func runWith(r Request, openDrive func(string) *drive) Result {
 	if r.Action == "backup-ack" {
 		var receipt backupReceipt
 		path := filepath.Join(r.Dir, "received.json")
+		if bound && r.Transaction != "" && s.LastReceipt == r.Transaction && s.Stamp == r.Stamp {
+			return Result{Status: "imported"}
+		}
 		check(bound && load(path, &receipt) && receipt.Transaction == r.Transaction && validHash(receipt.Revision), "انتهت جلسة استيراد النسخة.")
-		s.Base, s.Stamp, s.Generation = receipt.Revision, r.Stamp, receipt.Generation
+		s.Base, s.Stamp, s.Generation, s.LastReceipt = receipt.Revision, r.Stamp, receipt.Generation, r.Transaction
 		must(atomicFile(stateFile, encode(s)))
 		os.Remove(path)
 		return Result{Status: "imported"}
@@ -161,6 +164,9 @@ func runWith(r Request, openDrive func(string) *drive) Result {
 	readOnly := r.Action == "native-download" || r.Action == "native-received" || r.Action == "native-poll" || r.Action == "backup-download" || r.Action == "preview" || r.Action == "history"
 	h := g.marker(!bound && !readOnly)
 	if !bound && readOnly && h.ID == "" {
+		if r.Action == "native-poll" {
+			return Result{Status: "idle"}
+		}
 		if r.Action == "history" {
 			return Result{Status: "history"}
 		}

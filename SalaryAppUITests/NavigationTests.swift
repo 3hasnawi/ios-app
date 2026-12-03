@@ -578,7 +578,7 @@ final class NavigationTests: XCTestCase {
                 for _ in 0..<3 where !backup.isHittable { app.swipeUp() }
                 backup.tap()
             }
-            XCTAssertFalse(element("backupOneDriveSync").exists)
+            wait(element("backgroundOneDriveSync"), "خيار المزامنة التلقائية في الخلفية")
             for id in ["saveBackup", "restoreBackup"] {
                 let action = element(id)
                 if wait(action, "خيار النسخة") {

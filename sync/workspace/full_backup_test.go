@@ -107,7 +107,7 @@ func (s *backupGraph) RoundTrip(r *http.Request) (*http.Response, error) {
 			if !found {
 				return response(404, nil), nil
 			}
-			return response(200, encode(Object{"id": id, "name": name, "eTag": "full-etag"})), nil
+			return response(200, encode(Object{"id": id, "name": name, "size": len(s.blobs[id]), "eTag": "full-etag"})), nil
 		}
 		if r.Method == "DELETE" && (strings.HasPrefix(name, indexPrefix) || strings.HasPrefix(name, chunkPrefix)) {
 			if _, found := s.blobs[name]; !found {
@@ -121,7 +121,7 @@ func (s *backupGraph) RoundTrip(r *http.Request) (*http.Response, error) {
 		id := strings.TrimPrefix(p, "/v1.0/me/drive/items/")
 		for name, value := range s.names {
 			if value == id {
-				return response(200, encode(Object{"name": name})), nil
+				return response(200, encode(Object{"id": id, "name": name, "size": len(s.blobs[id]), "@microsoft.graph.downloadUrl": "https://download.test/" + id})), nil
 			}
 		}
 		return response(404, nil), nil
@@ -351,5 +351,72 @@ func TestRetentionPreservesLegacySharedBlocks(t *testing.T) {
 	}
 	if server.blobs[indexPrefix+previous] != nil || len(server.names) != 2 {
 		t.Fatal("failed to expire legacy revision")
+	}
+}
+
+func TestNativeBackupHandoffAndRecovery(t *testing.T) {
+	server := &backupGraph{mockDrive: &mockDrive{blobs: map[string][]byte{}}}
+	sender := Request{Token: "test", Dir: t.TempDir(), Stamp: "local", Action: "native-poll"}
+	call := func(r Request) Result { t.Helper(); return runWith(r, server.open) }
+	if call(sender).Status != "idle" || server.marker {
+		t.Fatal("empty poll created cloud state")
+	}
+	data := []byte("fictional snapshot")
+	sender.Action, sender.SHA, sender.Size = "native-upload", sum(data), int64(len(data))
+	sender.NativePlan = call(sender).Plan
+	if sender.NativePlan == nil || server.hash != "" {
+		t.Fatal("partial upload published")
+	}
+	sender.Action = "native-finish"
+	if call(sender).Status != "incomplete" {
+		t.Fatal("accepted an incomplete upload")
+	}
+	id := "backup-native"
+	server.blobs[id] = data
+	server.names = map[string]string{sender.NativePlan.Name: id}
+	final := call(sender)
+	if final.Status != "uploaded" || final.Head == "" || call(sender).Head != final.Head {
+		t.Fatal("publish acknowledgement was not idempotent")
+	}
+	phone := Request{Token: "test", Dir: t.TempDir(), Action: "native-download", Head: final.Head, Revision: final.Head, Stamp: "old"}
+	phone.NativePlan = call(phone).Plan
+	if phone.NativePlan == nil || phone.NativePlan.SHA != sum(data) {
+		t.Fatal("download does not identify the chosen ZIP")
+	}
+	phone.Action, phone.SHA, phone.Size = "native-received", sum([]byte("corrupt")), int64(len(data))
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("corrupt download was accepted")
+			}
+		}()
+		call(phone)
+	}()
+	phone.SHA = sum(data)
+	phone.Transaction = call(phone).Transaction
+	phone.Action, phone.Stamp = "backup-ack", "installed"
+	if call(phone).Status != "imported" || call(phone).Status != "imported" {
+		t.Fatal("restore acknowledgement could not be replayed")
+	}
+	phone.Action = "native-poll"
+	if call(phone).Status != "idle" {
+		t.Fatal("finished restore triggered another transfer")
+	}
+	phone.Stamp = "local change"
+	if call(phone).Status != "push" {
+		t.Fatal("missed outgoing change")
+	}
+	next := sender
+	next.Action = "native-upload"
+	next.NativePlan = call(next).Plan
+	server.names[next.NativePlan.Name] = id
+	next.Action = "native-finish"
+	call(next)
+	if call(phone).Status != "review" {
+		t.Fatal("concurrent edits were not flagged")
+	}
+	phone.Stamp = "installed"
+	if call(phone).Status != "pull" {
+		t.Fatal("missed incoming change")
 	}
 }

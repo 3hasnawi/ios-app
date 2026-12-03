@@ -108,7 +108,6 @@ struct OneDriveBackupView: View {
                     Text(sync.status)
                 }
             }
-            Toggle(tr("المزامنة التلقائية", "Automatic sync"), isOn: Binding(get: { DriveTransfer.shared.automaticEnabled }, set: { DriveTransfer.shared.setAutomatic($0) }))
             if operation == .restore && !sync.busy {
                 ForEach(sync.points) { point in
                     Button {
