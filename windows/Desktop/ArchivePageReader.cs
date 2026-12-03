@@ -24,28 +24,14 @@ internal sealed class ArchivePageReader : IDisposable
             progress(n,text.NumberOfPages);
             var page=text.GetPage(n);
             string body=UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor.ContentOrderTextExtractor.GetText(page);
-            raster??=await PdfRaster.LoadFromStreamAsync(stream);
-            var image=await RenderPage(raster,n-1,token);
-            var cells=ArchiveTableCells.Find(image,token);
-            if(cells.Count>0 || string.IsNullOrWhiteSpace(body) || page.GetImages().Any(image=>
+            // بعض الكتب تجمع ترويسة نصية مع صورة الصفحة الممسوحة.
+            if(string.IsNullOrWhiteSpace(body) || page.GetImages().Any(image=>
                 Math.Abs(image.Bounds.Area)>.20*page.Width*page.Height || Math.Max(image.WidthInSamples,image.HeightInSamples)>=600)){
+                raster??=await PdfRaster.LoadFromStreamAsync(stream);
+                var image=await RenderPage(raster,n-1,token);
                 using var pix=Pix.LoadFromMemory(image);
-                using(var result=Engine.Process(pix)) body=(body+"\n"+result.GetText()).Trim();
-                var folded=ArchivePageIndex.Fold(body);
-                var supplements=new List<string>();
-                var seen=new HashSet<string>();
-                foreach(var cell in cells){
-                    token.ThrowIfCancellationRequested();
-                    ReadCell(PageSegMode.SingleBlock);
-                    if(cell.Width>2*cell.Height)ReadCell(PageSegMode.RawLine);
-                    void ReadCell(PageSegMode mode){
-                        using var result=Engine.Process(pix,cell,mode);
-                        var value=result.GetText().Trim();
-                        var key=ArchivePageIndex.Fold(value);
-                        if(key.Length>0 && !folded.Contains(key) && seen.Add(key))supplements.Add(value);
-                    }
-                }
-                if(supplements.Count>0)body+="\n"+string.Join("\n",supplements);
+                using var result=Engine.Process(pix);
+                body=(body+"\n"+result.GetText()).Trim();
             }
             pages.Add(ArchivePageIndex.SearchablePdfText(body));
         }
