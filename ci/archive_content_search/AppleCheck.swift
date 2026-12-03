@@ -21,10 +21,11 @@ enum AppSettings { static let locale = Locale(identifier:"ar_IQ") }
         let fixture = URL(fileURLWithPath:CommandLine.arguments[1])
         guard try await ArchivePageReader.checkFixture(fixture) else { throw OfficialBookError.damagedPDF }
         try await checkTransferTable(fixture.deletingLastPathComponent().appendingPathComponent("transfer-table.pdf"))
+        try await checkTransferTable(fixture.deletingLastPathComponent().appendingPathComponent("light-table.pdf"), lightRules:true)
         print("PASS Arabic search on native, scanned and attached table pages")
     }
 
-    static func checkTransferTable(_ fixture: URL) async throws {
+    static func checkTransferTable(_ fixture: URL, lightRules: Bool = false) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
         defer { try? FileManager.default.removeItem(at:directory) }
@@ -32,9 +33,11 @@ enum AppSettings { static let locale = Locale(identifier:"ar_IQ") }
         try FileManager.default.copyItem(at:fixture,to:OfficialBookFiles.file(book.id,in:directory))
         let index = try ArchivePageIndex(directory:directory)
         let hash = SHA256.hash(data:try Data(contentsOf:fixture)).map { String(format:"%02x",$0) }.joined()
-        try index.replace(book.id,digest:"v2:" + hash,pages:["تحويل مبلغ","Attachment 2"])
+        try index.replace(book.id,digest:"v3:" + hash,pages:["تحويل مبلغ","Attachment 2"])
         let digest = try await ArchivePageReader.prepare(book,index:index,directory:directory) { _,_ in }
-        for (phrase, page) in [("تحويل مبلغ",1),("مديرية تنفيذ المدائن",2)] {
+        var expected = [("تحويل مبلغ",1),("مديرية تنفيذ المدائن",2)]
+        if lightRules { expected.append(("جهة التنفيذ",2)) }
+        for (phrase, page) in expected {
             let hits = try index.search(phrase)
             guard hits.count == 1, let hit = hits.first, hit.book == book.id, hit.page == page, hit.digest == digest else {
                 print("Missing transfer fixture phrase on page \(page): \(phrase)")

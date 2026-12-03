@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <None Include="../../ci/archive_content_search/mixed.pdf" Link="mixed.pdf" CopyToOutputDirectory="PreserveNewest"/>
+    <None Include="../../ci/archive_content_search/light-table.pdf" Link="light-table.pdf" CopyToOutputDirectory="PreserveNewest"/>
     <ProjectReference Include="../Desktop/Payroll.Desktop.csproj"/>
   </ItemGroup>
 </Project>

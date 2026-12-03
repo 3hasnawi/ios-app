@@ -74,7 +74,7 @@ internal sealed class ArchivePageIndex : IDisposable
 
     internal async Task<string> Prepare(ArchivedBook book,byte[] bytes,CancellationToken token,Action<int,int> progress)
     {
-        string id=book.Id.ToString(), digest=Convert.ToHexString(SHA256.HashData(bytes));
+        string id=book.Id.ToString(), digest="v4:"+Convert.ToHexString(SHA256.HashData(bytes));
         using(var cached=Command("SELECT digest FROM books WHERE id=$id",("$id",id))){
             if(Equals(cached.ExecuteScalar(),digest))return digest;
         }

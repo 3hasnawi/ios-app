@@ -48,7 +48,7 @@ nonisolated enum ArchivePageReader {
             return String(cString:result).trimmingCharacters(in:.whitespacesAndNewlines)
         }
 
-        func read(_ page: CGPDFPage, region: CGRect? = nil) throws -> String {
+        func read(_ page: CGPDFPage, region: CGRect? = nil, nativePage: PDFPage? = nil) throws -> String {
             let box = page.getBoxRect(.cropBox)
             let rotated = page.rotationAngle % 180 != 0
             let w = rotated ? box.height : box.width, h = rotated ? box.width : box.height
@@ -83,13 +83,22 @@ nonisolated enum ArchivePageReader {
                 var supplements: [String] = []
                 var seen = Set<String>()
                 let cells = try ArchiveTableCells.find(in:bytes.assumingMemoryBound(to:UInt8.self),width:width,height:height)
-                TessBaseAPISetPageSegMode(engine,PSM_SINGLE_BLOCK)
-                for cell in cells {
-                    try Task.checkCancellation()
-                    TessBaseAPISetRectangle(engine,Int32(cell.x),Int32(cell.y),Int32(cell.width),Int32(cell.height))
-                    let text = try recognizedText()
+                func add(_ text: String) {
                     let key = ArchivePageIndex.fold(text)
                     if !key.isEmpty, !foldedPage.contains(key), seen.insert(key).inserted { supplements.append(text) }
+                }
+                for cell in cells {
+                    try Task.checkCancellation()
+                    if let nativePage {
+                        let area = CGRect(x:cell.x,y:height - cell.y - cell.height,width:cell.width,height:cell.height)
+                        if let text = nativePage.selection(for:area.applying(transform.inverted()))?.string { add(text) }
+                    }
+                    let modes = cell.width > 2 * cell.height ? [PSM_SINGLE_BLOCK, PSM_RAW_LINE] : [PSM_SINGLE_BLOCK]
+                    for mode in modes {
+                        TessBaseAPISetPageSegMode(engine,mode)
+                        TessBaseAPISetRectangle(engine,Int32(cell.x),Int32(cell.y),Int32(cell.width),Int32(cell.height))
+                        add(try recognizedText())
+                    }
                 }
                 return ([fullPage] + supplements).joined(separator:"\n")
             }
@@ -121,7 +130,7 @@ nonisolated enum ArchivePageReader {
 
     static func prepare(_ book: OfficialBook, index: ArchivePageIndex, directory: URL = OfficialBookFiles.root, progress: (Int,Int) async -> Void) async throws -> String {
         let bytes = try Data(contentsOf:OfficialBookFiles.file(book.id,in:directory),options:.mappedIfSafe)
-        let digest = "v3:" + SHA256.hash(data:bytes).map { String(format:"%02x",$0) }.joined()
+        let digest = "v4:" + SHA256.hash(data:bytes).map { String(format:"%02x",$0) }.joined()
         if try index.contains(book.id,digest:digest) { return digest }
         guard let document = PDFDocument(data:bytes), document.pageCount==book.pages else { throw OfficialBookError.damagedPDF }
         let engine = try Reader()
@@ -134,7 +143,7 @@ nonisolated enum ArchivePageReader {
                 let native = page.string ?? ""
                 let body = native.trimmingCharacters(in:.whitespacesAndNewlines)
                 // A readable header can sit above an inline scan or outlined table.
-                let scanned = try engine.read(reference)
+                let scanned = try engine.read(reference,nativePage:body.isEmpty ? nil : page)
                 return [body,scanned].filter { !$0.isEmpty }.joined(separator:"\n")
             }
             pages.append(searchablePDFText(text))

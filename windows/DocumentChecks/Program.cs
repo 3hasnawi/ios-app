@@ -45,6 +45,11 @@ internal static class Program
                 Check(changed!=digest && index.Search("9375",default).Count==0 && index.Search("4816",default).Single().Page==1,
                     "replaced PDF invalidates scanned text for the same book id");
             }
+            var tableBytes=File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,"light-table.pdf"));
+            digest=await index.Prepare(book,tableBytes,default,(_,_)=>{});
+            Page("جهة التنفيذ",2);
+            Page("مديرية تنفيذ المدائن",2);
+            await index.Prepare(book,tableBytes,default,(_,_)=>throw new Exception("Repeated table OCR"));
             index.Prune([]);
             Check(index.Search("4816",default).Count==0,"deleted archive text removed");
         }).GetAwaiter().GetResult();
