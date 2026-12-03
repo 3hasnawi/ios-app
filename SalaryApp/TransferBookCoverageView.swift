@@ -9,7 +9,7 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
     let itemSummary: Data?
     @Binding var confirmations: [String: TransferBookCoverage.Discrepancy]
     var reviewAction: (() -> Void)? = nil
-    var updateGroupTotals: (([TransferCategory: Double]) -> Void)? = nil
+    var updateGroupTotals: (([TransferCategory: Double], Int) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @ViewBuilder var reviewLinks: () -> ReviewLinks
     @AppStorage(TransferLetterEntityLinks.settingsKey) private var links = Data()
@@ -48,12 +48,34 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
         if let reviewAction {
             Group {
                 if let value = result, value.inputs == inputs {
-                    Section { summary(value.report) } header: { Text(month.name) }
-                    if let difference = value.report.discrepancy, confirmations[month.name] != difference {
-                        discrepancy(value.report, difference) {
-                            Button(tr("مراجعة الفروقات", "Review differences"), systemImage: "checklist", action: reviewAction)
-                            confirmButton(difference)
-                        }
+                    let report = value.report
+                    let net = report.required - report.covered
+                    Section {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(tr("المطلوب حسب كشف البنك", "Required by bank statement")).font(.subheadline)
+                            Text(Money.format(report.required) + " " + tr("د.ع", "IQD"))
+                                .font(.title2.bold()).monospacedDigit()
+                        }.padding(.vertical, 4)
+                        metric(tr("الموزّع على الكتب", "Allocated to letters"), report.covered)
+                        Button(action: reviewAction) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Text(tr("الفرق", "Difference"))
+                                    Spacer()
+                                    Text(net == 0 ? Money.format(0) : delta(net)).monospacedDigit()
+                                    Image(systemName: "chevron.forward").font(.caption)
+                                }
+                                if let difference = report.discrepancy, confirmations[month.name] == difference {
+                                    Text(tr("تم تأكيد الكتب مع الفرق", "Letters confirmed with differences")).font(.footnote)
+                                } else if net == 0 && report.discrepancy != nil {
+                                    Text(tr("توجد فروق بين البنود", "Individual items have differences")).font(.footnote)
+                                } else if !report.complete && net == 0 {
+                                    Text(tr("تحتاج المطابقة إلى مراجعة", "Review required")).font(.footnote)
+                                }
+                            }
+                            .fontWeight(.semibold)
+                            .foregroundStyle(report.complete ? Color.primary : Color.red)
+                        }.accessibilityHint(tr("فتح تفاصيل مطابقة الكتب", "Open letter coverage details"))
                     }
                 } else if let failure {
                     Text(failure).foregroundStyle(.red)
@@ -232,7 +254,7 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
     private func load() async {
         let source = inputs
         failure = nil
-        if result?.inputs != source { updateGroupTotals?([:]) }
+        if result?.inputs != source { updateGroupTotals?([:], 0) }
         do {
             let bank = try await BankStatementCache.shared.summary(for: source.key)
             try Task.checkCancellation()
@@ -252,19 +274,21 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
                         treasury[id] = amounts.filter { selected.contains($0.key) }.mapValues(\.total)
                     }
                 }
-                return TransferBookCoverage.calculate(bank: bank, figures: figures, entities: entities, batch: batch, individual: books,
+                let report = TransferBookCoverage.calculate(bank: bank, figures: figures, entities: entities, batch: batch, individual: books,
                     stale: batch.map { $0.importedAt != source.key.importedAt } ?? false, treasury: treasury)
+                let pending = LinkedLetterTransfers.anbarWithoutLetter(entities, covered: books)
+                return (report, pending.count)
             }
-            let report = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+            let (report, pendingCount) = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
             guard !Task.isCancelled, inputs == source else { return }
             if let previous = confirmations[month.name], previous != report.discrepancy {
                 confirmations.removeValue(forKey: month.name)
             }
-            updateGroupTotals?(report.groupTotals)
+            updateGroupTotals?(report.groupTotals, pendingCount)
             result = Result(report: report, bank: bank, manual: manual[bank.month] ?? BankManualAmounts(), inputs: source)
         } catch {
             guard !Task.isCancelled, inputs == source else { return }
-            updateGroupTotals?([:])
+            updateGroupTotals?([:], 0)
             result = nil
             failure = error.localizedDescription
         }

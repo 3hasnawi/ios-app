@@ -276,6 +276,7 @@ struct SavedDataView: View {
                 }
             }
             staffSection
+            TransferReferenceRecoverySection()
             storageSection
         }
         .onAppear { recentCount = RecentSearches.items.count }

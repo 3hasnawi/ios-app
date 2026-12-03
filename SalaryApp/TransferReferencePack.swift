@@ -17,6 +17,10 @@ nonisolated struct TransferReferenceManifest: Codable, Sendable {
 
 nonisolated enum TransferReferencePack {
     static let settingsKey = "transferReferenceArchiveData"
+    static var recoveryHint: String {
+        tr("يحتاج هذا الكتاب إلى مرجعه المحفوظ. استعد نسخة احتياطية تحتويه، أو اختر «استعادة حزمة المراجع» من الإعدادات ← البيانات المحفوظة.",
+           "This letter needs its saved reference. Restore a backup containing it or choose Restore reference package in Settings → Saved data.")
+    }
     enum Failure: LocalizedError {
         case invalid, damaged, oversized, missingDigitReference
         var errorDescription: String? {

@@ -128,6 +128,12 @@ struct TransferLetterDraftView: View {
             payrollLinks: sourceLinks, customization: currentCustomization, references: references,
             payerName: payerName, payerIBAN: payerIBAN, boldFont: boldFont, regularFont: regularFont)
     }
+    @State private var openedInitialPreview = false
+    private var canPreview: Bool {
+        current && !references.isEmpty && TransferRules.validIBAN(payerIBAN) && !working &&
+            (!kind.requiresEntity || selectedEntity != nil) && (kind != .contracts || preparedFigures.contractTotal != nil)
+    }
+
     var body: some View {
         List {
             Section(tr("بيانات المعاينة", "Preview details")) {
@@ -184,12 +190,18 @@ struct TransferLetterDraftView: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 if !current { Text(tr("تغيّرت البيانات؛ ارجع إلى «تحويلات مالية» لإعادة التحميل.", "Data changed; return to Financial transfers to reload.")).foregroundStyle(.orange) }
+                if references.isEmpty { Text(TransferReferencePack.recoveryHint).font(.footnote).foregroundStyle(.secondary) }
                 Button(tr("معاينة مسودة PDF", "Preview PDF draft"), systemImage: "doc.text.magnifyingglass") { prepareWord() }
-                    .disabled(!current || references.isEmpty || !TransferRules.validIBAN(payerIBAN) || working || (kind.requiresEntity && selectedEntity == nil) || (kind == .contracts && preparedFigures.contractTotal == nil))
+                    .disabled(!canPreview)
             } footer: { Text(tr("راجع البيانات والتواقيع وعدد الصفحات في المعاينة قبل تصدير الكتاب.", "Review the details, signatures and pages in the preview before exporting the letter.")) }
         }
         .navigationTitle(kind.title).navigationBarTitleDisplayMode(.inline)
-        .task(id: sourceKey) { await restoreEntity() }
+        .task(id: sourceKey) {
+            await restoreEntity()
+            guard !Task.isCancelled, !openedInitialPreview, canPreview else { return }
+            openedInitialPreview = true
+            prepareWord()
+        }
         .overlay { if working { ProgressView(tr("إعداد المعاينة", "Preparing preview")).padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16)) } }
         .alert(tr("تعذّر إعداد المعاينة", "Couldn't prepare preview"), isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button(tr("حسناً", "OK"), role: .cancel) {}

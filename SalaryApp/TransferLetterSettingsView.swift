@@ -350,7 +350,7 @@ struct TransferLetterSettingsView: View {
     private func importDefaults() {
         guard !busy else { return }
         guard !referenceData.isEmpty else {
-            error = tr("استورد مراجع الكتب أولاً من صفحة «تحويلات مالية».", "Import the letter references from Financial transfers first.")
+            error = TransferReferencePack.recoveryHint
             return
         }
         let referenceSnapshot = referenceData

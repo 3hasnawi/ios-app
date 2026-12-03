@@ -223,12 +223,13 @@ struct TransferFilesView: View {
     @State private var figuresError: String?
     @State private var loadedKey = ""
     @State private var error: String?
-    @State private var showSettings = false
+    private enum Destination: Hashable { case contracts, refunds, custom, audit }
+    @State private var destination: Destination?
+    @State private var showPayer = false
+    @State private var reviewCount = 0
     @State private var groupTotals: [TransferCategory: Double] = [:]
     @State private var reviewingDifferences = false
     @State private var confirmedDifferences: [String: TransferBookCoverage.Discrepancy] = [:]
-    @State private var importingReferences = false
-    @State private var referenceError: String?
     @State private var draftCoverage = TransferDraftCoverage.shared
     @State private var bankCache = BankStatementCache.shared
     @State private var loadedRevision = -1
@@ -336,7 +337,6 @@ struct TransferFilesView: View {
         return true
     }
     @ViewBuilder private func categoryRow(_ category: TransferCategory) -> some View {
-        let items = entities.filter { $0.category == category }
         NavigationLink {
             TransferCategoryView(category: category, revision: draftRevision,
                 allEntities: Binding(get: { entities }, set: { _ in }),
@@ -345,69 +345,26 @@ struct TransferFilesView: View {
                 figures: figures, figuresError: figuresError, groupTotal: groupTotals[category],
                 changeCategory: setCategory, setTransferAccount: setTransferAccount, splitActive: splitRecord != nil)
         } label: {
-            categoryLabel(category, items: items)
+            categoryLabel(category)
         }
     }
-    @ViewBuilder private func categoryLabel(_ category: TransferCategory, items: [TransferEntity]) -> some View {
-        let total = groupTotals[category]
-        let reviewCount = items.filter { !TransferRules.issues($0).isEmpty }.count
-        VStack(alignment: .leading, spacing: 7) {
-            Label(splitRecord != nil && category == .anbar ? tr("الكتب الأخرى للشهر", "Other monthly letters") : category.title, systemImage: category.icon).font(.headline)
-            if category == .unresolved && linksValid && categoriesValid {
-                Text(tr("حسابات تحتاج تصنيفاً وكتب فرع الأنبار الجديدة", "Unclassified accounts and new Anbar branch letters"))
-                    .font(.subheadline).foregroundStyle(.secondary)
-            } else if linksValid && categoriesValid {
-                Text(tr("مجموع مبالغ المجموعة", "Group total") + " · " + (total.map { Money.format($0) } ?? "—"))
-                    .font(.subheadline).foregroundStyle(.secondary)
-            } else {
-                Text(tr("تعذّر احتساب المجموعة حتى استعادة البيانات المحفوظة.", "The group cannot be calculated until saved data is restored."))
-                    .font(.caption).foregroundStyle(.orange)
-            }
-            if category == .anbar {
-                Text(tr("كتب فردية", "Individual letters")).font(.caption).foregroundStyle(.secondary)
-            }
-            if reviewCount > 0 {
-                Text(tr("\(Num.format(reviewCount)) جهات تحتاج مراجعة", "\(reviewCount) entities need review"))
-                    .font(.caption).foregroundStyle(.orange)
-            }
-            if category == .unresolved {
-                if figuresError != nil || !linksValid || !categoriesValid {
-                    Text(tr("تعذّر إكمال مراجعة الجهات؛ راجع بيانات الرواتب والروابط.", "Could not complete the entity review; check payroll data and account links."))
-                        .font(.caption).foregroundStyle(.orange)
-                } else {
-                    Text(items.isEmpty ? tr("لا توجد جهات تحتاج تصنيفاً.", "No entities need classification.") :
-                        tr("اربط الحساب أو حدد المجموعة قبل تصدير الملفات.", "Link the account or choose the group before exporting."))
-                        .font(.caption).foregroundStyle(items.isEmpty ? Color.secondary : Color.orange)
+    private func categoryLabel(_ category: TransferCategory) -> some View {
+        let title = splitRecord != nil && category == .anbar ? tr("الكتب الأخرى للشهر", "Other monthly letters") : category.title
+        let amount = linksValid && categoriesValid ? groupTotals[category].map { Money.format($0) } ?? "—" : "—"
+        return Label {
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    Text(title).fixedSize()
+                    Spacer(minLength: 12)
+                    if category != .unresolved { Text(amount).monospacedDigit().foregroundStyle(.secondary) }
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title)
+                    if category != .unresolved { Text(amount).monospacedDigit().foregroundStyle(.secondary) }
                 }
             }
-        }.padding(.vertical, 8)
-    }
-    private func importReferences() {
-        guard !importingReferences, !BackupManager.shared.isWorking, !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting else {
-            referenceError = tr("انتظر انتهاء العملية الحالية ثم حاول مجدداً.", "Wait for the current operation, then try again.")
-            return
-        }
-        FilePicker.present(types: [.zip], multiple: false) { urls in
-            guard let url = urls.first else { return }
-            importingReferences = true
-            referenceError = nil
-            Task {
-                defer { importingReferences = false }
-                do {
-                    let data = try await Task.detached(priority: .userInitiated) {
-                        let data = try BoundedFile.read(url, limit: 10_000_000)
-                        _ = try TransferReferencePack.validateData(data)
-                        return data
-                    }.value
-                    guard !BackupManager.shared.isWorking, !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting else {
-                        referenceError = tr("انتظر انتهاء العملية الحالية ثم أعد اختيار الحزمة.", "Wait for the current operation, then select the package again.")
-                        return
-                    }
-                    referenceData = data
-                    BackupManager.shared.markChanged()
-                } catch { referenceError = error.localizedDescription }
-            }
-        }
+        } icon: { Image(systemName: category.icon) }
+        .padding(.vertical, 4)
     }
     private func coverageDetail(_ key: BankStatementCache.Key, _ figures: TransferLetterFigures) -> some View {
         TransferBookCoverageView(month: key, revision: draftRevision, figures: figures, entities: entities,
@@ -424,46 +381,14 @@ struct TransferFilesView: View {
                loadedArchive == heldData, archiveError == nil, categoriesValid, linksValid {
                 TransferBookCoverageView(month: key, revision: draftRevision, figures: figures, entities: entities,
                     record: splitRecord, itemSummary: month?.itemSummaryData, confirmations: $confirmedDifferences, reviewAction: { reviewingDifferences = true },
-                    updateGroupTotals: { groupTotals = $0 }) { EmptyView() }
-            }
-            Section {
-                let payroll = (month?.employeeCount ?? 0) > 0 ? month : months.first(where: { $0.employeeCount > 0 })
-                NavigationLink { RefundHomeView(month: payroll?.name ?? "") } label: {
-                    Label(tr("إعادة المبالغ", "Employee refunds"), systemImage: "arrow.uturn.backward.circle")
-                }.accessibilityIdentifier("transferRefundBatch")
-                NavigationLink { CustomTransferTemplatesView(monthName: month?.name ?? "") } label: {
-                    Label(tr("الكتب المخصصة", "Custom letters"), systemImage: "doc.text")
-                }
-            }
-            if let month {
-                Section {
-                    LabeledContent(tr("الشهر المختار", "Selected month"), value: month.name)
-                    if loadedArchive == heldData && archiveError == nil {
-                        if let splitRecord {
-                            NavigationLink { ContractTransferRecordView(id: splitRecord.id) } label: {
-                                Label(tr("مبالغ الشهر ودفعة العقود المؤجلة", "Current and deferred contract transfers"), systemImage: "clock.arrow.circlepath")
-                            }
-                        } else {
-                            Button { prepareSplit(reviewed: false) } label: {
-                                Label(tr("تأجيل تحويل استقطاعات العقود", "Defer contract deductions"), systemImage: "calendar.badge.clock")
-                            }.disabled(preparingSplit || figures == nil || month.employeeCount == 0)
-                        }
-                    }
-                    if let previous = heldArchive.records.first(where: { $0.month == month.name && $0.cancelledAt != nil && !$0.confirmed.isEmpty }) {
-                        NavigationLink { ContractTransferRecordView(id: previous.id) } label: {
-                            Label(tr("تحويلات مؤكدة قبل إلغاء التأجيل. راجعها قبل إرسال المبلغ الشامل.", "Transfers were confirmed before cancellation. Review them before sending the full amount."), systemImage: "exclamationmark.triangle")
-                                .foregroundStyle(.orange)
-                        }
-                    }
-                    if preparingSplit { ProgressView() }
-                    if let figuresError { Text(figuresError).font(.footnote).foregroundStyle(.orange) }
-                }
+                    updateGroupTotals: { totals, count in groupTotals = totals; reviewCount = count }) { EmptyView() }
             }
             if let archiveError { Text(archiveError).foregroundStyle(.red) }
-            if !heldArchive.records.isEmpty {
-                NavigationLink {
-                    ContractHistoryView()
-                } label: { Label(tr("دفعات العقود المؤجلة", "Deferred contract batches"), systemImage: "tray.full") }
+            if let figuresError { Text(figuresError).foregroundStyle(.orange) }
+            if !TransferRules.safeField(payerName) || !TransferRules.validIBAN(payerIBAN) {
+                Button { showPayer = true } label: {
+                    Label(tr("إكمال الحساب في كشف البنك", "Complete the bank statement account"), systemImage: "building.columns")
+                }
             }
             if !linksValid { Section { Text(tr("تعذّرت قراءة روابط الحسابات؛ لا يمكن اعتماد التصنيف أو التصدير حتى استعادة الروابط.", "Account links could not be read; classification and export are unavailable until they are restored.")).foregroundStyle(.red) } }
             if !categoriesValid { Section { Text(tr("تعذّرت قراءة تصنيفات الجهات المحفوظة؛ لم تُستبدل البيانات، واستعدها قبل التصدير.", "Saved entity classifications could not be read; the data was not replaced. Restore it before export.")).foregroundStyle(.red) } }
@@ -472,24 +397,29 @@ struct TransferFilesView: View {
             } else if month == nil {
                 ContentUnavailableView(tr("لا توجد أشهر محفوظة", "No saved months"), systemImage: "calendar")
             } else if loadedArchive == heldData && archiveError == nil {
-                if splitRecord != nil {
-                    categoryRow(.anbar)
-                } else {
                 Section {
-                    ForEach([TransferCategory.rafidain, .otherBanks, .anbar]) { category in
-                        categoryRow(category)
+                    if let splitRecord {
+                        NavigationLink { ContractTransferRecordView(id: splitRecord.id) } label: {
+                            Label(tr("الدفعة الحالية والمؤجلة", "Current and deferred transfers"), systemImage: "clock.arrow.circlepath")
+                        }
+                    } else {
+                        categoryRow(.rafidain)
+                        categoryRow(.otherBanks)
                     }
-                } header: { Text(month?.name ?? "") }
+                    categoryRow(.anbar)
+                } header: { Text(tr("مجموعات التحويل · د.ع", "Transfer groups · IQD")) }
+                if splitRecord == nil && (reviewCount > 0 || entities.contains(where: { $0.category == .unresolved })) {
+                    Section { categoryRow(.unresolved) }
                 }
-                Section {
-                    if let key = calculationKey, let figures, loadedRevision == key.revision, categoriesValid, linksValid {
-                        NavigationLink {
-                            coverageDetail(key, figures)
-                        } label: { Label(tr("مطابقة كتب التحويل", "Transfer letter coverage"), systemImage: "checklist") }
-                    } else if let figuresError { Text(figuresError).foregroundStyle(.orange) }
-                    if splitRecord == nil { categoryRow(.unresolved) }
-                } header: { Text(tr("مراجعة الجهات", "Entity review")) }
             }
+        }
+        .sheet(isPresented: $showPayer) {
+            NavigationStack {
+                Form { BankStatementAccountFields() }
+                    .navigationTitle(tr("حساب كشف البنك", "Bank statement account"))
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("تم", "Done")) { showPayer = false } } }
+            }.presentationDetents([.medium, .large])
         }
         .refreshable {
             guard let key = calculationKey else { return }
@@ -500,7 +430,7 @@ struct TransferFilesView: View {
             if let key = calculationKey, let figures { coverageDetail(key, figures) }
         }
         .navigationTitle(WorkReport.transferFiles.title)
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarTitleDisplayMode(.large)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -511,11 +441,41 @@ struct TransferFilesView: View {
                             } else { Text(candidate.name) }
                         }
                     }
-                } label: { Image(systemName: "calendar").accessibilityLabel(tr("اختيار الشهر", "Choose month")) }
-                .disabled(months.isEmpty).glassButtonStyle().buttonBorderShape(.circle)
+                } label: {
+                    Label(month?.name ?? tr("الشهر", "Month"), systemImage: "calendar").labelStyle(.titleAndIcon)
+                }
+                .disabled(months.isEmpty)
+                .accessibilityLabel(tr("اختيار الشهر", "Choose month"))
             }
-            ToolbarItem(placement: .topBarLeading) {
-                Button(tr("إعدادات التحويل", "Transfer settings"), systemImage: "slider.horizontal.3") { showSettings = true }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button(tr("الدفعات المؤجلة", "Deferred batches"), systemImage: "clock") { destination = .contracts }
+                    Button(tr("إعادة المبالغ", "Employee refunds"), systemImage: "arrow.uturn.backward.circle") { destination = .refunds }
+                        .accessibilityIdentifier("transferRefundBatch")
+                    Button(tr("الكتب المخصصة", "Custom letters"), systemImage: "doc.text") { destination = .custom }
+                    Button(tr("تدقيق الكتب الصادرة", "Issued letter review"), systemImage: "checklist") { destination = .audit }
+                        .disabled(figures == nil || error != nil || loadedArchive != heldData || archiveError != nil || splitRecord != nil)
+                } label: { Label(tr("المزيد", "More"), systemImage: "ellipsis") }
+                .accessibilityIdentifier("transferMore")
+            }
+        }
+        .navigationDestination(item: $destination) { route in
+            switch route {
+            case .contracts:
+                List {
+                    if let error { Text(error).foregroundStyle(.red) }
+                    deferredActions
+                }.navigationTitle(tr("الدفعات المؤجلة", "Deferred batches"))
+            case .refunds:
+                let payroll = (month?.employeeCount ?? 0) > 0 ? month : months.first(where: { $0.employeeCount > 0 })
+                RefundHomeView(month: payroll?.name ?? "")
+            case .custom:
+                CustomTransferTemplatesView(monthName: month?.name ?? "")
+            case .audit:
+                if let figures, loadedKey == loadKey, splitRecord == nil {
+                    TransferIssuanceView(month: month?.name ?? "", figures: figures, entities: entities, sourceKey: loadKey,
+                        accounts: accountData, categories: categoriesData, links: payrollLinksData)
+                }
             }
         }
         .onChange(of: heldData, initial: true) { _, data in
@@ -533,54 +493,49 @@ struct TransferFilesView: View {
                 try ContractBatchStore.update { try $0.insert(batch) }
             }
         }
-        .sheet(isPresented: $showSettings) {
-            NavigationStack {
-                Form {
-                    Section(tr("الجهة الدافعة", "Payer")) {
-                        TextField(tr("اسم الجهة الدافعة", "Payer name"), text: $payerName)
-                        TextField("IBAN", text: $payerIBAN).textInputAutocapitalization(.characters).autocorrectionDisabled()
-                    }
-                    Section {
-                        Button { importReferences() } label: {
-                            if importingReferences { ProgressView() }
-                            else { Label(tr("استيراد مراجع الكتب", "Import letter references"), systemImage: "doc.badge.plus") }
-                        }.disabled(importingReferences)
-                        if !referenceData.isEmpty { Label(tr("مراجع الكتب محفوظة", "Letter references saved"), systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
-                        if let referenceError { Text(referenceError).font(.footnote).foregroundStyle(.red) }
-                        NavigationLink {
-                            UnifiedLetterTemplateList(month: month?.name ?? "", context: figures.flatMap { data in
-                                guard data.month == month?.name, loadedKey == loadKey, figuresError == nil else { return nil }
-                                return TransferAnbarContext(figures: data, entities: entities, sourceKey: loadKey, accounts: accountData,
-                                    categories: categoriesData, links: payrollLinksData, customization: customizationData,
-                                    references: referenceData, payerName: payerName, payerIBAN: payerIBAN, boldFont: boldFontData, regularFont: regularFontData)
-                            })
-                        } label: { Label(tr("قالب الكتاب", "Letter template"), systemImage: "slider.horizontal.3") }
-                    } footer: { Text(tr("تُحفظ المراجع ضمن النسخة الاحتياطية.", "References are included in the backup.")) }
-                    if let figures, error == nil, loadedArchive == heldData, archiveError == nil, splitRecord == nil {
-                        Section {
-                            NavigationLink {
-                                TransferIssuanceView(month: month?.name ?? "", figures: figures, entities: entities, sourceKey: loadKey,
-                                    accounts: accountData, categories: categoriesData, links: payrollLinksData)
-                            } label: { Label(tr("تدقيق الكتب الصادرة", "Issued letter review"), systemImage: "checklist") }
-                        }
-                    }
-                }
-                .navigationTitle(tr("إعدادات التحويل", "Transfer settings"))
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("تم", "Done")) { showSettings = false } } }
-            }
-        }
-        .onChange(of: payerName) { BackupManager.shared.markSettingChanged("bankStatementAccountName") }
-        .onChange(of: payerIBAN) { BackupManager.shared.markSettingChanged("bankStatementIBAN") }
         .onAppear { draftCoverage.discardIfDifferent(draftRevision) }
         .onChange(of: draftRevision) { draftCoverage.discardIfDifferent(draftRevision) }
         .task(id: calculationKey) { await loadTransfers() }
+    }
+
+    @ViewBuilder private var deferredActions: some View {
+        if let month {
+            Section {
+                LabeledContent(tr("الشهر المختار", "Selected month"), value: month.name)
+                if loadedArchive == heldData && archiveError == nil {
+                    if let splitRecord {
+                        NavigationLink { ContractTransferRecordView(id: splitRecord.id) } label: {
+                            Label(tr("مبالغ الشهر ودفعة العقود المؤجلة", "Current and deferred contract transfers"), systemImage: "clock.arrow.circlepath")
+                        }
+                    } else {
+                        Button { prepareSplit(reviewed: false) } label: {
+                            Label(tr("تأجيل تحويل استقطاعات العقود", "Defer contract deductions"), systemImage: "calendar.badge.clock")
+                        }.disabled(preparingSplit || figures == nil || month.employeeCount == 0)
+                    }
+                }
+                if let previous = heldArchive.records.first(where: { $0.month == month.name && $0.cancelledAt != nil && !$0.confirmed.isEmpty }) {
+                    NavigationLink { ContractTransferRecordView(id: previous.id) } label: {
+                        Label(tr("تحويلات مؤكدة قبل إلغاء التأجيل. راجعها قبل إرسال المبلغ الشامل.", "Transfers were confirmed before cancellation. Review them before sending the full amount."), systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.orange)
+                    }
+                }
+                if preparingSplit { ProgressView() }
+                if let figuresError { Text(figuresError).font(.footnote).foregroundStyle(.orange) }
+            }
+        }
+        if let archiveError { Text(archiveError).foregroundStyle(.red) }
+        if !heldArchive.records.isEmpty {
+            NavigationLink {
+                ContractHistoryView()
+            } label: { Label(tr("دفعات العقود المؤجلة", "Deferred contract batches"), systemImage: "tray.full") }
+        }
     }
 
     @MainActor
     private func loadTransfers() async {
         let key = loadKey
         let revision = calculationKey?.revision ?? -1
-        loadedKey = ""; groupTotals = [:]; error = nil; groups = []; missing = [:]; figures = nil; figuresError = nil
+        loadedKey = ""; groupTotals = [:]; reviewCount = 0; error = nil; groups = []; missing = [:]; figures = nil; figuresError = nil
         guard let source = calculationKey else { loadedKey = key; loadedRevision = revision; return }
         do {
             let value = try await bankCache.groups(for: source)
@@ -595,6 +550,53 @@ struct TransferFilesView: View {
             loadedKey = key; loadedRevision = revision
         } catch is CancellationError { return }
         catch { guard !Task.isCancelled, calculationKey == source else { return }; self.error = error.localizedDescription; loadedKey = key; loadedRevision = revision }
+    }
+}
+
+struct TransferReferenceRecoverySection: View {
+    @AppStorage(TransferReferencePack.settingsKey) private var referenceData = Data()
+    @State private var importingReferences = false
+    @State private var referenceError: String?
+    var body: some View {
+        Section(tr("مراجع كتب التحويل", "Transfer letter references")) {
+            Button { importReferences() } label: {
+                Label(tr("استعادة حزمة المراجع", "Restore reference package"), systemImage: "doc.badge.arrow.up")
+            }.disabled(importingReferences)
+            if importingReferences { ProgressView() }
+            if let referenceError { Text(referenceError).font(.footnote).foregroundStyle(.red) }
+        }
+    }
+    private func importReferences() {
+        guard !importingReferences, !BackupManager.shared.isWorking, !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting else {
+            referenceError = tr("انتظر انتهاء العملية الحالية ثم حاول مجدداً.", "Wait for the current operation, then try again.")
+            return
+        }
+        let previous = referenceData
+        FilePicker.present(types: [.zip], multiple: false) { urls in
+            guard let url = urls.first else { return }
+            importingReferences = true
+            referenceError = nil
+            Task {
+                defer { importingReferences = false }
+                do {
+                    let data = try await Task.detached(priority: .userInitiated) {
+                        let data = try BoundedFile.read(url, limit: 10_000_000)
+                        _ = try TransferReferencePack.validateData(data)
+                        return data
+                    }.value
+                    guard !BackupManager.shared.isWorking, !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting else {
+                        referenceError = tr("انتظر انتهاء العملية الحالية ثم أعد اختيار الحزمة.", "Wait for the current operation, then select the package again.")
+                        return
+                    }
+                    guard previous == referenceData else {
+                        referenceError = tr("تغيّر المرجع أثناء الاستعادة. أعد اختيار الحزمة.", "The reference changed during recovery. Select the package again.")
+                        return
+                    }
+                    referenceData = data
+                    BackupManager.shared.markChanged()
+                } catch { referenceError = error.localizedDescription }
+            }
+        }
     }
 }
 
@@ -702,8 +704,8 @@ private struct TransferCategoryView: View {
                     if !payerIBAN.isEmpty { LabeledContent("IBAN", value: payerIBAN).privacySensitive() }
                     if !sourceIsCurrent { Text(tr("تغيّرت البيانات؛ ارجع إلى قائمة «تحويلات مالية» لإعادة تحميلها.", "Data changed; return to Financial transfers to reload.")).foregroundStyle(.orange) }
                     if !payrollComplete { Text(figuresError ?? tr("تعذّر تحميل استقطاعات الرواتب للشهر المختار.", "Could not load payroll deductions for the selected month.")).foregroundStyle(.orange) }
-                    if !TransferRules.safeField(payerName) { Text(tr("أدخل اسم الجهة الدافعة من إعدادات «تحويلات مالية».", "Enter the payer name in Financial transfers settings.")).foregroundStyle(.orange) }
-                    if !TransferRules.validIBAN(payerIBAN) { Text(tr("أدخل IBAN صالحاً للجهة الدافعة من إعدادات «تحويلات مالية».", "Enter a valid payer IBAN in Financial transfers settings.")).foregroundStyle(.orange) }
+                    if !TransferRules.safeField(payerName) { Text(tr("أدخل اسم الجهة الدافعة من إعداد الحساب في كشف البنك.", "Enter the payer name in the bank statement account settings.")).foregroundStyle(.orange) }
+                    if !TransferRules.validIBAN(payerIBAN) { Text(tr("أدخل IBAN صالحاً للجهة الدافعة من إعداد الحساب في كشف البنك.", "Enter a valid payer IBAN in the bank statement account settings.")).foregroundStyle(.orange) }
                     if unresolvedCount > 0 { Text(tr("\(Num.format(unresolvedCount)) جهة لم يُحدد مصرفها؛ ارجع إلى قسم الجهات غير المصنفة في صفحة «تحويلات مالية» قبل التصدير.", "\(unresolvedCount) entities have no determined bank; return to the unclassified entities section in Financial transfers before export.")).foregroundStyle(.orange) }
                 }
             }
@@ -810,7 +812,7 @@ private struct TransferCategoryView: View {
             do {
                 let missing = try await Task.detached(priority: .userInitiated) {
                     let covered = try LinkedLetterTransfers.coverage(entries, revision: inputs.revision, saved: inputs.links, library: inputs.library)
-                    return entries.filter { $0.category == .anbar && $0.account != nil && covered[$0.id] == nil && TransferRules.issues($0).isEmpty }
+                    return LinkedLetterTransfers.anbarWithoutLetter(entries, covered: covered)
                 }.value
                 guard !Task.isCancelled, reviewInputs == inputs else { return }
                 reviewEntries = missing

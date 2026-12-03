@@ -44,6 +44,9 @@ struct TransferCompanyLetterView: View {
         return warnings
     }
     private var wordIsCurrent: Bool { sourceIsCurrent && currentCustomization == wordCustomizationSnapshot && currentBoldFont == wordBoldSnapshot }
+    @State private var openedInitialPreview = false
+    private var canPreview: Bool { sourceIsCurrent && !references.isEmpty && TransferRules.validIBAN(payerIBAN) && !working }
+
     var body: some View {
         List {
             Section(tr("بيانات الكتاب", "Letter details")) {
@@ -59,18 +62,23 @@ struct TransferCompanyLetterView: View {
                     Label(tr("قالب الكتاب", "Letter template"), systemImage: "slider.horizontal.3")
                 }
                 Button(tr("معاينة مسودة PDF", "Preview PDF draft"), systemImage: "doc.text.magnifyingglass") { prepareWord() }
-                    .disabled(!sourceIsCurrent || references.isEmpty || !TransferRules.validIBAN(payerIBAN) || working)
+                    .disabled(!canPreview)
                 ForEach(customWarnings(currentCustomization), id: \.self) { warning in
                     Label(warning, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange)
                 }
-                if references.isEmpty { Text(tr("استورد حزمة مراجع الكتب من صفحة «تحويلات مالية».", "Import the letter reference package from Financial transfers.")).font(.footnote).foregroundStyle(.secondary) }
-                if !TransferRules.validIBAN(payerIBAN) { Text(tr("أدخل IBAN الجهة الدافعة من إعدادات «تحويلات مالية».", "Enter the payer IBAN in Financial transfers settings.")).font(.footnote).foregroundStyle(.secondary) }
+                if references.isEmpty { Text(TransferReferencePack.recoveryHint).font(.footnote).foregroundStyle(.secondary) }
+                if !TransferRules.validIBAN(payerIBAN) { Text(tr("أدخل IBAN الجهة الدافعة من إعداد الحساب في كشف البنك.", "Enter the payer IBAN in the bank statement account settings.")).font(.footnote).foregroundStyle(.secondary) }
                 if !sourceIsCurrent { Text(tr("تغيّرت البيانات؛ ارجع إلى «تحويلات مالية» لإعادة التحميل.", "Data changed; return to Financial transfers to reload.")).font(.footnote).foregroundStyle(.orange) }
                 Text(tr("اضبط بيانات الكتاب من التخصيص، ثم راجع المعاينة قبل تصدير PDF.", "Customize the letter details, then review the preview before exporting the PDF.")).font(.footnote).foregroundStyle(.secondary)
             }
         }
         .navigationTitle(tr("كتاب شركة عراق الجوال", "Company transfer letter"))
         .navigationBarTitleDisplayMode(.inline)
+        .task {
+            guard !openedInitialPreview, canPreview, figures.foodCompany > 0 else { return }
+            openedInitialPreview = true
+            prepareWord()
+        }
         .overlay { if working { ProgressView(tr("إعداد الكتاب", "Preparing letter")).padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16)) } }
         .alert(tr("تعذّر إعداد الكتاب", "Couldn't prepare letter"), isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button(tr("حسناً", "OK"), role: .cancel) {}

@@ -206,8 +206,6 @@ struct BankStatementView: View {
     @AppStorage("bankStatementMonth") private var selectedMonth = ""
     @AppStorage("bankStatementAccountName") private var accountName = ""
     @AppStorage("bankStatementIBAN") private var iban = ""
-    @AppStorage("bankStatementBranch") private var bankBranch = "الأنبار"
-    @AppStorage("bankStatementLocalAccount") private var localAccount = ""
     @AppStorage("bankStatementManualAmounts") private var manualAmountsData = Data()
     @State private var displayedKey: BankStatementCache.Key?
     @State private var summary: BankStatementSummary?
@@ -414,10 +412,6 @@ struct BankStatementView: View {
                 ContractOverrideEditor(request: request)
             }
             .task(id: loadKey) { await loadSummary(force: false) }
-            .onChange(of: accountName) { BackupManager.shared.markSettingChanged("bankStatementAccountName") }
-            .onChange(of: iban) { BackupManager.shared.markSettingChanged("bankStatementIBAN") }
-            .onChange(of: bankBranch) { BackupManager.shared.markSettingChanged("bankStatementBranch") }
-            .onChange(of: localAccount) { BackupManager.shared.markSettingChanged("bankStatementLocalAccount") }
             .onChange(of: manualAmountsData) { BackupManager.shared.markSettingChanged("bankStatementManualAmounts") }
             .task {
                 if UserDefaults.standard.bool(forKey: "openBankSettings") { showSettings = true }
@@ -463,13 +457,7 @@ struct BankStatementView: View {
     private var bankSettingsSheet: some View {
         NavigationStack {
             Form {
-                Section(tr("الحساب", "Account")) {
-                    TextField(tr("اسم الحساب", "Account name"), text: $accountName)
-                    TextField(tr("الفرع", "Branch"), text: $bankBranch)
-                    TextField(tr("رقم الحساب المحلي", "Local account number"), text: $localAccount).keyboardType(.numberPad)
-                    TextField("IBAN", text: $iban).textInputAutocapitalization(.characters)
-                    LabeledContent(tr("العملة", "Currency"), value: "IQD")
-                }
+                BankStatementAccountFields()
                 if let month {
                     BankManualAmountFields(
                         month: month.name,
@@ -487,6 +475,27 @@ struct BankStatementView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("تم", "Done")) { showSettings = false } } }
         }
+    }
+}
+
+struct BankStatementAccountFields: View {
+    @AppStorage("bankStatementAccountName") private var accountName = ""
+    @AppStorage("bankStatementIBAN") private var iban = ""
+    @AppStorage("bankStatementBranch") private var bankBranch = "الأنبار"
+    @AppStorage("bankStatementLocalAccount") private var localAccount = ""
+
+    var body: some View {
+        Section(tr("الحساب", "Account")) {
+            TextField(tr("اسم الحساب", "Account name"), text: $accountName)
+            TextField(tr("الفرع", "Branch"), text: $bankBranch)
+            TextField(tr("رقم الحساب المحلي", "Local account number"), text: $localAccount).keyboardType(.numberPad)
+            TextField("IBAN", text: $iban).textInputAutocapitalization(.characters)
+            LabeledContent(tr("العملة", "Currency"), value: "IQD")
+        }
+        .onChange(of: accountName) { BackupManager.shared.markSettingChanged("bankStatementAccountName") }
+        .onChange(of: iban) { BackupManager.shared.markSettingChanged("bankStatementIBAN") }
+        .onChange(of: bankBranch) { BackupManager.shared.markSettingChanged("bankStatementBranch") }
+        .onChange(of: localAccount) { BackupManager.shared.markSettingChanged("bankStatementLocalAccount") }
     }
 }
 

@@ -25,6 +25,10 @@ enum LinkedLetterTransfers {
         return entry
     }
 
+    static func anbarWithoutLetter(_ entries: [TransferEntity], covered: [String: [String]]) -> [TransferEntity] {
+        entries.filter { $0.category == .anbar && $0.account != nil && covered[$0.id] == nil && TransferRules.issues($0).isEmpty }
+    }
+
     static func coverage(_ entities: [TransferEntity], revision: TransferDraftRevision, saved: Data, library: Data) throws -> [String: [String]] {
         var result = try TransferBookCoverage.individualBooks(entities, revision: revision, saved: saved)
         let templates = try CustomTransferTemplate.decode(library).filter { $0.transferLink != nil }

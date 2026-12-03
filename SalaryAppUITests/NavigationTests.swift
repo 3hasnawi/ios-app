@@ -40,13 +40,18 @@ final class NavigationTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["الأرشيف"].waitForExistence(timeout: 10))
     }
 
-    func testPinnedTransferFilesOpensRefundBatch() {
+    func testTransfersMoreOpensRefundBatch() {
         continueAfterFailure = false
         app.launchArguments += ["-skipLock", "YES", "-seedReportNavigation", "YES", "-homePinnedWorkItems", "transferFiles"]
         app.launch()
         let pin = element("pinned-transferFiles")
         XCTAssertTrue(pin.waitForExistence(timeout: 30))
         pin.tap()
+        let more = element("transferMore")
+        XCTAssertTrue(more.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["إعدادات التحويل"].exists)
+        more.tap()
+        XCTAssertTrue(app.buttons["الكتب المخصصة"].exists)
         let refunds = element("transferRefundBatch")
         XCTAssertTrue(refunds.waitForExistence(timeout: 10))
         refunds.tap()
