@@ -61,7 +61,13 @@ extension MonthlyTransferApproval {
                         }
                         plan = try TransferIndividualPlan(kind: type, group: entity.group, rows: rows, missingAmounts: entity.missingAmounts)
                     } else if kind == .cash { cash = try await TransferCashListEngine(modelContainer: container).list(month: figures.month) }
-                    let result = try TransferWordDraftGenerator.make(bookID: id, figures: figures, entities: entities, entity: entity,
+                    let selected: [TransferEntity]
+                    switch kind {
+                    case .rafidain: selected = entities.filter { $0.category == .rafidain }
+                    case .otherBanks: selected = entities.filter { $0.category == .otherBanks }
+                    default: selected = entities
+                    }
+                    let result = try TransferWordDraftGenerator.make(bookID: id, figures: figures, entities: selected, entity: entity,
                         individualPlan: plan, cashList: cash, references: revision.references, accountLinks: revision.payrollLinks,
                         payerName: revision.payerName, payerIBAN: revision.payerIBAN, customization: styles.effective(for: id),
                         sakkalBold: revision.boldFont.isEmpty ? nil : revision.boldFont, adaptivePDF: true, valueDate: date)
@@ -81,6 +87,19 @@ extension MonthlyTransferApproval {
                   copy.settings == revision.customization, copy.references == revision.references,
                   copy.items == Set(rows.map(\.title)) else { continue }
             files.append(.init(title: title, ext: "pdf", data: copy.pdf))
+        }
+        for category in [TransferCategory.rafidain, .otherBanks] {
+            let title = category == .rafidain ? TransferLetterDraftKind.rafidain.title : TransferLetterDraftKind.otherBanks.title
+            let selected = batch?.parts(.current, category: category) ?? entities.filter { $0.category == category }
+            guard !selected.isEmpty, !files.contains(where: { $0.title == title && $0.ext == "csv" }) else { continue }
+            do {
+                let scope = batch == nil ? "" : ContractTransferPhase.current.referenceScope(month: figures.month)
+                let payer = batch?.payer ?? revision.payerName, iban = batch?.iban ?? revision.payerIBAN
+                let csv = try TransferRules.csv(selected, category: category, month: figures.month, payer: payer, payerIBAN: iban, date: date, referenceScope: scope)
+                _ = try TransferGroupCSVCheck.validate(csv, entities: selected, category: category, month: figures.month,
+                    payer: payer, payerIBAN: iban, referenceScope: scope)
+                files.append(.init(title: title, ext: "csv", data: csv))
+            } catch { failures.append(title + " · CSV · " + error.localizedDescription) }
         }
         let captured = Set(files.filter { $0.ext == "pdf" }.map(\.title))
         for title in names.subtracting(captured).sorted() where !failures.contains(where: { $0.hasPrefix(title + " · ") }) {

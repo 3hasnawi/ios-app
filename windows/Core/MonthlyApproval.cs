@@ -4,7 +4,7 @@ using A=SalaryDesktop.Core;
 
 namespace AnbarPayroll;
 
-public sealed record ApprovalLine(string Id,string Title,decimal Expected,decimal Current,decimal Deferred,string[] Books,string[] Notes)
+public sealed record ApprovalLine(string Id,string Title,decimal Expected,decimal Current,decimal Deferred,string[] Books,string[] Notes,string? Category=null)
 {
     public decimal Difference=>Expected-Current-Deferred;
 }

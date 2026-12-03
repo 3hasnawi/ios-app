@@ -70,8 +70,10 @@ public partial class MainWindow
         }
         int period=A.MonthNames.SortKey(plan.Month);
         var tax=period>202611 && bank.FoodPayrollTotal is decimal gross?A.MobileTaxLedger.FromFood(period,gross):null;
+        var categories=plan.Entries.ToDictionary(e=>e.Id,e=>System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(e.Group.ToString()));
+        if(split!=null)foreach(var e in split.Plan(true).Entries)categories.TryAdd(e.Id,System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(e.Group.ToString()));
         return new(Guid.NewGuid(),period,plan.Month,date.ToUnixTimeSeconds(),null,report.Required,
-            report.Rows.Select(r=>new ApprovalLine(r.Key,r.Title,r.Expected,r.Current,r.Deferred,[..r.Books],[..r.Notes])).ToArray(),
+            report.Rows.Select(r=>new ApprovalLine(r.Key,r.Title,r.Expected,r.Current,r.Deferred,[..r.Books],[..r.Notes],categories.GetValueOrDefault(r.Key,r.Books.Count==0?"unresolved":"anbar"))).ToArray(),
             [..warnings],plan.Payer,plan.PayerAccount,plan.Entries.Select(e=>new ApprovalEntry(e.Title,e.Beneficiary,e.Account,e.Amount,
             System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(e.Group.ToString()))).ToArray(),tax,[..files]);
     }
@@ -88,15 +90,20 @@ public partial class MainWindow
             if(!ConfirmForm("إلغاء اعتماد "+record.Month+"؟","إلغاء الاعتماد",Text("تعود الدفعة للمراجعة ويُعلّق قيد الأمانات الضريبية المرتبط بها.")))return;
             _=Working(()=>store.ChangeApproval(source,record,true),"أُلغي اعتماد الدفعة.",()=>ShowPage(CurrentTransfers));
         }));
-        top.Children.Add(BatchToolbar(Text(record.Month,16,true),metrics,null,160,530,true));
+        string?[] groups=[null,"rafidain","otherBanks","anbar","unresolved"];
+        var picker=Choices(["كل المجموعات","الرافدين","الرشيد والمصارف الأخرى","فرع الانبار","جهات تحتاج مراجعة"]);
+        picker.SelectedIndex=0;
+        top.Children.Add(BatchToolbar(BatchField("المجموعة",picker),metrics,null,205,530,true));
         var lines=record.Rows;
         var table=GridView(("الجهة / البند","Title",1.5),("الكتاب","Book",1.5),("المطلوب","Expected",1),("الشاملة","Current",1),("المؤجلة","Deferred",1),("الفرق","Delta",1));
         void ShowRows(bool differences){
-            table.ItemsSource=lines.Where(r=>!differences||r.Difference!=0).Select(r=>new{r.Title,Book=string.Join("، ",r.Books),Expected=Arabic.Money(r.Expected),
+            var category=groups[Math.Max(0,picker.SelectedIndex)];
+            table.ItemsSource=lines.Where(r=>(category==null || r.Category==category) && (!differences || r.Difference!=0)).Select(r=>new{r.Title,Book=string.Join("، ",r.Books),Expected=Arabic.Money(r.Expected),
                 Current=Arabic.Money(r.Current),Deferred=Arabic.Money(r.Deferred),Delta=r.Difference==0?"—":(r.Difference>0?"نقص ":"زيادة ")+Arabic.Money(Math.Abs(r.Difference))}).ToArray();
         }
+        picker.SelectionChanged+=(_,_)=>ShowRows(false);
         if(net!=0||lines.Any(r=>r.Difference!=0)){
-            var details=ButtonFor(net==0?"الإجمالي متوازن، لكن توجد فروقات بين الكتب · عرض التفاصيل":"يوجد فرق في توزيع المبالغ · عرض التفاصيل",()=>ShowRows(true),FluentIcons.Alert);
+            var details=ButtonFor(net==0?"الإجمالي متوازن، لكن توجد فروقات بين الكتب · عرض التفاصيل":"يوجد فرق في توزيع المبالغ · عرض التفاصيل",()=>{picker.SelectedIndex=0;ShowRows(true);},FluentIcons.Alert);
             details.SetResourceReference(ForegroundProperty,"SystemFillColorCriticalBrush");top.Children.Add(details);
         }
         var files=OptionsButton(menu=>{
@@ -113,7 +120,7 @@ public partial class MainWindow
             string.Join("\n",new[]{record.Payer+" · "+record.PayerAccount}.Concat(record.Entries.Select(e=>(e.Beneficiary??e.Title)+" · "+e.Account?.Branch+" · "+e.Account?.Iban+" · "+Arabic.Money(e.Amount)))),"حسابات الدفعة")));
         top.Children.Add(actions);
         if(record.Warnings.Length>0)top.Children.Add(new Expander{Header="ملاحظات الاعتماد",Content=new ScrollViewer{MaxHeight=130,Content=Text(string.Join("\n",record.Warnings))}});
-        top.Children.Add(Text("اعتُمدت "+ApprovalStamp(record.ApprovedAt)+(record.CancelledAt is long end?" · أُلغي الاعتماد "+ApprovalStamp(end):""),12));
+        top.Children.Add(Text(record.Month+" · اعتُمدت "+ApprovalStamp(record.ApprovedAt)+(record.CancelledAt is long end?" · أُلغي الاعتماد "+ApprovalStamp(end):""),12));
         dock.Children.Add(table);ShowRows(false);
     }
 }

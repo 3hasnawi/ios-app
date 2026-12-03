@@ -10,6 +10,7 @@ nonisolated struct TransferBookCoverage {
         var deferred = 0.0
         var books: [String] = []
         var notes: [String] = []
+        var category: String?
         var difference: Double { expected - current - deferred }
         var needsReview: Bool { difference != 0 || !notes.isEmpty }
     }

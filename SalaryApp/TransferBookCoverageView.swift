@@ -131,8 +131,15 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
                 if period > 202611, let gross = value.bank.breakdown["شركة عراق الجوال"] {
                     tax = try MobileTaxMonth.fromFood(gross, period: period, judicial: nil)
                 } else { tax = nil }
+                let categories = Dictionary(grouping: batch?.parts.map(\.entity) ?? entities, by: { LinkedLetterTransfers.sourceID($0) })
+                let frozenRows = value.report.rows.map { line in
+                    var frozen = line
+                    frozen.category = categories[line.id]?.first?.category.rawValue ??
+                        (line.books.isEmpty ? TransferCategory.unresolved.rawValue : TransferCategory.anbar.rawValue)
+                    return frozen
+                }
                 let saved = MonthlyTransferApproval(id: UUID(), period: period, month: month.name, approvedAt: Int64(date.timeIntervalSince1970),
-                    required: value.report.required, rows: value.report.rows, warnings: value.report.warnings + failures,
+                    required: value.report.required, rows: frozenRows, warnings: value.report.warnings + failures,
                     payer: batch?.payer ?? revision.payerName, payerAccount: batch?.iban ?? revision.payerIBAN,
                     entries: current.map { .init(title: $0.group.title, beneficiary: $0.beneficiaryName, account: $0.account, amount: $0.group.total, category: $0.category) },
                     tax: tax, files: files)
