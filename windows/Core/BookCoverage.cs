@@ -29,6 +29,12 @@ public sealed class BookCoverage
     public List<string> Warnings {get;}=[];
     public bool Complete=>Warnings.Count==0 && Rows.All(r=>!r.NeedsReview) && Required==Covered;
 
+    public void AddTreasuryItem(string bookId,string book,string source,decimal amount){
+        var line=Get(bookId+"|"+source,source);
+        line.Books.Add(book);
+        line.Current+=amount;
+    }
+
     public static BookCoverage Calculate(A.BankSummary bank,A.TransferSnapshot live,ContractBatch? batch,bool hasPayroll,bool staleSplit,
         IReadOnlyDictionary<string,string[]> individualBooks)
     {

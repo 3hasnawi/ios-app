@@ -7,7 +7,7 @@ namespace AnbarPayroll.Desktop;
 public partial class MainWindow
 {
     static BookCoverage MonthlyCoverage(A.BankSummary bank,A.TransferSnapshot live,ContractBatch? batch,
-        List<IndividualBook> books,A.BackupSnapshot source,bool hasPayroll,bool staleSplit){
+        List<IndividualBook> books,A.BackupSnapshot source,bool hasPayroll,IReadOnlyDictionary<string,A.TemplateLetterPdf.ItemSummary> items,bool staleSplit){
         var links=books.Where(b=>b.Entry!=null && (b.Template!=null || LinkableBooks.Contains(b.Id))).GroupBy(b=>b.Entry!.Id)
             .ToDictionary(g=>g.Key,g=>g.Select(b=>b.Template?.Title??BookTitles[b.Id]).ToArray());
         if(batch==null){
@@ -21,7 +21,13 @@ public partial class MainWindow
                 }
             }
         }
-        return BookCoverage.Calculate(bank,live,batch,hasPayroll,staleSplit,links);
+        var report=BookCoverage.Calculate(bank,live,batch,hasPayroll,staleSplit,links);
+        foreach(var id in new[]{"treasury_guarantee","treasury_schools"}){
+            var names=TreasurySources(Builtin(source,id),id,items.Where(p=>p.Value.Total>0).Select(p=>p.Key));
+            if(names.All(n=>n!=null) && names.Distinct().Count()==names.Length)
+                foreach(var name in names)report.AddTreasuryItem(id,BookTitles[id],name!,items[name!].Total);
+        }
+        return report;
     }
 
     static string CoverageWarning(BookCoverage report,string month){
@@ -45,13 +51,24 @@ public partial class MainWindow
         return string.Join("\n",messages);
     }
 
-    void CoverageDesk(Grid body,Grid metrics,TextBlock footer,A.BackupSnapshot source,string month,ContractBatch? batch,
+    static Grid CoverageMetrics(BookCoverage? report){
+        string difference="…";
+        if(report!=null){
+            var net=report.Required-report.Covered;
+            difference=net==0 ? Arabic.Money(0) : (net>0?"نقص ":"زيادة ")+Arabic.Money(Math.Abs(net));
+            if(net==0 && (report.Missing>0 || report.Excess>0))difference+=" · فروق بين البنود";
+        }
+        var metrics=BatchMetrics(-1,("المطلوب حسب كشف البنك",report==null?"…":Arabic.Money(report.Required)),
+            ("الموزّع على الكتب",report==null?"…":Arabic.Money(report.Covered)),("الفرق",difference));
+        if(report!=null && (report.Required!=report.Covered || report.Missing>0 || report.Excess>0))
+            ((Border)metrics.Children[2]).SetResourceReference(Control.ForegroundProperty,"SystemFillColorCriticalBrush");
+        return metrics;
+    }
+
+    void CoverageDesk(Grid body,TextBlock footer,A.BackupSnapshot source,string month,ContractBatch? batch,
         List<IndividualBook> books,A.TransferSnapshot plan,A.BankSummary bank,BookCoverage report)
     {
         var panel=new DockPanel();body.Children.Add(panel);
-        var summary=BatchMetrics(("المطلوب حسب كشف البنك",Arabic.Money(report.Required)),("موزّع على الكتب",Arabic.Money(report.Covered)),
-            ("متبقٍ بلا تغطية",Arabic.Money(report.Missing)));
-        metrics.Children.Add(summary);
         var table=GridView(("البند / الجهة","Title",1.5),("مبلغ كشف البنك","Expected",1),("الكتاب","Book",1.4),
             ("الشاملة","Current",1),("المؤجلة","Deferred",1),("المتبقي","Difference",1),("المراجعة","Note",1.5));
         panel.Children.Add(table);

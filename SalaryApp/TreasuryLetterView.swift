@@ -217,10 +217,10 @@ struct TreasuryLetterView: View {
             header = common.header ?? ""; number = common.fixedNumber ?? ""
             firstSigner = common.committeeFirst ?? ""; secondSigner = common.committeeSecond ?? ""; thirdSigner = common.committeeThird ?? ""
         }
-        if kind == .guarantee {
-            let matches = itemNames.filter { ArabicText.normalize($0) == ArabicText.normalize("تضمين") }
-            if matches.count == 1 { firstItem = matches[0] }
-        }
+        let names = TreasuryLetterRules.sources(book: templateID, saved: savedTemplate?.treasuryItems,
+            available: Set((summary ?? [:]).filter { $0.value.total > 0 }.keys))
+        firstItem = names[0] ?? ""
+        if kind == .schools { secondItem = names[1] ?? "" }
     }
     private func loadTreasuryAccountIfAvailable() {
         guard beneficiaryIBAN.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }

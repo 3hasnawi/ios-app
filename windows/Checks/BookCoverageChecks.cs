@@ -21,6 +21,10 @@ static class BookCoverageChecks
         var all=Match();
         check(all.Complete && all.Required==220 && all.Covered==220 && all.Rows.Single(r=>r.Key=="cash_salary").Current==120,
             "cash included, card and three manual amounts excluded");
+        var treasury=Match();
+        treasury.AddTreasuryItem("treasury_schools","كتاب تجريبي","بند أ",20);
+        treasury.AddTreasuryItem("treasury_schools","كتاب تجريبي","بند ب",30);
+        check(treasury.Required==220 && treasury.Covered==270 && treasury.Excess==50,"treasury items increase allocation independently of bank basis");
         links.Remove(b.Id);
         check(!Match().Complete && Match().Missing==50,"unlinked source remains uncovered");
         links[a.Id]=["كتاب أ","كتاب ب"];

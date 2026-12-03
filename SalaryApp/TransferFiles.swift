@@ -224,6 +224,7 @@ struct TransferFilesView: View {
     @State private var loadedKey = ""
     @State private var error: String?
     @State private var showSettings = false
+    @State private var groupTotals: [TransferCategory: Double] = [:]
     @State private var reviewingDifferences = false
     @State private var confirmedDifferences: [String: TransferBookCoverage.Discrepancy] = [:]
     @State private var importingReferences = false
@@ -341,22 +342,22 @@ struct TransferFilesView: View {
                 allEntities: Binding(get: { entities }, set: { _ in }),
                 accounts: Binding(get: { accounts }, set: { _ in }),
                 month: month?.name ?? "", sourceKey: loadKey, sourceRevision: loadedRevision,
-                figures: figures, figuresError: figuresError,
+                figures: figures, figuresError: figuresError, groupTotal: groupTotals[category],
                 changeCategory: setCategory, setTransferAccount: setTransferAccount, splitActive: splitRecord != nil)
         } label: {
-            if splitRecord != nil { Label(tr("الكتب الأخرى للشهر", "Other monthly letters"), systemImage: "doc.text") } else { categoryLabel(category, items: items) }
+            categoryLabel(category, items: items)
         }
     }
     @ViewBuilder private func categoryLabel(_ category: TransferCategory, items: [TransferEntity]) -> some View {
-        let total = items.reduce(0.0) { $0 + $1.group.total }
+        let total = groupTotals[category]
         let reviewCount = items.filter { !TransferRules.issues($0).isEmpty }.count
         VStack(alignment: .leading, spacing: 7) {
-            Label(category.title, systemImage: category.icon).font(.headline)
+            Label(splitRecord != nil && category == .anbar ? tr("الكتب الأخرى للشهر", "Other monthly letters") : category.title, systemImage: category.icon).font(.headline)
             if category == .unresolved && linksValid && categoriesValid {
                 Text(tr("حسابات تحتاج تصنيفاً وكتب فرع الأنبار الجديدة", "Unclassified accounts and new Anbar branch letters"))
                     .font(.subheadline).foregroundStyle(.secondary)
             } else if linksValid && categoriesValid {
-                Text(tr("\(Num.format(items.count)) جهة · \(Money.format(total))", "\(items.count) entities · \(Money.format(total))"))
+                Text(tr("مجموع مبالغ المجموعة", "Group total") + " · " + (total.map { Money.format($0) } ?? "—"))
                     .font(.subheadline).foregroundStyle(.secondary)
             } else {
                 Text(tr("تعذّر احتساب المجموعة حتى استعادة البيانات المحفوظة.", "The group cannot be calculated until saved data is restored."))
@@ -410,7 +411,7 @@ struct TransferFilesView: View {
     }
     private func coverageDetail(_ key: BankStatementCache.Key, _ figures: TransferLetterFigures) -> some View {
         TransferBookCoverageView(month: key, revision: draftRevision, figures: figures, entities: entities,
-            record: splitRecord, confirmations: $confirmedDifferences) {
+            record: splitRecord, itemSummary: month?.itemSummaryData, confirmations: $confirmedDifferences) {
             categoryRow(.anbar)
             categoryRow(.unresolved)
         }
@@ -419,6 +420,12 @@ struct TransferFilesView: View {
     var body: some View {
         List {
             if let error { Section { Text(error).foregroundStyle(.red) } }
+            if let key = calculationKey, let figures, loadedKey == loadKey, loadedRevision == key.revision,
+               loadedArchive == heldData, archiveError == nil, categoriesValid, linksValid {
+                TransferBookCoverageView(month: key, revision: draftRevision, figures: figures, entities: entities,
+                    record: splitRecord, itemSummary: month?.itemSummaryData, confirmations: $confirmedDifferences, reviewAction: { reviewingDifferences = true },
+                    updateGroupTotals: { groupTotals = $0 }) { EmptyView() }
+            }
             Section {
                 let payroll = (month?.employeeCount ?? 0) > 0 ? month : months.first(where: { $0.employeeCount > 0 })
                 NavigationLink { RefundHomeView(month: payroll?.name ?? "") } label: {
@@ -427,11 +434,6 @@ struct TransferFilesView: View {
                 NavigationLink { CustomTransferTemplatesView(monthName: month?.name ?? "") } label: {
                     Label(tr("الكتب المخصصة", "Custom letters"), systemImage: "doc.text")
                 }
-            }
-            if let key = calculationKey, let figures, loadedKey == loadKey, loadedRevision == key.revision,
-               loadedArchive == heldData, archiveError == nil, categoriesValid, linksValid {
-                TransferBookCoverageView(month: key, revision: draftRevision, figures: figures, entities: entities,
-                    record: splitRecord, confirmations: $confirmedDifferences, reviewAction: { reviewingDifferences = true }) { EmptyView() }
             }
             if let month {
                 Section {
@@ -578,7 +580,7 @@ struct TransferFilesView: View {
     private func loadTransfers() async {
         let key = loadKey
         let revision = calculationKey?.revision ?? -1
-        loadedKey = ""; error = nil; groups = []; missing = [:]; figures = nil; figuresError = nil
+        loadedKey = ""; groupTotals = [:]; error = nil; groups = []; missing = [:]; figures = nil; figuresError = nil
         guard let source = calculationKey else { loadedKey = key; loadedRevision = revision; return }
         do {
             let value = try await bankCache.groups(for: source)
@@ -636,6 +638,7 @@ private struct TransferCategoryView: View {
     let sourceRevision: Int
     let figures: TransferLetterFigures?
     let figuresError: String?
+    let groupTotal: Double?
     let changeCategory: (TransferCategory, TransferEntity) -> Bool
     let setTransferAccount: (TransferEntity, String?) -> Bool
     var splitActive = false
@@ -684,9 +687,9 @@ private struct TransferCategoryView: View {
         List {
             Section {
                 LabeledContent(tr("الشهر", "Month"), value: month)
-                if category != .unresolved && !splitActive && sourceIsCurrent && linksValidHere && categoriesValidHere {
-                    LabeledContent(category == .anbar ? tr("عدد جهات الاستقطاع", "Deduction entities") : tr("عدد الجهات", "Entities"), value: Num.format(entities.count))
-                    LabeledContent(category == .anbar ? tr("مجموع جهات الاستقطاع", "Deduction entity total") : tr("المجموع", "Total"), value: Money.format(entities.reduce(0) { $0 + $1.group.total }))
+                if category != .unresolved && sourceIsCurrent && linksValidHere && categoriesValidHere {
+                    if !splitActive { LabeledContent(tr("عدد الجهات", "Entities"), value: Num.format(entities.count)) }
+                    LabeledContent(tr("مجموع مبالغ المجموعة", "Group total"), value: groupTotal.map { Money.format($0) } ?? "—")
                 }
                 if !linksValidHere || !categoriesValidHere {
                     Text(tr("تعذّر قراءة الروابط أو التصنيفات المحفوظة؛ استعدها قبل اعتماد المجموعة.", "Saved account links or categories could not be read; restore them before using this group.")).foregroundStyle(.red)

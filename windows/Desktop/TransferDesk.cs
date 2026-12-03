@@ -126,14 +126,13 @@ public partial class MainWindow
         DockPanel.SetDock(head,Dock.Top);dock.Children.Add(head);CanvasArea.Children.Add(dock);
         var split=batch??proposal;
         Grid summary;
-        if(split!=null){
+        if(held && split!=null){
             var before=split.Parts.Sum(p=>p.Entity.Group.Total)+split.Guarantee;
             summary=BatchMetrics(("قبل الفصل مع الضمان",Arabic.Money(before)),
                 (batch==null?"الحالية بعد الاعتماد":"الحصة الحالية",Arabic.Money(before-split.Held)),
                 (batch==null?"المقترح تأجيله":"المؤجل المعتمد",Arabic.Money(split.Held)));
-        }else summary=BatchMetrics(("مجموع قيود التحويل",Arabic.Money(plan.Entries.Sum(e=>e.Amount))),
-            ("مجموعات بمبالغ",Arabic.Money(plan.Entries.Where(e=>e.Amount>0).Select(e=>e.Group).Distinct().Count())),
-            ("جهات وبنود بمبالغ",Arabic.Money(plan.Entries.Count(e=>e.Amount>0))));
+        }else if(held)summary=new Grid();
+        else summary=CoverageMetrics(null);
         var actions=TransferActions;
         Button? change=null;
         if(held && cancelled.Count>0){
@@ -195,7 +194,7 @@ public partial class MainWindow
         var dateField=BatchField("تاريخ التحويل",date);
         fields.Children.Add(groupField);Grid.SetColumn(dateField,1);fields.Children.Add(dateField);
         var summaryHost=new Grid();summaryHost.Children.Add(summary);
-        head.Children.Insert(0,BatchToolbar(fields,summaryHost,null,307,split==null?255:315));
+        head.Children.Insert(0,BatchToolbar(fields,summaryHost,null,307,held?315:430));
         var info=Text("",13,true);var footer=Box(info);footer.Padding=new Thickness(10,5,10,5);
         DockPanel.SetDock(footer,Dock.Bottom);dock.Children.Add(footer);
         var body=new Grid();dock.Children.Add(body);
@@ -209,7 +208,7 @@ public partial class MainWindow
         var hasPayroll=s.Employees.Any(e=>e.Month==month);
         var branchBooks=new Lazy<List<IndividualBook>>(()=>BranchBooks(s,plan,batch,held));
         var live=new Lazy<A.TransferSnapshot>(()=>batch==null?plan:A.TransferPreparation.Prepare(s,month));
-        var assessed=new Lazy<BookCoverage>(()=>MonthlyCoverage(bank.Value,live.Value,batch,branchBooks.Value,s,hasPayroll,
+        var assessed=new Lazy<BookCoverage>(()=>MonthlyCoverage(bank.Value,live.Value,batch,branchBooks.Value,s,hasPayroll,items.Value,
             batch!=null && s.Months.Single(m=>m.Name==month).ImportedAt!=batch.ImportedAt));
         var warning=Text("",14,true);
         warning.TextWrapping=TextWrapping.Wrap;
@@ -244,8 +243,20 @@ public partial class MainWindow
         head.Children.Add(warningPanel);
         async void ShowCoverageWarning(object sender,RoutedEventArgs e){
             head.Loaded-=ShowCoverageWarning;
-            try{warning.Text=await Task.Run(()=>CoverageWarning(assessed.Value,month));}
-            catch(Exception ex){Status.Text="تعذّرت مطابقة كتب "+month+" · "+ex.Message;return;}
+            try{
+                var result=await Task.Run(()=>(Report:assessed.Value,Warning:CoverageWarning(assessed.Value,month)));
+                if(!head.IsLoaded)return;
+                if(!held){
+                    summaryHost.Children.Clear();
+                    summaryHost.Children.Add(CoverageMetrics(result.Report));
+                }
+                warning.Text=result.Warning;
+            }
+            catch(Exception ex){
+                if(!head.IsLoaded)return;
+                if(!held){summaryHost.Children.Clear();summaryHost.Children.Add(Text("تعذّرت مطابقة مبالغ الشهر",14,true));}
+                Status.Text="تعذّرت مطابقة كتب "+month+" · "+ex.Message;return;
+            }
             if(!head.IsLoaded || confirmedCoverageWarnings.GetValueOrDefault(month)==warning.Text)return;
             confirmedCoverageWarnings.Remove(month);
             warningPanel.Visibility=warning.Text.Length>0?Visibility.Visible:Visibility.Collapsed;
@@ -270,13 +281,11 @@ public partial class MainWindow
 
             bool coverage=!held && g==A.TransferGroup.Unresolved;
             reviewWarning.Visibility=coverage?Visibility.Collapsed:Visibility.Visible;
-            if(summaryHost.Children.Count>1)summaryHost.Children.RemoveAt(1);
-            summary.Visibility=coverage?Visibility.Collapsed:Visibility.Visible;
             Grid.SetColumnSpan(groupField,bankGroup?1:2);
             info.ClearValue(TextBlock.ForegroundProperty);
             if(coverage){
                 body.Children.Clear();
-                CoverageDesk(body,summaryHost,info,s,month,batch,branchBooks.Value,live.Value,bank.Value,assessed.Value);
+                CoverageDesk(body,info,s,month,batch,branchBooks.Value,live.Value,bank.Value,assessed.Value);
                 return;
             }
             void PreviewBook(IndividualBook book){
@@ -288,7 +297,9 @@ public partial class MainWindow
                 var list=branchBooks.Value.Select(book=>BookRow(book,s,month,batch,originals,hasPayroll,bank,items)).ToArray();
                 table.ItemsSource=list;
                 System.Windows.Automation.AutomationProperties.SetName(table,"كتب فردية");
-                info.Text="عدد الجهات والكتب　"+list.Length+"　·　مجموع قيود التحويل　"+Arabic.Money(rows.Sum(e=>e.Amount));
+                info.Text="عدد الجهات والكتب　"+list.Length+"　·　مجموع مبالغ المجموعة　"+Arabic.Money(list.Sum(row=>row.Value??0));
+                var withoutAmount=list.Count(row=>row.Value==null);
+                if(withoutAmount>0)info.Text+="　·　بلا مبلغ محدّد　"+withoutAmount;
                 table.MouseDoubleClick+=(_,e)=>{
                     var clicked=IndividualPreviewRow(table,e);
                     if(clicked?.Book is not {} book)return;

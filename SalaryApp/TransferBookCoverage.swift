@@ -28,6 +28,7 @@ nonisolated struct TransferBookCoverage {
     var required: Double
     var rows: [Line]
     var warnings: [String]
+    var groupTotals: [TransferCategory: Double] = [:]
     var covered: Double { rows.reduce(0) { $0 + $1.current + $1.deferred } }
     var missing: Double { rows.reduce(0) { $0 + max(0, $1.difference) } }
     var excess: Double { rows.reduce(0) { $0 + max(0, -$1.difference) } }
@@ -56,7 +57,7 @@ nonisolated struct TransferBookCoverage {
     }
 
     static func calculate(bank: BankStatementSummary, figures: TransferLetterFigures, entities: [TransferEntity],
-                          batch: ContractTransferBatch?, individual: [String: [String]], stale: Bool) -> Self {
+                          batch: ContractTransferBatch?, individual: [String: [String]], stale: Bool, treasury: [String: [String: Double]] = [:]) -> Self {
         var lines: [String: Line] = [:]
         var order: [String] = []
         func update(_ key: String, _ title: String, _ change: (inout Line) -> Void) {
@@ -125,6 +126,23 @@ nonisolated struct TransferBookCoverage {
         fixed("social", tr("الحماية الاجتماعية", "Social protection"), bank.breakdown["الحماية الاجتماعية"] ?? 0, figures.socialProtection, TransferLetterDraftKind.taxSocial.title)
         fixed("contracts", TransferLetterDraftKind.contracts.title, bank.contractContribution, batch?.guarantee ?? figures.contractTotal,
               TransferLetterDraftKind.contracts.title, held: batch != nil)
+        var groupTotals: [TransferCategory: Double] = [.anbar: 0, .rafidain: 0, .otherBanks: 0, .unresolved: 0]
+        if batch == nil {
+            for entity in entities {
+                let copies = entity.category == .anbar ? max(1, individual[entity.id]?.count ?? 0) : 1
+                groupTotals[entity.category, default: 0] += entity.group.total * Double(copies)
+            }
+        }
+        for key in ["cash", "company", "foodTax", "income", "social", "contracts"] {
+            groupTotals[.anbar, default: 0] += lines[key]?.current ?? 0
+        }
+        for id in treasury.keys.sorted() {
+            let book = id == "treasury_guarantee" ? tr("كتاب التضمين", "Guarantee letter") : tr("رسم الطابع وبناء المدارس", "Stamp duty and school construction")
+            for (source, amount) in (treasury[id] ?? [:]).sorted(by: { $0.key < $1.key }) {
+                update(id + "|" + source, source) { $0.books = [book]; $0.current = amount }
+                groupTotals[.anbar, default: 0] += amount
+            }
+        }
         let required = bank.bankTotal - bank.cardNet // BankStatementSummary excludes the three manual amounts.
         let rows = order.compactMap { lines[$0] }.filter { $0.expected != 0 || $0.current != 0 || $0.deferred != 0 || !$0.notes.isEmpty }
         var warnings: [String] = []
@@ -133,6 +151,6 @@ nonisolated struct TransferBookCoverage {
         if figures.contractOverrideStale || (bank.contractCount > 0 && figures.contractTotal == nil) { warnings.append(tr("راجع مبلغ ضمان العقود.", "Review the contract guarantee.")) }
         if stale { warnings.append(tr("تغيّر استيراد الشهر بعد اعتماد الفصل.", "Monthly data changed after the split.")) }
         if rows.reduce(0, { $0 + $1.expected }) != required { warnings.append(tr("تفصيل البنود لا يطابق كشف البنك.", "Source items do not add up to the bank statement.")) }
-        return Self(required: required, rows: rows, warnings: warnings)
+        return Self(required: required, rows: rows, warnings: warnings, groupTotals: groupTotals)
     }
 }

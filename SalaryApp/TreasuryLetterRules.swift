@@ -13,6 +13,17 @@ nonisolated enum TreasuryLetterRules {
             }
         }
     }
+    static func sources(book: String, saved: [String]?, available: Set<String>) -> [String?] {
+        func resolve(_ index: Int, _ labels: [String]) -> String? {
+            if let saved, saved.indices.contains(index) { return available.contains(saved[index]) ? saved[index] : nil }
+            let keys = Set(labels.map { ArabicText.normalize($0) })
+            let matches = available.filter { keys.contains(ArabicText.normalize($0)) }
+            return matches.count == 1 ? matches.first : nil
+        }
+        if book == "treasury_guarantee" { return [resolve(0, ["تضمين", "التضمين"])] }
+        return [resolve(0, ["رسم طابع", "رسم الطابع", "رسم الطابع الضريبي"]), resolve(1, ["بناء المدارس", "بناء مدارس"])]
+    }
+
     static func validAmount(_ n: Double) -> Bool {
         n.isFinite && n > 0 && n.rounded() == n && n <= 9_007_199_254_740_991
     }

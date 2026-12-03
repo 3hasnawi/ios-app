@@ -6,8 +6,10 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
     let figures: TransferLetterFigures
     let entities: [TransferEntity]
     let record: ContractTransferArchive.Record?
+    let itemSummary: Data?
     @Binding var confirmations: [String: TransferBookCoverage.Discrepancy]
     var reviewAction: (() -> Void)? = nil
+    var updateGroupTotals: (([TransferCategory: Double]) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @ViewBuilder var reviewLinks: () -> ReviewLinks
     @AppStorage(TransferLetterEntityLinks.settingsKey) private var links = Data()
@@ -31,6 +33,7 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
         let record: UUID?
         let links: Data
         let library: Data
+        let itemSummary: Data?
         let manual: Data
     }
     private struct Result {
@@ -39,18 +42,22 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
         let manual: BankManualAmounts
         let inputs: Inputs
     }
-    private var inputs: Inputs { Inputs(key: month, revision: revision, record: record?.id, links: links, library: library, manual: manualData) }
+    private var inputs: Inputs { Inputs(key: month, revision: revision, record: record?.id, links: links, library: library, itemSummary: itemSummary, manual: manualData) }
 
     var body: some View {
         if let reviewAction {
             Group {
-                if let value = result, value.inputs == inputs, let difference = value.report.discrepancy,
-                   confirmations[month.name] != difference {
-                    discrepancy(value.report, difference) {
-                        Button(tr("مراجعة الفروقات", "Review differences"), systemImage: "checklist", action: reviewAction)
-                        confirmButton(difference)
+                if let value = result, value.inputs == inputs {
+                    Section { summary(value.report) } header: { Text(month.name) }
+                    if let difference = value.report.discrepancy, confirmations[month.name] != difference {
+                        discrepancy(value.report, difference) {
+                            Button(tr("مراجعة الفروقات", "Review differences"), systemImage: "checklist", action: reviewAction)
+                            confirmButton(difference)
+                        }
                     }
-                } else if result?.inputs != inputs && failure == nil {
+                } else if let failure {
+                    Text(failure).foregroundStyle(.red)
+                } else {
                     ProgressView().accessibilityLabel(tr("مطابقة مبالغ الكتب", "Checking letter amounts"))
                 }
             }.task(id: inputs) { await load() }
@@ -106,6 +113,18 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
         (amount > 0 ? tr("نقص", "Shortfall") : tr("زيادة", "Excess")) + " " + Money.format(abs(amount)) + " " + tr("د.ع", "IQD")
     }
 
+    @ViewBuilder private func summary(_ report: TransferBookCoverage) -> some View {
+        metric(tr("المطلوب حسب كشف البنك", "Required by bank statement"), report.required)
+        metric(tr("الموزّع على الكتب", "Allocated to letters"), report.covered)
+        let net = report.required - report.covered
+        let offset = net == 0 && (report.missing > 0 || report.excess > 0)
+        LabeledContent(tr("الفرق", "Difference"), value: net == 0 ? Money.format(0) : delta(net))
+            .bold().foregroundStyle(net != 0 || offset ? Color.red : Color.primary)
+        if offset {
+            Text(tr("توجد فروق بين البنود", "Individual items have differences")).font(.footnote.bold()).foregroundStyle(.red)
+        }
+    }
+
     private var detail: some View {
         List {
             if let value = result, value.inputs == inputs {
@@ -119,10 +138,7 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
                     Label(report.complete ? tr("جميع المبالغ مغطّاة", "All amounts covered") : tr("تحتاج المطابقة إلى مراجعة", "Review required"),
                           systemImage: report.complete ? "checkmark.circle.fill" : "exclamationmark.circle")
                         .foregroundStyle(report.complete ? Color.green : Color.orange)
-                    metric(tr("المطلوب حسب كشف البنك", "Required by bank statement"), report.required)
-                    metric(tr("موزّع على الكتب", "Allocated to letters"), report.covered)
-                    metric(tr("متبقٍ بلا تغطية", "Uncovered"), report.missing)
-                    if report.excess > 0 { metric(tr("زيادة في التوزيع", "Excess allocation"), report.excess) }
+                    summary(report)
                     DisclosureGroup(tr("تفاصيل الاحتساب", "Calculation details")) {
                         metric(tr("مجموع كشف البنك", "Bank statement total"), value.bank.bankTotal + value.manual.total)
                         metric(tr("رواتب البطاقة", "Card salaries"), value.bank.cardNet)
@@ -216,6 +232,7 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
     private func load() async {
         let source = inputs
         failure = nil
+        if result?.inputs != source { updateGroupTotals?([:]) }
         do {
             let bank = try await BankStatementCache.shared.summary(for: source.key)
             try Task.checkCancellation()
@@ -223,17 +240,31 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
             let task = Task.detached(priority: .userInitiated) { [record, entities, figures] in
                 let batch = try record?.batch()
                 let books = try batch == nil ? LinkedLetterTransfers.coverage(entities, revision: source.revision, saved: source.links, library: source.library) : [:]
+                let amounts = PayrollItems.decodeSummary(source.itemSummary) ?? [:]
+                let available = Set(amounts.filter { $0.value.total > 0 }.keys)
+                let templates = try source.revision.customization.isEmpty ? TransferLetterCustomizationStore() :
+                    JSONDecoder().decode(TransferLetterCustomizationStore.self, from: source.revision.customization)
+                var treasury: [String: [String: Double]] = [:]
+                for id in ["treasury_guarantee", "treasury_schools"] {
+                    let names = TreasuryLetterRules.sources(book: id, saved: templates.effective(for: id).letterTemplate?.treasuryItems, available: available)
+                    let selected = names.compactMap { $0 }
+                    if Set(selected).count == names.count {
+                        treasury[id] = amounts.filter { selected.contains($0.key) }.mapValues(\.total)
+                    }
+                }
                 return TransferBookCoverage.calculate(bank: bank, figures: figures, entities: entities, batch: batch, individual: books,
-                    stale: batch.map { $0.importedAt != source.key.importedAt } ?? false)
+                    stale: batch.map { $0.importedAt != source.key.importedAt } ?? false, treasury: treasury)
             }
             let report = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
             guard !Task.isCancelled, inputs == source else { return }
             if let previous = confirmations[month.name], previous != report.discrepancy {
                 confirmations.removeValue(forKey: month.name)
             }
+            updateGroupTotals?(report.groupTotals)
             result = Result(report: report, bank: bank, manual: manual[bank.month] ?? BankManualAmounts(), inputs: source)
         } catch {
             guard !Task.isCancelled, inputs == source else { return }
+            updateGroupTotals?([:])
             result = nil
             failure = error.localizedDescription
         }
