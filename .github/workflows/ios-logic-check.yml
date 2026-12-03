@@ -167,6 +167,7 @@ jobs:
           curl -fLsS --retry 3 https://github.com/SwiftyTesseract/libtesseract/releases/download/0.2.0/libtesseract-0.2.0.xcframework.zip -o "$archive"
           echo "cc42f3424047adc7064e6bb67d5039385629ee42199fcbb0553f57f1110d8c90  $archive" | shasum -a 256 -c -
           unzip -q "$archive" 'libtesseract.xcframework/ios-arm64/*' -d "$RUNNER_TEMP"
+          xcrun swiftc "${FLAGS[@]}" -application-extension -typecheck SalaryApp/TransferActivityState.swift TransferActivity/TransferWidget.swift
           xcrun swiftc "${FLAGS[@]}" -I "$RUNNER_TEMP" -F "$RUNNER_TEMP/libtesseract.xcframework/ios-arm64" -module-name SalaryApp -whole-module-optimization -typecheck SalaryApp/*.swift
       - name: Search native and scanned Arabic pages with Apple's PDF reader
         run: |

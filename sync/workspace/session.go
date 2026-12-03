@@ -14,6 +14,10 @@ import (
 )
 
 type Request struct {
+	NativePlan                                    *nativePlan
+	Automatic                                     bool
+	SHA                                           string
+	Size                                          int64
 	RecentBackups                                 bool
 	Action, Dir, Token, Stamp, Local, Transaction string
 	Reason                                        string
@@ -23,6 +27,7 @@ type Request struct {
 	Choices                                       map[string]decision
 }
 type Result struct {
+	Plan        *nativePlan     `json:"plan,omitempty"`
 	Warning     string          `json:"warning,omitempty"`
 	Head        string          `json:"head,omitempty"`
 	Cursor      string          `json:"cursor,omitempty"`
@@ -153,7 +158,7 @@ func runWith(r Request, openDrive func(string) *drive) Result {
 	}()
 	g := openDrive(r.Token)
 	check(!bound || s.Folder == g.folder, "هذا الجهاز مرتبط بحساب OneDrive آخر. استخدم الحساب المرتبط.")
-	readOnly := r.Action == "backup-download" || r.Action == "preview" || r.Action == "history"
+	readOnly := r.Action == "native-download" || r.Action == "native-received" || r.Action == "native-poll" || r.Action == "backup-download" || r.Action == "preview" || r.Action == "history"
 	h := g.marker(!bound && !readOnly)
 	if !bound && readOnly && h.ID == "" {
 		if r.Action == "history" {
@@ -177,6 +182,10 @@ func runWith(r Request, openDrive func(string) *drive) Result {
 	}
 	if !readOnly {
 		g.flushNotes(r.Dir)
+	}
+	switch r.Action {
+	case "native-upload", "native-download", "native-finish", "native-received", "native-poll":
+		return nativeBackup(r, g, h, &s, stateFile)
 	}
 	if r.Action == "backup-upload" {
 		check(r.Local != "", "اختر نسخة كاملة للرفع.")

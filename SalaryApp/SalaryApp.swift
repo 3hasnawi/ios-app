@@ -3,6 +3,8 @@ import SwiftData
 
 @main
 struct SalaryApp: App {
+    @UIApplicationDelegateAdaptor(DriveAppDelegate.self) private var driveDelegate
+    @State private var drive = DriveTransfer.shared
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(AppSettings.languageKey) private var language = AppLanguage.arabic.rawValue
     @AppStorage(AppSettings.appearanceKey) private var appearance = AppAppearance.system.rawValue
@@ -14,6 +16,7 @@ struct SalaryApp: App {
         PerfLog.startIfEnabled()
         // النسخ من «الملفات» يدوي. تُلغى مهام النسخ المجدولة من الإصدارات السابقة.
         UserDefaults.standard.set(false, forKey: BackupServerConfig.enabledKey)
+        DriveTransfer.shared.registerRefresh()
         BackupBackground.register()
         BackupBackground.schedule()
         AuditNotifications.registerDefaults()
@@ -23,19 +26,33 @@ struct SalaryApp: App {
         WindowGroup {
             AppLockGate {
                 DatabaseLaunchView()
-                    .safeAreaInset(edge: .top, spacing: 0) {
-                        if WorkspaceSync.shared.showingProgress, scenePhase == .active,
-                           !AppLock.shared.isLocked, !AppLock.shared.pendingForegroundCheck {
-                            WorkspaceSyncProgress(sync: WorkspaceSync.shared)
+                    .background {
+                        if drive.visible, scenePhase == .active, !AppLock.shared.isLocked, !AppLock.shared.pendingForegroundCheck {
+                            SyncTransferIndicator().frame(width: 0, height: 0)
                         }
                     }
-                    .background {
-                        if WorkspaceSync.shared.transferring, scenePhase == .active,
-                           !AppLock.shared.isLocked, !AppLock.shared.pendingForegroundCheck {
-                            SyncTransferIndicator().frame(width: 0, height: 0).allowsHitTesting(false)
-                        }
+                    .onOpenURL { url in
+                        if url.scheme == "payroll-transfer" && url.host == "status" { drive.detailPresented = true }
+                    }
+                    .sheet(isPresented: $drive.detailPresented) {
+                        NavigationStack {
+                            List {
+                                if drive.visible { DriveTransferStatus() }
+                                else { Text(WorkspaceSync.shared.status) }
+                            }
+                            .navigationTitle(tr("نقل البيانات", "Data transfer"))
+                            .navigationBarTitleDisplayMode(.inline)
+                            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("تم", "Done")) { drive.detailPresented = false } } }
+                        }.presentationDetents([.medium, .large])
                     }
             }
+                .task(id: scenePhase) {
+                    if scenePhase == .active { await drive.checkChanges() }
+                    else if scenePhase == .background { drive.schedule() }
+                }
+                .onChange(of: AppLock.shared.isLocked) { _, locked in
+                    if !locked { Task { await drive.checkChanges() } }
+                }
                 .environment(\.layoutDirection, language == AppLanguage.english.rawValue ? .leftToRight : .rightToLeft)
                 .environment(\.locale, AppSettings.locale)
                 .preferredColorScheme(AppAppearance(rawValue: appearance)?.colorScheme)

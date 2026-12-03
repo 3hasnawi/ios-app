@@ -905,6 +905,7 @@ final class BackupManager {
     }
 
     func markChanged() {
+        DriveTransfer.shared.localChange()
         UserDefaults.standard.set(Date(), forKey: Self.changedKey)
         version += 1
     }

@@ -63,22 +63,18 @@ struct SyncTransferIndicator: UIViewRepresentable {
                 return
             }
             if symbol.superview !== bar { bar.addSubview(symbol) }
-            symbol.tintColor = bar.traitCollection.userInterfaceStyle == .dark
-                ? UIColor(red: 0.47, green: 0.84, blue: 0.75, alpha: 1)
-                : UIColor(red: 0.08, green: 0.46, blue: 0.37, alpha: 1)
-            let side: CGFloat = bar.bounds.height < 40 ? 8 : 12
+            let state = DriveTransfer.shared.state
+            let color: UIColor = state.stage == .done ? .systemGreen : state.stage == .failed ? .systemRed : .secondaryLabel
+            symbol.image = UIImage(systemName: state.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .semibold))
+            symbol.tintColor = color
+            symbol.layer.borderColor = color.cgColor
+            symbol.layer.borderWidth = 1
+            let side: CGFloat = 16
             symbol.bounds = CGRect(x: 0, y: 0, width: side, height: side)
+            symbol.layer.cornerRadius = side / 2
             symbol.center = CGPoint(x: bar.bounds.midX, y: bar.bounds.maxY - side / 2)
-            if UIAccessibility.isReduceMotionEnabled {
-                symbol.layer.removeAnimation(forKey: "syncRotation")
-            } else if symbol.layer.animation(forKey: "syncRotation") == nil {
-                let rotation = CABasicAnimation(keyPath: "transform.rotation.z")
-                rotation.fromValue = 0
-                rotation.toValue = Double.pi * 2
-                rotation.duration = 1.3
-                rotation.repeatCount = .infinity
-                symbol.layer.add(rotation, forKey: "syncRotation")
-            }
+            symbol.accessibilityLabel = DriveTransfer.shared.title
+            symbol.accessibilityValue = state.stage.label(english: AppSettings.locale.language.languageCode?.identifier == "en")
         }
     }
 }
