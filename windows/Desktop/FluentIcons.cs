@@ -5,7 +5,7 @@ namespace AnbarPayroll.Desktop;
 public static class FluentIcons
 {
     public const string Cloud = "\uF2E5";
-    public const string Wifi = "\uF8B3";
+    public const string Wifi = "\uF8AD";
     public const string Add = "\uF109";
     public const string Alert = "\uF114";
     public const string ArrowDown = "\uF148";
