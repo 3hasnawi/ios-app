@@ -1,5 +1,11 @@
 name: Desktop and Apple accounting compatibility
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      backup_exchange_only:
+        type: boolean
+        default: false
+        description: Run the native Windows to Apple to Windows backup round trip only
 permissions:
   contents: read
 jobs:
@@ -11,10 +17,12 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - uses: actions/setup-go@v5
+        if: inputs.backup_exchange_only != true
         with:
           go-version: '1.25.x'
           cache: false
       - name: Validate and reopen a merged OneDrive workspace
+        if: inputs.backup_exchange_only != true
         shell: bash
         run: |
           python windows/Checks/fixture.py "$RUNNER_TEMP/workspace-fixtures"
@@ -22,23 +30,29 @@ jobs:
           dotnet run --project windows/Checks -- --read-workspace "$RUNNER_TEMP/workspace-fixtures/merged-refunds.zip"
           dotnet run --project windows/Checks -- --read-contract-history "$RUNNER_TEMP/workspace-fixtures/merged-contract-history.zip" "$RUNNER_TEMP/workspace-fixtures/refunds.zip"
       - name: Open the OneDrive trial sign-in window in WebView2
+        if: inputs.backup_exchange_only != true
         timeout-minutes: 4
         run: dotnet run --project windows/OneDriveTrialChecks -- "$env:RUNNER_TEMP/onedrive-trial-windows.png"
       - uses: actions/upload-artifact@v4
+        if: inputs.backup_exchange_only != true
         with:
           name: onedrive-trial-windows-screen
           path: ${{ runner.temp }}/onedrive-trial-windows.png
       - name: Check device lock startup, rejection and background privacy
+        if: inputs.backup_exchange_only != true
         timeout-minutes: 2
         run: dotnet run --project windows/DeviceLockChecks/DeviceLockChecks.csproj
       - name: Render a fictional payslip and verify scanned PDF pages
+        if: inputs.backup_exchange_only != true
         run: dotnet run --project windows/DocumentChecks -- "$env:RUNNER_TEMP/refund-pdfs"
       - name: Verify accounting cycles and export the same inputs for Apple
+        if: inputs.backup_exchange_only != true
         run: |
           python windows/Checks/fixture.py "$env:RUNNER_TEMP/accounting"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           dotnet run --project windows/Checks -- --check-accounting-exchange "$env:RUNNER_TEMP/accounting"
       - name: Render the saved OneDrive trial refund and compare its files on Apple
+        if: inputs.backup_exchange_only != true
         shell: bash
         run: |
           folder="$RUNNER_TEMP/accounting/exchange/trial"
@@ -47,12 +61,14 @@ jobs:
           node -e 'const fs=require("node:fs"),{makeRefund}=require("./SalaryApp/OneDriveTrial.js"); fs.writeFileSync(process.env.TRIAL_REFUND_SNAPSHOT,JSON.stringify(makeRefund("00000000-0000-4000-8000-000000000001","2026-11-27",[10000,30000]).snapshot))'
           dotnet run --project windows/Checks -- --check-refund-layout "$RUNNER_TEMP/refund-pdfs"
       - uses: actions/upload-artifact@v4
+        if: inputs.backup_exchange_only != true
         with:
           name: accounting-exchange
           path: ${{ runner.temp }}/accounting/exchange
       - name: Export fictional payroll and edited preferences
         run: dotnet run --project windows/Checks/Payroll.Checks.csproj -- --write-preference-archive "$env:RUNNER_TEMP/windows.zip"
       - uses: actions/upload-artifact@v4
+        if: inputs.backup_exchange_only != true
         with:
           name: refund-letter-examples
           path: ${{ runner.temp }}/refund-pdfs
@@ -66,23 +82,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Verify stored identity used by the refund archive
+        if: inputs.backup_exchange_only != true
         run: |
           swiftc -parse-as-library windows/Checks/apple_identity.swift -o "$RUNNER_TEMP/identity"
           "$RUNNER_TEMP/identity"
       - uses: actions/download-artifact@v4
+        if: inputs.backup_exchange_only != true
         with:
           name: accounting-exchange
           path: ${{ runner.temp }}/exchange
       - uses: actions/setup-go@v5
+        if: inputs.backup_exchange_only != true
         with:
           go-version: '1.25.x'
           cache: false
       - name: Reconstruct the Windows exchange with the OneDrive merger
+        if: inputs.backup_exchange_only != true
         run: |
           mkdir "$RUNNER_TEMP/merged"
           cd sync/workspace
           PAYROLL_SOURCE_ARCHIVE="$RUNNER_TEMP/exchange/windows-month.zip" PAYROLL_RENDERED_ARCHIVE="$RUNNER_TEMP/merged/windows-month.zip" go test -run TestCrossPlatformAccountingExchange
       - name: Exercise the iPhone archive and letter reference implementations
+        if: inputs.backup_exchange_only != true
         env:
           WINDOWS_EXCHANGE: ${{ runner.temp }}/merged/windows-month.zip
           TRIAL_REFUND_SNAPSHOT: ${{ runner.temp }}/exchange/trial/batch.json
@@ -93,10 +114,12 @@ jobs:
           python3 ci/employee_refund_test/run.py
           python3 ci/report_layout_test/run.py --preview-dir "$RUNNER_TEMP/apple-pages"
       - uses: actions/download-artifact@v4
+        if: inputs.backup_exchange_only != true
         with:
           name: refund-letter-examples
           path: ${{ runner.temp }}/print-samples
       - name: Compare payroll PDF contents, row heights and table borders against Apple output
+        if: inputs.backup_exchange_only != true
         run: |
           python3 -m venv "$RUNNER_TEMP/pdf-tools"
           "$RUNNER_TEMP/pdf-tools/bin/pip" install pymupdf==1.26.6
