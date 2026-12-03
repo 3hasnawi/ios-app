@@ -94,7 +94,12 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $p = Start-Process "$env:RUNNER_TEMP\installed\AnbarPayroll.exe" -ArgumentList "--capture $env:RUNNER_TEMP\fixture\print-source $env:RUNNER_TEMP\screens" -PassThru
           if (-not $p.WaitForExit(180000)) { $p.Kill(); throw "Window capture timed out" }
-          if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\screens\capture-error.txt" -ErrorAction SilentlyContinue; throw "Desktop exited with $($p.ExitCode)" }
+          if ($p.ExitCode -ne 0) {
+            Get-Content "$env:RUNNER_TEMP\screens\capture-error.txt" -ErrorAction SilentlyContinue
+            Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=$p.StartTime.AddSeconds(-5); Id=1000,1001,1026} -ErrorAction SilentlyContinue |
+              Where-Object { $_.Message -match 'AnbarPayroll' } | Select-Object -First 5 -ExpandProperty Message
+            throw "Desktop exited with $($p.ExitCode)"
+          }
           $requiredScreens = 'home','deductions','employee-search','transfers','bank','settings','transfer-files','funding','audit','search','refunds','trusts','deferred-transfers','health','fund','anbar-letters','bank-month','account-directory','deductions-compact','employee-profile','letter-editor','window-frame'
           foreach ($screen in $requiredScreens) {
             if (!(Test-Path "$env:RUNNER_TEMP\screens\$screen.png")) { throw "Missing screen: $screen" }

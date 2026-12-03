@@ -1,5 +1,6 @@
 using System.IO;
-using System.Windows.Media.Imaging;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
 using System.Windows.Threading;
 using System.Windows;
 using System.Windows.Controls;
@@ -18,7 +19,10 @@ internal sealed class LetterWindow:Window
     readonly Dictionary<string,int> sizes;
     bool kashidaChanged;
     readonly ToggleButton bold=new(){Content="B",FontWeight=FontWeights.Bold,FontSize=18,Width=42,MinHeight=36,ToolTip="خط عريض للمتن",HorizontalContentAlignment=HorizontalAlignment.Center};
-    readonly StackPanel sheets=new(){Margin=new Thickness(12)};
+    readonly WebView2CompositionControl viewer=new(){Margin=new Thickness(8)};
+    readonly CancellationTokenSource lifetime=new();
+    readonly string previewFolder=Path.Combine(Path.GetTempPath(),"AnbarPayroll",Guid.NewGuid().ToString("N"));
+    Uri? previewUri;
     readonly DispatcherTimer redraw=new(){Interval=TimeSpan.FromMilliseconds(350)};
     readonly Func<A.LetterTemplate,byte[]> render;
     readonly TextBlock previewStatus=new(){TextWrapping=TextWrapping.Wrap,Margin=new Thickness(12,4,12,4)};
@@ -33,7 +37,7 @@ internal sealed class LetterWindow:Window
     readonly ScrollViewer scroll=new(){VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
     int x,y;
     string? kashida;
-    internal bool DocumentVisible=>sheets.Children.Count>0;
+    internal bool DocumentVisible {get;private set;}
     public A.LetterTemplate? Result {get;private set;}
 
     public LetterWindow(A.LetterTemplate template,string kind,A.BackupSnapshot snapshot,bool accountEnabled,Action<A.LetterTemplate> validate,Func<A.LetterTemplate,byte[]> preview){
@@ -67,7 +71,7 @@ internal sealed class LetterWindow:Window
         canvas.SetResourceReference(Panel.BackgroundProperty,"DeskLine");
         previewStatus.FlowDirection=FlowDirection.RightToLeft;DockPanel.SetDock(previewStatus,Dock.Top);
         canvas.Children.Add(previewStatus);
-        canvas.Children.Add(new ScrollViewer{Content=sheets,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
+        canvas.Children.Add(viewer);
         workspace.Children.Add(canvas);
         var splitter=new GridSplitter{Width=5,HorizontalAlignment=HorizontalAlignment.Stretch,ResizeDirection=GridResizeDirection.Columns};
         Grid.SetColumn(splitter,1);workspace.Children.Add(splitter);
@@ -134,7 +138,11 @@ internal sealed class LetterWindow:Window
         bold.Click+=(_,_)=>QueuePreview();
         redraw.Tick+=async (_,_)=>{redraw.Stop();await RefreshDocument();};
         Loaded+=(_,_)=>QueuePreview();
-        Closed+=(_,_)=>{redraw.Stop();pending?.Cancel();};
+        Closed+=(_,_)=>{
+            redraw.Stop();lifetime.Cancel();pending?.Cancel();
+            viewer.Dispose();
+            DeletePreviewFiles();
+        };
     }
 
     void QueuePreview(){
@@ -150,27 +158,55 @@ internal sealed class LetterWindow:Window
         previewStatus.Text="جارٍ تحديث الكتاب…";
         try{
             var template=Read();
-            var pages=await Task.Run(async ()=>{
-                var pdf=render(template);
-                job.Token.ThrowIfCancellationRequested();
-                using var stream=new MemoryStream(pdf,false).AsRandomAccessStream();
-                var doc=await Windows.Data.Pdf.PdfDocument.LoadFromStreamAsync(stream);
-                var images=new List<BitmapFrame>();
-                for(int i=0;i<doc.PageCount;i++){
-                    job.Token.ThrowIfCancellationRequested();
-                    var png=await ArchivePageReader.RenderPage(doc,i,job.Token,1500);
-                    using var data=new MemoryStream(png,false);
-                    var image=BitmapFrame.Create(data,BitmapCreateOptions.None,BitmapCacheOption.OnLoad);
-                    image.Freeze();images.Add(image);
-                }
-                return images;
-            },job.Token);
-            if(job.IsCancellationRequested)return;
-            sheets.Children.Clear();
-            foreach(var image in pages)sheets.Children.Add(new Image{Source=image,Stretch=Stretch.Uniform,Margin=new Thickness(0,0,0,12)});
+            var token=job.Token;
+            var pdf=await Task.Run(()=>render(template),token);
+            token.ThrowIfCancellationRequested();
+            var browser=viewer.CoreWebView2;
+            if(browser==null){
+                var profile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AnbarPayroll","WebView");
+                var env=await CoreWebView2Environment.CreateAsync(userDataFolder:profile);
+                lifetime.Token.ThrowIfCancellationRequested();
+                await viewer.EnsureCoreWebView2Async(env);
+                lifetime.Token.ThrowIfCancellationRequested();
+                browser=viewer.CoreWebView2??throw new IOException("تعذّر تشغيل عارض PDF.");
+                browser.NavigationStarting+=(_,e)=>e.Cancel=previewUri==null||!previewUri.Equals(new Uri(e.Uri));
+                browser.NewWindowRequested+=(_,e)=>e.Handled=true;
+                browser.Settings.AreDevToolsEnabled=false;
+                browser.Settings.IsWebMessageEnabled=false;
+            }
+            token.ThrowIfCancellationRequested();
+            Directory.CreateDirectory(previewFolder);
+            var next=new Uri(Path.Combine(previewFolder,Guid.NewGuid().ToString("N")+".pdf"));
+            await File.WriteAllBytesAsync(next.LocalPath,pdf,token);
+            token.ThrowIfCancellationRequested();
+            previewUri=next;
+            await ReportWindow.Navigate(browser,next,lifetime.Token);
+            token.ThrowIfCancellationRequested();
+            viewer.Visibility=Visibility.Visible;
+            DocumentVisible=true;
             previewStatus.Text="";
-        }catch(Exception ex){if(!job.IsCancellationRequested){sheets.Children.Clear();previewStatus.Text=ex.Message;}}
-        finally{rendering=false;pending=null;if(job.IsCancellationRequested && IsLoaded)QueuePreview();}
+            DeletePreviewFiles(next.LocalPath);
+        }catch(Exception ex){
+            if(!job.IsCancellationRequested){
+                DocumentVisible=false;
+                viewer.Visibility=Visibility.Hidden;
+                previewStatus.Text=ex.Message;
+            }
+        }finally{
+            rendering=false;pending=null;
+            if(lifetime.IsCancellationRequested)DeletePreviewFiles();
+            else if(job.IsCancellationRequested)QueuePreview();
+        }
+    }
+
+    void DeletePreviewFiles(string? keep=null){
+        try{
+            if(!Directory.Exists(previewFolder))return;
+            if(keep==null)Directory.Delete(previewFolder,true);
+            else foreach(var path in Directory.EnumerateFiles(previewFolder)){
+                if(path!=keep)File.Delete(path);
+            }
+        }catch(IOException){}catch(UnauthorizedAccessException){}
     }
 
     void Phrase(string key,string title,string? saved,string standard){

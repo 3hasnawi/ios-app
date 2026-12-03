@@ -195,7 +195,7 @@ internal sealed class ReportWindow : Window
         }catch(IOException){}catch(UnauthorizedAccessException){}
     }
 
-    static async Task Navigate(CoreWebView2 web,Uri uri,CancellationToken token)
+    internal static async Task Navigate(CoreWebView2 web,Uri uri,CancellationToken token)
     {
         var done=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         void Completed(object? sender,CoreWebView2NavigationCompletedEventArgs args)=>done.TrySetResult(args.IsSuccess);
