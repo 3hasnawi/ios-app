@@ -64,7 +64,7 @@ internal static class BackupReader
     internal static void RequireContents(JsonElement manifest,bool localTrust)
     {
         if(localTrust || (Count(manifest,"contentVersion")==13 && manifest.TryGetProperty("csvBatchCount",out _)) || manifest.GetProperty("months").GetArrayLength()>0)return;
-        string[] counts=["employees","deductions","staff","accounts","books","leavePayments","taxDepositMonths","salaryTrustEntries","contractBatchCount","refundBatchCount"];
+        string[] counts=["employees","deductions","staff","accounts","books","leavePayments","approvalCount","taxDepositMonths","salaryTrustEntries","contractBatchCount","refundBatchCount"];
         if(counts.Any(key=>Count(manifest,key)>0))return;
         if(manifest.TryGetProperty("hasRefundDraft",out var draft) && draft.ValueKind==JsonValueKind.True)return;
         throw new InvalidDataException("النسخة فارغة.");
@@ -175,6 +175,7 @@ internal static class BackupReader
         using var settings=Read(Entry("settings.json"),64_000_000);
         using var meta=Command("INSERT INTO meta VALUES($key,$value)","$key","$value");
         Insert(meta,"format",version.ToString());Insert(meta,"refunds",Count(m,"refundBatchCount").ToString());
+        if(MonthlyApproval.FromPlist(Data(settings.RootElement,MonthlyApproval.Key)).Count!=Count(m,"approvalCount"))throw Invalid();
         bool hasCsv=settings.RootElement.TryGetProperty(BankCsvLibrary.Key,out _);
         if(hasCsv!=(Count(m,"contentVersion")==13) || hasCsv!=m.TryGetProperty("csvBatchCount",out _))throw Invalid();
         if(hasCsv && BankCsvLibrary.Read(Data(settings.RootElement,BankCsvLibrary.Key)).Batches.Count!=Count(m,"csvBatchCount"))throw Invalid();

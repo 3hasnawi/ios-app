@@ -94,8 +94,8 @@ let historic = taxRow(202611, 85)
 let stamped = MonthlyTransferApproval(id: UUID(), period: 202612, month: "شهر تجريبي", approvedAt: 1,
     required: offset.required, rows: offset.rows, warnings: [], payer: "دافع تجريبي", payerAccount: "",
     entries: [], tax: taxRow(202612, 100), files: [.init(title: "وهمي", ext: "csv", data: Data([1,2,3]))])
-let restored = try MonthlyTransferApproval.read(JSONEncoder().encode([stamped]))
-precondition(restored[0].report.discrepancy == offset.discrepancy && restored[0].files[0].data == Data([1,2,3]))
+let restoredApprovals = try MonthlyTransferApproval.read(JSONEncoder().encode([stamped]))
+precondition(restoredApprovals[0].report.discrepancy == offset.discrepancy && restoredApprovals[0].files[0].data == Data([1,2,3]))
 var cancelled = stamped
 cancelled.cancelledAt = 2
 let suspended = MonthlyTransferApproval.taxRegister(history: [cancelled], saved: [historic, taxRow(202612, 250)])

@@ -30,8 +30,20 @@ static class MobileTaxChecks
             if(Rows(store).Count!=0)throw new Exception("Draft posted a tax month");
             var confirmed=A.BankReconciliation.Confirm(period,DateTime.UtcNow);
             store.SaveBank(store.Snapshot(),[confirmed]);
-            var saved=Rows(store)[202612];
+            if(Rows(store).Count!=0)throw new Exception("Bank reconciliation posted a transfer approval");
             var statement=A.BankStatementCalculator.Calculate(store.Snapshot(month),month);
+            var tax=A.MobileTaxLedger.FromFood(202612,statement.FoodPayrollTotal!.Value);
+            var approval=new MonthlyApproval(Guid.NewGuid(),202612,month,1,null,200,
+                [new("a","جهة تجريبية أ",100,150,0,["كتاب أ"],[]),new("b","جهة تجريبية ب",100,50,0,["كتاب ب"],[])],
+                [],"دافع تجريبي","",[],tax,[new("اختبار","csv",[1,2,3])]);
+            store.ChangeApproval(store.Snapshot(),approval,false);
+            var saved=Rows(store)[202612];
+            if(approval.Covered!=approval.Required || approval.Rows.Count(r=>r.Difference!=0)!=2)throw new Exception("Offsetting mismatch was hidden");
+            store.ChangeApproval(store.Snapshot(),approval,true);
+            if(Rows(store).ContainsKey(202612))throw new Exception("Cancelled amount still in tax register");
+            approval=approval with{Id=Guid.NewGuid(),ApprovedAt=3};
+            store.ChangeApproval(store.Snapshot(),approval,false);
+            if(MonthlyApproval.Read(store.Snapshot()).Count(r=>r.CancelledAt==null)!=1)throw new Exception("Reapproval duplicated the active month");
             if(saved.Gross!=statement.Breakdown["شركة عراق الجوال"] || saved.Gross!=1000000 ||
                saved.Tax!=A.IndividualLetterPreparation.PayrollFigures("food_tax",statement).Total ||
                saved.Company!=A.IndividualLetterPreparation.PayrollFigures("food_company",statement).Total)
@@ -52,6 +64,9 @@ static class MobileTaxChecks
             if(progress.Last!=1)throw new Exception("Backup copy did not report completion");
             var restored=new Store(Path.Combine(root.FullName,"restored"));restored.Import(file);
             if(Rows(restored)[202505]!=old || Rows(restored)[202612]!=saved)throw new Exception("Lost historical or approved amounts in backup");
+            var frozen=MonthlyApproval.Read(restored.Snapshot()).Single(r=>r.CancelledAt==null);
+            if(frozen.Id!=approval.Id || !frozen.Files.Single().Data.SequenceEqual(new byte[]{1,2,3}) || frozen.Rows[1].Difference!=50)
+                throw new Exception("Restored approval lost its frozen files or item differences");
             decimal[] amounts=[1200.45m,1200.5m];
             var reportRows=amounts.Select(x=>new object?[]{1,"شهر تجريبي",x}).ToList();
             reportRows.Add([null,"مجموع الفترة",amounts.Sum()]);

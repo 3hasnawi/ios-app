@@ -35,6 +35,20 @@ nonisolated enum BackupFormat {
                   manifest.dataVersion != 11 || (ledger.version == 2 && manifest.salaryTrustEntries == ledger.entries.count) else { throw BackupError.notBackup }
         } else if manifest.dataVersion == 11 || (manifest.salaryTrustEntries ?? 0) > 0 { throw BackupError.notBackup }
     }
+    static let approvalKey = "monthlyTransferApprovalsV1"
+    static func approvalCount(_ data: Data?) throws -> Int? {
+        guard let data, !data.isEmpty else { return nil }
+        struct Header: Decodable { let id: UUID; let period: Int; let cancelledAt: Int64? }
+        let records = try JSONDecoder().decode([Header].self, from: data)
+        let active = records.filter { $0.cancelledAt == nil }
+        guard Set(records.map(\.id)).count == records.count, Set(active.map(\.period)).count == active.count else { throw BackupError.notBackup }
+        return records.count
+    }
+    static func archivedApprovalCount(_ settings: [String: Data]) throws -> Int? {
+        guard let plist = settings[approvalKey] else { return nil }
+        guard let bytes = try PropertyListSerialization.propertyList(from: plist, format: nil) as? Data else { throw BackupError.notBackup }
+        return try approvalCount(bytes)
+    }
     static let prefix = "نسخة الرواتب"
 
     struct Manifest: Codable, Sendable {
@@ -46,6 +60,7 @@ nonisolated enum BackupFormat {
         var staff: Int
         var accounts: Int?
         var books: Int?
+        var approvalCount: Int? = nil
         var taxDepositMonths: Int? = nil
         var csvBatchCount: Int? = nil
         var leavePayments: Int? = nil
@@ -81,7 +96,7 @@ nonisolated enum BackupFormat {
             }
         }
         var hasData: Bool {
-            csvBatchCount != nil || !months.isEmpty || employees > 0 || deductions > 0 || staff > 0 ||
+            (approvalCount ?? 0) > 0 || csvBatchCount != nil || !months.isEmpty || employees > 0 || deductions > 0 || staff > 0 ||
             (accounts ?? 0) > 0 || (books ?? 0) > 0 || (taxDepositMonths ?? 0) > 0 || (leavePayments ?? 0) > 0 || (salaryTrustEntries ?? 0) > 0 || (contractBatchCount ?? 0) > 0 ||
             (refundBatchCount ?? 0) > 0 || hasRefundDraft == true
         }
@@ -94,7 +109,7 @@ nonisolated enum BackupFormat {
     struct AccountRecord: Codable { var entity: String; var iban: String; var branch: String; var swift: String; var localAccount: String? = nil }
 
     /// إعدادات تُحفظ مع البيانات (بدون قفل Face ID).
-    static let settingsKeys = ["monthlyTransferApprovalsV1", BankCSVLibrary.key, LeaveRegister.key, ContractTransferArchive.key, "homePinnedEntityNames", "homeHeadlineDeductions", "homeHiddenWorkReports", "homePinnedWorkItems", "staffCount", "staffImportedAt", "staffFileName", "staffStatuses", "unifiedRecentSearches",
+    static let settingsKeys = [approvalKey, BankCSVLibrary.key, LeaveRegister.key, ContractTransferArchive.key, "homePinnedEntityNames", "homeHeadlineDeductions", "homeHiddenWorkReports", "homePinnedWorkItems", "staffCount", "staffImportedAt", "staffFileName", "staffStatuses", "unifiedRecentSearches",
                                "autoBackupEnabled", "backupSchedule", "homeTileLayout",
                                SalaryTrust.settingsKey, FundingApproval.settingsKey, CustomTransferTemplate.settingsKey, "bankStatementMonth", "bankStatementAccountName", "bankStatementIBAN", "bankStatementBranch", "bankStatementLocalAccount", "bankStatementManualAmounts", ContractOverrides.settingsKey, BankReconciliation.settingsKey, TransferRules.settingsKey, "transferPayrollAccountLinks", TransferIssuance.settingsKey, TransferReferencePack.settingsKey, TransferLetterCustomizationStore.settingsKey, TransferLetterEntityLinks.settingsKey, TransferHeaderFont.boldSettingsKey, TransferHeaderFont.regularSettingsKey,
                                ReportSheet.headerKey, AppSettings.languageKey, AppSettings.appearanceKey, AppSettings.numeralsKey, AppSettings.textSizeKey, "windowsContentTextLevel"]
@@ -145,6 +160,7 @@ actor BackupActor {
                                      employees: employees, deductions: deductions, staff: staff,
                                      accounts: try ExecutionAccountStore.load().count,
                                      books: try OfficialBookFiles.read().count,
+                                     approvalCount: try BackupFormat.approvalCount(UserDefaults.standard.data(forKey: BackupFormat.approvalKey)),
                                      taxDepositMonths: try BankReconciliation.decode(UserDefaults.standard.data(forKey: BankReconciliation.settingsKey) ?? Data()).taxMonths?.count,
                                      csvBatchCount: try UserDefaults.standard.data(forKey: BankCSVLibrary.key).map { try BankCSVLibrary.read($0).batches.count },
                                      leavePayments: try LeaveRegister.decode(UserDefaults.standard.data(forKey: LeaveRegister.key) ?? Data()).rows.count,
@@ -275,7 +291,7 @@ actor BackupActor {
         let manifest = BackupFormat.Manifest(version: trustCount != nil ? 15 : (includesRefunds ? 14 : baseVersion), createdAt: .now,
                                              months: months.sorted { $0.sortKey > $1.sortKey }.map(\.name),
                                              employees: employeeCount, deductions: deductionCount, staff: staffCount,
-                                             accounts: accounts.count, books: books.count, taxDepositMonths: try BankBackupContents(settings: settings).taxMonths, csvBatchCount: try BankCSVLibrary.backupCount(settings), leavePayments: try LeaveRegister.backupCount(settings), salaryTrustEntries: trustCount,
+                                             accounts: accounts.count, books: books.count, approvalCount: try BackupFormat.archivedApprovalCount(settings), taxDepositMonths: try BankBackupContents(settings: settings).taxMonths, csvBatchCount: try BankCSVLibrary.backupCount(settings), leavePayments: try LeaveRegister.backupCount(settings), salaryTrustEntries: trustCount,
                                              contractBatchCount: batchArchive.records.count, contractExecutionMarkers: batchArchive.executionMarkers,
                                              refundBatchCount: includesRefunds ? refunds.count : nil, hasRefundDraft: includesRefunds ? refunds.draft : nil,
                                              contentVersion: formatVersion, payrollDigest: payroll.fingerprint.digest,
@@ -406,6 +422,7 @@ actor BackupActor {
         try BackupFormat.validateTrust(restoredTrust, manifest: manifest)
         guard try BankCSVLibrary.backupCount(settings) == manifest.csvBatchCount, (manifest.dataVersion == 13) == (manifest.csvBatchCount != nil) else { throw BackupError.notBackup }
         guard (try LeaveRegister.backupCount(settings) ?? 0) == (manifest.leavePayments ?? 0) else { throw BackupError.notBackup }
+        guard try BackupFormat.archivedApprovalCount(settings) == manifest.approvalCount else { throw BackupError.notBackup }
         let bankContents = try BankBackupContents(settings: settings)
         if let count = manifest.taxDepositMonths, count != bankContents.taxMonths { throw BackupError.notBackup }
         if let serialized = settings[TransferReferencePack.settingsKey] {
@@ -1491,7 +1508,7 @@ final class BackupManager {
                 if syncCompletion != nil {
                     for key in BackupFormat.workspaceSettingsKeys where settings[key] == nil { UserDefaults.standard.removeObject(forKey: key) }
                 }
-                for key in ["monthlyTransferApprovalsV1", BankCSVLibrary.key, LeaveRegister.key, SalaryTrust.settingsKey, "pendingTrustPayrollMonths", "pendingTrustPayrollStarted", WorkReport.pinsKey, "homeHiddenWorkReports", "windowsContentTextLevel", ContractTransferArchive.key] where settings[key] == nil {
+                for key in [BackupFormat.approvalKey, BankCSVLibrary.key, LeaveRegister.key, SalaryTrust.settingsKey, "pendingTrustPayrollMonths", "pendingTrustPayrollStarted", WorkReport.pinsKey, "homeHiddenWorkReports", "windowsContentTextLevel", ContractTransferArchive.key] where settings[key] == nil {
                     UserDefaults.standard.removeObject(forKey: key)
                 }
                 try BackupFormat.installSettings(settings)

@@ -27,7 +27,12 @@ extension MonthlyTransferApproval {
         }
         if let batch {
             for destination in ContractTransferDestination.all(batch, .current) {
-                try await collect(destination.title(batch, .current)) {
+                let title: String = switch destination {
+                case .group(.rafidain): TransferLetterDraftKind.rafidain.title
+                case .group(.otherBanks): TransferLetterDraftKind.otherBanks.title
+                default: destination.title(batch, .current)
+                }
+                try await collect(title) {
                     try await Task.detached {
                         try ContractTransferExport.files(batch: batch, phase: .current, destination: destination,
                             references: revision.references, customization: revision.customization, font: revision.boldFont, date: date)

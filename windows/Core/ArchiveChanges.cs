@@ -408,6 +408,7 @@ public sealed partial class Store
                     if(ledger.Version==2)manifest["contentVersion"]=11;
                     Entry(BackupReader.TrustFile,s=>s.Write(trust));
                 }
+                if(settings.TryGetValue(MonthlyApproval.Key,out var approvals))manifest["approvalCount"]=MonthlyApproval.FromPlist(approvals).Count;
                 if(settings.TryGetValue(A.BankReconciliation.SettingsKey,out var bankData))
                     manifest["taxDepositMonths"]=A.MobileTaxLedger.Read(bankData).Count;
                 if(settings.ContainsKey(A.LeaveRegister.Key))manifest["contentVersion"]=12;

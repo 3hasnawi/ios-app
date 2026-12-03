@@ -46,14 +46,25 @@ nonisolated struct MonthlyTransferApproval: Codable, Identifiable {
     }
     @MainActor static func change(_ operation: (inout [Self]) throws -> Void) throws {
         guard !ContractBatchStore.busy else { throw TransferWordDraftGenerator.Failure.sourceChanged }
-        var all = try read(UserDefaults.standard.data(forKey: key) ?? Data())
+        let defaults = UserDefaults.standard
+        var all = try read(defaults.data(forKey: key) ?? Data())
         try operation(&all)
         let data = try JSONEncoder().encode(all)
         var settings = try BackupFormat.captureSettings()
         settings.removeValue(forKey: SalaryTrust.settingsKey)
         settings[key] = try PropertyListSerialization.data(fromPropertyList: data, format: .binary, options: 0)
+        let bankKey = BankReconciliation.settingsKey
+        var bank = try BankReconciliation.decode(defaults.data(forKey: bankKey) ?? Data())
+        bank.taxMonths = taxRegister(history: all, saved: bank.taxMonths ?? []).rows
+        let bankData = try JSONEncoder().encode(bank)
+        settings[bankKey] = try PropertyListSerialization.data(fromPropertyList: bankData, format: .binary, options: 0)
         guard try JSONEncoder().encode(settings).count <= 64_000_000 else { throw CheckedArchive.Failure.tooLarge }
-        UserDefaults.standard.set(data, forKey: key)
+        guard let domain = Bundle.main.bundleIdentifier else { throw CocoaError(.fileWriteUnknown) }
+        var values = defaults.persistentDomain(forName: domain) ?? [:]
+        values[key] = data
+        values[bankKey] = bankData
+        defaults.setPersistentDomain(values, forName: domain)
+        BackupManager.shared.markSettingChanged(bankKey)
         BackupManager.shared.markSettingChanged(key)
     }
     static func stamp(_ seconds: Int64) -> String {

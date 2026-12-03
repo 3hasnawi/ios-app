@@ -294,7 +294,9 @@ public partial class MainWindow
                                     ()=>ApprovedDesk(archive.saved,r));
                             }
                         },FluentIcons.Clock);
-                        history.ToolTip="سجل اعتماد الدفعات";TransferTabs.Children.Add(history);
+                        history.Content=ButtonFor("سجل الاعتماد",()=>{},FluentIcons.Clock).Content;
+                        System.Windows.Automation.AutomationProperties.SetName(history,"سجل الاعتماد");
+                        AddBatchAction(TransferTabs,history);
                     }
                     if(archive.records.LastOrDefault(r=>r.Month==month && r.CancelledAt==null) is {} active){
                         ApprovedDesk(archive.saved,active);return;

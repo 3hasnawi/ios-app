@@ -270,7 +270,18 @@ func render(i *index, path string) {
 		man["contentVersion"] = 13
 		man["csvBatchCount"] = len(array(decoded["bankCSVNamedBatchesV1"]["batches"]))
 	}
-	check(hasCSV || leaveCount+taxMonths+len(months)+len(books)+man["accounts"].(int)+man["staff"].(int)+man["refundBatchCount"].(int)+len(contracts)+len(array(decoded[trustKey]["entries"])) > 0 || man["hasRefundDraft"] == true, "Empty workspace requires explicit recovery")
+	approvalCount := 0
+	if raw, ok := settings["monthlyTransferApprovalsV1"]; ok {
+		data, ok := readPlist(raw).([]byte)
+		check(ok, "Invalid monthly approval register")
+		if len(data) > 0 {
+			var records []json.RawMessage
+			must(decode(data, &records))
+			approvalCount = len(records)
+			man["approvalCount"] = approvalCount
+		}
+	}
+	check(hasCSV || approvalCount+leaveCount+taxMonths+len(months)+len(books)+man["accounts"].(int)+man["staff"].(int)+man["refundBatchCount"].(int)+len(contracts)+len(array(decoded[trustKey]["entries"])) > 0 || man["hasRefundDraft"] == true, "Empty workspace requires explicit recovery")
 	delete(digests, "employees.jsonl")
 	h := sha256.New()
 	names := []string{}

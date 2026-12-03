@@ -15,9 +15,12 @@ public sealed record MonthlyApproval(Guid Id,int Period,string Month,long Approv
 {
     public const string Key="monthlyTransferApprovalsV1";
     internal static readonly JsonSerializerOptions Json=new(JsonSerializerDefaults.Web);
-    public static List<MonthlyApproval> Read(A.BackupSnapshot? source){
-        if(source?.SettingsPlists.GetValueOrDefault(Key) is not {} plist)return [];
-        var records=JsonSerializer.Deserialize<List<MonthlyApproval>>(PlistData.Unwrap(plist),Json)
+    public static List<MonthlyApproval> Read(A.BackupSnapshot? source)=>FromPlist(source?.SettingsPlists.GetValueOrDefault(Key));
+    public static List<MonthlyApproval> FromPlist(byte[]? plist){
+        if(plist==null)return [];
+        var data=PlistData.Unwrap(plist);
+        if(data.Length==0)return [];
+        var records=JsonSerializer.Deserialize<List<MonthlyApproval>>(data,Json)
             ?? throw new InvalidDataException("تعذّرت قراءة اعتمادات الدفعات.");
         if(records.DistinctBy(x=>x.Id).Count()!=records.Count || records.Where(x=>x.CancelledAt==null).GroupBy(x=>x.Period).Any(g=>g.Count()>1))
             throw new InvalidDataException("تعارض في سجل الاعتمادات.");
@@ -33,7 +36,17 @@ public sealed partial class Store
         if(cancel && index>=0 && all[index].Id==record.Id)all[index]=all[index] with{CancelledAt=DateTimeOffset.UtcNow.ToUnixTimeSeconds(),Files=[]};
         else if(!cancel && index<0)all.Add(record);
         else throw new InvalidDataException("تغيّر اعتماد الشهر. أعد فتح الدفعة.");
-        SaveUnindexedSettings(source,new Dictionary<string,byte[]>{{MonthlyApproval.Key,
-            Plist(new NSData(JsonSerializer.SerializeToUtf8Bytes(all,MonthlyApproval.Json)))}});
+        var changes=new Dictionary<string,byte[]>{{MonthlyApproval.Key,Plist(new NSData(JsonSerializer.SerializeToUtf8Bytes(all,MonthlyApproval.Json)))}};
+        int? count=null;
+        if(record.Period>202611){
+            var key=A.BankReconciliation.SettingsKey;
+            var previous=source.SettingsPlists.GetValueOrDefault(key);
+            var months=A.MobileTaxLedger.Read(previous);
+            months.Remove(record.Period);
+            if(!cancel && record.Tax is {} tax)months.Add(record.Period,tax);
+            changes[key]=A.MobileTaxLedger.WithRows(previous,months.Values);
+            count=months.Count;
+        }
+        SaveUnindexedSettings(source,changes,m=>{m["approvalCount"]=all.Count;if(count.HasValue)m["taxDepositMonths"]=count.Value;});
     }
 }
