@@ -161,10 +161,14 @@ nonisolated struct CustomTransferTemplate: Codable, Identifiable, Equatable, Sen
     }
     /// وصف اختياري يطبع بعد عبارة الختام؛ لا يرفق ملفاً خارجياً مع الكتاب.
     var attachmentParagraph: String? {
-        let text = (attachments ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let heading = "المرفقات:"
+        var text = (attachments ?? "").replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasPrefix(heading) {
+            text = String(text.dropFirst(heading.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
         guard !text.isEmpty else { return nil }
-        let formatted = Self.formatBodyNumbers(text)
-        return formatted.hasPrefix("المرفقات:") ? formatted : "المرفقات: " + formatted
+        return heading + "\n" + Self.formatBodyNumbers(text)
     }
     func render(_ values: [String: String]) throws -> String {
         let pattern = try NSRegularExpression(pattern: "\\{\\{[^{}]+\\}\\}")

@@ -857,9 +857,9 @@ import CoreText
         invalidStore.apply(.init(letterTemplate: invalidBuiltin), to: "food_tax")
         do { try invalidStore.validateUnifiedTemplates(); throw Failure(errorDescription: "missing required accounting field accepted") }
         catch is Failure { throw Failure(errorDescription: "missing required accounting field accepted") } catch { }
-        try check(customTemplate.attachmentParagraph == "المرفقات: قائمة أسماء عدد ٢", "custom attachment description and digits")
-        customTemplate.attachments = "المرفقات: قائمة وهمية"
-        try check(customTemplate.attachmentParagraph == "المرفقات: قائمة وهمية", "attachment label is not duplicated")
+        try check(customTemplate.attachmentParagraph == "المرفقات:\nقائمة أسماء عدد ٢", "custom attachment description and digits")
+        customTemplate.attachments = "المرفقات: قائمة وهمية\r\nقرص مرفق"
+        try check(customTemplate.attachmentParagraph == "المرفقات:\nقائمة وهمية\nقرص مرفق", "attachment label is not duplicated")
         customTemplate.attachments = "  "
         try check(customTemplate.attachmentParagraph == nil, "blank attachments omitted")
         try check(try customTemplate.render(["المبلغ": "1000", "الحساب": "123"]) == "المبلغ 1000 والحساب 123", "custom letter placeholders")

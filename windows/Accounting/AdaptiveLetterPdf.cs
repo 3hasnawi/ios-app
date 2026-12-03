@@ -248,17 +248,23 @@ public static class AdaptiveLetterPdf
         int Size(string part,int fallback)=>template?.Size(part,fallback)??fallback;
         header=header with{HalfPoints=Size("header",header.HalfPoints)};
         reference=reference with{HalfPoints=Size("reference",reference.HalfPoints)};
-        if(!string.IsNullOrWhiteSpace(template?.Attachments)){
-            var copy=blocks.ToList();
-            string value=LetterTemplate.FormatNumbers(template.Attachments.Trim());
-            var attachment=LetterBlock.Of(new LetterParagraph(value.StartsWith("المرفقات:")?value:"المرفقات: "+value,HalfPoints:22));
-            var index=copy.FindIndex(b=>b.Paragraph?.Text.StartsWith("المرفقات:")==true);
-            if(index>=0){
-                var previous=copy[index].Paragraph!;
-                var extra=value.StartsWith("المرفقات:")?value["المرفقات:".Length..].Trim():value;
-                if(!previous.Text.EndsWith(extra,StringComparison.Ordinal))copy[index]=LetterBlock.Of(previous with{Text=previous.Text+"\n"+extra});
-            }else copy.Insert(copy.FindIndex(b=>b.Table!=null),attachment);
-            blocks=copy;
+        const string attachmentHeading = "المرفقات:";
+        var value = template?.Attachments?.ReplaceLineEndings("\n").Trim() ?? "";
+        if (value.StartsWith(attachmentHeading, StringComparison.Ordinal))
+            value = value[attachmentHeading.Length..].Trim();
+        if (value.Length > 0) {
+            var copy = blocks.ToList();
+            var extra = LetterTemplate.FormatNumbers(value);
+            var index = copy.FindIndex(b => b.Paragraph?.Text.StartsWith(attachmentHeading, StringComparison.Ordinal) == true);
+            if (index >= 0) {
+                var previous = copy[index].Paragraph!;
+                if (!previous.Text.EndsWith(extra, StringComparison.Ordinal))
+                    copy[index] = LetterBlock.Of(previous with { Text = previous.Text + "\n" + extra });
+            } else {
+                var attachment = new LetterParagraph(attachmentHeading + "\n" + extra, HalfPoints: 22);
+                copy.Insert(copy.FindIndex(b => b.Table != null), LetterBlock.Of(attachment));
+            }
+            blocks = copy;
         }
         using var fonts = new Fonts(source);
         Face FaceOf(LetterParagraph p) => fonts.For(p.Font, p.Bold || p.Font == "Sakkal Majalla");
