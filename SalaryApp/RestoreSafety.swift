@@ -120,6 +120,11 @@ nonisolated enum RestoreSafety {
         guard fm.fileExists(atPath: markerURL.path) else { return }
         let marker = try JSONDecoder().decode(Marker.self, from: Data(contentsOf: markerURL))
         try fm.removeItem(at: markerURL)
-        if UUID(uuidString: marker.folder) != nil { try? fm.removeItem(at: root.appendingPathComponent(marker.folder)) }
+        guard UUID(uuidString: marker.folder) != nil else { return }
+        let obsolete = root.appendingPathComponent(marker.folder)
+        if marker.switchedStore == true {
+            // حذف ملفات الأرشيف السابق قد يستغرق وقتاً بعد اكتمال التبديل.
+            DispatchQueue.global(qos: .utility).async { try? FileManager.default.removeItem(at: obsolete) }
+        } else { try? fm.removeItem(at: obsolete) }
     }
 }

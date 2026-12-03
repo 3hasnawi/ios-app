@@ -298,6 +298,16 @@ actor BackupActor {
     /// يستبدل كل البيانات بمحتوى النسخة. يعيد الإعدادات المحفوظة فيها.
     func restore(from folder: URL, progress: ProgressSink?, recoverable: Bool = false, validateOnly: Bool = false, staging: URL? = nil) throws -> [String: Data] {
         let decoder = JSONDecoder()
+        let manifest = try decoder.decode(BackupFormat.Manifest.self, from: Data(contentsOf: folder.appendingPathComponent("manifest.json")))
+        try manifest.validateFormat()
+        guard manifest.hasData else { throw BackupError.emptyRestore }
+        // تمر السجلات مرتين: لفحص النسخة ثم لكتابتها. احسب ما عُولج في المرحلتين.
+        let steps = 2 * (Double(manifest.employees) + Double(manifest.deductions) + Double(manifest.staff))
+        var processed = 0
+        func processedRecord() {
+            processed += 1
+            if processed.isMultiple(of: 256), steps > 0 { progress?(Double(processed) / steps) }
+        }
         func records<T: Decodable>(_ name: String, _ type: T.Type) throws -> [T] {
             var result: [T] = []
             try BackupLineReader.read(folder.appendingPathComponent(name), maxLineBytes: 64 * 1024 * 1024) { line in
@@ -312,6 +322,7 @@ actor BackupActor {
             try BackupLineReader.read(folder.appendingPathComponent(name), maxLineBytes: 64 * 1024 * 1024, onChunk: { hash.update(data: $0) }) { line in
                 _ = try decoder.decode(type, from: line)
                 count += 1
+                processedRecord()
             }
             return (count, Data(hash.finalize()))
         }
@@ -325,10 +336,6 @@ actor BackupActor {
             }
             guard count == expected.count, Data(hash.finalize()) == expected.hash else { throw BackupError.notBackup }
         }
-        // نفحص النسخة كاملة قبل لمس البيانات الحالية.
-        let manifest = try decoder.decode(BackupFormat.Manifest.self, from: Data(contentsOf: folder.appendingPathComponent("manifest.json")))
-        try manifest.validateFormat()
-        guard manifest.hasData else { throw BackupError.emptyRestore }
         if manifest.version >= 12 {
             let archivedBooks = try OfficialBookFiles.read(in: folder.appendingPathComponent("books"))
             let paths = BackupArchiveVerification.supportingPaths(bookIDs: archivedBooks.map(\.id), refunds: manifest.refundBatchCount != nil, trust: manifest.version == 15)
@@ -337,7 +344,7 @@ actor BackupActor {
             }
         }
         let months = try records("months.jsonl", BackupFormat.MonthRecord.self)
-        let employeeDigest = try CompactPayrollBackup.read(in: folder, manifest: manifest)
+        let employeeDigest = try CompactPayrollBackup.read(in: folder, manifest: manifest) { _, _ in processedRecord() }
         let deductions = try validate("deductions.jsonl", BackupFormat.DeductionRecord.self)
         let staff = try validate("staff.jsonl", BackupFormat.StaffRecord.self)
         let accounts: [BackupFormat.AccountRecord]
@@ -483,13 +490,13 @@ actor BackupActor {
             e.rawColumnsData = r.rawColumns
             destination.insert(e)
             if batched && i % 256 == 255 { try flush() }
-            if i % 1000 == 0 { progress?(0.6 * Double(i) / Double(max(1, manifest.employees))) }
+            processedRecord()
         }
         guard insertedDigest == employeeDigest else { throw BackupError.notBackup }
         try insertRecords("deductions.jsonl", BackupFormat.DeductionRecord.self, expected: deductions) { i, r in
             destination.insert(Deduction(month: r.month, employeeName: r.name, title: r.title, amount: r.amount, note: r.note, rank: r.rank))
             if batched && i % 256 == 255 { try flush() }
-            if i % 1000 == 0 { progress?(0.6 + 0.1 * Double(i) / Double(max(1, deductions.count))) }
+            processedRecord()
         }
         try insertRecords("staff.jsonl", BackupFormat.StaffRecord.self, expected: staff) { i, r in
             let s = StaffMember(name: r.name, mother: "", statNumber: r.stat, unifiedNumber: r.unified,
@@ -498,7 +505,7 @@ actor BackupActor {
             s.detailsData = r.details
             destination.insert(s)
             if batched && i % 256 == 255 { try flush() }
-            if i % 1000 == 0 { progress?(0.7 + 0.3 * Double(i) / Double(max(1, staff.count))) }
+            processedRecord()
         }
         if let staging {
             try destination.save()
