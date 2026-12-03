@@ -239,7 +239,7 @@ struct CustomTransferTemplateEditor: View {
         }
         Section(tr("تنسيق النص", "Text formatting")) {
             Picker(tr("جزء الكتاب", "Letter part"), selection: $fontPart) {
-                ForEach(CustomTransferTemplate.FontPart.allCases) { part in Text(part.title).tag(part) }
+                ForEach(CustomTransferTemplate.FontPart.allCases.filter { bookID != nil || $0 != .attachments }) { part in Text(part.title).tag(part) }
             }
             HStack(spacing: 14) {
                 Menu {
@@ -311,7 +311,7 @@ struct CustomTransferTemplateEditor: View {
             } else if UIDevice.current.userInterfaceIdiom == .phone {
                 let month = monthName
                 url = try await Task.detached(priority: .userInitiated) {
-                    try LetterTemplateQuickPreview.make(template: form, month: month, includeAccount: true)
+                    try LetterTemplateQuickPreview.make(template: form, month: month, includeAccount: true, builtIn: true)
                 }.value
             } else {
                 throw CustomTransferTemplate.invalid(tr("افتح القالب من الكتاب بعد اختيار بياناته لعرض صفحاته هنا.", "Open the editor from the selected letter to see its pages here."))
@@ -497,7 +497,7 @@ struct CustomTransferLetterView: View {
             .paragraph(TransferWordGroupDraft.bodyParagraph(body, template: selected))
         ]
         if let attachments = selected.attachmentParagraph {
-            blocks.append(.paragraph(.init(text: attachments, halfPoints: selected.halfPoints(.attachments, default: 22))))
+            blocks.append(contentsOf: TransferAdaptivePDF.customAttachmentBlocks(attachments))
         }
         blocks.append(.table(.init(headers: [], rows: [signatures], font: "Times New Roman", halfPoints: selected.halfPoints(.signatures, default: 32), columnWeights: [1, 1, 1], showBorders: false)))
         blocks.append(.paragraph(.init(text: TransferWordGroupDraft.footerWritingSpace(CustomTransferTemplate.formatBodyNumbers(selected.footer), adaptivePDF: true), halfPoints: selected.halfPoints(.footer, default: 24), bold: true)))

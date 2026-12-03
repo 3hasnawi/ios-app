@@ -250,10 +250,18 @@ do {
     precondition(attachmentText == "المرفقات:\nFIRSTITEM\nSECONDITEM")
     var attachmentBlocks = Array(blocks.prefix(4))
     attachmentBlocks.append(.paragraph(.init(text: "تجدون القائمتين مرفقتين.")))
-    attachmentBlocks.append(.paragraph(.init(text: attachmentText)))
+    let attachments = TransferAdaptivePDF.customAttachmentBlocks(attachmentText)
+    guard attachments.count == 2, case .paragraph(let heading) = attachments[0],
+          case .paragraph(let items) = attachments[1] else { fatalError("Missing custom attachment styles") }
+    precondition(heading.text == "المرفقات:" && heading.halfPoints == 24 && heading.bold)
+    precondition(items.text == "FIRSTITEM\nSECONDITEM" && items.halfPoints == 22 && items.bold)
+    attachmentBlocks.append(contentsOf: attachments)
     attachmentBlocks.append(contentsOf: blocks.suffix(2))
     let attachmentURL = directory.appendingPathComponent("attachments.pdf")
     try TransferAdaptivePDF.write(blocks: attachmentBlocks, destination: attachmentURL, sakkalBold: nil, group: false)
+    if let path = ProcessInfo.processInfo.environment["REFUND_PREVIEW_DIR"] {
+        try FileManager.default.copyItem(at: attachmentURL, to: URL(fileURLWithPath: path).appendingPathComponent("custom-attachments.pdf"))
+    }
     let pdf = PDFDocument(url: attachmentURL)!
     precondition(pdf.pageCount == 1)
     let page = pdf.page(at: 0)!

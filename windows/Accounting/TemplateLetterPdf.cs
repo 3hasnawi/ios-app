@@ -39,7 +39,7 @@ public static class TemplateLetterPdf
             "المصرف والفرع" when t.TransferLink!=null=>t.TransferLink.Branch,
             "الحساب" when includeAccount&&!string.IsNullOrWhiteSpace(t.Account)=>t.Account,
             var field=>original?m.Value:"«"+field+"»"});
-        return Document(preview,body,fonts,null,[],fitFooterWritingSpace:true);
+        return Document(preview,body,fonts,null,[],fitFooterWritingSpace:true,customBook:true);
     }
     public static bool MatchesBeneficiary(LetterTemplate t,TransferEntry entry){
         if(t.TransferLink is not {} link || entry.Account is not {} account)return false;
@@ -83,9 +83,9 @@ public static class TemplateLetterPdf
             values["الحساب"]=account;checks.Add(account);
         }
         var formatted=t with{Header=LetterTemplate.FormatNumbers(t.Header),Recipient=LetterTemplate.FormatNumbers(t.Recipient),Subject=LetterTemplate.FormatNumbers(t.Subject),Footer=LetterTemplate.FormatNumbers(t.Footer)};
-        return Document(formatted,LetterTemplate.Fill(LetterTemplate.FormatNumbers(t.Body),values),fonts,null,checks,fitFooterWritingSpace:true);
+        return Document(formatted,LetterTemplate.Fill(LetterTemplate.FormatNumbers(t.Body),values),fonts,null,checks,fitFooterWritingSpace:true,customBook:true);
     }
-    public static byte[] Document(LetterTemplate t,string body,LetterFonts fonts,LetterTable? table,IReadOnlyList<string> checks,bool fitFooterWritingSpace=false){
+    public static byte[] Document(LetterTemplate t,string body,LetterFonts fonts,LetterTable? table,IReadOnlyList<string> checks,bool fitFooterWritingSpace=false,bool customBook=false){
         var style=t.Style();var dates=LetterDates.Resolve(style);
         var blocks=AdaptiveLetterPdf.Opening(style,dates.Outgoing,body);
         if(table!=null)blocks.Add(LetterBlock.Of(table));
@@ -93,6 +93,6 @@ public static class TemplateLetterPdf
             blocks.Add(LetterBlock.Of(new LetterTable([], [new[]{"","",""}], "Times New Roman",32,[1,1,1],ShowBorders:false)));
         else blocks.Add(AdaptiveLetterPdf.Signatures(style,dates.Committee));
         blocks.Add(AdaptiveLetterPdf.Footer(style, fitFooterWritingSpace));
-        return AdaptiveLetterPdf.Write(blocks,fonts,false,style.SignatureOffset,checks,t);
+        return AdaptiveLetterPdf.Write(blocks,fonts,false,style.SignatureOffset,checks,t,customBook:customBook);
     }
 }

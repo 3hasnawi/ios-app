@@ -92,15 +92,17 @@ internal sealed class LetterWindow:Window
             var box=new ComboBox{ItemsSource=labels,SelectedIndex=index,ToolTip=name,Margin=new Thickness(2),VerticalContentAlignment=VerticalAlignment.Center};
             AutomationProperties.SetName(box,name);ribbon.Children.Add(box);return box;
         }
-        var parts=Tool("جزء الكتاب",["الترويسة","العدد والتاريخ","الجهة","الموضوع","التحية","المتن","عبارة الختام","المرفقات","التواقيع","نسخة منه إلى","جدول الكتاب"],5);
+        string[] partNames=["الترويسة","العدد والتاريخ","الجهة","الموضوع","التحية","المتن","عبارة الختام","المرفقات","التواقيع","نسخة منه إلى","جدول الكتاب"];
+        var editableParts=A.LetterTemplate.Parts.Zip(partNames).Where(part=>kind!="custom" || part.First!="attachments").ToArray();
+        var parts=Tool("جزء الكتاب",editableParts.Select(part=>part.Second).ToArray(),5);
         var pts=Tool("حجم الخط بالنقاط",["14 · تلقائي",..Enumerable.Range(8,17).Select(n=>n.ToString())],0);
         bool updating=false;
         void LoadSize(){
             updating=true;
             pts.ItemsSource=new[]{parts.SelectedIndex==5?"14 · تلقائي":"تلقائي"}.Concat(Enumerable.Range(8,17).Select(n=>n.ToString())).ToArray();
-            pts.SelectedIndex=sizes.TryGetValue(A.LetterTemplate.Parts[parts.SelectedIndex],out var size)?size-7:0;updating=false;
+            pts.SelectedIndex=sizes.TryGetValue(editableParts[parts.SelectedIndex].First,out var size)?size-7:0;updating=false;
         }
-        LoadSize();parts.SelectionChanged+=(_,_)=>LoadSize();pts.SelectionChanged+=(_,_)=>{if(updating)return;string part=A.LetterTemplate.Parts[parts.SelectedIndex];if(pts.SelectedIndex==0)sizes.Remove(part);else sizes[part]=pts.SelectedIndex+7;QueuePreview();};
+        LoadSize();parts.SelectionChanged+=(_,_)=>LoadSize();pts.SelectionChanged+=(_,_)=>{if(updating)return;string part=editableParts[parts.SelectedIndex].First;if(pts.SelectedIndex==0)sizes.Remove(part);else sizes[part]=pts.SelectedIndex+7;QueuePreview();};
         bold.IsChecked=template.BodyBold??false;AutomationProperties.SetName(bold,"خط عريض للمتن");ribbon.Children.Add(bold);
         var spacing=Tool("تباعد أسطر المتن بالنقاط",["↕  +0","↕  +3","↕  +8"],template.BodySpacing switch{"compact"=>0,"wide"=>2,_=>1});
         options.Add("spacing",spacing);

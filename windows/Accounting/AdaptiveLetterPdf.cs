@@ -227,12 +227,12 @@ public static class AdaptiveLetterPdf
         }
         return result;
     }
-    public static byte[] Write(IReadOnlyList<LetterBlock> blocks, LetterFonts source, bool group, int signatureOffset, IReadOnlyList<string> required, LetterTemplate? template=null, bool singlePageBankRefund=false)
+    public static byte[] Write(IReadOnlyList<LetterBlock> blocks, LetterFonts source, bool group, int signatureOffset, IReadOnlyList<string> required, LetterTemplate? template=null, bool singlePageBankRefund=false, bool customBook=false)
     {
-        if (!singlePageBankRefund) return Render(blocks,source,group,signatureOffset,required,template,null);
+        if (!singlePageBankRefund) return Render(blocks,source,group,signatureOffset,required,template,null,customBook);
         // نقيس الكتاب كاملاً مع اللجنة والتذييل قبل اعتماد حجم الجدول، كما في الآيفون.
         for (int cap=19; cap>=16; cap--) {
-            try { return Render(blocks,source,group,signatureOffset,required,template,cap); }
+            try { return Render(blocks,source,group,signatureOffset,required,template,cap,customBook); }
             catch (RefundPageFit) { }
         }
         throw new InvalidDataException("لا يتسع كتاب المصارف في صفحة واحدة. راجع حجم الخط أو موضع التواقيع في قالب الدفعة.");
@@ -240,7 +240,7 @@ public static class AdaptiveLetterPdf
 
     private sealed class RefundPageFit : Exception { }
 
-    private static byte[] Render(IReadOnlyList<LetterBlock> blocks, LetterFonts source, bool group, int signatureOffset, IReadOnlyList<string> required, LetterTemplate? template,int? refundCap)
+    private static byte[] Render(IReadOnlyList<LetterBlock> blocks, LetterFonts source, bool group, int signatureOffset, IReadOnlyList<string> required, LetterTemplate? template,int? refundCap,bool customBook)
     {
         bool compact=refundCap.HasValue;
         if (signatureOffset is < -60 or > 60 || blocks.Count < 7 || blocks[0].Paragraph is not { } header || blocks[1].Paragraph is not { } reference)
@@ -256,7 +256,12 @@ public static class AdaptiveLetterPdf
             var copy = blocks.ToList();
             var extra = LetterTemplate.FormatNumbers(value);
             var index = copy.FindIndex(b => b.Paragraph?.Text.StartsWith(attachmentHeading, StringComparison.Ordinal) == true);
-            if (index >= 0) {
+            if (customBook) {
+                copy.InsertRange(copy.FindIndex(b => b.Table != null), [
+                    LetterBlock.Of(new LetterParagraph(attachmentHeading, HalfPoints: 24, Bold: true)),
+                    LetterBlock.Of(new LetterParagraph(extra, HalfPoints: 22, Bold: true))
+                ]);
+            } else if (index >= 0) {
                 var previous = copy[index].Paragraph!;
                 if (!previous.Text.EndsWith(extra, StringComparison.Ordinal))
                     copy[index] = LetterBlock.Of(previous with { Text = previous.Text + "\n" + extra });
@@ -334,7 +339,7 @@ public static class AdaptiveLetterPdf
                     AddLines(Lines(salutation.Text, FaceOf(salutation), SizeOf(salutation.HalfPoints), ContentWidth), Margin, ContentWidth, 1);
                     y += 7;
                 }
-                string? part=expectingFooter?"footer":afterBreak?null:blockIndex switch{0=>"recipient",1=>"subject",2=>"body",_=>p.Text.StartsWith("المرفقات:")?"attachments":null};
+                string? part=expectingFooter?"footer":afterBreak?null:blockIndex switch{0=>"recipient",1=>"subject",2=>"body",_=>!customBook && p.Text.StartsWith("المرفقات:")?"attachments":null};
                 bool isBody=part=="body";
                 if(part!=null)p=p with{HalfPoints=Size(part,p.HalfPoints),Bold=isBody?(template?.BodyBold??p.Bold):p.Bold};
                 float spacing=isBody?template?.BodySpacing switch{"compact"=>0,"wide"=>8,_=>3}:expectingFooter?0:3;
@@ -356,7 +361,7 @@ public static class AdaptiveLetterPdf
                     expectingFooter = false;
                 }
                 AddLines(ls, Margin, ContentWidth, isBody ? template?.BodyAlignment switch{"left"=>0,"center"=>0.5f,_=>1} : p.Centered ? 0.5f : 1);
-                if (ls.Count > 0) y += 6;
+                if (ls.Count > 0 && !(customBook && p.Text == attachmentHeading)) y += 6;
                 continue;
             }
             if (block.Table is not { } table) throw new InvalidDataException("بيانات الكتاب غير مكتملة.");

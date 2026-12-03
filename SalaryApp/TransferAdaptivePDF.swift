@@ -167,6 +167,13 @@ nonisolated enum TransferAdaptivePDF {
         return digits.isEmpty ? nil : sign + digits
     }
 
+    static func customAttachmentBlocks(_ text: String) -> [TransferWordDocument.Block] {
+        let parts = text.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+        guard parts.count == 2 else { return [] }
+        return [.paragraph(.init(text: String(parts[0]), halfPoints: 24, bold: true)),
+                .paragraph(.init(text: String(parts[1]), halfPoints: 22, bold: true))]
+    }
+
     static func write(blocks: [TransferWordDocument.Block], destination: URL,
                       sakkalBold: Data?, group: Bool, signatureOffset: Int = 0,
                       verifyNumericTableCells: Bool = false, signatureHorizontalOffset: Int = 0, template: CustomTransferTemplate? = nil,
@@ -296,7 +303,7 @@ nonisolated enum TransferAdaptivePDF {
                     expectingFooter = false
                 }
                 try addLines(ls, x: margin, width: contentWidth, flush: flush)
-                if !ls.isEmpty { y += 6 }
+                if !ls.isEmpty && p.text != "المرفقات:" { y += 6 }
             case .table(let table):
                 if needsClosing && table.showBorders && !afterBreak {
                     try addClosing()

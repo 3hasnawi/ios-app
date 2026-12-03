@@ -16,7 +16,7 @@ nonisolated enum LetterTemplateQuickPreview {
         }
         return result as String
     }
-    static func make(template: CustomTransferTemplate, month: String, includeAccount: Bool = false, linkedAmount: Double? = nil, original: Bool = false) throws -> URL {
+    static func make(template: CustomTransferTemplate, month: String, includeAccount: Bool = false, linkedAmount: Double? = nil, original: Bool = false, builtIn: Bool = false) throws -> URL {
         func field(_ text: String, placeholder: String) -> String { displayed(text, placeholder: original ? "" : placeholder) }
         guard (-60...60).contains(template.signatureVerticalOffset ?? 0),
               (-30...30).contains(template.signatureHorizontalOffset ?? 0),
@@ -64,7 +64,11 @@ nonisolated enum LetterTemplateQuickPreview {
             .paragraph(TransferWordGroupDraft.bodyParagraph(try body(template.body, monthValues: monthValues, original: original), template: template))
         ]
         if let attachments = template.attachmentParagraph {
-            blocks.append(.paragraph(.init(text: attachments, halfPoints: template.halfPoints(.attachments, default: 22))))
+            if builtIn {
+                blocks.append(.paragraph(.init(text: attachments, halfPoints: template.halfPoints(.attachments, default: 22))))
+            } else {
+                blocks.append(contentsOf: TransferAdaptivePDF.customAttachmentBlocks(attachments))
+            }
         }
         blocks.append(.table(.init(headers: [], rows: [signatures], font: "Times New Roman", halfPoints: template.halfPoints(.signatures, default: 32), columnWeights: [1, 1, 1], showBorders: false)))
         blocks.append(.paragraph(.init(text: TransferWordGroupDraft.footerWritingSpace(footer, adaptivePDF: true), halfPoints: template.halfPoints(.footer, default: 24), bold: true)))
