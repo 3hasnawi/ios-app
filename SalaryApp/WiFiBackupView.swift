@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 import AVFoundation
 import VisionKit
 
@@ -80,18 +81,31 @@ private struct BackupQRScanner: UIViewControllerRepresentable {
 struct WiFiBackupView: View {
     let operation: BackupOperation
     var scanRequest = 0
+    var hostingPhase: ScenePhase? = nil
     @State private var status = ""
     @Environment(\.scenePhase) private var scenePhase
     @State private var canRetry = false
     @State private var camera = false
     @State private var code: String?
     @State private var prepared: URL?
-    @State private var stamp = ""
+    @State private var receivedAgainst = ""
+    @State private var reviewedStamp = ""
+    @State private var viewIsVisible = false
     @State private var details = ""
     @State private var confirming = false
     @State private var working = false
     @State private var progress = WiFiProgress.shared
     private var store: BackupManager { .shared }
+
+    private var activePhase: ScenePhase { hostingPhase ?? scenePhase }
+    private var canInstall: Bool {
+        activePhase == .active && !AppLock.shared.pendingForegroundCheck && store.workSyncAvailable &&
+            !WorkspaceSync.shared.busy && !progress.active && !SharedModel.container.mainContext.hasChanges
+    }
+    private var changedWarning: String {
+        tr("تغيّرت بيانات الآيفون منذ بدء الاستلام. تأكيد الاستيراد سيستبدل هذه التعديلات.",
+           "The iPhone data changed since receipt began. Confirming import will replace those changes.")
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -108,7 +122,9 @@ struct WiFiBackupView: View {
                     }
                 }
             }
-            if canRetry && !working {
+            if prepared != nil && !working {
+                Button(tr("مراجعة النسخة المستلمة", "Review received backup")) { review() }
+            } else if canRetry && !working {
                 Button(tr("مسح رمز جديد", "Scan a new code")) {
                     code = nil
                     Task { await enableCamera() }
@@ -123,17 +139,22 @@ struct WiFiBackupView: View {
             await enableCamera()
         }
         .task(id: code) { if let code { await transfer(code) } }
-        .onDisappear { discard() }
-        .onChange(of: scenePhase) { _, phase in
+        .onAppear { viewIsVisible = true }
+        .onDisappear { viewIsVisible = false; discard() }
+        .onChange(of: activePhase) { _, phase in
             if phase == .background {
-                code = nil; camera = false; confirming = false; discard(); canRetry = true
+                confirming = false
+                guard prepared == nil, !working || code != nil else { return }
+                code = nil; camera = false; canRetry = true
                 status = tr("امسح الرمز عند العودة لمتابعة النقل.", "Scan the code again when you return.")
             }
         }
         .alert(tr("استيراد النسخة؟", "Import backup?"), isPresented: $confirming) {
             Button(tr("استيراد", "Import"), role: .destructive) { Task { await install() } }
-            Button(tr("إلغاء", "Cancel"), role: .cancel) { discard(); status = tr("أُلغي الاستيراد.", "Import cancelled.") }
-        } message: { Text(details) }
+            Button(tr("إلغاء", "Cancel"), role: .cancel) { discard(); canRetry = true; status = tr("أُلغي الاستيراد.", "Import cancelled.") }
+        } message: {
+            Text(receivedAgainst == reviewedStamp ? details : details + "\n" + changedWarning)
+        }
     }
     private func enableCamera() async {
         canRetry = false
@@ -184,22 +205,49 @@ struct WiFiBackupView: View {
             var keep = false
             defer { if !keep { try? FileManager.default.removeItem(at: folder) } }
             try Task.checkCancellation()
-            guard expected == store.workSyncStamp, store.workSyncAvailable else { throw BackupError.sourceChanged }
             let manifest = try JSONDecoder().decode(BackupFormat.Manifest.self, from: Data(contentsOf: folder.appendingPathComponent("manifest.json")))
             details = manifest.createdAt.formatted(date: .abbreviated, time: .shortened) + " · " + ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file) + "\n" + tr("سيستبدل الاستيراد بيانات هذا الجهاز.", "Import will replace this device’s data.")
-            stamp = expected; prepared = folder; keep = true
-            status = tr("اكتمل التحقق من النسخة.", "Backup verified."); confirming = true
+            receivedAgainst = expected
+            prepared = folder; keep = true
+            working = false; progress.active = false
+            review()
         } catch { if !Task.isCancelled { status = error.localizedDescription; canRetry = true } }
     }
+    private func review() {
+        guard prepared != nil else { return }
+        guard canInstall else {
+            status = tr("النسخة المستلمة جاهزة. افتح التطبيق وانتظر انتهاء أي تعديل أو نقل جارٍ، ثم اضغط مراجعة النسخة المستلمة.",
+                        "The received backup is ready. Return to the app and finish any edit or transfer, then review the backup.")
+            return
+        }
+        reviewedStamp = store.workSyncStamp
+        status = tr("اكتمل التحقق من النسخة.", "Backup verified.")
+        confirming = true
+    }
+
     private func install() async {
-        guard let folder = prepared else { return }
-        prepared = nil; working = true; progress.total = 0
-        defer { working = false; try? FileManager.default.removeItem(at: folder) }
+        guard !working, let folder = prepared else { return }
+        guard canInstall else { review(); return }
+        guard reviewedStamp == store.workSyncStamp else {
+            status = changedWarning
+            return
+        }
+        code = nil; prepared = nil; working = true; progress.active = true; progress.total = 0
+        defer {
+            working = false; progress.active = false
+            if prepared != folder { try? FileManager.default.removeItem(at: folder) }
+        }
         status = tr("جارٍ استيراد النسخة…", "Importing backup…")
         do {
-            guard scenePhase == .active, !WorkspaceSync.shared.busy else { throw BackupError.sourceChanged }
-            _ = try await store.workSyncApply(folder, expected: stamp)
+            _ = try await store.workSyncApply(folder, expected: reviewedStamp)
             status = tr("اكتمل استيراد النسخة.", "Backup imported.")
-        } catch { status = error.localizedDescription }
+        } catch BackupError.sourceChanged where viewIsVisible && FileManager.default.fileExists(atPath: folder.path) {
+            prepared = folder
+            status = tr("النسخة المستلمة محفوظة. راجعها مجدداً قبل تأكيد الاستيراد.",
+                        "The received backup is still available. Review it again before confirming import.")
+        } catch {
+            status = error.localizedDescription
+            canRetry = true
+        }
     }
 }

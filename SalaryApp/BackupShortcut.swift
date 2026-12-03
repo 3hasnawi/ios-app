@@ -6,6 +6,7 @@ final class BackupShortcutSceneDelegate: NSObject, UIWindowSceneDelegate, Observ
     private static let action = "com.example.SalaryApp.scanBackupQR"
     @Published private(set) var request = 0
     @Published private(set) var scan = 0
+    @Published private(set) var phase: ScenePhase = .inactive
     private(set) weak var scene: UIWindowScene?
     private weak var scanner: UIViewController?
 
@@ -13,6 +14,10 @@ final class BackupShortcutSceneDelegate: NSObject, UIWindowSceneDelegate, Observ
         self.scene = scene as? UIWindowScene
         if connectionOptions.shortcutItem?.type == Self.action { request += 1 }
     }
+
+    func sceneDidBecomeActive(_ scene: UIScene) { phase = .active }
+    func sceneWillResignActive(_ scene: UIScene) { phase = .inactive }
+    func sceneDidEnterBackground(_ scene: UIScene) { phase = .background }
 
     func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem,
                      completionHandler: @escaping (Bool) -> Void) {
@@ -35,6 +40,7 @@ final class BackupShortcutSceneDelegate: NSObject, UIWindowSceneDelegate, Observ
             while let next = top?.presentedViewController { top = next }
             if let top, top.viewIfLoaded?.window != nil, !top.isBeingDismissed,
                !top.isBeingPresented, top.transitionCoordinator == nil, !(top is UIAlertController) {
+                phase = .active
                 scan = target
                 if top !== scanner {
                     let controller = UIHostingController(rootView: content)
@@ -76,7 +82,7 @@ private struct BackupShortcutScreen: View {
 
     var body: some View {
         NavigationStack {
-            WiFiBackupView(operation: .restore, scanRequest: shortcut.scan)
+            WiFiBackupView(operation: .restore, scanRequest: shortcut.scan, hostingPhase: shortcut.phase)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
