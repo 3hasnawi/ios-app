@@ -7,6 +7,8 @@ namespace SalaryDesktop.Core;
 public sealed record SalaryReviewRow(string Kind, string Name, string Detail, decimal? Before, decimal? After);
 public sealed record SalaryReviewResult(string Month, string? PreviousMonth, int EmployeeCount, int ExcludedAmbiguous, IReadOnlyList<SalaryReviewRow> Rows, IReadOnlyList<string> Notes)
 {
+    public string? ComparisonNote { get; init; }
+
     /// الحالات المشخّصة لصفحة التدقيق (SalaryReviewDiagnosis)؛ Rows تبقى للأعداد في الرئيسية.
     public IReadOnlyList<ReviewIssue> Issues { get; init; } = [];
 }
@@ -120,11 +122,12 @@ public static class SalaryReview
         }
         var previousKey = MonthNames.Previous(month); var previousMatches = source.Months.Where(m => MonthNames.SortKey(m.Name) == previousKey).Select(m => m.Name).ToArray();
         string? previous = previousMatches.Length == 1 ? previousMatches[0] : null; int ambiguous = 0;
-        if (previous is null) notes.Add(previousMatches.Length > 1 ? "توجد أكثر من تسمية للشهر السابق؛ لم تُجرَ المقارنة." : "الشهر السابق غير محفوظ؛ لم تُجرَ المقارنة بين الشهرين.");
+        string? comparisonNote = null;
+        if (previous is null) notes.Add(comparisonNote = previousMatches.Length > 1 ? "توجد أكثر من تسمية للشهر السابق؛ لم تُجرَ المقارنة." : "الشهر السابق غير محفوظ؛ لم تُجرَ المقارنة بين الشهرين.");
         else
         {
             var old = source.Employees.Where(e => e.Month == previous).ToArray();
-            if (old.Length == 0) notes.Add("لا توجد رواتب في الشهر السابق؛ لم تُجرَ المقارنة بين الشهرين.");
+            if (old.Length == 0) notes.Add(comparisonNote = "لا توجد رواتب في الشهر السابق؛ لم تُجرَ المقارنة بين الشهرين.");
             else
             {
                 var oldGroups = old.GroupBy(e => Key(e.Name)).ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal);
@@ -194,6 +197,6 @@ public static class SalaryReview
             if (skipped > 0 || uncertain.Count > 0) notes.Add($"توجد {skipped:N0} مطابقة راتب و{uncertain.Count:N0} سجل ملاك غير محسوم بسبب تكرار الاسم أو الرقم؛ راجع الهوية يدوياً.");
         }
         notes.Add("هذه فحوص أولية؛ بعض تفاصيل التدقيق لم تكتمل بعد.");
-        return new(month, previous, current.Length, ambiguous, rows.OrderBy(r => r.Kind, StringComparer.Ordinal).ThenBy(r => r.Name, StringComparer.Ordinal).ToArray(), notes);
+        return new(month, previous, current.Length, ambiguous, rows.OrderBy(r => r.Kind, StringComparer.Ordinal).ThenBy(r => r.Name, StringComparer.Ordinal).ToArray(), notes) { ComparisonNote = comparisonNote };
     }
 }
