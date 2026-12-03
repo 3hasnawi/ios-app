@@ -35,9 +35,10 @@ func localIP(ip netip.Addr) bool {
 type invitation struct {
 	address     netip.AddrPort
 	pin, secret []byte
+	phoneSends  bool
 }
 
-func parse(code string, phoneSends bool) (invitation, error) {
+func parse(code string) (invitation, error) {
 	var p invitation
 	parts := strings.Split(code, "|")
 	if len(parts) != 5 || parts[0] != prefix {
@@ -49,10 +50,13 @@ func parse(code string, phoneSends bool) (invitation, error) {
 	if e != nil || !localIP(addr.Addr()) || addr.Port() == 0 || e2 != nil || e3 != nil || len(pin) != 32 || len(secret) != 32 || (parts[2] != "send" && parts[2] != "receive") {
 		return p, errors.New("qr")
 	}
-	if (parts[2] == "send") == phoneSends {
-		return p, errors.New("direction")
-	}
-	return invitation{addr, pin, secret}, nil
+	return invitation{address: addr, pin: pin, secret: secret, phoneSends: parts[2] == "receive"}, nil
+}
+
+// PhoneSends reads the phone's role from a validated desktop invitation.
+func PhoneSends(code string) (bool, error) {
+	p, err := parse(code)
+	return p.phoneSends, err
 }
 
 func certificate() (tls.Certificate, []byte, error) {
@@ -142,9 +146,12 @@ func serve(ctx context.Context, l *net.TCPListener, send bool, path string, read
 }
 
 func Client(ctx context.Context, code string, send bool, path string, progress Progress) error {
-	p, e := parse(code, send)
+	p, e := parse(code)
 	if e != nil {
 		return e
+	}
+	if p.phoneSends != send {
+		return errors.New("direction")
 	}
 	// عنوان رقمي محلي واتصال مباشر، من دون محلّل أسماء أو وكيل أو خدمة إنترنت.
 	dial := net.Dialer{Timeout: 15 * time.Second}

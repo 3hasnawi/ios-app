@@ -3,6 +3,7 @@ import SwiftData
 import AVFoundation
 import VisionKit
 
+@_silgen_name("payroll_wifi_phone_sends") private func wifiPhoneSends(_ code: UnsafePointer<CChar>) -> Int32
 @_silgen_name("payroll_wifi_new") private func wifiNew() -> UInt64
 @_silgen_name("payroll_wifi_cancel") private func wifiCancel(_ id: UInt64)
 @_silgen_name("payroll_wifi_free") private func wifiFree(_ id: UInt64)
@@ -79,7 +80,7 @@ private struct BackupQRScanner: UIViewControllerRepresentable {
 }
 
 struct WiFiBackupView: View {
-    let operation: BackupOperation
+    let operation: BackupOperation?
     var scanRequest = 0
     var hostingPhase: ScenePhase? = nil
     @State private var status = ""
@@ -167,10 +168,22 @@ struct WiFiBackupView: View {
         if let prepared { try? FileManager.default.removeItem(at: prepared); self.prepared = nil }
     }
     private func transfer(_ code: String) async {
-        let send = operation == .upload
-        guard code.hasPrefix("payroll-wifi-v1|"), store.workSyncAvailable, !WorkspaceSync.shared.busy, !progress.active else {
+        // An embedded NUL would truncate the invitation at the C boundary.
+        let direction = code.utf8.contains(0) ? -1 : code.withCString { wifiPhoneSends($0) }
+        guard direction == 0 || direction == 1 else {
             canRetry = true
-            status = tr("تحقق من رمز الحاسبة وانتظر انتهاء أي عملية أخرى.", "Check the desktop code and wait for other operations to finish.")
+            status = tr("امسح رمز الواي فاي الظاهر داخل برنامج الحسابات على الحاسبة.", "Scan the Wi-Fi code displayed by the desktop payroll app.")
+            return
+        }
+        let send = direction == 1
+        if let operation, (operation == .upload) != send {
+            canRetry = true
+            status = tr("اختر الرفع على أحد الجهازين والاستيراد على الآخر.", "Choose upload on one device and import on the other.")
+            return
+        }
+        guard store.workSyncAvailable, !WorkspaceSync.shared.busy, !progress.active else {
+            canRetry = true
+            status = tr("انتظر انتهاء العملية الحالية وافتح التطبيق، ثم امسح الرمز مجدداً.", "Wait for the current operation to finish, then return to the app and scan again.")
             return
         }
         let expected = store.workSyncStamp

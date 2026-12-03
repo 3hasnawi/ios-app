@@ -44,6 +44,18 @@ func payroll_wifi_cancel(id C.ulonglong) { cgo.Handle(id).Value().(phoneSession)
 //export payroll_wifi_free
 func payroll_wifi_free(id C.ulonglong) { payroll_wifi_cancel(id); cgo.Handle(id).Delete() }
 
+//export payroll_wifi_phone_sends
+func payroll_wifi_phone_sends(code *C.char) C.int {
+	send, err := lan.PhoneSends(C.GoString(code))
+	if err != nil {
+		return -1
+	}
+	if send {
+		return 1
+	}
+	return 0
+}
+
 //export payroll_wifi_client
 func payroll_wifi_client(id C.ulonglong, code, path *C.char, send C.int, callback C.transfer_callback) *C.char {
 	session := cgo.Handle(id).Value().(phoneSession)

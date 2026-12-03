@@ -82,7 +82,7 @@ private struct BackupShortcutScreen: View {
 
     var body: some View {
         NavigationStack {
-            WiFiBackupView(operation: .restore, scanRequest: shortcut.scan, hostingPhase: shortcut.phase)
+            WiFiBackupView(operation: nil, scanRequest: shortcut.scan, hostingPhase: shortcut.phase)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {

@@ -72,7 +72,12 @@ func TestWiFiBackupRoundTrip(t *testing.T) {
 				t.Fatal("incorrect proof accepted", i)
 			}
 		}
-		if e = pass(qr, !send); e != nil {
+		phoneSends, err := PhoneSends(qr)
+		if err != nil || phoneSends == send {
+			cancel()
+			t.Fatalf("incorrect phone direction: %t, %v", phoneSends, err)
+		}
+		if e = pass(qr, phoneSends); e != nil {
 			cancel()
 			t.Fatal(e)
 		}
@@ -156,7 +161,7 @@ func TestWiFiCancelWhileWaiting(t *testing.T) {
 
 func TestWiFiRejectExternalAddress(t *testing.T) {
 	for _, host := range []string{"8.8.8.8:443", "example.com:443", "127.0.0.1:8000", "0.0.0.0:1234", "192.168.1.10:0"} {
-		if _, e := parse(strings.Join([]string{prefix, host, "send", strings.Repeat("aa", 32), strings.Repeat("bb", 32)}, "|"), false); e == nil {
+		if _, e := PhoneSends(strings.Join([]string{prefix, host, "send", strings.Repeat("aa", 32), strings.Repeat("bb", 32)}, "|")); e == nil {
 			t.Fatal(host)
 		}
 	}
