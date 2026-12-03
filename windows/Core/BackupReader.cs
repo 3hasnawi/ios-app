@@ -63,7 +63,7 @@ internal static class BackupReader
     }
     internal static void RequireContents(JsonElement manifest,bool localTrust)
     {
-        if(localTrust || manifest.GetProperty("months").GetArrayLength()>0)return;
+        if(localTrust || (Count(manifest,"contentVersion")==13 && manifest.TryGetProperty("csvBatchCount",out _)) || manifest.GetProperty("months").GetArrayLength()>0)return;
         string[] counts=["employees","deductions","staff","accounts","books","leavePayments","taxDepositMonths","salaryTrustEntries","contractBatchCount","refundBatchCount"];
         if(counts.Any(key=>Count(manifest,key)>0))return;
         if(manifest.TryGetProperty("hasRefundDraft",out var draft) && draft.ValueKind==JsonValueKind.True)return;
@@ -80,7 +80,7 @@ internal static class BackupReader
         ZipArchiveEntry Entry(string name)=>entries.GetValueOrDefault(name)??throw Invalid();
         using var manifest=Read(Entry("manifest.json"),1_000_000);var m=manifest.RootElement;var version=Count(m,"version");
         if(version is <1 or 7 or >15)throw new InvalidDataException("صيغة النسخة غير مدعومة في هذه النسخة.");
-        if(version>=12 && Count(m,"contentVersion") is not (5 or 6 or 8 or 9 or 10 or 11 or 12))throw Invalid();
+        if(version>=12 && Count(m,"contentVersion") is not (5 or 6 or 8 or 9 or 10 or 11 or 12 or 13))throw Invalid();
         RequireContents(m,localLedger && version==15 && entries.ContainsKey(TrustFile));
         if(version>=3){
             using var books=Read(Entry("books/index.json"),10_000_000);
@@ -175,8 +175,11 @@ internal static class BackupReader
         using var settings=Read(Entry("settings.json"),64_000_000);
         using var meta=Command("INSERT INTO meta VALUES($key,$value)","$key","$value");
         Insert(meta,"format",version.ToString());Insert(meta,"refunds",Count(m,"refundBatchCount").ToString());
+        bool hasCsv=settings.RootElement.TryGetProperty(BankCsvLibrary.Key,out _);
+        if(hasCsv!=(Count(m,"contentVersion")==13) || hasCsv!=m.TryGetProperty("csvBatchCount",out _))throw Invalid();
+        if(hasCsv && BankCsvLibrary.Read(Data(settings.RootElement,BankCsvLibrary.Key)).Batches.Count!=Count(m,"csvBatchCount"))throw Invalid();
         var leave=SalaryDesktop.Core.LeaveRegister.Read(Data(settings.RootElement,SalaryDesktop.Core.LeaveRegister.Key));
-        if(settings.RootElement.TryGetProperty(SalaryDesktop.Core.LeaveRegister.Key,out _) != (Count(m,"contentVersion")==12) || leave.Rows.Count!=Count(m,"leavePayments"))throw Invalid();
+        if((Count(m,"contentVersion")<13 && settings.RootElement.TryGetProperty(SalaryDesktop.Core.LeaveRegister.Key,out _) != (Count(m,"contentVersion")==12)) || leave.Rows.Count!=Count(m,"leavePayments"))throw Invalid();
         if(retained?.Leave!=true){
             foreach(var row in leave.Rows){
                 profiles.Leave(row);
@@ -196,7 +199,7 @@ internal static class BackupReader
             var ledger=data.Length==0 ? SalaryDesktop.Core.SalaryTrust.Empty : SalaryDesktop.Core.SalaryTrust.Decode(data);
             if(version==15){
                 if(m.GetProperty("salaryTrustEntries").GetInt32()!=ledger.Entries.Count ||
-                    (Count(m,"contentVersion")!=12 && (ledger.Version==2)!=(Count(m,"contentVersion")==11)))throw Invalid();
+                    (Count(m,"contentVersion")<12 && (ledger.Version==2)!=(Count(m,"contentVersion")==11)))throw Invalid();
                 using var bookIndex=Read(Entry("books/index.json"),10_000_000);
                 var books=bookIndex.RootElement.Deserialize<List<SalaryDesktop.Core.ArchiveBook>>(new JsonSerializerOptions{PropertyNameCaseInsensitive=true})!;
                 SalaryDesktop.Core.SalaryTrust.ValidateBooks(ledger,books);

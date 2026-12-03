@@ -134,6 +134,25 @@ static class AccountingTests
         catch(InvalidDataException){check(store.Active==saved,"missing source reference cannot change any rows");}
     }
 
+    static void CheckCsvBatches(string dir,List<A.BankCsvPayment> rows,Action<bool,string> check){
+        var csvStore=new Store(Path.Combine(dir,"csv-only"));
+        var batch=new BankCsvBatch(Guid.NewGuid(),"دفعة تجريبية","transfers.xlsx","دافع تجريبي",Iban("TEST",9),"بيان تجريبي",rows);
+        var original=csvStore.SaveCsvBatch(null,batch.Id,batch);
+        var batchCopy=batch with{ Name="اسم آخر",Rows=[rows[0] with{ Amount=123 },..rows.Skip(1)] };
+        var revised=csvStore.SaveCsvBatch(original,batch.Id,batchCopy);
+        var restored=new Store(Path.Combine(dir,"csv-restored"));
+        restored.Import(revised.SourcePath);
+        var saved=BankCsvLibrary.Read(restored.Snapshot().SettingsPlists[BankCsvLibrary.Key]).Batches.Single();
+        var nextFiles=A.BankCsvWorkbook.Files(saved.Rows,saved.Payer,saved.Account,saved.Information,new DateOnly(2026,12,3));
+        check(saved.Name==batchCopy.Name && saved.Rows.SequenceEqual(batchCopy.Rows) && saved.Id==batch.Id &&
+            System.Text.Encoding.UTF8.GetString(nextFiles["مصرف تجريبي - TEST.csv"]).Contains("20261203200001|20261203|"),
+            "named CSV batch survives backup with edited amounts and a new export day and reference");
+        var deleted=restored.SaveCsvBatch(restored.Snapshot(),saved.Id,null);
+        csvStore.Import(deleted.SourcePath);
+        check(BankCsvLibrary.Read(csvStore.Snapshot().SettingsPlists[BankCsvLibrary.Key]).Batches.Count==0,
+            "deleting the final CSV batch transfers as an explicit empty library");
+    }
+
     public static void Run(string dir, Action<bool,string> check){
         {
             var path=Path.Combine(dir,"sample-transfers.xlsx");
@@ -149,10 +168,11 @@ static class AccountingTests
             sheet.Cell(7,1).Value="المجموع";sheet.Cell(7,3).Value=303;workbook.SaveAs(path);
             var rows=A.BankCsvWorkbook.Read(path);
             var files=A.BankCsvWorkbook.Files(rows,"دافع تجريبي",Iban("TEST",9),"بيان تجريبي",new DateOnly(2026,12,2));
-            var text=System.Text.Encoding.UTF8.GetString(files["TEST-20261202.csv"]);
+            var text=System.Text.Encoding.UTF8.GetString(files["مصرف تجريبي - TEST.csv"]);
             check(rows.Count==3 && files.Count==2 && text.Split("\r\n").Length==3 &&
                 text.Contains("20261202200003|20261202|دافع تجريبي|") && text.EndsWith("|بيان تجريبي|SLEV"),
                 "Excel bank transfers preserve rows, bank grouping, references and remittance text");
+            CheckCsvBatches(dir,rows,check);
             sheet.Cell(7,3).Value=302;workbook.Save();
             bool rejected=false;try{A.BankCsvWorkbook.Read(path);}catch(InvalidDataException){rejected=true;}
             check(rejected,"mismatched workbook total prevents a partial bank export");

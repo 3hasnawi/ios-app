@@ -49,3 +49,5 @@ struct OfficialBook { let id:UUID }
 enum OfficialBookFiles { static func validate(_ book:OfficialBook)throws{} }
 
 enum PDFWork { static func run<T>(_ work: () throws -> T) async rethrows -> T { try work() } }
+
+enum BankCSVLibrary { static let key = "bankCSVNamedBatchesV1" }

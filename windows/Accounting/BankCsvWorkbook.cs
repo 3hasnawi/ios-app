@@ -6,6 +6,14 @@ namespace SalaryDesktop.Core;
 
 public sealed record BankCsvPayment(string Beneficiary, long Amount, string Bank, string Bic, string Iban)
 {
+    public void Validate(){
+        if(string.IsNullOrWhiteSpace(Beneficiary) || !TransferPreparation.SafeField(Beneficiary) || string.IsNullOrWhiteSpace(Bank) ||
+           Amount is <=0 or >999999999999999 || string.IsNullOrWhiteSpace(Bic) || !TransferPreparation.ValidSwift(Bic) ||
+           Iban?.Length!=23 || Iban!=TransferPreparation.NormalizeAccount(Iban) || !TransferPreparation.ValidIban(Iban) ||
+           !Iban.Substring(2,2).All(char.IsAsciiDigit) || !Iban.Substring(4,4).All(char.IsAsciiLetterUpper) || !Iban.Substring(8,3).All(char.IsAsciiDigit))
+            throw new InvalidDataException("راجع المستفيد والمبلغ والمصرف والآيبان والسويفت.");
+    }
+    [System.Text.Json.Serialization.JsonIgnore]
     public string BankCode => Iban.Substring(4, 4);
 }
 
@@ -73,20 +81,38 @@ public static class BankCsvWorkbook
         return payments;
     }
 
+    public static void ValidatePayer(string payer,string account,string information){
+        if(string.IsNullOrWhiteSpace(payer) || !TransferPreparation.SafeField(payer) || string.IsNullOrWhiteSpace(information) || !TransferPreparation.SafeField(information) || string.IsNullOrEmpty(account) || !TransferPreparation.ValidIban(account))
+            throw new InvalidDataException("راجع اسم الجهة الدافعة ورقم IBAN للدافع وبيانات الحوالة.");
+    }
+
+    static string FileName(string bank,string code)
+    {
+        var label=System.Text.RegularExpressions.Regex.Replace(bank.Split('/')[0],@"[^\p{L}\p{M}\p{Nd}()]+"," ").Trim();
+        var shortName=string.Concat(label.EnumerateRunes().Take(48)).TrimEnd();
+        return (shortName.Length==0?"مصرف":shortName)+" - "+code+".csv";
+    }
+
     public static Dictionary<string, byte[]> Files(IReadOnlyList<BankCsvPayment> rows, string payer, string account, string information, DateOnly date)
     {
         payer = payer.Trim(); information = information.Trim();
-        if (rows.Count == 0 || !TransferPreparation.SafeField(payer) || !TransferPreparation.SafeField(information) || !TransferPreparation.ValidIban(account))
-            throw new InvalidDataException("راجع اسم الجهة الدافعة ورقم IBAN للدافع وبيانات الحوالة.");
+        if(rows.Count==0)throw new InvalidDataException("الدفعة فارغة.");
+        account=TransferPreparation.NormalizeAccount(account);
+        ValidatePayer(payer,account,information);
         string day = date.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
         var groups = new Dictionary<string, List<string>>();
+        var filenames = new Dictionary<string, string>();
         for (int i = 0; i < rows.Count; i++) {
             var row = rows[i];
-            if (!groups.TryGetValue(row.BankCode, out var lines)) groups[row.BankCode] = lines = [TransferPreparation.CsvHeader];
+            row.Validate();
+            if (!groups.TryGetValue(row.BankCode, out var lines)) {
+                groups[row.BankCode] = lines = [TransferPreparation.CsvHeader];
+                filenames[row.BankCode] = FileName(row.Bank, row.BankCode);
+            }
             string prefix = row.BankCode == "RAFB" ? "30000" : "20000";
             lines.Add(TransferPreparation.BankRow(day + prefix + (i + 1).ToString(CultureInfo.InvariantCulture), day,
                 payer, account, row.Amount, row.Bic, row.Beneficiary, row.Iban, information));
         }
-        return groups.ToDictionary(g => g.Key + "-" + day + ".csv", g => Encoding.UTF8.GetBytes(string.Join("\r\n", g.Value)));
+        return groups.ToDictionary(g => filenames[g.Key], g => Encoding.UTF8.GetBytes(string.Join("\r\n", g.Value)));
     }
 }

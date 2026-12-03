@@ -242,7 +242,7 @@ public partial class MainWindow
     async Task WorkPage(string key)
     {
         if(key==SearchName){SearchAll();return;}
-        if(key==BankCsvName){BankCsvDesk();return;}
+        if(key==BankCsvName){await BankCsvDesk();return;}
         if(key==LeaveName){await LeaveDesk();return;}
         if(key==TaxName){await MobileTaxDesk();return;}
         if(store.Active==null){CanvasArea.Children.Add(Text("استورد نسخة احتياطية أو ملف Excel من الإعدادات."));return;}

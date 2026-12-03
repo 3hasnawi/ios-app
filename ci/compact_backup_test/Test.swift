@@ -62,6 +62,11 @@ import CoreGraphics
             trust = try SalaryTrust.recordingPayments(in: trust, personID: ArabicText.matchKey(trust.entries[0].name),
                 amounts: [trust.entries[0].id: 2400, trust.entries[1].id: 100])
             settings[SalaryTrust.settingsKey] = try PropertyListSerialization.data(fromPropertyList: SalaryTrust.encode(trust), format: .binary, options: 0)
+            var csv = try BankCSVLibrary.read(try value(BankCSVLibrary.key) as? Data)
+            precondition(csv.batches.count == 1 && csv.batches[0].name == "دفعة من ويندوز" && csv.batches[0].rows[0].amount == 1200)
+            csv.batches[0].name = "دفعة معدلة على الآيفون"
+            csv.batches[0].rows[0].amount = 2200
+            settings[BankCSVLibrary.key] = try PropertyListSerialization.data(fromPropertyList: JSONEncoder().encode(csv), format: .binary, options: 0)
             let theme = try value("appAppearance") as? String
             let pins = try value("homePinnedWorkItems") as? String
             let digits = try value("appNumerals") as? String

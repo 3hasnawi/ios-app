@@ -43,10 +43,17 @@ internal static class PreferenceExchange
                 store.SaveRefund(draft,store.Active,asDraft:true);
                 var restored=store.Refunds().Single(b=>b.ArchiveId=="draft");
                 store.SaveRefund(restored.SetSearchAmount(candidate,RefundBatch.ParseAmount("١٬٧٥٠")),store.Active,asDraft:true);
+                var csv=new BankCsvBatch(Guid.NewGuid(),"دفعة من ويندوز","sample.xlsx","دافع تجريبي",AccountingTests.Iban("RAFB",9),
+                    "وصف تجريبي",[new("مستفيد تجريبي",1200,"مصرف تجريبي","TESTIQBA",AccountingTests.Iban("TEST",1))]);
+                store.SaveCsvBatch(store.Snapshot(),csv.Id,csv);
                 store.SaveWorkPreferences(store.Active!,new(){["homePinnedWorkItems"]="salaryTrust|bankStatement",["appAppearance"]="dark",["appNumerals"]="arabicIndic",["appTextSize"]="4",["windowsContentTextLevel"]="2"});
                 store.ExportBackup(file);
             }else{
                 store.Import(file);
+                var csvBack=BankCsvLibrary.Read(store.Snapshot().SettingsPlists[BankCsvLibrary.Key]).Batches.Single();
+                if(csvBack.Name!="دفعة معدلة على الآيفون" || csvBack.Rows.Single().Amount!=2200 || csvBack.Account!=AccountingTests.Iban("RAFB",9))
+                    throw new InvalidDataException("CSV batch edits did not survive the iPhone backup.");
+
                 var ledger=A.SalaryTrust.ReadFromBackup(store.Snapshot());
                 if(ledger.Entries.Count!=2 || ledger.Entries[0].Amount!=3600 || ledger.Entries[0].ImportedPaymentDate!="2026/11/12" ||
                     ledger.Entries[0].LocallyManaged!=true || !ledger.Entries[0].Payments.Select(p=>p.Amount).SequenceEqual(new long[]{1200,2400}) ||

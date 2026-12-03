@@ -411,6 +411,7 @@ public sealed partial class Store
                 if(settings.TryGetValue(A.BankReconciliation.SettingsKey,out var bankData))
                     manifest["taxDepositMonths"]=A.MobileTaxLedger.Read(bankData).Count;
                 if(settings.ContainsKey(A.LeaveRegister.Key))manifest["contentVersion"]=12;
+                if(settings.ContainsKey(BankCsvLibrary.Key))manifest["contentVersion"]=13;
                 Json("settings.json",settings);
                 manifest["createdAt"]=NowIos;manifest["months"]=JsonSerializer.SerializeToNode(months.Keys.OrderByDescending(Arabic.Period));
                 if(!copyDeductions)manifest["deductions"]=cutCounts.Values.Sum();

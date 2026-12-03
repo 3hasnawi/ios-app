@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct BankCSVView: View {
-    private struct Summary: Identifiable {
+    nonisolated private struct Summary: Identifiable, Sendable {
         let id: String
         let bank: String
         let count: Int
@@ -18,6 +18,22 @@ struct BankCSVView: View {
     @State private var exporting = false
     @State private var message: String?
     @State private var editing = false
+    @AppStorage(BankCSVLibrary.key) private var stored: Data?
+    @State private var library = BankCSVLibrary()
+    @State private var loadedData: Data?
+    @State private var loaded = false
+    @State private var savedBatch: BankCSVBatch?
+    @State private var batchName = ""
+    @State private var naming = false
+    @State private var deleting: BankCSVBatch?
+    @State private var editingPayments = false
+    @State private var dirty = false
+    @State private var switching = false
+    private enum SectionMode: Hashable { case new, saved }
+    @State private var section = SectionMode.new
+    @State private var nextSection = SectionMode.new
+    @State private var nextBatch: BankCSVBatch?
+
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var hasFile: Bool { !banks.isEmpty }
@@ -28,10 +44,16 @@ struct BankCSVView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if hasFile { overview }
-                fileButton
-                payerCard
-                if hasFile { bankList }
+                sectionPicker
+                actionRow
+                if section == .saved && savedBatch == nil {
+                    ContentUnavailableView(tr("لا توجد دفعات محفوظة", "No saved batches"), systemImage: "archivebox")
+                } else {
+                    if hasFile { overview }
+                    if !filename.isEmpty { Label(filename, systemImage: "doc.text").font(.footnote).foregroundStyle(.secondary) }
+                    payerCard
+                    if hasFile { bankList }
+                }
             }
             .padding(.horizontal, 16).padding(.vertical, 12)
             .frame(maxWidth: 620)
@@ -41,28 +63,156 @@ struct BankCSVView: View {
         .navigationTitle(tr("حوالات CSV", "CSV transfers"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if hasFile {
-                Button(action: export) {
-                    HStack(spacing: 8) {
-                        if exporting { ProgressView() }
-                        Label(exporting ? tr("جارٍ تجهيز الملفات", "Preparing files") : tr("تصدير ملفات CSV", "Export CSV files"), systemImage: "square.and.arrow.up")
-                    }
-                        .font(.headline).frame(maxWidth: .infinity, minHeight: 40)
-                }
-                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-                .disabled(!canExport)
-                .padding(.horizontal, 18).padding(.vertical, 8).background(.bar)
-            }
-        }
         .sheet(isPresented: $editing) {
             BankCSVPayerSheet(payer: payer, account: account, information: information) { name, iban, note in
-                payer = name; account = iban; information = note
+                payer = name; account = iban; information = note; dirty = true
+            }
+        }
+        .task(id: stored) {
+            let input = stored
+            if loaded && loadedData == input { return }
+            loaded = false
+            do {
+                let value = try await Task.detached { try BankCSVLibrary.read(input) }.value
+                guard !Task.isCancelled, input == stored else { return }
+                library = value; loadedData = input; loaded = true
+                if section == .saved && !dirty && !editing && !editingPayments {
+                    open(value.batches.first { $0.id == savedBatch?.id } ?? value.batches.first)
+                }
+            } catch { if !Task.isCancelled { message = error.localizedDescription } }
+        }
+        .alert(tr("اسم الدفعة", "Batch name"), isPresented: $naming) {
+            TextField(tr("اسم الدفعة", "Batch name"), text: $batchName)
+            Button(tr("حفظ", "Save")) { persist(removing: nil) }
+            Button(tr("إلغاء", "Cancel"), role: .cancel) {}
+        }
+        .confirmationDialog(tr("حذف الدفعة المحفوظة؟", "Delete saved batch?"), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { batch in
+            Button(tr("حذف", "Delete") + " " + batch.name, role: .destructive) { persist(removing: batch) }
+        }
+        .confirmationDialog(tr("تجاهل تعديلات الدفعة؟", "Discard batch changes?"), isPresented: $switching) {
+            Button(tr("متابعة", "Continue"), role: .destructive) { section = nextSection; open(nextBatch) }
+        }
+        .sheet(isPresented: $editingPayments) {
+            BankCSVPaymentsEditor(rows: rows) { index, row in
+                rows[index] = row; banks = Self.summarize(rows); dirty = true
             }
         }
         .alert(tr("ملفات CSV", "CSV files"), isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button(tr("إغلاق", "Close")) { message = nil }
         } message: { Text(message ?? "") }
+    }
+
+    private var sectionPicker: some View {
+        Picker(tr("قسم الحوالات", "Batch section"), selection: Binding(get: { section }, set: { mode in
+            guard mode != section else { return }
+            choose(mode, batch: mode == .saved ? library.batches.first : nil)
+        })) {
+            Text(tr("دفعة جديدة", "New batch")).tag(SectionMode.new)
+            Text(tr("دفعات محفوظة", "Saved batches")).tag(SectionMode.saved)
+        }.pickerStyle(.segmented).disabled(busy || !loaded)
+    }
+
+    private var actionRow: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                if section == .saved {
+                    Menu {
+                        ForEach(library.batches) { batch in
+                            Button(batch.name) { choose(.saved, batch: batch) }
+                        }
+                    } label: {
+                        Label(savedBatch?.name ?? tr("اختيار دفعة", "Choose batch"), systemImage: "archivebox")
+                            .lineLimit(1).truncationMode(.tail).frame(maxWidth: 170)
+                    }.disabled(library.batches.isEmpty)
+                } else {
+                    Button(tr("استيراد", "Import"), systemImage: "square.and.arrow.down", action: pick)
+                        .accessibilityLabel(tr("استيراد ملف Excel", "Import Excel workbook"))
+                }
+                Menu {
+                    Button(tr("بيانات الدافع والحوالة", "Payer and remittance"), systemImage: "building.columns") { editing = true }
+                    Button(tr("تعديل الحوالات", "Edit payments"), systemImage: "pencil") { editingPayments = true }
+                        .disabled(!hasFile)
+                    if section == .saved {
+                        Button(tr("استبدال ملف Excel", "Replace workbook"), systemImage: "doc", action: pick)
+                        if let savedBatch {
+                            Button(tr("حذف الدفعة", "Delete batch"), systemImage: "trash", role: .destructive) { deleting = savedBatch }
+                        }
+                    }
+                } label: {
+                    Label(tr("خيارات", "Options"), systemImage: "ellipsis.circle")
+                }.disabled(section == .saved && savedBatch == nil)
+                Button(tr("حفظ", "Save"), systemImage: "square.and.arrow.down.on.square") {
+                    batchName = savedBatch?.name ?? ""; naming = true
+                }.disabled(!canExport)
+                Button(action: export) {
+                    if exporting { ProgressView() }
+                    else { Label(tr("تصدير", "Export"), systemImage: "square.and.arrow.up") }
+                }.disabled(!canExport).buttonStyle(.borderedProminent)
+            }
+            .labelStyle(.titleAndIcon).buttonStyle(.bordered).buttonBorderShape(.capsule)
+            .font(.subheadline).fixedSize(horizontal: true, vertical: false)
+        }
+        .scrollIndicators(.hidden).disabled(busy || !loaded)
+    }
+
+    private func choose(_ mode: SectionMode, batch: BankCSVBatch?) {
+        if dirty {
+            nextSection = mode; nextBatch = batch; switching = true
+        } else {
+            section = mode; open(batch)
+        }
+    }
+
+    private func open(_ batch: BankCSVBatch?) {
+        savedBatch = batch; batchName = batch?.name ?? ""
+        payer = batch?.payer ?? ""; account = batch?.account ?? ""; information = batch?.information ?? ""
+        filename = batch?.filename ?? ""; rows = batch?.rows ?? []; banks = Self.summarize(rows)
+        dirty = false
+    }
+
+    private func persist(removing removed: BankCSVBatch?) {
+        guard !busy, loaded, loadedData == stored else { return }
+        let input = stored, original = removed ?? savedBatch
+        let batch = BankCSVBatch(id: original?.id ?? UUID(), name: batchName.trimmingCharacters(in: .whitespacesAndNewlines),
+            filename: filename, payer: payer, account: account, information: information, rows: rows)
+        var updated = library
+        if let original, !updated.batches.contains(original) {
+            message = tr("تغيّرت الدفعة المحفوظة. افتحها من جديد.", "The saved batch changed. Reopen it."); return
+        }
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                if let removed { updated.batches.removeAll { $0.id == removed.id } }
+                else if let i = updated.batches.firstIndex(where: { $0.id == batch.id }) { updated.batches[i] = batch }
+                else { updated.batches.append(batch) }
+                let value = updated
+                let data = try await Task.detached {
+                    if removed == nil { try batch.validate() }
+                    let data = try JSONEncoder().encode(value)
+                    var settings = try BackupFormat.captureSettings()
+                    settings.removeValue(forKey: SalaryTrust.settingsKey)
+                    settings[BankCSVLibrary.key] = try PropertyListSerialization.data(fromPropertyList: data, format: .binary, options: 0)
+                    guard try JSONEncoder().encode(settings).count <= 64_000_000 else { throw CheckedArchive.Failure.tooLarge }
+                    return data
+                }.value
+                guard !BackupManager.shared.isWorking, !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting,
+                      UserDefaults.standard.data(forKey: BankCSVLibrary.key) == input else {
+                    throw BankCSVLibrary.error(tr("تغيّرت البيانات أو توجد عملية جارية. أعد المحاولة.", "Data changed or another operation is running. Try again."))
+                }
+                stored = data; loadedData = data; library = value
+                section = .saved
+                open(removed == nil ? batch : value.batches.first)
+                BackupManager.shared.markChanged()
+            } catch { message = error.localizedDescription }
+        }
+    }
+
+    nonisolated private static func summarize(_ payments: [BankCSVPayment]) -> [Summary] {
+        Dictionary(grouping: payments, by: \.bankCode).map { code, items in
+            Summary(id: code, bank: items[0].bank.components(separatedBy: "/")[0].trimmingCharacters(in: .whitespaces),
+                    count: items.count, total: items.reduce(Decimal.zero) { $0 + Decimal($1.amount) })
+        }.sorted { $0.id < $1.id }
     }
 
     private var overview: some View {
@@ -85,36 +235,11 @@ struct BankCSVView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var fileButton: some View {
-        Button(action: pick) {
-            HStack(spacing: 12) {
-                Image(systemName: "doc.text").font(.title3).foregroundStyle(.teal)
-                    .frame(width: 40, height: 44).background(.teal.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(tr("ملف الحوالات", "Transfer workbook")).font(.caption).foregroundStyle(.secondary)
-                    Text(filename.isEmpty ? tr("استيراد ملف Excel", "Import Excel workbook") : filename)
-                        .font(.body.weight(.medium)).lineLimit(2).truncationMode(.middle)
-                }
-                Spacer(minLength: 4)
-                if busy && !exporting { ProgressView() }
-                else { Label(hasFile ? tr("تبديل", "Replace") : tr("اختيار", "Choose"), systemImage: "folder").font(.subheadline.weight(.medium)).foregroundStyle(.tint) }
-            }.padding(14).contentShape(Rectangle())
-        }.buttonStyle(.plain).disabled(busy)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: card)
-    }
-
     private var payerCard: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(tr("بيانات الدافع والحوالة", "Payer and remittance")).font(.headline)
-                Spacer()
-                Button { editing = true } label: {
-                    Text(payer.isEmpty ? tr("إدخال", "Enter") : tr("تعديل", "Edit"))
-                        .font(.subheadline.weight(.medium)).frame(minWidth: 44, minHeight: 44)
-                }.disabled(busy)
-            }
+            Text(tr("بيانات الدافع والحوالة", "Payer and remittance")).font(.headline).padding(.bottom, 4)
             if payer.isEmpty {
-                Text(tr("أدخل اسم الجهة ورقم حسابها وبيانات الحوالة.", "Enter the payer, account and remittance information."))
+                Text(tr("من «خيارات»، أدخل اسم الجهة وحسابها وبيانات الحوالة.", "Choose Options to enter the payer, account and remittance information."))
                     .font(.subheadline).foregroundStyle(.secondary)
             } else {
                 Text(verbatim: payer).font(.body.weight(.medium))
@@ -123,7 +248,7 @@ struct BankCSVView: View {
                 Divider().padding(.vertical, 5)
                 Label(information, systemImage: "text.alignleading").font(.subheadline)
             }
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.top, 3).padding(.bottom, 15)
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 15)
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: card)
     }
 
@@ -152,20 +277,16 @@ struct BankCSVView: View {
     private func pick() {
         FilePicker.present(types: [UTType(filenameExtension: "xlsx") ?? .spreadsheet], multiple: false) { urls in
             guard let url = urls.first else { return }
-            rows = []; banks = []; filename = url.lastPathComponent; busy = true
+            busy = true
             Task {
                 defer { busy = false }
                 do {
                     let (payments, summary) = try await Task.detached {
                         let payments = try BankCSVWorkbook.read(url)
-                        let summary = Dictionary(grouping: payments, by: \.bankCode).map { code, items in
-                            Summary(id: code, bank: items[0].bank.components(separatedBy: "/")[0].trimmingCharacters(in: .whitespaces),
-                                    count: items.count, total: items.reduce(Decimal.zero) { $0 + Decimal($1.amount) })
-                        }.sorted { $0.id < $1.id }
-                        return (payments, summary)
+                        return (payments, Self.summarize(payments))
                     }.value
-                    rows = payments; banks = summary
-                } catch { filename = ""; message = error.localizedDescription }
+                    filename = url.lastPathComponent; rows = payments; banks = summary; dirty = true
+                } catch { message = error.localizedDescription }
             }
         }
     }
@@ -204,6 +325,11 @@ private struct BankCSVPayerSheet: View {
     @State private var account: String
     @State private var information: String
     @State private var attempted = false
+    @State private var choosingAccount = false
+    @AppStorage(ExecutionAccountStore.storageKey) private var accountsData = Data()
+    private var accounts: [SavedExecutionAccount] {
+        ((try? ExecutionAccountStore.decode(accountsData)) ?? []).filter { TransferRules.validIBAN($0.iban) }
+    }
     let save: (String, String, String) -> Void
 
     init(payer: String, account: String, information: String, save: @escaping (String, String, String) -> Void) {
@@ -231,6 +357,9 @@ private struct BankCSVPayerSheet: View {
                         .environment(\.layoutDirection, .leftToRight).keyboardType(.asciiCapable)
                         .textInputAutocapitalization(.characters).autocorrectionDisabled()
                         .focused($focus, equals: .account).submitLabel(.next).onSubmit { focus = .information }
+                    Button(tr("اختيار حساب محفوظ", "Choose saved account"), systemImage: "list.bullet") {
+                        choosingAccount = true
+                    }.disabled(accounts.isEmpty)
                     if attempted && !TransferRules.validIBAN(iban) { issue(tr("تحقّق من رقم الآيبان العراقي.", "Check the Iraqi IBAN.")) }
                 }
                 Section {
@@ -256,10 +385,71 @@ private struct BankCSVPayerSheet: View {
                     }.fontWeight(.semibold)
                 }
             }
+        }.sheet(isPresented: $choosingAccount) {
+            SavedLetterAccountPicker(accounts: accounts) { selected in
+                account = selected.iban
+                if clean(payer).isEmpty { payer = selected.entity }
+            }
         }.presentationDragIndicator(.visible)
     }
 
     private func issue(_ message: String) -> some View {
         Label(message, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(.red)
+    }
+}
+
+private struct BankCSVPaymentsEditor: View {
+    let rows: [BankCSVPayment]
+    let save: (Int, BankCSVPayment) -> Void
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            List(rows.indices, id: \.self) { index in
+                NavigationLink {
+                    BankCSVPaymentEditor(row: rows[index]) { save(index, $0) }
+                } label: {
+                    LabeledContent(rows[index].beneficiary, value: rows[index].amount.formatted())
+                }
+            }
+            .navigationTitle(tr("تعديل الحوالات", "Edit payments"))
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("تم", "Done")) { dismiss() } } }
+        }
+    }
+}
+
+private struct BankCSVPaymentEditor: View {
+    @State var row: BankCSVPayment
+    let save: (BankCSVPayment) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var error: String?
+    @State private var amountText: String
+
+    init(row: BankCSVPayment, save: @escaping (BankCSVPayment) -> Void) {
+        _row = State(initialValue: row)
+        _amountText = State(initialValue: String(row.amount))
+        self.save = save
+    }
+    var body: some View {
+        Form {
+            TextField(tr("المستفيد", "Beneficiary"), text: $row.beneficiary)
+            TextField(tr("المبلغ", "Amount"), text: $amountText).keyboardType(.numberPad)
+            TextField(tr("المصرف", "Bank"), text: $row.bank)
+            TextField("IBAN", text: $row.iban).textInputAutocapitalization(.characters).autocorrectionDisabled()
+            TextField("SWIFT", text: $row.bic).textInputAutocapitalization(.characters).autocorrectionDisabled()
+            if let error { Text(error).foregroundStyle(.red) }
+        }
+        .navigationTitle(tr("تعديل الحوالة", "Edit payment"))
+        .toolbar { ToolbarItem(placement: .confirmationAction) {
+            Button(tr("تطبيق", "Apply")) {
+                do {
+                    guard let value = ArabicText.number(from: amountText), value > 0, value <= 999_999_999_999_999,
+                          value.rounded() == value else { throw BankCSVLibrary.error(tr("راجع مبلغ الحوالة بالدينار.", "Check the amount in dinars.")) }
+                    row.amount = Int64(value)
+                    row.iban = ArabicText.latinDigits(row.iban).uppercased().filter { !$0.isWhitespace && $0 != "-" }
+                    row.bic = row.bic.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                    try row.validate(); save(row); dismiss()
+                } catch { self.error = error.localizedDescription }
+            }
+        } }
     }
 }

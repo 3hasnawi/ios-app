@@ -692,7 +692,7 @@ import CoreText
             try XLSXWriter.write(table, to: xlsx)
             let payments = try BankCSVWorkbook.read(xlsx)
             let files = try BankCSVWorkbook.files(payments, payer: "جهة تجريبية", account: iban, information: "بيان تجريبي", date: exportMidnight)
-            let csv = String(decoding: files["TEST-20261202.csv"] ?? Data(), as: UTF8.self)
+            let csv = String(decoding: files["مصرف تجريبي - TEST.csv"] ?? Data(), as: UTF8.self)
             try check(payments.count == 2 && files.count == 1 && csv.components(separatedBy: "\r\n").count == 3 && csv.hasSuffix("|بيان تجريبي|SLEV"),
                       "import the beneficiary workbook and export CSV by bank")
         }

@@ -1112,3 +1112,29 @@ func TestTaxMonthsMergeByPeriod(t *testing.T) {
 		t.Fatal("different snapshots for one month require conflict resolution")
 	}
 }
+
+func TestNamedCSVBackup(t *testing.T) {
+	const key = "bankCSVNamedBatchesV1"
+	payments := []Object{{"beneficiary": "جهة أ", "amount": 2300}, {"beneficiary": "جهة ب", "amount": 1400}}
+	batch := Object{"id": "00000000-0000-4000-8000-000000000001", "name": "دفعة اختبار", "rows": payments}
+	for _, batches := range [][]Object{{batch}, {}} {
+		db, err := openIndex(filepath.Join(t.TempDir(), "csv"))
+		must(err)
+		defer db.close()
+		data := encode(Object{"version": 1, "batches": batches})
+		archiveIndex(db, fixtureSettings(t, nil, map[string][]byte{key: plistData(data)}))
+		path := filepath.Join(t.TempDir(), "backup.zip")
+		render(db, path)
+		file, err := zip.OpenReader(path)
+		must(err)
+		defer file.Close()
+		var manifest Object
+		must(decode(readEntry(&file.Reader, "manifest.json", 1<<20), &manifest))
+		var settings map[string][]byte
+		must(decode(readEntry(&file.Reader, "settings.json", 1<<20), &settings))
+		if number(manifest["contentVersion"]) != 13 || number(manifest["csvBatchCount"]) != len(batches) ||
+			!bytes.Equal(readPlist(settings[key]).([]byte), data) {
+			t.Fatal("named CSV batch order, contents or explicit deletion changed")
+		}
+	}
+}
