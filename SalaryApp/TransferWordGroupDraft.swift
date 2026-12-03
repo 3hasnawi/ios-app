@@ -77,7 +77,7 @@ nonisolated enum TransferWordGroupDraft {
         guard committee.count == 3 else { return [] }
         let signatureDates = (dates?.count == 3 ? dates : nil) ?? [date, date, date]
         guard adaptivePDF else { return committee.enumerated().map { $0.element + "\n" + signatureDates[$0.offset] } }
-        let names = committee.map { $0.replacingOccurrences(of: "ـ", with: "").split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+        let names = committee.map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
         return [
             "معاون مدير تدقيق\n\(names[0])\nالمصروفات\n\(signatureDates[0])",
             "العميد\n\(names[1])\nمدير الحسابات\n\(signatureDates[1])",

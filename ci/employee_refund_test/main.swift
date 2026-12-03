@@ -131,7 +131,8 @@ precondition(EmployeeRefund.payrollBIC(details: ["الرفرنس":"0", "Receiver
 // يوم مميز للتحقق من بقائه في CSV وترك خانته للكتابة اليدوية في الكتاب.
 let refundDay = Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 27, hour: 12))!
 var signers = RefundLetterSettings()
-signers.first = "العضو الأول"
+let elongatedName = "حــــامد تجريبي"
+signers.first = elongatedName
 signers.second = "العضو الثاني"
 signers.third = "العضو الثالث"
 // قد تحمل الدفعة المؤرشفة فقرة نسخ مختلفة في كل كتاب، أو في القالب الموروث.
@@ -163,6 +164,7 @@ for (groups, settings) in [(raf.groups, letters.rafidain), (other, letters.other
     precondition(reference.text.components(separatedBy: "\n").first == "العدد: ١\u{200F}/٢٢/ح/")
     guard case .table(let committee) = letter[letter.count - 2] else { fatalError("Missing signatures") }
     precondition(committee.rows[0].count == 3 && committee.rows[0].allSatisfy { $0.hasSuffix(" / ١١ / ٢٠٢٦") })
+    precondition(committee.rows[0][0].components(separatedBy: "\n")[1] == elongatedName)
     precondition(copies.text == expectedCopies)
 }
 let codes = ["RSHD", "OTHR", "BANK", "TEST"]
