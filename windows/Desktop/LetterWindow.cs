@@ -19,7 +19,7 @@ internal sealed class LetterWindow:Window
     readonly Dictionary<string,int> sizes;
     bool kashidaChanged;
     readonly ToggleButton bold=new(){Content="B",FontWeight=FontWeights.Bold,FontSize=18,Width=42,MinHeight=36,ToolTip="خط عريض للمتن",HorizontalContentAlignment=HorizontalAlignment.Center};
-    readonly WebView2CompositionControl viewer=new(){Margin=new Thickness(8)};
+    readonly WebView2CompositionControl viewer=new();
     readonly CancellationTokenSource lifetime=new();
     readonly string previewFolder=Path.Combine(Path.GetTempPath(),"AnbarPayroll",Guid.NewGuid().ToString("N"));
     Uri? previewUri;
@@ -44,29 +44,30 @@ internal sealed class LetterWindow:Window
         SetResourceReference(StyleProperty,typeof(Window));
         error.SetResourceReference(TextBlock.ForegroundProperty,"SystemFillColorCriticalBrush");
         render=preview;initial=template;sizes=new(template.FontSizes??[]);Title="قالب الكتاب";Width=Math.Min(1240,SystemParameters.WorkArea.Width);Height=Math.Min(860,SystemParameters.WorkArea.Height);MinHeight=450;MinWidth=Math.Min(740,SystemParameters.WorkArea.Width);WindowStartupLocation=WindowStartupLocation.CenterOwner;FlowDirection=FlowDirection.RightToLeft;
-        var root=new DockPanel();Content=root;
-        var actions=new Grid{Margin=new Thickness(12,6,12,6)};
-        actions.ColumnDefinitions.Add(new ColumnDefinition());
-        actions.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
-        actions.ColumnDefinitions.Add(new ColumnDefinition());
-        AutomationProperties.SetName(sectionPicker,"أقسام القالب");
-        Grid.SetColumn(sectionPicker,1);actions.Children.Add(sectionPicker);
-        DockPanel.SetDock(actions,Dock.Top);root.Children.Add(actions);
+        var workspace=new Grid{FlowDirection=FlowDirection.LeftToRight};
+        Content=workspace;
+        workspace.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(3,GridUnitType.Star)});
+        workspace.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(5)});
+        workspace.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(2,GridUnitType.Star),MinWidth=282});
+
+        var tools=new DockPanel{FlowDirection=FlowDirection.RightToLeft};
+        Grid.SetColumn(tools,2);workspace.Children.Add(tools);
+        var actions=new WrapPanel{Margin=new Thickness(20,6,20,6)};
+        DockPanel.SetDock(actions,Dock.Top);tools.Children.Add(actions);
         var save=MainWindow.ButtonFor("حفظ",()=>{
             try{error.Text="";var t=Read();validate(t);Result=t;DialogResult=true;}
             catch(Exception ex){error.Text=ex.Message;}
         },FluentIcons.Save,true);
-        save.HorizontalAlignment=HorizontalAlignment.Right;actions.Children.Add(save);
-        var secondary=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Left};
-        secondary.Children.Add(MainWindow.ButtonFor("إلغاء",()=>DialogResult=false));
-        Grid.SetColumn(secondary,2);actions.Children.Add(secondary);
-        error.Margin=new Thickness(16,4,16,6);DockPanel.SetDock(error,Dock.Bottom);root.Children.Add(error);
+        actions.Children.Add(save);
+        AutomationProperties.SetName(sectionPicker,"أقسام القالب");
+        sectionPicker.Margin=new Thickness(6,0,6,0);
+        actions.Children.Add(sectionPicker);
+        actions.Children.Add(MainWindow.ButtonFor("إلغاء",()=>DialogResult=false));
+        error.Margin=new Thickness(20,4,20,6);DockPanel.SetDock(error,Dock.Bottom);tools.Children.Add(error);
         var content=new StackPanel{Margin=new Thickness(20,4,20,16)};
         content.Children.Add(sectionHost);scroll.Content=content;
-        var workspace=new Grid{FlowDirection=FlowDirection.LeftToRight};
-        workspace.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(3,GridUnitType.Star)});
-        workspace.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(5)});
-        workspace.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(2,GridUnitType.Star),MinWidth=282});
+        tools.Children.Add(scroll);
+
         var canvas=new DockPanel();
         canvas.SetResourceReference(Panel.BackgroundProperty,"DeskLine");
         previewStatus.FlowDirection=FlowDirection.RightToLeft;DockPanel.SetDock(previewStatus,Dock.Top);
@@ -75,7 +76,6 @@ internal sealed class LetterWindow:Window
         workspace.Children.Add(canvas);
         var splitter=new GridSplitter{Width=5,HorizontalAlignment=HorizontalAlignment.Stretch,ResizeDirection=GridResizeDirection.Columns};
         Grid.SetColumn(splitter,1);workspace.Children.Add(splitter);
-        scroll.FlowDirection=FlowDirection.RightToLeft;Grid.SetColumn(scroll,2);workspace.Children.Add(scroll);root.Children.Add(workspace);
         sectionPicker.SelectionChanged+=(_,_)=>{if(sectionPicker.SelectedIndex>=0){sectionHost.Content=pages[sectionPicker.SelectedIndex];scroll.ScrollToTop();}};
         page=pages[0];
         bool refund=kind=="refund";
@@ -155,6 +155,7 @@ internal sealed class LetterWindow:Window
         if(rendering || !IsLoaded)return;
         using var job=new CancellationTokenSource();
         pending=job;rendering=true;
+        previewStatus.Visibility=Visibility.Visible;
         previewStatus.Text="جارٍ تحديث الكتاب…";
         try{
             var template=Read();
@@ -184,7 +185,7 @@ internal sealed class LetterWindow:Window
             token.ThrowIfCancellationRequested();
             viewer.Visibility=Visibility.Visible;
             DocumentVisible=true;
-            previewStatus.Text="";
+            previewStatus.Visibility=Visibility.Collapsed;
             DeletePreviewFiles(next.LocalPath);
         }catch(Exception ex){
             if(!job.IsCancellationRequested){
