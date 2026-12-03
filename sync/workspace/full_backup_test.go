@@ -358,8 +358,16 @@ func TestNativeBackupHandoffAndRecovery(t *testing.T) {
 	server := &backupGraph{mockDrive: &mockDrive{blobs: map[string][]byte{}}}
 	sender := Request{Token: "test", Dir: t.TempDir(), Stamp: "local", Action: "native-poll"}
 	call := func(r Request) Result { t.Helper(); return runWith(r, server.open) }
-	if call(sender).Status != "idle" || server.marker {
-		t.Fatal("empty poll created cloud state")
+	for _, rejected := range []Request{sender, {Token: "test", Dir: sender.Dir, Action: "native-upload", Automatic: true},
+		{Token: "test", Dir: sender.Dir, Action: "native-download", Automatic: true}} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Fatal("automatic OneDrive request accepted")
+				}
+			}()
+			runWith(rejected, func(string) *drive { t.Fatal("automatic request contacted OneDrive"); return nil })
+		}()
 	}
 	data := []byte("fictional snapshot")
 	sender.Action, sender.SHA, sender.Size = "native-upload", sum(data), int64(len(data))
@@ -398,25 +406,5 @@ func TestNativeBackupHandoffAndRecovery(t *testing.T) {
 	if call(phone).Status != "imported" || call(phone).Status != "imported" {
 		t.Fatal("restore acknowledgement could not be replayed")
 	}
-	phone.Action = "native-poll"
-	if call(phone).Status != "idle" {
-		t.Fatal("finished restore triggered another transfer")
-	}
-	phone.Stamp = "local change"
-	if call(phone).Status != "push" {
-		t.Fatal("missed outgoing change")
-	}
-	next := sender
-	next.Action = "native-upload"
-	next.NativePlan = call(next).Plan
-	server.names[next.NativePlan.Name] = id
-	next.Action = "native-finish"
-	call(next)
-	if call(phone).Status != "review" {
-		t.Fatal("concurrent edits were not flagged")
-	}
-	phone.Stamp = "installed"
-	if call(phone).Status != "pull" {
-		t.Fatal("missed incoming change")
-	}
+
 }

@@ -905,7 +905,6 @@ final class BackupManager {
     }
 
     func markChanged() {
-        DriveTransfer.shared.localChange()
         UserDefaults.standard.set(Date(), forKey: Self.changedKey)
         version += 1
     }
@@ -1752,14 +1751,6 @@ struct BackupView: View {
             }
             .disabled(manager.isWorking || manager.pendingRestore != nil || WorkspaceSync.shared.busy)
             if DriveTransfer.shared.visible { DriveTransferStatus() }
-            Section {
-                Toggle(tr("المزامنة التلقائية مع OneDrive", "Automatic OneDrive sync"), isOn: Binding(
-                    get: { DriveTransfer.shared.automaticEnabled }, set: { DriveTransfer.shared.setAutomatic($0) }))
-                    .accessibilityIdentifier("backgroundOneDriveSync")
-            } footer: {
-                Text(tr("تبدأ بعد أول رفع أو استرجاع ناجح. إذا تغيّرت النسختان معاً، تختار أنت اتجاه النقل.",
-                        "Starts after the first successful upload or restore. If both copies change, you choose the transfer direction."))
-            }
             archiveDetails
         }
         .task { await manager.measureExistingDataIfNeeded() }

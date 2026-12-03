@@ -93,6 +93,7 @@ func sameIndex(a, b *index) bool {
 // Every active device retains its last acknowledged common ancestor until its local commit succeeds.
 
 func runWith(r Request, openDrive func(string) *drive) Result {
+	check(!r.Automatic && r.Action != "native-poll", "اختر رفع النسخة أو استرجاعها يدوياً.")
 	check(filepath.IsAbs(r.Dir), "Missing workspace directory")
 	must(os.MkdirAll(r.Dir, 0700))
 	if r.Action == "note" {
@@ -161,12 +162,9 @@ func runWith(r Request, openDrive func(string) *drive) Result {
 	}()
 	g := openDrive(r.Token)
 	check(!bound || s.Folder == g.folder, "هذا الجهاز مرتبط بحساب OneDrive آخر. استخدم الحساب المرتبط.")
-	readOnly := r.Action == "native-download" || r.Action == "native-received" || r.Action == "native-poll" || r.Action == "backup-download" || r.Action == "preview" || r.Action == "history"
+	readOnly := r.Action == "native-download" || r.Action == "native-received" || r.Action == "backup-download" || r.Action == "preview" || r.Action == "history"
 	h := g.marker(!bound && !readOnly)
 	if !bound && readOnly && h.ID == "" {
-		if r.Action == "native-poll" {
-			return Result{Status: "idle"}
-		}
 		if r.Action == "history" {
 			return Result{Status: "history"}
 		}
@@ -190,7 +188,7 @@ func runWith(r Request, openDrive func(string) *drive) Result {
 		g.flushNotes(r.Dir)
 	}
 	switch r.Action {
-	case "native-upload", "native-download", "native-finish", "native-received", "native-poll":
+	case "native-upload", "native-download", "native-finish", "native-received":
 		return nativeBackup(r, g, h, &s, stateFile)
 	}
 	if r.Action == "backup-upload" {

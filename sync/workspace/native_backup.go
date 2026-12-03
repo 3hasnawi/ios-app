@@ -23,25 +23,9 @@ type nativePlan struct {
 
 func nativeBackup(r Request, g *drive, h head, s *checkpoint, stateFile string) Result {
 	switch r.Action {
-	case "native-poll":
-		// تبدأ المتابعة بعد أول تبادل مؤكد بين الجهازين فقط.
-		status := "idle"
-		if s.Base != "" {
-			local, remote := s.Stamp != r.Stamp, s.Base != h.Hash
-			switch {
-			case local && remote:
-				status = "review"
-			case remote:
-				status = "pull"
-			case local:
-				status = "push"
-			}
-		}
-		return Result{Status: status, Head: h.Hash}
 	case "native-upload", "native-download":
 		p := &nativePlan{Folder: g.folder, Marker: h.ID, ETag: h.ETag, Previous: h.Hash, Generation: h.Generation, At: time.Now().UnixMilli()}
 		if r.Action == "native-upload" {
-			check(!r.Automatic || (s.Base != "" && s.Base == h.Hash && h.Hash == r.Head), errRace.Error())
 			check(validHash(r.SHA) && r.Size > 0, "Invalid backup digest")
 			p.Name = "payroll-backup-" + backupID() + ".zip"
 			p.SHA, p.Size = r.SHA, r.Size
@@ -51,7 +35,7 @@ func nativeBackup(r Request, g *drive, h head, s *checkpoint, stateFile string) 
 			must(decode(b, &session))
 			p.URL = session.UploadURL
 		} else {
-			check(h.Hash == r.Head && (!r.Automatic || r.Stamp == s.Stamp), errRace.Error())
+			check(h.Hash == r.Head, errRace.Error())
 			g.requireRetainedBackup(h, r.Revision)
 			idx := g.indexFor(r.Revision)
 			if idx.Format != 2 {

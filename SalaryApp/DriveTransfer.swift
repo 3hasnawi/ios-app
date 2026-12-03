@@ -18,7 +18,9 @@ struct DriveTransferPlan: Codable {
 private struct DriveJob: Codable {
     enum Step: String, Codable { case prepare, transfer, publish, verify, install, ack }
     var id = UUID()
-    var upload, automatic: Bool
+    var upload: Bool
+    // لتمييز العمليات التلقائية من النسخة التجريبية عند قراءة السجل القديم.
+    var automatic: Bool? = nil
     var head, revision, stamp: String
     var step: Step = .prepare
     var plan: DriveTransferPlan?
@@ -41,19 +43,16 @@ final class DriveTransfer: NSObject, @preconcurrency URLSessionDownloadDelegate,
     var visible: Bool { hasJob || state.stage == .done || state.stage == .failed || state.stage == .review }
     var message: String? { storageError ?? job?.error }
     var review: Bool { job?.needsReview == true }
-    private(set) var automaticEnabled = UserDefaults.standard.bool(forKey: "oneDriveBackgroundSync")
     var canDiscard: Bool { job?.error != nil && !pumping }
     private var storageError: String?
     @ObservationIgnored private var pumping = false
     @ObservationIgnored private var repeatPump = false
-    @ObservationIgnored private var polling = false
     @ObservationIgnored var backgroundCompletion: (() -> Void)?
     @ObservationIgnored private var activity: Activity<TransferActivityState>?
     @ObservationIgnored private var activityTail: Task<Void, Never>?
     @ObservationIgnored private var lastActivityUpdate = Date.distantPast
     @ObservationIgnored private var usedResumeTask: Int?
     @ObservationIgnored private var networkMonitor: NWPathMonitor?
-    @ObservationIgnored private var pendingLocalCheck: Task<Void, Never>?
     @ObservationIgnored private var files = FileManager.default
     private var root: URL { URL.applicationSupportDirectory.appendingPathComponent("OneDriveTransfer", isDirectory: true) }
     private var journal: URL { root.appendingPathComponent("operation.json") }
@@ -69,12 +68,24 @@ final class DriveTransfer: NSObject, @preconcurrency URLSessionDownloadDelegate,
 
     override init() {
         super.init()
+        UserDefaults.standard.removeObject(forKey: "oneDriveBackgroundSync")
         reconnectJournal()
     }
     private func reconnectJournal() {
         guard job == nil, files.fileExists(atPath: journal.path) else { return }
         do {
             let saved = try JSONDecoder().decode(DriveJob.self, from: Data(contentsOf: journal))
+            if saved.automatic == true {
+                try clear(saved)
+                storageError = nil
+                Task {
+                    for task in await session.allTasks where task.taskDescription == saved.id.uuidString { task.cancel() }
+                    for activity in Activity<TransferActivityState>.activities where activity.attributes.id == saved.id {
+                        await activity.end(nil, dismissalPolicy: .immediate)
+                    }
+                }
+                return
+            }
             job = saved
             storageError = nil
             attachActivity(saved)
@@ -89,7 +100,7 @@ final class DriveTransfer: NSObject, @preconcurrency URLSessionDownloadDelegate,
         root.appendingPathComponent(j.id.uuidString, isDirectory: true).appendingPathComponent(name)
     }
     private func attachActivity(_ j: DriveJob) {
-        let attrs = TransferActivityState(id: j.id, operation: j.automatic ? .sync : j.upload ? .upload : .download,
+        let attrs = TransferActivityState(id: j.id, operation: j.upload ? .upload : .download,
                                          english: AppSettings.isEnglish)
         title = attrs.title
         activity = Activity.activities.first { $0.attributes.id == j.id && ($0.activityState == .active || $0.activityState == .stale) }
@@ -113,11 +124,10 @@ final class DriveTransfer: NSObject, @preconcurrency URLSessionDownloadDelegate,
         if stage == .failed || stage == .done { self.activity = nil }
     }
 
-    func start(upload: Bool, head: String, revision: String, automatic: Bool, expected: String? = nil) async throws {
+    func start(upload: Bool, head: String, revision: String) async throws {
         guard !hasJob, BackupManager.shared.workSyncAvailable else { throw BackupError.sourceChanged }
         let stamp = BackupManager.shared.workSyncStamp
-        guard expected == nil || expected == stamp else { throw BackupError.sourceChanged }
-        let j = DriveJob(upload: upload, automatic: automatic, head: head, revision: revision, stamp: stamp)
+        let j = DriveJob(upload: upload, head: head, revision: revision, stamp: stamp)
         try files.createDirectory(at: file(j, "backup.zip").deletingLastPathComponent(), withIntermediateDirectories: true,
                                   attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
         var dir = root
@@ -157,6 +167,7 @@ final class DriveTransfer: NSObject, @preconcurrency URLSessionDownloadDelegate,
     private func clear(_ j: DriveJob) throws {
         try files.removeItem(at: journal)
         job = nil
+        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.refreshID)
         try? files.removeItem(at: file(j, "backup.zip").deletingLastPathComponent())
     }
     private func fail(_ error: Error) {
@@ -226,7 +237,7 @@ final class DriveTransfer: NSObject, @preconcurrency URLSessionDownloadDelegate,
         case .prepare:
             _ = try await SharedModel.ensureReady()
             display(.preparing)
-            var args: [String: Any] = ["head": j.head, "stamp": j.stamp, "automatic": j.automatic, "revision": j.revision]
+            var args: [String: Any] = ["head": j.head, "stamp": j.stamp, "revision": j.revision]
             if j.upload {
                 guard store.workSyncAvailable else { display(.waiting); return false }
                 guard j.stamp == store.workSyncStamp else { return try changed() }
@@ -336,7 +347,6 @@ final class DriveTransfer: NSObject, @preconcurrency URLSessionDownloadDelegate,
         try clear(j)
         if !j.upload {
             WorkspaceSync.shared.points = []
-            if j.revision != j.head && automaticEnabled { setAutomatic(false) }
         }
         display(.done)
         WorkspaceSync.shared.status = title + " · " + state.stage.label(english: AppSettings.isEnglish)
@@ -344,7 +354,6 @@ final class DriveTransfer: NSObject, @preconcurrency URLSessionDownloadDelegate,
             try? await Task.sleep(for: .seconds(5))
             if job == nil, state.stage == .done {
                 state = .init(stage: .preparing)
-                if automaticEnabled { await checkChanges() }
             }
         }
     }
@@ -448,7 +457,7 @@ final class DriveTransfer: NSObject, @preconcurrency URLSessionDownloadDelegate,
     func registerRefresh() {
         BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.refreshID, using: .main) { task in
             Task { @MainActor in
-                let work = Task { await self.checkChanges() }
+                let work = Task { await self.resume() }
                 task.expirationHandler = { work.cancel() }
                 await work.value
                 self.schedule()
@@ -456,14 +465,6 @@ final class DriveTransfer: NSObject, @preconcurrency URLSessionDownloadDelegate,
             }
         }
         schedule()
-    }
-    func localChange() {
-        guard automaticEnabled else { return }
-        pendingLocalCheck?.cancel()
-        pendingLocalCheck = Task {
-            do { try await Task.sleep(for: .seconds(8)) } catch { return }
-            if !hasJob { await checkChanges() }
-        }
     }
     private func waitForNetwork() {
         display(.network)
@@ -481,41 +482,17 @@ final class DriveTransfer: NSObject, @preconcurrency URLSessionDownloadDelegate,
         }
         monitor.start(queue: DispatchQueue(label: "oneDrive.connectivity"))
     }
-    func setAutomatic(_ enabled: Bool) {
-        automaticEnabled = enabled
-        UserDefaults.standard.set(enabled, forKey: "oneDriveBackgroundSync")
-        if enabled { schedule(); Task { await checkChanges() } }
-        else { BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.refreshID) }
-    }
     func schedule() {
-        guard automaticEnabled || hasJob else { return }
+        guard let job, job.error == nil else {
+            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.refreshID)
+            return
+        }
         let request = BGProcessingTaskRequest(identifier: Self.refreshID)
         request.requiresNetworkConnectivity = true
         request.earliestBeginDate = Date().addingTimeInterval(15 * 60)
         try? BGTaskScheduler.shared.submit(request)
     }
-    func checkChanges() async {
-        if hasJob { await resume(); return }
-        let cloud = WorkspaceSync.shared, store = BackupManager.shared
-        guard automaticEnabled, cloud.linked, !cloud.busy, !polling, store.workSyncAvailable else { return }
-        polling = true
-        defer { polling = false }
-        do {
-            _ = try await SharedModel.ensureReady()
-            let stamp = store.workSyncStamp
-            let reply = try await cloud.driveCall("native-poll", fields: ["stamp": stamp])
-            guard !Task.isCancelled, automaticEnabled, !cloud.busy, let head = reply.head else { return }
-            if reply.status == "push" || reply.status == "pull" {
-                try await start(upload: reply.status == "push", head: head, revision: head, automatic: true, expected: stamp)
-            } else if reply.status == "idle", state.stage == .review {
-                state = .init(stage: .preparing)
-            } else if reply.status == "review" {
-                cloud.status = tr("تغيّر الجهاز ونسخة OneDrive معاً. راجع النسختين واختر اتجاه النقل.", "Both copies changed. Review them and choose a transfer direction.")
-                title = tr("مراجعة المزامنة", "Review sync")
-                display(.review)
-            }
-        } catch { cloud.status = error.localizedDescription }
-    }
+
 }
 
 final class DriveAppDelegate: NSObject, UIApplicationDelegate {
@@ -546,7 +523,6 @@ struct DriveTransferStatus: View {
                 if let value = drive.state.fraction { Text(value, format: .percent).monospacedDigit() }
             }
             if let message = drive.message { Text(message).font(.footnote) }
-            if drive.state.stage == .review && !drive.hasJob { Text(WorkspaceSync.shared.status).font(.footnote) }
             if drive.review {
                 Button(tr("مراجعة الاسترجاع", "Review restore")) { confirming = true }
             } else if drive.message != nil || drive.state.stage == .waiting {

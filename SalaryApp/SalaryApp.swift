@@ -47,17 +47,17 @@ struct SalaryApp: App {
                     }
             }
                 .task(id: scenePhase) {
-                    if scenePhase == .active { await drive.checkChanges() }
+                    if scenePhase == .active { await drive.resume() }
                     else if scenePhase == .background { drive.schedule() }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
-                    Task { await drive.checkChanges() }
+                    Task { await drive.resume() }
                 }
                 .onChange(of: AppLock.shared.pendingForegroundCheck) { _, pending in
                     if !pending { Task { await drive.resume() } }
                 }
                 .onChange(of: AppLock.shared.isLocked) { _, locked in
-                    if !locked { Task { await drive.checkChanges() } }
+                    if !locked { Task { await drive.resume() } }
                 }
                 .environment(\.layoutDirection, language == AppLanguage.english.rawValue ? .leftToRight : .rightToLeft)
                 .environment(\.locale, AppSettings.locale)

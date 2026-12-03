@@ -57,8 +57,8 @@ final class WorkspaceSync {
                 let reply = try await driveCall("history")
                 points = reply.points ?? []; historyHead = reply.head ?? ""
                 status = points.isEmpty ? tr("لا توجد نسخة محفوظة على OneDrive.", "No backup saved on OneDrive.") : tr("اختر النسخة المراد استيرادها.", "Choose a backup to restore.")
-            } else {
-                try await DriveTransfer.shared.start(upload: action == "backup-upload", head: historyHead, revision: point?.id ?? "", automatic: false)
+            } else if action == "backup-upload" || (action == "backup-download" && point != nil) {
+                try await DriveTransfer.shared.start(upload: action == "backup-upload", head: historyHead, revision: point?.id ?? "")
             }
         } catch { show(error) }
     }
