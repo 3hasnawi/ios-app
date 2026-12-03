@@ -33,6 +33,8 @@ rules = [
     section("TransferAccountLinks", "nonisolated enum TransferAccountLinks"),
     section("TransferLetterEntityLinks", "nonisolated enum TransferLetterEntityLinks"),
     section("TransferBookCoverage", "nonisolated struct TransferBookCoverage"),
+    section("BankReconciliation", "nonisolated struct MobileTaxMonth", "    static func validate") + "}",
+    section("MonthlyTransferApproval", "nonisolated struct MonthlyTransferApproval", "    @MainActor static func change") + "}",
 ]
 with tempfile.TemporaryDirectory() as tmp:
     directory = Path(tmp)

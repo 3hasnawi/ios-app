@@ -2,6 +2,16 @@ import SwiftUI
 import SwiftData
 import PDFKit
 
+@MainActor enum ReviewedTreasuryLetter {
+    struct Copy {
+        let key: BankStatementCache.Key
+        let payer: String
+        let settings, references: Data
+        let items: Set<String>
+        let pdf: Data
+    }
+    static var recent: [String: Copy] = [:]
+}
 struct TreasuryLetterView: View {
     enum Kind { case guarantee, schools }
     let kind: Kind
@@ -317,6 +327,11 @@ struct TreasuryLetterView: View {
                     temporary = url
                     guard !Task.isCancelled, key == loadKey, payerSnapshot == payerIBAN, accountSnapshot == beneficiaryIBAN, customizationData == settings,
                           !BackupManager.shared.isWorking, !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting else { throw TreasuryLetterRules.Failure.sourceChanged }
+                    if let month {
+                        ReviewedTreasuryLetter.recent[templateID] = .init(key: bankCache.key(for: month), payer: payerSnapshot,
+                            settings: settings, references: referenceData, items: Set(kind == .schools ? [firstItem, secondItem] : [firstItem]),
+                            pdf: try Data(contentsOf: url))
+                    }
                     previewRevision = previewKey; preview = url; temporary = nil
                 } catch {
                     if let temporary { try? FileManager.default.removeItem(at: temporary.deletingLastPathComponent()) }

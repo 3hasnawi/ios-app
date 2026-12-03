@@ -1,0 +1,86 @@
+import Foundation
+import SwiftData
+
+extension MonthlyTransferApproval {
+    /// Capture output from the same renderers used by preview, before committing the approval.
+    @MainActor static func capture(month: PayrollMonth, figures: TransferLetterFigures, report: TransferBookCoverage,
+                                  revision: TransferDraftRevision, entities: [TransferEntity], batch: ContractTransferBatch?,
+                                  links: Data, library: Data, date: Date) async throws -> ([File], [String]) {
+        let container = SharedModel.container
+        let styles = try revision.customization.isEmpty ? TransferLetterCustomizationStore() :
+            JSONDecoder().decode(TransferLetterCustomizationStore.self, from: revision.customization)
+        let names = Set(report.rows.filter { $0.current > 0 }.flatMap(\.books))
+        var files: [File] = []
+        var failures: [String] = []
+        func collect(_ title: String, _ make: () async throws -> [URL]) async throws {
+            do {
+                let urls = try await make()
+                defer { for dir in Set(urls.map { $0.deletingLastPathComponent() }) { try? FileManager.default.removeItem(at: dir) } }
+                let group = try urls.enumerated().map { index, url in
+                    File(title: index > 0 && url.pathExtension == "pdf" ? title + " - " + url.deletingPathExtension().lastPathComponent : title,
+                         ext: url.pathExtension.lowercased(), data: try Data(contentsOf: url))
+                }
+                files += group
+            } catch is CancellationError { throw CancellationError() }
+            catch { failures.append(title + " · " + error.localizedDescription) }
+            try Task.checkCancellation()
+        }
+        if let batch {
+            for destination in ContractTransferDestination.all(batch, .current) {
+                try await collect(destination.title(batch, .current)) {
+                    try await Task.detached {
+                        try ContractTransferExport.files(batch: batch, phase: .current, destination: destination,
+                            references: revision.references, customization: revision.customization, font: revision.boldFont, date: date)
+                    }.value
+                }
+            }
+        }
+        let individual = try batch == nil ? TransferBookCoverage.individualBooks(entities, revision: revision, saved: links) : [:]
+        var targets = TransferLetterDraftKind.allCases.map { ($0.rawValue, $0.title, Optional($0)) }
+        targets.append(("food_company", tr("شركة عراق الجوال", "Iraq Al-Jawwal Company"), nil))
+        for (id, title, kind) in targets where names.contains(title) {
+            if batch != nil && (kind?.requiresEntity == true || [.rafidain, .otherBanks, .contracts].contains(kind)) { continue }
+            let entity = entities.first { individual[$0.id]?.contains(title) == true }
+            try await collect(title) {
+                try await Task.detached {
+                    var plan: TransferIndividualPlan?
+                    var cash: TransferCashList?
+                    if let kind, kind.requiresEntity {
+                        guard let entity else { throw TransferWordDraftGenerator.Failure.incomplete }
+                        let rows = try await ReportEngine(modelContainer: container).rows(for: entity.group)
+                        let type: TransferIndividualPlan.Kind = switch kind {
+                        case .ramadi: .ramadi
+                        case .housing: .housing
+                        case .water: .water
+                        default: .rafidainAnbar
+                        }
+                        plan = try TransferIndividualPlan(kind: type, group: entity.group, rows: rows, missingAmounts: entity.missingAmounts)
+                    } else if kind == .cash { cash = try await TransferCashListEngine(modelContainer: container).list(month: figures.month) }
+                    let result = try TransferWordDraftGenerator.make(bookID: id, figures: figures, entities: entities, entity: entity,
+                        individualPlan: plan, cashList: cash, references: revision.references, accountLinks: revision.payrollLinks,
+                        payerName: revision.payerName, payerIBAN: revision.payerIBAN, customization: styles.effective(for: id),
+                        sakkalBold: revision.boldFont.isEmpty ? nil : revision.boldFont, adaptivePDF: true, valueDate: date)
+                    return [result.letter] + (result.csv.map { [$0] } ?? [])
+                }.value
+            }
+        }
+        for template in try CustomTransferTemplate.decode(library) where template.transferLink != nil && names.contains(template.title) {
+            try await collect(template.title) {
+                [try await CustomLetterDocument.make(template, month: month, monthName: figures.month, phase: .current)]
+            }
+        }
+        for id in ["treasury_guarantee", "treasury_schools"] {
+            let rows = report.rows.filter { $0.id.hasPrefix(id + "|") && $0.current > 0 }
+            guard let title = rows.first?.books.first, let copy = ReviewedTreasuryLetter.recent[id],
+                  copy.key == BankStatementCache.shared.key(for: month), copy.payer == revision.payerIBAN,
+                  copy.settings == revision.customization, copy.references == revision.references,
+                  copy.items == Set(rows.map(\.title)) else { continue }
+            files.append(.init(title: title, ext: "pdf", data: copy.pdf))
+        }
+        let captured = Set(files.filter { $0.ext == "pdf" }.map(\.title))
+        for title in names.subtracting(captured).sorted() where !failures.contains(where: { $0.hasPrefix(title + " · ") }) {
+            failures.append(title + " · افتح معاينة الكتاب لحفظ ملفه مع الاعتماد.")
+        }
+        return (files, failures)
+    }
+}

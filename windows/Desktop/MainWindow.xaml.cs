@@ -820,7 +820,6 @@ public partial class MainWindow : Window
                     var group=Controls<ComboBox>(CanvasArea).Single(c=>AutomationProperties.GetName(c)=="المجموعة");
                     group.SelectedIndex=(int)SalaryDesktop.Core.TransferGroup.Rafidain;
                     UpdateLayout();
-                    var date=Controls<Label>(CanvasArea).Single(c=>AutomationProperties.GetName(c)=="تاريخ التحويل");
                     CheckBatchToolbar("CSV","معاينة كتاب المجموعة","تعديل الحساب وربط الجهة");
                     if(FindAction(TransferIcons,"معاينة كتاب المجموعة").Content is not CenteredIcon {Text:FluentIcons.Eye} ||
                         FindAction(TransferIcons,"تعديل الحساب وربط الجهة").Content is not CenteredIcon {Text:FluentIcons.Settings})
@@ -829,8 +828,8 @@ public partial class MainWindow : Window
                     if(transferTable.Parent is not Grid tableArea || transferTable.ActualWidth<tableArea.ActualWidth-3)
                         throw new InvalidDataException("جدول التحويلات لا يشغل مساحة العرض المتاحة.");
                     await Dispatcher.InvokeAsync(()=>UpdateLayout(),DispatcherPriority.ApplicationIdle);
-                    if(!date.IsVisible || !Equals(date.Content,"يوم التصدير تلقائياً"))
-                        throw new InvalidDataException("لم تظهر قاعدة تاريخ تصدير CSV.");
+                    if(Controls<Label>(CanvasArea).Any(c=>AutomationProperties.GetName(c)=="تاريخ التحويل"))
+                        throw new InvalidDataException("ظهر حقل التاريخ التلقائي داخل ملخص الدفعة.");
                     OpenKeyboardSearch();
                     CheckBackPosition(true);
                     if(!SearchIsOpen)throw new InvalidDataException("تعذّر فتح البحث من الدفعة.");

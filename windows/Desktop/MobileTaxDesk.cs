@@ -17,6 +17,11 @@ public partial class MainWindow
             var source=revision==null?null:await Task.Run(()=>store.Snapshot());
             if(!Current())return;
             var rows=A.MobileTaxLedger.Read(source?.SettingsPlists.GetValueOrDefault(A.BankReconciliation.SettingsKey));
+            var latest=MonthlyApproval.Read(source).Where(r=>r.Period>202611).GroupBy(r=>r.Period).Select(g=>g.Last()).ToArray();
+            foreach(var r in latest){
+                rows.Remove(r.Period);
+                if(r.CancelledAt==null && r.Tax!=null)rows.Add(r.Period,r.Tax);
+            }
             var keys=rows.Keys.ToArray();
             var selectable=keys;
             string Label(int key)=>A.SalaryTrust.MonthLabel(key/100,key%100);
@@ -31,7 +36,7 @@ public partial class MainWindow
                 var record=source.Months.FirstOrDefault(m=>m.Name==selected.Name);
                 bool missing=record==null || record.EmployeeCount==0 || (record.Summary!=null &&
                     !A.TemplateLetterPdf.Summary(source,selected.Name).Keys.Any(A.FoodContractReport.Applies));
-                monthStatus=missing?$"كشف عراق الجوال غير متوفر لشهر {selected.Name}.":$"لا يوجد قيد محفوظ لشهر {selected.Name}. يُثبّت المبلغ عند اعتماد المطابقة.";
+                monthStatus=missing?$"كشف عراق الجوال غير متوفر لشهر {selected.Name}.":$"لا يوجد قيد محفوظ لشهر {selected.Name}. يُثبّت المبلغ عند اعتماد الدفعة الشاملة.";
             }
             Statement? report=null;
             var preview=ButtonFor("معاينة الكشف",()=>{if(report!=null)new ReportWindow(report){Owner=this}.ShowDialog();},FluentIcons.Eye,true);
@@ -56,7 +61,7 @@ public partial class MainWindow
                 preview.IsEnabled=filtered.Length>0;
                 report=filtered.Length==0?null:new Statement(source==null?"قسم الحسابات":A.ReportSheet.HeaderFor(source),
                     [new Sheet(TaxName,$"أمانات ضريبية · شركة عراق الجوال · {Label(selectable[first])} – {Label(selectable[last])}",headers,display,8,0,ShowTotal:false)]){WideTable=true,WholeDinarAmounts=true};
-                info.Text=keys.Length==0?"لا توجد أشهر محفوظة. يُضاف مبلغ عراق الجوال بعد اعتماد مطابقة الشهر، ويمكن استيراد السجل السابق.":last<first?"اختر نهاية بعد بداية الفترة.":$"عدد الأشهر　{filtered.Length}";
+                info.Text=keys.Length==0?"لا توجد أشهر محفوظة. يُضاف مبلغ عراق الجوال بعد اعتماد الدفعة الشاملة للشهر، ويمكن استيراد السجل السابق.":last<first?"اختر نهاية بعد بداية الفترة.":$"عدد الأشهر　{filtered.Length}";
             }
             year.SelectionChanged+=(_,_)=>{
                 int y=year.SelectedIndex<=0?0:years[year.SelectedIndex-1];
@@ -69,6 +74,7 @@ public partial class MainWindow
             };
             start.SelectionChanged+=(_,_)=>Draw();end.SelectionChanged+=(_,_)=>Draw();
             var dock=new DockPanel();var top=Column(Bar(preview,import),FilterBar(("السنة",year,1),("من شهر",start,1),("إلى شهر",end,1)));
+            foreach(var r in latest.Where(r=>r.CancelledAt!=null && r.Tax!=null))top.Children.Add(Text(r.Month+" · بانتظار إعادة الاعتماد"));
             if(monthStatus.Length>0)top.Children.Add(Text(monthStatus,14));
             DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);DockPanel.SetDock(info,Dock.Bottom);dock.Children.Add(info);
             dock.Children.Add(grid);CanvasArea.Children.Add(dock);Draw();

@@ -438,7 +438,7 @@ struct BankReconciliationView: View {
             try BankReconciliation.checkLocked(before: before, after: ledger.periods)
             let key = MonthName.sortKey(value.month)
             if value.isConfirmed, !before.contains(where: { $0.id == value.id && $0.isConfirmed }),
-               key >= 202601, let foodTotal, !(ledger.taxMonths ?? []).contains(where: { $0.period == key }) {
+               (202601...202611).contains(key), let foodTotal, !(ledger.taxMonths ?? []).contains(where: { $0.period == key }) {
                 let snapshot = try MobileTaxMonth.fromFood(foodTotal, period: key, judicial: judicial)
                 try MobileTaxMonth.validate([snapshot])
                 ledger.taxMonths = (ledger.taxMonths ?? []) + [snapshot]

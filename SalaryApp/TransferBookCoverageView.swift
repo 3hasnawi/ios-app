@@ -32,6 +32,12 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
     let record: ContractTransferArchive.Record?
     let itemSummary: Data?
     @Binding var confirmations: [String: TransferBookCoverage.Discrepancy]
+    var approvalMonth: PayrollMonth?
+    @State private var preparing = false
+    @State private var proposal: MonthlyTransferApproval?
+    @State private var proposalInputs: Inputs?
+    @State private var approvalError: String?
+    @State private var confirmApproval = false
     var reviewAction: (() -> Void)? = nil
     var updateGroupTotals: (([TransferCategory: Double], Int) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
@@ -60,39 +66,94 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
                     let report = value.report
                     let net = report.required - report.covered
                     Section {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(tr("المطلوب حسب كشف البنك", "Required by bank statement")).font(.subheadline)
-                            Text(Money.format(report.required) + " " + tr("د.ع", "IQD"))
-                                .font(.title2.bold()).monospacedDigit()
-                        }.padding(.vertical, 4)
+                        metric(tr("المطلوب حسب كشف البنك", "Required by bank statement"), report.required)
                         metric(tr("الموزّع على الكتب", "Allocated to letters"), report.covered)
-                        Button(action: reviewAction) {
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack {
-                                    Text(tr("الفرق", "Difference"))
-                                    Spacer()
-                                    Text(net == 0 ? Money.format(0) : delta(net)).monospacedDigit()
-                                    Image(systemName: "chevron.forward").font(.caption)
-                                }
-                                if let difference = report.discrepancy, confirmations[month.name] == difference {
-                                    Text(tr("تم تأكيد الكتب مع الفرق", "Letters confirmed with differences")).font(.footnote)
-                                } else if net == 0 && report.discrepancy != nil {
-                                    Text(tr("توجد فروق بين البنود", "Individual items have differences")).font(.footnote)
-                                } else if !report.complete && net == 0 {
-                                    Text(tr("تحتاج المطابقة إلى مراجعة", "Review required")).font(.footnote)
-                                }
-                            }
-                            .fontWeight(.semibold)
-                            .foregroundStyle(report.complete ? Color.primary : Color.red)
-                        }.accessibilityHint(tr("فتح تفاصيل مطابقة الكتب", "Open letter coverage details"))
+                        HStack {
+                            Text(tr("الفرق", "Difference"))
+                            Text(net == 0 ? Money.format(0) : delta(net)).monospacedDigit()
+                            Spacer()
+                            if preparing { ProgressView() }
+                            else { ApprovalBadge(approved: false) { prepare(value) } }
+                        }
+                        if report.discrepancy != nil {
+                            Button(report.differenceNotice, action: reviewAction).font(.footnote.bold()).foregroundStyle(.red)
+                        } else {
+                            Button(tr("تفاصيل المطابقة", "Coverage details"), action: reviewAction).font(.footnote)
+                        }
+                        if let approvalError { Text(approvalError).foregroundStyle(.red) }
                     }
                 } else if let failure {
                     Text(failure).foregroundStyle(.red)
                 } else {
                     ProgressView().accessibilityLabel(tr("مطابقة مبالغ الكتب", "Checking letter amounts"))
                 }
+            }.alert("مراجعة اعتماد الدفعة", isPresented: $confirmApproval) {
+                Button("مراجعة") { proposal = nil; reviewAction() }
+                Button("اعتماد مع التنبيهات") { commit() }
+                Button("إلغاء", role: .cancel) { proposal = nil }
+            } message: {
+                if let proposal {
+                    Text(([proposal.report.discrepancy == nil ? "توجد ملاحظات تحتاج مراجعة." : proposal.report.differenceNotice] + proposal.warnings).joined(separator: "\n"))
+                }
             }.task(id: inputs) { await load() }
         } else { detail }
+    }
+
+    private func sourceMatches(_ source: Inputs, _ payroll: PayrollMonth) throws -> Bool {
+        let defaults = UserDefaults.standard
+        func data(_ key: String) -> Data { defaults.data(forKey: key) ?? Data() }
+        let r = source.revision
+        let held = try ContractTransferArchive.read(data(ContractTransferArchive.key)).activeRecord(for: payroll.name)
+        return source == inputs && BankStatementCache.shared.key(for: payroll) == source.key && source.itemSummary == payroll.itemSummaryData &&
+            source.record == held && source.links == data(TransferLetterEntityLinks.settingsKey) &&
+            source.library == data(CustomTransferTemplate.settingsKey) && source.manual == data("bankStatementManualAmounts") &&
+            r.accounts == data(ExecutionAccountStore.storageKey) && r.categories == data(TransferRules.settingsKey) &&
+            r.payrollLinks == data("transferPayrollAccountLinks") && r.customization == data(TransferLetterCustomizationStore.settingsKey) &&
+            r.references == data(TransferReferencePack.settingsKey) && r.boldFont == data(TransferHeaderFont.boldSettingsKey) &&
+            r.regularFont == data(TransferHeaderFont.regularSettingsKey) && r.payerName == (defaults.string(forKey: "bankStatementAccountName") ?? "") &&
+            r.payerIBAN == (defaults.string(forKey: "bankStatementIBAN") ?? "")
+    }
+    private func prepare(_ value: Result) {
+        guard !preparing, let approvalMonth else { return }
+        let source = inputs
+        preparing = true
+        approvalError = nil
+        Task {
+            defer { preparing = false }
+            do {
+                let date = Date.now, period = MonthName.sortKey(month.name)
+                let batch = try record?.batch()
+                let current = batch?.parts.compactMap { $0.portion(.current) } ?? entities
+                let (files, failures) = try await MonthlyTransferApproval.capture(month: approvalMonth, figures: figures,
+                    report: value.report, revision: revision, entities: entities, batch: batch, links: links, library: library, date: date)
+                guard try sourceMatches(source, approvalMonth) else { throw TransferWordDraftGenerator.Failure.sourceChanged }
+                let tax: MobileTaxMonth?
+                if period > 202611, let gross = value.bank.breakdown["شركة عراق الجوال"] {
+                    tax = try MobileTaxMonth.fromFood(gross, period: period, judicial: nil)
+                } else { tax = nil }
+                let saved = MonthlyTransferApproval(id: UUID(), period: period, month: month.name, approvedAt: Int64(date.timeIntervalSince1970),
+                    required: value.report.required, rows: value.report.rows, warnings: value.report.warnings + failures,
+                    payer: batch?.payer ?? revision.payerName, payerAccount: batch?.iban ?? revision.payerIBAN,
+                    entries: current.map { .init(title: $0.group.title, beneficiary: $0.beneficiaryName, account: $0.account, amount: $0.group.total, category: $0.category) },
+                    tax: tax, files: files)
+                proposalInputs = source
+                proposal = saved
+                if saved.report.complete { commit() } else { confirmApproval = true }
+            } catch { approvalError = error.localizedDescription }
+        }
+    }
+
+    private func commit() {
+        guard let saved = proposal, let source = proposalInputs else { return }
+        defer { proposal = nil }
+        do {
+            try MonthlyTransferApproval.change { all in
+                guard let approvalMonth, try sourceMatches(source, approvalMonth),
+                      !all.contains(where: { $0.period == saved.period && $0.cancelledAt == nil })
+                else { throw TransferWordDraftGenerator.Failure.sourceChanged }
+                all.append(saved)
+            }
+        } catch { approvalError = error.localizedDescription }
     }
 
     private func confirmButton(_ difference: TransferBookCoverage.Discrepancy) -> some View {

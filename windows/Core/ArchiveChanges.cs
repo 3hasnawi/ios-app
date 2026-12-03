@@ -131,7 +131,7 @@ public sealed partial class Store
         var ledger=A.MobileTaxLedger.Read(snapshot.SettingsPlists.GetValueOrDefault(A.BankReconciliation.SettingsKey));
         foreach(var period in periods.Where(p=>p.IsConfirmed && !before.Any(old=>old.Id==p.Id && old.IsConfirmed))){
             int key=A.MonthNames.SortKey(period.Month);
-            if(key<202601 || ledger.ContainsKey(key))continue;
+            if(key<202601 || key>202611 || ledger.ContainsKey(key))continue;
             if(MobileTaxGross(snapshot,period.Month) is not decimal gross)continue;
             var row=A.MobileTaxLedger.FromFood(key,gross,judicial)
                 ?? throw new InvalidDataException("أدخل رسم الطابع العدلي المسجّل لهذا الشهر.");

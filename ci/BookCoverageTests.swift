@@ -85,3 +85,27 @@ precondition((try? BeneficiaryDirectory.adding(second, to: restored)) == nil)
 second.localAccount = "023000000000099"
 precondition((try? BeneficiaryDirectory.adding(second, to: [original])) == nil)
 print("Passed beneficiary entry, backup fields, branch recognition, conflicts and local account checks")
+
+// Independent monthly sources survive a settings round trip and offsetting differences remain visible.
+func taxRow(_ period: Int, _ gross: Decimal) -> MobileTaxMonth {
+    MobileTaxMonth(period: period, gross: gross, fund: 0, bank: gross, tax: 0, fiscal: 0, judicial: 0, company: gross)
+}
+let historic = taxRow(202611, 85)
+let stamped = MonthlyTransferApproval(id: UUID(), period: 202612, month: "شهر تجريبي", approvedAt: 1,
+    required: offset.required, rows: offset.rows, warnings: [], payer: "دافع تجريبي", payerAccount: "",
+    entries: [], tax: taxRow(202612, 100), files: [.init(title: "وهمي", ext: "csv", data: Data([1,2,3]))])
+let restored = try MonthlyTransferApproval.read(JSONEncoder().encode([stamped]))
+precondition(restored[0].report.discrepancy == offset.discrepancy && restored[0].files[0].data == Data([1,2,3]))
+var cancelled = stamped
+cancelled.cancelledAt = 2
+let suspended = MonthlyTransferApproval.taxRegister(history: [cancelled], saved: [historic, taxRow(202612, 250)])
+precondition(suspended.rows.map(\.period) == [202611] && suspended.pending == [stamped.month])
+let renewed = MonthlyTransferApproval(id: UUID(), period: 202612, month: stamped.month, approvedAt: 3,
+    required: 200, rows: [], warnings: [], payer: stamped.payer, payerAccount: "", entries: [], tax: taxRow(202612, 150), files: [])
+let replaced = MonthlyTransferApproval.taxRegister(history: [cancelled, renewed], saved: [historic, taxRow(202612, 250)])
+precondition(replaced.rows.map(\.gross) == [85, 150] && replaced.pending.isEmpty)
+do {
+    _ = try MonthlyTransferApproval.read(JSONEncoder().encode([stamped, renewed]))
+    fatalError("Accepted two active approvals for one month")
+} catch {}
+print("Monthly approval freeze, cancellation, tax replacement and offsetting differences passed")

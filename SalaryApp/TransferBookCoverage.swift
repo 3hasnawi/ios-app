@@ -2,7 +2,7 @@ import Foundation
 
 /// مقارنة البنود قبل جمعها حتى لا تخفي زيادة في كتاب نقصاً في كتاب آخر.
 nonisolated struct TransferBookCoverage {
-    struct Line: Identifiable, Equatable {
+    struct Line: Identifiable, Equatable, Codable {
         let id: String
         let title: String
         var expected = 0.0
@@ -19,6 +19,10 @@ nonisolated struct TransferBookCoverage {
         let rows: [Line]
     }
 
+    var differenceNotice: String {
+        required == covered ? tr("الإجمالي متوازن، لكن توجد فروقات بين البنود · عرض التفاصيل", "Balanced total with item differences · Show details") :
+            tr("يوجد فرق في توزيع المبالغ · عرض التفاصيل", "Allocation differs · Show details")
+    }
     var discrepancy: Discrepancy? {
         let differences = rows.filter { $0.difference != 0 }
         guard !differences.isEmpty || covered != required else { return nil }

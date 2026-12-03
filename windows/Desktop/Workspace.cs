@@ -278,8 +278,30 @@ public partial class MainWindow
                 return;
             }
             if(key is CurrentTransfers or DeferredTransfers){
-                var data=await LoadTransferMonth(revision!,month);
                 bool held=key==DeferredTransfers;
+                A.BackupSnapshot? source=null;
+                if(!held){
+                    var archive=await Task.Run(()=>{
+                        var saved=store.Snapshot(month);
+                        return (saved,records:MonthlyApproval.Read(saved));
+                    });
+                    if(requestGeneration!=generation||page!=key||revision!=store.Active)return;
+                    source=archive.saved;
+                    if(archive.records.Count>0){
+                        var history=OptionsButton(menu=>{
+                            foreach(var r in archive.records.AsEnumerable().Reverse()){
+                                MenuAction(menu,r.Month+" · "+(r.CancelledAt==null?"معتمدة":"أُلغي الاعتماد")+" · "+ApprovalStamp(r.ApprovedAt),
+                                    ()=>ApprovedDesk(archive.saved,r));
+                            }
+                        },FluentIcons.Clock);
+                        history.ToolTip="سجل اعتماد الدفعات";TransferTabs.Children.Add(history);
+                    }
+                    if(archive.records.LastOrDefault(r=>r.Month==month && r.CancelledAt==null) is {} active){
+                        ApprovedDesk(archive.saved,active);return;
+                    }
+                    if(month.Length==0){loading.Text="اختر شهراً أو افتح سجل اعتماد الدفعات.";return;}
+                }
+                var data=await LoadTransferMonth(revision!,month,source);
                 ContractBatch? proposal=null;string? issue=null;
                 if(held && data.Batch==null){
                     try{proposal=await data.Proposal.Value;}

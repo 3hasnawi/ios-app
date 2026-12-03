@@ -220,6 +220,8 @@ public sealed partial class Store
         var map=(NSDictionary)record["prepared"];return map.ContainsKey(key)?((NSDate)map[key]).Date.ToLocalTime():null;
     }
     public void UpdateBatch(A.BackupSnapshot s,string month,ContractBatch? insert=null,string? prepared=null,DateTime? date=null){
+        if(prepared==null && MonthlyApproval.Read(s).Any(r=>r.Month==month && r.CancelledAt==null))
+            throw new InvalidDataException("ألغِ اعتماد الدفعة الشاملة قبل تعديل فصل العقود.");
         var records=ContractRecords(s);var active=ActiveRecord(records,month);
         if(insert!=null){
             if(active!=null||insert.Month!=month)throw new InvalidDataException();

@@ -103,25 +103,9 @@ public partial class MainWindow
         }
     }
 
-    void OpenIndividual(A.BackupSnapshot s,A.TransferSnapshot transfer,ContractBatch? split,bool held,IndividualBook selected,BookCommand command){
-        var (title,id,entity,_)=selected;
-        if(selected.Template is {} template){
-            byte[] RenderLinked(A.LetterTemplate t)=>A.TemplateLetterPdf.Custom(t,s,transfer.Month,DocumentFonts(),transfer);
-            async Task Edit(){
-                var updated=await SaveEditedLetter(s,transfer.Month,"custom",template,RenderLinked);
-                if(updated!=null){s=updated;template=Store.LetterLibrary(updated).Single(t=>t.Id==template.Id);}
-            }
-            void ExportLinked()=>_=SaveFile(template.Title,"pdf",()=>RenderLinked(template));
-            if(command==BookCommand.Preview)_=PreviewTransferLetter(template.Title,()=>RenderLinked(template),ExportLinked,Edit);
-            else if(command==BookCommand.Edit)EditTransferTemplate(s,transfer.Month,"custom",template);
-            else ExportLinked();
-            return;
-        }
-        if(selected.NeedsLink)throw new System.IO.InvalidDataException("اربط جهة التنفيذ بهذا الكتاب أولاً.");
-        if(id.StartsWith("treasury_")){TreasuryBook(s,transfer.Month,id,command);return;}
-        string marker=(held?"deferred":"current")+"|"+(entity==null?"guarantee":("entity|deductions|"+transfer.Month+"|false|"+entity.Title+"|execution"));
-        // Payroll letters unrelated to the suspended amounts are issued from the current month.
-        bool mark=split!=null&&(id=="contracts"||entity!=null);
+    delegate Dictionary<string,byte[]> RenderFiles(A.GroupLetterSettings style,string? account=null,bool letterOnly=false);
+
+    static RenderFiles IndividualFiles(A.BackupSnapshot s,A.TransferSnapshot transfer,ContractBatch? split,bool held,string id,A.TransferEntry? entity){
         var references=new Lazy<IReadOnlyDictionary<string,byte[]>>(()=>id=="split"?new Dictionary<string,byte[]>():A.LetterReferencePack.Read(s));
         var cashList=new Lazy<A.CashSalaryList?>(()=>id=="cash_salary"?A.CashSalaryListPreparation.Prepare(s,transfer.Month):null);
         A.IndividualLetterPlan? payroll=null;
@@ -158,6 +142,29 @@ public partial class MainWindow
             }
             return files;
         }
+        return Generate;
+    }
+
+    void OpenIndividual(A.BackupSnapshot s,A.TransferSnapshot transfer,ContractBatch? split,bool held,IndividualBook selected,BookCommand command){
+        var (title,id,entity,_)=selected;
+        if(selected.Template is {} template){
+            byte[] RenderLinked(A.LetterTemplate t)=>A.TemplateLetterPdf.Custom(t,s,transfer.Month,DocumentFonts(),transfer);
+            async Task Edit(){
+                var updated=await SaveEditedLetter(s,transfer.Month,"custom",template,RenderLinked);
+                if(updated!=null){s=updated;template=Store.LetterLibrary(updated).Single(t=>t.Id==template.Id);}
+            }
+            void ExportLinked()=>_=SaveFile(template.Title,"pdf",()=>RenderLinked(template));
+            if(command==BookCommand.Preview)_=PreviewTransferLetter(template.Title,()=>RenderLinked(template),ExportLinked,Edit);
+            else if(command==BookCommand.Edit)EditTransferTemplate(s,transfer.Month,"custom",template);
+            else ExportLinked();
+            return;
+        }
+        if(selected.NeedsLink)throw new System.IO.InvalidDataException("اربط جهة التنفيذ بهذا الكتاب أولاً.");
+        if(id.StartsWith("treasury_")){TreasuryBook(s,transfer.Month,id,command);return;}
+        string marker=(held?"deferred":"current")+"|"+(entity==null?"guarantee":("entity|deductions|"+transfer.Month+"|false|"+entity.Title+"|execution"));
+        // Payroll letters unrelated to the suspended amounts are issued from the current month.
+        bool mark=split!=null&&(id=="contracts"||entity!=null);
+        var Generate=IndividualFiles(s,transfer,split,held,id,entity);
         var book=id=="split"?(entity?.Account==null?"rafidain_anbar":"ramadi"):id;
         var initial=Builtin(s,book);
         if(id=="split")initial=initial with{Body=DefaultBody(book)};
@@ -188,7 +195,7 @@ public partial class MainWindow
             }else{
                 var saved=await SaveEditedLetter(s,transfer.Month,book,render:Render);
                 if(saved==null)return;
-                s=saved;initial=Builtin(s,book);payroll=null;individual=null;
+                s=saved;initial=Builtin(s,book);Generate=IndividualFiles(s,transfer,split,held,id,entity);
             }
             style=initial.Style();
             files=new Lazy<Dictionary<string,byte[]>>(()=>Generate(style));

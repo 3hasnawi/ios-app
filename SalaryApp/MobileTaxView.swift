@@ -10,6 +10,8 @@ struct MobileTaxView: View {
         self.hasSource = hasSource
     }
     @AppStorage(BankReconciliation.settingsKey) private var stored = Data()
+    @AppStorage(MonthlyTransferApproval.key) private var approvalData = Data()
+    @State private var awaitingApproval: [String] = []
     @State private var rows: [MobileTaxMonth] = []
     @State private var first = 0
     @State private var last = 0
@@ -37,9 +39,12 @@ struct MobileTaxView: View {
     }
     var body: some View {
         List {
+            if !awaitingApproval.isEmpty {
+                Section("بانتظار إعادة الاعتماد") { ForEach(awaitingApproval, id: \.self) { Text($0) } }
+            }
             if let referenceMonth, !rows.contains(where: { $0.period == MonthName.sortKey(referenceMonth) }) {
                 Text(hasSource == false ? tr("كشف عراق الجوال غير متوفر لشهر \(referenceMonth).", "Iraq Mobile report unavailable for \(referenceMonth).") :
-                    tr("لا يوجد قيد محفوظ لشهر \(referenceMonth). يُثبّت المبلغ عند اعتماد المطابقة.", "No saved entry for \(referenceMonth). The amount is recorded when reconciliation is confirmed."))
+                    tr("لا يوجد قيد محفوظ لشهر \(referenceMonth). يُثبّت المبلغ عند اعتماد الدفعة الشاملة.", "No saved entry for \(referenceMonth). The amount is recorded when the transfer batch is approved."))
                     .foregroundStyle(.secondary)
             }
             if !rows.isEmpty {
@@ -71,17 +76,20 @@ struct MobileTaxView: View {
                 Button { export() } label: { Label(tr("معاينة الكشف","Preview report"),systemImage:"doc.text.magnifyingglass") }
                     .disabled(visible.isEmpty || busy)
             } else {
-                Text(tr("تُضاف مبالغ عراق الجوال عند اعتماد مطابقة الشهر. يمكنك أيضاً استيراد السجل السابق.",
-                        "Amounts are recorded when the month's reconciliation is confirmed. You can also import the historical register."))
+                Text(tr("تُضاف مبالغ عراق الجوال عند اعتماد الدفعة الشاملة للشهر. يمكنك أيضاً استيراد السجل السابق.",
+                        "Amounts are recorded when the monthly transfer batch is approved. You can also import the historical register."))
             }
             Button { importing = true } label: { Label(tr("استيراد السجل السابق","Import historical register"),systemImage:"square.and.arrow.down") }
                 .disabled(busy)
             if busy { ProgressView() }
         }
         .navigationTitle(WorkReport.mobileTax.title)
-        .task(id: stored) {
+        .task(id: [stored, approvalData]) {
             do {
-                rows = (try BankReconciliation.decode(stored).taxMonths ?? []).sorted { $0.period < $1.period }
+                let ledger = try MonthlyTransferApproval.taxRegister(history: MonthlyTransferApproval.read(approvalData),
+                    saved: BankReconciliation.decode(stored).taxMonths ?? [])
+                rows = ledger.rows
+                awaitingApproval = ledger.pending
                 if !rows.contains(where: { $0.period == first }) { first = rows.first?.period ?? 0 }
                 if !rows.contains(where: { $0.period == last }) { last = rows.last?.period ?? 0 }
             } catch { rows = []; self.error = error.localizedDescription }

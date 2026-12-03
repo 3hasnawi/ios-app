@@ -185,16 +185,9 @@ public partial class MainWindow
         }
         var group=Choices(["الرافدين","الرشيد والمصارف الأخرى","فرع الانبار",held?"جهات تحتاج مراجعة":"جهات تحتاج مراجعة · مطابقة الكتب"]);
         group.SelectedIndex=(int)(held?deferredGroup:currentGroup);
-        var date=new Label{Content="يوم التصدير تلقائياً",VerticalContentAlignment=VerticalAlignment.Center};
-        var fields=new Grid();
-        fields.ColumnDefinitions.Add(new(){Width=new GridLength(1.4,GridUnitType.Star)});
-        fields.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
-        var groupField=BatchField("المجموعة",group);
-        groupField.Margin=new Thickness(0,0,5,0);
-        var dateField=BatchField("تاريخ التحويل",date);
-        fields.Children.Add(groupField);Grid.SetColumn(dateField,1);fields.Children.Add(dateField);
+        var fields=BatchField("المجموعة",group);
         var summaryHost=new Grid();summaryHost.Children.Add(summary);
-        head.Children.Insert(0,BatchToolbar(fields,summaryHost,null,307,held?315:430));
+        head.Children.Insert(0,BatchToolbar(fields,summaryHost,null,205,held?315:530,fitField:true));
         var info=Text("",13,true);var footer=Box(info);footer.Padding=new Thickness(10,5,10,5);
         DockPanel.SetDock(footer,Dock.Bottom);dock.Children.Add(footer);
         var body=new Grid();dock.Children.Add(body);
@@ -248,7 +241,30 @@ public partial class MainWindow
                 if(!head.IsLoaded)return;
                 if(!held){
                     summaryHost.Children.Clear();
-                    summaryHost.Children.Add(CoverageMetrics(result.Report));
+                    var metrics=CoverageMetrics(result.Report);
+                    var badge=ApprovalBadge(false,()=>{});
+                    badge.Click+=async (_,_)=>{
+                        if(!head.IsLoaded || !badge.IsEnabled)return;
+                        badge.IsEnabled=false;
+                        try{
+                            CheckSource();
+                            MonthlyApproval pending;
+                            using(var activity=BeginActivity(ActivityKind.Execute,"جارٍ تجهيز اعتماد الدفعة…")){
+                                pending=await Task.Run(()=>CaptureApproval(s,plan,batch,bank.Value,result.Report,branchBooks.Value));
+                                activity.Complete();
+                            }
+                            if(!head.IsLoaded||Path.GetDirectoryName(s.SourcePath)!=store.Active)return;
+                            if(!result.Report.Complete || pending.Warnings.Length>0){
+                                var message=string.Join("\n",new[]{result.Warning}.Concat(pending.Warnings).Where(v=>v.Length>0));
+                                if(!ConfirmForm("مراجعة اعتماد الدفعة","اعتماد مع التنبيهات",new ScrollViewer{MaxWidth=540,MaxHeight=260,
+                                    Content=Text(message.Length>0?message:"توجد بنود تحتاج مراجعة.")})){
+                                    group.SelectedIndex=(int)A.TransferGroup.Unresolved;return;
+                                }
+                            }
+                            await Working(()=>store.ChangeApproval(s,pending,false),"اعتُمدت الدفعة الشاملة.",()=>ShowPage(CurrentTransfers));
+                        }catch(Exception ex){Error(ex);}finally{badge.IsEnabled=true;}
+                    };
+                    AddApprovalBadge(metrics,badge);summaryHost.Children.Add(metrics);
                 }
                 warning.Text=result.Warning;
             }
@@ -267,7 +283,6 @@ public partial class MainWindow
             if(held)deferredGroup=g;else currentGroup=g;
             var bankGroup=g is A.TransferGroup.Rafidain or A.TransferGroup.OtherBanks;
             var marker=(held?"deferred":"current")+"|group|"+System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(g.ToString());
-            dateField.Visibility=bankGroup?Visibility.Visible:Visibility.Collapsed;
             var rows=plan.Entries.Where(e=>e.Group==g).ToArray();
             bool branch=g==A.TransferGroup.Anbar;
             body.Children.Clear();
@@ -281,7 +296,6 @@ public partial class MainWindow
 
             bool coverage=!held && g==A.TransferGroup.Unresolved;
             reviewWarning.Visibility=coverage?Visibility.Collapsed:Visibility.Visible;
-            Grid.SetColumnSpan(groupField,bankGroup?1:2);
             info.ClearValue(TextBlock.ForegroundProperty);
             if(coverage){
                 body.Children.Clear();

@@ -18,6 +18,7 @@ public partial class MainWindow
             [Resolve(0,"رسم طابع","رسم الطابع","رسم الطابع الضريبي"),Resolve(1,"بناء المدارس","بناء مدارس")];
     }
 
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string,(string Source,string Month,string[] Items,byte[] Pdf)> reviewedTreasury=new();
     void TreasuryBook(A.BackupSnapshot s,string month,string id,BookCommand command){
         bool schools=id=="treasury_schools";var names=A.TemplateLetterPdf.Items(s,month);
         if(names.Length==0)throw new InvalidDataException("لا توجد بنود رواتب ذات مبالغ لهذا الشهر.");
@@ -77,14 +78,19 @@ public partial class MainWindow
         }
         if(command==BookCommand.Edit){_=EditOriginal();return;}
         async Task EditOriginal(){try{await SaveEditedLetter(s,month,id,template,Render);}catch(Exception ex){Error(ex);}}
-        var pdf=new Lazy<byte[]>(()=>Render(template));
+        byte[] Reviewed(){
+            var result=Render(template);
+            reviewedTreasury[id]=(s.SourcePath,month,schools?[firstName,secondName]:[firstName],result);
+            return result;
+        }
+        var pdf=new Lazy<byte[]>(Reviewed);
         void Export()=>_=SaveFile(BookTitles[id],"pdf",()=>pdf.Value,
             ()=>store.SaveLetterTemplate(s,id,template),()=>ShowPage(CurrentTransfers));
         if(command==BookCommand.Preview)_=PreviewTransferLetter(BookTitles[id],()=>pdf.Value,Export,async ()=>{
             var saved=await SaveEditedLetter(s,month,id,template,Render);
             if(saved==null)return;
             s=saved;template=Builtin(s,id);
-            pdf=new Lazy<byte[]>(()=>Render(template));
+            pdf=new Lazy<byte[]>(Reviewed);
         });
         else Export();
     }

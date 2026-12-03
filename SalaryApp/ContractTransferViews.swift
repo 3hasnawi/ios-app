@@ -8,7 +8,13 @@ enum ContractBatchStore {
         guard !busy else { throw ContractTransferIssue(tr("انتظر انتهاء الاستيراد أو النسخ.", "Wait for import or backup to finish.")) }
         let defaults = UserDefaults.standard
         var archive = try ContractTransferArchive.read(defaults.data(forKey: ContractTransferArchive.key) ?? Data())
+        let previous = archive
         try change(&archive)
+        for approval in try MonthlyTransferApproval.read(defaults.data(forKey: MonthlyTransferApproval.key) ?? Data()) where approval.cancelledAt == nil {
+            guard previous.activeRecord(for: approval.month)?.id == archive.activeRecord(for: approval.month)?.id else {
+                throw ContractTransferIssue("ألغِ اعتماد الدفعة الشاملة قبل تعديل فصل العقود.")
+            }
+        }
         if archive.records.isEmpty { defaults.removeObject(forKey: ContractTransferArchive.key) }
         else { defaults.set(try archive.encoded(), forKey: ContractTransferArchive.key) }
         BackupManager.shared.markSettingChanged(ContractTransferArchive.key)
