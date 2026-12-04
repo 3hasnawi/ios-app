@@ -36,6 +36,7 @@ nonisolated struct BankStatementSummary: Sendable {
         guard let manualContractOverride, manualContractOverride.matches(self) else { return nil }
         return manualContractOverride.total
     }
+    var unreviewedContractNominal: Int { approvedContractTotal == nil ? missingContractNominal : 0 }
     var contractContribution: Double { approvedContractTotal ?? calculatedContractContribution }
     func reconciliationContractAmount(figures: TransferLetterFigures?, acceptedMissing: Int?, acceptedAmount: Int64?) -> Double? {
         guard !contractOverrideStale else { return nil }
@@ -315,17 +316,28 @@ struct BankStatementView: View {
                         } else if let approved = summary.approvedContractTotal, approved != summary.calculatedContractContribution {
                             copyAmountRow(tr("فرق التعديل اليدوي", "Manual adjustment"), amount: approved - summary.calculatedContractContribution)
                         }
-                        copyAmountRow(tr("المبلغ النهائي المستخدم", "Final included amount"), amount: summary.contractContribution)
-                        Button(summary.approvedContractTotal == nil ? tr("اعتماد مبلغ العقود", "Approve contract amount") : tr("مبلغ العقود معتمد", "Contract amount approved"),
-                               systemImage: summary.approvedContractTotal == nil ? "checkmark.circle" : "checkmark.seal.fill") {
-                            contractAction = .init(summary: summary, editing: false)
-                        }
-                        .contextMenu {
-                            Button(tr("تعديل المبلغ", "Edit amount"), systemImage: "pencil") {
-                                contractAction = .init(summary: summary, editing: true)
+                        if summary.approvedContractTotal != nil {
+                            LabeledContent(tr("المبلغ النهائي المستخدم", "Final included amount")) {
+                                Menu {
+                                    copyAction(Money.format(summary.contractContribution))
+                                    Button(tr("تعديل المبلغ", "Edit amount"), systemImage: "pencil") {
+                                        contractAction = .init(summary: summary, editing: true)
+                                    }
+                                } label: { Text(Money.format(summary.contractContribution)).foregroundStyle(.secondary) }
+                            }
+                        } else {
+                            copyAmountRow(tr("المبلغ النهائي المستخدم", "Final included amount"), amount: summary.contractContribution)
+                            if summary.contractCount > 0 || summary.manualContractOverride != nil {
+                                Button(tr("اعتماد مبلغ العقود", "Approve contract amount"), systemImage: "checkmark.circle") {
+                                    contractAction = .init(summary: summary, editing: false)
+                                }
+                                .contextMenu {
+                                    Button(tr("تعديل المبلغ", "Edit amount"), systemImage: "pencil") {
+                                        contractAction = .init(summary: summary, editing: true)
+                                    }
+                                }
                             }
                         }
-                        .disabled(summary.contractCount == 0 && summary.manualContractOverride == nil)
                         Menu {
                             copyAction(Num.format(summary.contractCount), title: tr("نسخ العدد", "Copy count"))
                         } label: {
@@ -360,16 +372,16 @@ struct BankStatementView: View {
                                 "The payroll bank-deduction amount is counted once; the execution file is used for reconciliation."))
                             .font(.footnote).foregroundStyle(.secondary)
                     }
-                    if summary.missingNet > 0 || summary.missingContractNominal > 0 || summary.unclassifiedCount > 0 {
+                    if summary.missingNet > 0 || summary.unreviewedContractNominal > 0 || summary.unclassifiedCount > 0 {
                         Section {
-                            Menu {
-                                copyAction(Num.format(summary.missingNet), title: tr("نسخ عدد الرواتب بلا صافي", "Copy missing net count"))
-                                copyAction(Num.format(summary.missingContractNominal), title: tr("نسخ عدد العقود بلا اسمي", "Copy missing nominal count"))
-                                copyAction(Num.format(summary.unclassifiedCount), title: tr("نسخ عدد الرواتب بلا طريقة دفع", "Copy unclassified count"))
-                            } label: {
-                                Text(tr("توجد \(Num.format(summary.missingNet)) رواتب بلا صافي، و\(Num.format(summary.missingContractNominal)) عقود بلا راتب اسمي، و\(Num.format(summary.unclassifiedCount)) رواتب بلا طريقة دفع محفوظة. أعد استيراد الشهر لتصنيف الكاش والبطاقة.",
-                                    "\(summary.missingNet) payroll rows lack net pay, \(summary.missingContractNominal) contract rows lack nominal pay, and \(summary.unclassifiedCount) lack a saved payment method. Reimport the month to split cash and card."))
-                                .foregroundStyle(.orange)
+                            if summary.missingNet > 0 {
+                                copyableWarning(tr("رواتب بلا صافي", "Payroll rows without net pay"), count: summary.missingNet)
+                            }
+                            if summary.unreviewedContractNominal > 0 {
+                                copyableWarning(tr("عقود بلا راتب اسمي", "Contracts without nominal pay"), count: summary.unreviewedContractNominal)
+                            }
+                            if summary.unclassifiedCount > 0 {
+                                copyableWarning(tr("رواتب بلا طريقة دفع محفوظة. أعد استيراد الشهر لتصنيف الكاش والبطاقة.", "Payroll rows without a payment method. Reimport the month to classify cash and card."), count: summary.unclassifiedCount)
                             }
                         }
                     }
@@ -457,6 +469,12 @@ struct BankStatementView: View {
     private func copyValue(_ value: String) -> some View {
         Menu { copyAction(value) } label: { Text(value) }
         .accessibilityHint(tr("اضغط لإظهار خيار النسخ", "Tap to show copy option"))
+    }
+
+    private func copyableWarning(_ title: String, count: Int) -> some View {
+        Menu { copyAction(Num.format(count), title: tr("نسخ العدد", "Copy count")) } label: {
+            Text(Num.format(count) + " · " + title).foregroundStyle(.orange)
+        }
     }
 
     private func copyAmountRow(_ title: String, amount: Double) -> some View {
@@ -594,7 +612,7 @@ extension BankStatementSummary {
             if !executionMatched { notes.append("يحتاج مطابقة التنفيذ") }
             if contractOverrideStale { notes.append("مبلغ العقود يحتاج مراجعة") }
             if missingNet > 0 { notes.append("رواتب بلا صافي: " + String(missingNet)) }
-            if missingContractNominal > 0 { notes.append("عقود بلا اسمي: " + String(missingContractNominal)) }
+            if unreviewedContractNominal > 0 { notes.append("عقود بلا اسمي: " + String(missingContractNominal)) }
             let title = (["كشف حساب البنك", month] + notes).joined(separator: " · ")
             return ReportSheet(header: [name, iban].filter { !$0.isEmpty }.joined(separator: " · "), title: title,
                                columns: [.init(title: "البيان", width: 50, kind: .text), .init(title: "المبلغ", width: 25, kind: .amount)],

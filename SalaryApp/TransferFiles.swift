@@ -992,7 +992,7 @@ private struct TransferCategoryView: View {
         } footer: { Text(tr("راجع الكتاب ومبالغه على الجهاز، ثم صدّر PDF من المعاينة.", "Review the letter and amounts on the device, then export the PDF from the preview.")) }
     }
     @ViewBuilder private func anbarBooks(_ context: TransferAnbarContext) -> some View {
-        if context.figures.missingContractNominal > 0 {
+        if context.figures.needsContractNominalReview {
             Section {
                 NavigationLink {
                     ContractNominalReviewView(month: context.figures.month, sourceKey: sourceKey, expected: context.figures.missingContractNominal)
@@ -1055,9 +1055,9 @@ private struct TransferCategoryView: View {
             case .cash: figures.payrollCash
             default: nil
             }
-            if kind == .contracts && figures.missingContractNominal > 0 {
+            if kind == .contracts && figures.needsContractNominalReview {
                 Text(tr("الاسمي ناقص في \(Num.format(figures.missingContractNominal)) عقد؛ راجع المبلغ داخل الكتاب", "Nominal pay is missing for \(figures.missingContractNominal) contracts; review the amount in the letter")).font(.caption).foregroundStyle(.orange)
-            } else if let value, value > 0 {
+            } else if let value, value > 0 || (kind == .contracts && figures.contractOverrideTotal != nil) {
                 Text(tr("من بيانات الرواتب · \(Money.format(value))", "From payroll · \(Money.format(value))")).font(.caption).foregroundStyle(.secondary)
             } else {
                 Text(tr("لا مبلغ متاح؛ راجع بيانات الشهر", "Amount unavailable; review this month")).font(.caption).foregroundStyle(.orange)

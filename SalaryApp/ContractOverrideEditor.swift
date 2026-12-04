@@ -25,7 +25,7 @@ import SwiftUI
                 Section(tr("الحساب التلقائي", "Automatic calculation")) {
                     LabeledContent(tr("الشهر", "Month"), value: summary.month)
                     LabeledContent(tr("بعد إضافة التوقيفات", "After retirement deductions"), value: Money.format(summary.calculatedContractContribution))
-                    if summary.missingContractNominal > 0 {
+                    if summary.unreviewedContractNominal > 0 {
                         Text(tr("ينقص الراتب الاسمي لـ \(Num.format(summary.missingContractNominal)) من العقود. حُسبت نسبة ١٢٪ من الاسمي المتوفر فقط، ثم أُضيفت التوقيفات.", "Nominal pay is missing for \(Num.format(summary.missingContractNominal)) contracts. The 12% uses available nominal pay only, plus retirement deductions."))
                             .font(.footnote).foregroundStyle(.orange)
                     }

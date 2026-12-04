@@ -43,6 +43,7 @@ struct TreasuryLetterView: View {
     @State private var loading = false
     @State private var working = false
     @State private var error: String?
+    @State private var previewError: String?
     @State private var preview: URL?
     @State private var editTemplateFromPreview = false
     @State private var templateSnapshotForEdit = Data()
@@ -74,7 +75,11 @@ struct TreasuryLetterView: View {
             amountSection
             namesSection
             accountsSection
-            detailsSection
+            if kind == .guarantee {
+                Section(tr("بيانات الكتاب", "Letter details")) {
+                    TextField(tr("سبب التضمين في متن الكتاب", "Reason in the letter"), text: $guaranteeReason, axis: .vertical).lineLimit(2...5)
+                }
+            }
             previewSection
         }
         .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
@@ -97,7 +102,7 @@ struct TreasuryLetterView: View {
         .sheet(isPresented: $choosingAccount) {
             SavedLetterAccountPicker(accounts: accounts.filter { !$0.iban.isEmpty }) { beneficiaryIBAN = $0.iban }
         }
-        .sheet(isPresented: Binding(get: { preview != nil }, set: { if !$0 { closePreview() } }), onDismiss: {
+        .sheet(isPresented: Binding(get: { preview != nil || previewError != nil }, set: { if !$0 { closePreview() } }), onDismiss: {
             if rebuildPreviewAfterEdit {
                 rebuildPreviewAfterEdit = false
                 if isReady { prepare() }
@@ -105,32 +110,36 @@ struct TreasuryLetterView: View {
             }
         }) {
             NavigationStack {
-                if let preview {
-                    PDFPreview(url: preview)
-                    .navigationTitle(tr("معاينة الكتاب", "Letter preview"))
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) { Button(tr("تم", "Done")) { closePreview() } }
-                        ToolbarItem(placement: .primaryAction) {
-                            Button(tr("تعديل القالب", "Edit template"), systemImage: "pencil") {
-                                templateSnapshotForEdit = customizationData
-                                editTemplateFromPreview = true
-                            }.labelStyle(.iconOnly).disabled(previewRevision != previewKey)
-                        }
-                        ToolbarItem(placement: .primaryAction) {
-                            Button(tr("مشاركة PDF", "Share PDF"), systemImage: "square.and.arrow.up") { ActivityShare.present([preview]) }
-                                .labelStyle(.iconOnly)
-                                .disabled(previewRevision != previewKey || BackupManager.shared.isWorking || ImportCenter.shared.isBusy || StaffImportState.shared.isImporting)
-                        }
+                Group {
+                    if let preview {
+                        PDFPreview(url: preview)
+                    } else if let previewError {
+                        ContentUnavailableView(tr("تعذّر إعداد الكتاب", "Couldn't prepare letter"), systemImage: "doc", description: Text(previewError))
                     }
-                    .sheet(isPresented: $editTemplateFromPreview, onDismiss: {
-                        if customizationData != templateSnapshotForEdit {
-                            rebuildPreviewAfterEdit = true
-                            closePreview()
-                        }
-                    }) {
-                        NavigationStack { UnifiedBuiltInLetterTemplate(bookID: templateID, title: title, month: monthName, render: editorPDF) }
+                }
+                .navigationTitle(tr("معاينة الكتاب", "Letter preview"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button(tr("تم", "Done")) { closePreview() } }
+                    ToolbarItem(placement: .primaryAction) {
+                        Button(tr("تعديل القالب", "Edit template"), systemImage: "pencil") {
+                            templateSnapshotForEdit = customizationData
+                            editTemplateFromPreview = true
+                        }.labelStyle(.iconOnly).disabled(previewRevision != previewKey)
                     }
+                    ToolbarItem(placement: .primaryAction) {
+                        Button(tr("مشاركة PDF", "Share PDF"), systemImage: "square.and.arrow.up") { if let preview { ActivityShare.present([preview]) } }
+                            .labelStyle(.iconOnly)
+                            .disabled(preview == nil || previewRevision != previewKey || BackupManager.shared.isWorking || ImportCenter.shared.isBusy || StaffImportState.shared.isImporting)
+                    }
+                }
+                .sheet(isPresented: $editTemplateFromPreview, onDismiss: {
+                    if customizationData != templateSnapshotForEdit {
+                        rebuildPreviewAfterEdit = true
+                        closePreview()
+                    }
+                }) {
+                    NavigationStack { UnifiedBuiltInLetterTemplate(bookID: templateID, title: title, month: monthName, render: editorPDF) }
                 }
             }
         }
@@ -185,18 +194,6 @@ struct TreasuryLetterView: View {
                 }
                 Text(tr("يُملأ حساب الخزينة من مرجع كتاب الضريبة والحماية عند توفره ومطابقة حساب الدفع؛ وإلا اختره أو أدخله بعد التحقق.", "The treasury account is read from the tax and social protection letter reference when available and the payer matches. Otherwise select or enter it after verification."))
                     .font(.footnote).foregroundStyle(.secondary)
-            }
-    }
-
-    @ViewBuilder private var detailsSection: some View {
-            Section(tr("بيانات الكتاب والتواقيع", "Letter details and signatures")) {
-                if kind == .guarantee { TextField(tr("سبب التضمين في متن الكتاب", "Reason in the letter"), text: $guaranteeReason, axis: .vertical).lineLimit(2...5) }
-                NavigationLink {
-                    UnifiedBuiltInLetterTemplate(bookID: templateID, title: title, month: monthName, render: editorPDF)
-                } label: { Label(tr("قالب الكتاب", "Letter template"), systemImage: "slider.horizontal.3") }
-                if savedTemplate == nil {
-                    Text(tr("افتح قالب الكتاب لضبط الترويسة والتواقيع والمتن.", "Open the letter template to configure the header, signatures and body.")).font(.footnote).foregroundStyle(.secondary)
-                }
             }
     }
 
@@ -282,6 +279,7 @@ struct TreasuryLetterView: View {
     private func closePreview() {
         if let preview { try? FileManager.default.removeItem(at: preview.deletingLastPathComponent()) }
         preview = nil
+        previewError = nil
     }
     private func editorPDF(_ style: TransferLetterCustomization) async throws -> URL {
         guard let template = style.letterTemplate else { throw TreasuryLetterRules.Failure.incomplete }
@@ -309,6 +307,7 @@ struct TreasuryLetterView: View {
     }
     private func prepare() {
         guard isReady, !working, !BackupManager.shared.isWorking, !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting else { return }
+        previewRevision = previewKey
         do {
             let settings = customizationData
             let store = try (settings.isEmpty ? TransferLetterCustomizationStore() : JSONDecoder().decode(TransferLetterCustomizationStore.self, from: settings))
@@ -336,10 +335,10 @@ struct TreasuryLetterView: View {
                 } catch {
                     if let temporary { try? FileManager.default.removeItem(at: temporary.deletingLastPathComponent()) }
                     guard !Task.isCancelled else { return }
-                    self.error = error.localizedDescription
+                    previewError = error.localizedDescription
                 }
             }
-        } catch { self.error = error.localizedDescription }
+        } catch { previewError = error.localizedDescription }
     }
 }
 

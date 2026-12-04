@@ -482,6 +482,16 @@ static class AccountingTests
         check(A.BankStatementCalculator.Calculate(s.Snapshot(month),month).ContractContribution==12345,"approved contract amount survives archive");
         var bankSource=s.Snapshot(month);
         var monthly=A.BankStatementCalculator.Calculate(bankSource,month);
+        var pendingContract = monthly with { ContractCount = 2, ContractNominal = 1000, ContractRetirement = 20, MissingContractNominal = 1, ManualContractOverride = null };
+        var approvedContract = pendingContract with { ManualContractOverride = new A.ContractOverride(0, 1000, 20, 2, 1) };
+        var changedContract = approvedContract with { ContractRetirement = 21 };
+        check(pendingContract.UnreviewedContractNominal == 1 && A.IndividualLetterPreparation.PayrollFigures("contracts", pendingContract, true).Notices.Count == 1,
+            "a one-letter exception keeps the monthly guarantee pending");
+        check(approvedContract.UnreviewedContractNominal == 0 && approvedContract.MissingContractNominal == 1 && approvedContract.ContractContribution == 0 &&
+            A.IndividualLetterPreparation.PayrollFigures("contracts", approvedContract).Notices.Count == 0,
+            "a matching guarantee approval, including zero, hides review notices while retaining the underlying count");
+        check(changedContract.ContractOverrideStale && changedContract.UnreviewedContractNominal == 1 && changedContract.ApprovedContractTotal is null,
+            "a changed payroll basis reopens guarantee review");
         var monthlySheet=A.MonthlyBankReport.Sheet(bankSource,monthly);
         monthlySheet.Validate();
         check(!monthlySheet.ShowTotal && monthlySheet.Amounts.Last()==monthly.Net+monthly.BankDeductions+monthly.Breakdown.Values.Sum()+12345+monthly.Manual.Total

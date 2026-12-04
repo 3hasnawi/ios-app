@@ -19,6 +19,7 @@ struct TransferCompanyLetterView: View {
     @State private var showPreview = false
     @State private var wordResult: TransferWordDraftGenerator.Result?
     @State private var showWordPreview = false
+    @State private var wordPreviewError: String?
     @State private var editTemplateFromPreview = false
     @State private var rebuildPreviewAfterEdit = false
     @State private var wordCustomizationSnapshot = Data()
@@ -56,11 +57,6 @@ struct TransferCompanyLetterView: View {
                 LabeledContent("IBAN", value: payerIBAN.isEmpty ? "—" : payerIBAN).privacySensitive()
             }
             Section {
-                NavigationLink {
-                    UnifiedBuiltInLetterTemplate(bookID: "food_company", title: tr("شركة عراق الجوال", "Iraq Al-Jawwal Company"), month: figures.month, render: editorPDF)
-                } label: {
-                    Label(tr("قالب الكتاب", "Letter template"), systemImage: "slider.horizontal.3")
-                }
                 Button(tr("معاينة مسودة PDF", "Preview PDF draft"), systemImage: "doc.text.magnifyingglass") { prepareWord() }
                     .disabled(!canPreview)
                 ForEach(customWarnings(currentCustomization), id: \.self) { warning in
@@ -69,7 +65,6 @@ struct TransferCompanyLetterView: View {
                 if references.isEmpty { Text(TransferReferencePack.recoveryHint).font(.footnote).foregroundStyle(.secondary) }
                 if !TransferRules.validIBAN(payerIBAN) { Text(tr("أدخل IBAN الجهة الدافعة من إعداد الحساب في كشف البنك.", "Enter the payer IBAN in the bank statement account settings.")).font(.footnote).foregroundStyle(.secondary) }
                 if !sourceIsCurrent { Text(tr("تغيّرت البيانات؛ ارجع إلى «تحويلات مالية» لإعادة التحميل.", "Data changed; return to Financial transfers to reload.")).font(.footnote).foregroundStyle(.orange) }
-                Text(tr("اضبط بيانات الكتاب من التخصيص، ثم راجع المعاينة قبل تصدير PDF.", "Customize the letter details, then review the preview before exporting the PDF.")).font(.footnote).foregroundStyle(.secondary)
             }
         }
         .navigationTitle(tr("كتاب شركة عراق الجوال", "Company transfer letter"))
@@ -101,6 +96,7 @@ struct TransferCompanyLetterView: View {
         .sheet(isPresented: $showWordPreview, onDismiss: {
             if let wordResult { try? FileManager.default.removeItem(at: wordResult.letter.deletingLastPathComponent()) }
             wordResult = nil
+            wordPreviewError = nil
             if rebuildPreviewAfterEdit {
                 rebuildPreviewAfterEdit = false
                 if sourceIsCurrent { prepareWord() }
@@ -108,41 +104,45 @@ struct TransferCompanyLetterView: View {
             }
         }) {
             NavigationStack {
-                if let wordResult {
-                    VStack(spacing: 0) {
-                        ForEach(customWarnings(wordCustomizationSnapshot), id: \.self) { warning in
-                            Label(warning, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange).padding(8)
-                        }
-                        if !wordIsCurrent { Text(tr("تغيّرت البيانات؛ أغلق المعاينة وأعد تحميل الشهر.", "Data changed; close the preview and reload the month.")).foregroundStyle(.orange).padding(8) }
-                        PDFPreview(url: wordResult.letter)
-                    }
-                    .navigationTitle(tr("معاينة الكتاب", "Letter preview"))
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) { Button(tr("تم", "Done")) { showWordPreview = false } }
-                        ToolbarItem(placement: .primaryAction) {
-                            Button(tr("تعديل القالب", "Edit template"), systemImage: "pencil") { editTemplateFromPreview = true }
-                                .labelStyle(.iconOnly).disabled(!wordIsCurrent)
-                        }
-                        ToolbarItem(placement: .primaryAction) {
-                            Button(tr("تصدير PDF", "Export PDF"), systemImage: "square.and.arrow.up") {
-                                guard wordIsCurrent, FileManager.default.fileExists(atPath: wordResult.letter.path) else { return }
-                                ActivityShare.present([wordResult.letter])
+                Group {
+                    if let wordResult {
+                        VStack(spacing: 0) {
+                            ForEach(customWarnings(wordCustomizationSnapshot), id: \.self) { warning in
+                                Label(warning, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange).padding(8)
                             }
-                            .labelStyle(.iconOnly)
-                            .disabled(!wordIsCurrent)
-                            .accessibilityIdentifier("exportTransferLetterPDF")
+                            if !wordIsCurrent { Text(tr("تغيّرت البيانات؛ أغلق المعاينة وأعد تحميل الشهر.", "Data changed; close the preview and reload the month.")).foregroundStyle(.orange).padding(8) }
+                            PDFPreview(url: wordResult.letter)
                         }
+                    } else if let wordPreviewError {
+                        ContentUnavailableView(tr("تعذّر إعداد الكتاب", "Couldn't prepare letter"), systemImage: "doc", description: Text(wordPreviewError))
                     }
-                    .sheet(isPresented: $editTemplateFromPreview, onDismiss: {
-                        if currentCustomization != wordCustomizationSnapshot {
-                            rebuildPreviewAfterEdit = true
-                            showWordPreview = false
+                }
+                .navigationTitle(tr("معاينة الكتاب", "Letter preview"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button(tr("تم", "Done")) { showWordPreview = false } }
+                    ToolbarItem(placement: .primaryAction) {
+                        Button(tr("تعديل القالب", "Edit template"), systemImage: "pencil") { editTemplateFromPreview = true }
+                            .labelStyle(.iconOnly).disabled(!wordIsCurrent)
+                    }
+                    ToolbarItem(placement: .primaryAction) {
+                        Button(tr("تصدير PDF", "Export PDF"), systemImage: "square.and.arrow.up") {
+                            guard let wordResult, wordIsCurrent, FileManager.default.fileExists(atPath: wordResult.letter.path) else { return }
+                            ActivityShare.present([wordResult.letter])
                         }
-                    }) {
-                        NavigationStack {
-                            UnifiedBuiltInLetterTemplate(bookID: "food_company", title: tr("شركة عراق الجوال", "Iraq Al-Jawwal Company"), month: figures.month, render: editorPDF)
-                        }
+                        .labelStyle(.iconOnly)
+                        .disabled(!wordIsCurrent || wordResult == nil)
+                        .accessibilityIdentifier("exportTransferLetterPDF")
+                    }
+                }
+                .sheet(isPresented: $editTemplateFromPreview, onDismiss: {
+                    if currentCustomization != wordCustomizationSnapshot {
+                        rebuildPreviewAfterEdit = true
+                        showWordPreview = false
+                    }
+                }) {
+                    NavigationStack {
+                        UnifiedBuiltInLetterTemplate(bookID: "food_company", title: tr("شركة عراق الجوال", "Iraq Al-Jawwal Company"), month: figures.month, render: editorPDF)
                     }
                 }
             }
@@ -188,7 +188,13 @@ struct TransferCompanyLetterView: View {
                 wordCustomizationSnapshot = snapshot; wordBoldSnapshot = boldSnapshot
                 wordResult = result; generation = nil; showWordPreview = true
             } catch is CancellationError { return }
-            catch { guard !Task.isCancelled else { return }; self.error = error.localizedDescription }
+            catch {
+                guard !Task.isCancelled else { return }
+                wordCustomizationSnapshot = snapshot
+                wordBoldSnapshot = boldSnapshot
+                wordPreviewError = error.localizedDescription
+                showWordPreview = true
+            }
         }
     }
     private func prepare() {

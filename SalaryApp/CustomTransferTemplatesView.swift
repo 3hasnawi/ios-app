@@ -25,17 +25,12 @@ struct CustomTransferTemplatesView: View {
                                 if !item.sourceName.isEmpty { Text(item.sourceName).font(.caption).foregroundStyle(.secondary) }
                             }
                         }
-                        .contextMenu {
-                            Button(tr("تعديل القالب", "Edit template"), systemImage: "pencil") {
-                                editSnapshot = savedData; editing = item
-                            }
-                        }
                     }
                 } else {
                     Text(tr("تعذّرت قراءة القوالب المحفوظة؛ لم تُغيّر بياناتك. استعد نسخة احتياطية سليمة.", "Saved templates could not be read. Your data was not changed; restore a valid backup."))
                         .foregroundStyle(.red)
                 }
-            } footer: { Text(tr("اضغط مطولاً على القالب لتعديله. تُحفظ القوالب ضمن النسخة الاحتياطية.", "Touch and hold a template to edit it. Templates are included in backups.")) }
+            } footer: { Text(tr("تُحفظ القوالب ضمن النسخة الاحتياطية.", "Templates are included in backups.")) }
         }
         .navigationTitle(tr("الكتب المخصصة", "Custom letters"))
         .navigationBarTitleDisplayMode(.inline)

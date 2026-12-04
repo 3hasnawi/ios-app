@@ -44,7 +44,7 @@ public static class WorkReports
         if(b.Manual.SingleList!=0)Add("المفردة",b.Manual.SingleList);
         foreach(var g in groups.OrderByDescending(g=>g.Total).ThenBy(g=>g.Title,StringComparer.Ordinal))Add("جهة تنفيذ: "+g.Title,g.Total);
         if(lines.Any(r=>r.Amount<0||r.Amount!=decimal.Truncate(r.Amount))||lines.Sum(r=>r.Amount)>A.SalaryTrust.Maximum||b.BankTotal>A.SalaryTrust.Maximum||groups.Sum(g=>g.Total)!=b.ExecutionDeductions)throw new InvalidDataException("راجع مصادر مبالغ الشهر.");
-        return new(month,lines,b.BankTotal,b.UnclassifiedCount,b.ExecutionCount>0,b.MissingNet,b.MissingContractNominal,b.MissingExecutionAmounts,b.ContractOverrideStale);
+        return new(month,lines,b.BankTotal,b.UnclassifiedCount,b.ExecutionCount>0,b.MissingNet,b.UnreviewedContractNominal,b.MissingExecutionAmounts,b.ContractOverrideStale);
     }
     internal static Dictionary<string,string> Fields(A.Employee e)
     {

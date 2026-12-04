@@ -229,7 +229,12 @@ struct BankReconciliationView: View {
                     if incompleteSources > 0 { Label(tr("\(Num.format(incompleteSources)) جهة تحتاج مراجعة بياناتها في «تحويلات مالية».", "\(Num.format(incompleteSources)) entities need data review in Financial transfers."), systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
                     if missingSuggestions > 0 { Label(tr("\(Num.format(missingSuggestions)) مبالغ مقترحة لم تُدرج؛ راجعها قبل اعتماد الكشف.", "\(Num.format(missingSuggestions)) suggested amounts were not added; review them before accepting the statement."), systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
                     if !summary.executionMatched && (summary.executionCount > 0 || summary.bankDeductions != 0) { Label(tr("استقطاعات المصارف لا تطابق ملف جهات التنفيذ أو بيانات المطابقة ناقصة.", "Bank deductions do not match the execution data, or reconciliation data is incomplete."), systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
-                    if summary.missingNet > 0 || (summary.missingContractNominal > 0 && contractAmount == nil) { Label(tr("بعض بيانات الرواتب أو اسمي العقود ناقصة؛ راجع المبالغ قبل الاعتماد.", "Some payroll or contract nominal data is missing; review amounts before accepting."), systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
+                    if summary.missingNet > 0 {
+                        Label(tr("بعض الرواتب بلا صافي؛ راجع المبالغ قبل الاعتماد.", "Some payroll rows lack net pay. Review the amounts before accepting."), systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                    }
+                    if summary.unreviewedContractNominal > 0 && contractAmount == nil {
+                        Label(tr("بعض العقود بلا راتب اسمي؛ راجع مبلغ الضمان قبل الاعتماد.", "Some contracts lack nominal pay. Review the contribution before accepting."), systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                    }
                     if !staleSources.isEmpty { Label(tr("تغيّرت مصادر مبالغ مقترحة؛ احذف الحركات المتأثرة وأضفها بعد المراجعة.", "Suggested source amounts changed; remove affected movements and add them again after review."), systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
                     if unmatched > 0 { Label(tr("\(Num.format(unmatched)) حركة لم تؤشر مطابقتها مع الكشف الورقي.", "\(Num.format(unmatched)) movements are not checked against the paper statement."), systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
                 }

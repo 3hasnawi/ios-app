@@ -28,7 +28,9 @@ public sealed record BankSummary(string Month, decimal Cash, decimal Card, decim
     public ContractOverride? ManualContractOverride { get; init; }
     public decimal CalculatedContractContribution => ContractNominalShare + ContractRetirement;
     public bool ContractOverrideStale => ManualContractOverride is { } manual && !manual.Matches(this);
-    public decimal ContractContribution => ManualContractOverride is { } manual && manual.Matches(this) ? manual.Total : CalculatedContractContribution;
+    public decimal? ApprovedContractTotal => ManualContractOverride is { } manual && manual.Matches(this) ? manual.Total : null;
+    public int UnreviewedContractNominal => ApprovedContractTotal.HasValue ? 0 : MissingContractNominal;
+    public decimal ContractContribution => ApprovedContractTotal ?? CalculatedContractContribution;
     public decimal BankTotal => Net + BankDeductions + Breakdown.Values.Sum() + ContractContribution + Manual.Total;
     public decimal ExecutionDifference => BankDeductions - ExecutionDeductions;
     public bool ExecutionMatched => ExecutionCount > 0 && MissingExecutionAmounts == 0 && Math.Abs(ExecutionDifference) < 1m;
@@ -205,23 +207,23 @@ public static class BankStatementCalculator
             if (entry.Amount is { } amount) execution += amount; else missingExecution++;
         }
         var warnings = new List<string>();
+        var transferWarnings = new List<string>();
+        var summary = new BankSummary(month, cash, card, unclassified, unclassifiedCount, missingNet, bank, execution, executionCount,
+            missingExecution, nominal, retirement, contractCount, missingNominal, breakdown, Manual(snapshot, month), warnings, transferWarnings)
+            { ManualContractOverride = ContractOverrides.Read(snapshot, month), FoodPayrollTotal = hasFoodAmount ? breakdown["شركة عراق الجوال"] : null };
         if (missingNet > 0) warnings.Add($"{missingNet} منتسب بلا صافي راتب.");
         if (unclassifiedCount > 0) warnings.Add($"{unclassifiedCount} منتسب بلا طريقة دفع مصنفة.");
-        if (missingNominal > 0) warnings.Add($"{missingNominal} عقد بلا اسمي؛ حصة 12% غير مكتملة.");
+        if (summary.UnreviewedContractNominal > 0) warnings.Add($"{missingNominal} عقد بلا اسمي؛ حصة 12% غير مكتملة.");
         if (missingExecution > 0) warnings.Add($"{missingExecution} قيد تنفيذ بلا مبلغ.");
-        var transferWarnings = new List<string>();
         if (peopleCount == 0) transferWarnings.Add("لا توجد رواتب للشهر المختار.");
         if (invalid.Count > 0) transferWarnings.Add("قيم غير صالحة في: " + string.Join("، ", invalid.Order(StringComparer.Ordinal)));
         if (!observed.Contains(PayrollAnalysis.Normalize("مجموع استقطاعات المصارف"))) transferWarnings.Add("لم يُعثر على عمود مجموع استقطاعات المصارف ضمن البيانات المحفوظة.");
         foreach (var (keys, label) in Sources)
             if (!keys.Any(k => observed.Contains(PayrollAnalysis.Normalize(k)))) transferWarnings.Add($"لم يُعثر على مصدر {label} ضمن البيانات المحفوظة.");
         if (!foodObserved) transferWarnings.Add("لم يُعثر على بند شركة عراق الجوال ضمن بنود الرواتب المحفوظة.");
-        if (contractCount > 0 && !observed.Contains(PayrollAnalysis.Normalize("الاسمي"))) transferWarnings.Add("لم يُعثر على عمود اسمي العقود.");
+        if (contractCount > 0 && !(summary.ApprovedContractTotal.HasValue && missingNominal == contractCount) && !observed.Contains(PayrollAnalysis.Normalize("الاسمي"))) transferWarnings.Add("لم يُعثر على عمود اسمي العقود.");
         if (contractCount > 0 && !observed.Contains(PayrollAnalysis.Normalize("توقيفات تقاعدية")) && !observed.Contains(PayrollAnalysis.Normalize("التوقيفات التقاعدية"))) transferWarnings.Add("لم يُعثر على عمود توقيفات العقود.");
         warnings.AddRange(transferWarnings);
-        var summary = new BankSummary(month, cash, card, unclassified, unclassifiedCount, missingNet, bank, execution, executionCount,
-            missingExecution, nominal, retirement, contractCount, missingNominal, breakdown, Manual(snapshot, month), warnings, transferWarnings)
-            { ManualContractOverride = ContractOverrides.Read(snapshot, month), FoodPayrollTotal = hasFoodAmount ? breakdown["شركة عراق الجوال"] : null };
         if (summary.ContractOverrideStale) warnings.Add("تغير أساس العقود بعد التعديل اليدوي؛ راجع المبلغ قبل التصدير.");
         return summary;
     }

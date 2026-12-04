@@ -57,7 +57,7 @@ nonisolated struct FundingExpenses: Sendable, Equatable, Codable {
             add("جهة تنفيذ: \(group.title)", group.total)
         }
         let report = Self(month: summary.month, rows: result, bankTotal: summary.bankTotal + manual.total, unclassifiedCount: summary.unclassifiedCount, hasExecutionRows: summary.executionCount > 0,
-                          missingNet: summary.missingNet, missingContractNominal: summary.missingContractNominal, missingExecutionAmount: summary.missingExecutionAmount, contractOverrideStale: summary.contractOverrideStale)
+                          missingNet: summary.missingNet, missingContractNominal: summary.unreviewedContractNominal, missingExecutionAmount: summary.missingExecutionAmount, contractOverrideStale: summary.contractOverrideStale)
         guard report.total.isFinite, report.bankTotal.isFinite, report.total <= 9_007_199_254_740_991, report.bankTotal <= 9_007_199_254_740_991 else { throw fail(tr("إجمالي الكشف يتجاوز الحد المدعوم.", "The statement total exceeds the supported limit.")) }
         return report
     }

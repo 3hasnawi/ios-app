@@ -50,6 +50,7 @@ nonisolated struct TransferLetterFigures: Codable, Sendable {
     var missingContractNominal: Int = 0
     /// حصة الاسمي الموجود فقط، ولا تُستخدم إلا بعد تأكيد المستخدم لهذا الكتاب.
     var availableContractNominalShare: Double? = nil
+    var needsContractNominalReview: Bool { missingContractNominal > 0 && (contractOverrideTotal == nil || contractOverrideStale) }
     var contractNominalReviewed = false
 }
 

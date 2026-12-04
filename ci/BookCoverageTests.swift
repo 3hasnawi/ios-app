@@ -19,6 +19,22 @@ bank.cashNet = 120
 bank.cardNet = 800
 let manual = BankManualAmounts(accumulatedLeave: 10, employeeRewards: 20, singleList: 30)
 let figures = try TransferLetterFigureRules.make(summary: bank, available: ["الرعاية الصحية", "صندوق شهداء الشرطة", "النشاط الرياضي", "الضريبة", "الحماية الاجتماعية", "شركة عراق الجوال", "طريقة الدفع"])
+var contractBank = bank
+contractBank.contractCount = 2
+contractBank.contractNominal = 1000
+contractBank.contractRetirement = 20
+contractBank.missingContractNominal = 1
+let columns: Set<String> = ["الرعاية الصحية", "صندوق شهداء الشرطة", "النشاط الرياضي", "الضريبة", "الحماية الاجتماعية", "شركة عراق الجوال", "الاسمي", "التوقيفات التقاعدية"]
+var contractFigures = try TransferLetterFigureRules.make(summary: contractBank, available: columns)
+contractFigures.contractNominalReviewed = true
+precondition(contractBank.unreviewedContractNominal == 1 && contractFigures.needsContractNominalReview)
+contractBank.manualContractOverride = ContractOverride(total: 0, nominal: 1000, retirement: 20, count: 2, missing: 1)
+contractFigures = try TransferLetterFigureRules.make(summary: contractBank, available: columns)
+precondition(contractBank.unreviewedContractNominal == 0 && contractBank.missingContractNominal == 1)
+precondition(!contractFigures.needsContractNominalReview && contractFigures.contractTotal == 0)
+contractBank.contractRetirement += 1
+contractFigures = try TransferLetterFigureRules.make(summary: contractBank, available: columns)
+precondition(contractBank.unreviewedContractNominal == 1 && contractFigures.needsContractNominalReview && contractFigures.contractTotal == nil)
 func entity(_ title: String, _ account: String) -> TransferEntity {
     TransferEntity(group: ReportGroup(kind: .deductions, month: month, title: title, count: 2, total: 50, byEntity: false),
         account: SavedExecutionAccount(entity: title, iban: "", branch: "الرافدين / فرع الأنبار", swift: "", localAccount: account),

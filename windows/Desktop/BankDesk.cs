@@ -143,21 +143,41 @@ public partial class MainWindow
                 summary.ContractOverrideStale?"تغيّر أساس ضمان العقود؛ راجع الاعتماد":null,
                 summary.MissingNet>0?$"صافي الراتب مفقود في {summary.MissingNet} قيد":null
             }.Where(x=>x!=null)),13));
-        if(summary.ContractCount>0) AddBatchAction(actions,ButtonFor("اعتماد ضمان العقود", async ()=>{
+        async void EditContractAmount(){
+            if(!current())return;
             try{
                 var amount=new TextBox{Text=summary.ContractContribution.ToString("0")};
                 if(!Form("اعتماد الضمان الاجتماعي للعقود",Text(summary.Month+"　·　المحتسب "+Arabic.Money(summary.CalculatedContractContribution)),
-                    Text("عدد العقود "+summary.ContractCount+"　·　بلا راتب اسمي "+summary.MissingContractNominal),Labeled("المبلغ النهائي بعد المراجعة",amount,310)))return;
+                    Text("عدد العقود "+summary.ContractCount+(summary.UnreviewedContractNominal>0?"　·　بلا راتب اسمي "+summary.UnreviewedContractNominal:"")),Labeled("المبلغ النهائي بعد المراجعة",amount,310)))return;
                 var total=A.PayrollSpreadsheet.ParseMoney(amount.Text)??throw new InvalidDataException("راجع المبلغ النهائي.");
                 await Working(()=>store.ApproveContract(source,summary.Month,total),"اعتُمد ضمان العقود لهذا الشهر.",()=>ShowPage("كشف البنك"));
             }catch(Exception ex){Error(ex);}
-        },FluentIcons.Shield),"ضمان العقود");
+        }
+        if(!summary.ApprovedContractTotal.HasValue && (summary.ContractCount>0 || summary.ContractOverrideStale))
+            AddBatchAction(actions,ButtonFor("اعتماد ضمان العقود",EditContractAmount,FluentIcons.Shield),"ضمان العقود");
         AddBatchAction(actions,BankSettingsButton(source,summary.Month,summary.Manual,current));
         AddBatchAction(actions,PreviewButton(MonthlyBank+" - "+summary.Month,()=>Task.Run(()=>A.ReportPdf.Generate([sheet],Fonts(),DateTime.Now)),current,excel:()=>A.XlsxReport.Generate(sheet),primary:true));
         DockPanel.SetDock(head,Dock.Top);
         dock.Children.Add(head);
         var table = GridView(("القسم","Section",1.25),("البيان","Label",1.8),("المبلغ (دينار)","Amount",1));
-        table.ItemsSource = sheet.Rows.Select((r,i)=>new { Section=r[0],Label=r[1],Amount=Arabic.Money(sheet.Amounts[i]) }).ToArray();
+        var rows=sheet.Rows.Select((r,i)=>new { Section=r[0],Label=r[1],Amount=Arabic.Money(sheet.Amounts[i]) }).ToArray();
+        table.ItemsSource=rows;
+        if(summary.ApprovedContractTotal.HasValue){
+            var finalAmount=rows.Single(r=>r.Label=="المبلغ النهائي المستخدم");
+            table.ContextMenuOpening+=(_,e)=>{
+                var hit=e.OriginalSource as DependencyObject;
+                var row=e.CursorLeft<0?table.ItemContainerGenerator.ContainerFromItem(table.SelectedItem) as DataGridRow:
+                    hit==null?null:ItemsControl.ContainerFromElement(table,hit) as DataGridRow;
+                if(row==null || !ReferenceEquals(row.Item,finalAmount))return;
+                e.Handled=true;
+                table.SelectedItem=row.Item;
+                var menu=DeskOptionsButton.Menu(row);
+                if(e.CursorLeft>=0)menu.Placement=PlacementMode.MousePoint;
+                MenuAction(menu,"تعديل المبلغ",EditContractAmount);
+                FieldCopy.AddCellAction(menu,e.CursorLeft<0?FieldCopy.CurrentCellValue(table):FieldCopy.ValueAt(hit),row);
+                DeskOptionsButton.Open(menu);
+            };
+        }
         dock.Children.Add(table);
     }
 
