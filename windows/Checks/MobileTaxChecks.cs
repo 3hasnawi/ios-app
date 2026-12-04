@@ -35,11 +35,13 @@ static class MobileTaxChecks
             var tax=A.MobileTaxLedger.FromFood(202612,statement.FoodPayrollTotal!.Value);
             var approval=new MonthlyApproval(Guid.NewGuid(),202612,month,1,null,200,
                 [new("a","جهة تجريبية أ",100,150,0,["كتاب أ"],[]),new("b","جهة تجريبية ب",100,50,0,["كتاب ب"],[])],
-                [],"دافع تجريبي","",[],tax,[new("اختبار","csv",[1,2,3])]);
+                [],"دافع تجريبي","",[],tax,[new("اختبار","csv",[1,2,3]),new("كتاب","pdf",[4,5,6])]);
             store.ChangeApproval(store.Snapshot(),approval,false);
+            if(store.Snapshot().Version!=16)throw new Exception("Approval saved in a legacy format");
             var saved=Rows(store)[202612];
             if(approval.Covered!=approval.Required || approval.Rows.Count(r=>r.Difference!=0)!=2)throw new Exception("Offsetting mismatch was hidden");
             store.ChangeApproval(store.Snapshot(),approval,true);
+            if(store.Snapshot().Version!=16)throw new Exception("Cancelled history lost its version protection");
             if(Rows(store).ContainsKey(202612))throw new Exception("Cancelled amount still in tax register");
             approval=approval with{Id=Guid.NewGuid(),ApprovedAt=3};
             store.ChangeApproval(store.Snapshot(),approval,false);
@@ -65,7 +67,9 @@ static class MobileTaxChecks
             var restored=new Store(Path.Combine(root.FullName,"restored"));restored.Import(file);
             if(Rows(restored)[202505]!=old || Rows(restored)[202612]!=saved)throw new Exception("Lost historical or approved amounts in backup");
             var frozen=MonthlyApproval.Read(restored.Snapshot()).Single(r=>r.CancelledAt==null);
-            if(frozen.Id!=approval.Id || !frozen.Files.Single().Data.SequenceEqual(new byte[]{1,2,3}) || frozen.Rows[1].Difference!=50)
+            if(restored.Snapshot().Version!=16 || frozen.Id!=approval.Id || frozen.Rows[1].Difference!=50 ||
+                !frozen.Files.Single(f=>f.Ext=="csv").Data.SequenceEqual(new byte[]{1,2,3}) ||
+                !frozen.Files.Single(f=>f.Ext=="pdf").Data.SequenceEqual(new byte[]{4,5,6}))
                 throw new Exception("Restored approval lost its frozen files or item differences");
             decimal[] amounts=[1200.45m,1200.5m];
             var reportRows=amounts.Select(x=>new object?[]{1,"شهر تجريبي",x}).ToList();
@@ -88,7 +92,7 @@ static class MobileTaxChecks
             history.ExportBackup(historyFile);
             var historyRestored=new Store(Path.Combine(root.FullName,"history-restored"));
             historyRestored.Import(historyFile);
-            if(Rows(historyRestored)[202505]!=old)throw new Exception("Could not restore tax history without payroll");
+            if(historyRestored.Snapshot().Version>=16 || Rows(historyRestored)[202505]!=old)throw new Exception("Could not restore tax history without payroll");
             var june=A.MobileTaxLedger.FromFood(202606,1000000,10000)!;
             if(june.Fiscal!=2910 || june.Company!=939630)throw new Exception("June stamp rate incorrect");
             Console.WriteLine("PASS tax ledger: draft, confirmation, replacement, reapproval, eviction, historical decimals and backup restore");

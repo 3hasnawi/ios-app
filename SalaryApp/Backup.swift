@@ -12,8 +12,9 @@ nonisolated enum BackupFormat {
     // تمنع الإصدارات القديمة من استرجاع نسخة تحوي حسابات محلية ثم إسقاطها بصمت.
     static let trustFile = "salary-trust.plist"
     static let version = 12
+    static let approvalVersion = 16
     /// الإصدار ٧ صيغة رواتب تجريبية مختلفة ولم يُفعّل استرجاعها.
-    static func supports(_ version: Int) -> Bool { (1...6).contains(version) || version == 8 || version == 9 || version == 10 || version == 11 || version == 12 || version == 13 || version == 14 || version == 15 }
+    static func supports(_ version: Int) -> Bool { (1...6).contains(version) || (8...approvalVersion).contains(version) }
     static func exportVersion(for settings: [String: Data]) -> Int {
         if settings[BankCSVLibrary.key] != nil { return 13 }
         if settings[LeaveRegister.key] != nil { return 12 }
@@ -85,10 +86,12 @@ nonisolated enum BackupFormat {
             }
         }
         var dataVersion: Int { version >= 12 ? contentVersion ?? -1 : version }
+        var hasSeparateTrust: Bool { version == 15 || (version == BackupFormat.approvalVersion && salaryTrustEntries != nil) }
         func validateFormat() throws {
             guard BackupFormat.supports(version) else { throw BackupError.newerVersion }
-            if version == 15, salaryTrustEntries == nil || (salaryTrustEntries ?? -1) < 0 { throw BackupError.notBackup }
-            if version == 14 || (version == 15 && refundBatchCount != nil) {
+            if version == BackupFormat.approvalVersion, (approvalCount ?? 0) <= 0 { throw BackupError.notBackup }
+            if hasSeparateTrust, salaryTrustEntries == nil || (salaryTrustEntries ?? -1) < 0 { throw BackupError.notBackup }
+            if version == 14 || (version >= 15 && refundBatchCount != nil) {
                 guard let refundBatchCount, (0...10_000).contains(refundBatchCount), hasRefundDraft != nil else { throw BackupError.notBackup }
             } else if refundBatchCount != nil || hasRefundDraft != nil { throw BackupError.notBackup }
             if version >= 12 {
@@ -288,10 +291,12 @@ actor BackupActor {
         let includesRefunds = refunds.present
         let baseVersion = settings[ContractTransferArchive.key] == nil ? BackupFormat.version : 13
         let supporting = BackupArchiveVerification.supportingPaths(bookIDs: books.map(\.id), refunds: includesRefunds, trust: trustCount != nil)
-        let manifest = BackupFormat.Manifest(version: trustCount != nil ? 15 : (includesRefunds ? 14 : baseVersion), createdAt: .now,
+        let approvalCount = try BackupFormat.archivedApprovalCount(settings)
+        let ordinaryVersion = trustCount != nil ? 15 : (includesRefunds ? 14 : baseVersion)
+        let manifest = BackupFormat.Manifest(version: (approvalCount ?? 0) > 0 ? BackupFormat.approvalVersion : ordinaryVersion, createdAt: .now,
                                              months: months.sorted { $0.sortKey > $1.sortKey }.map(\.name),
                                              employees: employeeCount, deductions: deductionCount, staff: staffCount,
-                                             accounts: accounts.count, books: books.count, approvalCount: try BackupFormat.archivedApprovalCount(settings), taxDepositMonths: try BankBackupContents(settings: settings).taxMonths, csvBatchCount: try BankCSVLibrary.backupCount(settings), leavePayments: try LeaveRegister.backupCount(settings), salaryTrustEntries: trustCount,
+                                             accounts: accounts.count, books: books.count, approvalCount: approvalCount, taxDepositMonths: try BankBackupContents(settings: settings).taxMonths, csvBatchCount: try BankCSVLibrary.backupCount(settings), leavePayments: try LeaveRegister.backupCount(settings), salaryTrustEntries: trustCount,
                                              contractBatchCount: batchArchive.records.count, contractExecutionMarkers: batchArchive.executionMarkers,
                                              refundBatchCount: includesRefunds ? refunds.count : nil, hasRefundDraft: includesRefunds ? refunds.draft : nil,
                                              contentVersion: formatVersion, payrollDigest: payroll.fingerprint.digest,
@@ -354,7 +359,7 @@ actor BackupActor {
         }
         if manifest.version >= 12 {
             let archivedBooks = try OfficialBookFiles.read(in: folder.appendingPathComponent("books"))
-            let paths = BackupArchiveVerification.supportingPaths(bookIDs: archivedBooks.map(\.id), refunds: manifest.refundBatchCount != nil, trust: manifest.version == 15)
+            let paths = BackupArchiveVerification.supportingPaths(bookIDs: archivedBooks.map(\.id), refunds: manifest.refundBatchCount != nil, trust: manifest.hasSeparateTrust)
             guard try BackupArchiveVerification.supportingDigest(in: folder, paths: paths) == manifest.supportingDigest else {
                 throw BackupError.notBackup
             }
@@ -374,8 +379,8 @@ actor BackupActor {
               staff.count == manifest.staff, manifest.version < 2 || manifest.accounts != nil,
               accounts.count == (manifest.accounts ?? 0) else { throw BackupError.notBackup }
         var settings = try decoder.decode([String: Data].self, from: Data(contentsOf: folder.appendingPathComponent("settings.json")))
-        if manifest.version == 15 {
-            guard settings[SalaryTrust.settingsKey] == nil else { throw BackupError.notBackup }
+        if manifest.version >= 15, settings[SalaryTrust.settingsKey] != nil { throw BackupError.notBackup }
+        if manifest.hasSeparateTrust {
             settings[SalaryTrust.settingsKey] = try Data(contentsOf: folder.appendingPathComponent(BackupFormat.trustFile))
         }
         if manifest.version >= 12, manifest.dataVersion != BackupFormat.exportVersion(for: settings) { throw BackupError.notBackup }
@@ -1307,7 +1312,7 @@ final class BackupManager {
             guard manifest.hasData else { throw BackupError.emptyRestore }
             try data.write(to: dir.appendingPathComponent("manifest.json"))
             var required = ["settings.json", "months.jsonl", "employees.jsonl", "deductions.jsonl", "staff.jsonl"]
-            if manifest.version == 15 { required.append(BackupFormat.trustFile) }
+            if manifest.hasSeparateTrust { required.append(BackupFormat.trustFile) }
             else if entries[BackupFormat.trustFile] != nil { throw BackupError.notBackup }
             if manifest.refundBatchCount != nil { required.append(RefundBackup.file) }
             else if entries[RefundBackup.file] != nil { throw BackupError.notBackup }

@@ -110,13 +110,15 @@ public sealed partial class Store
         bool NeedsRewrite(byte[]? pending) => forWorkspace
             ? Changes(pending).Keys.Any(key => key != "appAppearance")
             : pending != null;
-        bool migrateTrust;
+        bool migrateTrust, migrateApprovals;
         using(var archive=ZipFile.OpenRead(Path.Combine(revision,BackupName))){
+            var manifest=ReadJson<System.Text.Json.Nodes.JsonObject>(archive,"manifest.json")!;
+            migrateApprovals=(int)manifest["version"]!<BackupReader.ApprovalVersion && (int?)manifest["approvalCount"]>0;
             migrateTrust=archive.GetEntry(BackupReader.TrustFile)==null &&
                 (ReadJson<Dictionary<string,byte[]>>(archive,"settings.json")?.ContainsKey(SalaryDesktop.Core.SalaryTrust.SettingsKey) ?? false);
         }
         if (migrateTrust) revision = Rewrite(revision, null, null);
-        else if(NeedsRewrite(PendingSettings(revision)))
+        else if(migrateApprovals || NeedsRewrite(PendingSettings(revision)))
             revision=SaveUnindexedSettings(ReadSnapshot([],null,Path.Combine(revision,BackupName)),new Dictionary<string,byte[]>());
         using var lease = new FileStream(Path.Combine(Root, "import.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         if (Active != revision || NeedsRewrite(PendingSettings(revision))) throw new IOException("تغيّرت الإعدادات أثناء الحفظ. أعد حفظ النسخة.");

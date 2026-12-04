@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	bolt "go.etcd.io/bbolt"
@@ -15,6 +16,7 @@ import (
 	"unicode/utf8"
 )
 
+const approvalVersion = 16
 const rowLimit = 64 << 20
 const trustFile = "salary-trust.plist"
 const trustKey = "salaryTrustLedgerV1"
@@ -127,6 +129,22 @@ func settingRows(w *batchWriter, k string, raw []byte) {
 	}
 	w.put(recKey("jsonSetting", k), encode(v))
 }
+func monthlyApprovalCount(settings map[string][]byte) (int, bool) {
+	raw, exists := settings["monthlyTransferApprovalsV1"]
+	if !exists {
+		return 0, false
+	}
+	data, ok := readPlist(raw).([]byte)
+	check(ok, "Invalid monthly approval register")
+	if len(data) == 0 {
+		return 0, false
+	}
+	var records []json.RawMessage
+	must(decode(data, &records))
+	check(records != nil, "Invalid monthly approval register")
+	return len(records), true
+}
+
 func archiveIndex(i *index, path string) {
 	if path == "" {
 		return
@@ -137,7 +155,7 @@ func archiveIndex(i *index, path string) {
 	var manifest Object
 	must(decode(readEntry(&z.Reader, "manifest.json", 1000000), &manifest))
 	ver := number(manifest["version"])
-	check(ver >= 1 && (ver <= 15 && ver != 7), "Unsupported payroll archive")
+	check(ver >= 1 && (ver <= approvalVersion && ver != 7), "Unsupported payroll archive")
 	w := &batchWriter{index: i}
 	defer w.stop()
 	headers := []string{}
@@ -241,7 +259,7 @@ func archiveIndex(i *index, path string) {
 			}
 		}
 	}
-	if ver == 14 || (ver == 15 && manifest["refundBatchCount"] != nil) {
+	if ver == 14 || (ver >= 15 && manifest["refundBatchCount"] != nil) {
 		counts := map[string]int{}
 		readLines(&z.Reader, "refunds.jsonl", func(m Object) {
 			if str(m, "id") != "draft" {
@@ -268,7 +286,21 @@ func archiveIndex(i *index, path string) {
 	}
 	var settings map[string][]byte
 	must(decode(readEntry(&z.Reader, "settings.json", 64_000_000), &settings))
-	if ver == 15 {
+	if ver == approvalVersion {
+		count, _ := monthlyApprovalCount(settings)
+		check(count > 0 && manifest["approvalCount"] != nil && number(manifest["approvalCount"]) == count, "Invalid monthly approval count")
+		_, embedded := settings[trustKey]
+		check(!embedded, "Unexpected embedded salary trust ledger")
+		hasTrust := false
+		for _, file := range z.File {
+			if file.Name == trustFile {
+				hasTrust = true
+				break
+			}
+		}
+		check(hasTrust == (manifest["salaryTrustEntries"] != nil), "Invalid salary trust inventory")
+	}
+	if ver == 15 || (ver == approvalVersion && manifest["salaryTrustEntries"] != nil) {
 		_, duplicate := settings[trustKey]
 		check(!duplicate, "Duplicate salary trust ledger")
 		settings[trustKey] = readEntry(&z.Reader, trustFile, 64_000_000)

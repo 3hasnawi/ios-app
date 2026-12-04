@@ -517,7 +517,7 @@ func TestPortableRoundTrip(t *testing.T) {
 	if dir == "" {
 		t.Skip("set PAYROLL_TEST_FIXTURES to the generated accounting fixtures")
 	}
-	for _, name := range []string{"refunds", "duplicate", "embedded-trust", "separate-trust"} {
+	for _, name := range []string{"refunds", "duplicate", "embedded-trust", "separate-trust", "approved", "approved-with-trust"} {
 		t.Run(name, func(t *testing.T) {
 			dirDB := t.TempDir()
 			a, e := openIndex(filepath.Join(dirDB, "a"))
@@ -544,7 +544,10 @@ func TestPortableRoundTrip(t *testing.T) {
 			var before, after Object
 			must(decode(readEntry(&input.Reader, "manifest.json", 1<<20), &before))
 			must(decode(readEntry(&result.Reader, "manifest.json", 1<<20), &after))
-			for _, key := range []string{"payrollDigest", "deductions", "employees", "books"} {
+			if before["approvalCount"] != nil && number(after["version"]) != approvalVersion {
+				t.Fatal("approval register exported in a legacy format")
+			}
+			for _, key := range []string{"payrollDigest", "deductions", "employees", "books", "approvalCount"} {
 				if fmt.Sprint(before[key]) != fmt.Sprint(after[key]) {
 					t.Fatalf("%s changed", key)
 				}

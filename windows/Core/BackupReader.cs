@@ -11,11 +11,13 @@ namespace AnbarPayroll;
 internal static class BackupReader
 {
     private static InvalidDataException Invalid()=>new("تعذّر التحقق من محتوى نسخة الآيفون.");
+    internal const int ApprovalVersion = 16;
     internal const string TrustFile = "salary-trust.plist";
     internal static byte[]? ReadTrust(ZipArchive archive,int version,byte[]? embedded)
     {
         var entry=archive.GetEntry(TrustFile);
-        if(version!=15){
+        if(version==ApprovalVersion && entry==null && embedded==null)return null;
+        if(version<15){
             if(entry!=null)throw Invalid();
             return embedded;
         }
@@ -79,9 +81,12 @@ internal static class BackupReader
         var entries=zip.Entries.ToDictionary(e=>e.FullName,StringComparer.Ordinal);
         ZipArchiveEntry Entry(string name)=>entries.GetValueOrDefault(name)??throw Invalid();
         using var manifest=Read(Entry("manifest.json"),1_000_000);var m=manifest.RootElement;var version=Count(m,"version");
-        if(version is <1 or 7 or >15)throw new InvalidDataException("صيغة النسخة غير مدعومة في هذه النسخة.");
+        if(version>ApprovalVersion)throw new InvalidDataException("النسخة من إصدار أحدث من التطبيق. حدّث التطبيق ثم أعد المحاولة.");
+        if(version is <1 or 7)throw new InvalidDataException("صيغة النسخة غير مدعومة في هذه النسخة.");
         if(version>=12 && Count(m,"contentVersion") is not (5 or 6 or 8 or 9 or 10 or 11 or 12 or 13))throw Invalid();
-        RequireContents(m,localLedger && version==15 && entries.ContainsKey(TrustFile));
+        if(version==ApprovalVersion && (Count(m,"approvalCount")<=0 ||
+            m.TryGetProperty("salaryTrustEntries",out _)!=entries.ContainsKey(TrustFile)))throw Invalid();
+        RequireContents(m,localLedger && version>=15 && entries.ContainsKey(TrustFile));
         if(version>=3){
             using var books=Read(Entry("books/index.json"),10_000_000);
             if(books.RootElement.GetArrayLength()!=Count(m,"books"))throw Invalid();
@@ -164,8 +169,8 @@ internal static class BackupReader
         },token)!=Count(m,"deductions"))throw Invalid();
         if(retained?.Staff!=true && Lines(Entry("staff.jsonl"),r=>{profiles.Staff(r);Person("ملاك",Text(r,"name"),"",Text(r,"rank")+" · "+Text(r,"workplace"),Text(r,"mother")+" "+Text(r,"stat")+" "+Text(r,"unified"));},token)!=Count(m,"staff"))throw Invalid();
         if(version>=2&&Lines(Entry("accounts.jsonl"),_=>{},token)!=Count(m,"accounts"))throw Invalid();
-        bool hasRefunds=version==14 || (version==15 && m.TryGetProperty("refundBatchCount",out _));
-        if(version==15 && (hasRefunds!=entries.ContainsKey("refunds.jsonl") || hasRefunds!=m.TryGetProperty("hasRefundDraft",out _)))throw Invalid();
+        bool hasRefunds=version==14 || (version>=15 && m.TryGetProperty("refundBatchCount",out _));
+        if(version>=15 && (hasRefunds!=entries.ContainsKey("refunds.jsonl") || hasRefunds!=m.TryGetProperty("hasRefundDraft",out _)))throw Invalid();
         if(hasRefunds){
             bool draft=false;var ids=new HashSet<string>();
             Lines(Entry("refunds.jsonl"),r=>{var id=Text(r,"id");if(id=="draft"){if(draft)throw Invalid();draft=true;}else if(!ids.Add(id))throw Invalid();
@@ -198,7 +203,7 @@ internal static class BackupReader
         if(trust!=null){
             var data=PlistData.Unwrap(trust);
             var ledger=data.Length==0 ? SalaryDesktop.Core.SalaryTrust.Empty : SalaryDesktop.Core.SalaryTrust.Decode(data);
-            if(version==15){
+            if(version>=15){
                 if(m.GetProperty("salaryTrustEntries").GetInt32()!=ledger.Entries.Count ||
                     (Count(m,"contentVersion")<12 && (ledger.Version==2)!=(Count(m,"contentVersion")==11)))throw Invalid();
                 using var bookIndex=Read(Entry("books/index.json"),10_000_000);

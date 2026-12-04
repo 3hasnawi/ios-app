@@ -132,3 +132,17 @@ write_variant("separate-trust", split_trust, dict(trust_manifest, version=15))
 write_variant("duplicate-trust", dict(split_trust, **{"settings.json": pack(legacy_settings)}), dict(trust_manifest, version=15))
 write_variant("missing-trust", entries, dict(trust_manifest, version=15))
 write_variant("wrong-trust-count", split_trust, dict(trust_manifest, version=15, salaryTrustEntries=2))
+
+# سجل اعتماد بملفين معروفين للتحقق من استرجاع المحتوى نفسه.
+approval = dict(id=str(uuid.UUID(int=230)), period=202611, month=names[-1], approvedAt=1,
+                required=100, rows=[], warnings=[], payer="جهة تجريبية", payerAccount="", entries=[],
+                files=[dict(title="كتاب تجريبي", ext="pdf", data=b64(pdf)),
+                       dict(title="دفعة تجريبية", ext="csv", data=b64(b"test,100\r\n"))])
+approved_settings = dict(json.loads(entries["settings.json"]), monthlyTransferApprovalsV1=plist(pack([approval])))
+approved = dict(v14, **{"settings.json": pack(approved_settings)})
+approved_manifest = dict(manifest, version=16, approvalCount=1, refundBatchCount=1, hasRefundDraft=True)
+write_variant("approved", approved, approved_manifest)
+write_variant("approved-with-trust", dict(approved, **{"salary-trust.plist": trust_plist}),
+              dict(approved_manifest, salaryTrustEntries=1, contentVersion=11))
+write_variant("missing-approval", v14, approved_manifest)
+write_variant("wrong-approval-count", approved, dict(approved_manifest, approvalCount=2))

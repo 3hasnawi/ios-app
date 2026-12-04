@@ -175,6 +175,7 @@ public sealed partial class Store
         using(var source=ZipFile.OpenRead(path)){
             var manifest=ReadJson<JsonObject>(source,manifestName)??throw new InvalidDataException("بيانات النسخة مفقودة.");
             prepare(source,manifest,updates);
+            if((int?)manifest["approvalCount"]>0)manifest["version"]=BackupReader.ApprovalVersion;
             if((int)manifest["version"]!>=12){
                 var hashes=SupportingHashes(path,source,manifest);
 
@@ -263,7 +264,7 @@ public sealed partial class Store
                     updates.Add("accounts.jsonl",lines.ToArray());
                     manifest["accounts"]=accounts.Count;
                     if(accounts.Count==0)BackupReader.RequireContents(JsonSerializer.SerializeToElement(manifest),
-                        (int)manifest["version"]! == 15 && archive.GetEntry(BackupReader.TrustFile)!=null);
+                        (int)manifest["version"]! >= 15 && archive.GetEntry(BackupReader.TrustFile)!=null);
                 }
                 changeManifest?.Invoke(manifest);
             }));
@@ -408,7 +409,11 @@ public sealed partial class Store
                     if(ledger.Version==2)manifest["contentVersion"]=11;
                     Entry(BackupReader.TrustFile,s=>s.Write(trust));
                 }
-                if(settings.TryGetValue(MonthlyApproval.Key,out var approvals))manifest["approvalCount"]=MonthlyApproval.FromPlist(approvals).Count;
+                if(settings.TryGetValue(MonthlyApproval.Key,out var approvals)){
+                    int count=MonthlyApproval.FromPlist(approvals).Count;
+                    manifest["approvalCount"]=count;
+                    if(count>0)manifest["version"]=BackupReader.ApprovalVersion;
+                }
                 if(settings.TryGetValue(A.BankReconciliation.SettingsKey,out var bankData))
                     manifest["taxDepositMonths"]=A.MobileTaxLedger.Read(bankData).Count;
                 if(settings.ContainsKey(A.LeaveRegister.Key))manifest["contentVersion"]=12;

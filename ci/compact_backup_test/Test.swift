@@ -136,12 +136,35 @@ import CoreGraphics
                 let reread = try await actor.restore(from: checked, progress: nil, validateOnly: true)
                 precondition(reread[SalaryTrust.settingsKey] == restored[SalaryTrust.settingsKey])
             }
-            for name in ["duplicate-trust", "missing-trust", "wrong-trust-count"] {
+            for name in ["approved", "merged-approved-with-trust"] {
+                let folder = try await Restore.extractForRestore(dir.appendingPathComponent(name + ".zip"))
+                defer { try? FileManager.default.removeItem(at: folder) }
+                let restored = try await actor.restore(from: folder, progress: nil)
+                let bytes = try PropertyListSerialization.propertyList(from: restored[BackupFormat.approvalKey]!, format: nil) as! Data
+                struct Saved: Decodable {
+                    struct File: Decodable { let ext: String; let data: Data }
+                    let period: Int; let cancelledAt: Int64?; let files: [File]
+                }
+                let record = try JSONDecoder().decode([Saved].self, from: bytes)[0]
+                let book = try OfficialBookFiles.read()[0]
+                let pdf = try Data(contentsOf: OfficialBookFiles.file(book.id, in: OfficialBookFiles.root))
+                precondition(record.period == 202611 && record.cancelledAt == nil)
+                precondition(record.files.first { $0.ext == "pdf" }?.data == pdf)
+                precondition(record.files.first { $0.ext == "csv" }?.data == Data("test,100\r\n".utf8))
+                let (exported, manifest) = try await actor.export(settings: restored, progress: nil)
+                defer { BackupFormat.removeExport(exported) }
+                precondition(manifest.version == 16 && manifest.approvalCount == 1)
+                let output = try await Restore.extractForRestore(exported)
+                defer { try? FileManager.default.removeItem(at: output) }
+                let reread = try await actor.restore(from: output, progress: nil, validateOnly: true)
+                precondition(reread[BackupFormat.approvalKey] == restored[BackupFormat.approvalKey])
+            }
+            for name in ["duplicate-trust", "missing-trust", "wrong-trust-count", "missing-approval", "wrong-approval-count"] {
                 do {
                     let folder = try await Restore.extractForRestore(dir.appendingPathComponent(name + ".zip"))
                     defer { try? FileManager.default.removeItem(at: folder) }
                     _ = try await actor.restore(from: folder, progress: nil, validateOnly: true)
-                    preconditionFailure("Accepted damaged trust archive: " + name)
+                    preconditionFailure("Accepted damaged archive: " + name)
                 } catch {}
             }
             print("PASS native Apple restore of merged payroll, deductions, books, refunds and reconciliation")
