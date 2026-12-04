@@ -730,6 +730,7 @@ private struct TransferCategoryView: View {
                     }
                     .accessibilityIdentifier("bankGroupTotal")
                 }
+                bankGroupActions
             } else {
                 otherCategorySections
             }
@@ -976,45 +977,48 @@ private struct TransferCategoryView: View {
     }
     private var linksValidHere: Bool { (try? TransferAccountLinks.decode(currentPayrollLinks)) != nil }
     private var categoriesValidHere: Bool { currentCategories.isEmpty || (try? JSONDecoder().decode([String: String].self, from: currentCategories)) != nil }
+    private var bankGroupActions: some View {
+        Section {
+            if let context = anbarContext {
+                NavigationLink {
+                    TransferLetterDraftView(kind: category == .rafidain ? .rafidain : .otherBanks,
+                        month: context.figures.month, figures: context.figures, entities: context.entities,
+                        sourceKey: context.sourceKey, sourceAccounts: context.accounts, sourceCategories: context.categories,
+                        sourceLinks: context.links, sourceCustomization: context.customization, references: context.references,
+                        payerName: context.payerName, payerIBAN: context.payerIBAN,
+                        boldFont: context.boldFont, regularFont: context.regularFont, opensInViewer: true)
+                } label: {
+                    Label(tr("معاينة الكتاب", "Preview letter"), systemImage: "doc.text.magnifyingglass")
+                }
+                .accessibilityIdentifier("bankGroupPreview")
+                .disabled(!sourceIsCurrent || !linksValidHere || !categoriesValidHere)
+            } else {
+                Label(tr("معاينة الكتاب", "Preview letter"), systemImage: "doc.text.magnifyingglass").foregroundStyle(.secondary)
+                    .accessibilityIdentifier("bankGroupPreview")
+            }
+            Button(tr("تصدير CSV", "Export CSV"), systemImage: "square.and.arrow.up") { export() }
+                .disabled(!canExport)
+        } footer: {
+            if !sourceIsCurrent {
+                Text(tr("تغيّرت بيانات الشهر. ارجع إلى تحويلات مالية لتحديثها.", "Monthly data changed. Return to Financial transfers to refresh it."))
+            } else if !linksValidHere || !categoriesValidHere {
+                Text(tr("تعذّرت قراءة روابط الحسابات أو تصنيفات الجهات. استعدها قبل التصدير.", "Restore the saved account links or categories before exporting."))
+            } else if !payrollComplete {
+                Text(figuresError ?? tr("مبالغ الرواتب لهذا الشهر غير متاحة.", "Payroll amounts for this month are unavailable."))
+            } else if BackupManager.shared.isWorking || importCenter.isBusy || StaffImportState.shared.isImporting {
+                Text(tr("انتظر انتهاء النسخ أو الاستيراد قبل التصدير.", "Wait for backup or import to finish before exporting."))
+            } else if !TransferRules.safeField(payerName) || !TransferRules.validIBAN(payerIBAN) {
+                Text(tr("أكمل حساب الجهة الدافعة في كشف البنك لتصدير CSV.", "Complete the payer account in the bank statement to export CSV."))
+            } else if unresolvedCount > 0 {
+                Text(tr("راجع الجهات التي لم يُحدّد مصرفها في تحويلات مالية قبل التصدير.", "Review unclassified beneficiaries in Financial transfers before exporting."))
+            } else if allIssues > 0 {
+                Text(tr("راجع الجهات المعلّمة قبل التصدير.", "Review the flagged beneficiaries before exporting."))
+            }
+        }
+    }
+
     private var bankGroupDetails: some View {
         List {
-            Section {
-                if let context = anbarContext {
-                    NavigationLink {
-                        TransferLetterDraftView(kind: category == .rafidain ? .rafidain : .otherBanks,
-                            month: context.figures.month, figures: context.figures, entities: context.entities,
-                            sourceKey: context.sourceKey, sourceAccounts: context.accounts, sourceCategories: context.categories,
-                            sourceLinks: context.links, sourceCustomization: context.customization, references: context.references,
-                            payerName: context.payerName, payerIBAN: context.payerIBAN,
-                            boldFont: context.boldFont, regularFont: context.regularFont, opensInViewer: true)
-                    } label: {
-                        Label(tr("معاينة الكتاب", "Preview letter"), systemImage: "doc.text.magnifyingglass")
-                    }
-                    .accessibilityIdentifier("bankGroupPreview")
-                    .disabled(!sourceIsCurrent || !linksValidHere || !categoriesValidHere)
-                } else {
-                    Label(tr("معاينة الكتاب", "Preview letter"), systemImage: "doc.text.magnifyingglass").foregroundStyle(.secondary)
-                        .accessibilityIdentifier("bankGroupPreview")
-                }
-                Button(tr("تصدير CSV", "Export CSV"), systemImage: "square.and.arrow.up") { export() }
-                    .disabled(!canExport)
-            } footer: {
-                if !sourceIsCurrent {
-                    Text(tr("تغيّرت بيانات الشهر. ارجع إلى تحويلات مالية لتحديثها.", "Monthly data changed. Return to Financial transfers to refresh it."))
-                } else if !linksValidHere || !categoriesValidHere {
-                    Text(tr("تعذّرت قراءة روابط الحسابات أو تصنيفات الجهات. استعدها قبل التصدير.", "Restore the saved account links or categories before exporting."))
-                } else if !payrollComplete {
-                    Text(figuresError ?? tr("مبالغ الرواتب لهذا الشهر غير متاحة.", "Payroll amounts for this month are unavailable."))
-                } else if BackupManager.shared.isWorking || importCenter.isBusy || StaffImportState.shared.isImporting {
-                    Text(tr("انتظر انتهاء النسخ أو الاستيراد قبل التصدير.", "Wait for backup or import to finish before exporting."))
-                } else if !TransferRules.safeField(payerName) || !TransferRules.validIBAN(payerIBAN) {
-                    Text(tr("أكمل حساب الجهة الدافعة في كشف البنك لتصدير CSV.", "Complete the payer account in the bank statement to export CSV."))
-                } else if unresolvedCount > 0 {
-                    Text(tr("راجع الجهات التي لم يُحدّد مصرفها في تحويلات مالية قبل التصدير.", "Review unclassified beneficiaries in Financial transfers before exporting."))
-                } else if allIssues > 0 {
-                    Text(tr("راجع الجهات المعلّمة قبل التصدير.", "Review the flagged beneficiaries before exporting."))
-                }
-            }
             Section {
                 if sourceIsCurrent && linksValidHere && categoriesValidHere {
                     if entities.isEmpty {
@@ -1043,7 +1047,7 @@ private struct TransferCategoryView: View {
                 Text(month)
             }
         }
-        .navigationTitle(category.title)
+        .navigationTitle(tr("مبالغ الجهات", "Beneficiary amounts"))
         .navigationBarTitleDisplayMode(.inline)
     }
     @ViewBuilder private func anbarBooks(_ context: TransferAnbarContext) -> some View {
