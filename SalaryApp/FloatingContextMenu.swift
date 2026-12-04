@@ -64,7 +64,7 @@ private struct FloatingContextMenu<Actions: View, Preview: View>: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .gesture(ContextPress(open: open), isEnabled: enabled && isEnabled)
+            .gesture(ContextPress(enabled: enabled && isEnabled, open: open))
             .accessibilityActions {
                 if enabled && isEnabled {
                     Button(tr("عرض الإجراءات", "Show actions"), action: open)
@@ -152,13 +152,19 @@ private struct ContextRowStyle: ButtonStyle {
 
 /// Recognizing the hold cancels the underlying tap. Movement still allows the list to scroll.
 private struct ContextPress: UIGestureRecognizerRepresentable {
+    let enabled: Bool
     let open: () -> Void
 
     func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
         let recognizer = UILongPressGestureRecognizer()
         recognizer.minimumPressDuration = 0.5
         recognizer.cancelsTouchesInView = true
+        recognizer.isEnabled = enabled
         return recognizer
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        recognizer.isEnabled = enabled
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
