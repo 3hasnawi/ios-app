@@ -1006,7 +1006,7 @@ private struct TransferCategoryView: View {
             treasuryBooks
             NavigationLink {
                 TransferCompanyLetterView(figures: context.figures, sourceKey: context.sourceKey,
-                    payerIBAN: context.payerIBAN, references: context.references)
+                    payerIBAN: context.payerIBAN, references: context.references, opensInViewer: true)
             } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     Label(tr("شركة عراق الجوال", "Iraq Al-Jawwal Company"), systemImage: "doc.text")
@@ -1021,7 +1021,7 @@ private struct TransferCategoryView: View {
                         entities: context.entities, sourceKey: context.sourceKey, sourceAccounts: context.accounts,
                         sourceCategories: context.categories, sourceLinks: context.links, sourceCustomization: context.customization,
                         references: context.references, payerName: context.payerName, payerIBAN: context.payerIBAN,
-                        boldFont: context.boldFont, regularFont: context.regularFont)
+                        boldFont: context.boldFont, regularFont: context.regularFont, opensInViewer: true)
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         Label(kind.title, systemImage: "doc.text")
@@ -1029,24 +1029,19 @@ private struct TransferCategoryView: View {
                     }
                 }
             }
-        } header: { Text(tr("كتب فردية", "Individual letters")) } footer: { Text(tr("المبالغ حسب بيانات الشهر. اختر جهة الاستقطاع للكتب المرتبطة بها، وراجع الحساب والمبلغ قبل اعتماد أي كتاب. المعاينات قيد التحقق.", "Amounts come from this month. Select the deduction entity for linked letters and review accounts and amounts. Previews are under verification.")) }
-        if !splitActive { Section {
-            NavigationLink {
-                TransferListsView(month: month, sourceKey: sourceKey, entities: context.entities)
-            } label: { Label(tr("القوائم", "Lists"), systemImage: "list.bullet.rectangle") }
-        } }
+        } header: { Text(tr("كتب فردية", "Individual letters")) }
     }
     @ViewBuilder private var treasuryBooks: some View {
-        NavigationLink { TreasuryLetterView(kind: .guarantee, monthName: month) } label: {
+        NavigationLink { TreasuryLetterView(kind: .guarantee, monthName: month, opensInViewer: true) } label: {
             Label(tr("كتاب التضمين", "Guarantee letter"), systemImage: "doc.text")
         }
-        NavigationLink { TreasuryLetterView(kind: .schools, monthName: month) } label: {
+        NavigationLink { TreasuryLetterView(kind: .schools, monthName: month, opensInViewer: true) } label: {
             Label(tr("رسم الطابع وبناء المدارس", "Stamp duty and school construction"), systemImage: "doc.text")
         }
     }
     @ViewBuilder private func bookSource(_ kind: TransferLetterDraftKind, figures: TransferLetterFigures) -> some View {
         if kind.requiresEntity {
-            Text(tr("من استقطاعات الشهر · اختر الجهة", "From monthly deductions · choose entity")).font(.caption).foregroundStyle(.secondary)
+            Text(tr("من استقطاعات الشهر", "From monthly deductions")).font(.caption).foregroundStyle(.secondary)
         } else {
             let value: Double? = switch kind {
             case .foodTax: figures.foodTax

@@ -16,6 +16,7 @@ struct TreasuryLetterView: View {
     enum Kind { case guarantee, schools }
     let kind: Kind
     let monthName: String
+    var opensInViewer = false
     @Query private var months: [PayrollMonth]
     @AppStorage("bankStatementIBAN") private var payerIBAN = ""
     @AppStorage(ExecutionAccountStore.storageKey) private var accountsData = Data()
@@ -39,6 +40,10 @@ struct TreasuryLetterView: View {
     @State private var pendingFirstItem: String?
     @State private var confirmDiscardNotes = false
     @State private var initialized = false
+    @State private var checkedInitialRows = false
+    @State private var openedInitialPreview = false
+    @State private var lookupKey: UUID?
+    @State private var generation: Task<Void, Never>?
     @State private var choosingAccount = false
     @State private var loading = false
     @State private var working = false
@@ -69,6 +74,11 @@ struct TreasuryLetterView: View {
         !sourceRevision.isEmpty && loadedItems == loadKey && !firstRows.isEmpty &&
             (kind == .guarantee || (!secondRows.isEmpty && firstItem != secondItem))
     }
+    private var readyForFirstPreview: Bool {
+        opensInViewer && !openedInitialPreview && isReady && TransferRules.validIBAN(payerIBAN) &&
+            TransferRules.validIBAN(beneficiaryIBAN) && !BackupManager.shared.isWorking &&
+            !ImportCenter.shared.isBusy && !StaffImportState.shared.isImporting
+    }
     private var title: String { kind == .guarantee ? tr("كتاب التضمين", "Guarantee letter") : tr("رسم الطابع وبناء المدارس", "Stamp duty and school construction") }
     var body: some View {
         Form {
@@ -82,8 +92,10 @@ struct TreasuryLetterView: View {
             }
             previewSection
         }
+        .transferLetterPreview(inline: opensInViewer, presented: Binding(get: { preview != nil || previewError != nil }, set: { if !$0 { closePreview() } }),
+            preparing: working || (!openedInitialPreview && (!checkedInitialRows || loading || lookupKey != nil || readyForFirstPreview)), onClose: previewClosed) { letterViewer }
         .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
-        .overlay { if working { ProgressView().padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16)) } }
+        .overlay { if working && !opensInViewer { ProgressView().padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16)) } }
         .confirmationDialog(tr("تغيير البند يمسح الإضبارات المدخلة لهذه المسودة.", "Changing the item clears the file numbers entered for this draft."), isPresented: $confirmDiscardNotes, titleVisibility: .visible) {
             Button(tr("تغيير البند", "Change item"), role: .destructive) { if let pendingFirstItem { firstItem = pendingFirstItem }; pendingFirstItem = nil }
             Button(tr("إلغاء", "Cancel"), role: .cancel) { pendingFirstItem = nil }
@@ -98,50 +110,19 @@ struct TreasuryLetterView: View {
                 if beneficiaryIBAN.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { loadTreasuryAccountIfAvailable() }
             }
         }
-        .task(id: loadKey) { await loadRows() }
+        .task(id: loadKey) {
+            await loadRows()
+            if !Task.isCancelled { checkedInitialRows = true }
+        }
+        .onChange(of: readyForFirstPreview, initial: true) { _, ready in
+            if ready { prepare() }
+        }
+        .onDisappear {
+            generation?.cancel()
+            if opensInViewer && !editTemplateFromPreview { closePreview() }
+        }
         .sheet(isPresented: $choosingAccount) {
             SavedLetterAccountPicker(accounts: accounts.filter { !$0.iban.isEmpty }) { beneficiaryIBAN = $0.iban }
-        }
-        .sheet(isPresented: Binding(get: { preview != nil || previewError != nil }, set: { if !$0 { closePreview() } }), onDismiss: {
-            if rebuildPreviewAfterEdit {
-                rebuildPreviewAfterEdit = false
-                if isReady { prepare() }
-                else { error = tr("تغيّرت البيانات؛ أعد تحميل الكتاب قبل تحديث المعاينة.", "Data changed; reload the letter before refreshing the preview.") }
-            }
-        }) {
-            NavigationStack {
-                Group {
-                    if let preview {
-                        PDFPreview(url: preview)
-                    } else if let previewError {
-                        ContentUnavailableView(tr("تعذّر إعداد الكتاب", "Couldn't prepare letter"), systemImage: "doc", description: Text(previewError))
-                    }
-                }
-                .navigationTitle(tr("معاينة الكتاب", "Letter preview"))
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button(tr("تم", "Done")) { closePreview() } }
-                    ToolbarItem(placement: .primaryAction) {
-                        Button(tr("تعديل القالب", "Edit template"), systemImage: "pencil") {
-                            templateSnapshotForEdit = customizationData
-                            editTemplateFromPreview = true
-                        }.labelStyle(.iconOnly).disabled(previewRevision != previewKey)
-                    }
-                    ToolbarItem(placement: .primaryAction) {
-                        Button(tr("مشاركة PDF", "Share PDF"), systemImage: "square.and.arrow.up") { if let preview { ActivityShare.present([preview]) } }
-                            .labelStyle(.iconOnly)
-                            .disabled(preview == nil || previewRevision != previewKey || BackupManager.shared.isWorking || ImportCenter.shared.isBusy || StaffImportState.shared.isImporting)
-                    }
-                }
-                .sheet(isPresented: $editTemplateFromPreview, onDismiss: {
-                    if customizationData != templateSnapshotForEdit {
-                        rebuildPreviewAfterEdit = true
-                        closePreview()
-                    }
-                }) {
-                    NavigationStack { UnifiedBuiltInLetterTemplate(bookID: templateID, title: title, month: monthName, render: editorPDF) }
-                }
-            }
         }
     }
     @ViewBuilder private var amountSection: some View {
@@ -214,6 +195,52 @@ struct TreasuryLetterView: View {
             ForEach(options, id: \.self) { Text($0).tag($0) }
         }
     }
+    private func previewClosed() {
+        if rebuildPreviewAfterEdit {
+            rebuildPreviewAfterEdit = false
+            if isReady { prepare() }
+            else { error = tr("تغيّرت البيانات؛ أعد تحميل الكتاب قبل تحديث المعاينة.", "Data changed; reload the letter before refreshing the preview.") }
+        }
+    }
+    private var letterViewer: some View {
+        Group {
+            if let preview {
+                PDFPreview(url: preview)
+            } else if let previewError {
+                ContentUnavailableView(tr("تعذّر إعداد الكتاب", "Couldn't prepare letter"), systemImage: "doc", description: Text(previewError))
+            }
+        }
+        .navigationTitle(tr("معاينة الكتاب", "Letter preview"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !opensInViewer {
+                ToolbarItem(placement: .cancellationAction) { Button(tr("تم", "Done")) { closePreview() } }
+            } else {
+                ToolbarItem(placement: .secondaryAction) {
+                    Button(tr("بيانات الكتاب", "Letter details"), systemImage: "list.bullet") { closePreview() }
+                }
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button(tr("تعديل القالب", "Edit template"), systemImage: "pencil") {
+                    templateSnapshotForEdit = customizationData
+                    editTemplateFromPreview = true
+                }.labelStyle(.iconOnly).disabled(previewRevision != previewKey)
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button(tr("مشاركة PDF", "Share PDF"), systemImage: "square.and.arrow.up") { if let preview { ActivityShare.present([preview]) } }
+                    .labelStyle(.iconOnly)
+                    .disabled(preview == nil || previewRevision != previewKey || BackupManager.shared.isWorking || ImportCenter.shared.isBusy || StaffImportState.shared.isImporting)
+            }
+        }
+        .sheet(isPresented: $editTemplateFromPreview, onDismiss: {
+            if customizationData != templateSnapshotForEdit {
+                rebuildPreviewAfterEdit = true
+                closePreview()
+            }
+        }) {
+            NavigationStack { UnifiedBuiltInLetterTemplate(bookID: templateID, title: title, month: monthName, render: editorPDF) }
+        }
+    }
     private func initialize() {
         guard !initialized else { return }; initialized = true
         if let account = savedTemplate?.account, !account.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { beneficiaryIBAN = account }
@@ -232,12 +259,16 @@ struct TreasuryLetterView: View {
     private func loadTreasuryAccountIfAvailable() {
         guard beneficiaryIBAN.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         let references = referenceData, payer = payerIBAN
+        let request = UUID()
+        lookupKey = nil
         guard !references.isEmpty, TransferRules.validIBAN(payer) else { return }
+        lookupKey = request
         Task {
+            defer { if lookupKey == request { lookupKey = nil } }
             let account = await Task.detached(priority: .userInitiated) {
                 try? TransferWordReferenceAccounts.beneficiary(bookID: "tax_social", references: references, payerIBAN: payer)
             }.value
-            guard referenceData == references, payerIBAN == payer,
+            guard lookupKey == request, referenceData == references, payerIBAN == payer,
                   beneficiaryIBAN.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   let account else { return }
             beneficiaryIBAN = account; automaticallySelectedAccount = account
@@ -307,6 +338,7 @@ struct TreasuryLetterView: View {
     }
     private func prepare() {
         guard isReady, !working, !BackupManager.shared.isWorking, !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting else { return }
+        openedInitialPreview = true
         previewRevision = previewKey
         do {
             let settings = customizationData
@@ -318,7 +350,7 @@ struct TreasuryLetterView: View {
             let blocks = draft.blocks, required = draft.required
             let key = loadKey, payerSnapshot = payerIBAN, accountSnapshot = beneficiaryIBAN
             working = true; error = nil
-            Task {
+            generation = Task {
                 defer { working = false }
                 var temporary: URL?
                 do {

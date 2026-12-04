@@ -39,6 +39,7 @@ struct TransferLetterDraftView: View {
     let payerIBAN: String
     let boldFont: Data
     let regularFont: Data
+    var opensInViewer = false
     @State private var coverage = TransferDraftCoverage.shared
     @Query private var months: [PayrollMonth]
     @AppStorage(ExecutionAccountStore.storageKey) private var currentAccounts = Data()
@@ -129,6 +130,7 @@ struct TransferLetterDraftView: View {
             payrollLinks: sourceLinks, customization: currentCustomization, references: references,
             payerName: payerName, payerIBAN: payerIBAN, boldFont: boldFont, regularFont: regularFont)
     }
+    @State private var checkedInitialInputs = false
     @State private var openedInitialPreview = false
     private var canPreview: Bool {
         current && !references.isEmpty && TransferRules.validIBAN(payerIBAN) && !working &&
@@ -184,18 +186,29 @@ struct TransferLetterDraftView: View {
                 }
                 if !current { Text(tr("تغيّرت البيانات؛ ارجع إلى «تحويلات مالية» لإعادة التحميل.", "Data changed; return to Financial transfers to reload.")).foregroundStyle(.orange) }
                 if references.isEmpty { Text(TransferReferencePack.recoveryHint).font(.footnote).foregroundStyle(.secondary) }
+                if opensInViewer && !TransferRules.validIBAN(payerIBAN) {
+                    Text(tr("راجع آيبان الجهة الدافعة في كشف البنك.", "Check the payer IBAN in the bank statement.")).font(.footnote).foregroundStyle(.orange)
+                }
                 Button(tr("معاينة مسودة PDF", "Preview PDF draft"), systemImage: "doc.text.magnifyingglass") { prepareWord() }
                     .disabled(!canPreview)
             } footer: { Text(tr("راجع البيانات والتواقيع وعدد الصفحات في المعاينة قبل تصدير الكتاب.", "Review the details, signatures and pages in the preview before exporting the letter.")) }
         }
+        .transferLetterPreview(inline: opensInViewer, presented: $showWordPreview,
+            preparing: !checkedInitialInputs || working, onClose: previewClosed) { letterViewer }
         .navigationTitle(kind.title).navigationBarTitleDisplayMode(.inline)
         .task(id: sourceKey) {
             await restoreEntity()
-            guard !Task.isCancelled, !openedInitialPreview, canPreview else { return }
-            openedInitialPreview = true
+            guard !Task.isCancelled else { return }
+            checkedInitialInputs = true
+            guard !openedInitialPreview, canPreview else { return }
             prepareWord()
         }
-        .overlay { if working { ProgressView(tr("إعداد المعاينة", "Preparing preview")).padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16)) } }
+        .onChange(of: canPreview) { _, ready in
+            if opensInViewer && checkedInitialInputs && !openedInitialPreview && ready {
+                prepareWord()
+            }
+        }
+        .overlay { if working && !opensInViewer { ProgressView(tr("إعداد المعاينة", "Preparing preview")).padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16)) } }
         .alert(tr("تعذّر إعداد المعاينة", "Couldn't prepare preview"), isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button(tr("حسناً", "OK"), role: .cancel) {}
         } message: { Text(error ?? "") }
@@ -268,94 +281,105 @@ struct TransferLetterDraftView: View {
                 }
             }
         }
-        .sheet(isPresented: $showWordPreview, onDismiss: {
-            if let wordResult { try? FileManager.default.removeItem(at: wordResult.letter.deletingLastPathComponent()) }
-            wordResult = nil
-            wordPreviewError = nil
-            draftUsedNominalReview = false
-            wordCSVText = nil; wordCSVError = nil; showWordCSV = false
-            countNotice = nil
-            if rebuildPreviewAfterEdit {
-                rebuildPreviewAfterEdit = false
-                if current { prepareWord() }
-                else { error = tr("تغيّرت البيانات؛ أعد فتح «تحويلات مالية» قبل تحديث المعاينة.", "Data changed; reopen Financial transfers before refreshing the preview.") }
+        .onChange(of: current) { if !current { reviewedContractAmount = false } }
+        .onDisappear {
+            generation?.cancel()
+            if opensInViewer && !editTemplateFromPreview && !showWordCSV { clearWordPreview() }
+        }
+    }
+    private func previewClosed() {
+        clearWordPreview()
+        if rebuildPreviewAfterEdit {
+            rebuildPreviewAfterEdit = false
+            if current { prepareWord() }
+            else { error = tr("تغيّرت البيانات؛ أعد فتح «تحويلات مالية» قبل تحديث المعاينة.", "Data changed; reopen Financial transfers before refreshing the preview.") }
+        }
+    }
+    private func clearWordPreview() {
+        if let wordResult { try? FileManager.default.removeItem(at: wordResult.letter.deletingLastPathComponent()) }
+        wordResult = nil
+        wordPreviewError = nil
+        draftUsedNominalReview = false
+        wordCSVText = nil; wordCSVError = nil; showWordCSV = false
+        countNotice = nil
+    }
+    private var letterViewer: some View {
+        Group {
+            if let wordResult {
+                VStack(spacing: 0) {
+                    ForEach(customWarnings(wordCustomizationSnapshot), id: \.self) { warning in
+                        Label(warning, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange).padding(8)
+                    }
+                    if draftUsedNominalReview {
+                        Text(tr("أُعدّ الكتاب بالمبلغ المتوفر بعد تأكيدك؛ الاسمي المفقود غير محتسب.", "This letter uses the available amount you confirmed; missing nominal pay is excluded."))
+                            .font(.footnote).foregroundStyle(.orange).padding(8)
+                    }
+                    if let countNotice { Text(countNotice).font(.footnote).foregroundStyle(.orange).padding(8) }
+                    if !wordIsCurrent { Text(tr("تغيّرت البيانات؛ أغلق المعاينة وأعد تحميل الشهر.", "Data changed; close the preview and reload the month.")).foregroundStyle(.orange).padding(8) }
+                    if let wordCSVError { Text(wordCSVError).font(.footnote).foregroundStyle(.orange).padding(8) }
+                    PDFPreview(url: wordResult.letter)
+                }
+            } else if let wordPreviewError {
+                ContentUnavailableView(tr("تعذّر إعداد الكتاب", "Couldn't prepare letter"), systemImage: "doc", description: Text(wordPreviewError))
             }
-        }) {
-            NavigationStack {
-                Group {
-                    if let wordResult {
-                        VStack(spacing: 0) {
-                            ForEach(customWarnings(wordCustomizationSnapshot), id: \.self) { warning in
-                                Label(warning, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange).padding(8)
-                            }
-                            if draftUsedNominalReview {
-                                Text(tr("أُعدّ الكتاب بالمبلغ المتوفر بعد تأكيدك؛ الاسمي المفقود غير محتسب.", "This letter uses the available amount you confirmed; missing nominal pay is excluded."))
-                                    .font(.footnote).foregroundStyle(.orange).padding(8)
-                            }
-                            if let countNotice { Text(countNotice).font(.footnote).foregroundStyle(.orange).padding(8) }
-                            if !wordIsCurrent { Text(tr("تغيّرت البيانات؛ أغلق المعاينة وأعد تحميل الشهر.", "Data changed; close the preview and reload the month.")).foregroundStyle(.orange).padding(8) }
-                            if let wordCSVError { Text(wordCSVError).font(.footnote).foregroundStyle(.orange).padding(8) }
-                            PDFPreview(url: wordResult.letter)
-                        }
-                    } else if let wordPreviewError {
-                        ContentUnavailableView(tr("تعذّر إعداد الكتاب", "Couldn't prepare letter"), systemImage: "doc", description: Text(wordPreviewError))
-                    }
+        }
+        .navigationTitle(tr("معاينة الكتاب", "Letter preview"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !opensInViewer {
+                ToolbarItem(placement: .cancellationAction) { Button(tr("تم", "Done")) { showWordPreview = false } }
+            } else if kind.requiresEntity || kind == .contracts {
+                ToolbarItem(placement: .secondaryAction) {
+                    Button(tr("بيانات الكتاب", "Letter details"), systemImage: "list.bullet") { showWordPreview = false }
                 }
-                .navigationTitle(tr("معاينة الكتاب", "Letter preview"))
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button(tr("تم", "Done")) { showWordPreview = false } }
-                    ToolbarItem(placement: .primaryAction) {
-                        Button(tr("تعديل القالب", "Edit template"), systemImage: "pencil") { editTemplateFromPreview = true }
-                            .labelStyle(.iconOnly).disabled(!wordIsCurrent)
-                    }
-                    ToolbarItem(placement: .primaryAction) {
-                        Button(tr("تصدير PDF", "Export PDF"), systemImage: "square.and.arrow.up") {
-                            guard let wordResult, wordIsCurrent, FileManager.default.fileExists(atPath: wordResult.letter.path) else { return }
-                            ActivityShare.present([wordResult.letter])
-                        }
-                        .labelStyle(.iconOnly)
-                        .disabled(!wordIsCurrent || wordResult == nil)
-                        .accessibilityIdentifier("exportTransferLetterPDF")
-                    }
-                    if wordResult?.csv != nil {
-                        ToolbarItem(placement: .primaryAction) {
-                            Button(tr("معاينة CSV", "Preview CSV"), systemImage: "tablecells") { prepareWordCSV() }.labelStyle(.iconOnly).disabled(!wordIsCurrent)
-                        }
-                    }
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button(tr("تعديل القالب", "Edit template"), systemImage: "pencil") { editTemplateFromPreview = true }
+                    .labelStyle(.iconOnly).disabled(!wordIsCurrent)
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button(tr("تصدير PDF", "Export PDF"), systemImage: "square.and.arrow.up") {
+                    guard let wordResult, wordIsCurrent, FileManager.default.fileExists(atPath: wordResult.letter.path) else { return }
+                    ActivityShare.present([wordResult.letter])
                 }
-                .sheet(isPresented: $editTemplateFromPreview, onDismiss: {
-                    if currentCustomization != wordCustomizationSnapshot {
-                        rebuildPreviewAfterEdit = true
-                        showWordPreview = false
-                    }
-                }) {
-                    NavigationStack {
-                        UnifiedBuiltInLetterTemplate(bookID: kind.rawValue, title: kind.title, month: month,
-                            entityTitle: selectedEntity?.group.title, entityAccount: entityAccountForSettings,
-                            entityAccountKey: selectedEntity?.account?.key, render: editorPDF)
-                    }
-                }
-                .sheet(isPresented: $showWordCSV) {
-                    NavigationStack {
-                        Group {
-                            if wordIsCurrent, let wordCSVText {
-                                ScrollView([.horizontal, .vertical]) {
-                                    Text(wordCSVText).font(.system(.caption, design: .monospaced)).fixedSize(horizontal: true, vertical: false).padding().privacySensitive()
-                                }.environment(\.layoutDirection, .leftToRight)
-                            } else {
-                                ContentUnavailableView(tr("تغيّرت البيانات", "Data changed"), systemImage: "exclamationmark.triangle", description: Text(tr("أغلق المعاينة وأعد تحميل الشهر.", "Close the preview and reload the month.")))
-                            }
-                        }
-                        .navigationTitle(tr("معاينة CSV", "CSV preview"))
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar { ToolbarItem(placement: .cancellationAction) { Button(tr("تم", "Done")) { showWordCSV = false } } }
-                    }
+                .labelStyle(.iconOnly)
+                .disabled(!wordIsCurrent || wordResult == nil)
+                .accessibilityIdentifier("exportTransferLetterPDF")
+            }
+            if wordResult?.csv != nil {
+                ToolbarItem(placement: .primaryAction) {
+                    Button(tr("معاينة CSV", "Preview CSV"), systemImage: "tablecells") { prepareWordCSV() }.labelStyle(.iconOnly).disabled(!wordIsCurrent)
                 }
             }
         }
-        .onChange(of: current) { if !current { reviewedContractAmount = false } }
-        .onDisappear { generation?.cancel() }
+        .sheet(isPresented: $editTemplateFromPreview, onDismiss: {
+            if currentCustomization != wordCustomizationSnapshot {
+                rebuildPreviewAfterEdit = true
+                showWordPreview = false
+            }
+        }) {
+            NavigationStack {
+                UnifiedBuiltInLetterTemplate(bookID: kind.rawValue, title: kind.title, month: month,
+                    entityTitle: selectedEntity?.group.title, entityAccount: entityAccountForSettings,
+                    entityAccountKey: selectedEntity?.account?.key, render: editorPDF)
+            }
+        }
+        .sheet(isPresented: $showWordCSV) {
+            NavigationStack {
+                Group {
+                    if wordIsCurrent, let wordCSVText {
+                        ScrollView([.horizontal, .vertical]) {
+                            Text(wordCSVText).font(.system(.caption, design: .monospaced)).fixedSize(horizontal: true, vertical: false).padding().privacySensitive()
+                        }.environment(\.layoutDirection, .leftToRight)
+                    } else {
+                        ContentUnavailableView(tr("تغيّرت البيانات", "Data changed"), systemImage: "exclamationmark.triangle", description: Text(tr("أغلق المعاينة وأعد تحميل الشهر.", "Close the preview and reload the month.")))
+                    }
+                }
+                .navigationTitle(tr("معاينة CSV", "CSV preview"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button(tr("تم", "Done")) { showWordCSV = false } } }
+            }
+        }
     }
     private func prepareWordCSV() {
         guard wordIsCurrent, let url = wordResult?.csv else { return }
@@ -460,6 +484,7 @@ struct TransferLetterDraftView: View {
     }
     private func prepareWord() {
         guard current, !working else { return }
+        openedInitialPreview = true
         let customization: TransferLetterCustomization
         let referenceHashes: [String: String]?
         let customizationSnapshot = currentCustomization

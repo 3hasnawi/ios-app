@@ -7,6 +7,7 @@ struct TransferCompanyLetterView: View {
     let sourceKey: String
     let payerIBAN: String
     let references: Data
+    var opensInViewer = false
     @Query private var months: [PayrollMonth]
     @AppStorage("bankStatementIBAN") private var currentPayer = ""
     @AppStorage(TransferReferencePack.settingsKey) private var currentReferences = Data()
@@ -67,14 +68,17 @@ struct TransferCompanyLetterView: View {
                 if !sourceIsCurrent { Text(tr("تغيّرت البيانات؛ ارجع إلى «تحويلات مالية» لإعادة التحميل.", "Data changed; return to Financial transfers to reload.")).font(.footnote).foregroundStyle(.orange) }
             }
         }
+        .transferLetterPreview(inline: opensInViewer, presented: $showWordPreview,
+            preparing: !openedInitialPreview || working, onClose: previewClosed) { letterViewer }
         .navigationTitle(tr("كتاب شركة عراق الجوال", "Company transfer letter"))
         .navigationBarTitleDisplayMode(.inline)
         .task {
-            guard !openedInitialPreview, canPreview, figures.foodCompany > 0 else { return }
+            guard !openedInitialPreview else { return }
             openedInitialPreview = true
+            guard canPreview, figures.foodCompany > 0 else { return }
             prepareWord()
         }
-        .overlay { if working { ProgressView(tr("إعداد الكتاب", "Preparing letter")).padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16)) } }
+        .overlay { if working && !opensInViewer { ProgressView(tr("إعداد الكتاب", "Preparing letter")).padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16)) } }
         .alert(tr("تعذّر إعداد الكتاب", "Couldn't prepare letter"), isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button(tr("حسناً", "OK"), role: .cancel) {}
         } message: { Text(error ?? "") }
@@ -93,61 +97,68 @@ struct TransferCompanyLetterView: View {
                 }
             }
         }
-        .sheet(isPresented: $showWordPreview, onDismiss: {
-            if let wordResult { try? FileManager.default.removeItem(at: wordResult.letter.deletingLastPathComponent()) }
-            wordResult = nil
-            wordPreviewError = nil
-            if rebuildPreviewAfterEdit {
-                rebuildPreviewAfterEdit = false
-                if sourceIsCurrent { prepareWord() }
-                else { error = tr("تغيّرت البيانات؛ أعد فتح «تحويلات مالية» قبل تحديث المعاينة.", "Data changed; reopen Financial transfers before refreshing the preview.") }
+        .onDisappear {
+            generation?.cancel()
+            if opensInViewer && !editTemplateFromPreview { clearWordPreview() }
+        }
+    }
+    private func previewClosed() {
+        clearWordPreview()
+        if rebuildPreviewAfterEdit {
+            rebuildPreviewAfterEdit = false
+            if sourceIsCurrent { prepareWord() }
+            else { error = tr("تغيّرت البيانات؛ أعد فتح «تحويلات مالية» قبل تحديث المعاينة.", "Data changed; reopen Financial transfers before refreshing the preview.") }
+        }
+    }
+    private func clearWordPreview() {
+        if let wordResult { try? FileManager.default.removeItem(at: wordResult.letter.deletingLastPathComponent()) }
+        wordResult = nil
+        wordPreviewError = nil
+    }
+    private var letterViewer: some View {
+        Group {
+            if let wordResult {
+                VStack(spacing: 0) {
+                    ForEach(customWarnings(wordCustomizationSnapshot), id: \.self) { warning in
+                        Label(warning, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange).padding(8)
+                    }
+                    if !wordIsCurrent { Text(tr("تغيّرت البيانات؛ أغلق المعاينة وأعد تحميل الشهر.", "Data changed; close the preview and reload the month.")).foregroundStyle(.orange).padding(8) }
+                    PDFPreview(url: wordResult.letter)
+                }
+            } else if let wordPreviewError {
+                ContentUnavailableView(tr("تعذّر إعداد الكتاب", "Couldn't prepare letter"), systemImage: "doc", description: Text(wordPreviewError))
+            }
+        }
+        .navigationTitle(tr("معاينة الكتاب", "Letter preview"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !opensInViewer {
+                ToolbarItem(placement: .cancellationAction) { Button(tr("تم", "Done")) { showWordPreview = false } }
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button(tr("تعديل القالب", "Edit template"), systemImage: "pencil") { editTemplateFromPreview = true }
+                    .labelStyle(.iconOnly).disabled(!wordIsCurrent)
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button(tr("تصدير PDF", "Export PDF"), systemImage: "square.and.arrow.up") {
+                    guard let wordResult, wordIsCurrent, FileManager.default.fileExists(atPath: wordResult.letter.path) else { return }
+                    ActivityShare.present([wordResult.letter])
+                }
+                .labelStyle(.iconOnly)
+                .disabled(!wordIsCurrent || wordResult == nil)
+                .accessibilityIdentifier("exportTransferLetterPDF")
+            }
+        }
+        .sheet(isPresented: $editTemplateFromPreview, onDismiss: {
+            if currentCustomization != wordCustomizationSnapshot {
+                rebuildPreviewAfterEdit = true
+                showWordPreview = false
             }
         }) {
             NavigationStack {
-                Group {
-                    if let wordResult {
-                        VStack(spacing: 0) {
-                            ForEach(customWarnings(wordCustomizationSnapshot), id: \.self) { warning in
-                                Label(warning, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange).padding(8)
-                            }
-                            if !wordIsCurrent { Text(tr("تغيّرت البيانات؛ أغلق المعاينة وأعد تحميل الشهر.", "Data changed; close the preview and reload the month.")).foregroundStyle(.orange).padding(8) }
-                            PDFPreview(url: wordResult.letter)
-                        }
-                    } else if let wordPreviewError {
-                        ContentUnavailableView(tr("تعذّر إعداد الكتاب", "Couldn't prepare letter"), systemImage: "doc", description: Text(wordPreviewError))
-                    }
-                }
-                .navigationTitle(tr("معاينة الكتاب", "Letter preview"))
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button(tr("تم", "Done")) { showWordPreview = false } }
-                    ToolbarItem(placement: .primaryAction) {
-                        Button(tr("تعديل القالب", "Edit template"), systemImage: "pencil") { editTemplateFromPreview = true }
-                            .labelStyle(.iconOnly).disabled(!wordIsCurrent)
-                    }
-                    ToolbarItem(placement: .primaryAction) {
-                        Button(tr("تصدير PDF", "Export PDF"), systemImage: "square.and.arrow.up") {
-                            guard let wordResult, wordIsCurrent, FileManager.default.fileExists(atPath: wordResult.letter.path) else { return }
-                            ActivityShare.present([wordResult.letter])
-                        }
-                        .labelStyle(.iconOnly)
-                        .disabled(!wordIsCurrent || wordResult == nil)
-                        .accessibilityIdentifier("exportTransferLetterPDF")
-                    }
-                }
-                .sheet(isPresented: $editTemplateFromPreview, onDismiss: {
-                    if currentCustomization != wordCustomizationSnapshot {
-                        rebuildPreviewAfterEdit = true
-                        showWordPreview = false
-                    }
-                }) {
-                    NavigationStack {
-                        UnifiedBuiltInLetterTemplate(bookID: "food_company", title: tr("شركة عراق الجوال", "Iraq Al-Jawwal Company"), month: figures.month, render: editorPDF)
-                    }
-                }
+                UnifiedBuiltInLetterTemplate(bookID: "food_company", title: tr("شركة عراق الجوال", "Iraq Al-Jawwal Company"), month: figures.month, render: editorPDF)
             }
         }
-        .onDisappear { generation?.cancel() }
     }
     private func editorPDF(_ style: TransferLetterCustomization) async throws -> URL {
         guard sourceIsCurrent else { throw TransferWordDraftGenerator.Failure.sourceChanged }
