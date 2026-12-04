@@ -306,7 +306,7 @@ func archiveIndex(i *index, path string) {
 		settings[trustKey] = readEntry(&z.Reader, trustFile, 64_000_000)
 	}
 	for k, raw := range settings {
-		if k == appearanceKey {
+		if deviceSettings[k] {
 			continue
 		}
 		settingRows(w, k, raw)

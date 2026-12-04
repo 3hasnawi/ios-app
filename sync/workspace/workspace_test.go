@@ -363,7 +363,7 @@ func TestLegacyAppearanceConflictAndAccountingMerge(t *testing.T) {
 	theme := func(value string) map[string][]byte {
 		data, err := plist.Marshal(value, plist.BinaryFormat)
 		must(err)
-		return map[string][]byte{appearanceKey: data}
+		return map[string][]byte{"appAppearance": data, "homePinnedWorkItems": data, "appNumerals": data}
 	}
 	// نقطة قديمة من تطبيق يزامن الثيم، وجهاز جديد عنده قيد محلي مختلف.
 	old := fixtureSettings(t, map[string]string{"common": "10", "remote": "25"}, theme("system"))
@@ -400,7 +400,7 @@ func TestLegacyAppearanceConflictAndAccountingMerge(t *testing.T) {
 	backup, err := zip.OpenReader(req.Local)
 	must(err)
 	defer backup.Close()
-	if !bytes.Contains(readEntry(&backup.Reader, "settings.json", 1024), []byte(appearanceKey)) {
+	if !bytes.Contains(readEntry(&backup.Reader, "settings.json", 1024), []byte("appAppearance")) {
 		t.Fatal("changed original backup")
 	}
 }
@@ -915,7 +915,7 @@ func TestFilteredWindowsArchiveDigest(t *testing.T) {
 	defer z.Close()
 	var settings map[string][]byte
 	must(decode(readEntry(&z.Reader, "settings.json", 64_000_000), &settings))
-	if _, ok := settings[appearanceKey]; ok || settings["appNumerals"] == nil {
+	if settings["appAppearance"] != nil || settings["appNumerals"] != nil || settings["homePinnedWorkItems"] != nil {
 		t.Fatal("incorrect portable settings")
 	}
 	// يعاد اشتقاق بصمة البيانات الداعمة من محتوى الملف نفسه.

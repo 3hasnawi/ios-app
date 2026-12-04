@@ -3,6 +3,50 @@ using A=SalaryDesktop.Core;
 
 internal static class PreferenceExchange
 {
+    public static void CheckLegacy(string input)
+    {
+        var folder=Directory.CreateTempSubdirectory("device-preferences-");
+        try{
+            var device=new Store(folder.FullName);
+            device.Import(input);
+            if(device.ReadWorkPreferences().Count!=0)throw new Exception("Imported another device's preferences");
+
+            // نحاكي الترقية من إصدار يخزّن الترتيب داخل الأرشيف وتعديلاته الأحدث بجانبه.
+            File.Delete(Path.Combine(device.Root,"device-preferences.json"));
+            var pending=new Dictionary<string,byte[]>{{"homePinnedWorkItems",
+                PropertyListBytes("health|bankStatement")}};
+            File.WriteAllBytes(Path.Combine(device.Active!,"portable-settings.json"),System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(pending));
+            var output=Path.Combine(folder.FullName,"export.zip");
+            device.ExportBackup(output);
+            var settings=device.ReadWorkPreferences();
+            if(settings["homePinnedWorkItems"]!="health|bankStatement" || settings["appAppearance"]!="dark")
+                throw new Exception("Upgrade lost the device's most recent preferences");
+            using(var zip=System.IO.Compression.ZipFile.OpenRead(output))
+            using(var stream=zip.GetEntry("settings.json")!.Open())
+            using(var metadata=System.Text.Json.JsonDocument.Parse(stream)){
+                foreach(var key in new[]{"homePinnedWorkItems","homeTileLayout","bankStatementMonth","windowsContentTextLevel","appAppearance","appNumerals","appTextSize"})
+                    if(metadata.RootElement.TryGetProperty(key,out _))throw new Exception("Exported device setting "+key);
+                using var source=System.IO.Compression.ZipFile.OpenRead(input);
+                using var originalStream=source.GetEntry("settings.json")!.Open();
+                using var original=System.Text.Json.JsonDocument.Parse(originalStream);
+                foreach(var key in new[]{A.BankReconciliation.SettingsKey,BankCsvLibrary.Key,"reportHeader"})
+                    if(original.RootElement.TryGetProperty(key,out var value) &&
+                        value.GetString()!=metadata.RootElement.GetProperty(key).GetString())
+                        throw new Exception("Export changed accounting setting "+key);
+            }
+            device.Import(input);
+            if(new Store(device.Root).ReadWorkPreferences()["homePinnedWorkItems"]!="health|bankStatement")
+                throw new Exception("Legacy restore overwrote local pin order");
+        }finally{folder.Delete(true);}
+    }
+
+    static byte[] PropertyListBytes(string value)
+    {
+        using var buffer=new MemoryStream();
+        Claunia.PropertyList.PropertyListParser.SaveAsBinary(new Claunia.PropertyList.NSString(value),buffer);
+        return buffer.ToArray();
+    }
+
     public static void Run(string mode,string file)
     {
         string root=Path.Combine(Path.GetTempPath(),"preference-check-"+Guid.NewGuid().ToString("N"));
@@ -50,6 +94,9 @@ internal static class PreferenceExchange
                 store.ExportBackup(file);
             }else{
                 store.Import(file);
+                if(store.ReadWorkPreferences().Count!=0)throw new InvalidDataException("Fresh device inherited preferences.");
+                store.SaveWorkPreferences(store.Active!,new(){["homePinnedWorkItems"]="bankStatement|salaryTrust",["appAppearance"]="light"});
+                store.Import(file);
                 var csvBack=BankCsvLibrary.Read(store.Snapshot().SettingsPlists[BankCsvLibrary.Key]).Batches.Single();
                 if(csvBack.Name!="دفعة معدلة على الآيفون" || csvBack.Rows.Single().Amount!=2200 || csvBack.Account!=AccountingTests.Iban("RAFB",9))
                     throw new InvalidDataException("CSV batch edits did not survive the iPhone backup.");
@@ -69,8 +116,7 @@ internal static class PreferenceExchange
                         b.People.Single().Iban!=payee.Iban || b.Groups().Single().Code!="RSHD" || b.People.Single().Bic!=payee.Bic))
                     throw new InvalidDataException("لم تنتقل الدفعتان بمبالغهما وحساباتهما.");
                 var prefs=store.ReadWorkPreferences();
-                if(prefs["appAppearance"]!="light" || prefs["homePinnedWorkItems"]!="health|bankStatement" || prefs["appNumerals"]!="latin"
-                    || prefs["windowsContentTextLevel"]!="2" || prefs["appTextSize"]!="4"
+                if(prefs.Count!=2 || prefs["appAppearance"]!="light" || prefs["homePinnedWorkItems"]!="bankStatement|salaryTrust"
                     || store.Summary(new()).Total!=250 || store.Snapshot(month).Employees.Single().Net!=15000)
                     throw new InvalidDataException("تعذّر استرجاع تعديلات الآيفون أو تغيرت المبالغ.");
             }

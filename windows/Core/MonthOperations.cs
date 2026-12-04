@@ -117,7 +117,7 @@ public sealed partial class Store
     void SaveArchiveBook(string revision,int version,A.ArchiveBook book,byte[] pdf)
     {
         if(version>=12)
-            Install(Path.Combine(revision,BackupName),null,default,true,revision,PendingSettings(revision),changeSupportingFiles:path=>
+            Install(Path.Combine(revision,BackupName),null,default,true,revision,changeSupportingFiles:path=>
                 ChangeBookIndex(path,index=>index.Add(JsonSerializer.SerializeToNode(book,IosJson)),(book.Id,pdf)));
         else
             Rewrite(revision,null,null,book:(book,pdf));
@@ -149,7 +149,7 @@ public sealed partial class Store
             if(entity.Length==0)row.Remove("entity");else row["entity"]=entity;
             if(number.Length==0)row.Remove("number");else row["number"]=number;
         }
-        Install(Path.Combine(revision,BackupName),null,default,true,revision,PendingSettings(revision),
+        Install(Path.Combine(revision,BackupName),null,default,true,revision,
             changeSupportingFiles:path=>ChangeBookIndex(path,Edit,expandedPdf==null?null:(id,expandedPdf),replacePdf:expandedPdf!=null));
     }
 

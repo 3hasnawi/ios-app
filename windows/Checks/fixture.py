@@ -146,3 +146,9 @@ write_variant("approved-with-trust", dict(approved, **{"salary-trust.plist": tru
               dict(approved_manifest, salaryTrustEntries=1, contentVersion=11))
 write_variant("missing-approval", v14, approved_manifest)
 write_variant("wrong-approval-count", approved, dict(approved_manifest, approvalCount=2))
+
+device_preferences = dict(homePinnedWorkItems=plist("salaryTrust|bankStatement"), appAppearance=plist("dark"),
+                          appNumerals=plist("arabicIndic"), appTextSize=plist(4), windowsContentTextLevel=plist(2),
+                          homeTileLayout=plist("old-layout"), bankStatementMonth=plist(names[-1]))
+write_variant("legacy-preferences", dict(entries, **{"settings.json": pack(dict(json.loads(entries["settings.json"]), **device_preferences))}),
+              dict(manifest))

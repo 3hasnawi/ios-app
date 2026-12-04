@@ -24,6 +24,11 @@ if(args is ["--read-contract-history",var mergedHistory,var missingHistory]){
     }finally{root.Delete(true);}
     return;
 }
+if(args is ["--check-device-preferences",var legacyPreferences]){
+    PreferenceExchange.CheckLegacy(legacyPreferences);
+    Console.WriteLine("PASS legacy preference migration, sanitized export and local restore");
+    return;
+}
 if(args is ["--read-workspace",var workspaceArchive]){
     var root=Directory.CreateTempSubdirectory();
     try{
@@ -44,12 +49,11 @@ if(args is ["--read-workspace",var workspaceArchive]){
         using var local=target.PrepareWorkspace(backup,true);
         var beforeEdit=target.WorkspaceStamp;
         target.SaveWorkPreferences(target.Active!,new(){["windowsContentTextLevel"]="2"});
-        var edited=target.WorkspaceStamp;
-        try{target.ApplyWorkspace(backup,beforeEdit,verified:local,keepDeviceTheme:false);throw new Exception("accepted restore over edits");}
-        catch(IOException){}
-        if(target.WorkspaceStamp!=edited)throw new InvalidDataException("Conflicting restore changed the active data");
-        target.ApplyWorkspace(backup,edited,verified:local,keepDeviceTheme:false);
-        if(target.ReadWorkPreferences()["appAppearance"]!="dark")throw new InvalidDataException("Backup lost its theme");
+        if(target.WorkspaceStamp!=beforeEdit)throw new InvalidDataException("Device preferences changed the data revision");
+        target.ApplyWorkspace(backup,beforeEdit,verified:local);
+        var preferences=target.ReadWorkPreferences();
+        if(preferences["appAppearance"]!="light" || preferences["windowsContentTextLevel"]!="2")
+            throw new InvalidDataException("Restoring a backup changed local preferences");
     }finally{root.Delete(true);}
     return;
 }
@@ -59,7 +63,7 @@ if(args is ["--check-accounting-exchange",var exchangeFolder]){
 if(args is ["--check-refund-layout",var pdfFolder]){RefundLayoutChecks.Run(pdfFolder);return;}
 if(args is [("--write-preference-archive" or "--read-preference-archive"), var archivePath]) { PreferenceExchange.Run(args[0],archivePath); return; }
 if(args is ["--group-agency-report",var groupOutput]){GroupAgencyReportChecks.Run(groupOutput);return;}
-var path=args.Single();LeavePaymentChecks.Run(path,Check);MobileTaxChecks.Run(path);ArchiveBookChecks.Run(path,Check);GroupAgencyReportChecks.Run(path);var store=new Store(Path.Combine(path,"store"));
+var path=args.Single();PreferenceExchange.CheckLegacy(Path.Combine(path,"legacy-preferences.zip"));LeavePaymentChecks.Run(path,Check);MobileTaxChecks.Run(path);ArchiveBookChecks.Run(path,Check);GroupAgencyReportChecks.Run(path);var store=new Store(Path.Combine(path,"store"));
 void Check(bool condition,string name){if(!condition)throw new Exception(name);Console.WriteLine("PASS "+name);}
 var trustStore=new Store(Path.Combine(path,"trust-storage"));
 trustStore.Import(Path.Combine(path,"embedded-trust.zip"));

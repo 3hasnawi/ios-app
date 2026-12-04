@@ -111,13 +111,14 @@ nonisolated enum BackupFormat {
     struct StaffRecord: Codable { var name: String; var mother: String; var stat: String; var unified: String; var rank: String; var status: String; var workplace: String; var details: Data }
     struct AccountRecord: Codable { var entity: String; var iban: String; var branch: String; var swift: String; var localAccount: String? = nil }
 
-    /// إعدادات تُحفظ مع البيانات (بدون قفل Face ID).
-    static let settingsKeys = [approvalKey, BankCSVLibrary.key, LeaveRegister.key, ContractTransferArchive.key, "homePinnedEntityNames", "homeHeadlineDeductions", "homeHiddenWorkReports", "homePinnedWorkItems", "staffCount", "staffImportedAt", "staffFileName", "staffStatuses", "unifiedRecentSearches",
-                               "autoBackupEnabled", "backupSchedule", "homeTileLayout",
-                               SalaryTrust.settingsKey, FundingApproval.settingsKey, CustomTransferTemplate.settingsKey, "bankStatementMonth", "bankStatementAccountName", "bankStatementIBAN", "bankStatementBranch", "bankStatementLocalAccount", "bankStatementManualAmounts", ContractOverrides.settingsKey, BankReconciliation.settingsKey, TransferRules.settingsKey, "transferPayrollAccountLinks", TransferIssuance.settingsKey, TransferReferencePack.settingsKey, TransferLetterCustomizationStore.settingsKey, TransferLetterEntityLinks.settingsKey, TransferHeaderFont.boldSettingsKey, TransferHeaderFont.regularSettingsKey,
-                               ReportSheet.headerKey, AppSettings.languageKey, AppSettings.appearanceKey, AppSettings.numeralsKey, AppSettings.textSizeKey, "windowsContentTextLevel"]
-
-    static let workspaceSettingsKeys = settingsKeys.filter { $0 != AppSettings.appearanceKey }
+    /// مفاتيح البيانات المحاسبية ومحتوى المستندات المشتركة بين الجهازين.
+    static let settingsKeys = [approvalKey, BankCSVLibrary.key, LeaveRegister.key, ContractTransferArchive.key,
+                               "staffCount", "staffImportedAt", "staffFileName", "staffStatuses",
+                               SalaryTrust.settingsKey, FundingApproval.settingsKey, CustomTransferTemplate.settingsKey,
+                               "bankStatementAccountName", "bankStatementIBAN", "bankStatementBranch", "bankStatementLocalAccount", "bankStatementManualAmounts",
+                               ContractOverrides.settingsKey, BankReconciliation.settingsKey, TransferRules.settingsKey, "transferPayrollAccountLinks",
+                               TransferIssuance.settingsKey, TransferReferencePack.settingsKey, TransferLetterCustomizationStore.settingsKey,
+                               TransferLetterEntityLinks.settingsKey, TransferHeaderFont.boldSettingsKey, TransferHeaderFont.regularSettingsKey, ReportSheet.headerKey]
 
     static func removeExport(_ file: URL) {
         let parent = file.deletingLastPathComponent()
@@ -173,7 +174,8 @@ actor BackupActor {
     }
 
     /// يكتب ملف النسخة (zip) ويعيد رابطه ووصفه.
-    func export(settings: [String: Data], progress: ProgressSink?) throws -> (URL, BackupFormat.Manifest) {
+    func export(settings suppliedSettings: [String: Data], progress: ProgressSink?) throws -> (URL, BackupFormat.Manifest) {
+        let settings = suppliedSettings.filter { BackupFormat.settingsKeys.contains($0.key) }
         let fm = FileManager.default
         let dir = fm.temporaryDirectory.appendingPathComponent("backup-\(UUID().uuidString)", isDirectory: true)
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -648,9 +650,8 @@ final class BackupManager {
     private static let errorAtKey = "autoBackupLastErrorAt"
     /// آخر تغيير في البيانات (استيراد أو حذف): إذا كان بعد آخر نسخة ناجحة تُعاد المحاولة تلقائياً.
     private static let changedKey = "backupDataChangedAt"
-    private static let appearanceChangedKey = "backupAppearanceChangedAt"
     private static var backupChangeDate: Date? {
-        [changedKey, appearanceChangedKey].compactMap { UserDefaults.standard.object(forKey: $0) as? Date }.max()
+        UserDefaults.standard.object(forKey: changedKey) as? Date
     }
     /// آخر تغيير شملته نسخة ناجحة أو أزاله استرجاع مؤكد؛ لا يغيّر تاريخ النسخة المعروض.
     private static let acknowledgedChangeKey = "backupAcknowledgedChangeAt"
@@ -953,14 +954,10 @@ final class BackupManager {
 
     /// قد يصل إشعار إعداد مستعاد لاحقاً، حتى بعد انتهاء تطبيق قيم النسخة.
     func markSettingChanged(_ key: String) {
+        guard BackupFormat.settingsKeys.contains(key) else { return }
         if let restored = restoredSettingValues[key],
            Self.isRestoredSetting(UserDefaults.standard.object(forKey: key), equalTo: restored) { return }
         restoredSettingValues.removeValue(forKey: key)
-        if key == AppSettings.appearanceKey {
-            UserDefaults.standard.set(Date(), forKey: Self.appearanceChangedKey)
-            version += 1
-            return
-        }
         markChanged()
     }
 
@@ -1385,7 +1382,7 @@ final class BackupManager {
     var workSyncStamp: String {
         let defaults = UserDefaults.standard
         var hash = SHA256()
-        for key in (BackupFormat.workspaceSettingsKeys + [ExecutionAccountStore.storageKey, "oneDriveRestoredRevision"]).sorted() {
+        for key in (BackupFormat.settingsKeys + [ExecutionAccountStore.storageKey, "oneDriveRestoredRevision"]).sorted() {
             guard let value = defaults.object(forKey: key),
                   let bytes = try? PropertyListSerialization.data(fromPropertyList: value, format: .binary, options: 0) else { continue }
             hash.update(data: Data(key.utf8))
@@ -1461,7 +1458,7 @@ final class BackupManager {
             }
             let container = SharedModel.container
             do {
-                var settings: [String: Data]
+                let settings: [String: Data]
                 var replacement: (id: UUID, container: ModelContainer)?
                 if silent {
                     let id = UUID()
@@ -1502,7 +1499,6 @@ final class BackupManager {
                         try await BackupActor(modelContainer: container).restore(from: pending.folder, progress: sink, recoverable: true)
                     }.value
                 }
-                if syncCompletion != nil { settings.removeValue(forKey: AppSettings.appearanceKey) }
                 BankStatementCache.shared.invalidate()
                 restoredSettingValues = settings.reduce(into: [:]) { result, item in
                     if let value = try? PropertyListSerialization.propertyList(from: item.value, format: nil),
@@ -1511,9 +1507,9 @@ final class BackupManager {
                     }
                 }
                 if syncCompletion != nil {
-                    for key in BackupFormat.workspaceSettingsKeys where settings[key] == nil { UserDefaults.standard.removeObject(forKey: key) }
+                    for key in BackupFormat.settingsKeys where settings[key] == nil { UserDefaults.standard.removeObject(forKey: key) }
                 }
-                for key in [BackupFormat.approvalKey, BankCSVLibrary.key, LeaveRegister.key, SalaryTrust.settingsKey, "pendingTrustPayrollMonths", "pendingTrustPayrollStarted", WorkReport.pinsKey, "homeHiddenWorkReports", "windowsContentTextLevel", ContractTransferArchive.key] where settings[key] == nil {
+                for key in [BackupFormat.approvalKey, BankCSVLibrary.key, LeaveRegister.key, SalaryTrust.settingsKey, "pendingTrustPayrollMonths", "pendingTrustPayrollStarted", ContractTransferArchive.key] where settings[key] == nil {
                     UserDefaults.standard.removeObject(forKey: key)
                 }
                 try BackupFormat.installSettings(settings)

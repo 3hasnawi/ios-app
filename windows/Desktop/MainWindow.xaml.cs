@@ -413,7 +413,7 @@ public partial class MainWindow : Window
             await MarkWorkspacePoint("import");
             var progress=new Progress<string>(SetSyncStatus);
             using var verified=await Task.Run(()=>store.PrepareWorkspace(d.FileName,true,progress));
-            await InstallVerifiedRestore(d.FileName,stamp,verified,keepDeviceTheme:false);
+            await InstallVerifiedRestore(d.FileName,stamp,verified);
             RefreshBackgroundPage();
             SetSyncStatus("تم التحقق من النسخة واستيراد بياناتها.");
             activity.Complete();
@@ -1180,7 +1180,7 @@ public partial class MainWindow : Window
                 var themeAtStart=Setting("ثيم الواجهة").SelectedIndex;
                 Setting("ثيم الواجهة").SelectedIndex=2;
                 if(store.ReadWorkPreferences().GetValueOrDefault("appAppearance")!="dark")
-                    throw new InvalidDataException("تعذّر حفظ الثيم في النسخة.");
+                    throw new InvalidDataException("تعذّر حفظ مظهر الجهاز.");
                 async Task CheckFieldTheme(){
                     var picker=Setting("ثيم الواجهة");
                     picker.ApplyTemplate();Period.ApplyTemplate();

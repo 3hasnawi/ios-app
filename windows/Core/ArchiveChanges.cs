@@ -239,12 +239,11 @@ public sealed partial class Store
         if(revision!=Active)throw new IOException("تغيّرت النسخة بعد فتح الشاشة.");
         if(source==null || source.Version<12 || (source.Version<15 && source.SettingsPlists.ContainsKey(A.SalaryTrust.SettingsKey)))
             return Rewrite(revision,null,changes,changeManifest,accounts:accounts);
-        var pending=PendingSettings(revision);
-        return Install(source.SourcePath,null,default,true,revision,pending,consumePending:true,changeSupportingFiles:path=>
+        return Install(source.SourcePath,null,default,true,revision,changeSupportingFiles:path=>
             PatchSupportingEntries(path,(archive,manifest,updates)=>{
-                if(changes.Count>0 || pending!=null){
+                if(changes.Count>0 || source.SettingsPlists.Keys.Any(DeviceKeys.Contains)){
                     var settings=ReadJson<Dictionary<string,byte[]>>(archive,"settings.json")!;
-                    foreach(var (key,value) in Changes(pending))settings[key]=value;
+                    foreach(var key in DeviceKeys)settings.Remove(key);
                     foreach(var (key,value) in changes){
                         if(value.Length==0)settings.Remove(key);
                         else settings[key]=value;
@@ -273,7 +272,6 @@ public sealed partial class Store
     {
         if(expected!=Active)throw new IOException("تغيّرت النسخة بعد فتح الشاشة.");
         Directory.CreateDirectory(Root);
-        var pending = PendingSettings(expected);
         string output=Path.Combine(Root,"edit-"+Guid.NewGuid().ToString("N")+".zip");
         try {
             BackupReader.RetainedIndex? retainedIndex=null;
@@ -283,7 +281,7 @@ public sealed partial class Store
                 var manifest=ReadJson<JsonObject>(source,"manifest.json")??new JsonObject{["version"]=12,["contentVersion"]=5,["staff"]=0,["accounts"]=0,["books"]=0};
                 int version=(int)manifest["version"]!;
                 var settings=ReadLedgerSettings(source,version);
-                foreach(var (key,bytes) in Changes(pending)) settings[key]=bytes;
+                foreach(var key in DeviceKeys)settings.Remove(key);
                 if(changes!=null)foreach(var (key,bytes) in changes){if(bytes.Length==0)settings.Remove(key);else settings[key]=bytes;}
                 if (payroll?.Employees.Count > 0 && Arabic.Period(payroll.Month) >= A.SalaryTrust.FirstCashMonth) {
                     var ledger = settings.TryGetValue(A.SalaryTrust.SettingsKey,out var encoded)
@@ -425,7 +423,7 @@ public sealed partial class Store
                 manifest["supportingDigest"]=SupportingDigest(digests);
                 Json("manifest.json",manifest,false);
             }
-            return Install(output,null,default,true,expected,pending,retainedIndex:retainedIndex);
+            return Install(output,null,default,true,expected,retainedIndex:retainedIndex);
         }finally{if(File.Exists(output))File.Delete(output);}
     }
 }

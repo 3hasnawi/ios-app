@@ -122,7 +122,7 @@ static class MonthlyCycleTests
         check(firstExport.SequenceEqual(File.ReadAllBytes(exchangeFile)),"repeat export does not duplicate settings or attachments");
         var archived=new Store(Path.Combine(dir,"restored-month"));archived.Import(exchangeFile);
         var prefs=archived.ReadWorkPreferences();
-        check(prefs["appAppearance"]=="dark" && prefs["homePinnedWorkItems"]=="salaryTrust|bankStatement" && prefs["appNumerals"]=="arabicIndic" && prefs["appTextSize"]=="4" && prefs["windowsContentTextLevel"]=="2","restored pins, numeral style and both text size settings survive a data edit and export");
+        check(prefs.Count==0 && store.ReadWorkPreferences()["homePinnedWorkItems"]=="salaryTrust|bankStatement","a fresh device starts with its own report preferences");
         var savedRefund=archived.Refunds().Single(b=>b.Id==refund.Id);
         check(Statement.Entities(archived.Find(new()),"اختبار",true).Html()==beforeAppearance &&
             savedRefund.Groups().All(g=>savedRefund.Csv(g,savedRefund.Date).SequenceEqual(File.ReadAllBytes(Path.Combine(dir,g.Code+".csv")))),

@@ -163,7 +163,7 @@ public partial class MainWindow
         File.WriteAllText(AccountPath,result.Account.HomeAccountId.Identifier);
         return result;
     }
-    async Task<string> InstallVerifiedRestore(string file,string stamp,Store.WorkspaceValidation? verified,bool keepDeviceTheme=true)
+    async Task<string> InstallVerifiedRestore(string file,string stamp,Store.WorkspaceValidation? verified)
     {
         while(busy || ((App)Application.Current).DeviceLock.SyncLocked || OwnedWindows.OfType<Window>().Any(w=>w.IsVisible)){
             SetSyncStatus("النسخة جاهزة. بانتظار فتح التطبيق وإغلاق النافذة أو إكمال العملية الجارية…");
@@ -176,7 +176,7 @@ public partial class MainWindow
         busy=true;
         using var install=BeginActivity(ActivityKind.Import,"جارٍ تطبيق النسخة الاحتياطية…");
         try{
-            var result=await Task.Run(()=>store.ApplyWorkspace(file,stamp,appearance.Theme,verified,keepDeviceTheme));
+            var result=await Task.Run(()=>store.ApplyWorkspace(file,stamp,verified));
             Reload(preservePeriod:true);
             install.Complete();
             return result;

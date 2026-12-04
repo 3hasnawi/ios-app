@@ -11,7 +11,7 @@ extension BackupFormat {
 
     static func installSettings(_ settings: [String: Data], in defaults: UserDefaults = .standard,
                                 domain: String? = Bundle.main.bundleIdentifier) throws {
-        for (key, data) in settings {
+        for (key, data) in settings where settingsKeys.contains(key) {
             let value = try PropertyListSerialization.propertyList(from: data, format: nil)
             defaults.set(value, forKey: key)
         }
@@ -41,7 +41,7 @@ nonisolated struct BankBackupContents {
         }
     }
     static let keys = ["bankStatementAccountName", "bankStatementIBAN", "bankStatementBranch",
-                       "bankStatementLocalAccount", "bankStatementMonth", "bankStatementManualAmounts", BankReconciliation.settingsKey]
+                       "bankStatementLocalAccount", "bankStatementManualAmounts", BankReconciliation.settingsKey]
 
     let hasPayer: Bool
     let hasIBAN: Bool

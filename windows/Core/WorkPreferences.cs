@@ -6,58 +6,67 @@ namespace AnbarPayroll;
 
 public sealed partial class Store
 {
-    const string PendingFile = "portable-settings.json";
     static readonly string[] PreferenceKeys = ["homePinnedWorkItems", "homeHiddenWorkReports", "appAppearance", "appNumerals", "appTextSize", "windowsContentTextLevel"];
+    static readonly HashSet<string> DeviceKeys = [.. PreferenceKeys, "appLanguage", "homePinnedEntityNames", "homeHeadlineDeductions",
+        "homeTileLayout", "unifiedRecentSearches", "autoBackupEnabled", "backupSchedule", "bankStatementMonth"];
+    string PreferencesPath => Path.Combine(Root,"device-preferences.json");
 
-    static byte[]? PendingSettings(string? revision)
+    Dictionary<string,string> LoadDevicePreferences() =>
+        JsonSerializer.Deserialize<Dictionary<string,string>>(File.ReadAllBytes(PreferencesPath))
+        ?? throw new InvalidDataException("تعذّرت قراءة إعدادات الجهاز.");
+
+    // تحت قفل المخزن، قبل تبديل النسخة القديمة أو قراءة تفضيلات الجهاز لأول مرة.
+    void MigrateDevicePreferences()
     {
-        if (revision == null) return null;
-        var path = Path.Combine(revision, PendingFile);
-        return File.Exists(path) ? File.ReadAllBytes(path) : null;
-    }
-
-    static Dictionary<string, byte[]> Changes(byte[]? data) => data == null ? new() :
-        JsonSerializer.Deserialize<Dictionary<string, byte[]>>(data) ?? throw new InvalidDataException("تعذرت قراءة إعدادات النسخة.");
-
-    public Dictionary<string, string> ReadWorkPreferences()
-    {
-        var revision = Active;
-        if (revision == null) return new();
-        using var zip = ZipFile.OpenRead(Path.Combine(revision, BackupName));
-        var stored = ReadJson<Dictionary<string, byte[]>>(zip, "settings.json") ?? new();
-        var changes = Changes(PendingSettings(revision));
-        var result = new Dictionary<string, string>();
-        foreach (string key in PreferenceKeys) {
-            if (!changes.TryGetValue(key, out var data) && !stored.TryGetValue(key, out data)) continue;
-            var value = PropertyListParser.Parse(data);
-            if (value is NSString text) result[key] = text.Content;
-            if (value is NSNumber number) result[key] = number.ToString();
+        if(File.Exists(PreferencesPath))return;
+        var result=new Dictionary<string,string>();
+        if(Active is {} revision){
+            using var zip=ZipFile.OpenRead(Path.Combine(revision,BackupName));
+            var stored=ReadJson<Dictionary<string,byte[]>>(zip,"settings.json") ?? new();
+            string path=Path.Combine(revision,"portable-settings.json");
+            if(File.Exists(path)){
+                var changes=JsonSerializer.Deserialize<Dictionary<string,byte[]>>(File.ReadAllBytes(path))
+                    ?? throw new InvalidDataException("تعذّرت قراءة التفضيلات السابقة.");
+                foreach(var (key,value) in changes)stored[key]=value;
+            }
+            foreach(var key in PreferenceKeys){
+                if(!stored.TryGetValue(key,out var data))continue;
+                var value=PropertyListParser.Parse(data);
+                if(value is NSString text)result[key]=text.Content;
+                if(value is NSNumber number)result[key]=number.ToString();
+            }
         }
-        return result;
+        SaveDevicePreferences(result);
     }
 
-    public void SaveWorkPreferences(string revision, Dictionary<string, string> values)
+    void SaveDevicePreferences(Dictionary<string,string> values) =>
+        SalaryDesktop.Core.ReportFiles.Save(JsonSerializer.SerializeToUtf8Bytes(values),PreferencesPath,".json");
+
+    public Dictionary<string,string> ReadWorkPreferences()
     {
-        using var lease = new FileStream(Path.Combine(Root, "import.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-        if (Active != revision) throw new IOException("تغيّرت النسخة. أعد فتح الإعدادات.");
-        var changes = Changes(PendingSettings(revision));
-        foreach (var (key, value) in values) {
-            if (!PreferenceKeys.Contains(key)) throw new ArgumentException(nameof(values));
-            changes[key] = Plist(key is "appTextSize" or "windowsContentTextLevel" ? new NSNumber(int.Parse(value, System.Globalization.CultureInfo.InvariantCulture)) : new NSString(value));
+        if(!File.Exists(PreferencesPath)){
+            Directory.CreateDirectory(Root);
+            using var lease=new FileStream(Path.Combine(Root,"import.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
+            MigrateDevicePreferences();
         }
-        SalaryDesktop.Core.ReportFiles.Save(JsonSerializer.SerializeToUtf8Bytes(changes), Path.Combine(revision, PendingFile), ".json");
+        return LoadDevicePreferences();
     }
 
-    static string Stamp(string? revision,byte[]? pending)
+    public void SaveWorkPreferences(string revision, Dictionary<string,string> values)
     {
-        var changes = Changes(pending);
-        if (changes.Remove("appAppearance"))
-            pending = changes.Count == 0 ? null : JsonSerializer.SerializeToUtf8Bytes(changes);
-        return (revision??"empty")+"|"+Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(pending??[]));
+        using var lease=new FileStream(Path.Combine(Root,"import.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
+        if(Active!=revision)throw new IOException("تغيّرت النسخة. أعد فتح الإعدادات.");
+        MigrateDevicePreferences();
+        var preferences=LoadDevicePreferences();
+        foreach(var (key,value) in values){
+            if(!PreferenceKeys.Contains(key))throw new ArgumentException(nameof(values));
+            preferences[key]=value;
+        }
+        SaveDevicePreferences(preferences);
     }
-    public string WorkspaceStamp {
-        get { var revision=Active; return Stamp(revision,PendingSettings(revision)); }
-    }
+
+    static string Stamp(string? revision) => (revision??"empty")+"|"+Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Array.Empty<byte>()));
+    public string WorkspaceStamp => Stamp(Active);
 
     public sealed class WorkspaceValidation : IDisposable
     {
@@ -94,34 +103,29 @@ public sealed partial class Store
     }
     public void ValidateWorkspace(string archive) { using var verified=PrepareWorkspace(archive,false); }
 
-    public string ApplyWorkspace(string archive,string expected,string fallbackTheme="system",WorkspaceValidation? verified=null,bool keepDeviceTheme=true)
+    public string ApplyWorkspace(string archive,string expected,WorkspaceValidation? verified=null)
     {
         var revision=Active;
-        var pending=PendingSettings(revision);
-        if(Stamp(revision,pending)!=expected)throw new IOException("تغيّرت البيانات أثناء المزامنة.");
-        var theme = keepDeviceTheme ? ReadWorkPreferences().GetValueOrDefault("appAppearance") ?? fallbackTheme : null;
-        return Stamp(Install(archive,null,default,true,revision,pending,restoring:true,localTheme:theme,verified:verified),null);
+        if(Stamp(revision)!=expected)throw new IOException("تغيّرت البيانات أثناء المزامنة.");
+        return Stamp(Install(archive,null,default,true,revision,restoring:true,verified:verified));
     }
-    public string ExportBackup(string destination,IProgress<double>? progress=null) => ExportArchive(destination,forWorkspace:false,progress);
-    public string ExportWorkspace(string destination) => ExportArchive(destination,forWorkspace:true);
-    private string ExportArchive(string destination,bool forWorkspace,IProgress<double>? progress=null)
+    public string ExportWorkspace(string destination) => ExportBackup(destination);
+    public string ExportBackup(string destination,IProgress<double>? progress=null)
     {
         var revision = Active ?? throw new InvalidOperationException("اختر نسخة أولاً.");
-        bool NeedsRewrite(byte[]? pending) => forWorkspace
-            ? Changes(pending).Keys.Any(key => key != "appAppearance")
-            : pending != null;
-        bool migrateTrust, migrateApprovals;
+        bool migrateTrust, migrateApprovals, containsPreferences;
         using(var archive=ZipFile.OpenRead(Path.Combine(revision,BackupName))){
             var manifest=ReadJson<System.Text.Json.Nodes.JsonObject>(archive,"manifest.json")!;
             migrateApprovals=(int)manifest["version"]!<BackupReader.ApprovalVersion && (int?)manifest["approvalCount"]>0;
-            migrateTrust=archive.GetEntry(BackupReader.TrustFile)==null &&
-                (ReadJson<Dictionary<string,byte[]>>(archive,"settings.json")?.ContainsKey(SalaryDesktop.Core.SalaryTrust.SettingsKey) ?? false);
+            var settings=ReadJson<Dictionary<string,byte[]>>(archive,"settings.json")!;
+            migrateTrust=archive.GetEntry(BackupReader.TrustFile)==null && settings.ContainsKey(SalaryDesktop.Core.SalaryTrust.SettingsKey);
+            containsPreferences=settings.Keys.Any(DeviceKeys.Contains);
         }
-        if (migrateTrust) revision = Rewrite(revision, null, null);
-        else if(migrateApprovals || NeedsRewrite(PendingSettings(revision)))
+        if(migrateTrust)revision=Rewrite(revision,null,null);
+        else if(migrateApprovals || containsPreferences)
             revision=SaveUnindexedSettings(ReadSnapshot([],null,Path.Combine(revision,BackupName)),new Dictionary<string,byte[]>());
         using var lease = new FileStream(Path.Combine(Root, "import.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-        if (Active != revision || NeedsRewrite(PendingSettings(revision))) throw new IOException("تغيّرت الإعدادات أثناء الحفظ. أعد حفظ النسخة.");
+        if (Active != revision) throw new IOException("تغيّرت الإعدادات أثناء الحفظ. أعد حفظ النسخة.");
         var temp = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try {
             if(progress==null)File.Copy(Archive,temp);
@@ -138,6 +142,6 @@ public sealed partial class Store
             }
             File.Move(temp, destination, true);
         } finally { File.Delete(temp); }
-        return Stamp(revision,null);
+        return Stamp(revision);
     }
 }

@@ -78,17 +78,7 @@ public partial class MainWindow
     void SavePins(List<string> selected)
     {
         if(store.Active is {} revision){
-            // تبقى اختصارات الآيفون الأخرى محفوظة عند تحرير بطاقات ويندوز.
-            string existing = workPreferences.GetValueOrDefault("homePinnedWorkItems") ??
-                string.Join("|",new[]{"entities","food","fund","health","commandDeductions"}.Except((workPreferences.GetValueOrDefault("homeHiddenWorkReports")??"").Split('|')));
-            var ordered = new Queue<string>(selected.Select(name=>PinIds[name]));
-            var ids = new List<string>();
-            foreach(string id in existing.Split('|',StringSplitOptions.RemoveEmptyEntries)){
-                if(!PinIds.ContainsValue(id)) ids.Add(id);
-                else if(ordered.TryDequeue(out var next)) ids.Add(next);
-            }
-            ids.AddRange(ordered);
-            SavePreferences(revision,new(){["homePinnedWorkItems"]=string.Join("|",ids)});
+            SavePreferences(revision,new(){["homePinnedWorkItems"]=string.Join("|",selected.Select(name=>PinIds[name]))});
         }else{
             Directory.CreateDirectory(store.Root);
             SalaryDesktop.Core.ReportFiles.Save(JsonSerializer.SerializeToUtf8Bytes(selected),Path.Combine(store.Root,"pins.json"),".json");

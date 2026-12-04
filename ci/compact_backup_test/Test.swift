@@ -67,12 +67,8 @@ import CoreGraphics
             csv.batches[0].name = "دفعة معدلة على الآيفون"
             csv.batches[0].rows[0].amount = 2200
             settings[BankCSVLibrary.key] = try PropertyListSerialization.data(fromPropertyList: JSONEncoder().encode(csv), format: .binary, options: 0)
-            let theme = try value("appAppearance") as? String
-            let pins = try value("homePinnedWorkItems") as? String
-            let digits = try value("appNumerals") as? String
-            let level = try value("windowsContentTextLevel") as? Int
-            let size = try value("appTextSize") as? Int
-            precondition(theme == "dark" && pins == "salaryTrust|bankStatement" && digits == "arabicIndic" && level == 2 && size == 4)
+            let deviceKeys = ["appAppearance", "homePinnedWorkItems", "appNumerals", "windowsContentTextLevel", "appTextSize"]
+            precondition(deviceKeys.allSatisfy { onDisk[$0] == nil && settings[$0] == nil })
             // افتح دفعة الحاسبة من سجل الإعادات المستعاد، وأضف دفعة ثانية قبل إعادة التصدير.
             let draftURL = RefundStorage.local.root.appendingPathComponent("draft.json")
             var draft = try JSONSerialization.jsonObject(with: Data(contentsOf: draftURL)) as! [String: Any]
@@ -91,13 +87,9 @@ import CoreGraphics
             batch["rows"] = rows
             batch["batchID"] = secondID
             try JSONSerialization.data(withJSONObject: batch).write(to: history.appendingPathComponent(secondID + ".json"), options: .atomic)
-            let newPins = WorkReport.saving([.health], previous: pins)
-            settings["homePinnedWorkItems"] = try PropertyListSerialization.data(fromPropertyList: newPins, format: .binary, options: 0)
-            settings["appAppearance"] = try PropertyListSerialization.data(fromPropertyList: "light", format: .binary, options: 0)
-            settings["appNumerals"] = try PropertyListSerialization.data(fromPropertyList: "latin", format: .binary, options: 0)
             let (file, _) = try await actor.export(settings: settings, progress: nil)
             try FileManager.default.copyItem(at: file, to: URL(fileURLWithPath: output))
-            print("PASS restored Windows preferences and exported iPhone edits")
+            print("PASS restored Windows accounting data independently of device preferences")
             return
         }
         if let fixture = ProcessInfo.processInfo.environment["MERGED_WORKSPACE_ARCHIVE"] {
@@ -119,6 +111,11 @@ import CoreGraphics
             let dir = URL(fileURLWithPath: fixture).deletingLastPathComponent()
             let target = try database()
             let actor = BackupActor(modelContainer: target)
+            let legacyFolder = try await Restore.extractForRestore(dir.appendingPathComponent("legacy-preferences.zip"))
+            defer { try? FileManager.default.removeItem(at: legacyFolder) }
+            let legacy = try await actor.restore(from: legacyFolder, progress: nil)
+            precondition(legacy["homePinnedWorkItems"] == nil && legacy["appAppearance"] == nil && legacy["homeTileLayout"] == nil)
+            precondition(legacy[BankReconciliation.settingsKey] != nil)
             for name in ["embedded-trust", "separate-trust", "merged-separate-trust"] {
                 let input = dir.appendingPathComponent(name + ".zip")
                 let folder = try await Restore.extractForRestore(input)
@@ -246,6 +243,9 @@ import CoreGraphics
         phone.set("جهة دافعة تجريبية", forKey: "bankStatementAccountName")
         phone.set("TEST-IBAN", forKey: "bankStatementIBAN")
         phone.set(months[1], forKey: "bankStatementMonth")
+        phone.set("health|bankStatement", forKey: "homePinnedWorkItems")
+        pad.set("salaryTrust|health", forKey: "homePinnedWorkItems")
+        pad.set(months[0], forKey: "bankStatementMonth")
         let amounts = [months[0]: BankManualAmounts(accumulatedLeave: 150, employeeRewards: 250, singleList: 350),
                        months[1]: BankManualAmounts(accumulatedLeave: 125, employeeRewards: 0, singleList: 75)]
         phone.set(try encoder.encode(amounts), forKey: "bankStatementManualAmounts")
@@ -302,12 +302,16 @@ import CoreGraphics
         precondition(restored == original && restoredSettings == settings && bookData == restoredPDF)
         let preview = try BankBackupContents(settings: restoredSettings)
         precondition(preview.hasPayer && preview.hasIBAN && preview.manualMonths == 2 && preview.periods == 2 && preview.confirmedPeriods == 1)
-        try BackupFormat.installSettings(restoredSettings, in: pad, domain: padDomain)
+        precondition(settings["bankStatementMonth"] == nil && settings["homePinnedWorkItems"] == nil)
+        var legacySettings = restoredSettings
+        legacySettings["homePinnedWorkItems"] = try PropertyListSerialization.data(fromPropertyList: "health|bankStatement", format: .binary, options: 0)
+        try BackupFormat.installSettings(legacySettings, in: pad, domain: padDomain)
         let reopened = UserDefaults(suiteName: padDomain)!
         let restoredPeriod = try BankReconciliation.decode(reopened.data(forKey: BankReconciliation.settingsKey)!)
         let restoredManual = try JSONDecoder().decode([String: BankManualAmounts].self, from: reopened.data(forKey: "bankStatementManualAmounts")!)
         precondition(reopened.string(forKey: "bankStatementAccountName") == "جهة دافعة تجريبية" &&
-                     reopened.string(forKey: "bankStatementIBAN") == "TEST-IBAN" && reopened.string(forKey: "bankStatementMonth") == months[1])
+                     reopened.string(forKey: "bankStatementIBAN") == "TEST-IBAN" && reopened.string(forKey: "bankStatementMonth") == months[0] &&
+                     reopened.string(forKey: "homePinnedWorkItems") == "salaryTrust|health")
         precondition(restoredManual == amounts && restoredPeriod.periods == [period, draftPeriod])
         let empty = try BankBackupContents(settings: [:])
         precondition(!empty.hasPayer && !empty.hasIBAN && empty.manualMonths == 0 && empty.periods == 0)

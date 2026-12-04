@@ -9,20 +9,27 @@ import (
 	"sort"
 )
 
-const appearanceKey = "appAppearance"
+var deviceSettings = map[string]bool{
+	"appAppearance": true, "appLanguage": true, "appNumerals": true, "appTextSize": true, "windowsContentTextLevel": true,
+	"homePinnedWorkItems": true, "homeHiddenWorkReports": true, "homePinnedEntityNames": true, "homeHeadlineDeductions": true,
+	"homeTileLayout": true, "unifiedRecentSearches": true, "autoBackupEnabled": true, "backupSchedule": true, "bankStatementMonth": true,
+}
 
-// نسخة ويندوز المحمولة قد تتضمن الثيم. ننسخ الأعضاء المضغوطة كما هي حتى لا يتغير محتوى ملفات الرواتب.
+// النسخ القديمة قد تتضمن تفضيلات الجهاز. ننسخ الأعضاء المضغوطة كما هي حتى لا يتغير محتوى ملفات الرواتب.
 func copyWorkspaceExport(src, dest string) {
 	z, err := zip.OpenReader(src)
 	must(err)
 	defer z.Close()
 	var settings map[string][]byte
 	must(decode(readEntry(&z.Reader, "settings.json", 64_000_000), &settings))
-	if _, present := settings[appearanceKey]; !present {
+	originalCount := len(settings)
+	for key := range deviceSettings {
+		delete(settings, key)
+	}
+	if len(settings) == originalCount {
 		copyFile(src, dest)
 		return
 	}
-	delete(settings, appearanceKey)
 	changed := map[string][]byte{"settings.json": encode(settings)}
 	var manifest Object
 	must(decode(readEntry(&z.Reader, "manifest.json", 1_000_000), &manifest))
