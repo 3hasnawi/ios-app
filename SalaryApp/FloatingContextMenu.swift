@@ -65,6 +65,9 @@ private struct FloatingContextMenu<Actions: View, Preview: View>: ViewModifier {
     func body(content: Content) -> some View {
         content
             .gesture(ContextPress(enabled: enabled && isEnabled, open: open))
+            .sensoryFeedback(.impact(weight: .light), trigger: showing) { _, isShowing in
+                isShowing
+            }
             .accessibilityActions {
                 if enabled && isEnabled {
                     Button(tr("عرض الإجراءات", "Show actions"), action: open)
