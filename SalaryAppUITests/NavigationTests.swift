@@ -58,6 +58,33 @@ final class NavigationTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["إعادة المبالغ"].waitForExistence(timeout: 15))
     }
 
+    func testBankGroupTotalOpensBeneficiariesAndActions() {
+        continueAfterFailure = false
+        app.launchArguments += ["-skipLock", "YES", "-seedReportNavigation", "YES", "-homePinnedWorkItems", "transferFiles"]
+        app.launch()
+        let pin = element("pinned-transferFiles")
+        XCTAssertTrue(pin.waitForExistence(timeout: 30))
+        pin.tap()
+        for category in ["rafidain", "otherBanks"] {
+            let group = element("transferGroup-" + category)
+            XCTAssertTrue(group.waitForExistence(timeout: 15))
+            for _ in 0..<4 where !group.isHittable { app.swipeUp() }
+            group.tap()
+            let total = element("bankGroupTotal")
+            XCTAssertTrue(total.waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts["الشهر"].exists)
+            XCTAssertFalse(app.staticTexts["الجهة الدافعة"].exists)
+            XCTAssertFalse(app.staticTexts["تدقيق إصدار المجموعة"].exists)
+            XCTAssertFalse(app.buttons["تصدير CSV"].exists)
+            total.tap()
+            XCTAssertTrue(app.buttons["تصدير CSV"].waitForExistence(timeout: 10))
+            XCTAssertTrue(element("bankGroupPreview").exists)
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+            XCTAssertTrue(total.waitForExistence(timeout: 10))
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+        }
+    }
+
     func testTrustAndFundingPinsShareARowAndOpenDirectly() {
         continueAfterFailure = false
         app.launchArguments += ["-skipLock", "YES", "-seedReportNavigation", "YES", "-homePinnedWorkItems", "salaryTrust|fundingExpenses"]

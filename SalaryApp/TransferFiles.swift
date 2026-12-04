@@ -353,6 +353,7 @@ struct TransferFilesView: View {
         } label: {
             categoryLabel(category)
         }
+        .accessibilityIdentifier("transferGroup-\(category.rawValue)")
     }
     private func categoryLabel(_ category: TransferCategory) -> some View {
         let title = splitRecord != nil && category == .anbar ? tr("الكتب الأخرى للشهر", "Other monthly letters") : category.title
@@ -716,118 +717,21 @@ private struct TransferCategoryView: View {
     }
     var body: some View {
         List {
-            Section {
-                LabeledContent(tr("الشهر", "Month"), value: month)
-                if category != .unresolved && sourceIsCurrent && linksValidHere && categoriesValidHere {
-                    if !splitActive { LabeledContent(tr("عدد الجهات", "Entities"), value: Num.format(entities.count)) }
-                    LabeledContent(tr("مجموع مبالغ المجموعة", "Group total"), value: groupTotal.map { Money.format($0) } ?? "—")
-                }
-                if !linksValidHere || !categoriesValidHere {
-                    Text(tr("تعذّر قراءة الروابط أو التصنيفات المحفوظة؛ استعدها قبل تصدير المجموعة.", "Saved account links or categories could not be read; restore them before using this group.")).foregroundStyle(.red)
-                }
-                if BackupManager.shared.isWorking || importCenter.isBusy || StaffImportState.shared.isImporting {
-                    Text(tr("انتظر انتهاء النسخ أو الاستيراد قبل التصدير.", "Wait for backup or import to finish before exporting.")).foregroundStyle(.orange)
-                }
-                if category == .rafidain || category == .otherBanks {
-                    LabeledContent(tr("الجهة الدافعة", "Payer"), value: payerName.isEmpty ? tr("غير محددة", "Not set") : payerName)
-                    if !payerIBAN.isEmpty { LabeledContent("IBAN", value: payerIBAN).privacySensitive() }
-                    if !sourceIsCurrent { Text(tr("تغيّرت البيانات؛ ارجع إلى قائمة «تحويلات مالية» لإعادة تحميلها.", "Data changed; return to Financial transfers to reload.")).foregroundStyle(.orange) }
-                    if !payrollComplete { Text(figuresError ?? tr("تعذّر تحميل استقطاعات الرواتب للشهر المختار.", "Could not load payroll deductions for the selected month.")).foregroundStyle(.orange) }
-                    if !TransferRules.safeField(payerName) { Text(tr("أدخل اسم الجهة الدافعة من إعداد الحساب في كشف البنك.", "Enter the payer name in the bank statement account settings.")).foregroundStyle(.orange) }
-                    if !TransferRules.validIBAN(payerIBAN) { Text(tr("أدخل IBAN صالحاً للجهة الدافعة من إعداد الحساب في كشف البنك.", "Enter a valid payer IBAN in the bank statement account settings.")).foregroundStyle(.orange) }
-                    if unresolvedCount > 0 { Text(tr("\(Num.format(unresolvedCount)) جهة لم يُحدد مصرفها؛ ارجع إلى قسم الجهات غير المصنفة في صفحة «تحويلات مالية» قبل التصدير.", "\(unresolvedCount) entities have no determined bank; return to the unclassified entities section in Financial transfers before export.")).foregroundStyle(.orange) }
-                }
-            }
-            if !splitActive && sourceIsCurrent && category != .unresolved {
-                LinkedTransferLettersSection(month: month, entries: entities)
-            }
-            if category == .anbar {
-                if !sourceIsCurrent {
-                    Section { Text(tr("تغيّرت البيانات؛ ارجع إلى «تحويلات مالية» لإعادة التحميل.", "Data changed; return to Financial transfers to reload.")).foregroundStyle(.orange) }
-                }
-                if let context = anbarContext {
-                    anbarBooks(context)
-                        .disabled(!sourceIsCurrent)
-                } else {
-                    Section {
-                        Label(figuresError ?? tr("تعذّر تحميل مبالغ الرواتب للشهر المختار.", "Could not load payroll amounts for the selected month."), systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
-                        treasuryBooks
-                        Label(tr("شركة عراق الجوال", "Iraq Al-Jawwal Company"), systemImage: "doc.text").foregroundStyle(.secondary)
-                        ForEach(TransferLetterDraftKind.allCases.filter { $0 != .rafidain && $0 != .otherBanks && (!splitActive || (!$0.requiresEntity && $0 != .contracts)) }) { kind in
-                            Label(kind.title, systemImage: "doc.text").foregroundStyle(.secondary)
-                        }
-                    } header: { Text(tr("كتب فردية", "Individual letters")) }
-                }
-            }
             if category == .rafidain || category == .otherBanks {
-                groupBook
                 Section {
-                    Button(tr("تصدير ملف التحويل CSV", "Export transfer CSV"), systemImage: "square.and.arrow.up") { export() }
-                        .disabled(!canExport)
-                    if allIssues > 0 { Text(tr("عالج بيانات الجهات المعلّمة قبل التصدير.", "Resolve flagged entities before exporting.")).font(.footnote).foregroundStyle(.secondary) }
-                }
-            }
-            if category == .unresolved && reviewLoaded == reviewInputs && !reviewEntries.isEmpty {
-                Section(tr("جهات فرع الأنبار بلا كتاب", "Anbar beneficiaries without a letter")) {
-                    ForEach(reviewEntries) { entry in
-                        HStack {
-                            VStack(alignment: .leading) {
-                                Text(entry.group.title)
-                                Text(Money.format(entry.group.total)).font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            CreateEntityLetterButton(entry: entry, month: month, revision: revision)
-                        }
-                    }
-                }
-            }
-            if category == .unresolved {
-                Section {
-                    if unresolved.isEmpty {
-                        Text(tr("لا توجد جهات مجهولة المصرف.", "All banks are identified.")).foregroundStyle(.secondary)
-                    }
-                    ForEach(unresolved) { entity in
-                        VStack(alignment: .leading, spacing: 7) {
-                            Text(entity.group.title).font(.headline)
-                            Text(Money.format(entity.group.total)).font(.subheadline.weight(.semibold)).monospacedDigit()
-                            if let account = entity.account {
-                                Text(account.branch).font(.caption).foregroundStyle(.secondary)
-                                Menu {
-                                    ForEach([TransferCategory.rafidain, .otherBanks, .anbar]) { option in
-                                        Button(option.title) { chooseCategory(option, for: entity) }
-                                    }
-                                } label: { Label(tr("تحديد مجموعة التحويل", "Set transfer category"), systemImage: "arrow.triangle.branch") }
-                                .disabled(!sourceIsCurrent || !linksValidHere || !categoriesValidHere)
-                            }
-                            Button(tr("ربط حساب الجهة", "Link beneficiary account"), systemImage: "link") { beginLink(entity) }
-                                .disabled(!sourceIsCurrent || !linksValidHere || !categoriesValidHere)
-                            unlinkAction(entity)
-                            ForEach(TransferRules.issues(entity), id: \.self) { issue in Text(issue).font(.caption).foregroundStyle(.orange) }
-                        }.padding(.vertical, 5)
-                    }
-                } header: { Text(tr("جهات لم يُحدد مصرفها", "Entities without a determined bank")) } footer: { Text(tr("لا تدخل هذه الجهات في أي مجموعة أو ملف تحويل حتى ربط حسابها وتحديد تصنيفها.", "These entities are not included in a group or transfer file until their account is linked and their category is determined.")) }
-            }
-            if (category == .unresolved && !unresolved.isEmpty) || (category != .unresolved && allIssues > 0) {
-                Section {
-                    Button(tr("استيراد ملف حسابات الجهات", "Import beneficiary accounts"), systemImage: "square.and.arrow.down") { importCenter.pickAccounts() }
-                        .disabled(importCenter.isBusy || BackupManager.shared.isWorking || StaffImportState.shared.isImporting)
-                    NavigationLink { ExecutionAccountsView() } label: {
-                        Label(tr("الحسابات المحفوظة", "Saved accounts"), systemImage: "building.columns")
-                    }
-                } footer: { Text(tr("اختر ملف الحسابات الصحيح، ثم راجع نتيجة فحصه قبل الاستيراد.", "Choose the correct accounts file and review it before import.")) }
-            }
-            if !splitActive && category != .unresolved {
-                Section {
+                    LabeledContent(tr("الشهر", "Month"), value: month)
                     NavigationLink {
-                        entityList
+                        bankGroupDetails
                     } label: {
-                        HStack {
-                            Label(tr("الجهات", "Entities"), systemImage: "building.2")
-                            Spacer()
-                            Text(Num.format(entities.count)).foregroundStyle(.secondary)
+                        LabeledContent(tr("مجموع مبالغ المجموعة", "Group total")) {
+                            Text(sourceIsCurrent && linksValidHere && categoriesValidHere ? groupTotal.map { Money.format($0) } ?? "—" : "—")
+                                .monospacedDigit()
                         }
                     }
+                    .accessibilityIdentifier("bankGroupTotal")
                 }
+            } else {
+                otherCategorySections
             }
         }
         .navigationTitle(category.title).navigationBarTitleDisplayMode(.inline)
@@ -860,6 +764,104 @@ private struct TransferCategoryView: View {
         .alert(tr("تعذّرت العملية", "Operation failed"), isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button(tr("حسناً", "OK"), role: .cancel) {}
         } message: { Text(error ?? "") }
+    }
+    @ViewBuilder private var otherCategorySections: some View {
+        Section {
+            LabeledContent(tr("الشهر", "Month"), value: month)
+            if category != .unresolved && sourceIsCurrent && linksValidHere && categoriesValidHere {
+                if !splitActive { LabeledContent(tr("عدد الجهات", "Entities"), value: Num.format(entities.count)) }
+                LabeledContent(tr("مجموع مبالغ المجموعة", "Group total"), value: groupTotal.map { Money.format($0) } ?? "—")
+            }
+            if !linksValidHere || !categoriesValidHere {
+                Text(tr("تعذّر قراءة الروابط أو التصنيفات المحفوظة؛ استعدها قبل تصدير المجموعة.", "Saved account links or categories could not be read; restore them before using this group.")).foregroundStyle(.red)
+            }
+            if BackupManager.shared.isWorking || importCenter.isBusy || StaffImportState.shared.isImporting {
+                Text(tr("انتظر انتهاء النسخ أو الاستيراد قبل التصدير.", "Wait for backup or import to finish before exporting.")).foregroundStyle(.orange)
+            }
+        }
+        if !splitActive && sourceIsCurrent && category != .unresolved {
+            LinkedTransferLettersSection(month: month, entries: entities)
+        }
+        if category == .anbar {
+            if !sourceIsCurrent {
+                Section { Text(tr("تغيّرت البيانات؛ ارجع إلى «تحويلات مالية» لإعادة التحميل.", "Data changed; return to Financial transfers to reload.")).foregroundStyle(.orange) }
+            }
+            if let context = anbarContext {
+                anbarBooks(context)
+                    .disabled(!sourceIsCurrent)
+            } else {
+                Section {
+                    Label(figuresError ?? tr("تعذّر تحميل مبالغ الرواتب للشهر المختار.", "Could not load payroll amounts for the selected month."), systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                    treasuryBooks
+                    Label(tr("شركة عراق الجوال", "Iraq Al-Jawwal Company"), systemImage: "doc.text").foregroundStyle(.secondary)
+                    ForEach(TransferLetterDraftKind.allCases.filter { $0 != .rafidain && $0 != .otherBanks && (!splitActive || (!$0.requiresEntity && $0 != .contracts)) }) { kind in
+                        Label(kind.title, systemImage: "doc.text").foregroundStyle(.secondary)
+                    }
+                } header: { Text(tr("كتب فردية", "Individual letters")) }
+            }
+        }
+        if category == .unresolved && reviewLoaded == reviewInputs && !reviewEntries.isEmpty {
+            Section(tr("جهات فرع الأنبار بلا كتاب", "Anbar beneficiaries without a letter")) {
+                ForEach(reviewEntries) { entry in
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(entry.group.title)
+                            Text(Money.format(entry.group.total)).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        CreateEntityLetterButton(entry: entry, month: month, revision: revision)
+                    }
+                }
+            }
+        }
+        if category == .unresolved {
+            Section {
+                if unresolved.isEmpty {
+                    Text(tr("لا توجد جهات مجهولة المصرف.", "All banks are identified.")).foregroundStyle(.secondary)
+                }
+                ForEach(unresolved) { entity in
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text(entity.group.title).font(.headline)
+                        Text(Money.format(entity.group.total)).font(.subheadline.weight(.semibold)).monospacedDigit()
+                        if let account = entity.account {
+                            Text(account.branch).font(.caption).foregroundStyle(.secondary)
+                            Menu {
+                                ForEach([TransferCategory.rafidain, .otherBanks, .anbar]) { option in
+                                    Button(option.title) { chooseCategory(option, for: entity) }
+                                }
+                            } label: { Label(tr("تحديد مجموعة التحويل", "Set transfer category"), systemImage: "arrow.triangle.branch") }
+                            .disabled(!sourceIsCurrent || !linksValidHere || !categoriesValidHere)
+                        }
+                        Button(tr("ربط حساب الجهة", "Link beneficiary account"), systemImage: "link") { beginLink(entity) }
+                            .disabled(!sourceIsCurrent || !linksValidHere || !categoriesValidHere)
+                        unlinkAction(entity)
+                        ForEach(TransferRules.issues(entity), id: \.self) { issue in Text(issue).font(.caption).foregroundStyle(.orange) }
+                    }.padding(.vertical, 5)
+                }
+            } header: { Text(tr("جهات لم يُحدد مصرفها", "Entities without a determined bank")) } footer: { Text(tr("لا تدخل هذه الجهات في أي مجموعة أو ملف تحويل حتى ربط حسابها وتحديد تصنيفها.", "These entities are not included in a group or transfer file until their account is linked and their category is determined.")) }
+        }
+        if (category == .unresolved && !unresolved.isEmpty) || (category != .unresolved && allIssues > 0) {
+            Section {
+                Button(tr("استيراد ملف حسابات الجهات", "Import beneficiary accounts"), systemImage: "square.and.arrow.down") { importCenter.pickAccounts() }
+                    .disabled(importCenter.isBusy || BackupManager.shared.isWorking || StaffImportState.shared.isImporting)
+                NavigationLink { ExecutionAccountsView() } label: {
+                    Label(tr("الحسابات المحفوظة", "Saved accounts"), systemImage: "building.columns")
+                }
+            } footer: { Text(tr("اختر ملف الحسابات الصحيح، ثم راجع نتيجة فحصه قبل الاستيراد.", "Choose the correct accounts file and review it before import.")) }
+        }
+        if !splitActive && category != .unresolved {
+            Section {
+                NavigationLink {
+                    entityList
+                } label: {
+                    HStack {
+                        Label(tr("الجهات", "Entities"), systemImage: "building.2")
+                        Spacer()
+                        Text(Num.format(entities.count)).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
     }
     private var entityList: some View {
         List {
@@ -974,22 +976,75 @@ private struct TransferCategoryView: View {
     }
     private var linksValidHere: Bool { (try? TransferAccountLinks.decode(currentPayrollLinks)) != nil }
     private var categoriesValidHere: Bool { currentCategories.isEmpty || (try? JSONDecoder().decode([String: String].self, from: currentCategories)) != nil }
-    @ViewBuilder private var groupBook: some View {
-        Section {
-            if let context = anbarContext {
-                let kind: TransferLetterDraftKind = category == .rafidain ? .rafidain : .otherBanks
-                NavigationLink {
-                    TransferLetterDraftView(kind: kind, month: context.figures.month, figures: context.figures,
-                        entities: context.entities, sourceKey: context.sourceKey, sourceAccounts: context.accounts,
-                        sourceCategories: context.categories, sourceLinks: context.links, sourceCustomization: context.customization,
-                        references: context.references, payerName: context.payerName, payerIBAN: context.payerIBAN,
-                        boldFont: context.boldFont, regularFont: context.regularFont)
-                } label: { Label(tr("كتاب المجموعة", "Group letter"), systemImage: "doc.text.magnifyingglass") }
-                .disabled(!sourceIsCurrent || !linksValidHere || !categoriesValidHere)
-            } else {
-                Label(figuresError ?? tr("تعذّر تحميل بيانات الكتاب للشهر المختار.", "Could not load letter data for the selected month."), systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+    private var bankGroupDetails: some View {
+        List {
+            Section {
+                if let context = anbarContext {
+                    NavigationLink {
+                        TransferLetterDraftView(kind: category == .rafidain ? .rafidain : .otherBanks,
+                            month: context.figures.month, figures: context.figures, entities: context.entities,
+                            sourceKey: context.sourceKey, sourceAccounts: context.accounts, sourceCategories: context.categories,
+                            sourceLinks: context.links, sourceCustomization: context.customization, references: context.references,
+                            payerName: context.payerName, payerIBAN: context.payerIBAN,
+                            boldFont: context.boldFont, regularFont: context.regularFont, opensInViewer: true)
+                    } label: {
+                        Label(tr("معاينة الكتاب", "Preview letter"), systemImage: "doc.text.magnifyingglass")
+                    }
+                    .accessibilityIdentifier("bankGroupPreview")
+                    .disabled(!sourceIsCurrent || !linksValidHere || !categoriesValidHere)
+                } else {
+                    Label(tr("معاينة الكتاب", "Preview letter"), systemImage: "doc.text.magnifyingglass").foregroundStyle(.secondary)
+                        .accessibilityIdentifier("bankGroupPreview")
+                }
+                Button(tr("تصدير CSV", "Export CSV"), systemImage: "square.and.arrow.up") { export() }
+                    .disabled(!canExport)
+            } footer: {
+                if !sourceIsCurrent {
+                    Text(tr("تغيّرت بيانات الشهر. ارجع إلى تحويلات مالية لتحديثها.", "Monthly data changed. Return to Financial transfers to refresh it."))
+                } else if !linksValidHere || !categoriesValidHere {
+                    Text(tr("تعذّرت قراءة روابط الحسابات أو تصنيفات الجهات. استعدها قبل التصدير.", "Restore the saved account links or categories before exporting."))
+                } else if !payrollComplete {
+                    Text(figuresError ?? tr("مبالغ الرواتب لهذا الشهر غير متاحة.", "Payroll amounts for this month are unavailable."))
+                } else if BackupManager.shared.isWorking || importCenter.isBusy || StaffImportState.shared.isImporting {
+                    Text(tr("انتظر انتهاء النسخ أو الاستيراد قبل التصدير.", "Wait for backup or import to finish before exporting."))
+                } else if !TransferRules.safeField(payerName) || !TransferRules.validIBAN(payerIBAN) {
+                    Text(tr("أكمل حساب الجهة الدافعة في كشف البنك لتصدير CSV.", "Complete the payer account in the bank statement to export CSV."))
+                } else if unresolvedCount > 0 {
+                    Text(tr("راجع الجهات التي لم يُحدّد مصرفها في تحويلات مالية قبل التصدير.", "Review unclassified beneficiaries in Financial transfers before exporting."))
+                } else if allIssues > 0 {
+                    Text(tr("راجع الجهات المعلّمة قبل التصدير.", "Review the flagged beneficiaries before exporting."))
+                }
             }
-        } footer: { Text(tr("راجع الكتاب ومبالغه على الجهاز، ثم صدّر PDF من المعاينة.", "Review the letter and amounts on the device, then export the PDF from the preview.")) }
+            Section {
+                if sourceIsCurrent && linksValidHere && categoriesValidHere {
+                    if entities.isEmpty {
+                        Text(tr("لا توجد جهات في هذه المجموعة.", "No entities in this group.")).foregroundStyle(.secondary)
+                    }
+                    ForEach(entities) { entity in
+                        DisclosureGroup {
+                            if let name = entity.beneficiaryName, name != entity.group.title {
+                                LabeledContent(tr("مصدر المبلغ", "Amount source"), value: entity.group.title)
+                            }
+                            entityDetails(entity)
+                        } label: {
+                            LabeledContent {
+                                Text(Money.format(entity.group.total)).monospacedDigit()
+                            } label: {
+                                Text(entity.beneficiaryName ?? entity.group.title)
+                                if !TransferRules.issues(entity).isEmpty {
+                                    Label(tr("تحتاج مراجعة", "Needs review"), systemImage: "exclamationmark.triangle")
+                                        .font(.caption).foregroundStyle(.orange)
+                                }
+                            }
+                        }
+                    }
+                }
+            } header: {
+                Text(month)
+            }
+        }
+        .navigationTitle(category.title)
+        .navigationBarTitleDisplayMode(.inline)
     }
     @ViewBuilder private func anbarBooks(_ context: TransferAnbarContext) -> some View {
         if context.figures.needsContractNominalReview {
