@@ -499,8 +499,8 @@ private struct SavedMonthsView: View {
                         monthToDelete = month
                     }
                 }
-                .contextMenu {
-                    Button(tr("حذف الشهر", "Delete month"), systemImage: "trash", role: .destructive) { monthToDelete = month }
+                .floatingContextMenu {
+                    ContextAction(tr("حذف الشهر", "Delete month"), systemImage: "trash", role: .destructive) { monthToDelete = month }
                 }
             }
         }

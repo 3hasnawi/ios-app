@@ -45,10 +45,10 @@ struct EntityWorklist: View {
                     }.padding(.vertical, 2)
                 }
                 .accessibilityIdentifier("entityWorklistRow")
-                .contextMenu {
-                    Button(tr("كشف استقطاعات المنتسب", "Employee deduction statement"), systemImage: "list.bullet.rectangle") { statementRow = row }
+                .floatingContextMenu {
+                    ContextAction(tr("كشف استقطاعات المنتسب", "Employee deduction statement"), systemImage: "list.bullet.rectangle") { statementRow = row }
                     if !row.note.isEmpty {
-                        Button(tr("نسخ رقم وتاريخ الإضبارة", "Copy case reference and date"), systemImage: "doc.on.doc") { copyToClipboard(row.note) }
+                        ContextAction(tr("نسخ رقم وتاريخ الإضبارة", "Copy case reference and date"), systemImage: "doc.on.doc") { copyToClipboard(row.note) }
                     }
                 }
             }

@@ -80,7 +80,7 @@ struct AuditView: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("auditSalaryCard")
-        .contextMenu {
+        .floatingContextMenu {
             ReportShareMenu(title: tr("مشاركة", "Share"), pdf: { exportSalary(excel: false) },
                             excel: { exportSalary(excel: true) })
             ReportShareMenu(title: tr("مشاركة فحوص الشهر", "Share monthly checks"), pdf: { exportChecks(excel: false) }, excel: { exportChecks(excel: true) })
@@ -97,7 +97,7 @@ struct AuditView: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("auditDeductionCard")
-        .contextMenu {
+        .floatingContextMenu {
             ReportShareMenu(title: tr("مشاركة", "Share"), pdf: { exportDeductions(excel: false) },
                             excel: { exportDeductions(excel: true) })
         }
@@ -324,8 +324,8 @@ struct TotalsStrip: View {
         .padding(.vertical, 10)
         .padding(.horizontal, 6)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .contextMenu {
-            Button(tr("نسخ المجاميع", "Copy totals"), systemImage: "doc.on.doc") {
+        .floatingContextMenu {
+            ContextAction(tr("نسخ المجاميع", "Copy totals"), systemImage: "doc.on.doc") {
                 copyToClipboard("\(fromTitle): \(Money.format(before))\n\(toTitle): \(Money.format(after))\n\(tr("الفرق", "Difference")): \(Money.format(after - before))")
             }
         }
@@ -371,12 +371,12 @@ struct ChangeTile: View {
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.plain)
-        .contextMenu {
-            Button(tr("عرض القائمة", "Show list"), systemImage: "list.bullet", action: open)
+        .floatingContextMenu {
+            ContextAction(tr("عرض القائمة", "Show list"), systemImage: "list.bullet", action: open)
             ReportShareMenu(title: tr("مشاركة", "Share"), pdf: { export(false) },
                             excel: { export(true) })
             Divider()
-            Button(tr("نسخ العدد والمبلغ", "Copy count and amount"), systemImage: "doc.on.doc") {
+            ContextAction(tr("نسخ العدد والمبلغ", "Copy count and amount"), systemImage: "doc.on.doc") {
                 copyToClipboard("\(title): \(Num.format(count))" + (amount.map { " · " + Money.format($0) } ?? ""))
             }
         }
@@ -398,12 +398,12 @@ struct AuditCheckLink: View {
             }
         }
         .accessibilityIdentifier("check-\(check.id)")
-        .contextMenu {
+        .floatingContextMenu {
             if !check.rows.isEmpty {
                 ReportShareMenu(title: tr("مشاركة", "Share"), pdf: { export(false) },
                                 excel: { export(true) })
             }
-            Button(tr("نسخ النتيجة", "Copy result"), systemImage: "doc.on.doc") {
+            ContextAction(tr("نسخ النتيجة", "Copy result"), systemImage: "doc.on.doc") {
                 copyToClipboard("\(check.title): \(check.subtitle)" + (check.rows.isEmpty ? "" : " (\(Num.format(check.rows.count)))"))
             }
         }
@@ -448,20 +448,20 @@ private struct PersonActions: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .contextMenu {
+            .floatingContextMenu {
                 if !month.isEmpty {
-                    Button(tr("قسيمة الراتب", "Payslip"), systemImage: "doc.text") {
+                    ContextAction(tr("قسيمة الراتب", "Payslip"), systemImage: "doc.text") {
                         payslip = PayslipTarget(month: month, key: ArabicText.matchKey(name))
                     }
                 }
-                Button(tr("بحث عنه", "Search"), systemImage: "magnifyingglass") {
+                ContextAction(tr("بحث عنه", "Search"), systemImage: "magnifyingglass") {
                     ShortcutRouter.shared.pendingSearch = name
                     AppRouter.shared.tab = .search
                 }
                 Divider()
-                Button(tr("نسخ الاسم", "Copy name"), systemImage: "doc.on.doc") { copyToClipboard(name) }
+                ContextAction(tr("نسخ الاسم", "Copy name"), systemImage: "doc.on.doc") { copyToClipboard(name) }
                 ForEach(copies, id: \.self) { item in
-                    Button(item.label, systemImage: "number") { copyToClipboard(item.value) }
+                    ContextAction(item.label, systemImage: "number") { copyToClipboard(item.value) }
                 }
             }
             .sheet(item: $payslip) { target in

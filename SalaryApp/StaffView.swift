@@ -589,9 +589,9 @@ struct StaffSectionsContent: View {
                     } label: {
                         Text(field.label)
                     }
-                    .contextMenu {
-                        Button(tr("نسخ القيمة", "Copy value"), systemImage: "doc.on.doc") { copyToClipboard(field.value) }
-                        Button(tr("نسخ مع العنوان", "Copy with label"), systemImage: "text.badge.plus") { copyToClipboard("\(field.label): \(field.value)") }
+                    .floatingContextMenu {
+                        ContextAction(tr("نسخ القيمة", "Copy value"), systemImage: "doc.on.doc") { copyToClipboard(field.value) }
+                        ContextAction(tr("نسخ مع العنوان", "Copy with label"), systemImage: "text.badge.plus") { copyToClipboard("\(field.label): \(field.value)") }
                     }
                 }
             }

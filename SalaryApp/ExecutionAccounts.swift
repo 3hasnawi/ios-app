@@ -118,9 +118,9 @@ struct ExecutionAccountsView: View {
                             if !account.swift.isEmpty { Text("SWIFT: \(account.swift)").font(.caption).foregroundStyle(.secondary) }
                         }
                         .padding(.vertical, 5)
-                        .contextMenu {
-                            if !account.iban.isEmpty { Button(tr("نسخ IBAN", "Copy IBAN"), systemImage: "doc.on.doc") { copyToClipboard(account.iban) } }
-                            if let local = account.localAccount { Button(tr("نسخ الحساب المحلي", "Copy local account"), systemImage: "doc.on.doc") { copyToClipboard(local) } }
+                        .floatingContextMenu(enabled: !account.iban.isEmpty || account.localAccount != nil) {
+                            if !account.iban.isEmpty { ContextAction(tr("نسخ IBAN", "Copy IBAN"), systemImage: "doc.on.doc") { copyToClipboard(account.iban) } }
+                            if let local = account.localAccount { ContextAction(tr("نسخ الحساب المحلي", "Copy local account"), systemImage: "doc.on.doc") { copyToClipboard(local) } }
                         }
                     }
                 }

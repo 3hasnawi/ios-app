@@ -403,8 +403,8 @@ struct HomeDashboard: View {
                         openReports(.group(ReportGroup(kind: .deductions, month: month.name, title: title, count: 0, total: 0, byEntity: false)), month: month)
                     } label: { shortcutLabel(title, icon: "pin") }
                     .disabled(month == nil)
-                    .contextMenu {
-                        Button(tr("إلغاء التثبيت", "Unpin"), systemImage: "pin.slash") { pinnedData = PinnedEntities.toggle(title, in: pinnedData) }
+                    .floatingContextMenu {
+                        ContextAction(tr("إلغاء التثبيت", "Unpin"), systemImage: "pin.slash") { pinnedData = PinnedEntities.toggle(title, in: pinnedData) }
                     }
                 }
             }
@@ -466,7 +466,7 @@ struct HomeDashboard: View {
             HomeTileCard(kind: kind, spec: tileSpec(kind, month: month), compact: compact) {
                 openTile(kind, month: month)
             }
-            .contextMenu {
+            .floatingContextMenu {
                 Menu {
                     Section(tr("الرواتب", "Payroll")) {
                         tileChoices(HomeTileKind.payroll, index: index, selected: kind)
@@ -480,7 +480,7 @@ struct HomeDashboard: View {
                 } label: {
                     Label(tr("تخصيص بطاقة البيانات", "Customize data card"), systemImage: "slider.horizontal.3")
                 }
-                Button(tr("إخفاء البطاقة", "Hide card"), systemImage: "eye.slash") {
+                ContextAction(tr("إخفاء البطاقة", "Hide card"), systemImage: "eye.slash") {
                     layoutRaw = HomeTileLayout.select(.hidden, at: index, in: layoutRaw)
                 }
             }
@@ -491,7 +491,7 @@ struct HomeDashboard: View {
     @ViewBuilder
     private func tileChoices(_ kinds: [HomeTileKind], index: Int, selected: HomeTileKind) -> some View {
         ForEach(kinds) { kind in
-            Button {
+            ContextAction {
                 layoutRaw = HomeTileLayout.select(kind, at: index, in: layoutRaw)
             } label: {
                 if kind == selected { Label(kind.title, systemImage: "checkmark") }
@@ -691,11 +691,11 @@ struct HomeDashboard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
         .background(Theme.salaryGradient, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .contextMenu {
+        .floatingContextMenu {
             if let overview {
-                Button(tr("نسخ الصافي", "Copy net"), systemImage: "doc.on.doc") { copyToClipboard(Money.format(overview.netTotal)) }
+                ContextAction(tr("نسخ الصافي", "Copy net"), systemImage: "doc.on.doc") { copyToClipboard(Money.format(overview.netTotal)) }
             }
-            Button(tr("تدقيق الرواتب", "Payroll audit"), systemImage: "checkmark.shield") { open(.salary) }
+            ContextAction(tr("تدقيق الرواتب", "Payroll audit"), systemImage: "checkmark.shield") { open(.salary) }
         }
         .accessibilityIdentifier("homeNetCard")
     }
@@ -878,8 +878,8 @@ struct HomeDashboard: View {
                         loadingLine(nil)
                     }
                 }
-                .contextMenu {
-                    Button(tr("كل الجهات", "All entities"), systemImage: "building.columns") { openReports(.entities, month: month) }
+                .floatingContextMenu {
+                    ContextAction(tr("كل الجهات", "All entities"), systemImage: "building.columns") { openReports(.entities, month: month) }
                     hideButton(.entities)
                 }
                 .accessibilityIdentifier("homeEntities")
@@ -921,10 +921,10 @@ struct HomeDashboard: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(item == nil)
-                .contextMenu {
+                .floatingContextMenu {
                     if let item {
-                        Button(tr("فتح الكشف", "Open report"), systemImage: "doc.text") { openReports(.group(group(item, month: month)), month: month) }
-                        Button(tr("مشاركة", "Share"), systemImage: ReportSymbols.export) {
+                        ContextAction(tr("فتح الكشف", "Open report"), systemImage: "doc.text") { openReports(.group(group(item, month: month)), month: month) }
+                        ContextAction(tr("مشاركة", "Share"), systemImage: ReportSymbols.export) {
                             UserDefaults.standard.set(true, forKey: "homeExportReport")
                             openReports(.group(group(item, month: month)), month: month)
                         }
@@ -973,13 +973,13 @@ struct HomeDashboard: View {
                             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         }
                         .buttonStyle(.plain)
-                        .contextMenu {
-                            Button(tr("بحث عنه", "Search"), systemImage: "magnifyingglass") {
+                        .floatingContextMenu {
+                            ContextAction(tr("بحث عنه", "Search"), systemImage: "magnifyingglass") {
                                 ShortcutRouter.shared.pendingSearch = item.text
                                 AppRouter.shared.tab = .search
                             }
-                            Button(tr("نسخ الاسم", "Copy name"), systemImage: "doc.on.doc") { copyToClipboard(item.text) }
-                            Button(tr("حذف من السجل", "Remove from history"), systemImage: "trash", role: .destructive) { RecentSearches.remove(item.text) }
+                            ContextAction(tr("نسخ الاسم", "Copy name"), systemImage: "doc.on.doc") { copyToClipboard(item.text) }
+                            ContextAction(tr("حذف من السجل", "Remove from history"), systemImage: "trash", role: .destructive) { RecentSearches.remove(item.text) }
                             hideButton(.recents)
                         }
                     }
@@ -1028,9 +1028,9 @@ struct HomeDashboard: View {
                 loadingLine(nil)
             }
         }
-        .contextMenu {
+        .floatingContextMenu {
             if let overview {
-                Button(tr("نسخ التوزيع", "Copy"), systemImage: "doc.on.doc") {
+                ContextAction(tr("نسخ التوزيع", "Copy"), systemImage: "doc.on.doc") {
                     copyToClipboard(overview.categories.map { "\($0.title): \(Num.format($0.count)) · \(Money.format($0.total))" }.joined(separator: "\n"))
                 }
             }
@@ -1060,8 +1060,8 @@ struct HomeDashboard: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
-        .contextMenu {
-            Button(tr("النسخ الاحتياطي", "Backup"), systemImage: "externaldrive") { open(.backup) }
+        .floatingContextMenu {
+            ContextAction(tr("النسخ الاحتياطي", "Backup"), systemImage: "externaldrive") { open(.backup) }
             hideButton(.dataStatus)
         }
         .accessibilityIdentifier("homeDataStatus")
@@ -1131,8 +1131,8 @@ struct HomeDashboard: View {
             .buttonStyle(.plain)
             content()
         }
-        .contextMenu {
-            Button(link, systemImage: "arrow.forward.circle") { open(target) }
+        .floatingContextMenu {
+            ContextAction(link, systemImage: "arrow.forward.circle") { open(target) }
             hideButton(kind)
         }
     }
@@ -1142,7 +1142,6 @@ struct HomeDashboard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
     private func cardHeader(_ kind: HomeCard, link: String?, action: (() -> Void)?) -> some View {
@@ -1162,7 +1161,7 @@ struct HomeDashboard: View {
     }
 
     private func hideButton(_ kind: HomeCard) -> some View {
-        Button(tr("إخفاء البطاقة", "Hide card"), systemImage: "eye.slash") {
+        ContextAction(tr("إخفاء البطاقة", "Hide card"), systemImage: "eye.slash") {
             var set = HomeCard.hidden(hiddenRaw)
             set.insert(kind)
             hiddenRaw = HomeCard.raw(set)

@@ -39,9 +39,9 @@ struct ContractHistoryView: View {
                     }
                 }
             }
-            .contextMenu {
+            .floatingContextMenu(enabled: item.cancelledAt != nil) {
                 if item.cancelledAt != nil {
-                    Button(role: .destructive) {
+                    ContextAction(role: .destructive) {
                         selection = item
                         confirming = true
                     } label: { Label(tr("حذف الدفعة الملغاة", "Delete cancelled batch"), systemImage: "trash") }

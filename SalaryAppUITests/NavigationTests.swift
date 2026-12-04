@@ -77,7 +77,14 @@ final class NavigationTests: XCTestCase {
         let payer = element("bankCSVPayerCard")
         XCTAssertTrue(payer.waitForExistence(timeout: 5))
         payer.press(forDuration: 1.0)
-        app.buttons["بيانات الدافع والحوالة"].tap()
+        let action = app.buttons["بيانات الدافع والحوالة"]
+        XCTAssertTrue(action.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(action.frame.height, 44)
+        XCTAssertEqual(action.frame.midX, app.frame.midX, accuracy: 4)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.2)).tap()
+        XCTAssertTrue(payer.waitForExistence(timeout: 5))
+        payer.press(forDuration: 1.0)
+        action.tap()
         XCTAssertTrue(app.navigationBars["الدافع والحوالة"].waitForExistence(timeout: 5))
     }
 

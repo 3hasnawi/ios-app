@@ -308,8 +308,8 @@ struct EmployeeList: View {
                                 NavigationLink(value: employee) {
                                     EmployeeRow(employee: employee, showSalary: showSalary, showDeductions: showDeductions)
                                 }
-                                .contextMenu {
-                                    Button(tr("مشاركة", "Share"), systemImage: "square.and.arrow.up") {
+                                .floatingContextMenu {
+                                    ContextAction(tr("مشاركة", "Share"), systemImage: "square.and.arrow.up") {
                                         shareTarget = employee
                                     }
                                 }

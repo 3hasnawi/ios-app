@@ -205,15 +205,15 @@ struct UnifiedSearchView: View {
                                         UnifiedCard(person: person, query: trimmed)
                                     }
                                     .accessibilityIdentifier("resultCard")
-                                    .contextMenu {
-                                        Button(tr("فتح", "Open"), systemImage: "person.text.rectangle") { path = [person] }
-                                        Button(tr("كشف الاستقطاعات", "Deduction statement"), systemImage: "list.bullet.rectangle") {
+                                    .floatingContextMenu {
+                                        ContextAction(tr("فتح", "Open"), systemImage: "person.text.rectangle") { path = [person] }
+                                        ContextAction(tr("كشف الاستقطاعات", "Deduction statement"), systemImage: "list.bullet.rectangle") {
                                             deductionTarget = DeductionPerson(key: person.hit.key, name: person.name, detail: person.subtitle)
                                         }
                                         .accessibilityIdentifier("employeeDeductionAction")
                                         if let id = person.hit.employeeID, let month = person.hit.month {
                                             let target = RefundSearchTarget(id: id, key: person.hit.key, month: month)
-                                            Button(target.isIn(refundDraft)
+                                            ContextAction(target.isIn(refundDraft)
                                                 ? tr("تعديل مبلغ الإعادة", "Edit refund amount")
                                                 : tr("إضافة إلى دفعة إعادة المبالغ", "Add to refund batch"), systemImage: "plus.circle") {
                                                 refundTarget = target
@@ -222,10 +222,10 @@ struct UnifiedSearchView: View {
                                             .accessibilityIdentifier("searchRefundAction")
                                         }
                                         if person.hasTrust {
-                                            Button(tr("عرض الأمانات", "View salary trust"), systemImage: "tray.full") { trustTarget = person.hit.key }
+                                            ContextAction(tr("عرض الأمانات", "View salary trust"), systemImage: "tray.full") { trustTarget = person.hit.key }
                                         }
                                         if person.hasPayroll {
-                                            Button(tr("مشاركة تقرير الراتب", "Share salary report"), systemImage: "square.and.arrow.up") {
+                                            ContextAction(tr("مشاركة تقرير الراتب", "Share salary report"), systemImage: "square.and.arrow.up") {
                                                 shareTarget = person.employee
                                             }
                                         }
@@ -235,14 +235,12 @@ struct UnifiedSearchView: View {
                                                             excel: { shareStaffReport(person.staff, format: .excel) })
                                             .disabled(preparingStaffReport)
                                         }
-                                        Button(tr("نسخ الاسم", "Copy name"), systemImage: "doc.on.doc") { copyToClipboard(person.name) }
+                                        ContextAction(tr("نسخ الاسم", "Copy name"), systemImage: "doc.on.doc") { copyToClipboard(person.name) }
                                     } preview: {
-                                        // Keep the context-menu preview passive: opening the full
-                                        // NavigationLink destination can commit navigation on release.
                                         UnifiedCard(person: person, query: trimmed)
                                             .padding(16)
-                                            .frame(width: 320)
-                                            .background(Color(.secondarySystemGroupedBackground))
+                                            .frame(maxWidth: .infinity)
+                                            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
                                     }
                                     if let summary = person.hit.trust {
                                         VStack(alignment: .leading) {
@@ -787,11 +785,11 @@ struct UnifiedPersonView: View {
                         .contentShape(Rectangle())
                         .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("personPayslip")
-                        .contextMenu {
-                            Button(tr("تقرير راتب PDF", "Salary report PDF"), systemImage: ReportSymbols.pdf) {
+                        .floatingContextMenu {
+                            ContextAction(tr("تقرير راتب PDF", "Salary report PDF"), systemImage: ReportSymbols.pdf) {
                                 share(record, mode: .report)
                             }
-                            Button(tr("قسيمة صورة", "Payslip image"), systemImage: "photo") {
+                            ContextAction(tr("قسيمة صورة", "Payslip image"), systemImage: "photo") {
                                 share(record, mode: .image)
                             }
                         }

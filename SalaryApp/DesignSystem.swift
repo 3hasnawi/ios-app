@@ -162,11 +162,11 @@ struct ReportShareMenu: View {
         Group {
             if let excel {
                 Menu {
-                    Button("PDF", systemImage: ReportSymbols.pdf, action: pdf)
-                    Button("Excel", systemImage: ReportSymbols.excel, action: excel)
+                    ContextAction("PDF", systemImage: ReportSymbols.pdf, action: pdf)
+                    ContextAction("Excel", systemImage: ReportSymbols.excel, action: excel)
                 } label: { label }
             } else {
-                Button(action: pdf) { label }
+                ContextAction(action: pdf) { label }
             }
         }
         .disabled(isWorking)

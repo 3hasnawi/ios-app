@@ -60,7 +60,7 @@ struct BankCSVView: View {
                         .contentShape(card)
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("bankCSVPayerCard")
-                        .contextMenu { payerAction }
+                        .floatingContextMenu { payerAction }
                         .disabled(busy || !loaded)
                     if hasFile { bankList }
                 }
@@ -151,11 +151,11 @@ struct BankCSVView: View {
     }
 
     private var payerAction: some View {
-        Button(tr("بيانات الدافع والحوالة", "Payer and remittance"), systemImage: "building.columns") { editing = true }
+        ContextAction(tr("بيانات الدافع والحوالة", "Payer and remittance"), systemImage: "building.columns") { editing = true }
     }
 
     private var paymentsAction: some View {
-        Button(tr("تعديل الحوالات", "Edit payments"), systemImage: "pencil") { showPayments(bank: nil) }
+        ContextAction(tr("تعديل الحوالات", "Edit payments"), systemImage: "pencil") { showPayments(bank: nil) }
             .disabled(!hasFile)
     }
 
@@ -165,18 +165,18 @@ struct BankCSVView: View {
     }
 
     private var saveAction: some View {
-        Button(tr("حفظ الدفعة", "Save batch"), systemImage: "square.and.arrow.down.on.square") {
+        ContextAction(tr("حفظ الدفعة", "Save batch"), systemImage: "square.and.arrow.down.on.square") {
             batchName = savedBatch?.name ?? ""; naming = true
         }.disabled(!canExport)
     }
 
     private var exportAction: some View {
-        Button(tr("تصدير CSV", "Export CSV"), systemImage: "square.and.arrow.up", action: export)
+        ContextAction(tr("تصدير CSV", "Export CSV"), systemImage: "square.and.arrow.up", action: export)
             .disabled(!canExport)
     }
 
     private func deleteAction(_ batch: BankCSVBatch) -> some View {
-        Button(tr("حذف الدفعة", "Delete batch"), systemImage: "trash", role: .destructive) { deleting = batch }
+        ContextAction(tr("حذف الدفعة", "Delete batch"), systemImage: "trash", role: .destructive) { deleting = batch }
     }
 
     private func batchSelector(_ batch: BankCSVBatch) -> some View {
@@ -192,7 +192,7 @@ struct BankCSVView: View {
         }
         .buttonStyle(.plain)
         .accessibilityHint(tr("اضغط لاختيار دفعة، أو اضغط مطولاً لإجراءات الدفعة.", "Tap to choose a batch or touch and hold for batch actions."))
-        .contextMenu {
+        .floatingContextMenu {
             payerAction
             paymentsAction
             saveAction
@@ -324,8 +324,8 @@ struct BankCSVView: View {
                     }
                     .padding(.vertical, 12).frame(maxWidth: .infinity)
                     .contentShape(Rectangle()).accessibilityElement(children: .combine)
-                    .contextMenu {
-                        Button(tr("حوالات المصرف", "Bank payments"), systemImage: "list.bullet") { showPayments(bank: bank.id) }
+                    .floatingContextMenu {
+                        ContextAction(tr("حوالات المصرف", "Bank payments"), systemImage: "list.bullet") { showPayments(bank: bank.id) }
                     }
                     .disabled(busy || !loaded)
                 }
@@ -474,9 +474,9 @@ private struct BankCSVPaymentsEditor: View {
                         LabeledContent(row.beneficiary, value: row.amount.formatted()).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .contextMenu {
-                        Button(tr("تعديل الحوالة", "Edit payment"), systemImage: "pencil") { editIndex = index }
-                        Button(tr("حذف الحوالة", "Delete payment"), systemImage: "trash", role: .destructive) { deleteIndex = index }
+                    .floatingContextMenu {
+                        ContextAction(tr("تعديل الحوالة", "Edit payment"), systemImage: "pencil") { editIndex = index }
+                        ContextAction(tr("حذف الحوالة", "Delete payment"), systemImage: "trash", role: .destructive) { deleteIndex = index }
                     }
                 }
             }

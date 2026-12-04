@@ -331,8 +331,8 @@ struct BankStatementView: View {
                                 Button(tr("اعتماد مبلغ العقود", "Approve contract amount"), systemImage: "checkmark.circle") {
                                     contractAction = .init(summary: summary, editing: false)
                                 }
-                                .contextMenu {
-                                    Button(tr("تعديل المبلغ", "Edit amount"), systemImage: "pencil") {
+                                .floatingContextMenu {
+                                    ContextAction(tr("تعديل المبلغ", "Edit amount"), systemImage: "pencil") {
                                         contractAction = .init(summary: summary, editing: true)
                                     }
                                 }

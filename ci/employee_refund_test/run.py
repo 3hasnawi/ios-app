@@ -84,4 +84,4 @@ with tempfile.TemporaryDirectory() as tmp:
                       + header[header.index("    let monthName:"):])
     sdk = subprocess.check_output(["xcrun", "--sdk", "iphoneos", "--show-sdk-path"], text=True).strip()
     subprocess.run(["xcrun", "swiftc", "-typecheck", "-sdk", sdk, "-target", "arm64-apple-ios26.0",
-                    *files, str(editor), str(preview), str(app / "OneDriveAuthorizationReply.swift"), str(app / "OneDriveTrialView.swift"), str(app / "TransferAdaptivePDF.swift"), str(app / "DocumentPicker.swift"), *shared, str(app / "RefundAmountField.swift"), str(app / "RefundHistoryView.swift"), str(app / "EmployeeRefundView.swift"), str(app / "RefundSearchEntrySheet.swift")], check=True)
+                    *files, str(editor), str(preview), str(app / "FloatingContextMenu.swift"), str(app / "OneDriveAuthorizationReply.swift"), str(app / "OneDriveTrialView.swift"), str(app / "TransferAdaptivePDF.swift"), str(app / "DocumentPicker.swift"), *shared, str(app / "RefundAmountField.swift"), str(app / "RefundHistoryView.swift"), str(app / "EmployeeRefundView.swift"), str(app / "RefundSearchEntrySheet.swift")], check=True)

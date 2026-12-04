@@ -318,10 +318,10 @@ struct ReportsView: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("auditCard")
-        .contextMenu {
-            Button(tr("فتح", "Open"), systemImage: "checkmark.shield") { open(.audit) }
-            Button(tr("تدقيق الرواتب", "Payroll audit"), systemImage: "banknote") { open(.salaryAudit) }
-            Button(tr("تدقيق الاستقطاعات", "Deduction audit"), systemImage: "arrow.left.arrow.right") { open(.deductionComparison) }
+        .floatingContextMenu {
+            ContextAction(tr("فتح", "Open"), systemImage: "checkmark.shield") { open(.audit) }
+            ContextAction(tr("تدقيق الرواتب", "Payroll audit"), systemImage: "banknote") { open(.salaryAudit) }
+            ContextAction(tr("تدقيق الاستقطاعات", "Deduction audit"), systemImage: "arrow.left.arrow.right") { open(.deductionComparison) }
         }
     }
 
@@ -379,10 +379,10 @@ struct ReportsView: View {
         }
         .padding(14)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .contextMenu {
-            Button(tr("قائمة الجهات", "Entities list"), systemImage: "list.bullet") { open(.entities) }
-            Button(tr("مشاركة", "Share"), systemImage: ReportSymbols.export) { showExport = true }
+
+        .floatingContextMenu {
+            ContextAction(tr("قائمة الجهات", "Entities list"), systemImage: "list.bullet") { open(.entities) }
+            ContextAction(tr("مشاركة", "Share"), systemImage: ReportSymbols.export) { showExport = true }
                 .disabled(deductionGroups.isEmpty)
         }
     }
@@ -415,13 +415,13 @@ struct ReportsView: View {
                 }
                 .padding(14)
                 .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 18, style: .continuous))
+
             }
             .buttonStyle(.plain)
-            .contextMenu {
-                Button(tr("فتح الأمانات", "Open trust"), systemImage: "list.bullet") { open(.salaryTrust(.all)) }
-                Button(tr("الأمانات غير المكتملة", "Outstanding trust"), systemImage: "line.3.horizontal.decrease.circle") { open(.salaryTrust(.unfinished)) }
-                Button(tr("القيود للمراجعة", "Entries for review"), systemImage: "exclamationmark.circle") { open(.salaryTrust(.review)) }
+            .floatingContextMenu {
+                ContextAction(tr("فتح الأمانات", "Open trust"), systemImage: "list.bullet") { open(.salaryTrust(.all)) }
+                ContextAction(tr("الأمانات غير المكتملة", "Outstanding trust"), systemImage: "line.3.horizontal.decrease.circle") { open(.salaryTrust(.unfinished)) }
+                ContextAction(tr("القيود للمراجعة", "Entries for review"), systemImage: "exclamationmark.circle") { open(.salaryTrust(.review)) }
             }
             .accessibilityIdentifier("reportsSalaryTrustCard")
             .onReceive(Timer.publish(every: 5, on: .main, in: .common).autoconnect()) { _ in
@@ -612,10 +612,10 @@ private struct ReportCard: View {
         .buttonStyle(.plain)
         .disabled(group == nil)
         // الضغط المطوّل: معاينة الجدول أو تصديره.
-        .contextMenu {
+        .floatingContextMenu(enabled: group != nil) {
             if let group {
-                Button(tr("معاينة الجدول", "Preview table"), systemImage: ReportSymbols.preview) { onPreview(group) }
-                Button(tr("فتح التفاصيل", "Open details"), systemImage: "list.bullet.rectangle") { onOpen(group) }
+                ContextAction(tr("معاينة الجدول", "Preview table"), systemImage: ReportSymbols.preview) { onPreview(group) }
+                ContextAction(tr("فتح التفاصيل", "Open details"), systemImage: "list.bullet.rectangle") { onOpen(group) }
                 Divider()
                 ReportShareMenu(title: tr("مشاركة", "Share"), pdf: { exporter.special(group, format: .pdf) },
                                 excel: { exporter.special(group, format: .excel) })
@@ -683,8 +683,8 @@ struct PayrollItemsView: View {
                             GroupRow(group: group, share: top > 0 ? group.total / top : 0)
                         }
                         .accessibilityIdentifier("reportGroup")
-                        .contextMenu {
-                            Button(tr("معاينة الجدول", "Preview table"), systemImage: ReportSymbols.preview) { previewGroup = group }
+                        .floatingContextMenu {
+                            ContextAction(tr("معاينة الجدول", "Preview table"), systemImage: ReportSymbols.preview) { previewGroup = group }
                         }
                         .swipeActions(edge: .trailing) {
                             Button(tr("معاينة", "Preview"), systemImage: ReportSymbols.preview) { previewGroup = group }
@@ -861,14 +861,14 @@ struct EntitiesView: View {
                             ExecutionEntityCard(group: group, account: links.flatMap { TransferAccountLinks.resolve(title: group.title, accounts: accounts, links: $0) })
                         }
                         .accessibilityIdentifier("reportGroup")
-                        .contextMenu {
-                            Button(PinnedEntities.read(pinnedData).contains(group.title) ? tr("إلغاء التثبيت", "Unpin") : tr("تثبيت في الرئيسية", "Pin to Home"), systemImage: "pin") {
+                        .floatingContextMenu {
+                            ContextAction(PinnedEntities.read(pinnedData).contains(group.title) ? tr("إلغاء التثبيت", "Unpin") : tr("تثبيت في الرئيسية", "Pin to Home"), systemImage: "pin") {
                                 pinnedData = PinnedEntities.toggle(group.title, in: pinnedData)
                             }
-                            Button(tr("تعديل تسمية جهة التنفيذ", "Rename execution entity"), systemImage: "pencil") { renameGroup = group }
+                            ContextAction(tr("تعديل تسمية جهة التنفيذ", "Rename execution entity"), systemImage: "pencil") { renameGroup = group }
                                 .disabled(exporter.isWorking || BackupManager.shared.isWorking || ImportCenter.shared.isBusy || StaffImportState.shared.isImporting)
                                 .accessibilityIdentifier("renameExecutionEntity")
-                            Button(tr("معاينة الجدول", "Preview table"), systemImage: ReportSymbols.preview) { previewGroup = group }
+                            ContextAction(tr("معاينة الجدول", "Preview table"), systemImage: ReportSymbols.preview) { previewGroup = group }
                             ReportShareMenu(title: tr("مشاركة", "Share"), pdf: { exporter.single(group, format: .pdf) },
                                             excel: { exporter.single(group, format: .excel) })
                         }

@@ -185,20 +185,20 @@ struct OfficialBooksView: View {
                             }
                         }
                     }
-                    .contextMenu {
-                        Button(tr("مشاركة PDF", "Share PDF"), systemImage: "square.and.arrow.up") {
+                    .floatingContextMenu {
+                        ContextAction(tr("مشاركة PDF", "Share PDF"), systemImage: "square.and.arrow.up") {
                             do { try OfficialBookShare.present(book) } catch { self.error = error.localizedDescription }
                         }
-                        Button(tr("تعديل بيانات الكتاب", "Edit document details"), systemImage: "pencil") { editing = book }
+                        ContextAction(tr("تعديل بيانات الكتاب", "Edit document details"), systemImage: "pencil") { editing = book }
                         Menu(tr("استبدال الملف", "Replace file")) {
-                            Button(tr("مسح صفحات جديدة", "Scan new pages"), systemImage: "doc.viewfinder") {
+                            ContextAction(tr("مسح صفحات جديدة", "Scan new pages"), systemImage: "doc.viewfinder") {
                                 if VNDocumentCameraViewController.isSupported { replacing = book; showingScanner = true }
                                 else { error = OfficialBookError.unavailableCamera.localizedDescription }
                             }
-                            Button(tr("اختيار من الصور", "Choose from Photos"), systemImage: "photo.on.rectangle") { replacing = book; showingPhotos = true }
-                            Button(tr("صور أو PDF من الملفات", "Photos or PDF from Files"), systemImage: "folder") { replacing = book; showingImporter = true }
+                            ContextAction(tr("اختيار من الصور", "Choose from Photos"), systemImage: "photo.on.rectangle") { replacing = book; showingPhotos = true }
+                            ContextAction(tr("صور أو PDF من الملفات", "Photos or PDF from Files"), systemImage: "folder") { replacing = book; showingImporter = true }
                         }
-                        Button(tr("حذف الكتاب", "Delete document"), systemImage: "trash", role: .destructive) { deleting = book }
+                        ContextAction(tr("حذف الكتاب", "Delete document"), systemImage: "trash", role: .destructive) { deleting = book }
                     }
                 }
             }

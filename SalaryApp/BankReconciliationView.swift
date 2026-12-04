@@ -285,10 +285,10 @@ struct BankReconciliationView: View {
                     }
                 }
                 .contentShape(Rectangle())
-                .contextMenu {
+                .floatingContextMenu {
                     if editable {
-                        Button(tr("تعديل الحركة", "Edit movement"), systemImage: "pencil") { editor = MovementDraft(movement) }
-                        Button(movement.matched ? tr("إلغاء تأشير المطابقة", "Uncheck movement") : tr("تأشير المطابقة", "Check movement"), systemImage: movement.matched ? "circle" : "checkmark.circle") {
+                        ContextAction(tr("تعديل الحركة", "Edit movement"), systemImage: "pencil") { editor = MovementDraft(movement) }
+                        ContextAction(movement.matched ? tr("إلغاء تأشير المطابقة", "Uncheck movement") : tr("تأشير المطابقة", "Check movement"), systemImage: movement.matched ? "circle" : "checkmark.circle") {
                             var candidate = period
                             if let index = candidate.movements.firstIndex(where: { $0.id == movement.id }) {
                                 candidate.movements[index].matched.toggle()
@@ -297,17 +297,17 @@ struct BankReconciliationView: View {
                         }
                         if let index = visibleMovements.firstIndex(where: { $0.id == movement.id }) {
                             if index > 0 && BankReconciliation.day(visibleMovements[index - 1].date) == BankReconciliation.day(movement.date) {
-                                Button(tr("تحريك للأعلى", "Move up"), systemImage: "arrow.up") { moveMovement(movement.id, to: visibleMovements[index - 1].id) }
+                                ContextAction(tr("تحريك للأعلى", "Move up"), systemImage: "arrow.up") { moveMovement(movement.id, to: visibleMovements[index - 1].id) }
                             }
                             if index + 1 < visibleMovements.count && BankReconciliation.day(visibleMovements[index + 1].date) == BankReconciliation.day(movement.date) {
-                                Button(tr("تحريك للأسفل", "Move down"), systemImage: "arrow.down") { moveMovement(movement.id, to: visibleMovements[index + 1].id) }
+                                ContextAction(tr("تحريك للأسفل", "Move down"), systemImage: "arrow.down") { moveMovement(movement.id, to: visibleMovements[index + 1].id) }
                             }
                         }
                     }
-                    Button(tr("نسخ المبلغ", "Copy amount"), systemImage: "doc.on.doc") { copyToClipboard(String(movement.amount)) }
-                    Button(tr("نسخ البيان", "Copy description"), systemImage: "doc.on.doc") { copyToClipboard(movement.description) }
+                    ContextAction(tr("نسخ المبلغ", "Copy amount"), systemImage: "doc.on.doc") { copyToClipboard(String(movement.amount)) }
+                    ContextAction(tr("نسخ البيان", "Copy description"), systemImage: "doc.on.doc") { copyToClipboard(movement.description) }
                     if editable {
-                        Button(tr("حذف الحركة", "Delete movement"), systemImage: "trash", role: .destructive) {
+                        ContextAction(tr("حذف الحركة", "Delete movement"), systemImage: "trash", role: .destructive) {
                             var candidate = period; candidate.movements.removeAll { $0.id == movement.id }; persist(candidate)
                         }
                     }

@@ -29,11 +29,11 @@ struct RefundHistoryView: View {
                     }
                 }
                 .accessibilityIdentifier("refundHistoryRow")
-                .contextMenu {
-                    Button(tr("تعديل الدفعة", "Edit batch"), systemImage: "pencil") {
+                .floatingContextMenu {
+                    ContextAction(tr("تعديل الدفعة", "Edit batch"), systemImage: "pencil") {
                         editor = RefundDraft(storage: storage, editing: record)
                     }.accessibilityIdentifier("editSavedRefund")
-                    Button(role: .destructive) { pendingDelete = record } label: {
+                    ContextAction(role: .destructive) { pendingDelete = record } label: {
                         Label(tr("حذف الدفعة", "Delete batch"), systemImage: "trash")
                     }.accessibilityIdentifier("deleteSavedRefund")
                 }

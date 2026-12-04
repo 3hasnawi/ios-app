@@ -116,8 +116,8 @@ struct SalaryTrustView: View {
                                 NavigationLink { SalaryTrustPersonView(personID: person.id, stored: $stored) } label: { personRow(person) }
                             }
                         }
-                        .contextMenu {
-                            Button(tr("معاينة المحدد PDF", "Preview selected PDF"), systemImage: "doc.richtext") {
+                        .floatingContextMenu {
+                            ContextAction(tr("معاينة المحدد PDF", "Preview selected PDF"), systemImage: "doc.richtext") {
                                 let ids = selectedIDs.isDisjoint(with: person.entryIDs) ? person.entryIDs : selectedIDs
                                 reportRequest = .init(entries: visible.filter { ids.contains($0.id) }, month: tr("القيود المحددة", "Selected entries"),
                                     status: filterStatus.title, query: search, ledgerData: stored, preview: true)
@@ -386,8 +386,8 @@ struct SalaryTrustPersonView: View {
                                 }
                             }
                         }
-                        .contextMenu {
-                            Button(tr("معاينة المحدد PDF", "Preview selected PDF"), systemImage: "doc.richtext") {
+                        .floatingContextMenu {
+                            ContextAction(tr("معاينة المحدد PDF", "Preview selected PDF"), systemImage: "doc.richtext") {
                                 let ids = reportMonths.contains(entry.id) ? reportMonths : [entry.id]
                                 let entries = person.entries.filter { ids.contains($0.id) }
                                 monthReport = .init(entries: entries, month: tr("الأشهر المحددة", "Selected months"),

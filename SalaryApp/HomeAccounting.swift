@@ -61,9 +61,9 @@ struct HomeAccounting<Shortcuts: View>: View {
                 .onTapGesture { if showDeductions { openEntities() } else { openRoute(.payrollBreakdown) } }
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction { if showDeductions { openEntities() } else { openRoute(.payrollBreakdown) } }
-                .contextMenu {
-                    Button(tr("مجموع الاستقطاعات", "Total deductions")) { showDeductions = true }
-                    Button(tr("صافي الرواتب", "Net payroll")) { showDeductions = false }
+                .floatingContextMenu {
+                    ContextAction(tr("مجموع الاستقطاعات", "Total deductions")) { showDeductions = true }
+                    ContextAction(tr("صافي الرواتب", "Net payroll")) { showDeductions = false }
                 }
             reviewStrip
             shortcuts()
