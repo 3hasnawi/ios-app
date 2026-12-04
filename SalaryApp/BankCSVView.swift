@@ -15,7 +15,6 @@ struct BankCSVView: View {
     @State private var rows: [BankCSVPayment] = []
     @State private var banks: [Summary] = []
     @State private var busy = false
-    @State private var exporting = false
     @State private var message: String?
     @State private var editing = false
     @AppStorage(BankCSVLibrary.key) private var stored: Data?
@@ -27,6 +26,8 @@ struct BankCSVView: View {
     @State private var naming = false
     @State private var deleting: BankCSVBatch?
     @State private var editingPayments = false
+    @State private var paymentBank: String?
+    @State private var choosingBatch = false
     @State private var dirty = false
     @State private var switching = false
     private enum SectionMode: Hashable { case new, saved }
@@ -45,13 +46,22 @@ struct BankCSVView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 sectionPicker
-                actionRow
                 if section == .saved && savedBatch == nil {
                     ContentUnavailableView(tr("لا توجد دفعات محفوظة", "No saved batches"), systemImage: "archivebox")
                 } else {
+                    if section == .saved, let savedBatch { batchSelector(savedBatch) }
                     if hasFile { overview }
                     if !filename.isEmpty { Label(filename, systemImage: "doc.text").font(.footnote).foregroundStyle(.secondary) }
+                    if savedBatch != nil && rows.isEmpty && dirty {
+                        Text(tr("لحفظ الدفعة مجددًا، استبدل ملف Excel من الخيارات. ويمكنك حذف الدفعة كاملة من القائمة نفسها.", "Replace the Excel workbook to save this batch again, or delete the batch from the same menu."))
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                     payerCard
+                        .contentShape(card)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("bankCSVPayerCard")
+                        .contextMenu { payerAction }
+                        .disabled(busy || !loaded)
                     if hasFile { bankList }
                 }
             }
@@ -63,6 +73,29 @@ struct BankCSVView: View {
         .navigationTitle(tr("حوالات CSV", "CSV transfers"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    if section == .new || savedBatch != nil {
+                        importAction
+                        payerAction
+                        paymentsAction
+                        Divider()
+                        saveAction
+                        exportAction
+                        if let savedBatch { deleteAction(savedBatch) }
+                    } else {
+                        Button(tr("دفعة جديدة", "New batch"), systemImage: "plus") { choose(.new, batch: nil) }
+                    }
+                } label: {
+                    if busy { ProgressView() }
+                    else { Image(systemName: "ellipsis.circle") }
+                }
+                .accessibilityLabel(tr("خيارات حوالات CSV", "CSV transfer options"))
+                .accessibilityIdentifier("bankCSVOptions")
+                .disabled(busy || !loaded)
+            }
+        }
         .sheet(isPresented: $editing) {
             BankCSVPayerSheet(payer: payer, account: account, information: information) { name, iban, note in
                 payer = name; account = iban; information = note; dirty = true
@@ -93,8 +126,8 @@ struct BankCSVView: View {
             Button(tr("متابعة", "Continue"), role: .destructive) { section = nextSection; open(nextBatch) }
         }
         .sheet(isPresented: $editingPayments) {
-            BankCSVPaymentsEditor(rows: rows) { index, row in
-                rows[index] = row; banks = Self.summarize(rows); dirty = true
+            BankCSVPaymentsEditor(rows: $rows, bankCode: paymentBank) {
+                banks = Self.summarize(rows); dirty = true
             }
         }
         .alert(tr("ملفات CSV", "CSV files"), isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
@@ -112,47 +145,67 @@ struct BankCSVView: View {
         }.pickerStyle(.segmented).disabled(busy || !loaded)
     }
 
-    private var actionRow: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                if section == .saved {
-                    Menu {
-                        ForEach(library.batches) { batch in
-                            Button(batch.name) { choose(.saved, batch: batch) }
-                        }
-                    } label: {
-                        Label(savedBatch?.name ?? tr("اختيار دفعة", "Choose batch"), systemImage: "archivebox")
-                            .lineLimit(1).truncationMode(.tail).frame(maxWidth: 170)
-                    }.disabled(library.batches.isEmpty)
-                } else {
-                    Button(tr("استيراد", "Import"), systemImage: "square.and.arrow.down", action: pick)
-                        .accessibilityLabel(tr("استيراد ملف Excel", "Import Excel workbook"))
-                }
-                Menu {
-                    Button(tr("بيانات الدافع والحوالة", "Payer and remittance"), systemImage: "building.columns") { editing = true }
-                    Button(tr("تعديل الحوالات", "Edit payments"), systemImage: "pencil") { editingPayments = true }
-                        .disabled(!hasFile)
-                    if section == .saved {
-                        Button(tr("استبدال ملف Excel", "Replace workbook"), systemImage: "doc", action: pick)
-                        if let savedBatch {
-                            Button(tr("حذف الدفعة", "Delete batch"), systemImage: "trash", role: .destructive) { deleting = savedBatch }
-                        }
-                    }
-                } label: {
-                    Label(tr("خيارات", "Options"), systemImage: "ellipsis.circle")
-                }.disabled(section == .saved && savedBatch == nil)
-                Button(tr("حفظ", "Save"), systemImage: "square.and.arrow.down.on.square") {
-                    batchName = savedBatch?.name ?? ""; naming = true
-                }.disabled(!canExport)
-                Button(action: export) {
-                    if exporting { ProgressView() }
-                    else { Label(tr("تصدير", "Export"), systemImage: "square.and.arrow.up") }
-                }.disabled(!canExport).buttonStyle(.borderedProminent)
+    private var importAction: some View {
+        Button(section == .new ? tr("استيراد ملف Excel", "Import Excel workbook") : tr("استبدال ملف Excel", "Replace Excel workbook"),
+               systemImage: "square.and.arrow.down", action: pick)
+    }
+
+    private var payerAction: some View {
+        Button(tr("بيانات الدافع والحوالة", "Payer and remittance"), systemImage: "building.columns") { editing = true }
+    }
+
+    private var paymentsAction: some View {
+        Button(tr("تعديل الحوالات", "Edit payments"), systemImage: "pencil") { showPayments(bank: nil) }
+            .disabled(!hasFile)
+    }
+
+    private func showPayments(bank: String?) {
+        paymentBank = bank
+        editingPayments = true
+    }
+
+    private var saveAction: some View {
+        Button(tr("حفظ الدفعة", "Save batch"), systemImage: "square.and.arrow.down.on.square") {
+            batchName = savedBatch?.name ?? ""; naming = true
+        }.disabled(!canExport)
+    }
+
+    private var exportAction: some View {
+        Button(tr("تصدير CSV", "Export CSV"), systemImage: "square.and.arrow.up", action: export)
+            .disabled(!canExport)
+    }
+
+    private func deleteAction(_ batch: BankCSVBatch) -> some View {
+        Button(tr("حذف الدفعة", "Delete batch"), systemImage: "trash", role: .destructive) { deleting = batch }
+    }
+
+    private func batchSelector(_ batch: BankCSVBatch) -> some View {
+        Button { choosingBatch = true } label: {
+            HStack {
+                Label(batch.name, systemImage: "archivebox")
+                Spacer(minLength: 12)
+                Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(.secondary)
             }
-            .labelStyle(.titleAndIcon).buttonStyle(.bordered).buttonBorderShape(.capsule)
-            .font(.subheadline).fixedSize(horizontal: true, vertical: false)
+            .padding().frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: card)
+            .contentShape(card)
         }
-        .scrollIndicators(.hidden).disabled(busy || !loaded)
+        .buttonStyle(.plain)
+        .accessibilityHint(tr("اضغط لاختيار دفعة، أو اضغط مطولاً لإجراءات الدفعة.", "Tap to choose a batch or touch and hold for batch actions."))
+        .contextMenu {
+            payerAction
+            paymentsAction
+            saveAction
+            exportAction
+            Divider()
+            deleteAction(batch)
+        }
+        .confirmationDialog(tr("اختيار دفعة", "Choose batch"), isPresented: $choosingBatch) {
+            ForEach(library.batches) { item in
+                Button(item.name) { if item.id != batch.id { choose(.saved, batch: item) } }
+            }
+        }
+        .disabled(busy || !loaded)
     }
 
     private func choose(_ mode: SectionMode, batch: BankCSVBatch?) {
@@ -268,7 +321,13 @@ struct BankCSVView: View {
                         if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
                         Text(bank.total.formatted(.number.locale(AppSettings.locale)) + " " + tr("د.ع", "IQD"))
                             .font(.subheadline.weight(.semibold)).monospacedDigit().fixedSize(horizontal: false, vertical: true)
-                    }.padding(.vertical, 12).accessibilityElement(children: .combine)
+                    }
+                    .padding(.vertical, 12).frame(maxWidth: .infinity)
+                    .contentShape(Rectangle()).accessibilityElement(children: .combine)
+                    .contextMenu {
+                        Button(tr("حوالات المصرف", "Bank payments"), systemImage: "list.bullet") { showPayments(bank: bank.id) }
+                    }
+                    .disabled(busy || !loaded)
                 }
             }.padding(.horizontal, 16).background(Color(uiColor: .secondarySystemGroupedBackground), in: card)
         }
@@ -293,9 +352,9 @@ struct BankCSVView: View {
 
     private func export() {
         let payments = rows, name = payer, iban = account, info = information
-        busy = true; exporting = true
+        busy = true
         Task {
-            defer { busy = false; exporting = false }
+            defer { busy = false }
             do {
                 let urls = try await Task.detached {
                     let files = try BankCSVWorkbook.files(payments, payer: name, account: iban, information: info)
@@ -399,20 +458,46 @@ private struct BankCSVPayerSheet: View {
 }
 
 private struct BankCSVPaymentsEditor: View {
-    let rows: [BankCSVPayment]
-    let save: (Int, BankCSVPayment) -> Void
+    @Binding var rows: [BankCSVPayment]
+    let bankCode: String?
+    let changed: () -> Void
     @Environment(\.dismiss) private var dismiss
+    @State private var editIndex: Int?
+    @State private var deleteIndex: Int?
+
     var body: some View {
         NavigationStack {
-            List(rows.indices, id: \.self) { index in
-                NavigationLink {
-                    BankCSVPaymentEditor(row: rows[index]) { save(index, $0) }
-                } label: {
-                    LabeledContent(rows[index].beneficiary, value: rows[index].amount.formatted())
+            List {
+                ForEach(rows.indices.filter { bankCode == nil || rows[$0].bankCode == bankCode }, id: \.self) { index in
+                    let row = rows[index]
+                    Button { editIndex = index } label: {
+                        LabeledContent(row.beneficiary, value: row.amount.formatted()).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu {
+                        Button(tr("تعديل الحوالة", "Edit payment"), systemImage: "pencil") { editIndex = index }
+                        Button(tr("حذف الحوالة", "Delete payment"), systemImage: "trash", role: .destructive) { deleteIndex = index }
+                    }
                 }
             }
             .navigationTitle(tr("تعديل الحوالات", "Edit payments"))
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("تم", "Done")) { dismiss() } } }
+            .navigationDestination(item: $editIndex) { index in
+                if rows.indices.contains(index) {
+                    BankCSVPaymentEditor(row: rows[index]) { row in
+                        rows[index] = row; changed()
+                    }
+                }
+            }
+            .confirmationDialog(tr("حذف الحوالة من الدفعة؟", "Remove payment from batch?"), isPresented: Binding(
+                get: { deleteIndex != nil }, set: { if !$0 { deleteIndex = nil } }
+            ), presenting: deleteIndex) { index in
+                if rows.indices.contains(index) {
+                    Button(tr("حذف", "Delete") + " " + rows[index].beneficiary, role: .destructive) {
+                        rows.remove(at: index); changed()
+                    }
+                }
+            }
         }
     }
 }

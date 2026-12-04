@@ -58,6 +58,29 @@ final class NavigationTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["إعادة المبالغ"].waitForExistence(timeout: 15))
     }
 
+    func testCSVOptionsAndPayerContextMenu() {
+        continueAfterFailure = false
+        app.launchArguments += ["-skipLock", "YES", "-homePinnedWorkItems", "bankCSV"]
+        app.launch()
+        let pin = element("pinned-bankCSV")
+        XCTAssertTrue(pin.waitForExistence(timeout: 30))
+        for _ in 0..<4 where !pin.isHittable { app.swipeUp() }
+        pin.tap()
+        let options = app.navigationBars.buttons["bankCSVOptions"]
+        XCTAssertTrue(options.waitForExistence(timeout: 10))
+        XCTAssertLessThan(options.frame.midX, app.frame.midX)
+        options.tap()
+        XCTAssertTrue(app.buttons["استيراد ملف Excel"].waitForExistence(timeout: 5))
+        app.buttons["بيانات الدافع والحوالة"].tap()
+        XCTAssertTrue(app.navigationBars["الدافع والحوالة"].waitForExistence(timeout: 5))
+        app.buttons["إلغاء"].tap()
+        let payer = element("bankCSVPayerCard")
+        XCTAssertTrue(payer.waitForExistence(timeout: 5))
+        payer.press(forDuration: 1.0)
+        app.buttons["بيانات الدافع والحوالة"].tap()
+        XCTAssertTrue(app.navigationBars["الدافع والحوالة"].waitForExistence(timeout: 5))
+    }
+
     func testBankGroupTotalOpensBeneficiariesAndActions() {
         continueAfterFailure = false
         app.launchArguments += ["-skipLock", "YES", "-seedReportNavigation", "YES", "-homePinnedWorkItems", "transferFiles"]
