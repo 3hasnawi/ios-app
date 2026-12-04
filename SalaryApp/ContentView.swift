@@ -15,6 +15,9 @@ enum LaunchOptions {
     static var openFirst: Bool { UserDefaults.standard.bool(forKey: "openFirst") }
     /// يفتح نافذة المشاركة في صفحة التفاصيل.
     static var share: Bool { UserDefaults.standard.bool(forKey: "share") }
+    static var salaryDocumentKind: SalaryDocumentRequest.Kind {
+        UserDefaults.standard.string(forKey: "shareMode") == "image" ? .image : .report
+    }
     /// يفتح لوحة الإعدادات.
     static var openSettings: Bool { UserDefaults.standard.bool(forKey: "openSettings") }
     /// يفتح صفحة أول نتيجة في البحث الموحّد، وقسمها: salary / staff / months.
@@ -249,7 +252,7 @@ struct ContentView: View {
 
 struct EmployeeList: View {
     @Query private var employees: [Employee]
-    @State private var shareTarget: Employee?
+    @State private var salaryDocument: SalaryDocumentRequest?
     private let tokens: [String]
     private let months: [PayrollMonth]
     private let showSalary: Bool
@@ -309,15 +312,10 @@ struct EmployeeList: View {
                                     EmployeeRow(employee: employee, showSalary: showSalary, showDeductions: showDeductions)
                                 }
                                 .floatingContextMenu {
-                                    ContextAction(tr("مشاركة", "Share"), systemImage: "square.and.arrow.up") {
-                                        shareTarget = employee
-                                    }
+                                    SalaryDocumentActions(employee: employee) { salaryDocument = $0 }
                                 }
-                                .swipeActions(edge: .leading) {
-                                    Button(tr("مشاركة", "Share"), systemImage: "square.and.arrow.up") {
-                                        shareTarget = employee
-                                    }
-                                    .tint(.blue)
+                                .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                                    SalaryDocumentActions(employee: employee) { salaryDocument = $0 }
                                 }
                             }
                         }
@@ -325,7 +323,7 @@ struct EmployeeList: View {
                 }
                 .listStyle(.insetGrouped)
                 .scrollDismissesKeyboard(.immediately)
-                .sheet(item: $shareTarget) { ShareOptionsSheet(employee: $0) }
+                .sheet(item: $salaryDocument) { SalaryDocumentPreview(request: $0) }
             }
         } else {
             ContentUnavailableView(

@@ -4,7 +4,7 @@ import SwiftData
 struct EmployeeDetailView: View {
     let employee: Employee
     @Query private var deductions: [Deduction]
-    @State private var showShare = false
+    @State private var salaryDocument: SalaryDocumentRequest?
 
     init(employee: Employee) {
         self.employee = employee
@@ -70,16 +70,14 @@ struct EmployeeDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button(tr("مشاركة", "Share"), systemImage: "square.and.arrow.up") {
-                    showShare = true
+                Menu(tr("خيارات القسيمة", "Payslip options"), systemImage: "ellipsis.circle") {
+                    SalaryDocumentActions(employee: employee) { salaryDocument = $0 }
                 }
             }
         }
-        .sheet(isPresented: $showShare) {
-            ShareOptionsSheet(employee: employee)
-        }
+        .sheet(item: $salaryDocument) { SalaryDocumentPreview(request: $0) }
         .task {
-            if LaunchOptions.share { showShare = true }
+            if LaunchOptions.share { salaryDocument = .init(employee: employee, kind: LaunchOptions.salaryDocumentKind) }
         }
     }
 }

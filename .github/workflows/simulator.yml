@@ -594,12 +594,12 @@ jobs:
           for f in ci-output/report-export/*.pdf; do n=$((n+1)); sips -s format png "$f" --out "ci-output/report-export/page-$n.png" >/dev/null 2>&1 || true; done
           ls -la ci-output/report-export
 
-          # 9) نافذة المشاركة (نسخ كصورة / تصدير PDF / مشاركة كصورة) + الملفات المُصدَّرة
+          # 9) معاينة تقرير الراتب وملف PDF، ثم معاينة الصورة المستقلة للنسخ.
           launch -search "أحمد علي حسين الدليمي" -openFirst YES -share YES
           shot 09-share-sheet 8
           mkdir -p ci-output/exports
-          cp "$DATA"/tmp/share/* ci-output/exports/ 2>/dev/null || echo "::error::No exported files in tmp/share"
-          ls "$DATA"/tmp/share/ | grep -q "تقرير راتب" && echo "::notice::Salary report PDF created" || echo "::error::No salary report PDF"
+          find "$DATA/tmp/share" -type f -name 'تقرير راتب*.pdf' -exec cp {} ci-output/exports/ \;
+          compgen -G 'ci-output/exports/تقرير راتب*.pdf' >/dev/null || { echo "::error::No salary report PDF"; exit 1; }
           for f in ci-output/exports/تقرير*.pdf; do [ -f "$f" ] && sips -s format png "$f" --out "ci-output/screenshots/09s-salary-report.png" >/dev/null 2>&1 || true; done
           launch -search "أحمد علي حسين الدليمي" -openFirst YES -share YES -shareMode image
           shot 09a-share-image 6

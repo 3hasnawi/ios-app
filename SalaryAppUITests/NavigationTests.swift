@@ -557,16 +557,33 @@ final class NavigationTests: XCTestCase {
             XCTFail("القسيمة ليست ظاهرة داخل مساحة المحتوى: \(app.debugDescription)")
             return
         }
+        XCTAssertFalse(app.buttons["كشف استقطاعات المنتسب"].exists)
         let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
-        origin.withOffset(CGVector(dx: visible.midX,
-                                   dy: visible.minY + min(100, visible.height / 2))).press(forDuration: 1.2)
+        let receipt = origin.withOffset(CGVector(dx: visible.midX, dy: visible.minY + min(100, visible.height / 2)))
+        receipt.press(forDuration: 1.2)
         let image = app.buttons["قسيمة صورة"]
         guard image.waitForExistence(timeout: 10) else {
             XCTFail("لم تظهر قائمة مشاركة القسيمة: \(app.debugDescription)")
             return
         }
+        let statementAction = element("payslipDeductionAction")
+        XCTAssertGreaterThan(statementAction.frame.midY, image.frame.midY)
         image.tap()
-        XCTAssertTrue(element("shareModePicker").waitForExistence(timeout: 8))
+        let copy = app.buttons["copyPayslipImage"]
+        XCTAssertTrue(copy.waitForExistence(timeout: 15))
+        XCTAssertFalse(element("shareSalaryReport").exists)
+        copy.tap()
+        XCTAssertEqual(copy.label, "تم النسخ")
+        app.buttons["إغلاق"].tap()
+        receipt.press(forDuration: 1.2)
+        app.buttons["تقرير راتب PDF"].tap()
+        XCTAssertTrue(element("shareSalaryReport").waitForExistence(timeout: 20))
+        XCTAssertFalse(copy.exists)
+        app.buttons["إغلاق"].tap()
+        receipt.press(forDuration: 1.2)
+        statementAction.tap()
+        XCTAssertTrue(selectedPerson.waitForExistence(timeout: 10))
+        XCTAssertTrue(selectedPerson.label.contains(expectedName))
     }
 
     func testReportActions() {

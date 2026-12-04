@@ -2,30 +2,57 @@ import SwiftUI
 import SwiftData
 import UIKit
 
-/// نافذة المشاركة: تقرير راتب PDF لشهر القسيمة المعروضة،
-/// أو القسيمة المختصرة كصورة/PDF.
-struct ShareOptionsSheet: View {
+struct SalaryDocumentRequest: Identifiable {
+    enum Kind: String {
+        case report, image
+
+        var title: String {
+            switch self {
+            case .report: tr("تقرير راتب PDF", "Salary report PDF")
+            case .image: tr("قسيمة صورة", "Payslip image")
+            }
+        }
+    }
+
+    let id = UUID()
     let employee: Employee
+    let kind: Kind
+}
+
+struct SalaryDocumentActions: View {
+    let employee: Employee
+    let open: (SalaryDocumentRequest) -> Void
+
+    var body: some View {
+        ContextAction(SalaryDocumentRequest.Kind.report.title, systemImage: ReportSymbols.pdf) {
+            open(.init(employee: employee, kind: .report))
+        }
+        ContextAction(SalaryDocumentRequest.Kind.image.title, systemImage: "photo") {
+            open(.init(employee: employee, kind: .image))
+        }
+    }
+}
+
+struct SalaryDocumentPreview: View {
+    private let employee: Employee
+    private let kind: SalaryDocumentRequest.Kind
     @Query private var deductions: [Deduction]
     @Environment(\.dismiss) private var dismiss
-    @State private var files: PayslipExporter.Files?
+    @State private var image: UIImage?
+    @State private var copied = false
     @State private var errorText: String?
-
-    enum Mode: String { case report, image }
-    @State private var mode: Mode
     @AppStorage("salaryReportHideZeros") private var hideZeros = false
     @AppStorage("salaryReportHidePersonal") private var hidePersonal = false
     @State private var preparedKey: String?
     @State private var reportURL: URL?
-    @State private var reportPreview: UIImage?
     @State private var reports: [SalaryReport] = []
     @State private var reportError: String?
 
-    init(employee: Employee, initialMode: Mode? = nil) {
-        self.employee = employee
-        _mode = State(initialValue: initialMode ?? (UserDefaults.standard.string(forKey: "shareMode") == "image" ? .image : .report))
-        let key = employee.matchKey
-        let month = employee.month
+    init(request: SalaryDocumentRequest) {
+        employee = request.employee
+        kind = request.kind
+        let key = request.employee.matchKey
+        let month = request.employee.month
         _deductions = Query(filter: #Predicate { $0.month == month && $0.matchKey == key }, sort: \Deduction.title)
     }
 
@@ -37,19 +64,15 @@ struct ShareOptionsSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 18) {
-                    Picker("", selection: $mode) {
-                        Text(tr("تقرير راتب PDF", "Salary report PDF")).tag(Mode.report)
-                        Text(tr("قسيمة صورة", "Payslip image")).tag(Mode.image)
+                    switch kind {
+                    case .image: imageContent
+                    case .report: reportContent
                     }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("shareModePicker")
-
-                    if mode == .report { reportContent } else { imageContent }
                 }
                 .padding(20)
             }
             .background(Color(.systemGroupedBackground))
-            .navigationTitle(tr("مشاركة", "Share"))
+            .navigationTitle(kind.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -60,17 +83,11 @@ struct ShareOptionsSheet: View {
         .environment(\.layoutDirection, AppSettings.isEnglish ? .leftToRight : .rightToLeft)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
-        .task(id: mode) {
-            guard mode == .image, files == nil else { return }
-            do {
-                files = try PayslipExporter.export(employee: employee, deductions: deductions.filter { DeductionStatus.read($0.note, amount: $0.amount) == nil })
-            } catch {
-                errorText = tr("تعذّر تجهيز الصورة: \(error.localizedDescription)", "Couldn't prepare the image: \(error.localizedDescription)")
+        .task(id: kind == .report ? reportKey : "image") {
+            switch kind {
+            case .image: prepareImage()
+            case .report: await makeReport()
             }
-        }
-        .task(id: "\(reportKey)|\(mode.rawValue)") {
-            guard mode == .report else { return }
-            await makeReport()
         }
     }
 
@@ -79,14 +96,10 @@ struct ShareOptionsSheet: View {
     @ViewBuilder
     private var reportContent: some View {
         Group {
-            if let reportPreview {
-                Image(uiImage: reportPreview)
-                    .resizable()
-                    .scaledToFit()
-                    .background(Color.white)
+            if preparedKey == reportKey, let reportURL {
+                PDFPreview(url: reportURL)
+                    .frame(height: 380)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .shadow(color: .black.opacity(0.15), radius: 12, y: 4)
-                    .frame(maxHeight: 330)
                     .accessibilityIdentifier("salaryReportPreview")
             } else if let reportError {
                 Text(reportError).foregroundStyle(.red)
@@ -156,7 +169,7 @@ struct ShareOptionsSheet: View {
         let requestedKey = reportKey
         preparedKey = nil
         reportURL = nil
-        reportPreview = nil
+        reports = []
         reportError = nil
         let hideZeros = self.hideZeros, hidePersonal = self.hidePersonal
         let inputs = [SalaryReport.Input(
@@ -167,21 +180,24 @@ struct ShareOptionsSheet: View {
         )]
         let name = employee.name
         do {
-            let result = try await Task.detached(priority: .userInitiated) { () throws -> ([SalaryReport], URL, UIImage?) in
+            let result = try await Task.detached(priority: .userInitiated) { () throws -> ([SalaryReport], URL) in
                 let built = inputs.map { SalaryReport.make($0, hideZeros: hideZeros, hidePersonal: hidePersonal) }
                 let folder = FileManager.default.temporaryDirectory.appendingPathComponent("share", isDirectory: true)
+                    .appendingPathComponent(UUID().uuidString, isDirectory: true)
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 let url = folder.appendingPathComponent(SalaryReport.fileName(name: name, months: inputs.map(\.month)) + ".pdf")
                 try SalaryReportPDF.write(built, to: url)
-                return (built, url, SalaryReportPDF.preview(url))
+                return (built, url)
             }.value
-            guard !Task.isCancelled else { return }
-            guard requestedKey == reportKey else { return }
+            guard !Task.isCancelled, requestedKey == reportKey else {
+                try? FileManager.default.removeItem(at: result.1.deletingLastPathComponent())
+                return
+            }
             preparedKey = requestedKey
             reports = result.0
             reportURL = result.1
-            reportPreview = result.2
         } catch {
+            guard !Task.isCancelled, requestedKey == reportKey else { return }
             reportError = tr("تعذّر تجهيز التقرير: \(error.localizedDescription)", "Couldn't prepare the report: \(error.localizedDescription)")
         }
     }
@@ -190,59 +206,34 @@ struct ShareOptionsSheet: View {
 
     @ViewBuilder
     private var imageContent: some View {
-        preview
-        VStack(spacing: 12) {
-            if let files {
-                Button { ActivityShare.present([files.imageURL]) } label: {
-                    OptionLabel(title: tr("مشاركة كصورة", "Share as image"), subtitle: tr("واتساب، الرسائل، الصور، أو نسخ", "WhatsApp, Messages, Photos, or Copy"), systemImage: "photo.fill")
-                }
-                .glassButtonStyle(prominent: true)
-
-                Button { ActivityShare.present([files.pdfURL]) } label: {
-                    OptionLabel(title: tr("تصدير PDF", "Export PDF"), subtitle: tr("حفظ في الملفات أو الطباعة أو الإرسال", "Save to Files, print, or send"), systemImage: ReportSymbols.pdf)
-                }
-                .glassButtonStyle()
-            }
-        }
-        .disabled(files == nil)
-    }
-
-    @ViewBuilder
-    private var preview: some View {
-        if let files {
-            Image(uiImage: files.image)
+        if let image {
+            Image(uiImage: image)
                 .resizable()
                 .scaledToFit()
                 .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .shadow(color: .black.opacity(0.15), radius: 16, y: 6)
-                .frame(maxHeight: 360)
+                .accessibilityLabel(tr("صورة قسيمة الراتب", "Payslip image preview"))
+            Button {
+                UIPasteboard.general.image = image
+                copied = true
+            } label: {
+                Label(copied ? tr("تم النسخ", "Copied") : tr("نسخ الصورة", "Copy image"),
+                      systemImage: copied ? "checkmark" : "doc.on.doc")
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .glassButtonStyle(prominent: true)
+            .accessibilityIdentifier("copyPayslipImage")
         } else if let errorText {
             ContentUnavailableView(errorText, systemImage: "exclamationmark.triangle")
         } else {
             ProgressView().frame(height: 360)
         }
     }
-}
 
-private struct OptionLabel: View {
-    let title: String
-    let subtitle: String
-    let systemImage: String
-
-    var body: some View {
-        HStack(spacing: 14) {
-            Image(systemName: systemImage)
-                .font(.title3)
-                .frame(width: 30)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.body.weight(.semibold))
-                Text(subtitle).font(.caption).opacity(0.75)
-            }
-            Spacer(minLength: 0)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 8)
-        .padding(.horizontal, 4)
+    private func prepareImage() {
+        guard image == nil else { return }
+        let visible = deductions.filter { DeductionStatus.read($0.note, amount: $0.amount) == nil }
+        image = PayslipExporter.renderer(employee: employee, deductions: visible).uiImage
+        if image == nil { errorText = tr("تعذّر تجهيز صورة القسيمة", "Couldn’t prepare the payslip image") }
     }
 }
 
@@ -260,8 +251,7 @@ enum PayslipExporter {
         var errorDescription: String? { tr("فشل إنشاء الملف", "Couldn't create the file") }
     }
 
-    /// يرسم البطاقة إلى PNG (للنسخ والمشاركة) وإلى PDF، ويحفظهما في tmp/share.
-    static func export(employee: Employee, deductions: [Deduction]) throws -> Files {
+    static func renderer(employee: Employee, deductions: [Deduction]) -> ImageRenderer<some View> {
         // صورة النسخ والمشاركة: القسيمة المحايدة (بلا شعار ولا اسم وزارة).
         let card = PayslipDocument(style: .export, employee: employee, deductions: deductions)
             .frame(width: 390)
@@ -269,6 +259,11 @@ enum PayslipExporter {
             .environment(\.colorScheme, .light)
         let renderer = ImageRenderer(content: card)
         renderer.scale = 3
+        return renderer
+    }
+
+    static func export(employee: Employee, deductions: [Deduction]) throws -> Files {
+        let renderer = renderer(employee: employee, deductions: deductions)
 
         guard let image = renderer.uiImage, let png = image.pngData() else { throw ExportError.renderFailed }
 

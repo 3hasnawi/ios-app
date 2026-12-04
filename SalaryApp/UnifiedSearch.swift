@@ -92,7 +92,7 @@ struct UnifiedSearchView: View {
     @State private var router = ShortcutRouter.shared
     @State private var path: [UnifiedPerson] = []
     /// مشاركة تقرير الراتب من الضغط المطوّل على بطاقة النتيجة.
-    @State private var shareTarget: Employee?
+    @State private var salaryDocument: SalaryDocumentRequest?
     private let refundDraft = RefundDraft.shared
     @State private var refundTarget: RefundSearchTarget?
     @AppStorage("selectedMonth") private var selectedWorkMonth = ""
@@ -224,10 +224,8 @@ struct UnifiedSearchView: View {
                                         if person.hasTrust {
                                             ContextAction(tr("عرض الأمانات", "View salary trust"), systemImage: "tray.full") { trustTarget = person.hit.key }
                                         }
-                                        if person.hasPayroll {
-                                            ContextAction(tr("مشاركة تقرير الراتب", "Share salary report"), systemImage: "square.and.arrow.up") {
-                                                shareTarget = person.employee
-                                            }
+                                        if let employee = person.employee {
+                                            SalaryDocumentActions(employee: employee) { salaryDocument = $0 }
                                         }
                                         if person.hasStaff {
                                             ReportShareMenu(title: tr("مشاركة تقرير الملاك", "Share staff report"),
@@ -395,7 +393,7 @@ struct UnifiedSearchView: View {
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(item: $refundReviewMonth) { month in EmployeeRefundView(month: month) }
             .sheet(item: $refundTarget) { target in RefundSearchEntrySheet(target: target) }
-            .sheet(item: $shareTarget) { ShareOptionsSheet(employee: $0) }
+            .sheet(item: $salaryDocument) { SalaryDocumentPreview(request: $0) }
             .sheet(item: $quickPreview) { ReportPreviewLoader(group: $0) }
             .sheet(item: $deductionTarget) { target in
                 NavigationStack {
@@ -741,9 +739,10 @@ struct UnifiedPersonView: View {
     /// "staff" للملاك، وإلا اسم الشهر.
     private static let staffTag = "staff"
 
+    @State private var deductionPerson: DeductionPerson?
     @State private var selection: String
     @State private var autopilot = AutoPilot.shared
-    @State private var router = AppRouter.shared
+    @State private var salaryDocument: SalaryDocumentRequest?
     @Query private var records: [Employee]
     @Query(sort: [SortDescriptor(\PayrollMonth.sortKey, order: .reverse), SortDescriptor(\PayrollMonth.importedAt, order: .reverse)])
     private var months: [PayrollMonth]
@@ -786,18 +785,17 @@ struct UnifiedPersonView: View {
                         .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("personPayslip")
                         .floatingContextMenu {
-                            ContextAction(tr("تقرير راتب PDF", "Salary report PDF"), systemImage: ReportSymbols.pdf) {
-                                share(record, mode: .report)
+                            SalaryDocumentActions(employee: record) { salaryDocument = $0 }
+                            ContextAction(tr("كشف استقطاعات المنتسب", "Employee deduction statement"), systemImage: "list.bullet.rectangle") {
+                                deductionPerson = DeductionPerson(key: record.matchKey, name: record.name, detail: person.subtitle)
                             }
-                            ContextAction(tr("قسيمة صورة", "Payslip image"), systemImage: "photo") {
-                                share(record, mode: .image)
-                            }
+                            .accessibilityIdentifier("payslipDeductionAction")
                         }
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
                 }
             }
-            if person.hasPayroll || person.hasStaff || person.hit.hasDeduction {
+            if selectedRecord == nil && (person.hasStaff || person.hit.hasDeduction) {
                 Section {
                     NavigationLink {
                         EmployeeDeductionsView(initialPerson: DeductionPerson(key: person.hit.key, name: person.name, detail: person.subtitle))
@@ -822,15 +820,13 @@ struct UnifiedPersonView: View {
                 if staff != nil || !sortedRecords.isEmpty { partMenu(staff: staff) }
             }
         }
-        // الضغط المطوّل على القسيمة يفتح خيارات المشاركة؛ بلا تبويب مشاركة إضافي.
+        .navigationDestination(item: $deductionPerson) { EmployeeDeductionsView(initialPerson: $0) }
+        .sheet(item: $salaryDocument) { SalaryDocumentPreview(request: $0) }
         .onAppear {
-            router.payslipToShare = selectedRecord
-            // اختبار المحاكي: -openPerson YES -share YES يفتح نافذة المشاركة.
-            if LaunchOptions.share, LaunchOptions.openPerson, selectedRecord != nil { router.showShare = true }
+            if LaunchOptions.share, LaunchOptions.openPerson, let record = selectedRecord {
+                salaryDocument = .init(employee: record, kind: LaunchOptions.salaryDocumentKind)
+            }
         }
-        .onChange(of: selection) { router.payslipToShare = selectedRecord }
-        .onChange(of: records.count) { router.payslipToShare = selectedRecord }
-        .onDisappear { router.payslipToShare = nil }
         .onChange(of: sortedRecords.count, initial: true) {
             // اختبار المحاكي: -personPart months يفتح الشهر السابق.
             if LaunchOptions.personPart == "months", sortedRecords.count > 1, selection == sortedRecords[0].month {
@@ -866,12 +862,6 @@ struct UnifiedPersonView: View {
         .glassButtonStyle()
         .buttonBorderShape(.circle)
         .accessibilityIdentifier("personPartPicker")
-    }
-
-    private func share(_ record: Employee, mode: ShareOptionsSheet.Mode) {
-        router.payslipToShare = record
-        router.shareMode = mode
-        router.showShare = true
     }
 
     private func staffHeader(_ staff: StaffMember) -> some View {

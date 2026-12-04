@@ -16,14 +16,10 @@ final class AppRouter {
     var pendingStaffImport = false
     /// يفتح نافذة اختيار ملفات الرواتب في تبويب الرواتب.
     var pendingPayrollImport = false
-    /// القسيمة المعروضة الآن للمشاركة من الضغط المطوّل عليها.
-    var payslipToShare: Employee?
-    var shareMode: ShareOptionsSheet.Mode?
     /// صفحة التقارير تُفتح من بطاقة الرئيسية، وتبقى مساراتها الداخلية كما هي.
     var showReports = LaunchOptions.startTab == "reports"
     /// صفحة في تبويب التقارير تُفتح من إشعار (التدقيق، الرواتب، الاستقطاعات).
     var pendingReport: ReportsRoute?
-    var showShare = false
 }
 
 /// حالة استيراد الملاك، يراها التبويبان والإعدادات.
@@ -221,9 +217,6 @@ struct RootView: View {
                 }
             }
             .animation(importProgress.isActive ? .easeOut(duration: 0.2) : nil, value: importProgress.isActive)
-        }
-        .sheet(isPresented: $router.showShare, onDismiss: { router.shareMode = nil }) {
-            if let employee = router.payslipToShare { ShareOptionsSheet(employee: employee, initialMode: router.shareMode) }
         }
         // استيراد موحّد: نافذة الملفات، ثم مراجعة ما تعرّف عليه التطبيق، ثم النتيجة.
         .sheet(isPresented: $importCenter.showReview) {
