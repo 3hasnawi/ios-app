@@ -9,7 +9,7 @@ struct SalaryDocumentRequest: Identifiable {
         var title: String {
             switch self {
             case .report: tr("تقرير راتب PDF", "Salary report PDF")
-            case .image: tr("قسيمة صورة", "Payslip image")
+            case .image: tr("قسيمة راتب", "Payslip")
             }
         }
     }

@@ -561,7 +561,7 @@ final class NavigationTests: XCTestCase {
         let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
         let receipt = origin.withOffset(CGVector(dx: visible.midX, dy: visible.minY + min(100, visible.height / 2)))
         receipt.press(forDuration: 1.2)
-        let image = app.buttons["قسيمة صورة"]
+        let image = app.buttons["قسيمة راتب"]
         guard image.waitForExistence(timeout: 10) else {
             XCTFail("لم تظهر قائمة مشاركة القسيمة: \(app.debugDescription)")
             return
@@ -569,6 +569,7 @@ final class NavigationTests: XCTestCase {
         let statementAction = element("payslipDeductionAction")
         XCTAssertGreaterThan(statementAction.frame.midY, image.frame.midY)
         image.tap()
+        XCTAssertTrue(app.navigationBars["قسيمة راتب"].waitForExistence(timeout: 8))
         let copy = app.buttons["copyPayslipImage"]
         XCTAssertTrue(copy.waitForExistence(timeout: 15))
         XCTAssertFalse(element("shareSalaryReport").exists)
