@@ -6,13 +6,31 @@ struct ApprovalBadge: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Label(approved ? "معتمدة" : "اعتماد", systemImage: approved ? "checkmark.seal.fill" : "checkmark.seal")
+            Label(approved ? tr("معتمدة", "Approved") : tr("اعتماد", "Approve"), systemImage: approved ? "checkmark.seal.fill" : "checkmark.seal")
                 .font(.subheadline.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 6)
                 .background((approved ? Color.green : Color.secondary).opacity(0.14), in: Capsule())
                 .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
         }.buttonStyle(.borderless).foregroundStyle(approved ? Color.green : Color.secondary)
+        .accessibilityLabel(approved ? tr("إلغاء اعتماد الدفعة الشاملة", "Cancel monthly batch approval") : tr("اعتماد الدفعة الشاملة", "Approve monthly batch"))
+        .accessibilityIdentifier("monthlyBatchApproval")
     }
 }
+
+struct PendingMonthlyApprovalSection: View {
+    var message: String?
+    var body: some View {
+        Section {
+            HStack {
+                Text(tr("الفرق", "Difference"))
+                Text("—").foregroundStyle(.secondary)
+                Spacer()
+                ApprovalBadge(approved: false) {}.disabled(true)
+            }
+            if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
+        } header: { Text(tr("الدفعة الشاملة", "Monthly batch")) }
+    }
+}
+
 struct MonthlyApprovalView: View {
     let record: MonthlyTransferApproval
     @State private var cancelling = false
@@ -36,7 +54,7 @@ struct MonthlyApprovalView: View {
                 } label: { Text(record.report.differenceNotice).bold().foregroundStyle(.red) }
             }
             ForEach(Array(record.warnings.enumerated()), id: \.offset) { _, message in Text(message).font(.footnote) }
-        } header: { Text(record.month) } footer: {
+        } header: { Text(tr("الدفعة الشاملة", "Monthly batch") + " · " + record.month) } footer: {
             Text("اعتُمدت " + MonthlyTransferApproval.stamp(record.approvedAt) + (record.cancelledAt.map { " · أُلغي الاعتماد " + MonthlyTransferApproval.stamp($0) } ?? ""))
         }
         Section("الكتب والملفات المعتمدة") {

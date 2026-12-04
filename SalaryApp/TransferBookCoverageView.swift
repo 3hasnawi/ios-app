@@ -73,7 +73,7 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
                             Text(net == 0 ? Money.format(0) : delta(net)).monospacedDigit()
                             Spacer()
                             if preparing { ProgressView() }
-                            else { ApprovalBadge(approved: false) { prepare(value) } }
+                            ApprovalBadge(approved: false) { prepare(value) }.disabled(preparing)
                         }
                         if report.discrepancy != nil {
                             Button(report.differenceNotice, action: reviewAction).font(.footnote.bold()).foregroundStyle(.red)
@@ -81,11 +81,12 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
                             Button(tr("تفاصيل المطابقة", "Coverage details"), action: reviewAction).font(.footnote)
                         }
                         if let approvalError { Text(approvalError).foregroundStyle(.red) }
-                    }
+                    } header: { Text(tr("الدفعة الشاملة", "Monthly batch")) }
                 } else if let failure {
+                    PendingMonthlyApprovalSection()
                     Text(failure).foregroundStyle(.red)
                 } else {
-                    ProgressView().accessibilityLabel(tr("مطابقة مبالغ الكتب", "Checking letter amounts"))
+                    PendingMonthlyApprovalSection(message: tr("جارٍ مطابقة مبالغ الكتب…", "Checking letter amounts…"))
                 }
             }.alert("مراجعة اعتماد الدفعة", isPresented: $confirmApproval) {
                 Button("مراجعة") { proposal = nil; reviewAction() }

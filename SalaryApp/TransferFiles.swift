@@ -492,6 +492,8 @@ struct TransferFilesView: View {
                 TransferBookCoverageView(month: key, revision: draftRevision, figures: figures, entities: entities,
                     record: splitRecord, itemSummary: month?.itemSummaryData, confirmations: $confirmedDifferences, approvalMonth: month, reviewAction: { reviewingDifferences = true },
                     updateGroupTotals: { totals, count in groupTotals = totals; reviewCount = count }) { EmptyView() }
+            } else if month != nil {
+                PendingMonthlyApprovalSection()
             }
             if let archiveError { Text(archiveError).foregroundStyle(.red) }
             if let figuresError { Text(figuresError).foregroundStyle(.orange) }
@@ -721,7 +723,7 @@ private struct TransferCategoryView: View {
                     LabeledContent(tr("مجموع مبالغ المجموعة", "Group total"), value: groupTotal.map { Money.format($0) } ?? "—")
                 }
                 if !linksValidHere || !categoriesValidHere {
-                    Text(tr("تعذّر قراءة الروابط أو التصنيفات المحفوظة؛ استعدها قبل اعتماد المجموعة.", "Saved account links or categories could not be read; restore them before using this group.")).foregroundStyle(.red)
+                    Text(tr("تعذّر قراءة الروابط أو التصنيفات المحفوظة؛ استعدها قبل تصدير المجموعة.", "Saved account links or categories could not be read; restore them before using this group.")).foregroundStyle(.red)
                 }
                 if BackupManager.shared.isWorking || importCenter.isBusy || StaffImportState.shared.isImporting {
                     Text(tr("انتظر انتهاء النسخ أو الاستيراد قبل التصدير.", "Wait for backup or import to finish before exporting.")).foregroundStyle(.orange)
@@ -758,10 +760,6 @@ private struct TransferCategoryView: View {
                 }
             }
             if category == .rafidain || category == .otherBanks {
-                TransferGroupIssuanceSection(category: category, month: month, entities: entities,
-                    sourceKey: sourceKey, sourceRevision: sourceRevision, accounts: currentAccounts,
-                    categories: currentCategories, accountLinks: currentPayrollLinks,
-                    payerName: payerName, payerIBAN: payerIBAN, canConfirm: canExport)
                 groupBook
                 Section {
                     Button(tr("تصدير ملف التحويل CSV", "Export transfer CSV"), systemImage: "square.and.arrow.up") { export() }
