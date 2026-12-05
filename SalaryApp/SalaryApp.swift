@@ -15,7 +15,6 @@ struct SalaryApp: App {
         // قياس السلاسة يعمل في اختبار المحاكي فقط (-perfLog YES).
         PerfLog.startIfEnabled()
         // النسخ من «الملفات» يدوي. تُلغى مهام النسخ المجدولة من الإصدارات السابقة.
-        UserDefaults.standard.set(false, forKey: BackupServerConfig.enabledKey)
         DriveTransfer.shared.registerRefresh()
         BackupBackground.register()
         BackupBackground.schedule()

@@ -1,5 +1,4 @@
 import SwiftUI
-import UserNotifications
 import SwiftData
 import UIKit
 import UniformTypeIdentifiers
@@ -667,18 +666,12 @@ final class BackupManager {
     private var checkingIntegrity = false
     /// نسخة تنتظر تأكيد الاسترجاع.
     var pendingRestore: (folder: URL, manifest: BackupFormat.Manifest, bank: BankBackupContents?)?
-    private var pendingServerRestore: (date: Date, address: String, token: String, uploadID: String?, deviceName: String?)?
-    /// وقت رفع الملف الحالي كما سجله السيرفر، لا تاريخ الإنشاء داخل الملف.
-    var pendingServerRestoreDate: Date? { pendingServerRestore?.date }
-    var pendingServerRestoreDevice: String? { pendingServerRestore?.deviceName }
-    var overwriteCandidate: BackupServerStatus?
     var version = 0
     /// القيم المستعادة تمنع احتساب إشعارات AppStorage المتأخرة كتعديل يدوي.
     private var restoredSettingValues: [String: Data] = [:]
 
     var lastBackup: Date? { UserDefaults.standard.object(forKey: Self.lastKey) as? Date }
     var hasUnbackedChanges: Bool {
-        if BackupServerConfig.enabled && UserDefaults.standard.bool(forKey: BackupServerConfig.pendingKey) { return true }
         return Self.hasPendingChange(Self.backupChangeDate,
                                      acknowledged: UserDefaults.standard.object(forKey: Self.acknowledgedChangeKey) as? Date,
                                      lastBackup: lastBackup)
@@ -686,9 +679,6 @@ final class BackupManager {
     private static func hasPendingChange(_ changed: Date?, acknowledged: Date?, lastBackup: Date?) -> Bool {
         guard let changed else { return false }
         return changed > (acknowledged ?? lastBackup ?? .distantPast)
-    }
-    private static func hasRetainedSettings(backupKeys: Set<String>, localKeys: Set<String>) -> Bool {
-        !localKeys.isSubset(of: backupKeys)
     }
     var lastSize: Int64 { Int64(UserDefaults.standard.integer(forKey: Self.lastSizeKey)) }
     var lastPlace: String { UserDefaults.standard.string(forKey: Self.lastPlaceKey) ?? "" }
@@ -699,7 +689,7 @@ final class BackupManager {
         #if targetEnvironment(simulator)
         if UserDefaults.standard.bool(forKey: "autoBackupTest") { return false }
         #endif
-        return !BackupServerConfig.enabled
+        return true
     }
     static var schedule: BackupSchedule {
         BackupSchedule(rawValue: UserDefaults.standard.string(forKey: scheduleKey) ?? "") ?? .off
@@ -764,14 +754,12 @@ final class BackupManager {
                 defaults.removeObject(forKey: Self.fileKey)
                 defaults.removeObject(forKey: Self.folderKey)
                 rememberArchive(sizes)
-                if !BackupServerConfig.ready {
-                    defaults.set(Date(), forKey: Self.lastKey)
-                    defaults.set(changeWatermark ?? Date.distantPast, forKey: Self.acknowledgedChangeKey)
-                    Self.recordSizes(sizes)
-                    defaults.set(Self.placeName(saved.deletingLastPathComponent()), forKey: Self.lastPlaceKey)
-                    defaults.removeObject(forKey: Self.errorKey)
-                    defaults.removeObject(forKey: Self.errorAtKey)
-                }
+                defaults.set(Date(), forKey: Self.lastKey)
+                defaults.set(changeWatermark ?? Date.distantPast, forKey: Self.acknowledgedChangeKey)
+                Self.recordSizes(sizes)
+                defaults.set(Self.placeName(saved.deletingLastPathComponent()), forKey: Self.lastPlaceKey)
+                defaults.removeObject(forKey: Self.errorKey)
+                defaults.removeObject(forKey: Self.errorAtKey)
                 BackupBackground.schedule()
                 await FilePicker.waitUntilSettled()
                 message = tr("حُفظت النسخة في المكان الذي اخترته.", "Backup saved to the location you chose.")
@@ -828,14 +816,6 @@ final class BackupManager {
             throw BackupError.emptyData
         }
         return result
-    }
-
-    private static func archiveSize(_ url: URL) throws -> Int64 {
-        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
-        let size = (attributes[.size] as? NSNumber)?.int64Value ?? 0
-        guard size > 0 else { throw BackupError.emptyArchive }
-        guard (try? Archive(url: url, accessMode: .read))?["manifest.json"] != nil else { throw BackupError.notBackup }
-        return size
     }
 
     nonisolated static func replaceVerifiedArchive(_ url: URL, size preparedSize: Int64, manifest: BackupFormat.Manifest, at file: URL) throws {
@@ -933,7 +913,7 @@ final class BackupManager {
         }
     }
 
-    /// حماية مستقلة عن مزود التخزين، حتى لو فُقد الوصول للنسخة السابقة أو تغير السيرفر.
+    /// حماية مستقلة عن مزود التخزين، حتى لو فُقد الوصول للنسخة السابقة.
     private static func checkSafetyManifest(_ current: BackupFormat.Manifest) throws {
         guard let data = UserDefaults.standard.data(forKey: safetyManifestKey) else { return }
         let previous: BackupFormat.Manifest
@@ -969,17 +949,16 @@ final class BackupManager {
 
     /// بيانات تغيّرت بعد آخر نسخة ناجحة أو حان موعد النسخة الدورية.
     var needsBackup: Bool {
-        guard !Self.manualOnly, BackupServerConfig.ready || resolveFile() != nil else { return false }
+        guard !Self.manualOnly, resolveFile() != nil else { return false }
         // لا نحاول كل دقيقة عند تعذّر الاتصال بمزود iCloud.
         if let lastErrorAt, Date().timeIntervalSince(lastErrorAt) < 10 * 60 { return false }
         let changed = Self.backupChangeDate
         let acknowledged = UserDefaults.standard.object(forKey: Self.acknowledgedChangeKey) as? Date
         let pendingChange = Self.hasPendingChange(changed, acknowledged: acknowledged, lastBackup: lastBackup) &&
             changed.map { Date().timeIntervalSince($0) >= 120 } == true
-        let firstServerBackup = BackupServerConfig.ready && UserDefaults.standard.bool(forKey: BackupServerConfig.pendingKey)
         let afterImport = Self.autoEnabled && (pendingChange || lastError != nil)
         let periodic = Self.schedule.interval.map { Date().timeIntervalSince(lastBackup ?? .distantPast) >= $0 } ?? false
-        return firstServerBackup || afterImport || periodic
+        return afterImport || periodic
     }
 
     /// عند فتح التطبيق أو الخروج منه: يكمل نسخة فاتت (مثلاً أُغلق التطبيق أثناء النسخ أو فشلت المحاولة).
@@ -992,19 +971,18 @@ final class BackupManager {
     func autoBackup() async -> String? {
         markChanged()
         guard Self.autoEnabled, !Self.manualOnly else { return nil }
-        guard BackupServerConfig.ready || resolveFile() != nil else { return "⚠️ " + BackupError.noFolder.localizedDescription }
+        guard resolveFile() != nil else { return "⚠️ " + BackupError.noFolder.localizedDescription }
         return await backupToDestination()
     }
 
     /// يكتب النسخة فوق ملف النسخة المحفوظ في iCloud (نسخة واحدة دائماً) ويحفظ النتيجة نجاحاً أو فشلاً.
     @discardableResult
-    func backupToDestination(manual: Bool = false, approved: BackupServerStatus? = nil) async -> String? {
+    private func backupToDestination() async -> String? {
         guard !isWorking else { return nil }
         guard !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting else {
             return tr("⚠️ انتظر انتهاء الاستيراد قبل النسخ.", "⚠️ Wait for the import to finish before backing up.")
         }
         if Self.manualOnly { return tr("استخدم حفظ نسخة للخدمة المختارة.", "Use Save backup for the selected service.") }
-        if BackupServerConfig.enabled { return await backupToServer(manual: manual, approved: approved) }
         guard let file = resolveFile() else {
             message = BackupError.noFolder.localizedDescription
             return "⚠️ " + BackupError.noFolder.localizedDescription
@@ -1055,162 +1033,6 @@ final class BackupManager {
         }
     }
 
-    private func backupToServer(manual: Bool, approved: BackupServerStatus?) async -> String? {
-        guard let base = BackupServerConfig.url(BackupServerConfig.address), BackupServerConfig.ready else {
-            message = tr("تحقق من إعدادات السيرفر المحلي.", "Check local server settings.")
-            return "⚠️ " + (message ?? "")
-        }
-        let address = BackupServerConfig.address
-        let token = BackupServerConfig.token
-        isWorking = true
-        let changeWatermark = Self.backupChangeDate
-        defer { isWorking = false; version += 1 }
-        let task = UIApplication.shared.beginBackgroundTask(withName: "server-backup")
-        defer { if task != .invalid { UIApplication.shared.endBackgroundTask(task) } }
-        do {
-            try await BackupServerUpload.checkReachability(base: base)
-            let current = try await BackupServerUpload.status(base: base, token: token)
-            guard BackupServerConfig.ready, BackupServerConfig.address == address, BackupServerConfig.token == token else { throw CancellationError() }
-            let defaults = UserDefaults.standard
-            if defaults.bool(forKey: BackupServerConfig.pendingKey), current.count > 0 {
-                defaults.removeObject(forKey: BackupServerConfig.pendingKey)
-                defaults.set(true, forKey: BackupServerConfig.firstChoiceKey)
-                defaults.set(true, forKey: BackupServerConfig.conflictKey)
-                let reason = tr("على السيرفر نسخة رُفعت \(current.description). لم يُرفع شيء فوقها؛ استرجعها أولاً.", "A server backup was uploaded \(current.description). Nothing was overwritten; restore it first.")
-                defaults.set(reason, forKey: Self.errorKey)
-                defaults.set(Date(), forKey: Self.errorAtKey)
-                return reason
-            }
-            if current.newer && (approved == nil || approved?.latest != current.latest || approved?.uploadID != current.uploadID) {
-                defaults.set(true, forKey: BackupServerConfig.conflictKey)
-                let reason = tr("على السيرفر نسخة أحدث من جهاز آخر رُفعت \(current.description)؛ استرجعها من «استرجاع من السيرفر» قبل رفع نسخة هذا الجهاز.", "The server has a newer backup from another device uploaded \(current.description); restore it before uploading this device’s backup.")
-                defaults.set(reason, forKey: Self.errorKey)
-                defaults.set(Date(), forKey: Self.errorAtKey)
-                if manual { overwriteCandidate = current }
-                return reason
-            }
-            let (file, manifest) = try await makeBackup(title: tr("نسخ إلى السيرفر", "Backing up to server"))
-            defer { BackupFormat.removeExport(file) }
-            try Self.checkSafetyManifest(manifest)
-            let expected = try Self.archiveSize(file)
-            // أعد الفحص بعد تجهيز الملف؛ التأكيد اليدوي لا يشمل نسخة تغيّرت أثناء التجهيز.
-            let beforeUpload = try await BackupServerUpload.status(base: base, token: token)
-            guard manifest.version < 6 || beforeUpload.backupFormatGuard else {
-                throw NSError(domain: "BackupServer", code: 1, userInfo: [NSLocalizedDescriptionKey: tr("حدّث إضافة سيرفر النسخ قبل رفع نسخة تحتوي تعديل العقود، حتى لا تستبدلها نسخة قديمة.", "Update the backup server before uploading a backup with contract adjustments, to protect it from older clients.")])
-            }
-            guard BackupServerConfig.ready, BackupServerConfig.address == address, BackupServerConfig.token == token else { throw CancellationError() }
-            if defaults.bool(forKey: BackupServerConfig.pendingKey), beforeUpload.count > 0 {
-                defaults.removeObject(forKey: BackupServerConfig.pendingKey)
-                defaults.set(true, forKey: BackupServerConfig.firstChoiceKey)
-                defaults.set(true, forKey: BackupServerConfig.conflictKey)
-                let reason = tr("على السيرفر نسخة رُفعت \(beforeUpload.description). لم يُرفع شيء فوقها؛ استرجعها أولاً.", "A server backup was uploaded \(beforeUpload.description). Nothing was overwritten; restore it first.")
-                defaults.set(reason, forKey: Self.errorKey); defaults.set(Date(), forKey: Self.errorAtKey)
-                return reason
-            }
-            if beforeUpload.newer && (approved == nil || approved?.latest != beforeUpload.latest || approved?.uploadID != beforeUpload.uploadID) {
-                defaults.set(true, forKey: BackupServerConfig.conflictKey)
-                let reason = tr("على السيرفر نسخة أحدث من جهاز آخر رُفعت \(beforeUpload.description)؛ استرجعها أولاً.", "The server has a newer backup from another device uploaded \(beforeUpload.description); restore it first.")
-                defaults.set(reason, forKey: Self.errorKey); defaults.set(Date(), forKey: Self.errorAtKey)
-                if manual { overwriteCandidate = beforeUpload }
-                return reason
-            }
-            var cleanedName = String(UIDevice.current.name.components(separatedBy: .controlCharacters).joined().prefix(100))
-            while cleanedName.utf8.count > 240 && !cleanedName.isEmpty { cleanedName.removeLast() }
-            let deviceID = BackupServerConfig.deviceID
-            let deviceName = "\(cleanedName.isEmpty ? "iPhone" : cleanedName) · \(deviceID.prefix(4).uppercased())"
-            let receipt = try await BackupServerUpload.upload(file: file, base: base, token: token, deviceID: deviceID, deviceName: deviceName)
-            let size = receipt.size
-            guard size == expected else { throw BackupError.emptyArchive }
-            guard BackupServerConfig.ready, BackupServerConfig.address == address, BackupServerConfig.token == token else { throw CancellationError() }
-            if let uploaded = receipt.uploaded, let uploadID = receipt.uploadID {
-                BackupServerConfig.remember(uploaded, uploadID: uploadID)
-            }
-            defaults.removeObject(forKey: BackupServerConfig.conflictKey)
-            defaults.removeObject(forKey: BackupServerConfig.firstChoiceKey)
-            defaults.set(Date(), forKey: Self.lastKey)
-            defaults.set(changeWatermark ?? Date.distantPast, forKey: Self.acknowledgedChangeKey)
-            defaults.removeObject(forKey: Self.sizesKey)
-            defaults.set(Int(size), forKey: Self.lastSizeKey)
-            defaults.set(tr("السيرفر المحلي", "Local server"), forKey: Self.lastPlaceKey)
-            Self.rememberSafetyManifest(manifest)
-            integrityWarning = false
-            defaults.removeObject(forKey: BackupServerConfig.pendingKey)
-            defaults.removeObject(forKey: Self.errorKey)
-            defaults.removeObject(forKey: Self.errorAtKey)
-            BackupBackground.schedule()
-            return tr("حُفظت النسخة في السيرفر المحلي.", "Backup saved on the local server.")
-        } catch {
-            UserDefaults.standard.set(error.localizedDescription, forKey: Self.errorKey)
-            UserDefaults.standard.set(Date(), forKey: Self.errorAtKey)
-            return tr("تعذّر النسخ إلى السيرفر: \(error.localizedDescription)", "Server backup failed: \(error.localizedDescription)")
-        }
-    }
-
-    /// يفحص عند إتاحة وقت في الخلفية؛ لا يعتمد على تفعيل جدول النسخ.
-    func checkServerNotification() async {
-        let defaults = UserDefaults.standard
-        guard BackupServerConfig.ready, defaults.bool(forKey: BackupServerConfig.notifyKey), !isWorking,
-              !defaults.bool(forKey: BackupServerConfig.pendingKey),
-              let base = BackupServerConfig.url(BackupServerConfig.address) else { return }
-        let address = BackupServerConfig.address, token = BackupServerConfig.token
-        do {
-            let status = try await BackupServerUpload.status(base: base, token: token)
-            guard !Task.isCancelled, !isWorking, BackupServerConfig.ready, defaults.bool(forKey: BackupServerConfig.notifyKey),
-                  BackupServerConfig.address == address, BackupServerConfig.token == token,
-                  status.newer, status.deviceID != BackupServerConfig.deviceID, let latest = status.latest else { return }
-            defaults.set(true, forKey: BackupServerConfig.conflictKey)
-            defaults.set(tr("على السيرفر نسخة أحدث من جهاز آخر رُفعت \(status.description)؛ استرجعها من «استرجاع من السيرفر» قبل رفع نسخة هذا الجهاز.", "The server has a newer backup from another device uploaded \(status.description); restore it before uploading this device’s backup."), forKey: Self.errorKey)
-            defaults.set(Date(), forKey: Self.errorAtKey)
-            version += 1
-            let formatter = ISO8601DateFormatter()
-            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            let identifier = status.uploadID ?? formatter.string(from: latest)
-            guard defaults.string(forKey: BackupServerConfig.notifiedKey) != identifier else { return }
-            let center = UNUserNotificationCenter.current()
-            let authorization = await center.notificationSettings().authorizationStatus
-            guard authorization == .authorized || authorization == .provisional || authorization == .ephemeral else { return }
-            let content = UNMutableNotificationContent()
-            content.title = tr("نسخة أحدث على السيرفر", "Newer backup on server")
-            content.body = tr("رُفعت نسخة: \(status.description). افتح النسخ الاحتياطي لمراجعتها.", "Backup uploaded: \(status.description). Open Backup to review it.")
-            content.sound = .default
-            content.userInfo = ["route": "backup"]
-            try await center.add(UNNotificationRequest(identifier: "backup-server-newer", content: content, trigger: nil))
-            if BackupServerConfig.address == address && BackupServerConfig.token == token {
-                defaults.set(identifier, forKey: BackupServerConfig.notifiedKey)
-            }
-        } catch { /* انقطاع السيرفر لا يُنشئ إشعاراً كاذباً. */ }
-    }
-
-    func restoreFromServer() {
-        guard !isWorking, BackupServerConfig.ready, let base = BackupServerConfig.url(BackupServerConfig.address) else { return }
-        let address = BackupServerConfig.address
-        let token = BackupServerConfig.token
-        isWorking = true
-        Task {
-            defer { isWorking = false; version += 1 }
-            do {
-                let status = try await BackupServerUpload.status(base: base, token: token)
-                guard let latest = status.latest else { throw BackupError.notBackup }
-                var request = URLRequest(url: base.appendingPathComponent("v1/backups/latest"))
-                request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
-                request.timeoutInterval = 600
-                let (temporary, response) = try await URLSession.shared.download(for: request)
-                guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { throw BackupError.notBackup }
-                let file = FileManager.default.temporaryDirectory.appendingPathComponent("server-restore-\(UUID().uuidString).zip")
-                try FileManager.default.moveItem(at: temporary, to: file)
-                defer { try? FileManager.default.removeItem(at: file) }
-                // لا ننسب التنزيل لتاريخ نسخة تغيرت أثناء النقل.
-                let after = try await BackupServerUpload.status(base: base, token: token)
-                guard after.latest == latest, after.uploadID == status.uploadID, BackupServerConfig.address == address, BackupServerConfig.token == token else {
-                    throw BackupServerUpload.failure(0, fallback: tr("تغيّرت نسخة السيرفر أثناء التنزيل؛ أعد المحاولة.", "The server backup changed during download; try again."))
-                }
-                await open(file, serverRestore: (latest, address, token, status.uploadID, status.deviceName))
-            } catch {
-                message = tr("تعذّر تنزيل النسخة من السيرفر: \(error.localizedDescription)", "Could not download the server backup: \(error.localizedDescription)")
-            }
-        }
-    }
-
     /// اختبار المحاكي (-autoBackupTest YES): ملف تجريبي بدل iCloud، نسختان فوق نفس الملف.
     func autoBackupSelfTest() async {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -1231,25 +1053,6 @@ final class BackupManager {
         let periodicSize = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.intValue ?? 0
         let count = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).count
         let valid = (try? Archive(url: file, accessMode: .read))?["manifest.json"] != nil
-        // اختبار مقارنة تاريخ السيرفر دون ملفات حقيقية، مع إعادة القيمة السابقة بعد الاختبار.
-        let savedSeen = UserDefaults.standard.string(forKey: BackupServerConfig.seenKey)
-        let savedSeenUpload = UserDefaults.standard.string(forKey: BackupServerConfig.seenUploadKey)
-        UserDefaults.standard.removeObject(forKey: BackupServerConfig.seenUploadKey)
-        let serverDate = BackupServerUpload.parseDate("2026-01-01T00:00:00.123456+00:00")
-        UserDefaults.standard.removeObject(forKey: BackupServerConfig.seenKey)
-        let noSeenIsNewer = BackupServerStatus(count: 1, size: 1, free: 1, latest: serverDate).newer
-        if let serverDate { BackupServerConfig.remember(serverDate) }
-        let sameIsNewer = BackupServerStatus(count: 1, size: 1, free: 1, latest: serverDate).newer
-        let laterIsNewer = BackupServerStatus(count: 1, size: 1, free: 1, latest: serverDate?.addingTimeInterval(3)).newer
-        let uploadOne = UUID().uuidString.lowercased(), uploadTwo = UUID().uuidString.lowercased()
-        if let serverDate { BackupServerConfig.remember(serverDate, uploadID: uploadOne) }
-        let sameUploadIsNewer = BackupServerStatus(count: 1, size: 1, free: 1, latest: serverDate, uploadID: uploadOne).newer
-        let differentUploadIsNewer = BackupServerStatus(count: 1, size: 1, free: 1, latest: serverDate, uploadID: uploadTwo).newer
-        if let savedSeen { UserDefaults.standard.set(savedSeen, forKey: BackupServerConfig.seenKey) }
-        else { UserDefaults.standard.removeObject(forKey: BackupServerConfig.seenKey) }
-        if let savedSeenUpload { UserDefaults.standard.set(savedSeenUpload, forKey: BackupServerConfig.seenUploadKey) }
-        else { UserDefaults.standard.removeObject(forKey: BackupServerConfig.seenUploadKey) }
-        let serverDatesOK = serverDate != nil && noSeenIsNewer && !sameIsNewer && laterIsNewer && !sameUploadIsNewer && differentUploadIsNewer
         // Report independent failures separately; never hide a failing component behind another.
         #if targetEnvironment(simulator)
         let scanOK: Bool, decorOK: Bool
@@ -1267,8 +1070,8 @@ final class BackupManager {
         let breakdownOK = sizes?.total == Int64(periodicSize) && previousSizes?.total == Int64(replacementSize)
         let measuredArchiveOK = details?.createdAt != nil && details?.settings != nil && (details?.trust != nil || details?.trustBeforeCompression != nil)
         let passed = measuredArchiveOK && breakdownOK && firstSize > 0 && replacementSize > 0 && periodicSize > 0 && lastSize == Int64(periodicSize)
-            && periodicDue && valid && lastError == nil && count == 1 && serverDatesOK && trustOK && trustPDFOK && scanOK && decorOK
-        LaunchOptions.writeReport("autobackup=\(passed ? "ok" : "failed") sizeBreakdown=\(breakdownOK) measuredArchive=\(measuredArchiveOK) serverDates=\(serverDatesOK) trust=\(trustOK) trustPDF=\(trustPDFOK) scan=\(scanOK) decor=\(decorOK) size=\(periodicSize) recorded=\(lastSize) due=\(periodicDue) zip=\(valid) files=\(count) line=\(line) again=\(again)\(diagnostic)")
+            && periodicDue && valid && lastError == nil && count == 1 && trustOK && trustPDFOK && scanOK && decorOK
+        LaunchOptions.writeReport("autobackup=\(passed ? "ok" : "failed") sizeBreakdown=\(breakdownOK) measuredArchive=\(measuredArchiveOK) trust=\(trustOK) trustPDF=\(trustPDFOK) scan=\(scanOK) decor=\(decorOK) size=\(periodicSize) recorded=\(lastSize) due=\(periodicDue) zip=\(valid) files=\(count) line=\(line) again=\(again)\(diagnostic)")
     }
 
     // MARK: - الاسترجاع
@@ -1347,7 +1150,7 @@ final class BackupManager {
         }.value
     }
 
-    private func open(_ url: URL, serverRestore: (date: Date, address: String, token: String, uploadID: String?, deviceName: String?)? = nil) async {
+    private func open(_ url: URL) async {
         do {
             let folder = try await Self.extractForRestore(url)
             var handedOff = false
@@ -1365,8 +1168,6 @@ final class BackupManager {
                 throw BackupError.notBackup
             }
             await FilePicker.waitUntilSettled()
-            // تُضبط بيانات السيرفر قبل إظهار نافذة الاسترجاع لتظهر مع الملف الصحيح.
-            pendingServerRestore = serverRestore
             pendingRestore = (folder, manifest, bank)
             handedOff = true
         } catch {
@@ -1436,12 +1237,9 @@ final class BackupManager {
         }
         RefundDraft.shared.flushAmount()
         pendingRestore = nil
-        let serverRestore = pendingServerRestore
-        pendingServerRestore = nil
         isWorking = true
         stagingDriveRestore = syncTransaction != nil
         SharedModel.health.restoring = !stagingDriveRestore
-        let changeWatermark = Self.backupChangeDate
         Task {
             defer { isWorking = false; stagingDriveRestore = false; restoreSourceStamp = nil; SharedModel.health.restoring = false; version += 1; try? FileManager.default.removeItem(at: pending.folder) }
             let progress = ImportProgress.shared
@@ -1529,20 +1327,6 @@ final class BackupManager {
                 for key in ["homeStatsCache", "homeOverviewCache", "homeAuditCache"] { UserDefaults.standard.removeObject(forKey: key) }
                 rememberTransfer(from: pending.folder, imported: true)
                 Self.rememberSafetyManifest(pending.manifest)
-                if let serverRestore, BackupServerConfig.address == serverRestore.address, BackupServerConfig.token == serverRestore.token {
-                    BackupServerConfig.remember(serverRestore.date, uploadID: serverRestore.uploadID)
-                    // لا نعدّ الإعدادات المحلية التي لم تشملها النسخة محفوظة فيها.
-                    let localKeys = Set(BackupFormat.settingsKeys.filter { UserDefaults.standard.object(forKey: $0) != nil })
-                    let retained = Self.hasRetainedSettings(backupKeys: Set(settings.keys), localKeys: localKeys)
-                    if !retained {
-                        UserDefaults.standard.set(changeWatermark ?? Date.distantPast, forKey: Self.acknowledgedChangeKey)
-                    }
-                    UserDefaults.standard.removeObject(forKey: BackupServerConfig.pendingKey)
-                    UserDefaults.standard.removeObject(forKey: BackupServerConfig.firstChoiceKey)
-                    UserDefaults.standard.removeObject(forKey: BackupServerConfig.conflictKey)
-                    UserDefaults.standard.removeObject(forKey: Self.errorKey)
-                    UserDefaults.standard.removeObject(forKey: Self.errorAtKey)
-                }
                 integrityWarning = false
                 if silent {
                     stagingDriveRestore = true
@@ -1628,8 +1412,6 @@ final class BackupManager {
                   Self.hasPendingChange(newer, acknowledged: old, lastBackup: newer),
                   !Self.hasPendingChange(old, acknowledged: nil, lastBackup: newer),
                   Self.hasPendingChange(newer, acknowledged: nil, lastBackup: old),
-                  !Self.hasRetainedSettings(backupKeys: ["a", "b"], localKeys: ["a"]),
-                  Self.hasRetainedSettings(backupKeys: ["a"], localKeys: ["a", "b"]),
                   Self.isRestoredSetting("قيمة وهمية", equalTo: restored),
                   !Self.isRestoredSetting("تعديل وهمي", equalTo: restored),
                   !Self.isRestoredSetting(nil, equalTo: restored) else {
@@ -1656,19 +1438,8 @@ final class BackupManager {
             guard [12, 15].contains(testManifest.version) && [10, 11, 12].contains(testManifest.dataVersion) else { LaunchOptions.writeReport("backup=failed unifiedTemplateVersion=failed"); return }
             #endif
             let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.intValue ?? 0
-            // وقت السيرفر مستقل عن تاريخ الملف، ويختفي عند إلغاء الاختيار أو فتح ملف محلي.
-            let serverCopy = FileManager.default.temporaryDirectory.appendingPathComponent("server-time-test-\(UUID().uuidString).zip")
-            try FileManager.default.copyItem(at: url, to: serverCopy)
-            defer { try? FileManager.default.removeItem(at: serverCopy) }
-            let testServerDate = Date(timeIntervalSinceReferenceDate: 800_000_000)
-            await open(serverCopy, serverRestore: (testServerDate, "test-address", "test-token", nil, nil))
-            guard pendingRestore != nil, pendingServerRestoreDate == testServerDate else {
-                cancelRestore(); LaunchOptions.writeReport("backup=failed serverTime=failed"); return
-            }
-            cancelRestore()
-            guard pendingServerRestoreDate == nil else { LaunchOptions.writeReport("backup=failed serverTime=failed"); return }
             await open(url)
-            guard pendingServerRestoreDate == nil, let pending = pendingRestore else { LaunchOptions.writeReport("backup=failed open \(message ?? "")"); return }
+            guard let pending = pendingRestore else { LaunchOptions.writeReport("backup=failed open \(message ?? "")"); return }
             // سجل تالف متأخر يجب ألا يحذف أو يغيّر البيانات الحالية.
             let employeesFile = pending.folder.appendingPathComponent("employees.jsonl")
             let original = try Data(contentsOf: employeesFile)
@@ -1748,14 +1519,13 @@ final class BackupManager {
             }
             #endif
             let after = counts()
-            LaunchOptions.writeReport("backup=\(before == after ? "ok" : "mismatch") corruptRestore=ok corruptReferenceGuard=ok letterPhrases=ok serverTime=ok before[\(before)] after[\(after)] size=\(size) seconds=\(Int(Date().timeIntervalSince(start)))")
+            LaunchOptions.writeReport("backup=\(before == after ? "ok" : "mismatch") corruptRestore=ok corruptReferenceGuard=ok letterPhrases=ok before[\(before)] after[\(after)] size=\(size) seconds=\(Int(Date().timeIntervalSince(start)))")
         } catch {
             LaunchOptions.writeReport("backup=failed \(error.localizedDescription)")
         }
     }
 
     func cancelRestore() {
-        pendingServerRestore = nil
         if let folder = pendingRestore?.folder { try? FileManager.default.removeItem(at: folder) }
         pendingRestore = nil
     }

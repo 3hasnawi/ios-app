@@ -103,7 +103,6 @@ nonisolated enum RestoreSafety {
         if let hadRefunds = marker.hadRefunds { try recoverDirectory("refunds", RefundStorage.local.root, existed: hadRefunds) }
         // نستبدل مفاتيح مجال التطبيق فقط؛ لا نمس افتراضيات النظام.
         if let domain { preferences.setPersistentDomain(defaults, forName: domain) }
-        preferences.set(false, forKey: "backupServerEnabled")
         preferences.synchronize()
         try finish()
     }

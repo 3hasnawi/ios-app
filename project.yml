@@ -48,8 +48,6 @@ targets:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         NSLocalNetworkUsageDescription: يُستخدم الاتصال بالشبكة المحلية لتبادل النسخ الاحتياطية مع الحاسبة على شبكة الواي فاي المحلية.
-        NSAppTransportSecurity:
-          NSAllowsLocalNetworking: true
         NSFaceIDUsageDescription: يُستخدم Face ID لقفل تطبيق الرواتب وحماية بيانات الموظفين.
         NSCameraUsageDescription: يُستخدم الماسح الضوئي لتصوير الكتب الرسمية ومسح رمز اقتران الحاسبة عند نقل النسخ.
         UILaunchScreen:
