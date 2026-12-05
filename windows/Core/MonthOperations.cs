@@ -57,11 +57,17 @@ public sealed partial class Store
         A.SalaryTrust.ValidateBooks(ledger,source.Books);
         Rewrite(Path.GetDirectoryName(source.SourcePath),null,new Dictionary<string,byte[]>{{A.SalaryTrust.SettingsKey,A.SalaryTrust.Plist(ledger)}});
     }
-    public void ImportStaff(IReadOnlyList<A.StaffMember> members,string file,string? revision){
+    public void ImportStaff(IReadOnlyList<A.StaffMember> members,string file,string? revision,long? sourceBytes=null){
         if(members.Count is 0 or >500000||members.Any(r=>string.IsNullOrWhiteSpace(r.Name)||r.Details==null))throw new InvalidDataException("راجع أسماء الملاك وتفاصيلهم.");
         var statuses=members.Where(m=>m.Status.Length>0).GroupBy(m=>m.Status).ToDictionary(g=>g.Key,g=>g.Count());
+        var importedAt=new NSDate(DateTime.UtcNow);
+        var measurement=new NSDictionary();
+        if(sourceBytes is long length){
+            measurement["importedAt"]=importedAt;
+            measurement["bytes"]=new NSNumber(length);
+        }
         var settings=new Dictionary<string,byte[]>{{"staffCount",Plist(new NSNumber(members.Count))},{"staffFileName",Plist(new NSString(Path.GetFileNameWithoutExtension(file)))},
-            {"staffImportedAt",Plist(new NSDate(DateTime.UtcNow))},{"staffStatuses",Plist(new NSArray(statuses.OrderByDescending(p=>p.Value).ThenBy(p=>p.Key).Select(p=>(NSObject)new NSString(p.Key)).ToArray()))}};
+            {"staffImportedAt",Plist(importedAt)},{"staffSourceMeasurement",Plist(measurement)},{"staffStatuses",Plist(new NSArray(statuses.OrderByDescending(p=>p.Value).ThenBy(p=>p.Key).Select(p=>(NSObject)new NSString(p.Key)).ToArray()))}};
         Rewrite(revision,null,settings,staff:members);
     }
     public void ImportReferences(byte[] bytes,string? revision){

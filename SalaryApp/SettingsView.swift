@@ -137,7 +137,7 @@ struct SettingsView: View {
                 }
             }
             .task(id: "\(months.count)-\(importState.version)-\(bookStore.revision)") {
-                storeSize = await SavedDataView.storeSize(of: context.container)
+                storeSize = await SavedDataView.measureStorage(of: context.container)?.total
             }
         }
         // يُعاد رسم اللوحة فوراً عند تغيير اللغة أو الأرقام.
@@ -227,8 +227,7 @@ struct SavedDataView: View {
     @State private var importState = StaffImportState.shared
     @State private var bookStore = OfficialBookStore.shared
     @State private var confirmStaffDelete = false
-    @State private var storeSize: Int64?
-    @State private var bookBytes: Int64 = 0
+    @State private var storage: SavedDataStorage?
     @Environment(\.modelContext) private var context
     @State private var recentCount = RecentSearches.items.count
     @State private var confirmClearRecents = false
@@ -292,8 +291,8 @@ struct SavedDataView: View {
         .navigationTitle(tr("البيانات المحفوظة", "Saved data"))
         .navigationBarTitleDisplayMode(.inline)
         .task(id: "\(months.count)-\(importState.version)-\(bookStore.revision)") {
-            storeSize = await Self.storeSize(of: context.container)
-            bookBytes = OfficialBookFiles.bytes()
+            let measured = await Self.measureStorage(of: context.container)
+            if !Task.isCancelled { storage = measured }
         }
     }
 
@@ -310,6 +309,9 @@ struct SavedDataView: View {
                 }
                 LabeledContent(tr("الملف", "File")) {
                     Text(StaffInfo.fileName).lineLimit(1)
+                }
+                LabeledContent(tr("حجم الملف المستورد", "Imported file size")) {
+                    Text(StaffInfo.sourceBytes.map { Num.bytes($0) } ?? tr("غير مسجّل", "Not recorded"))
                 }
                 if let date = StaffInfo.importedAt {
                     LabeledContent(tr("تاريخ الاستيراد", "Imported")) {
@@ -345,17 +347,17 @@ struct SavedDataView: View {
         Section {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(tr("المستخدم", "Used"))
+                    Text(tr("قاعدة البيانات والأرشيف", "Database and archive"))
                     Spacer()
-                    if let storeSize {
-                        Text(Num.bytes(storeSize))
+                    if let storage {
+                        Text(Num.bytes(storage.total))
                             .font(.title2.weight(.bold).monospacedDigit())
                     } else {
-                        ProgressView()
+                        Text("—").foregroundStyle(.secondary)
                     }
                 }
 
-                StorageBar(segments: segments)
+                StorageBar(segments: segments.filter { $0.bytes > 0 })
 
                 ForEach(segments) { segment in
                     HStack(spacing: 10) {
@@ -372,46 +374,21 @@ struct SavedDataView: View {
             .padding(.vertical, 6)
         } header: {
             Text(tr("مساحة البيانات", "Storage"))
-        } footer: {
-            Text(tr("حجم كل شهر تقريبي حسب عدد سجلاته.", "Each month's size is estimated from its number of records."))
         }
     }
 
-    /// حجم كل شهر = الحجم الكلي موزعاً حسب عدد السجلات (موظفون + استقطاعات).
     private var segments: [StorageSegment] {
-        guard let storeSize else { return [] }
-        let palette: [Color] = [.blue, .indigo, .cyan, .teal, .purple, .mint, .orange, .pink]
-        // سجل الملاك أكبر بكثير من سجل الراتب (فيه كل الحقول)، فوزنه تقريبي ×8.
-        var parts = months.map { (name: $0.name, weight: max($0.employeeCount + $0.deductionCount, 1)) }
-        if StaffInfo.count > 0 { parts.append((name: tr("الملاك", "Staff"), weight: StaffInfo.count * 8)) }
-        let total = Double(max(parts.reduce(0) { $0 + $1.weight }, 1))
-        var result = parts.enumerated().map { i, part in
-            StorageSegment(
-                name: part.name,
-                bytes: Int64(Double(max(storeSize - bookBytes, 0)) * Double(part.weight) / total),
-                color: i == months.count ? .teal : palette[i % palette.count]
-            )
-        }
-        if bookBytes > 0 {
-            result.append(StorageSegment(name: tr("الأرشيف", "Archive"), bytes: bookBytes, color: .brown))
-        }
-        return result
+        guard let storage else { return [] }
+        return [
+            StorageSegment(name: tr("قاعدة البيانات على الجهاز", "On-device database"), bytes: storage.database, color: .teal),
+            StorageSegment(name: tr("ملفات الأرشيف", "Archive files"), bytes: storage.archive, color: .brown)
+        ]
     }
 
-    /// حجم ملفات قاعدة البيانات على الجهاز (الملف الأساسي وملفات -wal و-shm).
-    static func storeSize(of container: ModelContainer) async -> Int64 {
-        guard let url = container.configurations.first?.url else { return 0 }
-        return await Task.detached {
-            let fm = FileManager.default
-            let dir = url.deletingLastPathComponent()
-            let base = url.lastPathComponent
-            let files = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey])) ?? []
-            let databaseBytes = files
-                .filter { $0.lastPathComponent.hasPrefix(base) }
-                .reduce(Int64(0)) { sum, file in
-                    sum + Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
-                }
-            return databaseBytes + OfficialBookFiles.bytes()
+    static func measureStorage(of container: ModelContainer) async -> SavedDataStorage? {
+        guard let url = container.configurations.first?.url else { return nil }
+        return await Task.detached(priority: .utility) {
+            try? SavedDataStorage(databaseURL: url, archiveURL: OfficialBookFiles.root)
         }.value
     }
 }
@@ -423,7 +400,7 @@ struct StorageSegment: Identifiable {
     var id: String { name }
 }
 
-/// شريط أفقي مقسّم بألوان الأشهر حسب حجم كل شهر.
+/// شريط أفقي مقسّم حسب حجم قاعدة البيانات وملفات الأرشيف.
 private struct StorageBar: View {
     let segments: [StorageSegment]
 

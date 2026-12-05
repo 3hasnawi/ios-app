@@ -46,3 +46,34 @@ precondition(MonthName.sortKey("رواتب (أيلول_٢٠٢٥)", importYear: 2
 precondition(MonthName.sortKey("رواتب تشرين الثاني", importYear: 2027) == 202711)
 precondition(MonthName.sortKey("رواتب نسخة 2", importYear: 2026) == 0)
 precondition(MonthName.sortKey("أيلول تشرين الأول", importYear: 2026) == 0)
+
+func verifySavedDataSizes() throws {
+    let fm = FileManager.default
+    let folder = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: folder); StaffInfo.clear() }
+    let database = folder.appendingPathComponent("default.store")
+    let archive = folder.appendingPathComponent("OfficialBooks")
+    for (suffix, bytes) in [("", 128), ("-wal", 32), ("-shm", 8), (".previous", 512)] {
+        try Data(repeating: 0, count: bytes).write(to: folder.appendingPathComponent("default.store" + suffix))
+    }
+    let emptyArchive = try SavedDataStorage(databaseURL: database, archiveURL: archive)
+    precondition(emptyArchive.database == 168 && emptyArchive.archive == 0)
+    try fm.createDirectory(at: archive, withIntermediateDirectories: true)
+    try Data(repeating: 0, count: 64).write(to: archive.appendingPathComponent("book.pdf"))
+    let measured = try SavedDataStorage(databaseURL: database, archiveURL: archive)
+    precondition(measured.database == 168 && measured.archive == 64 && measured.total == 232)
+    StaffInfo.save(count: 2, fileName: "one", statuses: [], sourceBytes: 300)
+    precondition(StaffInfo.sourceBytes == 300)
+    StaffInfo.save(count: 1, fileName: "two", statuses: [], sourceBytes: 190)
+    precondition(StaffInfo.sourceBytes == 190)
+    UserDefaults.standard.set(Date(timeIntervalSince1970: 100), forKey: "staffImportedAt")
+    precondition(StaffInfo.sourceBytes == nil)
+    StaffInfo.save(count: 1, fileName: "legacy", statuses: [])
+    precondition(StaffInfo.sourceBytes == nil)
+    StaffInfo.save(count: 2, fileName: "three", statuses: [], sourceBytes: 20)
+    StaffInfo.clear()
+    precondition(StaffInfo.sourceBytes == nil)
+}
+try verifySavedDataSizes()
+print("Measured storage, staff replacement, legacy import and deletion passed")

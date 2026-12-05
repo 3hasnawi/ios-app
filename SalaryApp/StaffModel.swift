@@ -53,21 +53,36 @@ nonisolated enum StaffInfo {
     private static let fileKey = "staffFileName"
     private static let statusesKey = "staffStatuses"
 
+    static let sourceSizeKey = "staffSourceMeasurement"
+
+    static var sourceBytes: Int64? {
+        guard let measurement = UserDefaults.standard.dictionary(forKey: sourceSizeKey),
+              let date = measurement["importedAt"] as? Date, date == importedAt,
+              let bytes = measurement["bytes"] as? NSNumber, bytes.int64Value >= 0 else { return nil }
+        return bytes.int64Value
+    }
+
     static var count: Int { UserDefaults.standard.integer(forKey: countKey) }
     static var importedAt: Date? { UserDefaults.standard.object(forKey: dateKey) as? Date }
     static var fileName: String { UserDefaults.standard.string(forKey: fileKey) ?? "" }
     /// الحالات الوظيفية مرتبة من الأكثر إلى الأقل.
     static var statuses: [String] { UserDefaults.standard.stringArray(forKey: statusesKey) ?? [] }
 
-    static func save(count: Int, fileName: String, statuses: [String]) {
+    static func save(count: Int, fileName: String, statuses: [String], sourceBytes: Int64? = nil) {
+        let date = Date()
         UserDefaults.standard.set(count, forKey: countKey)
-        UserDefaults.standard.set(Date(), forKey: dateKey)
+        UserDefaults.standard.set(date, forKey: dateKey)
         UserDefaults.standard.set(fileName, forKey: fileKey)
         UserDefaults.standard.set(statuses, forKey: statusesKey)
+        if let sourceBytes {
+            UserDefaults.standard.set(["importedAt": date, "bytes": sourceBytes] as [String: Any], forKey: sourceSizeKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: sourceSizeKey)
+        }
     }
 
     static func clear() {
-        for key in [countKey, dateKey, fileKey, statusesKey] { UserDefaults.standard.removeObject(forKey: key) }
+        for key in [countKey, dateKey, fileKey, statusesKey, sourceSizeKey] { UserDefaults.standard.removeObject(forKey: key) }
     }
 
     /// العداد القديم قد يبقى بعد استرجاع نسخة بلا سجلات ملاك؛ قاعدة البيانات هي المرجع.
@@ -314,7 +329,7 @@ actor StaffImporter {
 
         committed = true
         let statuses = statusCounts.sorted { $0.value > $1.value }.map(\.key)
-        StaffInfo.save(count: members.count, fileName: fileName, statuses: statuses)
+        StaffInfo.save(count: members.count, fileName: fileName, statuses: statuses, sourceBytes: Int64(data.count))
         return members.count
     }
 

@@ -112,7 +112,7 @@ nonisolated enum BackupFormat {
 
     /// مفاتيح البيانات المحاسبية ومحتوى المستندات المشتركة بين الجهازين.
     static let settingsKeys = [approvalKey, BankCSVLibrary.key, LeaveRegister.key, ContractTransferArchive.key,
-                               "staffCount", "staffImportedAt", "staffFileName", "staffStatuses",
+                               "staffCount", "staffImportedAt", "staffFileName", "staffStatuses", StaffInfo.sourceSizeKey,
                                SalaryTrust.settingsKey, FundingApproval.settingsKey, CustomTransferTemplate.settingsKey,
                                "bankStatementAccountName", "bankStatementIBAN", "bankStatementBranch", "bankStatementLocalAccount", "bankStatementManualAmounts",
                                ContractOverrides.settingsKey, BankReconciliation.settingsKey, TransferRules.settingsKey, "transferPayrollAccountLinks",
@@ -1307,7 +1307,7 @@ final class BackupManager {
                 if syncCompletion != nil {
                     for key in BackupFormat.settingsKeys where settings[key] == nil { UserDefaults.standard.removeObject(forKey: key) }
                 }
-                for key in [BackupFormat.approvalKey, BankCSVLibrary.key, LeaveRegister.key, SalaryTrust.settingsKey, "pendingTrustPayrollMonths", "pendingTrustPayrollStarted", ContractTransferArchive.key] where settings[key] == nil {
+                for key in [StaffInfo.sourceSizeKey, BackupFormat.approvalKey, BankCSVLibrary.key, LeaveRegister.key, SalaryTrust.settingsKey, "pendingTrustPayrollMonths", "pendingTrustPayrollStarted", ContractTransferArchive.key] where settings[key] == nil {
                     UserDefaults.standard.removeObject(forKey: key)
                 }
                 try BackupFormat.installSettings(settings)

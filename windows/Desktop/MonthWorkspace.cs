@@ -24,7 +24,8 @@ public partial class MainWindow
                 var inspection=await InspectImport(()=>ImportWorkbook.Inspect(workbook));
                 if(inspection.Kind==ImportData.Staff){
                     kind="الملاك";review=$"{inspection.Members.Count:N0} منتسب";
-                    save=()=>store.ImportStaff(inspection.Members,file,revision);
+                    var sourceBytes=workbook.Length;
+                    save=()=>store.ImportStaff(inspection.Members,file,revision,sourceBytes);
                 }else if(inspection.Kind==ImportData.Trust){
                     kind="الأمانات";
                     var ledger=await InspectImport(()=>A.SalaryTrustSpreadsheet.Read(file));
@@ -37,8 +38,12 @@ public partial class MainWindow
                     return;
                 }
             }else if(extension is ".accdb" or ".mdb"){
-                kind="الملاك";var members=await InspectImport(()=>StaffAccess.Read(file));
-                review=$"{members.Count:N0} منتسب";save=()=>store.ImportStaff(members,file,revision);
+                kind="الملاك";
+                var (members,sourceBytes)=await InspectImport(()=>{
+                    using var source=File.Open(file,FileMode.Open,FileAccess.Read,FileShare.Read);
+                    return (StaffAccess.Read(file),source.Length);
+                });
+                review=$"{members.Count:N0} منتسب";save=()=>store.ImportStaff(members,file,revision,sourceBytes);
             }else if(extension==".zip"){
                 kind="مراجع الكتب";
                 var (bytes,count)=await InspectImport(()=>{if(new FileInfo(file).Length>10_000_000)throw new InvalidDataException("حزمة المراجع كبيرة جداً.");var raw=File.ReadAllBytes(file);return (raw,A.LetterReferencePack.ReadArchive(raw).Count);});

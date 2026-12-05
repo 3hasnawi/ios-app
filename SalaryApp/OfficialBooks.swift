@@ -44,12 +44,6 @@ nonisolated enum OfficialBookFiles {
     static func index(in directory: URL = root) -> URL {
         directory.appendingPathComponent("index.json")
     }
-    static func bytes() -> Int64 {
-        let files = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.fileSizeKey])) ?? []
-        return files.reduce(0) { sum, file in
-            sum + Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
-        }
-    }
     static func read(in directory: URL = root) throws -> [OfficialBook] {
         let url = index(in: directory)
         guard FileManager.default.fileExists(atPath: url.path) else { return [] }
