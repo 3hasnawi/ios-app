@@ -1307,7 +1307,7 @@ final class BackupManager {
                 if syncCompletion != nil {
                     for key in BackupFormat.settingsKeys where settings[key] == nil { UserDefaults.standard.removeObject(forKey: key) }
                 }
-                for key in [StaffInfo.sourceSizeKey, BackupFormat.approvalKey, BankCSVLibrary.key, LeaveRegister.key, SalaryTrust.settingsKey, "pendingTrustPayrollMonths", "pendingTrustPayrollStarted", ContractTransferArchive.key] where settings[key] == nil {
+                for key in [BackupFormat.approvalKey, BankCSVLibrary.key, LeaveRegister.key, SalaryTrust.settingsKey, "pendingTrustPayrollMonths", "pendingTrustPayrollStarted", ContractTransferArchive.key] where settings[key] == nil {
                     UserDefaults.standard.removeObject(forKey: key)
                 }
                 try BackupFormat.installSettings(settings)

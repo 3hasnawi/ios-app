@@ -250,6 +250,8 @@ import CoreGraphics
                        months[1]: BankManualAmounts(accumulatedLeave: 125, employeeRewards: 0, singleList: 75)]
         phone.set(try encoder.encode(amounts), forKey: "bankStatementManualAmounts")
         let day = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        phone.set(day, forKey: "staffImportedAt")
+        phone.set(["importedAt": day, "bytes": 190] as [String: Any], forKey: StaffInfo.sourceSizeKey)
         let movement = BankReconciliation.Movement(date: day, description: "تمويل تجريبي", amount: 750, direction: .credit, matched: true)
         var period = BankReconciliation.Period(month: months[0], start: day, end: day)
         period.movements = [movement]; period.confirmedAt = day
@@ -307,6 +309,10 @@ import CoreGraphics
         legacySettings["homePinnedWorkItems"] = try PropertyListSerialization.data(fromPropertyList: "health|bankStatement", format: .binary, options: 0)
         try BackupFormat.installSettings(legacySettings, in: pad, domain: padDomain)
         let reopened = UserDefaults(suiteName: padDomain)!
+        precondition((reopened.dictionary(forKey: StaffInfo.sourceSizeKey)?["bytes"] as? NSNumber)?.intValue == 190)
+        legacySettings.removeValue(forKey: StaffInfo.sourceSizeKey)
+        try BackupFormat.installSettings(legacySettings, in: pad, domain: padDomain)
+        precondition(pad.object(forKey: StaffInfo.sourceSizeKey) == nil)
         let restoredPeriod = try BankReconciliation.decode(reopened.data(forKey: BankReconciliation.settingsKey)!)
         let restoredManual = try JSONDecoder().decode([String: BankManualAmounts].self, from: reopened.data(forKey: "bankStatementManualAmounts")!)
         precondition(reopened.string(forKey: "bankStatementAccountName") == "جهة دافعة تجريبية" &&

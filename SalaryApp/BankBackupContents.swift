@@ -15,6 +15,9 @@ extension BackupFormat {
             let value = try PropertyListSerialization.propertyList(from: data, format: nil)
             defaults.set(value, forKey: key)
         }
+        if settings[StaffInfo.sourceSizeKey] == nil {
+            defaults.removeObject(forKey: StaffInfo.sourceSizeKey)
+        }
         defaults.synchronize()
         // Read the persistent domain, excluding any fallback registered by @AppStorage.
         if let domain {
