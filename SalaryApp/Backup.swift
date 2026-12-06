@@ -1206,6 +1206,7 @@ final class BackupManager {
     private var wifiSession: UUID?
     private var wifiInstallSession: UUID?
     private var wifiInstallProgress: ProgressSink?
+    @ObservationIgnored private var cancelWiFiStaging: (() -> Void)?
 
     func authorizeWiFi(_ session: UUID) throws {
         guard workSyncAvailable, !AppLock.shared.pendingForegroundCheck, !SharedModel.container.mainContext.hasChanges
@@ -1214,7 +1215,10 @@ final class BackupManager {
     }
 
     func endWiFi(_ session: UUID) {
-        if wifiSession == session { wifiSession = nil }
+        if wifiSession == session {
+            wifiSession = nil
+            cancelWiFiStaging?()
+        }
     }
 
     var workSyncAvailable: Bool { transferAvailable(for: nil) }
@@ -1295,13 +1299,16 @@ final class BackupManager {
                     let staging = pending.folder.appendingPathComponent("installation-" + id.uuidString, isDirectory: true)
                     let candidate: ModelContainer
                     do {
-                        let result = try await Task.detached(priority: .utility) {
+                        let preparation = Task.detached(priority: .utility) {
                             try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
                             let candidate = try SharedModel.makeDriveStore(at: storeURL)
                             let settings = try await BackupActor(modelContainer: candidate).restore(
                                 from: pending.folder, progress: sink, staging: staging)
                             return (candidate, settings)
-                        }.value
+                        }
+                        if wifiInstallSession != nil { cancelWiFiStaging = { preparation.cancel() } }
+                        defer { cancelWiFiStaging = nil }
+                        let result = try await preparation.value
                         candidate = result.0
                         settings = result.1
                         guard restoreSourceStamp == workSyncStamp, !container.mainContext.hasChanges,

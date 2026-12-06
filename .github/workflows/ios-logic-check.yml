@@ -49,6 +49,8 @@ jobs:
           xcrun --sdk iphoneos swiftc -typecheck -swift-version 5 -target arm64-apple-ios26.0 -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" SalaryApp/Localization.swift SalaryApp/OneDriveAuthorizationReply.swift SalaryApp/OneDriveTrialView.swift
       - name: Verify background download checkpoints and restore percentage
         run: python3 ci/drive_progress_test/run.py
+      - name: Check continued Wi-Fi transfer, restore and expiration
+        run: python3 ci/wifi_background_test/run.py
       - name: Persistent schema compatibility guard
         run: python3 ci/check_data_schema.py
       - name: Swift version

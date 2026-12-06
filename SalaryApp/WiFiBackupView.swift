@@ -178,6 +178,25 @@ final class WiFiTransfer {
         report(subtitle, fraction: value, overall: upload ? 0.5 + value * 0.49 : value * 0.5)
     }
 
+    // بعض المرفقات محمية بمفتاح لا يتيحه النظام أثناء القفل.
+    private func withProtectedFiles<T>(_ operation: () async throws -> T) async throws -> T {
+        do { return try await operation() }
+        catch {
+            try Task.checkCancellation()
+            guard !UIApplication.shared.isProtectedDataAvailable, !SharedModel.health.restartRequired,
+                  !RestoreSafety.pending else { throw error }
+            let unlocked = NotificationCenter.default.notifications(named: UIApplication.protectedDataDidBecomeAvailableNotification)
+            let message = tr("بانتظار فتح قفل الجهاز", "Waiting for device unlock")
+            status = message
+            systemTask?.updateTitle(stageTitle, subtitle: message)
+            if !UIApplication.shared.isProtectedDataAvailable {
+                for await _ in unlocked { break }
+            }
+            try Task.checkCancellation()
+            return try await operation()
+        }
+    }
+
     private func run(code: String?, send: Bool, id: UUID, expected: String) async {
         var success = false
         var exported: URL?
@@ -204,7 +223,9 @@ final class WiFiTransfer {
             if let code {
                 if send {
                     let sink = beginPhase(.preparing, tr("تجهيز النسخة", "Preparing backup"), from: 0, to: 0.5)
-                    exported = try await store.workSyncExport(wifi: id, progress: sink)
+                    let file = try await withProtectedFiles { try await self.store.workSyncExport(wifi: id, progress: sink) }
+                    exported = file
+                    try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: file.path)
                     guard store.workSyncStamp == expected else { throw BackupError.sourceChanged }
                 } else {
                     try? FileManager.default.removeItem(at: part)
@@ -224,15 +245,17 @@ final class WiFiTransfer {
             }
             try Task.checkCancellation()
             if !send {
-                let checked = beginPhase(.checking, tr("فحص النسخة", "Verifying backup"), from: 0.5, to: 0.65)
-                let folder = try await store.workSyncValidate(received, progress: checked)
-                defer { try? FileManager.default.removeItem(at: folder) }
-                try Task.checkCancellation()
-                guard store.workSyncStamp == expected, !SharedModel.container.mainContext.hasChanges else {
-                    throw BackupError.sourceChanged
+                try await withProtectedFiles {
+                    let checked = self.beginPhase(.checking, tr("فحص النسخة", "Verifying backup"), from: 0.5, to: 0.65)
+                    let folder = try await self.store.workSyncValidate(self.received, progress: checked)
+                    defer { try? FileManager.default.removeItem(at: folder) }
+                    try Task.checkCancellation()
+                    guard self.store.workSyncStamp == expected, !SharedModel.container.mainContext.hasChanges else {
+                        throw BackupError.sourceChanged
+                    }
+                    let installing = self.beginPhase(.restoring, tr("استرجاع البيانات", "Restoring data"), from: 0.65, to: 0.99)
+                    _ = try await self.store.workSyncApply(folder, expected: expected, wifi: id, progress: installing)
                 }
-                let installing = beginPhase(.restoring, tr("استرجاع البيانات", "Restoring data"), from: 0.65, to: 0.99)
-                _ = try await store.workSyncApply(folder, expected: expected, wifi: id, progress: installing)
                 try FileManager.default.removeItem(at: received)
             }
             phase = .finished
@@ -246,8 +269,16 @@ final class WiFiTransfer {
                     ? tr("النسخة محفوظة. تغيّرت البيانات على الآيفون، راجعها قبل تأكيد الاستيراد.", "Backup retained. Local data changed. Review before confirming the import.")
                     : error.localizedDescription
             }
-            systemTask?.updateTitle(stageTitle, subtitle: status)
+            systemTask?.updateTitle(stageTitle, subtitle: pending ? tr("النسخة محفوظة للمراجعة", "Backup retained for review") : tr("توقفت العملية", "Transfer stopped"))
         }
+    }
+
+    func receiptDetails() async -> String {
+        let file = received
+        guard let sizes = try? await Task.detached(priority: .utility, operation: { try BackupSizes.read(file) }).value else { return "" }
+        return [sizes.createdAt?.formatted(date: .abbreviated, time: .shortened),
+                ByteCountFormatter.string(fromByteCount: sizes.total, countStyle: .file)]
+            .compactMap { $0 }.joined(separator: " · ") + "\n"
     }
 
     func discard() {
@@ -268,6 +299,7 @@ struct WiFiBackupView: View {
     @State private var invite: String?
     @State private var confirming = false
     @State private var deleting = false
+    @State private var reviewDetails = ""
     private var foreground: Bool { (hostingPhase ?? scenePhase) == .active }
 
     var body: some View {
@@ -280,7 +312,13 @@ struct WiFiBackupView: View {
                 if transfer.active {
                     ProgressView(value: transfer.fraction)
                 } else if transfer.pending {
-                    Button(tr("استيراد النسخة المستلمة", "Import received backup")) { invite = nil; confirming = true }
+                    Button(tr("استيراد النسخة المستلمة", "Import received backup")) {
+                        Task {
+                            reviewDetails = await transfer.receiptDetails()
+                            invite = nil
+                            confirming = true
+                        }
+                    }
                     Button(tr("حذف النسخة المستلمة", "Discard received backup"), role: .destructive) { deleting = true }
                 } else {
                     Button(tr("مسح رمز QR", "Scan QR code")) { Task { await enableCamera() } }
@@ -296,7 +334,7 @@ struct WiFiBackupView: View {
             Button(tr("استيراد", "Restore"), role: .destructive) { transfer.start(code: invite, send: false); invite = nil }
             Button(tr("إلغاء", "Cancel"), role: .cancel) { invite = nil }
         } message: {
-            Text(tr("بعد التحقق، ستستبدل النسخة بيانات الآيفون. إذا تغيّرت بياناتك أثناء النقل سيُطلب تأكيدك مجددًا.",
+            Text(reviewDetails + tr("بعد التحقق، ستستبدل النسخة بيانات الآيفون. إذا تغيّرت بياناتك أثناء النقل سيُطلب تأكيدك مجددًا.",
                     "After verification the backup will replace the data on this iPhone. If local data changes, you will be asked again."))
         }
         .alert(tr("حذف النسخة المستلمة؟", "Discard received backup?"), isPresented: $deleting) {
@@ -315,6 +353,7 @@ struct WiFiBackupView: View {
             cameraMessage = tr("اختر الرفع على أحد الجهازين والاستيراد على الآخر.", "Select upload on one device and import on the other.")
             return
         }
+        reviewDetails = ""
         if send { transfer.start(code: value, send: true) }
         else { invite = value; confirming = true }
     }
