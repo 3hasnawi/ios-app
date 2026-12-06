@@ -30,6 +30,10 @@ nonisolated enum EntityDeductionPDF {
         }
     }
 
+    private static func isAccountIdentifier(_ column: Int, in sheet: ReportSheet) -> Bool {
+        sheet.accountZeroLayout && (column == 4 || column == 7)
+    }
+
     private static func invalid(_ message: String) -> NSError {
         NSError(domain: "EntityDeductionPDF", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
     }
@@ -143,7 +147,7 @@ nonisolated enum EntityDeductionPDF {
                 let column = sheet.columns[c]
                 let value: String = switch column.kind { case .serial: String(index + 1); case .amount: money(sheet.amounts[index]); case .text: row[c] }
                 let font = dataFont(column, sheet: sheet)
-                let count = try lines(value, width: widths[c] - 8, font: font)
+                let count = isAccountIdentifier(c, in: sheet) ? 1 : try lines(value, width: widths[c] - 8, font: font)
                 if column.kind != .text && count > 1 { throw invalid("مبلغ أو تسلسل لا يتسع في الكشف؛ صدّر Excel.") }
                 height = max(height, ceil(CGFloat(count) * font.lineHeight))
             }
@@ -255,6 +259,24 @@ nonisolated enum EntityDeductionPDF {
         } }
     }
 
+    private static func drawIdentifier(_ value: String, in rect: CGRect, font: UIFont, context: CGContext) {
+        guard !value.isEmpty else { return }
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: value, attributes: [
+            .font: font, NSAttributedString.Key(kCTForegroundColorAttributeName as String): UIColor.black.cgColor
+        ]))
+        let width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+        guard width > 0 else { return }
+        let scale = min(1, rect.width / width)
+        context.saveGState()
+        context.translateBy(x: rect.maxX - width * scale, y: rect.midY - font.lineHeight / 2 + font.ascender)
+        context.scaleBy(x: scale, y: -1)
+        context.textMatrix = .identity
+        context.textPosition = .zero
+        CTLineDraw(line, context)
+        context.restoreGState()
+        context.textMatrix = .identity
+    }
+
     static func renderBlock(_ sheet: ReportSheet, layout: Layout, range: Range<Int>,
                             top: CGFloat, in context: UIGraphicsPDFRendererContext) {
         let page = layout.page
@@ -287,7 +309,14 @@ nonisolated enum EntityDeductionPDF {
                 switch sheet.columns[c].kind {
                 case .serial: text(String(index + 1), rect, dataFont(sheet.columns[c], sheet: sheet))
                 case .amount: text(money(sheet.amounts[index]), rect, dataFont(sheet.columns[c], sheet: sheet))
-                case .text: text(sheet.rows[index][c], rect, dataFont(sheet.columns[c], sheet: sheet), .black, .right, wrap: true)
+                case .text:
+                    let value = sheet.rows[index][c]
+                    let font = dataFont(sheet.columns[c], sheet: sheet)
+                    if isAccountIdentifier(c, in: sheet) {
+                        drawIdentifier(value, in: rect.insetBy(dx: 2, dy: 0), font: font, context: cg)
+                    } else {
+                        text(value, rect, font, .black, .right, wrap: true)
+                    }
                 }
             }
             y += height

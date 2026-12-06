@@ -72,7 +72,10 @@ with tempfile.TemporaryDirectory(prefix="salary-report-layout-") as temp:
         (directory / "UIKitPreviewStubs.swift").write_text((root / "ci/report_layout_test/UIKitPreviewStubs.swift").read_text())
         decor = (root / "SalaryApp/PDFDecor.swift").read_text().replace("import UIKit", "import AppKit").replace("nonisolated ", "")
         (directory / "Decor.swift").write_text(decor)
-        extra = ["UIKitPreviewStubs.swift", "Decor.swift"]
+        model = (root / "SalaryApp/AccountZeroForm.swift").read_text().replace("nonisolated ", "")
+        report_source = (root / "SalaryApp/AccountZeroReport.swift").read_text()
+        (directory / "AccountZero.swift").write_text(model + "\nextension AccountZeroForm {\n" + report_source[report_source.index("    func report()"):])
+        extra = ["UIKitPreviewStubs.swift", "Decor.swift", "AccountZero.swift"]
         arguments = [str(options.preview_dir.resolve())]
     (directory / "main.swift").write_text(main)
     subprocess.run(["swiftc", "Stubs.swift", "Widths.swift", "TableStyle.swift", "Entity.swift", "Health.swift", *extra, "main.swift", "-o", "layout-test"], cwd=directory, check=True)

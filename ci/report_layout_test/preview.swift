@@ -64,3 +64,24 @@ let groupedPDF = PDFDocument(url: groupedURL)!
 precondition(groupedPDF.pageCount == 1)
 let printedText = groupedPDF.string ?? ""
 precondition(printedText.contains("123") && !printedText.contains("المجموع العام"))
+
+// Read the actual PDF text in each identifier cell, including leading zeros.
+let account = "000000000000123"
+let iban = "IQ00TEST000000000000456"
+var accountRow = Array(repeating: "", count: AccountZeroForm.fields.count)
+accountRow[4] = account
+accountRow[7] = iban
+let zeroSheet = AccountZeroForm(title: "دائرة تجريبية", month: "آذار 2027", accounts: [accountRow]).report()
+try exportPreview(zeroSheet, stem: "account-zero-identifiers")
+let zeroLayout = try EntityDeductionPDF.prepare(zeroSheet)
+let zeroDocument = PDFDocument(url: previewDirectory.appendingPathComponent("account-zero-identifiers.pdf"))!
+let zeroPage = zeroDocument.page(at: 0)!
+for (column, expected) in [(4, account), (7, iban)] {
+    let expectedCell = CGRect(x: zeroLayout.positions[column],
+                              y: zeroLayout.page.height - 28 - zeroLayout.headerHeight - zeroLayout.titleHeight
+                                  - zeroLayout.columnsHeight - zeroLayout.rowHeights[0],
+                              width: zeroLayout.widths[column], height: zeroLayout.rowHeights[0])
+    let match = zeroPage.selection(for: expectedCell.insetBy(dx: 0.5, dy: 0.5))
+    precondition(match?.string == expected && match?.selectionsByLine().count == 1,
+                 "Account identifier in column \(column) should print completely on one line")
+}
