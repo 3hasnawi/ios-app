@@ -446,7 +446,14 @@ public partial class MainWindow : Window
         var scan=ButtonFor("مسح كتاب بالسكنر",()=>Guard(()=>{
             if(ArchiveScanner.Scan(this) is {} pdf)ArchiveSigned("كتاب موقّع",()=>pdf);
         }),FluentIcons.Scan);scan.IsEnabled=add.IsEnabled;
-        var top=Column(HomeHeading("أرشيف الكتب",Bar(add,scan)),FilterBar(("بحث في بيانات الكتاب ونص صفحاته",searchBook,1),("شهر الكتاب",picker,.45)));
+        picker.MinWidth=140;
+        picker.MaxWidth=190;
+        foreach(var action in new[]{add,scan}){
+            action.MinHeight=30;
+            action.Padding=new Thickness(9,3,9,3);
+        }
+        var top=FilterBar(("بحث في بيانات الكتاب ونص صفحاته",searchBook,1),("شهر الكتاب",picker,0),
+                          ("",add,0),("",scan,0));
         DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
         var list=GridView(("اسم الكتاب","Title",2.3),("رقم الكتاب","Number",1),("الجهة","Agency",1.5),("الشهر","Month",1),("الصفحات","Pages",.6),("الصفحة المطابقة","MatchPage",.8),("من نص الصفحة","Snippet",2));
         async Task EditBook(ArchivedBook book){
@@ -1304,6 +1311,18 @@ public partial class MainWindow : Window
                         CanvasArea.MaxWidth=available;UpdateLayout();
                         foreach(var row in rows){
                             var inputs=row is BatchToolbarGrid ? Controls<Control>(row.Children[0]).Where(c=>c is ComboBox or DatePicker) : row.Children.OfType<StackPanel>().SelectMany(field=>field.Children.OfType<Control>());
+                            if(name==ArchiveName){
+                                var actions=row.Children.OfType<Button>().ToArray();
+                                if(!actions.Select(AutomationProperties.GetName).SequenceEqual(new[]{"إضافة كتاب","مسح كتاب بالسكنر"}))
+                                    throw new InvalidDataException("يجب عرض أوامر الأرشيف مع البحث والشهر في الشريط نفسه.");
+                                var search=inputs.OfType<TextBox>().Single();
+                                var month=inputs.OfType<ComboBox>().Single();
+                                var fields=new FrameworkElement[]{search,month,actions[0],actions[1]};
+                                var layout=fields.Select(c=>c.TransformToAncestor(row).TransformBounds(new Rect(c.RenderSize))).OrderBy(r=>r.Left).ToArray();
+                                if(search.ActualWidth<90 || layout[0].Left<0 || layout[^1].Right>row.ActualWidth+1 ||
+                                    layout.Zip(layout.Skip(1),(a,b)=>a.Right>b.Left+1 || Math.Min(a.Bottom,b.Bottom)<=Math.Max(a.Top,b.Top)).Any(invalid=>invalid))
+                                    throw new InvalidDataException("تزاحمت حقول شريط الأرشيف أو أوامره.");
+                            }
                             if(grid!=null && page==AgencyPage){
                                 var ledgerFields=inputs.ToArray();
                                 if(ledgerFields.Length!=4 || ledgerFields.Any(c=>Math.Abs(c.ActualHeight-38)>1))
