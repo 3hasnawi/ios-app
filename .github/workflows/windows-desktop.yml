@@ -81,7 +81,7 @@ jobs:
           Write-Host "Installer: $bytes bytes"
           "version=$version" >> $env:GITHUB_OUTPUT
           $shortcutFolders = [Environment]::GetFolderPath('DesktopDirectory'), [Environment]::GetFolderPath('Programs')
-          $shell = New-Object -ComObject WScript.Shell
+          $shell = New-Object -ComObject Shell.Application
           foreach ($pass in 1,2) {
             $log = "$env:RUNNER_TEMP\setup-$pass.log"
             $tasks = if ($pass -eq 1) { "/TASKS=desktopicon" } else { "" }
@@ -90,8 +90,14 @@ jobs:
             foreach ($folder in $shortcutFolders) {
               $link = Join-Path $folder 'محاسبي.lnk'
               $legacy = Join-Path $folder 'Anbar Payroll.lnk'
-              if (!(Test-Path -LiteralPath $link) -or $shell.CreateShortcut($link).TargetPath -ne "$env:RUNNER_TEMP\installed\AnbarPayroll.exe") {
-                throw "Missing or incorrect application shortcut in $folder"
+              if (!(Test-Path -LiteralPath $link)) {
+                Select-String -LiteralPath $log -Pattern 'shortcut|icon|AnbarPayroll.exe'
+                throw "Missing shortcut on installation pass $pass in $folder"
+              }
+              $item = $shell.NameSpace($folder).ParseName([IO.Path]::GetFileName($link))
+              $target = $item.GetLink.Path
+              if ($target -ne (Join-Path $env:RUNNER_TEMP 'installed\AnbarPayroll.exe')) {
+                throw "Incorrect target '$target' on installation pass $pass for $link"
               }
               if ($pass -eq 1) { Move-Item -LiteralPath $link -Destination $legacy }
               elseif (Test-Path -LiteralPath $legacy) { throw "Legacy shortcut remained after update in $folder" }
