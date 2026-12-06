@@ -69,6 +69,24 @@ internal static class InterfaceChecks
             Require(action.Template.FindName("MenuCheck", action) is CenteredIcon { Visibility: Visibility.Visible }, "Checked menu action lost its indicator");
             menu.IsOpen = false;
 
+            var preview=new Button();
+            buttons.Children.Add(preview);
+            var opened=new List<string>();
+            combo.ItemsSource=new[]{"جهة أ","جهة ب"};
+            preview.Click+=(_,_)=>opened.Add((string)combo.SelectedItem);
+            PrintPreviewShortcut.Enable(preview,"معاينة الكشف");
+            owner.UpdateLayout();
+            combo.SelectedIndex=0;
+            Require(PrintPreviewShortcut.TryOpen(owner) && opened.Single()=="جهة أ","Preview shortcut did not use the active selection");
+            combo.SelectedIndex=1;
+            Require(PrintPreviewShortcut.TryOpen(owner) && opened.Last()=="جهة ب","Preview shortcut used a stale selection");
+            Require(PrintPreviewShortcut.TryOpen(owner,true) && opened.Count==2,"Repeated shortcut opened a duplicate preview");
+            preview.IsEnabled=false;
+            Require(!PrintPreviewShortcut.TryOpen(owner),"Disabled preview was invoked");
+            preview.IsEnabled=true;preview.Visibility=Visibility.Collapsed;
+            Require(!PrintPreviewShortcut.TryOpen(owner),"Hidden preview was invoked");
+            buttons.Children.Remove(preview);
+
             foreach (var answer in new string?[] {null, "لا", "نعم"}) {
                 app.Dispatcher.InvokeAsync(() => {
                     var dialog = app.Windows.OfType<Window>().Single(w => w.Owner == owner);

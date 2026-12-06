@@ -63,6 +63,7 @@ public partial class MainWindow
                 var grid=ProfileGrid(("الشهر","Month",1),("جهة التنفيذ","Agency",1.3),("المبلغ","Value",.7),("رقم وتاريخ الإضبارة","Reference",1.4));
                 grid.ItemsSource=deductions;
                 var preview=ButtonFor("كشف استقطاعات المنتسب",()=>Guard(()=>OpenEmployee(grid.SelectedItem as Deduction??deductions[0],Window.GetWindow(grid),deductions)),FluentIcons.Eye);
+                PrintPreviewShortcut.Enable(preview);
                 var pane=new DockPanel();DockPanel.SetDock(preview,Dock.Top);pane.Children.Add(preview);pane.Children.Add(grid);
                 Tab("الاستقطاعات",pane);
             }

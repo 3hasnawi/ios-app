@@ -481,6 +481,9 @@ public partial class MainWindow : Window
             }catch(Exception ex){if(list.IsLoaded)Error(ex);}
             finally{opening=false;}
         }
+        PrintPreviewShortcut.Enable(list,"معاينة الكتاب المحدد",()=>{
+            if(list.SelectedItem is ArchivedBook book)_=PreviewBook(book);
+        },()=>!opening && list.SelectedItem is ArchivedBook);
         void ShowBookMenu(ArchivedBook book,ContextMenu menu){
             if(revision==null)return;
             var edit=new MenuItem{Header="تعديل",Icon=Glyph(FluentIcons.Edit)};
@@ -1314,11 +1317,12 @@ public partial class MainWindow : Window
                             var inputs=row is BatchToolbarGrid ? Controls<Control>(row.Children[0]).Where(c=>c is ComboBox or DatePicker) : row.Children.OfType<StackPanel>().SelectMany(field=>field.Children.OfType<Control>());
                             if(name==ArchiveName){
                                 var actions=row.Children.OfType<Button>().ToArray();
-                                if(!actions.Select(AutomationProperties.GetName).SequenceEqual(new[]{"إضافة كتاب","مسح كتاب بالسكنر"}))
+                                var actionNames=actions.Select(AutomationProperties.GetName).ToHashSet();
+                                if(!actionNames.IsSupersetOf(new[]{"إضافة كتاب","مسح كتاب بالسكنر"}))
                                     throw new InvalidDataException("يجب عرض أوامر الأرشيف مع البحث والشهر في الشريط نفسه.");
                                 var search=inputs.OfType<TextBox>().Single();
                                 var month=inputs.OfType<ComboBox>().Single();
-                                var fields=new FrameworkElement[]{search,month,actions[0],actions[1]};
+                                var fields=new FrameworkElement[]{search,month}.Concat(actions);
                                 var layout=fields.Select(c=>c.TransformToAncestor(row).TransformBounds(new Rect(c.RenderSize))).OrderBy(r=>r.Left).ToArray();
                                 if(Math.Abs(search.ActualWidth-180)>1 || layout[0].Left<0 || layout[^1].Right>row.ActualWidth+1 ||
                                     layout.Zip(layout.Skip(1),(a,b)=>a.Right>b.Left+1 || Math.Min(a.Bottom,b.Bottom)<=Math.Max(a.Top,b.Top)).Any(invalid=>invalid))
@@ -1432,6 +1436,9 @@ public partial class MainWindow : Window
         UpdateLayout();CaptureWindow((FrameworkElement)Content,"account-directory");
         ShowPage(DeductionsName);
         agency!.SelectedItem=sample.Agency;debounce.Stop();await LoadGrid();
+        if(export!.IsEnabled)await CheckPreview(open:()=>{
+            if(!PrintPreviewShortcut.TryOpen(this))throw new InvalidDataException("تعذّر فتح معاينة الاستقطاعات المحددة بالاختصار.");
+        },expectExcel:true);
         double savedWidth=Width,savedHeight=Height;
         try{
             Width=820;Height=560;UpdateLayout();

@@ -54,6 +54,7 @@ public partial class MainWindow
         if(review!=null)agency.SelectedItem=review.Agency;
 
         export=HomeAction("معاينة",()=>_=EntityReport(),FluentIcons.Eye,true);
+        PrintPreviewShortcut.Enable(export);
         export.IsEnabled=false;
         var tools=new Grid();
         AutomationProperties.SetAutomationId(tools,"ReportFilterRow");
@@ -273,6 +274,7 @@ public partial class MainWindow
         var dialog=new Window{Owner=owner??this,Title="كشف استقطاع منتسب",FlowDirection=FlowDirection.RightToLeft,Width=Math.Min(800,SystemParameters.WorkArea.Width*.94),
             SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var preview=ButtonFor("معاينة الكشف",()=>dialog.DialogResult=true,FluentIcons.Eye,true);
+        PrintPreviewShortcut.Enable(preview);
         string Reference()=>refs.SelectedIndex>0?(string)refs.SelectedItem:"";
         void SetPeriods(){
             var keys=Statement.EmployeeRows(records,row.Name,entities.SelectedItem as string??"",Reference())

@@ -34,6 +34,7 @@ public partial class App : Application
         base.OnStartup(e);
         InterfaceMotion.Register(this);
         FieldCopy.Register();
+        EventManager.RegisterClassHandler(typeof(Window),Keyboard.PreviewKeyDownEvent,new KeyEventHandler(PrintPreviewShortcut.Handle));
         EventManager.RegisterClassHandler(typeof(Window),Keyboard.KeyDownEvent,new KeyEventHandler(AnbarPayroll.Desktop.MainWindow.QuickBackupShortcut));
         EventManager.RegisterClassHandler(typeof(Window),FrameworkElement.LoadedEvent,new RoutedEventHandler(WindowPlacement.OnLoaded));
         EventManager.RegisterClassHandler(typeof(System.Windows.Controls.TextBox),System.Windows.Controls.TextBox.TextChangedEvent,

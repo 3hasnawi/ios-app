@@ -72,7 +72,7 @@ public partial class MainWindow
                 button.IsEnabled = true;
             }
         };
-        return button;
+        return PrintPreviewShortcut.Enable(button,caption=="معاينة الكشف"?title:caption);
     }
     async Task ShowPreparedPreview(FrameworkElement anchor,string title,Func<Task<byte[]>> prepare,Func<bool>? current,Func<byte[]>? excel=null,bool archiveCopy=false,Action<ReportWindow>? configurePreview=null)
     {
@@ -329,7 +329,7 @@ public partial class MainWindow
             var report=await Task.Run(()=>WorkReports.Command(snapshot,month));
             if(page!=key||revision!=store.Active||(SelectedMonth?.Name??"")!=month)return;
             var panel=new DockPanel();
-            var reportBar=Bar(Text(month,18,true),ButtonFor("معاينة الكشف",()=>new ReportWindow(report){Owner=this}.ShowDialog(),FluentIcons.Eye,true));
+            var reportBar=Bar(Text(month,18,true),PrintPreviewShortcut.Enable(ButtonFor("معاينة الكشف",()=>new ReportWindow(report){Owner=this}.ShowDialog(),FluentIcons.Eye,true)));
             DockPanel.SetDock(reportBar,Dock.Top);panel.Children.Add(reportBar);
             var tabs=new TabControl();
             foreach(var sheet in report.Sheets){

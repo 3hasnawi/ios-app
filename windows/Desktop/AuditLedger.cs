@@ -73,6 +73,7 @@ public partial class MainWindow
             var sheet = new Sheet(AuditName, title, ["المنتسب", "الحالة", "التفاصيل", "الفرق (د.ع)"], rows, 3, 0, ShowTotal: false);
             new ReportWindow(new Statement(ReportHeader(), [sheet])) { Owner = this }.ShowDialog();
         }), FluentIcons.Eye, primary: true);
+        PrintPreviewShortcut.Enable(preview);
 
         var comparison = Text(result.ComparisonNote ?? ("شهر المقارنة · " + result.PreviousMonth), 13);
         comparison.SetResourceReference(TextBlock.ForegroundProperty, "DeskDim");

@@ -82,6 +82,9 @@ public partial class MainWindow
         }
         var rowStyle=new Style(typeof(DataGridRow),table.RowStyle??(Style?)table.TryFindResource(typeof(DataGridRow)));
         rowStyle.Setters.Add(new Setter(ContextMenuProperty,menu));table.RowStyle=rowStyle;
+        PrintPreviewShortcut.Enable(table,"معاينة الكتاب المحدد",()=>{
+            if(table.SelectedItem is A.LetterTemplate book)_=Preview(book);
+        },()=>table.SelectedItem is A.LetterTemplate);
         table.MouseDoubleClick+=(_,e)=>{
             if(DeskOptionsButton.ContainsHit(e.OriginalSource) || e.ChangedButton!=System.Windows.Input.MouseButton.Left || e.OriginalSource is not DependencyObject hit ||
                 ItemsControl.ContainerFromElement(table,hit) is not DataGridRow {Item:A.LetterTemplate book})return;

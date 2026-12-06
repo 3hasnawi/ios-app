@@ -31,6 +31,7 @@ public partial class MainWindow
             var report=GroupAgencyReport.StatementFor(A.ReportSheet.HeaderFor(data.Source),title,Selection());
             new ReportWindow(report){Owner=this}.ShowDialog();
         }),FluentIcons.Eye,true);
+        PrintPreviewShortcut.Enable(preview);
         var toolbar=FilterBar(("كتاب المجموعة",book,1.45),("الدفعة",portion,1),("",preview,0));
         var root=new DockPanel();
         DockPanel.SetDock(toolbar,Dock.Top);root.Children.Add(toolbar);

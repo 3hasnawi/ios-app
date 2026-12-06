@@ -310,6 +310,10 @@ public partial class MainWindow
             if(branch){
                 var list=branchBooks.Value.Select(book=>BookRow(book,s,month,batch,originals,hasPayroll,bank,items)).ToArray();
                 table.ItemsSource=list;
+                IndividualBook? SelectedBook()=>(table.SelectedItem as TransferRow)?.Book is {NeedsLink:false,Id:not "entry_only"} book?book:null;
+                PrintPreviewShortcut.Enable(table,"معاينة الكتاب المحدد",()=>{
+                    if(SelectedBook() is {} book)Guard(()=>PreviewBook(book));
+                },()=>SelectedBook()!=null);
                 System.Windows.Automation.AutomationProperties.SetName(table,"كتب فردية");
                 info.Text="عدد الجهات والكتب　"+list.Length+"　·　مجموع مبالغ المجموعة　"+Arabic.Money(list.Sum(row=>row.Value??0));
                 var withoutAmount=list.Count(row=>row.Value==null);
@@ -491,6 +495,7 @@ public partial class MainWindow
                         source=await SaveEditedLetter(source,month,id,render:Render)??source;
                     });
                 });
+                PrintPreviewShortcut.Enable(preview);
                 preview.IsEnabled=rows.Length>0;TransferIcons.Children.Add(preview);
             }
         }

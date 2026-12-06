@@ -40,6 +40,7 @@ public partial class MainWindow
             }
             Statement? report=null;
             var preview=ButtonFor("معاينة الكشف",()=>{if(report!=null)new ReportWindow(report){Owner=this}.ShowDialog();},FluentIcons.Eye,true);
+            PrintPreviewShortcut.Enable(preview);
             var import=ButtonFor("استيراد السجل السابق",async ()=>{
                 var file=new OpenFileDialog{Filter="Excel (*.xlsx)|*.xlsx"};
                 if(file.ShowDialog(this)!=true)return;

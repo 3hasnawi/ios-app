@@ -42,8 +42,9 @@ jobs:
         if: inputs.backup_exchange_only != true
         timeout-minutes: 2
         run: dotnet run --project windows/DeviceLockChecks/DeviceLockChecks.csproj
-      - name: Render a fictional payslip and verify scanned PDF pages
-        if: inputs.backup_exchange_only != true
+      - name: Check print preview shortcuts and render a fictional payslip
+        id: documents
+        if: ${{ !cancelled() && inputs.backup_exchange_only != true }}
         run: dotnet run --project windows/DocumentChecks -- "$env:RUNNER_TEMP/refund-pdfs"
       - name: Verify accounting cycles and export the same inputs for Apple
         if: inputs.backup_exchange_only != true
@@ -68,7 +69,7 @@ jobs:
       - name: Export fictional payroll and edited preferences
         run: dotnet run --project windows/Checks/Payroll.Checks.csproj -- --write-preference-archive "$env:RUNNER_TEMP/windows.zip"
       - uses: actions/upload-artifact@v4
-        if: inputs.backup_exchange_only != true
+        if: ${{ !cancelled() && steps.documents.outcome == 'success' }}
         with:
           name: refund-letter-examples
           path: ${{ runner.temp }}/refund-pdfs
@@ -114,7 +115,7 @@ jobs:
           python3 ci/employee_refund_test/run.py
           python3 ci/report_layout_test/run.py --preview-dir "$RUNNER_TEMP/apple-pages"
       - uses: actions/download-artifact@v4
-        if: inputs.backup_exchange_only != true
+        if: ${{ !cancelled() && steps.documents.outcome == 'success' }}
         with:
           name: refund-letter-examples
           path: ${{ runner.temp }}/print-samples
