@@ -1,13 +1,13 @@
 {
-  "name": "تطبيق الرواتب",
+  "name": "محاسبي",
   "subtitle": "تطبيق الرواتب والتقارير المحاسبية",
-  "description": "المصدر الرسمي لإصدارات تطبيق الرواتب.",
+  "description": "المصدر الرسمي لإصدارات تطبيق محاسبي.",
   "iconURL": "https://raw.githubusercontent.com/3hasnawi/ios-app/main/SalaryApp/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
   "website": "https://github.com/3hasnawi/ios-app",
   "tintColor": "#173A46",
   "apps": [
     {
-      "name": "الرواتب",
+      "name": "محاسبي",
       "bundleIdentifier": "com.example.SalaryApp",
       "developerName": "3hasnawi",
       "subtitle": "الرواتب والتقارير المحاسبية",
@@ -16,6 +16,15 @@
       "tintColor": "#173A46",
       "category": "utilities",
       "versions": [
+        {
+          "version": "5.3",
+          "buildVersion": "194",
+          "marketingVersion": "5.3",
+          "date": "2026-12-06T21:52:02+00:00",
+          "downloadURL": "https://github.com/3hasnawi/ios-app/releases/download/build-194/SalaryApp.ipa",
+          "size": 18368488,
+          "minOSVersion": "26.0"
+        },
         {
           "version": "5.2",
           "buildVersion": "193",
@@ -1146,7 +1155,7 @@
         "entitlements": [],
         "privacy": {
           "NSCameraUsageDescription": "يُستخدم الماسح الضوئي لتصوير الكتب الرسمية ومسح رمز اقتران الحاسبة عند نقل النسخ.",
-          "NSFaceIDUsageDescription": "يُستخدم Face ID لقفل تطبيق الرواتب وحماية بيانات الموظفين.",
+          "NSFaceIDUsageDescription": "يُستخدم Face ID لقفل تطبيق محاسبي وحماية بيانات الموظفين.",
           "NSLocalNetworkUsageDescription": "يُستخدم الاتصال بالشبكة المحلية لتبادل النسخ الاحتياطية مع الحاسبة على شبكة الواي فاي المحلية."
         }
       }
