@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 
 func tr(_ ar: String, _ en: String) -> String { ar }
 
@@ -77,3 +78,42 @@ func verifySavedDataSizes() throws {
 }
 try verifySavedDataSizes()
 print("Measured storage, staff replacement, legacy import and deletion passed")
+
+func verifyStorageBreakdown() throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? fm.removeItem(at: root) }
+    let library = root.appendingPathComponent("Library")
+    let documents = root.appendingPathComponent("Documents")
+    let support = library.appendingPathComponent("Application Support")
+    let archive = support.appendingPathComponent("OfficialBooks")
+    let refunds = support.appendingPathComponent("EmployeeRefunds/v1")
+    for (directory, byteCount) in [(archive, 100), (refunds.appendingPathComponent("history"), 30),
+                                   (library.appendingPathComponent("Preferences"), 16), (library.appendingPathComponent("Caches"), 20),
+                                   (documents, 90), (support, 8)] {
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data(repeating: 0, count: byteCount).write(to: directory.appendingPathComponent("data"))
+    }
+    let store = support.appendingPathComponent("default.store")
+    var db: OpaquePointer?
+    precondition(sqlite3_open(store.path, &db) == SQLITE_OK)
+    defer { sqlite3_close(db) }
+    func run(_ sql: String) { precondition(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK) }
+    run("PRAGMA page_size=4096; PRAGMA auto_vacuum=FULL; PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0")
+    run("CREATE TABLE ZPAYROLLMONTH(month); CREATE TABLE ZEMPLOYEE(name); CREATE TABLE ZDEDUCTION(value); CREATE TABLE ZSTAFFMEMBER(details); CREATE TABLE ZEXECUTIONACCOUNT(account); CREATE TABLE metadata(value)")
+    run("INSERT INTO ZEMPLOYEE VALUES(zeroblob(20000)); CREATE INDEX employee_idx ON ZEMPLOYEE(name); INSERT INTO ZSTAFFMEMBER VALUES(zeroblob(80000))")
+    let first = try StorageTableUsage.read(store, useDBStat: false)
+    precondition(first.payroll >= 40000 && first.staff >= 80000 && first.deductions == 4096 && first.accounts == 4096)
+    run("INSERT INTO ZDEDUCTION VALUES(zeroblob(40000))")
+    let expected = try StorageTableUsage.read(store, useDBStat: false)
+    precondition(expected.deductions > first.deductions && expected.staff == first.staff && expected.payroll == first.payroll)
+    let usage = try SavedDataStorage(databaseURL: store, archiveURL: archive, refundsURL: refunds, library: library,
+                                     documents: documents, measureTables: true)
+    precondition(usage.tables?.deductions == expected.deductions && usage.tables?.payroll == expected.payroll && usage.tables?.staff == expected.staff)
+    precondition(usage.tables!.total <= usage.database && usage.archive == 100 && usage.refunds == 30)
+    precondition(usage.preferences == 16 && usage.caches == 20 && usage.other == 98)
+    precondition(usage.total == usage.database + 264)
+    run("INSERT INTO ZSTAFFMEMBER VALUES(zeroblob(2000))")
+}
+try verifyStorageBreakdown()
+print("Measured table and index pages, WAL, private-clone fallback and local files without double counting")

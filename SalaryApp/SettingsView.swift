@@ -228,6 +228,7 @@ struct SavedDataView: View {
     @State private var bookStore = OfficialBookStore.shared
     @State private var confirmStaffDelete = false
     @State private var storage: SavedDataStorage?
+    @State private var measurementFailed = false
     @Environment(\.modelContext) private var context
     @State private var recentCount = RecentSearches.items.count
     @State private var confirmClearRecents = false
@@ -291,9 +292,16 @@ struct SavedDataView: View {
         .navigationTitle(tr("البيانات المحفوظة", "Saved data"))
         .navigationBarTitleDisplayMode(.inline)
         .task(id: "\(months.count)-\(importState.version)-\(bookStore.revision)") {
-            let measured = await Self.measureStorage(of: context.container)
-            if !Task.isCancelled { storage = measured }
+            await updateStorage()
         }
+        .refreshable { await updateStorage() }
+    }
+
+    private func updateStorage() async {
+        let measured = await Self.measureStorage(of: context.container, detailed: true)
+        guard !Task.isCancelled else { return }
+        storage = measured
+        measurementFailed = measured == nil
     }
 
     // MARK: - الملاك
@@ -347,13 +355,13 @@ struct SavedDataView: View {
         Section {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(tr("قاعدة البيانات والأرشيف", "Database and archive"))
+                    Text(tr("إجمالي البيانات المحلية", "Total local data"))
                     Spacer()
                     if let storage {
                         Text(Num.bytes(storage.total))
                             .font(.title2.weight(.bold).monospacedDigit())
                     } else {
-                        Text("—").foregroundStyle(.secondary)
+                        if measurementFailed { Text("—") } else { ProgressView() }
                     }
                 }
 
@@ -374,22 +382,46 @@ struct SavedDataView: View {
             .padding(.vertical, 6)
         } header: {
             Text(tr("مساحة البيانات", "Storage"))
+        } footer: {
+            if measurementFailed || (storage != nil && storage?.tables == nil) {
+                Text(tr("تعذّر تفصيل المساحة الآن. اسحب لتحديث القياس.", "Storage details are unavailable. Pull to measure again."))
+            } else {
+                Text(tr("يشمل حجم كل فئة فهارسها. المساحة المشتركة تشمل صفحات قاعدة البيانات المتاحة لإعادة الاستخدام وملفاتها المساندة.",
+                        "Each category includes its indexes. Shared database space includes reusable pages and supporting files."))
+            }
         }
     }
 
     private var segments: [StorageSegment] {
         guard let storage else { return [] }
-        return [
-            StorageSegment(name: tr("قاعدة البيانات على الجهاز", "On-device database"), bytes: storage.database, color: .teal),
-            StorageSegment(name: tr("ملفات الأرشيف", "Archive files"), bytes: storage.archive, color: .brown)
-        ]
+        var rows: [StorageSegment] = []
+        if let tables = storage.tables {
+            rows = [
+                .init(name: tr("الرواتب", "Payroll"), bytes: tables.payroll, color: .blue),
+                .init(name: tr("الاستقطاعات", "Deductions"), bytes: tables.deductions, color: .purple),
+                .init(name: tr("الملاك", "Staff"), bytes: tables.staff, color: .teal),
+                .init(name: tr("مساحة قاعدة البيانات المشتركة", "Shared database space"), bytes: storage.database - tables.total, color: .gray)
+            ]
+        } else {
+            rows.append(.init(name: tr("قاعدة البيانات على الجهاز", "On-device database"), bytes: storage.database, color: .teal))
+        }
+        rows.append(.init(name: tr("ملفات الأرشيف", "Archive files"), bytes: storage.archive, color: .brown))
+        for row in [
+            StorageSegment(name: tr("إعادة المبالغ", "Refunds"), bytes: storage.refunds, color: .mint),
+            StorageSegment(name: tr("بيانات الكشوف والحسابات والإعدادات", "Report data, accounts and preferences"), bytes: storage.preferences + (storage.tables?.accounts ?? 0), color: .orange),
+            StorageSegment(name: tr("ملفات التخزين المؤقت", "Caches"), bytes: storage.caches, color: .pink),
+            StorageSegment(name: tr("ملفات محلية أخرى", "Other local files"), bytes: storage.other, color: .cyan)
+        ] where row.bytes > 0 { rows.append(row) }
+        return rows
     }
 
-    static func measureStorage(of container: ModelContainer) async -> SavedDataStorage? {
+    static func measureStorage(of container: ModelContainer, detailed: Bool = false) async -> SavedDataStorage? {
         guard let url = container.configurations.first?.url else { return nil }
-        return await Task.detached(priority: .utility) {
-            try? SavedDataStorage(databaseURL: url, archiveURL: OfficialBookFiles.root)
-        }.value
+        let job = Task.detached(priority: .utility) {
+            try? SavedDataStorage(databaseURL: url, archiveURL: OfficialBookFiles.root, refundsURL: RefundStorage.local.root,
+                                  library: .libraryDirectory, documents: .documentsDirectory, measureTables: detailed)
+        }
+        return await withTaskCancellationHandler { await job.value } onCancel: { job.cancel() }
     }
 }
 

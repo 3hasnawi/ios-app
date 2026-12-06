@@ -191,6 +191,15 @@ import CoreGraphics
             print("PASS Windows archive restored by the production SwiftData BackupActor, including LZFSE deferred batch")
             return
         }
+        let storageURL = root.appendingPathComponent("storage-test.sqlite")
+        let storageSchema = Schema([PayrollMonth.self, Employee.self, Deduction.self, StaffMember.self, ExecutionAccount.self])
+        let diskStore = try ModelContainer(for: storageSchema, configurations: [ModelConfiguration(schema: storageSchema, url: storageURL)])
+        let storedEmployee = Employee(month: "2026-01", name: "Fictional", rank: "", workplace: "", netSalary: 0)
+        storedEmployee.rawColumnsData = Data(repeating: 0, count: 16000)
+        diskStore.mainContext.insert(storedEmployee)
+        try diskStore.mainContext.save()
+        let pages = try StorageTableUsage.read(storageURL)
+        precondition(pages.payroll >= 16000 && pages.staff > 0 && pages.deductions > 0 && pages.accounts > 0)
         try await testContractBatches(database(), destination: database())
         let source = try database(), destination = try database()
         let context = ModelContext(source), encoder = JSONEncoder()

@@ -13,7 +13,7 @@ with tempfile.TemporaryDirectory(prefix="salary-ios-safety-") as temp:
     months = models[models.index("nonisolated enum MonthName"):models.index("extension PayrollMonth {")]
     arabic = (root / "SalaryApp/ArabicText.swift").read_text().split("\nenum Money", 1)[0]
     staff = (root / "SalaryApp/StaffModel.swift").read_text().split("nonisolated enum StaffInfo {", 1)[1].split("// MARK:", 1)[0]
-    storage = (root / "SalaryApp/SavedDataStorage.swift").read_text()
+    storage = "\n".join((root / "SalaryApp" / name).read_text() for name in ["StorageTableUsage.swift", "SavedDataStorage.swift"])
     (directory / "Storage.swift").write_text(storage.replace("nonisolated ", "") + "\nenum StaffInfo {" + staff)
     (directory / "Rules.swift").write_text("import Foundation\n" + retention.replace("nonisolated ", "") + months.replace("nonisolated ", ""))
     (directory / "Arabic.swift").write_text(arabic.replace("nonisolated ", ""))
@@ -22,4 +22,6 @@ with tempfile.TemporaryDirectory(prefix="salary-ios-safety-") as temp:
         subprocess.run(["swiftc", "Arabic.swift", "Rules.swift", "Storage.swift", "main.swift", "-o", "safety-test"], cwd=directory, check=True)
         subprocess.run([str(directory / "safety-test")], cwd=directory, check=True)
     else:
-        subprocess.run(["docker", "run", "--rm", "--network", "none", "-v", f"{directory}:/tests", "-w", "/tests", "swift:6.0", "bash", "-c", "swiftc Arabic.swift Rules.swift Storage.swift main.swift -o safety-test && ./safety-test"], check=True)
+        (directory / "sqlite").mkdir()
+        (directory / "sqlite/module.modulemap").write_text('module SQLite3 [system] { header "/usr/include/sqlite3.h" link "sqlite3" export * }')
+        subprocess.run(["docker", "run", "--rm", "--network", "none", "-v", f"{directory}:/tests", "-w", "/tests", "swift:6.0", "bash", "-c", "swiftc -I sqlite Arabic.swift Rules.swift Storage.swift main.swift -o safety-test && ./safety-test"], check=True)

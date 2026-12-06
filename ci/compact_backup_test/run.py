@@ -22,7 +22,7 @@ with tempfile.TemporaryDirectory(prefix="payroll-backup-test-") as folder:
     (work / "Package.swift").write_text('// swift-tools-version:6.2\nimport PackageDescription\n' +
         'let package = Package(name:"BackupTests", platforms:[.macOS(.v26)], dependencies:[.package(url:"https://github.com/weichsel/ZIPFoundation.git",revision:"' +
         revision + '")], targets:[.executableTarget(name:"BackupTests",dependencies:[.product(name:"ZIPFoundation",package:"ZIPFoundation")])], swiftLanguageModes:[.v5])')
-    for name in ["BankCSVLibrary","LeaveRegister","GroupedExecutionReport","HomePinnedReports","FundingApproval","RefundBackup","CompactPayrollBackup","BackupArchiveVerification","CheckedArchive","BoundedFile","BackupLineReader","SharedPayrollColumns","SalaryTrust","ContractOverride","ContractBatchPayload","ContractTransferBatch","ContractTransferDestination","ContractTransferEngine","TransferIndividualPlan","TransferGroupCSVCheck","TransferReconciliation"]:
+    for name in ["StorageTableUsage","BankCSVLibrary","LeaveRegister","GroupedExecutionReport","HomePinnedReports","FundingApproval","RefundBackup","CompactPayrollBackup","BackupArchiveVerification","CheckedArchive","BoundedFile","BackupLineReader","SharedPayrollColumns","SalaryTrust","ContractOverride","ContractBatchPayload","ContractTransferBatch","ContractTransferDestination","ContractTransferEngine","TransferIndividualPlan","TransferGroupCSVCheck","TransferReconciliation"]:
         (src / (name + ".swift")).write_text(read(name))
     (src / "BankBackupContents.swift").write_text(read("BankBackupContents"))
     reconciliation = read("BankReconciliation")
@@ -49,6 +49,7 @@ with tempfile.TemporaryDirectory(prefix="payroll-backup-test-") as folder:
         "enum Restore {\n" + section(backup, "    nonisolated static func replaceVerifiedArchive", "    /// يسجل خط الأساس") + section(backup, "    nonisolated static func extractForRestore", "    private func open(") + "\n}",
         section(models, "/// شهر رواتب واحد", "/// يحفظ نتيجة"), section(models, "nonisolated enum MonthName", "extension PayrollMonth"),
         read("StaffModel").split("// MARK: - ترتيب الحقول")[0], read("ArabicText").split("enum Money")[0],
+        section(accounts, "@Model\nfinal class ExecutionAccount", "/// عدد الجهات"),
         section(accounts, "nonisolated struct SavedExecutionAccount", "    static func merge(") + "}\n",
         section(read("BankStatement"), "nonisolated struct BankStatementSummary", "/// القراءة نفسها"),
         section(read("BankStatement"), "nonisolated enum ContractNominalValue", "/// ملخصات مؤقتة"),
