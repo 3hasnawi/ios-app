@@ -39,7 +39,7 @@ internal static class PrintPreviewShortcut
             if(target.Available?.Invoke()!=false)yield return element;
             yield break;
         }
-        if(root is DataGrid or ComboBox or TextBoxBase or ButtonBase)return;
+        if(root is DataGrid or ComboBox or TextBoxBase or ButtonBase)yield break;
         for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)
             foreach(var item in Find(VisualTreeHelper.GetChild(root,i)))yield return item;
     }
@@ -61,6 +61,7 @@ internal static class PrintPreviewShortcut
             option.Click+=(_,_)=>Open(source);
             menu.Items.Add(option);
         }
+        menu.Opened+=(_,_)=>((MenuItem)menu.Items[0]).Focus();
         menu.IsOpen=true;
         return true;
     }
