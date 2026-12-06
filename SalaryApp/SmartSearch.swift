@@ -158,6 +158,7 @@ actor SmartFieldSearch {
         }
         var hits: [UnifiedHit] = []
         var staffQuery = FetchDescriptor<StaffMember>(sortBy: [SortDescriptor(\.name)])
+        staffQuery.includePendingChanges = false
         staffQuery.propertiesToFetch = [\.name, \.motherKey, \.statNumber, \.unifiedNumber, \.rank, \.workplace, \.status, \.detailsData]
         for member in try modelContext.fetch(staffQuery, batchSize: 128) {
             try Task.checkCancellation()
@@ -185,6 +186,7 @@ actor SmartFieldSearch {
         }
         let staffCount = hits.count
         var payrollQuery = FetchDescriptor<Employee>(predicate: #Predicate { months.contains($0.month) }, sortBy: [SortDescriptor(\.name)])
+        payrollQuery.includePendingChanges = false
         payrollQuery.propertiesToFetch = [\.name, \.matchKey, \.rank, \.workplace, \.month,
                                           \.netSalary, \.detailsData, \.itemsData, \.rawColumnsData]
         for employee in try modelContext.fetch(payrollQuery, batchSize: 64) {
