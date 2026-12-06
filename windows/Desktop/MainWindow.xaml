@@ -33,7 +33,7 @@
   <Style x:Key="NavigationRow" TargetType="Button">
     <Setter Property="FocusVisualStyle" Value="{StaticResource DeskKeyboardFocus}"/>
     <Setter Property="Background" Value="Transparent"/>
-    <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
+    <Setter Property="Foreground" Value="{DynamicResource DeskBrandText}"/>
     <Setter Property="BorderBrush" Value="Transparent"/>
     <Setter Property="Margin" Value="0,0,0,3"/>
     <Setter Property="MinHeight" Value="43"/>
@@ -63,6 +63,7 @@
             <Trigger Property="AutomationProperties.ItemStatus" Value="القسم الحالي">
               <Setter TargetName="NavigationGlyph" Property="FontFamily" Value="{StaticResource FluentFilled}"/>
               <Setter TargetName="NavigationGlyph" Property="Text" Value="{Binding Filled}"/>
+              <Setter TargetName="NavigationGlyph" Property="Foreground" Value="{DynamicResource DeskBrandHighlight}"/>
             </Trigger>
             <Trigger Property="Tag" Value="Compact">
               <Setter TargetName="Label" Property="Visibility" Value="Collapsed"/>
@@ -75,9 +76,9 @@
     </Setter>
   </Style>
   <Style x:Key="CurrentNavigationRow" TargetType="Button" BasedOn="{StaticResource NavigationRow}">
-    <Setter Property="Background" Value="{DynamicResource DeskSelected}"/>
-    <Setter Property="Foreground" Value="{DynamicResource DeskSelectedText}"/>
-    <Setter Property="BorderBrush" Value="Transparent"/>
+    <Setter Property="Background" Value="{DynamicResource DeskRailSelected}"/>
+    <Setter Property="Foreground" Value="{DynamicResource DeskPrimaryText}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource DeskBrandHighlight}"/>
     <Setter Property="FontWeight" Value="SemiBold"/>
   </Style>
 </Window.Resources>
@@ -91,21 +92,22 @@
             ToolTip="طي القائمة الجانبية" AutomationProperties.Name="طي القائمة الجانبية"/>
   </DockPanel>
 </Border>
-<Border Grid.Row="1" x:Name="SidePanel" Width="194" ClipToBounds="True" Background="{DynamicResource DeskRail}" BorderBrush="{DynamicResource DeskLine}" BorderThickness="0,0,1,0" Padding="8,14,7,10">
+<Border Grid.Row="1" x:Name="SidePanel" Width="194" ClipToBounds="True" Background="{DynamicResource DeskBrandSurface}" BorderBrush="{DynamicResource DeskLine}" BorderThickness="0,0,1,0" Padding="8,14,7,10">
   <Grid>
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <Grid MinHeight="48" Margin="0,0,0,16">
       <Grid.ColumnDefinitions><ColumnDefinition Width="46"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-      <Border x:Name="BrandMark" Width="36" Height="36" CornerRadius="10" Background="{DynamicResource DeskPrimaryFill}" HorizontalAlignment="Center" VerticalAlignment="Center">
-        <local:CenteredIcon Text="{x:Static local:FluentIcons.BookOpen}" FontSize="21" Foreground="{DynamicResource DeskPrimaryText}"/>
+      <Border x:Name="BrandMark" Width="36" Height="36" CornerRadius="10" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <Image Source="AppIcon.ico" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="محاسبي"/>
       </Border>
       <Grid x:Name="BrandCaption" Grid.Column="1" ClipToBounds="True">
         <StackPanel VerticalAlignment="Center">
-          <TextBlock Text="قسم الحسابات" FontSize="{DynamicResource UiFont17}" FontWeight="SemiBold" Foreground="{DynamicResource DeskInk}"/>
-          <TextBlock Text="قيادة شرطة محافظة الأنبار" Margin="0,2,0,0" FontSize="{DynamicResource UiFont11}" Foreground="{DynamicResource DeskDim}"/>
+          <TextBlock Text="قسم الحسابات" FontSize="{DynamicResource UiFont17}" FontWeight="SemiBold" Foreground="{DynamicResource DeskBrandText}"/>
+          <TextBlock Text="قيادة شرطة محافظة الأنبار" Margin="0,2,0,0" FontSize="{DynamicResource UiFont11}" Foreground="{DynamicResource DeskBrandSecondaryText}"/>
         </StackPanel>
       </Grid>
     </Grid>
+    <Border Grid.Row="0" Height="1" VerticalAlignment="Bottom" Margin="6,0,6,6" Background="{DynamicResource DeskBrandLine}"/>
     <ScrollViewer x:Name="NavScroller" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch"><StackPanel x:Name="Nav"/></ScrollViewer>
     <StackPanel x:Name="SyncTransferIndicator" Grid.Row="2" Width="46" Visibility="Collapsed"
                 HorizontalAlignment="{Binding HorizontalAlignment, ElementName=SettingsShortcut}" AutomationProperties.Name="تقدم العمليات">
@@ -120,7 +122,7 @@
                             Foreground="{Binding Foreground, ElementName=SyncPercent}" IsHitTestVisible="False"/>
       </Grid>
       <TextBlock x:Name="ActivityCaption" TextAlignment="Center" TextWrapping="Wrap" FontSize="10.5" FontWeight="Normal"
-                 Foreground="{DynamicResource DeskDim}" Margin="0,3,0,0"/>
+                 Foreground="{DynamicResource DeskBrandSecondaryText}" Margin="0,3,0,0"/>
     </StackPanel>
     <Button x:Name="SettingsShortcut" Grid.Row="3" HorizontalAlignment="Left" Width="46" Height="46" MinHeight="0" Margin="0,6,0,0"
             Style="{StaticResource NavigationRow}" Tag="Compact" Content="الإعدادات" ToolTip="الوصول السريع إلى الإعدادات" AutomationProperties.Name="الإعدادات"/>

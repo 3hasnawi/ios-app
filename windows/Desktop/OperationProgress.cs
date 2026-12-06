@@ -101,7 +101,9 @@ public partial class MainWindow
         SyncArc.BeginAnimation(OpacityProperty,null);
         ActivityCaption.Text=operation;
         SyncPercent.SetResourceReference(TextBlock.ForegroundProperty,result?.Succeeded switch{
-            true=>"DeskActivitySuccess",false=>"DeskActivityFailure",_=>"DeskDim"
+            true=>reportOwner==null?"DeskRailResultSuccess":"DeskActivitySuccess",
+            false=>reportOwner==null?"DeskRailResultFailure":"DeskActivityFailure",
+            _=>reportOwner==null?"DeskBrandSecondaryText":"DeskDim"
         });
         ActivityResultMark.Text=result?.Succeeded switch{true=>FluentIcons.Checkmark,false=>FluentIcons.Dismiss,_=>""};
         double center=ActivityDial.Width/2, radius=center-SyncArc.StrokeThickness/2;

@@ -215,9 +215,9 @@ public partial class MainWindow
         foreach(double weight in new[]{1d,1d,.68})
             metrics.ColumnDefinitions.Add(new(){Width=new GridLength(weight,GridUnitType.Star)});
         TextBlock Metric(string label,string icon){
-            var caption=Text(label,13);caption.SetResourceReference(TextBlock.ForegroundProperty,"DeskHeroText");
-            var glyph=Glyph(icon,besideText:true);AlignBatchIcon(glyph);glyph.SetResourceReference(Control.ForegroundProperty,"DeskHeroText");
-            var value=Text("—",22,true);value.SetResourceReference(TextBlock.ForegroundProperty,"DeskHeroText");
+            var caption=Text(label,13);caption.SetResourceReference(TextBlock.ForegroundProperty,"DeskBrandSecondaryText");
+            var glyph=Glyph(icon,besideText:true);AlignBatchIcon(glyph);glyph.SetResourceReference(Control.ForegroundProperty,"DeskBrandSecondaryText");
+            var value=Text("—",22,true);value.SetResourceReference(TextBlock.ForegroundProperty,"DeskBrandText");
             // نحجز عرضاً مساوياً للأيقونة في الطرف المقابل ليبقى الرقم تحت منتصف النص.
             caption.Margin=new Thickness(0,0,glyph.Width+IconLabelGap,0);
             var heading=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center};
@@ -228,7 +228,7 @@ public partial class MainWindow
                 Stretch=Stretch.Uniform,StretchDirection=StretchDirection.DownOnly};
             var cell=new Border{Child=Column(heading,amount),Padding=new Thickness(12,0,12,0),
                 BorderThickness=new Thickness(metrics.Children.Count==0?0:1,0,0,0)};
-            cell.SetResourceReference(Border.BorderBrushProperty,"DeskHeroLine");
+            cell.SetResourceReference(Border.BorderBrushProperty,"DeskBrandLine");
             Grid.SetColumn(cell,metrics.Children.Count);metrics.Children.Add(cell);
             return value;
         }
@@ -246,10 +246,10 @@ public partial class MainWindow
             rankMenus[i]=menu;
             var chip=HomeAction("الرتب · "+label,()=>{if(menu.HasItems)menu.IsOpen=true;});
             chip.Background=Brushes.Transparent;
-            chip.BorderThickness=new Thickness(0);chip.SetResourceReference(Control.ForegroundProperty,"DeskHeroText");
-            var symbol=Glyph(icons[i],besideText:true);AlignBatchIcon(symbol);symbol.SetResourceReference(Control.ForegroundProperty,"DeskHeroText");
-            var caption=Text(label,13);caption.SetResourceReference(TextBlock.ForegroundProperty,"DeskHeroText");
-            count.SetResourceReference(TextBlock.ForegroundProperty,"DeskHeroText");count.Margin=new Thickness(4,0,4,0);
+            chip.BorderThickness=new Thickness(0);chip.SetResourceReference(Control.ForegroundProperty,"DeskBrandText");
+            var symbol=Glyph(icons[i],besideText:true);AlignBatchIcon(symbol);symbol.SetResourceReference(Control.ForegroundProperty,"DeskBrandText");
+            var caption=Text(label,13);caption.SetResourceReference(TextBlock.ForegroundProperty,"DeskBrandText");
+            count.SetResourceReference(TextBlock.ForegroundProperty,"DeskBrandText");count.Margin=new Thickness(4,0,4,0);
             var line=new StackPanel{Orientation=Orientation.Horizontal};
             line.Children.Add(symbol);line.Children.Add(caption);line.Children.Add(count);
             chip.Content=line;
@@ -260,10 +260,10 @@ public partial class MainWindow
         }).ToArray();
         metrics.Margin=new Thickness(0,5,0,8);
         var rankRow=new Border{Child=ranks,BorderThickness=new Thickness(0,1,0,0)};
-        rankRow.SetResourceReference(Border.BorderBrushProperty,"DeskHeroLine");
+        rankRow.SetResourceReference(Border.BorderBrushProperty,"DeskBrandLine");
         var summary=Column(metrics,rankRow);
         var banner=Box(summary);
-        banner.SetResourceReference(Border.BackgroundProperty,"DeskHero");
+        banner.SetResourceReference(Border.BackgroundProperty,"DeskBrandSurface");
         banner.CornerRadius=new CornerRadius(16);
         banner.Padding=new Thickness(6,5,6,3);
         if(revision==null)summary.Children.Add(BackupLocationButton(false));

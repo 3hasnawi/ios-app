@@ -7,6 +7,7 @@
     <Version>5.6</Version><ApplicationIcon>AppIcon.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <Resource Include="AppIcon.ico" />
     <Resource Include="FluentSystemIcons-*.ttf" Link="Fonts/%(Filename)%(Extension)" />
     <Content Include="FluentSystemIcons-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <InternalsVisibleTo Include="DocumentChecks"/>

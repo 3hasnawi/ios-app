@@ -148,6 +148,7 @@ public partial class MainWindow : Window
             SidePanel.Visibility=SidebarToggle.Visibility=Visibility.Collapsed;
             ((Panel)SyncTransferIndicator.Parent).Children.Remove(SyncTransferIndicator);
             PeriodTools.Children.Insert(0,SyncTransferIndicator);
+            ActivityCaption.SetResourceReference(TextBlock.ForegroundProperty,"DeskDim");
         }
         Closing+=(_,e)=>{
             if(!windowBusy && !windowSyncing && (reportOwner==null || activities.Count==0))return;
@@ -1373,7 +1374,7 @@ public partial class MainWindow : Window
                 using(var save=BeginActivity(ActivityKind.Save,"حفظ حساب")){
                     save.Report("حفظ حساب",0);
                     if(!SyncTransferIndicator.IsVisible || ActivityCaption.Text!="حفظ" ||
-                        SyncPercent.Text!=DisplayNumerals.Format("0%") || ActivityResultMark.Text!="" || SyncPercent.Foreground!=FindResource("DeskDim"))
+                        SyncPercent.Text!=DisplayNumerals.Format("0%") || ActivityResultMark.Text!="" || SyncPercent.Foreground!=FindResource("DeskBrandSecondaryText"))
                         throw new InvalidDataException("اختل عرض الحفظ الجاري.");
                     save.Complete();
                 }
@@ -1382,7 +1383,7 @@ public partial class MainWindow : Window
                 probe.Complete();
             }
             if(!SyncTransferIndicator.IsVisible || ActivityResultMark.Text!=FluentIcons.Checkmark ||
-               SyncPercent.Text!="" || SyncPercent.Foreground!=FindResource("DeskActivitySuccess"))
+               SyncPercent.Text!="" || SyncPercent.Foreground!=FindResource("DeskRailResultSuccess"))
                 throw new InvalidDataException("لم تظهر علامة اكتمال المزامنة.");
             using(var parent=BeginActivity(ActivityKind.Download,"اختبار التنزيل")){
                 using(var failed=BeginActivity(ActivityKind.Import,"اختبار فشل الاستيراد")){}
@@ -1390,7 +1391,7 @@ public partial class MainWindow : Window
                     throw new InvalidDataException("حجبت نتيجة العملية نسبة التنزيل الجاري.");
                 parent.Complete();
             }
-            if(ActivityResultMark.Text!=FluentIcons.Dismiss || SyncPercent.Foreground!=FindResource("DeskActivityFailure"))
+            if(ActivityResultMark.Text!=FluentIcons.Dismiss || SyncPercent.Foreground!=FindResource("DeskRailResultFailure"))
                 throw new InvalidDataException("لم تظهر علامة فشل العملية.");
             using(var cancelled=BeginActivity(ActivityKind.Sync,"اختبار الإلغاء"))cancelled.Cancel();
             if(SyncTransferIndicator.IsVisible || ActivityResultMark.Text!="")

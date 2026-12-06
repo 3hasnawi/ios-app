@@ -41,7 +41,7 @@ public partial class MainWindow
             int column=grid.ColumnDefinitions.Count;
             grid.ColumnDefinitions.Add(new(){Width=new GridLength(column==emphasis?1.35:1,GridUnitType.Star)});
             var number=Text(value,column==emphasis?17:15,true);
-            if(column==emphasis)number.SetResourceReference(TextBlock.ForegroundProperty,"SystemFillColorSuccessBrush");
+            if(column==emphasis)number.SetResourceReference(TextBlock.ForegroundProperty,"DeskAmountText");
             number.TextWrapping=TextWrapping.NoWrap;
             var fittedNumber=new Viewbox{
                 Child=number, Stretch=Stretch.Uniform, StretchDirection=StretchDirection.DownOnly,

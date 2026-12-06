@@ -40,7 +40,7 @@
   <Style x:Key="DeskBaseWindow" TargetType="Window"><Setter Property="NumberSubstitution.Substitution" Value="European"/><Setter Property="Background" Value="{DynamicResource DeskPaper}"/><Setter Property="FontFamily" Value="{StaticResource InterfaceFontFamily}"/><Setter Property="FontSize" Value="{DynamicResource UiFont15}"/><Setter Property="Foreground" Value="{DynamicResource DeskInk}"/><Setter Property="FlowDirection" Value="RightToLeft"/></Style>
   <Style x:Key="DeskCaptionSurface" TargetType="Border">
     <Setter Property="Height" Value="46"/>
-    <Setter Property="Background" Value="{DynamicResource DeskRail}"/>
+    <Setter Property="Background" Value="{DynamicResource DeskCaptionFill}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource DeskLine}"/>
     <Setter Property="BorderThickness" Value="0,0,0,1"/>
   </Style>
@@ -78,7 +78,7 @@
   <LinearGradientBrush x:Key="GlassSheen" StartPoint="0,0" EndPoint="1,1">
     <GradientStop Color="#0BFFFFFF" Offset="0"/>
     <GradientStop Color="#00FFFFFF" Offset=".55"/>
-    <GradientStop Color="#0674AC93" Offset="1"/>
+    <GradientStop Color="#0681DCD1" Offset="1"/>
   </LinearGradientBrush>
   <Style x:Key="DeskKeyboardFocus" TargetType="Control">
     <Setter Property="Template"><Setter.Value>
