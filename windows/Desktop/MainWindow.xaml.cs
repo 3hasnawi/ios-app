@@ -1230,14 +1230,20 @@ public partial class MainWindow : Window
                     picker.ApplyTemplate();Period.ApplyTemplate();
                     if(!ReferenceEquals(picker.Template,Period.Template))
                         throw new InvalidDataException("قائمة الإعدادات لا تستخدم قالب حقل الشهر.");
-                    static double Light(Brush brush){
-                        var c=((SolidColorBrush)brush).Color;
+                    static double Light(Color c){
                         static double Linear(byte b){double s=b/255d;return s<=.04045?s/12.92:Math.Pow((s+.055)/1.055,2.4);}
                         return .2126*Linear(c.R)+.7152*Linear(c.G)+.0722*Linear(c.B);
                     }
                     static void Readable(Brush text,Brush surface){
-                        var a=Light(text);var b=Light(surface);
-                        if((Math.Max(a,b)+.05)/(Math.Min(a,b)+.05)<4.5)
+                        double foreground=Light(((SolidColorBrush)text).Color);
+                        double[] levels=surface switch{
+                            SolidColorBrush fill=>[Light(fill.Color)],
+                            LinearGradientBrush gradient=>gradient.GradientStops.Select(stop=>Light(stop.Color)).ToArray(),
+                            _=>throw new InvalidDataException("تعذّر قياس تباين خلفية حقل الاختيار.")
+                        };
+                        double dimmest=levels.Min(),brightest=levels.Max();
+                        double contrast=foreground<dimmest?(dimmest+.05)/(foreground+.05):(foreground+.05)/(brightest+.05);
+                        if(contrast<4.5)
                             throw new InvalidDataException("تباين النص والخلفية في حقل الاختيار ضعيف.");
                     }
                     var field=(Border)picker.Template.FindName("Surface",picker);
