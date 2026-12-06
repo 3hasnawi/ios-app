@@ -48,7 +48,7 @@ internal static class WindowPlacement
         double maxWidth=window.MaxWidth,maxHeight=window.MaxHeight;
         bool autoSize=window.SizeToContent!=SizeToContent.Manual;
         var lastMonitor=MonitorFromWindow(hwnd,2);
-        void Fit()
+        void Fit(bool openingMainWindow = false)
         {
             if(!window.IsVisible||window.WindowState!=WindowState.Normal)return;
             var info=new MonitorInfo{Size=Marshal.SizeOf<MonitorInfo>()};
@@ -66,6 +66,12 @@ internal static class WindowPlacement
             // إحداثيات الشاشة وإطار النافذة بوحدات البكسل الفعلية وعلى الشاشة نفسها.
             int w=Math.Min(bounds.Right-bounds.Left,width),h=Math.Min(bounds.Bottom-bounds.Top,height);
             int x=Math.Clamp(bounds.Left,area.Left,area.Right-w),y=Math.Clamp(bounds.Top,area.Top,area.Bottom-h);
+            if(openingMainWindow){
+                w=StartupLength(width,window.MinWidth,dpi.DpiScaleX,0.81);
+                h=StartupLength(height,window.MinHeight,dpi.DpiScaleY,0.905);
+                x=area.Left+(width-w)/2;
+                y=area.Top+(height-h)/2;
+            }
             if(x!=bounds.Left||y!=bounds.Top||w!=bounds.Right-bounds.Left||h!=bounds.Bottom-bounds.Top)
                 SetWindowPos(hwnd,IntPtr.Zero,x,y,w,h,0x14); // SWP_NOZORDER | SWP_NOACTIVATE
         }
@@ -88,6 +94,13 @@ internal static class WindowPlacement
         }
         source.AddHook(MonitorChanges);
         window.StateChanged+=(_,_)=>{if(window.WindowState==WindowState.Normal)QueueFit();};
-        Fit();
+        Fit(window is MainWindow && ReferenceEquals(window,Application.Current.MainWindow));
+    }
+
+    private static int StartupLength(int workPixels,double minimumDip,double dpiScale,double fraction)
+    {
+        int preferred=(int)Math.Round(workPixels*fraction);
+        int minimum=(int)Math.Ceiling(minimumDip*dpiScale);
+        return Math.Min(workPixels,Math.Max(preferred,minimum));
     }
 }

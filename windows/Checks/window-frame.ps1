@@ -51,8 +51,18 @@ try {
     $m.Size=[Runtime.InteropServices.Marshal]::SizeOf([type][PayrollFrame+Monitor])
     if (![PayrollFrame]::GetMonitorInfo([PayrollFrame]::MonitorFromWindow($h,2),[ref]$m) -or ![PayrollFrame]::GetWindowRect($h,[ref]$r)) { throw 'Missing frame geometry' }
     if ($r.Left -lt $m.Work.Left -or $r.Right -gt $m.Work.Right -or $r.Top -lt $m.Work.Top -or $r.Bottom -gt $m.Work.Bottom) { throw 'The initial window extends beyond the work area' }
-    # Emulate a restored frame larger than its monitor, then notify the application.
     $aw=$m.Work.Right-$m.Work.Left; $ah=$m.Work.Bottom-$m.Work.Top
+    $scale=[PayrollFrame]::GetDpiForWindow($h)/96.0
+    $expectedW=[Math]::Min($aw,[Math]::Max([Math]::Round($aw*0.81),[Math]::Ceiling(540*$scale)))
+    $expectedH=[Math]::Min($ah,[Math]::Max([Math]::Round($ah*0.905),[Math]::Ceiling(360*$scale)))
+    if ([Math]::Abs($r.Right-$r.Left-$expectedW) -gt 1 -or [Math]::Abs($r.Bottom-$r.Top-$expectedH) -gt 1) {
+        throw 'Main window did not open at the expected proportion of the monitor work area'
+    }
+    if ([Math]::Abs(($r.Left-$m.Work.Left)-($m.Work.Right-$r.Right)) -gt 1 -or
+        [Math]::Abs(($r.Top-$m.Work.Top)-($m.Work.Bottom-$r.Bottom)) -gt 1) {
+        throw 'Main window did not open centered within its monitor work area'
+    }
+    # Emulate a restored frame larger than its monitor, then notify the application.
     [void][PayrollFrame]::SetWindowPos($h,[IntPtr]::Zero,($m.Work.Left-100),($m.Work.Top-60),($aw+200),($ah+120),0x14)
     [void][PayrollFrame]::SendMessage($h,0x001A,[IntPtr]::new(47),[IntPtr]::Zero)
     Start-Sleep -Milliseconds 400
