@@ -52,7 +52,7 @@ public partial class MainWindow
         CanvasArea.Children.Add(RefundDocumentPanel(batch,raf=>RefundStyle(batch,raf,source),picker,actions,this));
     }
 
-    Grid RefundDocumentPanel(RefundBatch batch,Func<bool,A.GroupLetterSettings> style,ComboBox picker,UniformGrid actions,Window owner)
+    Grid RefundDocumentPanel(RefundBatch batch,Func<bool,A.GroupLetterSettings> style,ComboBox picker,Panel actions,Window owner)
     {
         var layout=new Grid();
         layout.ColumnDefinitions.Add(new(){Width=new GridLength(2,GridUnitType.Star)});

@@ -62,7 +62,7 @@ public partial class MainWindow
         icon.VerticalAlignment=VerticalAlignment.Center;
     }
 
-    static void AddBatchAction(UniformGrid actions,Button button,string? shortTitle=null)
+    static void AddBatchAction(Panel actions,Button button,string? shortTitle=null)
     {
         string name=AutomationProperties.GetName(button);
         if(button.Content is StackPanel label && label.Children[^1] is TextBlock caption){
@@ -116,14 +116,16 @@ public partial class MainWindow
             }
             int count=actions?.Children.Count??0;
             double commandWidth=count*buttonWidth;
-            double requiredField=fieldWidth;
+            double requiredField=fieldWidth, requiredMetrics=metricsWidth;
             if(fitField){
                 Children[0].Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
                 requiredField=Math.Max(fieldWidth,Math.Ceiling(Children[0].DesiredSize.Width)+6);
+                Children[1].Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
+                requiredMetrics=Math.Ceiling(Children[1].DesiredSize.Width);
             }
-            bool stacked=available.Width<requiredField+metricsWidth+commandWidth && count>0;
-            bool separateField=fitField && available.Width<requiredField+metricsWidth;
-            ColumnDefinitions[0].Width=new GridLength(requiredField,GridUnitType.Star);
+            bool stacked=available.Width<requiredField+requiredMetrics+commandWidth && count>0;
+            bool separateField=fitField && available.Width<requiredField+requiredMetrics;
+            ColumnDefinitions[0].Width=new GridLength(requiredField,fitField && !separateField ? GridUnitType.Pixel : GridUnitType.Star);
             ColumnDefinitions[1].Width=new GridLength(metricsWidth,GridUnitType.Star);
             ColumnDefinitions[2].Width=new GridLength(stacked?0:commandWidth,GridUnitType.Star);
             if(fitField){

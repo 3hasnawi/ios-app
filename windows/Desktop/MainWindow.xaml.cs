@@ -568,12 +568,32 @@ public partial class MainWindow : Window
             UpdateLayout();
             var toolbar=Controls<BatchToolbarGrid>(CanvasArea).Single();
             foreach(string name in requiredActions)FindAction(TransferRail,name);
-            var tab=TransferTabs.Children.OfType<Button>().First();
-            var leftEdge=TransferTabs.PointToScreen(new Point(TransferTabs.ActualWidth,0)).X;
-            var rightEdge=TransferActions.PointToScreen(new Point(0,0)).X;
-            if(rightEdge>leftEdge+1 || TransferActions.Children.OfType<Button>().Any(b=>
-                Math.Abs(b.PointToScreen(new Point()).Y-tab.PointToScreen(new Point()).Y)>1))
-                throw new InvalidDataException("اختلت محاذاة تبويبات التحويلات وأوامرها.");
+            var commands=(FrameworkElement)TransferIcons.Parent;
+            var natural=new Size(double.PositiveInfinity,double.PositiveInfinity);
+            TransferTabs.Measure(natural);
+            commands.Measure(natural);
+            double singleRowWidth=TransferTabs.DesiredSize.Width+commands.DesiredSize.Width+8;
+            double previousMax=TransferRail.MaxWidth;
+            try{
+                foreach(double width in new[]{Math.Min(previousMax,800),Math.Min(previousMax,480),previousMax}){
+                    TransferRail.MaxWidth=width;
+                    TransferRail.InvalidateMeasure();
+                    UpdateLayout();
+                    var tabs=ScreenBounds(TransferTabs);
+                    var actions=ScreenBounds(commands);
+                    if(TransferRail.ActualWidth>=singleRowWidth){
+                        if(Math.Abs(tabs.Top-actions.Top)>1 || actions.Right>tabs.Left+1)
+                            throw new InvalidDataException("لم يستغل شريط التحويلات المساحة المتاحة في صف واحد.");
+                    }else if(actions.Top<tabs.Bottom-1){
+                        throw new InvalidDataException("تداخلت تبويبات التحويلات وأوامرها في النافذة الضيقة.");
+                    }
+                    foreach(Button tab in TransferTabs.Children){
+                        var label=(TextBlock)((Grid)tab.Content).Children[1];
+                        if(label.Text!=AutomationProperties.GetName(tab) || label.ActualHeight>Math.Ceiling(label.FontSize*2))
+                            throw new InvalidDataException("لم يظهر عنوان تبويب التحويل كاملاً في سطر واحد.");
+                    }
+                }
+            }finally{TransferRail.MaxWidth=previousMax;UpdateLayout();}
             return toolbar;
         }
         static void CheckNativePreview(ReportWindow preview,bool expectExcel,bool? editEnabled=null){
