@@ -13,7 +13,6 @@ public partial class MainWindow
     const string BankCsvName = "csv";
 
     sealed record CsvBankTotal(string Code, string Bank, int Count, string Total);
-    sealed record CsvPaymentChoice(int Index, A.BankCsvPayment Payment);
 
     async Task BankCsvDesk()
     {
@@ -64,8 +63,18 @@ public partial class MainWindow
             }, "حُفظت ملفات المصارف في " + target, kind: ActivityKind.Execute);
         }, FluentIcons.Document, true);
         var save = ButtonFor("حفظ", () => {}, FluentIcons.Save);
+        var preview = ButtonFor("معاينة القائمة", () => Guard(() => {
+            if (busy || syncing || rows.Count == 0) return;
+            var header = source == null ? A.ReportSheet.DefaultHeader : A.ReportSheet.HeaderFor(source);
+            var name = current?.Name ?? Path.GetFileNameWithoutExtension(filename.Text);
+            new ReportWindow(BankCsvLibrary.PaymentReport(rows, header, name)) { Owner = this }.ShowDialog();
+        }), FluentIcons.Eye);
+        PrintPreviewShortcut.Enable(preview);
         save.Click += async (_, _) => await Save();
-        void Refresh() => save.IsEnabled = export.IsEnabled = rows.Count > 0 && A.TransferPreparation.ValidIban(account.Text) && !string.IsNullOrWhiteSpace(payer.Text) && !string.IsNullOrWhiteSpace(information.Text);
+        void Refresh(){
+            preview.IsEnabled = rows.Count > 0;
+            save.IsEnabled = export.IsEnabled = rows.Count > 0 && A.TransferPreparation.ValidIban(account.Text) && !string.IsNullOrWhiteSpace(payer.Text) && !string.IsNullOrWhiteSpace(information.Text);
+        }
         void ShowRows(){
             grid.ItemsSource=rows.GroupBy(r=>r.BankCode).OrderBy(g=>g.Key).Select(g=>new CsvBankTotal(
                 g.Key, g.First().Bank.Split('/')[0].Trim(), g.Count(), Arabic.Money(g.Sum(r=>(decimal)r.Amount)))).ToArray();
@@ -92,7 +101,10 @@ public partial class MainWindow
             if(busy || syncing)return;
             var name=new TextBox{Text=current?.Name??""};
             if(!ConfirmForm("حفظ الدفعة","حفظ",Labeled("اسم الدفعة",name,330)))return;
-            var batch=new BankCsvBatch(current?.Id??Guid.NewGuid(),name.Text.Trim(),filename.Text,payer.Text.Trim(),
+            await Persist(name.Text.Trim());
+        }
+        async Task Persist(string name){
+            var batch=new BankCsvBatch(current?.Id??Guid.NewGuid(),name,filename.Text,payer.Text.Trim(),
                 A.TransferPreparation.NormalizeAccount(account.Text),information.Text.Trim(),rows.ToList());
             panel.IsEnabled=false;
             try { await Working(()=>{
@@ -112,28 +124,25 @@ public partial class MainWindow
             },"حُذفت الدفعة.",()=>{ Open(library.Batches.FirstOrDefault()); RenderToolbar(); });
             } finally { panel.IsEnabled=true; }
         }
-        void EditPayment(CsvBankTotal bankTotal)=>Guard(()=>{
+        async void EditBank(CsvBankTotal bank){
             if(busy || syncing)return;
-            var choices=rows.Select((payment,index)=>new CsvPaymentChoice(index,payment))
-                .Where(choice=>choice.Payment.BankCode==bankTotal.Code).ToArray();
-            if(choices.Length==0)return;
-            var selected=choices[0];
-            if(choices.Length>1){
-                var payments=GridView(("المستفيد","Payment.Beneficiary",2),("المبلغ","Payment.Amount",1),("المصرف","Payment.Bank",1.5));
-                payments.Height=300;payments.MinWidth=500;payments.ItemsSource=choices;payments.SelectedIndex=0;
-                if(!ConfirmForm("حوالات " + bankTotal.Bank,"تعديل",payments) || payments.SelectedItem is not CsvPaymentChoice choice)return;
-                selected=choice;
-            }
-            var i=selected.Index;var r=selected.Payment;
-            var who=new TextBox{Text=r.Beneficiary};var money=new TextBox{Text=r.Amount.ToString()};var bank=new TextBox{Text=r.Bank};
-            var iban=new TextBox{Text=r.Iban};var bic=new TextBox{Text=r.Bic};
-            if(!ConfirmForm("تعديل الحوالة","تطبيق",Labeled("المستفيد",who,320),Labeled("المبلغ",money,320),
-                Labeled("المصرف",bank,320),Labeled("IBAN",iban,320),Labeled("SWIFT",bic,320)))return;
-            var amount=A.PayrollSpreadsheet.ParseMoney(money.Text);
-            if(amount is null or <=0 or >999999999999999 || decimal.Truncate(amount.Value)!=amount.Value)throw new InvalidDataException("راجع مبلغ الحوالة بالدينار.");
-            var revised=new A.BankCsvPayment(who.Text.Trim(),(long)amount.Value,bank.Text.Trim(),bic.Text.Trim().ToUpperInvariant(),A.TransferPreparation.NormalizeAccount(iban.Text));
-            revised.Validate();var paymentsList=rows.ToList();paymentsList[i]=revised;rows=paymentsList;dirty=true;ShowRows();
-        });
+            try{
+                var edited=EditBankRows(bank,rows,save.IsEnabled);
+                if(edited==null)return;
+                if(!edited.SequenceEqual(rows)){
+                    rows=edited;dirty=true;ShowRows();
+                }
+                if(!save.IsEnabled)return;
+                if(current==null)await Save();
+                else if(dirty)await Persist(current.Name);
+            }catch(Exception ex){Error(ex);}
+        }
+        grid.MouseDoubleClick+=(_,e)=>{
+            if(e.ChangedButton!=System.Windows.Input.MouseButton.Left || e.OriginalSource is not DependencyObject hit ||
+                ItemsControl.ContainerFromElement(grid,hit) is not DataGridRow { Item: CsvBankTotal bank })return;
+            e.Handled=true;
+            EditBank(bank);
+        };
         async Task Import(){
             if (busy || syncing) return;
             var dialog = new OpenFileDialog { Filter = "Excel (*.xlsx)|*.xlsx" };
@@ -167,7 +176,7 @@ public partial class MainWindow
             }else{
                 toolbar.Children.Add(ButtonFor("استيراد Excel",()=>_=Import(),FluentIcons.DocumentArrowDown));
             }
-            toolbar.Children.Add(save);toolbar.Children.Add(export);
+            toolbar.Children.Add(preview);toolbar.Children.Add(save);toolbar.Children.Add(export);
         }
         void AddBatchActions(ContextMenu menu){
             if(!savedSection || current==null)return;
@@ -181,7 +190,7 @@ public partial class MainWindow
             var hit=e.OriginalSource as DependencyObject;
             var bank=e.CursorLeft<0 ? grid.CurrentItem as CsvBankTotal :
                 hit!=null && ItemsControl.ContainerFromElement(grid,hit) is DataGridRow row ? row.Item as CsvBankTotal : null;
-            if(bank!=null) MenuAction(bankMenu,"تعديل الحوالة",()=>EditPayment(bank));
+            if(bank!=null) MenuAction(bankMenu,"تعديل الحوالة",()=>EditBank(bank));
             var value=e.CursorLeft<0 ? FieldCopy.CurrentCellValue(grid) : FieldCopy.ValueAt(hit);
             FieldCopy.AddCellAction(bankMenu,value,grid);
             AddBatchActions(bankMenu);

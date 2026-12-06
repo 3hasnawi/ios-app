@@ -147,6 +147,23 @@ static class AccountingTests
         check(saved.Name==batchCopy.Name && saved.Rows.SequenceEqual(batchCopy.Rows) && saved.Id==batch.Id &&
             System.Text.Encoding.UTF8.GetString(nextFiles["مصرف تجريبي - TEST.csv"]).Contains("20261203200001|20261203|"),
             "named CSV batch survives backup with edited amounts and a new export day and reference");
+        var report=BankCsvLibrary.PaymentReport(saved.Rows,"قسم تجريبي",saved.Name);
+        var sums=report.Sheets;
+        check(sums.Count==3 && sums[0].Name.EndsWith("RAFB") && sums[0].Total==101 &&
+            sums[1].Name.EndsWith("TEST") && sums[1].Rows.Select(r=>(decimal)r[2]!).SequenceEqual([123m,102m]) &&
+            sums[1].Total==225 && sums[2].Total==326 && Equals(sums[2].Rows[1][1],2),
+            "CSV preview groups edited transfers by bank code, preserving duplicate names and matching batch totals");
+        foreach(var (file,bytes) in nextFiles){
+            var bankCode=Path.GetFileNameWithoutExtension(file).Split(" - ")[^1];
+            var sheet=sums.Single(s=>s.Name.EndsWith(" · "+bankCode,StringComparison.Ordinal));
+            var records=System.Text.Encoding.UTF8.GetString(bytes).Split("\r\n").Skip(1).Select(line=>line.Split('|')).ToList();
+            check(records.Select(r=>r[7]).SequenceEqual(sheet.Rows.Select(r=>r[1])) &&
+                records.Sum(r=>decimal.Parse(r[4],System.Globalization.CultureInfo.InvariantCulture))==sheet.Total,
+                "exported CSV names and amounts match the preview for "+bankCode);
+        }
+        var one=BankCsvLibrary.PaymentReport([saved.Rows[0]],"قسم تجريبي",saved.Name);
+        check(one.Sheets.Count==1 && one.Sheets[0].Total==123 && one.Sheets[0].Title.Contains(saved.Name),
+            "single bank preview includes its batch name and subtotal");
         var deleted=restored.SaveCsvBatch(restored.Snapshot(),saved.Id,null);
         csvStore.Import(deleted.SourcePath);
         check(BankCsvLibrary.Read(csvStore.Snapshot().SettingsPlists[BankCsvLibrary.Key]).Batches.Count==0,

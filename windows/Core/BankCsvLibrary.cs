@@ -26,6 +26,24 @@ public sealed record BankCsvLibrary(int Version,List<BankCsvBatch> Batches)
         foreach(var batch in result.Batches)batch.Validate();
         return result;
     }
+    public static Statement PaymentReport(IReadOnlyList<A.BankCsvPayment> payments, string header, string batchName)
+    {
+        var sheets = new List<Sheet>();
+        var summary = new List<object?[]>();
+        string title = string.IsNullOrWhiteSpace(batchName) ? "قائمة الحوالات" : "قائمة الحوالات · " + batchName;
+        decimal total = 0;
+        foreach (var bank in payments.GroupBy(p => p.BankCode).OrderBy(g => g.Key, StringComparer.Ordinal)) {
+            string label = bank.First().Bank.Split('/')[0].Trim() + " · " + bank.Key;
+            var lines = bank.Select((p, index) => new object?[] { index + 1, p.Beneficiary, (decimal)p.Amount }).ToList();
+            decimal subtotal = bank.Sum(p => (decimal)p.Amount);
+            sheets.Add(new Sheet(label, title + " · " + label, ["ت", "اسم المستفيد", "المبلغ (د.ع)"], lines, 2, subtotal));
+            summary.Add([label, lines.Count, subtotal]);
+            total += subtotal;
+        }
+        if (sheets.Count > 1)
+            sheets.Add(new Sheet("ملخص المصارف", title + " · ملخص المصارف", ["المصرف", "عدد الحوالات", "المبلغ (د.ع)"], summary, 2, total));
+        return new Statement(header, sheets) { WholeDinarAmounts = true };
+    }
     public byte[] Encode()=>JsonSerializer.SerializeToUtf8Bytes(this,Json);
 }
 
