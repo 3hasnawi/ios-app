@@ -2,7 +2,10 @@ import Foundation
 
 func tr(_ arabic: String, _ english: String) -> String { english }
 enum BackupError: Error { case sourceChanged }
+enum UIBackgroundTaskIdentifier { case invalid, grace }
 @MainActor final class UIApplication {
+    func beginBackgroundTask(withName name: String, expirationHandler: @escaping () -> Void) -> UIBackgroundTaskIdentifier { .grace }
+    func endBackgroundTask(_ id: UIBackgroundTaskIdentifier) {}
     static let shared = UIApplication()
     enum State { case active, background }
     var applicationState = State.active
@@ -78,8 +81,9 @@ final class BGContinuedProcessingTaskRequest {
 @MainActor final class BGTaskScheduler {
     static let shared = BGTaskScheduler()
     var launch: ((BGTask) -> Void)?
-    func register(forTaskWithIdentifier id: String, using queue: DispatchQueue?, launchHandler: @escaping (BGTask) -> Void) { launch = launchHandler }
-    func submit(_ request: BGContinuedProcessingTaskRequest) throws {}
+    var reject = false
+    func register(forTaskWithIdentifier id: String, using queue: DispatchQueue?, launchHandler: @escaping (BGTask) -> Void) -> Bool { launch = launchHandler; return true }
+    func submit(_ request: BGContinuedProcessingTaskRequest) throws { if reject { throw CocoaError(.featureUnsupported) } }
 }
 @MainActor struct WiFiConnection {
     static var connected = false
@@ -145,6 +149,14 @@ final class BGContinuedProcessingTaskRequest {
         cancelled.expirationHandler?()
         try await wait { !flow.active }
         precondition(cancelled.outcomes == [false] && manager.applied == 2 && manager.authorized == nil && !flow.pending)
+        BGTaskScheduler.shared.reject = true
+        UIApplication.shared.applicationState = .active
+        flow.start(code: "send", send: true)
+        try await wait { WiFiConnection.connected }
+        precondition(flow.limitedBackgroundTime)
+        WiFiConnection.proceed = true
+        try await wait { !flow.active }
+        precondition(manager.remembered == 2 && !flow.limitedBackgroundTime)
         print("PASS background Wi-Fi progress, bidirectional transfer, staged import, changed-data review after reopening, expiration")
     }
 }

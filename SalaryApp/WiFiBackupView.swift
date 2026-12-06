@@ -75,13 +75,16 @@ private struct BackupQRScanner: UIViewControllerRepresentable {
 @MainActor @Observable
 final class WiFiTransfer {
     static let shared = WiFiTransfer()
-    private let identifier = "com.example.SalaryApp.wifi.transfer"
+    private let identifier = (Bundle.main.bundleIdentifier ?? "com.example.SalaryApp") + ".wifi.transfer"
     private let directory: URL
     private var received: URL { directory.appendingPathComponent("received.zip") }
     private(set) var pending = false
     private(set) var active = false
     private(set) var status = ""
     private(set) var fraction: Double?
+    private(set) var limitedBackgroundTime = false
+    private var registered = false
+    @ObservationIgnored private var grace = UIBackgroundTaskIdentifier.invalid
     private var stageTitle = ""
     private enum Phase { case idle, preparing, upload, download, checking, restoring, finished }
     private var phase = Phase.idle
@@ -97,7 +100,8 @@ final class WiFiTransfer {
     }
 
     func register() {
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: .main) { raw in
+        guard !registered else { return }
+        registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: .main) { raw in
             MainActor.assumeIsolated {
                 guard let task = raw as? BGContinuedProcessingTask, let run = self.execute else {
                     raw.setTaskCompleted(success: false)
@@ -131,17 +135,20 @@ final class WiFiTransfer {
                 guard let self, self.job == id else { task.setTaskCompleted(success: false); return }
                 self.systemTask = task
                 task.progress.totalUnitCount = 1000
-                task.expirationHandler = { Task { @MainActor in
-                    guard self.job == id else { return }
-                    self.store.endWiFi(id)
-                    self.worker?.cancel()
-                    self.status = tr("توقفت العملية. يمكنك المحاولة مجددًا.", "Transfer stopped. You can retry.")
-                    self.systemTask?.setTaskCompleted(success: false)
-                    self.systemTask = nil
-                } }
+                task.expirationHandler = { Task { @MainActor in self.expire(id) } }
                 self.worker = Task { await self.run(code: code, send: send, id: id, expected: stamp) }
             }
-            try BGTaskScheduler.shared.submit(request)
+            do {
+                guard registered else { throw BackupError.folderUnavailable }
+                try BGTaskScheduler.shared.submit(request)
+            } catch {
+                execute = nil
+                limitedBackgroundTime = true
+                grace = UIApplication.shared.beginBackgroundTask(withName: "Wi-Fi backup") {
+                    Task { @MainActor in self.expire(id) }
+                }
+                worker = Task { await self.run(code: code, send: send, id: id, expected: stamp) }
+            }
         } catch {
             execute = nil
             active = false
@@ -149,6 +156,23 @@ final class WiFiTransfer {
             store.endWiFi(id)
             status = error.localizedDescription
         }
+    }
+
+    private func endGrace() {
+        if grace != .invalid {
+            UIApplication.shared.endBackgroundTask(grace)
+            grace = .invalid
+        }
+    }
+
+    private func expire(_ id: UUID) {
+        guard job == id else { return }
+        store.endWiFi(id)
+        worker?.cancel()
+        status = tr("توقفت العملية. يمكنك المحاولة مجددًا.", "Transfer stopped. You can retry.")
+        systemTask?.setTaskCompleted(success: false)
+        systemTask = nil
+        endGrace()
     }
 
     private func report(_ text: String, fraction: Double?, overall: Double) {
@@ -164,13 +188,13 @@ final class WiFiTransfer {
         let session = job
         report(text, fraction: nil, overall: from)
         return ProgressSink(start: 0, end: 1, detail: "") { value in
-            guard self.job == session, self.phase == next, self.systemTask != nil else { return }
+            guard self.job == session, self.phase == next, self.worker?.isCancelled == false else { return }
             self.report(text, fraction: value, overall: from + value * (to - from))
         }
     }
 
     func bytes(_ done: Int64, _ total: Int64) {
-        guard systemTask != nil, phase == .upload || phase == .download, total > 0 else { return }
+        guard active, worker?.isCancelled == false, phase == .upload || phase == .download, total > 0 else { return }
         let value = min(1, Double(done) / Double(total))
         let upload = phase == .upload
         let label = upload ? tr("إرسال", "Sending") : tr("استلام", "Receiving")
@@ -208,6 +232,8 @@ final class WiFiTransfer {
             systemTask?.expirationHandler = nil
             systemTask?.setTaskCompleted(success: success)
             systemTask = nil
+            endGrace()
+            limitedBackgroundTime = false
             store.endWiFi(id)
             active = false
             worker = nil
@@ -311,6 +337,10 @@ struct WiFiBackupView: View {
                 Text(cameraMessage.isEmpty ? transfer.status : cameraMessage)
                 if transfer.active {
                     ProgressView(value: transfer.fraction)
+                    if transfer.limitedBackgroundTime {
+                        Text(tr("وقت الخلفية محدود حاليًا. أبقِ التطبيق مفتوحًا لإكمال العملية.", "Background time is limited. Keep the app open to finish."))
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                 } else if transfer.pending {
                     Button(tr("استيراد النسخة المستلمة", "Import received backup")) {
                         Task {
