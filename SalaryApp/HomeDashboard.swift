@@ -191,7 +191,7 @@ enum HomeCard: String, CaseIterable, Identifiable {
 enum HomeRoute: Hashable, Identifiable {
     case audit, salary, deductions, backup, reports, transferFiles, payrollBreakdown
     case salaryTrust, fundingExpenses, expenseVariance, employeeDeductions, payrollItems, refunds(String), refundDraft(String)
-    case commandDeductions, transferGroupAgencies, mobileTax, archive, leavePayments, bankCSV
+    case commandDeductions, transferGroupAgencies, mobileTax, archive, leavePayments, bankCSV, accountZero
     case entityAlert(DeductionEntityAlertKind)
     case salaryChange(SalaryChangeKind), deductionChange(DeductionGroupKind)
     case salaryCheck(String), deductionCheck(String)
@@ -291,6 +291,7 @@ struct HomeDashboard: View {
         .sheet(item: $preview) { ReportPreviewLoader(group: $0) }
         .navigationDestination(for: HomeRoute.self) { route in
             switch route {
+            case .accountZero: AccountZeroView(initialMonth: current?.name ?? "")
             case .bankCSV: BankCSVView()
             case .leavePayments: LeavePaymentsView()
             case .archive: OfficialBooksView()
@@ -370,6 +371,7 @@ struct HomeDashboard: View {
                     let group = report.group(month: month?.name ?? "", summary: summary)
                     Button {
                         switch report {
+                        case .accountZero: open(.accountZero)
                         case .bankCSV: open(.bankCSV)
                         case .leavePayments: open(.leavePayments)
                         case .archive: open(.archive)
@@ -395,7 +397,7 @@ struct HomeDashboard: View {
                         }
                     } label: { shortcutLabel(report.title, icon: report.icon) }
                     .accessibilityIdentifier(report == .reports ? "homeReportsEntry" : "pinned-" + report.rawValue)
-                    .disabled((month == nil && ![WorkReport.salaryTrust, .reports, .refunds, .mobileTax, .archive, .leavePayments, .bankCSV].contains(report)) || [WorkReport.food, .fund, .health].contains(report) && group == nil)
+                    .disabled((month == nil && ![WorkReport.salaryTrust, .reports, .refunds, .mobileTax, .archive, .leavePayments, .bankCSV, .accountZero].contains(report)) || [WorkReport.food, .fund, .health].contains(report) && group == nil)
                 }
                 ForEach(PinnedEntities.read(pinnedData), id: \.self) { title in
                     Button {

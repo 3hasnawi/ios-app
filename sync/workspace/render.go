@@ -265,6 +265,10 @@ func render(i *index, path string) {
 		man["contentVersion"] = 12
 		man["leavePayments"] = leaveCount
 	}
+	_, hasForm := settings["accountZeroFormV1"]
+	if hasForm {
+		man["hasAccountZeroForm"] = true
+	}
 	_, hasCSV := settings["bankCSVNamedBatchesV1"]
 	if hasCSV {
 		man["contentVersion"] = 13
@@ -277,7 +281,7 @@ func render(i *index, path string) {
 			man["version"] = approvalVersion
 		}
 	}
-	check(hasCSV || approvalCount+leaveCount+taxMonths+len(months)+len(books)+man["accounts"].(int)+man["staff"].(int)+man["refundBatchCount"].(int)+len(contracts)+len(array(decoded[trustKey]["entries"])) > 0 || man["hasRefundDraft"] == true, "Empty workspace requires explicit recovery")
+	check(hasForm || hasCSV || approvalCount+leaveCount+taxMonths+len(months)+len(books)+man["accounts"].(int)+man["staff"].(int)+man["refundBatchCount"].(int)+len(contracts)+len(array(decoded[trustKey]["entries"])) > 0 || man["hasRefundDraft"] == true, "Empty workspace requires explicit recovery")
 	delete(digests, "employees.jsonl")
 	h := sha256.New()
 	names := []string{}

@@ -64,6 +64,10 @@ jobs:
           go-version: '1.25.x'
           cache: false
       - uses: actions/checkout@v4
+      - name: Check editable first-sheet account zeroing fields
+        run: |
+          swiftc SalaryApp/AccountZeroForm.swift ci/account_zero_test/main.swift -o "$RUNNER_TEMP/account-zero-check"
+          "$RUNNER_TEMP/account-zero-check"
 
       - name: Verify background download checkpoints and restore percentage
         run: python3 ci/drive_progress_test/run.py

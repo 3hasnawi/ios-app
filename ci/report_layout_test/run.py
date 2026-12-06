@@ -42,6 +42,7 @@ struct ReportSheet {
     var rows: [[String]]
     let amounts: [Double]
     var showTotal = true
+    var accountZeroLayout = false
     var entityDeduction = false
     var fitMonthlyTrustRows = false
     var deductionList = false

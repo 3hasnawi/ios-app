@@ -171,6 +171,7 @@ static class AccountingTests
     }
 
     public static void Run(string dir, Action<bool,string> check){
+        AccountZeroChecks.Run(dir,check);
         {
             var path=Path.Combine(dir,"sample-transfers.xlsx");
             using var workbook=new XLWorkbook();

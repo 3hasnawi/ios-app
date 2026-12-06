@@ -49,7 +49,7 @@ public partial class MainWindow : Window
         (TrustName,"المنتسبون وحالات الصرف",FluentIcons.Person),(FundingName,"مصروفات الشهر حسب الجهة أو البند",FluentIcons.BuildingBank),
         (VarianceName,"مقارنة مصروفات شهرين",FluentIcons.ArrowSwap),
         (CommandName,"استقطاعات القيادة للشهر",FluentIcons.Document),(HealthName,"المشتركون والمبالغ غير المنتظمة",FluentIcons.HeartPulse),(FundName,"الاستقطاعات حسب الفئة",FluentIcons.Document),
-        (GroupAgencyName,"قوائم الجهات ومجاميعها حسب كتاب التحويل",FluentIcons.Document),(FoodName,"عقد الإطعام وتفاصيل النسبة",FluentIcons.Phone),(TaxName,"سجل أمانات عقد الإطعام",FluentIcons.Document),(LeaveName,"دفعات الإجازات المتراكمة",FluentIcons.Document),(BankCsvName,"ملفات الحوالات حسب المصرف",FluentIcons.Document)];
+        (GroupAgencyName,"قوائم الجهات ومجاميعها حسب كتاب التحويل",FluentIcons.Document),(FoodName,"عقد الإطعام وتفاصيل النسبة",FluentIcons.Phone),(TaxName,"سجل أمانات عقد الإطعام",FluentIcons.Document),(LeaveName,"دفعات الإجازات المتراكمة",FluentIcons.Document),(AccountZeroForm.Name,"بيانات الحساب ورصيده وحركاته الأخيرة",FluentIcons.Document),(BankCsvName,"ملفات الحوالات حسب المصرف",FluentIcons.Document)];
     private List<string> pins=Cards.Take(4).Select(x=>x.Name).ToList();
     private readonly DispatcherTimer debounce=new(){Interval=TimeSpan.FromMilliseconds(220)};
     private int generation,offset;private const int PageSize=150;
@@ -344,6 +344,7 @@ public partial class MainWindow : Window
     {
         // هذان الكشفان يفتحان عارضهما مباشرة.
         Guard(()=>{
+            if(name==AccountZeroForm.Name){_=OpenAccountZero();return;}
             if(name is FundingName or VarianceName){
                 if(SelectedMonth==null || store.Active==null)DeskMessage.Show(this,"اختر شهراً محفوظاً لعرض الكشف.",name);
                 else ShowPage(name);

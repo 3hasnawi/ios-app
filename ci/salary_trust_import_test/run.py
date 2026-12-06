@@ -43,6 +43,7 @@ def prepare(work):
  parts+=[block((root/'SalaryApp/StaffModel.swift').read_text(),'nonisolated enum StaffInfo'),block((root/'SalaryApp/SalaryTrustView.swift').read_text(),'@MainActor enum SalaryTrustStore'),block(backup,'nonisolated enum BackupFormat'),'enum BackupReplacement {\n'+block(backup,'    nonisolated static func checkMissingData(')+'\n}',report,writer]
  production='import Foundation\nimport CoreFoundation\n#if canImport(FoundationXML)\nimport FoundationXML\n#endif\n'+'\n'.join(parts)
  (src/'Production.swift').write_text(production.replace('nonisolated ',''))
+ (src/'AccountZeroForm.swift').write_text((root/'SalaryApp/AccountZeroForm.swift').read_text())
  for name in ['Stubs.swift','main.swift']:(src/name).write_text((root/'ci/salary_trust_import_test'/name).read_text())
  fixture(work/'leave.xlsx',[['اسم وهمي','رتبة',12345,'اذار#1',2024,42]]*2,headers=['الاسم','الرتبة','المبلغ','الشهر','السنة','الملاحظات'])
  fixture(work/'new.xlsx',[

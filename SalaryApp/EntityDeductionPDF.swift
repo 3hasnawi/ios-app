@@ -20,6 +20,7 @@ nonisolated enum EntityDeductionPDF {
     private static let amountFont = ReportFont.bold(11)
 
     static func dataFont(_ column: ReportSheet.Column, sheet: ReportSheet) -> UIFont {
+        if sheet.accountZeroLayout { return ReportFont.regular(8.5) }
         if sheet.deductionList || (sheet.fitMonthlyTrustRows && column.kind == .text &&
             ["الرتبة", "Rank", "الاسم الكامل", "Full name"].contains(column.title)) { return nameFont }
         switch column.kind {
@@ -112,7 +113,7 @@ nonisolated enum EntityDeductionPDF {
     static func prepare(_ sheet: ReportSheet, forContinuousBook: Bool = false) throws -> Layout {
         guard !sheet.columns.isEmpty, sheet.rows.count == sheet.amounts.count,
               sheet.rows.allSatisfy({ $0.count == sheet.columns.count }), sheet.amounts.allSatisfy({ $0.isFinite }), sheet.total.isFinite,
-              sheet.columns.filter({ $0.kind == .amount }).count == 1,
+              (sheet.columns.filter({ $0.kind == .amount }).count == 1 || (!sheet.showTotal && sheet.columns.allSatisfy { $0.kind == .text })),
               !sheet.showTotal || sheet.amountColumn > 0 else {
             throw invalid("بيانات الكشف غير مكتملة.")
         }
@@ -129,6 +130,7 @@ nonisolated enum EntityDeductionPDF {
         let headerFont = ReportFont.bold(14), titleFont = ReportFont.bold(14)
         let headerHeight = max(24, ceil(CGFloat(try lines(sheet.header, width: page.width - margin * 2 - 8, font: headerFont)) * headerFont.lineHeight + 4))
         let titleHeight = max(30, ceil(CGFloat(try lines(sheet.title, width: page.width - margin * 2 - 8, font: titleFont)) * titleFont.lineHeight + 8))
+        let headingFont = sheet.accountZeroLayout ? ReportFont.bold(8.5) : Self.headingFont
         let columnsLines = try sheet.columns.indices.map { try lines(sheet.columns[$0].title, width: widths[$0] - 8, font: headingFont) }.max() ?? 1
         let columnsHeight = max(24, ceil(CGFloat(columnsLines) * headingFont.lineHeight + 6))
         let tableTop = margin + headerHeight + titleHeight + columnsHeight
@@ -273,7 +275,7 @@ nonisolated enum EntityDeductionPDF {
         let columnsY = title.maxY
         for c in sheet.columns.indices {
             let rect = cell(c, columnsY, layout.columnsHeight); light.setFill(); cg.fill(rect); line.setStroke(); cg.stroke(rect, width: borderWidth)
-            text(sheet.columns[c].title, rect, headingFont, wrap: true)
+            text(sheet.columns[c].title, rect, sheet.accountZeroLayout ? ReportFont.bold(8.5) : headingFont, wrap: true)
         }
         var y = columnsY + layout.columnsHeight
         for index in range {

@@ -62,6 +62,7 @@ nonisolated enum BackupFormat {
         var books: Int?
         var approvalCount: Int? = nil
         var taxDepositMonths: Int? = nil
+        var hasAccountZeroForm: Bool? = nil
         var csvBatchCount: Int? = nil
         var leavePayments: Int? = nil
         var salaryTrustEntries: Int? = nil
@@ -98,7 +99,7 @@ nonisolated enum BackupFormat {
             }
         }
         var hasData: Bool {
-            (approvalCount ?? 0) > 0 || csvBatchCount != nil || !months.isEmpty || employees > 0 || deductions > 0 || staff > 0 ||
+            hasAccountZeroForm == true || (approvalCount ?? 0) > 0 || csvBatchCount != nil || !months.isEmpty || employees > 0 || deductions > 0 || staff > 0 ||
             (accounts ?? 0) > 0 || (books ?? 0) > 0 || (taxDepositMonths ?? 0) > 0 || (leavePayments ?? 0) > 0 || (salaryTrustEntries ?? 0) > 0 || (contractBatchCount ?? 0) > 0 ||
             (refundBatchCount ?? 0) > 0 || hasRefundDraft == true
         }
@@ -111,7 +112,7 @@ nonisolated enum BackupFormat {
     struct AccountRecord: Codable { var entity: String; var iban: String; var branch: String; var swift: String; var localAccount: String? = nil }
 
     /// مفاتيح البيانات المحاسبية ومحتوى المستندات المشتركة بين الجهازين.
-    static let settingsKeys = [approvalKey, BankCSVLibrary.key, LeaveRegister.key, ContractTransferArchive.key,
+    static let settingsKeys = [approvalKey, AccountZeroForm.key, BankCSVLibrary.key, LeaveRegister.key, ContractTransferArchive.key,
                                "staffCount", "staffImportedAt", "staffFileName", "staffStatuses", StaffInfo.sourceSizeKey,
                                SalaryTrust.settingsKey, FundingApproval.settingsKey, CustomTransferTemplate.settingsKey,
                                "bankStatementAccountName", "bankStatementIBAN", "bankStatementBranch", "bankStatementLocalAccount", "bankStatementManualAmounts",
@@ -165,6 +166,7 @@ actor BackupActor {
                                      books: try OfficialBookFiles.read().count,
                                      approvalCount: try BackupFormat.approvalCount(UserDefaults.standard.data(forKey: BackupFormat.approvalKey)),
                                      taxDepositMonths: try BankReconciliation.decode(UserDefaults.standard.data(forKey: BankReconciliation.settingsKey) ?? Data()).taxMonths?.count,
+                                     hasAccountZeroForm: UserDefaults.standard.data(forKey: AccountZeroForm.key).map { _ in true },
                                      csvBatchCount: try UserDefaults.standard.data(forKey: BankCSVLibrary.key).map { try BankCSVLibrary.read($0).batches.count },
                                      leavePayments: try LeaveRegister.decode(UserDefaults.standard.data(forKey: LeaveRegister.key) ?? Data()).rows.count,
                                      salaryTrustEntries: try SalaryTrust.decode(UserDefaults.standard.data(forKey: SalaryTrust.settingsKey) ?? Data()).entries.count,
@@ -297,7 +299,7 @@ actor BackupActor {
         let manifest = BackupFormat.Manifest(version: (approvalCount ?? 0) > 0 ? BackupFormat.approvalVersion : ordinaryVersion, createdAt: .now,
                                              months: months.sorted { $0.sortKey > $1.sortKey }.map(\.name),
                                              employees: employeeCount, deductions: deductionCount, staff: staffCount,
-                                             accounts: accounts.count, books: books.count, approvalCount: approvalCount, taxDepositMonths: try BankBackupContents(settings: settings).taxMonths, csvBatchCount: try BankCSVLibrary.backupCount(settings), leavePayments: try LeaveRegister.backupCount(settings), salaryTrustEntries: trustCount,
+                                             accounts: accounts.count, books: books.count, approvalCount: approvalCount, taxDepositMonths: try BankBackupContents(settings: settings).taxMonths, hasAccountZeroForm: settings[AccountZeroForm.key].map { _ in true }, csvBatchCount: try BankCSVLibrary.backupCount(settings), leavePayments: try LeaveRegister.backupCount(settings), salaryTrustEntries: trustCount,
                                              contractBatchCount: batchArchive.records.count, contractExecutionMarkers: batchArchive.executionMarkers,
                                              refundBatchCount: includesRefunds ? refunds.count : nil, hasRefundDraft: includesRefunds ? refunds.draft : nil,
                                              contentVersion: formatVersion, payrollDigest: payroll.fingerprint.digest,
@@ -430,6 +432,11 @@ actor BackupActor {
             restoredTrust = try SalaryTrust.decode(data)
         } else { restoredTrust = nil }
         try BackupFormat.validateTrust(restoredTrust, manifest: manifest)
+        guard (settings[AccountZeroForm.key] != nil) == (manifest.hasAccountZeroForm == true) else { throw BackupError.notBackup }
+        if let plist = settings[AccountZeroForm.key] {
+            guard let bytes = try PropertyListSerialization.propertyList(from: plist, format: nil) as? Data else { throw BackupError.notBackup }
+            _ = try AccountZeroForm.decode(bytes)
+        }
         guard try BankCSVLibrary.backupCount(settings) == manifest.csvBatchCount, (manifest.dataVersion == 13) == (manifest.csvBatchCount != nil) else { throw BackupError.notBackup }
         guard (try LeaveRegister.backupCount(settings) ?? 0) == (manifest.leavePayments ?? 0) else { throw BackupError.notBackup }
         guard try BackupFormat.archivedApprovalCount(settings) == manifest.approvalCount else { throw BackupError.notBackup }
@@ -871,6 +878,7 @@ final class BackupManager {
             (previous.accounts ?? 0) > 0 && (current.accounts ?? 0) == 0 ||
             (previous.books ?? 0) > 0 && (current.books ?? 0) == 0 ||
             (previous.salaryTrustEntries ?? 0) > 0 && (current.salaryTrustEntries ?? 0) == 0
+        guard previous.hasAccountZeroForm != true || current.hasAccountZeroForm == true else { throw BackupError.dataLossRisk }
         guard previous.csvBatchCount == nil || current.csvBatchCount != nil else { throw BackupError.dataLossRisk }
         guard previous.refundBatchCount == nil || current.refundBatchCount != nil else { throw BackupError.dataLossRisk }
         guard !lostMonth && !lostRows, Set(previous.contractExecutionMarkers ?? []).isSubset(of: Set(current.contractExecutionMarkers ?? [])) else { throw BackupError.dataLossRisk }
@@ -1345,7 +1353,7 @@ final class BackupManager {
                 if syncCompletion != nil {
                     for key in BackupFormat.settingsKeys where settings[key] == nil { UserDefaults.standard.removeObject(forKey: key) }
                 }
-                for key in [BackupFormat.approvalKey, BankCSVLibrary.key, LeaveRegister.key, SalaryTrust.settingsKey, "pendingTrustPayrollMonths", "pendingTrustPayrollStarted", ContractTransferArchive.key] where settings[key] == nil {
+                for key in [BackupFormat.approvalKey, AccountZeroForm.key, BankCSVLibrary.key, LeaveRegister.key, SalaryTrust.settingsKey, "pendingTrustPayrollMonths", "pendingTrustPayrollStarted", ContractTransferArchive.key] where settings[key] == nil {
                     UserDefaults.standard.removeObject(forKey: key)
                 }
                 try BackupFormat.installSettings(settings)

@@ -85,11 +85,17 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
         b.Append("}@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}body,section{background:white;margin:0;padding:0;max-width:none}}");
         if(GroupBookTitle!=null)b.Append("section{break-after:auto;margin-bottom:8pt}.agency tbody tr:nth-last-child(2){break-after:avoid}");
         if(FitDeductionRows)b.Append("@media print{.compact-deductions .agency tbody tr:not(.sum) td{height:18pt;padding-block:1pt}}");
+        if(Sheets.Any(s=>s.Name==AccountZeroForm.Name))
+            b.Append(".account-zero{table-layout:fixed}.account-zero td,.account-zero th:not(.title):not(.org){font-size:8.5pt;padding:2pt 1pt}.account-zero td{font-weight:normal}.account-zero td:is(:nth-child(5),:nth-child(7),:nth-child(8),:nth-child(n+14)){direction:ltr}");
         b.Append("</style>");
         void Table(Sheet s,bool entity){
             bool variance=s.Name=="فروقات المصروفات" && s.Columns.Length==5 && s.Columns[0]=="الجهة أو البند";
             bool agency=entity && !variance && s.Columns.Length==5 && s.AmountColumn==3;
-            b.Append(agency?"<table class='agency'>":variance?"<table><colgroup><col style='width:34%'><col style='width:18%'><col style='width:18%'><col style='width:18%'><col style='width:12%'></colgroup>":"<table>");
+            if(s.Name==AccountZeroForm.Name && s.Columns.SequenceEqual(AccountZeroForm.Fields)){
+                b.Append("<table class='account-zero'><colgroup>");
+                foreach(int width in AccountZeroForm.ColumnWidths)b.Append(FormattableString.Invariant($"<col style='width:{100.0*width/AccountZeroForm.ColumnWidths.Sum():0.###}%'>"));
+                b.Append("</colgroup>");
+            }else b.Append(agency?"<table class='agency'>":variance?"<table><colgroup><col style='width:34%'><col style='width:18%'><col style='width:18%'><col style='width:18%'><col style='width:12%'></colgroup>":"<table>");
             if(agency){
                 const double available=539;
                 var widths=new double[5];int digits=Arabic.Money(s.Total).Length;

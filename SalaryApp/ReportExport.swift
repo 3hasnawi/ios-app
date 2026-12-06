@@ -23,6 +23,7 @@ nonisolated struct ReportSheet: Sendable {
     let amounts: [Double]
     /// سطر "المجموع" في آخر الجدول (يُخفى في جداول الخلاصة التي لا معنى لجمع أرقامها).
     var showTotal = true
+    var accountZeroLayout = false
     /// كشف الجهة المفردة يبقى A4 عمودياً مهما طال الاسم أو رقم الإضبارة.
     var entityDeduction = false
     var fitMonthlyTrustRows = false

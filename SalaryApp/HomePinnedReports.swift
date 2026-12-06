@@ -1,9 +1,9 @@
 enum WorkReport: String, CaseIterable, Identifiable {
-    case bankCSV, leavePayments, entities, food, mobileTax, fund, health, commandDeductions
+    case accountZero, bankCSV, leavePayments, entities, food, mobileTax, fund, health, commandDeductions
     case transferGroupAgencies
     case reports, transferFiles, deductionAudit, salaryAudit, archive
     case salaryTrust, fundingExpenses, expenseVariance, employeeDeductions, payrollItems, refunds
-    static let statements: [Self] = [.entities, .food, .mobileTax, .fund, .health, .commandDeductions, .transferGroupAgencies, .leavePayments, .bankCSV]
+    static let statements: [Self] = [.entities, .food, .mobileTax, .fund, .health, .commandDeductions, .transferGroupAgencies, .leavePayments, .bankCSV, .accountZero]
     static let sections: [Self] = [
         .reports, .transferFiles, .deductionAudit, .salaryAudit, .salaryTrust,
         .fundingExpenses, .expenseVariance, .employeeDeductions, .payrollItems, .refunds, .archive

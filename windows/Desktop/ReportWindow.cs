@@ -61,9 +61,10 @@ internal sealed class ReportWindow : Window
         finally{refreshing=false;actions.IsEnabled=true;}
     }
 
-    public ReportWindow(Statement report)
+    public ReportWindow(Statement report,bool editable=false)
         :this("معاينة الكشف",report.GroupBookTitle??(report.Person==""?(report.Sheets.FirstOrDefault()?.Name??"الكشف"):"كشف استقطاعات "+report.Person))
     {
+        if(editable)AddAction("تعديل",FluentIcons.Edit,()=>{EditRequested=true;Close();});
         AddWorkbook(report.Excel);
         Loaded+=async (_,_)=>await LoadPreview(report,null);
     }
