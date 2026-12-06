@@ -427,7 +427,7 @@ public partial class MainWindow : Window
         var entries=store.Books();var dock=new DockPanel{Background=Brushes.Transparent};CanvasArea.Children.Add(dock);
         var picker=Choices(new[]{"كل الأشهر"}.Concat(entries.Select(b=>b.Month).Distinct()));
         if(monthFilter!=null && picker.Items.Contains(monthFilter))picker.SelectedItem=monthFilter;
-        var searchBook=new TextBox{Text=term};
+        var searchBook=new TextBox{Text=term,Width=180,ToolTip="بحث في بيانات الكتاب ونص صفحاته"};
         var add=ButtonFor("إضافة كتاب",()=>Guard(ImportSigned),FluentIcons.Add,true);
         add.ToolTip="اختر ملف PDF أو صور JPG لكتاب واحد، أو اسحبها إلى الأرشيف.";
         add.IsEnabled=store.Active!=null && months.Count>0;
@@ -448,11 +448,12 @@ public partial class MainWindow : Window
         }),FluentIcons.Scan);scan.IsEnabled=add.IsEnabled;
         picker.MinWidth=140;
         picker.MaxWidth=190;
+        picker.HorizontalAlignment=HorizontalAlignment.Left;
         foreach(var action in new[]{add,scan}){
             action.MinHeight=30;
             action.Padding=new Thickness(9,3,9,3);
         }
-        var top=FilterBar(("بحث في بيانات الكتاب ونص صفحاته",searchBook,1),("شهر الكتاب",picker,0),
+        var top=FilterBar(("بحث في الأرشيف",searchBook,0),("شهر الكتاب",picker,1),
                           ("",add,0),("",scan,0));
         DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
         var list=GridView(("اسم الكتاب","Title",2.3),("رقم الكتاب","Number",1),("الجهة","Agency",1.5),("الشهر","Month",1),("الصفحات","Pages",.6),("الصفحة المطابقة","MatchPage",.8),("من نص الصفحة","Snippet",2));
@@ -1319,7 +1320,7 @@ public partial class MainWindow : Window
                                 var month=inputs.OfType<ComboBox>().Single();
                                 var fields=new FrameworkElement[]{search,month,actions[0],actions[1]};
                                 var layout=fields.Select(c=>c.TransformToAncestor(row).TransformBounds(new Rect(c.RenderSize))).OrderBy(r=>r.Left).ToArray();
-                                if(search.ActualWidth<90 || layout[0].Left<0 || layout[^1].Right>row.ActualWidth+1 ||
+                                if(Math.Abs(search.ActualWidth-180)>1 || layout[0].Left<0 || layout[^1].Right>row.ActualWidth+1 ||
                                     layout.Zip(layout.Skip(1),(a,b)=>a.Right>b.Left+1 || Math.Min(a.Bottom,b.Bottom)<=Math.Max(a.Top,b.Top)).Any(invalid=>invalid))
                                     throw new InvalidDataException("تزاحمت حقول شريط الأرشيف أو أوامره.");
                             }

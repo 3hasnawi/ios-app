@@ -13,44 +13,72 @@ internal static class PayslipImage
     static SolidColorBrush Color(byte r,byte g,byte b)=>new(System.Windows.Media.Color.FromRgb(r,g,b));
     internal static BitmapSource Render(A.ProfileMonth month){
         var employee=month.Employee??throw new InvalidDataException("اختر راتباً واحداً لهذا الشهر.");
-        var green=Color(15,61,46);var paper=Color(255,253,247);var rule=Color(227,223,209);var band=Color(243,239,226);
-        TextBlock Text(string value,double size=14,bool bold=false,Brush? ink=null)=>new(){
-            Text=value,FontFamily=new FontFamily("Arial"),FontSize=size,FontWeight=bold?FontWeights.Bold:FontWeights.Normal,
-            TextWrapping=TextWrapping.Wrap,Foreground=ink??Brushes.Black,VerticalAlignment=VerticalAlignment.Center};
-        string Money(decimal? value)=>value.HasValue?Arabic.Eastern(A.ReportSheet.Money(value.Value)):"—";
-        Grid Pair(string title,string value,bool narrow,Brush background,bool bold=false,bool framed=true,Brush? ink=null,string note=""){
-            var row=new Grid{Background=background};
-            var fixedWidth=new GridLength(112);var stretch=new GridLength(1,GridUnitType.Star);
-            row.ColumnDefinitions.Add(new(){Width=narrow?fixedWidth:stretch});row.ColumnDefinitions.Add(new(){Width=narrow?stretch:fixedWidth});
-            for(int i=0;i<2;i++){
-                var stack=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
-                stack.Children.Add(Text(i==0?title:value,14,bold||narrow&&title=="الاسم"&&i==1,i==1 && title=="المجموع"?Brushes.DarkRed:ink));
-                if(i==0 && note.Length>0)stack.Children.Add(Text(note,11,false,Brushes.DimGray));
-                var cell=new Border{Child=stack,Padding=new Thickness(10,8,10,8),BorderBrush=rule,
-                    BorderThickness=framed?new Thickness(A.ReportTableStyle.BorderWidth):new Thickness(0)};
-                Grid.SetColumn(cell,i);row.Children.Add(cell);
-            }
+        var green=Color(17,70,52);
+        var paper=Brushes.White;
+        var ink=Color(26,43,38);
+        var secondary=Color(89,102,95);
+        var rule=Color(217,227,222);
+        TextBlock Text(string value,double size=15,bool bold=false,Brush? color=null)=>new(){
+            Text=DisplayNumerals.Format(value),FontFamily=new FontFamily("Segoe UI"),FontSize=size,FontWeight=bold?FontWeights.Bold:FontWeights.Normal,
+            TextWrapping=TextWrapping.Wrap,Foreground=color??ink};
+        static string Money(decimal? value)=>value.HasValue?A.ReportSheet.Money(value.Value):"—";
+        static Border Rule(Brush color,double vertical=0)=>new(){Background=color,Height=1,Margin=new Thickness(0,vertical,0,vertical)};
+        static Grid Row(FrameworkElement leading,FrameworkElement trailing,bool flexibleLeading){
+            var row=new Grid();
+            var stretch=new GridLength(1,GridUnitType.Star);
+            row.ColumnDefinitions.Add(new(){Width=flexibleLeading?stretch:GridLength.Auto});
+            row.ColumnDefinitions.Add(new(){Width=flexibleLeading?GridLength.Auto:stretch});
+            trailing.Margin=new Thickness(12,0,0,0);
+            if(trailing is TextBlock value)value.TextAlignment=TextAlignment.Right;
+            Grid.SetColumn(trailing,1);
+            row.Children.Add(leading);row.Children.Add(trailing);
             return row;
         }
-        var body=new StackPanel{Margin=new Thickness(16)};
+
+        var header=new StackPanel{Margin=new Thickness(22,18,22,18)};
+        header.Children.Add(Text(month.Month,15,color:Brushes.White));
+        header.Children.Add(Rule(Color(77,116,103),12));
+        header.Children.Add(Text("صافي الراتب",15,color:Brushes.White));
+        var amount=Text(Money(employee.Net),37,true,Brushes.White);
+        amount.TextWrapping=TextWrapping.NoWrap;
+        amount.Inlines.Add(new System.Windows.Documents.Run("  د.ع"){FontSize=15,FontWeight=FontWeights.Normal});
+        header.Children.Add(new Viewbox{Stretch=Stretch.Uniform,StretchDirection=StretchDirection.DownOnly,
+            HorizontalAlignment=HorizontalAlignment.Left,Child=amount});
+
+        var body=new StackPanel{Margin=new Thickness(22,18,22,18)};
+        if(!string.IsNullOrWhiteSpace(employee.Name))body.Children.Add(Text(employee.Name,22,true));
         var method=A.PersonProfiles.Details(employee).GetValueOrDefault("طريقة الدفع","").Trim();
         var key=A.PayrollAnalysis.Normalize(method);
         string payment=key.Contains("بطاق")||key.Contains("كارت")||key.Contains("ماستر")?"بطاقة":key.Contains("كاش")||key.Contains("نقد")?"كاش":method.Length==0?"غير محدد":method;
-        foreach(var (label,value) in new[]{("الاسم",employee.Name),("الرتبة",employee.Rank),("محل العمل",employee.Workplace),("نوع الدفع",payment)})
-            if(!string.IsNullOrWhiteSpace(value))body.Children.Add(Pair(label,value,true,paper));
-        var table=new StackPanel{Margin=new Thickness(0,14,0,14)};body.Children.Add(table);
-        table.Children.Add(Pair("الاستقطاع","المبلغ",false,band,true));
+        foreach(var (label,value) in new[]{("الرتبة",employee.Rank),("محل العمل",employee.Workplace),("نوع الدفع",payment)}){
+            if(string.IsNullOrWhiteSpace(value))continue;
+            var detail=Row(Text(label,color:secondary),Text(value),false);
+            detail.Margin=new Thickness(0,body.Children.Count==0?0:7,0,0);
+            body.Children.Add(detail);
+        }
+        var separator=Rule(rule);separator.Margin=new Thickness(0,18,0,14);body.Children.Add(separator);
+        var heading=Text("الاستقطاعات",17,true);heading.Margin=new Thickness(0,0,0,8);body.Children.Add(heading);
         var lines=month.Deductions.Where(d=>!A.PayrollAnalysis.IsInactive(d)).OrderBy(d=>d.Title,StringComparer.Create(new("ar-IQ"),false)).ToArray();
-        foreach(var d in lines)table.Children.Add(Pair(d.Title,Money(d.Amount),false,paper,note:d.Note));
-        table.Children.Add(lines.Length==0?Pair("لا توجد استقطاعات","—",false,paper):
-            Pair("المجموع",Money(lines.Sum(d=>d.Amount??0)),false,band,true));
-        var net=new DockPanel();var total=Text(Money(employee.Net),26,true,green);DockPanel.SetDock(total,Dock.Left);
-        net.Children.Add(total);net.Children.Add(Text("صافي الراتب",16,true,green));
-        body.Children.Add(new Border{Child=net,Background=Color(237,243,236),Padding=new Thickness(14,12,14,12),CornerRadius=new CornerRadius(8)});
-        var header=new DockPanel();var date=Text(Arabic.Eastern(month.Month),15,false,Brushes.White);DockPanel.SetDock(date,Dock.Left);
-        header.Children.Add(date);header.Children.Add(Text("قسيمة راتب",18,true,Brushes.White));
+        if(lines.Length==0){
+            body.Children.Add(Text("لا توجد استقطاعات لهذا الشهر",color:secondary));
+        }else{
+            var labels=Row(Text("جهة الاستقطاع",12,color:secondary),Text("المبلغ (د.ع)",12,color:secondary),true);
+            labels.Margin=new Thickness(0,6,0,6);body.Children.Add(labels);
+            foreach(var line in lines){
+                body.Children.Add(Rule(rule));
+                var entity=new StackPanel();
+                entity.Children.Add(Text(string.IsNullOrWhiteSpace(line.Title)?"—":line.Title));
+                if(!string.IsNullOrWhiteSpace(line.Note)){
+                    var note=Text(line.Note,12,color:secondary);note.Margin=new Thickness(0,3,0,0);entity.Children.Add(note);
+                }
+                var row=Row(entity,Text(Money(line.Amount),15,true),true);row.Margin=new Thickness(0,9,0,9);body.Children.Add(row);
+            }
+            body.Children.Add(Rule(rule));
+            var total=Row(Text("مجموع الاستقطاعات",15,true,green),Text(Money(lines.Sum(d=>d.Amount??0)),15,true,green),true);
+            total.Margin=new Thickness(0,11,0,0);body.Children.Add(total);
+        }
         var card=new StackPanel{Width=390,Background=paper,FlowDirection=FlowDirection.RightToLeft};
-        card.Children.Add(new Border{Child=header,Padding=new Thickness(18,14,18,14),Background=green});
+        card.Children.Add(new Border{Child=header,Background=green});
         card.Children.Add(body);card.Measure(new Size(390,double.PositiveInfinity));
         int height=checked((int)Math.Ceiling(card.DesiredSize.Height));
         if(height*3L>32767)throw new InvalidDataException("القسيمة أطول من حدود الصورة. استخدم تقرير الراتب PDF.");

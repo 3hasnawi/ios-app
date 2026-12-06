@@ -65,6 +65,12 @@ internal static class Program
         Check(pixels[headerPixel]<100 && pixels[headerPixel+2]<80,"green payslip title band");
         Check(pixels.SequenceEqual(Bytes(Render(line,stopped))),"inactive deduction excluded from the actual image");
         Check(!pixels.SequenceEqual(Bytes(Render(line with{Amount=1250}))),"amount changes the exported image");
+        var changedNet=Bytes(PayslipImage.Render(new(month,[employee with{Net=35000}],[line])));
+        int stride=4*slip.PixelWidth;
+        int headerBytes=stride*Enumerable.Range(0,slip.PixelHeight).First(y=>pixels[y*stride+40]>240);
+        Check(!pixels.AsSpan(0,headerBytes).SequenceEqual(changedNet.AsSpan(0,headerBytes)) &&
+            pixels.AsSpan(headerBytes).SequenceEqual(changedNet.AsSpan(headerBytes)),
+            "net salary changes in the green header only");
         var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(slip));
         using(var output=File.Create(Path.Combine(folder,"payslip.png")))encoder.Save(output);
         var names=new[]{"أحمد سامر محمود","باسم علي حسن","حسن فاضل ناصر","خالد سعد كريم","رائد عماد علي","سامي كاظم حسن","عادل حامد سالم","علي حسن ناصر","محمد ناصر علي","مصطفى سعد سالم","نزار حامد فاضل","يوسف سامر كريم"};
