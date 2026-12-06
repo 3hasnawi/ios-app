@@ -264,7 +264,7 @@ struct NotificationSettingsView: View {
     private func sendTest() {
         Task {
             let content = UNMutableNotificationContent()
-            content.title = tr("تطبيق الرواتب", "Payroll")
+            content.title = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "محاسبي"
             content.body = tr("الإشعارات تعمل. ستصلك خلاصة التدقيق بعد كل استيراد.", "Notifications work. You'll get the audit summary after each import.")
             content.sound = .default
             content.userInfo = ["route": "audit"]

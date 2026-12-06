@@ -1,10 +1,12 @@
-﻿[Setup]
+﻿#define ProductName "محاسبي"
+
+[Setup]
 AppId=AnbarPayroll.Desktop
-AppName=Anbar Payroll
+AppName={#ProductName}
 AppVersion={#DesktopVersion}
 SetupIconFile=..\Desktop\AppIcon.ico
 DefaultDirName={localappdata}\Programs\AnbarPayroll
-DefaultGroupName=Anbar Payroll
+DefaultGroupName={#ProductName}
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -54,6 +56,10 @@ end;
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 
+[InstallDelete]
+Type: files; Name: "{userdesktop}\Anbar Payroll.lnk"; Tasks: desktopicon
+Type: files; Name: "{userprograms}\Anbar Payroll.lnk"
+
 [Icons]
-Name: "{userdesktop}\Anbar Payroll"; Filename: "{app}\AnbarPayroll.exe"; Tasks: desktopicon
-Name: "{userprograms}\Anbar Payroll"; Filename: "{app}\AnbarPayroll.exe"
+Name: "{userdesktop}\{#ProductName}"; Filename: "{app}\AnbarPayroll.exe"; Tasks: desktopicon
+Name: "{userprograms}\{#ProductName}"; Filename: "{app}\AnbarPayroll.exe"

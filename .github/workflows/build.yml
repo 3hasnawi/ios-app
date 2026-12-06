@@ -96,7 +96,7 @@ jobs:
         run: |
           cp SalaryApp-unsigned.ipa SalaryApp.ipa
           TAG="build-${{ github.run_number }}"
-          TITLE="تطبيق الرواتب — الإصدار $APP_VERSION"
+          TITLE="محاسبي — الإصدار $APP_VERSION"
           gh release create "$TAG" SalaryApp.ipa --repo "$GITHUB_REPOSITORY" \
             --title "$TITLE" \
             --notes "من الفرع ${GITHUB_REF_NAME} (${GITHUB_SHA::7})" --latest

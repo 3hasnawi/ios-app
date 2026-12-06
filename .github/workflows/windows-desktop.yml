@@ -80,10 +80,22 @@ jobs:
           if ($bytes -gt 80MB) { throw "Unexpected installer size: $bytes bytes" }
           Write-Host "Installer: $bytes bytes"
           "version=$version" >> $env:GITHUB_OUTPUT
+          $shortcutFolders = [Environment]::GetFolderPath('DesktopDirectory'), [Environment]::GetFolderPath('Programs')
+          $shell = New-Object -ComObject WScript.Shell
           foreach ($pass in 1,2) {
             $log = "$env:RUNNER_TEMP\setup-$pass.log"
-            $p = Start-Process $setup -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$log`" /DIR=`"$env:RUNNER_TEMP\installed`"" -Wait -PassThru
+            $tasks = if ($pass -eq 1) { "/TASKS=desktopicon" } else { "" }
+            $p = Start-Process $setup -ArgumentList "$tasks /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$log`" /DIR=`"$env:RUNNER_TEMP\installed`"" -Wait -PassThru
             if ($p.ExitCode -ne 0) { Get-Content $log -Tail 30; throw "Setup exited with $($p.ExitCode)" }
+            foreach ($folder in $shortcutFolders) {
+              $link = Join-Path $folder 'محاسبي.lnk'
+              $legacy = Join-Path $folder 'Anbar Payroll.lnk'
+              if (!(Test-Path -LiteralPath $link) -or $shell.CreateShortcut($link).TargetPath -ne "$env:RUNNER_TEMP\installed\AnbarPayroll.exe") {
+                throw "Missing or incorrect application shortcut in $folder"
+              }
+              if ($pass -eq 1) { Move-Item -LiteralPath $link -Destination $legacy }
+              elseif (Test-Path -LiteralPath $legacy) { throw "Legacy shortcut remained after update in $folder" }
+            }
             Select-String -LiteralPath $log -Pattern 'WebView2 already present|WebView2 missing'
             if ($pass -eq 2 -and !(Select-String -Quiet -LiteralPath $log -SimpleMatch 'WebView2 already present; skipping bootstrapper.')) { throw "Repeat installation did not skip the download" }
           }
@@ -174,11 +186,11 @@ jobs:
           RELEASE_VERSION: ${{ needs.desktop.outputs.version }}
           RELEASE_NOTES: ${{ inputs.release_notes }}
         run: |
-          printf '%s\n' "${RELEASE_NOTES:-تحديث برنامج الحسابات لويندوز.}" > "$RUNNER_TEMP/release-notes.txt"
+          printf '%s\n' "${RELEASE_NOTES:-تحديث محاسبي لويندوز.}" > "$RUNNER_TEMP/release-notes.txt"
           # Installed 0.x clients discover three-component tags.
           tag_version="$RELEASE_VERSION"
           if [[ "$tag_version" =~ ^[0-9]+\.[0-9]+$ ]]; then tag_version="$tag_version.0"; fi
           gh release create "windows-v$tag_version" installer/AnbarPayroll-Setup.exe \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
-            --title "برنامج الحسابات لويندوز $RELEASE_VERSION" \
+            --title "محاسبي لويندوز $RELEASE_VERSION" \
             --notes-file "$RUNNER_TEMP/release-notes.txt"

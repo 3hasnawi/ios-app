@@ -35,7 +35,7 @@ targets:
       path: SalaryApp/Info.plist
       properties:
         NSSupportsLiveActivities: true
-        CFBundleDisplayName: الرواتب
+        CFBundleDisplayName: محاسبي
         UIApplicationShortcutItems:
           - UIApplicationShortcutItemType: com.example.SalaryApp.scanBackupQR
             UIApplicationShortcutItemTitle: QR
@@ -48,7 +48,7 @@ targets:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         NSLocalNetworkUsageDescription: يُستخدم الاتصال بالشبكة المحلية لتبادل النسخ الاحتياطية مع الحاسبة على شبكة الواي فاي المحلية.
-        NSFaceIDUsageDescription: يُستخدم Face ID لقفل تطبيق الرواتب وحماية بيانات الموظفين.
+        NSFaceIDUsageDescription: يُستخدم Face ID لقفل تطبيق محاسبي وحماية بيانات الموظفين.
         NSCameraUsageDescription: يُستخدم الماسح الضوئي لتصوير الكتب الرسمية ومسح رمز اقتران الحاسبة عند نقل النسخ.
         UILaunchScreen:
           UIImageName: HomeLogo

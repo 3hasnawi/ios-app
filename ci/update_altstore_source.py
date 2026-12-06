@@ -19,6 +19,7 @@ def update_source(ipa: Path, source_path: Path, tag: str, title: str, date: str)
 
     privacy = {key: value for key, value in info.items() if key.endswith("UsageDescription")}
     bundle = info["CFBundleIdentifier"]
+    display_name = info["CFBundleDisplayName"]
     version = {
         "version": info["CFBundleShortVersionString"],
         "buildVersion": info["CFBundleVersion"],
@@ -32,14 +33,11 @@ def update_source(ipa: Path, source_path: Path, tag: str, title: str, date: str)
         source = json.loads(source_path.read_text(encoding="utf-8"))
     else:
         source = {
-            "name": "تطبيق الرواتب",
             "subtitle": "تطبيق الرواتب والتقارير المحاسبية",
-            "description": "المصدر الرسمي لإصدارات تطبيق الرواتب.",
             "iconURL": ICON,
             "website": REPO,
             "tintColor": "#173A46",
             "apps": [{
-                "name": "الرواتب",
                 "bundleIdentifier": bundle,
                 "developerName": "3hasnawi",
                 "subtitle": "الرواتب والتقارير المحاسبية",
@@ -56,6 +54,9 @@ def update_source(ipa: Path, source_path: Path, tag: str, title: str, date: str)
     app = source["apps"][0]
     if app["bundleIdentifier"] != bundle:
         raise ValueError("Bundle ID in source differs from IPA")
+    source["name"] = display_name
+    source["description"] = f"المصدر الرسمي لإصدارات تطبيق {display_name}."
+    app["name"] = display_name
     app["appPermissions"]["privacy"] = privacy
     app["versions"] = [version] + [
         old for old in app["versions"] if old["downloadURL"] != version["downloadURL"]

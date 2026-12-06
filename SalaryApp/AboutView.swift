@@ -12,7 +12,7 @@ struct AboutView: View {
                             .foregroundStyle(.white)
                             .frame(width: 72, height: 72)
                             .background(Theme.salaryGradient, in: RoundedRectangle(cornerRadius: 20))
-                        Text(tr("الرواتب", "Salary App"))
+                        Text(verbatim: Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "محاسبي")
                             .font(.title2.bold())
                         Text(AppVersion.label)
                             .font(.subheadline.monospacedDigit())
