@@ -92,6 +92,14 @@ internal static class PreferenceExchange
                 store.SaveCsvBatch(store.Snapshot(),csv.Id,csv);
                 store.SaveWorkPreferences(store.Active!,new(){["homePinnedWorkItems"]="salaryTrust|bankStatement",["appAppearance"]="dark",["appNumerals"]="arabicIndic",["appTextSize"]="4",["windowsContentTextLevel"]="2"});
                 store.ExportBackup(file);
+                using var outgoing=store.OpenWiFiExport(out var stamp);
+                using var exported=File.OpenRead(file);
+                if(stamp!=store.WorkspaceStamp || outgoing.Position!=0 ||
+                    !System.Security.Cryptography.SHA256.HashData(outgoing).SequenceEqual(System.Security.Cryptography.SHA256.HashData(exported)))
+                    throw new InvalidDataException("WiFi did not send the verified portable revision");
+                if(!store.SearchPeople(row.Name).Any(hit=>hit.Name==row.Name && hit.Payroll && hit.Deductions))
+                    throw new InvalidDataException("Search lost a matching source in the portable revision");
+                Console.WriteLine("PASS WiFi snapshot equals manual export and unified search retains both sources");
             }else{
                 store.Import(file);
                 if(store.ReadWorkPreferences().Count!=0)throw new InvalidDataException("Fresh device inherited preferences.");

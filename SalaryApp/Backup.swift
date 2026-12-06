@@ -173,7 +173,7 @@ actor BackupActor {
     }
 
     /// يكتب ملف النسخة (zip) ويعيد رابطه ووصفه.
-    func export(settings suppliedSettings: [String: Data], progress: ProgressSink?) throws -> (URL, BackupFormat.Manifest) {
+    func export(settings suppliedSettings: [String: Data], progress: ProgressSink?, validateForTransfer: Bool = false) throws -> (URL, BackupFormat.Manifest) {
         let settings = suppliedSettings.filter { BackupFormat.settingsKeys.contains($0.key) }
         let fm = FileManager.default
         let dir = fm.temporaryDirectory.appendingPathComponent("backup-\(UUID().uuidString)", isDirectory: true)
@@ -309,6 +309,10 @@ actor BackupActor {
         let files = ["manifest.json", "employees.jsonl"] + supporting
         do {
             try BackupArchiveVerification.create(at: out, source: dir, files: files, manifest: manifest)
+            if validateForTransfer {
+                // تحققت بصمات محتوى ZIP مقابل مجلد التصدير، فنفحص قابلية استرجاع نفس الملفات قبل تنظيفه.
+                _ = try restore(from: dir, progress: nil, validateOnly: true)
+            }
         } catch {
             try? fm.removeItem(at: outputDirectory)
             throw error
@@ -791,7 +795,7 @@ final class BackupManager {
 
     // MARK: - إنشاء نسخة
 
-    private func makeBackup(title: String, forCloudTransfer: Bool = false) async throws -> (URL, BackupFormat.Manifest) {
+    private func makeBackup(title: String, forCloudTransfer: Bool = false, validateForTransfer: Bool = false) async throws -> (URL, BackupFormat.Manifest) {
         RefundDraft.shared.flushAmount()
         if let error = RefundDraft.shared.storageError { throw NSError(domain: "RefundBackup", code: 1, userInfo: [NSLocalizedDescriptionKey: error]) }
         let revision = Self.backupChangeDate
@@ -803,7 +807,7 @@ final class BackupManager {
         let sink = progress?.sink(0, 1, tr("تجهيز النسخة", "Preparing backup"))
         let container = SharedModel.container
         let result = try await Task.detached(priority: .userInitiated) {
-            try await BackupActor(modelContainer: container).export(settings: settings, progress: sink)
+            try await BackupActor(modelContainer: container).export(settings: settings, progress: sink, validateForTransfer: validateForTransfer)
         }.value
         guard revision == Self.backupChangeDate,
               staffRevision == StaffImportState.shared.version, !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting else {
@@ -1198,11 +1202,11 @@ final class BackupManager {
         !ImportCenter.shared.isBusy && !StaffImportState.shared.isImporting && !AppLock.shared.isLocked
     }
 
-    func workSyncExport() async throws -> URL {
+    func workSyncExport(validateForTransfer: Bool = false) async throws -> URL {
         guard workSyncAvailable else { throw BackupError.sourceChanged }
         isWorking = true
         defer { isWorking = false }
-        return try await makeBackup(title: tr("تجهيز النسخة الكاملة", "Preparing full backup"), forCloudTransfer: true).0
+        return try await makeBackup(title: tr("تجهيز النسخة الكاملة", "Preparing full backup"), forCloudTransfer: true, validateForTransfer: validateForTransfer).0
     }
 
     func workSyncValidate(_ file: URL) async throws -> URL {

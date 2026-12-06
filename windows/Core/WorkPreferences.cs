@@ -110,7 +110,7 @@ public sealed partial class Store
         return Stamp(Install(archive,null,default,true,revision,restoring:true,verified:verified));
     }
     public string ExportWorkspace(string destination) => ExportBackup(destination);
-    public string ExportBackup(string destination,IProgress<double>? progress=null)
+    string PortableRevision()
     {
         var revision = Active ?? throw new InvalidOperationException("اختر نسخة أولاً.");
         bool migrateTrust, migrateApprovals, containsPreferences;
@@ -124,6 +124,31 @@ public sealed partial class Store
         if(migrateTrust)revision=Rewrite(revision,null,null);
         else if(migrateApprovals || containsPreferences)
             revision=SaveUnindexedSettings(ReadSnapshot([],null,Path.Combine(revision,BackupName)),new Dictionary<string,byte[]>());
+        return revision;
+    }
+
+    // يمنع مقبض القراءة تعديل الملف أو حذفه حتى يكتمل إرسال نفس النسخة المفحوصة.
+    public FileStream OpenWiFiExport(out string stamp)
+    {
+        var revision=PortableRevision();
+        using var lease=new FileStream(Path.Combine(Root,"import.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
+        if(Active!=revision)throw new IOException("تغيّرت البيانات أثناء تجهيز النسخة.");
+        var file=File.OpenRead(Path.Combine(revision,BackupName));
+        try {
+            var receipt=Path.Combine(revision,"archive.sha256");
+            if(File.Exists(receipt)){
+                string digest=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(file));
+                if(digest!=File.ReadAllText(receipt))throw new InvalidDataException("تغيّر ملف النسخة بعد التحقق منه.");
+            }else ValidateWorkspace(file.Name);
+            file.Position=0;
+            stamp=Stamp(revision);
+            return file;
+        }catch{file.Dispose();throw;}
+    }
+
+    public string ExportBackup(string destination,IProgress<double>? progress=null)
+    {
+        var revision=PortableRevision();
         using var lease = new FileStream(Path.Combine(Root, "import.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         if (Active != revision) throw new IOException("تغيّرت الإعدادات أثناء الحفظ. أعد حفظ النسخة.");
         var temp = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";

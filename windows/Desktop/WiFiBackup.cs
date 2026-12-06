@@ -84,15 +84,12 @@ public partial class MainWindow
             try{
                 var ip=((WiFiAddress)address.SelectedItem).IP;
                 var stamp=store.WorkspaceStamp;
-                if(send){
-                    status.Text="تجهيز النسخة الكاملة…";
-                    stamp=await Task.Run(()=>store.ExportBackup(temp),token);
-                    await Task.Run(()=>store.ValidateWorkspace(temp),token);
-                    if(stamp!=store.WorkspaceStamp)throw new IOException("تغيّرت البيانات أثناء تجهيز النسخة.");
-                }
+                if(send)status.Text="تجهيز النسخة الكاملة…";
+                using var outgoing=send ? await Task.Run(()=>store.OpenWiFiExport(out stamp),token) : null;
+                if(send && stamp!=store.WorkspaceStamp)throw new IOException("تغيّرت البيانات أثناء تجهيز النسخة.");
                 token.ThrowIfCancellationRequested();
                 status.Text="تجهيز رمز الاقتران…";
-                await RunWiFiHost(ip,send,temp,token,png=>{
+                await RunWiFiHost(ip,send,outgoing?.Name??temp,token,png=>{
                     using var stream=new MemoryStream(png);
                     var bitmap=new BitmapImage();
                     bitmap.BeginInit();bitmap.CacheOption=BitmapCacheOption.OnLoad;bitmap.StreamSource=stream;bitmap.EndInit();bitmap.Freeze();

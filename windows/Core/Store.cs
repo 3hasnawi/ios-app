@@ -250,25 +250,29 @@ public sealed partial class Store(string root)
     {
         public string Sources=>string.Join(" · ",new[]{Payroll?"الرواتب":null,Deductions?"الاستقطاعات":null,Staff?"الملاك":null,Trust?"أمانات الرواتب":null,Leave?"الإجازات المتراكمة":null}.Where(s=>s!=null));
     }
-    public List<SearchResult> SearchPeople(string query)
+    public List<SearchResult> SearchPeople(string query,CancellationToken token=default)
     {
-        var words=Arabic.Key(query).Split(' ',StringSplitOptions.RemoveEmptyEntries);
+        var words=Arabic.Key(query).Split(' ',StringSplitOptions.RemoveEmptyEntries).Distinct().OrderByDescending(w=>w.Length).ToArray();
         if(words.Length==0||Active==null)return [];
         using var db=Open();using var cmd=db.CreateCommand();
+        using var cancellation=token.Register(()=>SQLitePCL.raw.sqlite3_interrupt(db.Handle));
+        token.ThrowIfCancellationRequested();
         string where=string.Join(" AND ",words.Select((w,i)=>"instr(search,$w"+i+")>0"));
         for(int i=0;i<words.Length;i++)cmd.Parameters.AddWithValue("$w"+i,words[i]);
         cmd.Parameters.AddWithValue("$name",SalaryDesktop.Core.PersonProfiles.Key(query));
+        // نحسب مفتاح الهوية بعد تجميع القيود المتكررة، ويمنع OFFSET دمج هذه المرحلة في الاستعلام الخارجي.
         cmd.CommandText=$"""
             WITH matches(person,kind) AS (
                 SELECT DISTINCT person,kind FROM people WHERE {where}
                 UNION ALL
                 SELECT DISTINCT person,'استقطاع' FROM deductions WHERE {where}
+            ), keyed AS (
+                SELECT person,kind,profile_key(person) AS identity FROM matches LIMIT -1 OFFSET 0
             )
             SELECT min(person),max(kind='راتب'),max(kind='استقطاع'),max(kind='ملاك'),max(kind='أمانات'),max(kind='إجازات')
-            FROM matches
-            GROUP BY profile_key(person)
-            HAVING profile_key(person)<>''
-            ORDER BY (profile_key(person)=$name) DESC,(instr(profile_key(person),$name)>0) DESC,
+            FROM keyed WHERE identity<>''
+            GROUP BY identity
+            ORDER BY (identity=$name) DESC,(instr(identity,$name)>0) DESC,
                      min(person) COLLATE ARABIC,min(person) LIMIT 301
             """;
         using var rows=cmd.ExecuteReader();var hits=new List<SearchResult>();

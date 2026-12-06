@@ -164,8 +164,11 @@ public partial class MainWindow
         var host=overlay??CanvasArea;
         host.Children.Add(dock);
         int serial=0;
+        CancellationTokenSource? pending=null;
+        dock.Unloaded+=(_,_)=>pending?.Cancel();
         input.TextChanged+=async (_,_)=>{
             var q=input.Text;int current=++serial;
+            pending?.Cancel();
             list.ItemsSource=null;
             title.Text=prompt;
             if(string.IsNullOrWhiteSpace(q)){
@@ -173,20 +176,22 @@ public partial class MainWindow
                 return;
             }
             showFeedback("جارٍ البحث…",true);
-            await Task.Delay(180);
-            if(serial!=current||!dock.IsLoaded)return;
+            using var search=new CancellationTokenSource();
+            pending=search;
             try{
-                var hits=await Task.Run(()=>store.SearchPeople(q));
+                await Task.Delay(150,search.Token);
+                var hits=await Task.Run(()=>store.SearchPeople(q,search.Token),search.Token);
                 if(current!=serial||!dock.IsLoaded)return;
                 list.ItemsSource=hits.Take(300);
                 showFeedback(hits.Count==0?"لا توجد نتائج":"");
                 if(hits.Count>0)
                     title.Text=hits.Count>300?"تظهر أسماء أول 300 منتسب. ضيّق البحث.":$"عدد المنتسبين　{hits.Count}";
+            }catch(Exception) when(search.IsCancellationRequested){
             }catch(Exception e){
                 if(current!=serial||!dock.IsLoaded)return;
                 showFeedback("تعذّر البحث");
                 Error(e);
-            }
+            }finally{if(pending==search)pending=null;}
         };
         bool opening=false;
         async Task Open(Store.SearchResult hit){

@@ -158,71 +158,60 @@ actor SmartFieldSearch {
         }
         var hits: [UnifiedHit] = []
         var staffQuery = FetchDescriptor<StaffMember>(sortBy: [SortDescriptor(\.name)])
-        staffQuery.fetchLimit = 128
         staffQuery.propertiesToFetch = [\.name, \.motherKey, \.statNumber, \.unifiedNumber, \.rank, \.workplace, \.status, \.detailsData]
-        while hits.count < 60 {
+        for member in try modelContext.fetch(staffQuery, batchSize: 128) {
             try Task.checkCancellation()
-            let count = try autoreleasepool {
-                let page = try modelContext.fetch(staffQuery)
-                for member in page {
-                    try Task.checkCancellation()
-                    var fields = [AutomaticSearchQuery.Field(label: tr("الاسم", "Name"), value: member.name),
-                        .init(label: tr("اسم الأم", "Mother's name"), value: member.motherKey),
-                        .init(label: tr("الرقم الإحصائي", "Statistical number"), value: member.statNumber),
-                        .init(label: tr("الرقم الموحد", "Unified number"), value: member.unifiedNumber),
-                        .init(label: tr("محل العمل", "Workplace"), value: member.workplace),
-                        .init(label: tr("الرتبة", "Rank"), value: member.rank),
-                        .init(label: tr("الحالة", "Status"), value: member.status)]
-                    fields += member.sections.flatMap(\.fields).map { .init(label: $0.label, value: $0.value) }
-                    guard let label = query.match(fields, normalize: normalized) else { continue }
-                    var hit = UnifiedHit(key: ArabicText.matchKey(member.name), name: member.name,
-                        subtitle: [member.rank, member.workplace].filter { !$0.isEmpty }.joined(separator: " · "),
-                        employeeID: nil, staffID: member.persistentModelID, month: nil, netSalary: nil, staffStatus: member.status)
-                    hit.matchLabel = label == tr("اسم الأم", "Mother's name")
-                        ? tr("تطابق اسم الأم · \(member.motherKey)", "Mother’s name match · \(member.motherKey)")
-                        : tr("مطابقة في \(label)", "Match in \(label)")
-                    hits.append(hit)
-                    if hits.count >= 60 { break }
-                }
-                return page.count
+            autoreleasepool {
+                let fields = [AutomaticSearchQuery.Field(label: tr("الاسم", "Name"), value: member.name),
+                    .init(label: tr("اسم الأم", "Mother's name"), value: member.motherKey),
+                    .init(label: tr("الرقم الإحصائي", "Statistical number"), value: member.statNumber),
+                    .init(label: tr("الرقم الموحد", "Unified number"), value: member.unifiedNumber),
+                    .init(label: tr("محل العمل", "Workplace"), value: member.workplace),
+                    .init(label: tr("الرتبة", "Rank"), value: member.rank),
+                    .init(label: tr("الحالة", "Status"), value: member.status)]
+                let label = query.match(fields, additional: {
+                    return member.sections.flatMap(\.fields).map { .init(label: $0.label, value: $0.value) }
+                }, normalize: normalized)
+                guard let label else { return }
+                var hit = UnifiedHit(key: ArabicText.matchKey(member.name), name: member.name,
+                    subtitle: [member.rank, member.workplace].filter { !$0.isEmpty }.joined(separator: " · "),
+                    employeeID: nil, staffID: member.persistentModelID, month: nil, netSalary: nil, staffStatus: member.status)
+                hit.matchLabel = label == tr("اسم الأم", "Mother's name")
+                    ? tr("تطابق اسم الأم · \(member.motherKey)", "Mother’s name match · \(member.motherKey)")
+                    : tr("مطابقة في \(label)", "Match in \(label)")
+                hits.append(hit)
             }
-            if count < 128 { break }
-            staffQuery.fetchOffset = (staffQuery.fetchOffset ?? 0) + count
+            if hits.count >= 60 { break }
         }
         let staffCount = hits.count
         var payrollQuery = FetchDescriptor<Employee>(predicate: #Predicate { months.contains($0.month) }, sortBy: [SortDescriptor(\.name)])
-        payrollQuery.fetchLimit = 64
         payrollQuery.propertiesToFetch = [\.name, \.matchKey, \.rank, \.workplace, \.month,
                                           \.netSalary, \.detailsData, \.itemsData, \.rawColumnsData]
-        while hits.count - staffCount < 60 {
+        for employee in try modelContext.fetch(payrollQuery, batchSize: 64) {
             try Task.checkCancellation()
-            let count = try autoreleasepool {
-                let page = try modelContext.fetch(payrollQuery)
-                for employee in page {
-                    try Task.checkCancellation()
-                    var fields = [AutomaticSearchQuery.Field(label: tr("الاسم", "Name"), value: employee.name),
-                        .init(label: tr("الرتبة", "Rank"), value: employee.rank),
-                        .init(label: tr("محل العمل", "Workplace"), value: employee.workplace),
-                        .init(label: tr("الشهر", "Month"), value: employee.month),
-                        .init(label: tr("صافي الراتب", "Net salary"), value: employee.netSalary.map(String.init(describing:)) ?? "")]
-                    fields += employee.details.sorted { $0.key < $1.key }.map { .init(label: $0.key, value: $0.value) }
+            autoreleasepool {
+                let fields = [AutomaticSearchQuery.Field(label: tr("الاسم", "Name"), value: employee.name),
+                    .init(label: tr("الرتبة", "Rank"), value: employee.rank),
+                    .init(label: tr("محل العمل", "Workplace"), value: employee.workplace),
+                    .init(label: tr("الشهر", "Month"), value: employee.month),
+                    .init(label: tr("صافي الراتب", "Net salary"), value: employee.netSalary.map(String.init(describing:)) ?? "")]
+                let label = query.match(fields, additional: {
+                    var fields: [AutomaticSearchQuery.Field] = employee.details.sorted { $0.key < $1.key }.map { .init(label: $0.key, value: $0.value) }
                     fields += employee.items.filter { $0.value != 0 }.sorted { $0.key < $1.key }.map { .init(label: $0.key, value: "\($0.key) \($0.value)") }
                     if let raw = employee.rawColumns {
                         fields += zip(raw.headers, raw.values).map { .init(label: $0.0, value: $0.1) }
                     }
-                    guard let label = query.match(fields, normalize: normalized) else { continue }
-                    var hit = UnifiedHit(key: employee.matchKey, name: employee.name,
-                        subtitle: [employee.rank, employee.workplace].filter { !$0.isEmpty }.joined(separator: " · "),
-                        employeeID: employee.persistentModelID, staffID: nil, month: employee.month,
-                        netSalary: employee.netSalary, staffStatus: nil)
-                    hit.matchLabel = tr("مطابقة في \(label)", "Match in \(label)")
-                    hits.append(hit)
-                    if hits.count - staffCount >= 60 { break }
-                }
-                return page.count
+                    return fields
+                }, normalize: normalized)
+                guard let label else { return }
+                var hit = UnifiedHit(key: employee.matchKey, name: employee.name,
+                    subtitle: [employee.rank, employee.workplace].filter { !$0.isEmpty }.joined(separator: " · "),
+                    employeeID: employee.persistentModelID, staffID: nil, month: employee.month,
+                    netSalary: employee.netSalary, staffStatus: nil)
+                hit.matchLabel = tr("مطابقة في \(label)", "Match in \(label)")
+                hits.append(hit)
             }
-            if count < 64 { break }
-            payrollQuery.fetchOffset = (payrollQuery.fetchOffset ?? 0) + count
+            if hits.count - staffCount >= 60 { break }
         }
         return hits
     }

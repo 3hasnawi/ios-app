@@ -87,7 +87,7 @@ import CoreGraphics
             batch["rows"] = rows
             batch["batchID"] = secondID
             try JSONSerialization.data(withJSONObject: batch).write(to: history.appendingPathComponent(secondID + ".json"), options: .atomic)
-            let (file, _) = try await actor.export(settings: settings, progress: nil)
+            let (file, _) = try await actor.export(settings: settings, progress: nil, validateForTransfer: true)
             try FileManager.default.copyItem(at: file, to: URL(fileURLWithPath: output))
             print("PASS restored Windows accounting data independently of device preferences")
             return

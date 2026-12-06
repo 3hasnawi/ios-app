@@ -195,14 +195,11 @@ struct WiFiBackupView: View {
             if let exported { BackupFormat.removeExport(exported) }
             try? FileManager.default.removeItem(at: received)
         }
-        var checkedExport: URL?
-        defer { if let checkedExport { try? FileManager.default.removeItem(at: checkedExport) } }
         do {
             if send {
                 status = tr("تجهيز النسخة الكاملة…", "Preparing full backup…")
-                let file = try await store.workSyncExport()
+                let file = try await store.workSyncExport(validateForTransfer: true)
                 exported = file
-                checkedExport = try await store.workSyncValidate(file)
                 guard expected == store.workSyncStamp else { throw BackupError.sourceChanged }
             }
             try Task.checkCancellation()

@@ -19,6 +19,15 @@ import SwiftData
         precondition(AutomaticSearchQuery("1000000").match(fields) == nil)
         precondition(AutomaticSearchQuery("احمد 123").digits == nil)
         precondition(AutomaticSearchQuery(" ").match(fields) == nil)
+        let base = [AutomaticSearchQuery.Field(label: "name", value: "اسم تجريبي")]
+        var detailReads = 0
+        func details() -> [AutomaticSearchQuery.Field] {
+            detailReads += 1
+            return [.init(label: "detail", value: "رصيد ١٢٣")]
+        }
+        precondition(AutomaticSearchQuery("تجريبي").match(base, additional: details) == "name" && detailReads == 0)
+        precondition(AutomaticSearchQuery("اسم رصيد").match(base, additional: details) == "name" && detailReads == 1)
+        precondition(AutomaticSearchQuery("123").match(base, additional: details) == "detail" && detailReads == 2)
         let schema = Schema([PayrollMonth.self, Employee.self, Deduction.self, StaffMember.self])
         let container = try ModelContainer(for: schema, configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
         SharedModel.container = container

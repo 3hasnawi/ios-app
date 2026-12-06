@@ -17,27 +17,32 @@ nonisolated struct AutomaticSearchQuery: Sendable {
     static func normalize(_ value: String) -> String {
         ArabicText.normalize(ArabicText.latinDigits(ArabicText.cleanQuery(value)))
     }
-    func match(_ fields: [Field], normalize: (String) -> String = Self.normalize) -> String? {
+    func match(_ fields: [Field], additional: () -> [Field] = { [] }, normalize: (String) -> String = Self.normalize) -> String? {
         guard !isEmpty else { return nil }
         if let digits {
-            return fields.first { field in
+            func matchesDigits(_ field: Field) -> Bool {
                 let value = ArabicText.latinDigits(field.value).filter { $0.isNumber || $0 == "." || $0 == "٫" }
                 return value.contains(digits)
-            }?.label
+            }
+            return (fields.first(where: matchesDigits) ?? additional().first(where: matchesDigits))?.label
         }
         if tokens.count == 1, let token = tokens.first {
-            return fields.first { normalize($0.value).contains(token) }?.label
+            func containsToken(_ field: Field) -> Bool { normalize(field.value).contains(token) }
+            return (fields.first(where: containsToken) ?? additional().first(where: containsToken))?.label
         }
         var remaining = tokens
         var firstLabel: String?
-        for field in fields {
-            let value = normalize(field.value)
-            let before = remaining.count
-            remaining.removeAll { value.contains($0) }
-            if before != remaining.count, firstLabel == nil { firstLabel = field.label }
-            if remaining.isEmpty { return firstLabel }
+        func scan(_ group: [Field]) -> String? {
+            for field in group {
+                let value = normalize(field.value)
+                let before = remaining.count
+                remaining.removeAll { value.contains($0) }
+                if before != remaining.count, firstLabel == nil { firstLabel = field.label }
+                if remaining.isEmpty { return firstLabel }
+            }
+            return nil
         }
-        return nil
+        return scan(fields) ?? scan(additional())
     }
     func matches(anyOf values: [String]) -> Bool {
         match(values.map { Field(label: "value", value: $0) }) != nil
