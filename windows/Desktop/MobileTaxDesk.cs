@@ -60,8 +60,14 @@ public partial class MainWindow
                 if(filtered.Length>0)display.Add(new object?[]{null,"مجموع الفترة"}.Concat(Enumerable.Range(0,7).Select(c=>(object?)filtered.Sum(r=>r.Amounts()[c]))).ToArray());
                 grid.ItemsSource=display.Select(r=>r.Select(v=>v is decimal d?Arabic.WholeDinars(d):v?.ToString()??"").ToArray()).ToList();
                 preview.IsEnabled=filtered.Length>0;
-                report=filtered.Length==0?null:new Statement(source==null?"قسم الحسابات":A.ReportSheet.HeaderFor(source),
-                    [new Sheet(TaxName,$"أمانات ضريبية · شركة عراق الجوال · {Label(selectable[first])} – {Label(selectable[last])}",headers,display,8,0,ShowTotal:false)]){WideTable=true,WholeDinarAmounts=true};
+                report=null;
+                if(filtered.Length>0){
+                    string startMonth=Label(selectable[first]),endMonth=Label(selectable[last]);
+                    string period=first==last?startMonth:$"من {startMonth} إلى {endMonth}";
+                    string title=$"شركة عراق الجوال عقد الاطعام المرقم 3 في 20/6/2022 · {period}";
+                    report=new Statement(source==null?"قسم الحسابات":A.ReportSheet.HeaderFor(source),
+                        [new Sheet(TaxName,title,headers,display,8,0,ShowTotal:false)]){WideTable=true,WholeDinarAmounts=true};
+                }
                 info.Text=keys.Length==0?"لا توجد أشهر محفوظة. يُضاف مبلغ عراق الجوال بعد اعتماد الدفعة الشاملة للشهر، ويمكن استيراد السجل السابق.":last<first?"اختر نهاية بعد بداية الفترة.":$"عدد الأشهر　{filtered.Length}";
             }
             year.SelectionChanged+=(_,_)=>{
