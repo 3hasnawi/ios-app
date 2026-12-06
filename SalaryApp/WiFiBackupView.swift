@@ -138,17 +138,13 @@ final class WiFiTransfer {
                 task.expirationHandler = { Task { @MainActor in self.expire(id) } }
                 self.worker = Task { await self.run(code: code, send: send, id: id, expected: stamp) }
             }
-            do {
-                guard registered else { throw BackupError.folderUnavailable }
-                try BGTaskScheduler.shared.submit(request)
-            } catch {
-                execute = nil
-                limitedBackgroundTime = true
-                grace = UIApplication.shared.beginBackgroundTask(withName: "Wi-Fi backup") {
-                    Task { @MainActor in self.expire(id) }
-                }
-                worker = Task { await self.run(code: code, send: send, id: id, expected: stamp) }
+            if registered, (try? BGTaskScheduler.shared.submit(request)) != nil { return }
+            execute = nil
+            limitedBackgroundTime = true
+            grace = UIApplication.shared.beginBackgroundTask(withName: "Wi-Fi backup") {
+                Task { @MainActor in self.expire(id) }
             }
+            worker = Task { await self.run(code: code, send: send, id: id, expected: stamp) }
         } catch {
             execute = nil
             active = false
