@@ -328,7 +328,7 @@ actor BackupActor {
         try manifest.validateFormat()
         guard manifest.hasData else { throw BackupError.emptyRestore }
         // تمر السجلات مرتين: لفحص النسخة ثم لكتابتها. احسب ما عُولج في المرحلتين.
-        let steps = 2 * (Double(manifest.employees) + Double(manifest.deductions) + Double(manifest.staff))
+        let steps = (validateOnly ? 1.0 : 2.0) * (Double(manifest.employees) + Double(manifest.deductions) + Double(manifest.staff))
         var processed = 0
         func processedRecord() {
             processed += 1
@@ -795,7 +795,7 @@ final class BackupManager {
 
     // MARK: - إنشاء نسخة
 
-    private func makeBackup(title: String, forCloudTransfer: Bool = false, validateForTransfer: Bool = false) async throws -> (URL, BackupFormat.Manifest) {
+    private func makeBackup(title: String, forCloudTransfer: Bool = false, validateForTransfer: Bool = false, transferProgress: ProgressSink? = nil) async throws -> (URL, BackupFormat.Manifest) {
         RefundDraft.shared.flushAmount()
         if let error = RefundDraft.shared.storageError { throw NSError(domain: "RefundBackup", code: 1, userInfo: [NSLocalizedDescriptionKey: error]) }
         let revision = Self.backupChangeDate
@@ -804,11 +804,14 @@ final class BackupManager {
         let progress = forCloudTransfer ? nil : ImportProgress.shared
         progress?.begin(title)
         defer { progress?.end() }
-        let sink = progress?.sink(0, 1, tr("تجهيز النسخة", "Preparing backup"))
+        let sink = transferProgress ?? progress?.sink(0, 1, tr("تجهيز النسخة", "Preparing backup"))
         let container = SharedModel.container
-        let result = try await Task.detached(priority: .userInitiated) {
+        let export = Task.detached(priority: .userInitiated) {
             try await BackupActor(modelContainer: container).export(settings: settings, progress: sink, validateForTransfer: validateForTransfer)
-        }.value
+        }
+        let result = try await withTaskCancellationHandler {
+            try await export.value
+        } onCancel: { export.cancel() }
         guard revision == Self.backupChangeDate,
               staffRevision == StaffImportState.shared.version, !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting else {
             BackupFormat.removeExport(result.0)
@@ -1099,7 +1102,7 @@ final class BackupManager {
 
     /// قد يُرفع الملف بعد فحصه؛ الجهة التي جهّزته تتولى تنظيفه.
     nonisolated static func extractForRestore(_ url: URL) async throws -> URL {
-        try await Task.detached(priority: .userInitiated) { () throws -> URL in
+        let extraction = Task.detached(priority: .userInitiated) { () throws -> URL in
             let granted = url.startAccessingSecurityScopedResource()
             defer { if granted { url.stopAccessingSecurityScopedResource() } }
 
@@ -1151,7 +1154,10 @@ final class BackupManager {
             extracted = true
             return dir
 
-        }.value
+        }
+        return try await withTaskCancellationHandler {
+            try await extraction.value
+        } onCancel: { extraction.cancel() }
     }
 
     private func open(_ url: URL) async {
@@ -1197,22 +1203,39 @@ final class BackupManager {
         return String(changed?.timeIntervalSince1970 ?? 0) + ":" + Data(hash.finalize()).base64EncodedString()
     }
 
-    var workSyncAvailable: Bool {
-        !isWorking && pendingRestore == nil && !SharedModel.health.restoring && !SharedModel.health.restartRequired &&
-        !ImportCenter.shared.isBusy && !StaffImportState.shared.isImporting && !AppLock.shared.isLocked
+    private var wifiSession: UUID?
+    private var wifiInstallSession: UUID?
+    private var wifiInstallProgress: ProgressSink?
+
+    func authorizeWiFi(_ session: UUID) throws {
+        guard workSyncAvailable, !AppLock.shared.pendingForegroundCheck, !SharedModel.container.mainContext.hasChanges
+        else { throw BackupError.sourceChanged }
+        wifiSession = session
     }
 
-    func workSyncExport(validateForTransfer: Bool = false) async throws -> URL {
-        guard workSyncAvailable else { throw BackupError.sourceChanged }
+    func endWiFi(_ session: UUID) {
+        if wifiSession == session { wifiSession = nil }
+    }
+
+    var workSyncAvailable: Bool { transferAvailable(for: nil) }
+
+    private func transferAvailable(for session: UUID?) -> Bool {
+        wifiSession == session && (session != nil || !AppLock.shared.isLocked) &&
+        !isWorking && pendingRestore == nil && !SharedModel.health.restoring && !SharedModel.health.restartRequired &&
+        !ImportCenter.shared.isBusy && !StaffImportState.shared.isImporting
+    }
+
+    func workSyncExport(wifi session: UUID? = nil, progress: ProgressSink? = nil) async throws -> URL {
+        guard transferAvailable(for: session) else { throw BackupError.sourceChanged }
         isWorking = true
         defer { isWorking = false }
-        return try await makeBackup(title: tr("تجهيز النسخة الكاملة", "Preparing full backup"), forCloudTransfer: true, validateForTransfer: validateForTransfer).0
+        return try await makeBackup(title: tr("تجهيز النسخة الكاملة", "Preparing full backup"), forCloudTransfer: true, validateForTransfer: session != nil, transferProgress: progress).0
     }
 
-    func workSyncValidate(_ file: URL) async throws -> URL {
+    func workSyncValidate(_ file: URL, progress: ProgressSink? = nil) async throws -> URL {
         let folder = try await Self.extractForRestore(file)
         do {
-            _ = try await BackupActor(modelContainer: SharedModel.container).restore(from: folder, progress: nil, validateOnly: true)
+            _ = try await BackupActor(modelContainer: SharedModel.container).restore(from: folder, progress: progress, validateOnly: true)
             return folder
         } catch {
             try? FileManager.default.removeItem(at: folder)
@@ -1220,12 +1243,14 @@ final class BackupManager {
         }
     }
 
-    func workSyncApply(_ folder: URL, expected: String, transaction: String? = nil) async throws -> String {
-        guard workSyncAvailable, workSyncStamp == expected else { throw BackupError.sourceChanged }
+    func workSyncApply(_ folder: URL, expected: String, transaction: String? = nil, wifi session: UUID? = nil, progress: ProgressSink? = nil) async throws -> String {
+        guard transferAvailable(for: session), workSyncStamp == expected else { throw BackupError.sourceChanged }
         let manifest = try JSONDecoder().decode(BackupFormat.Manifest.self, from: Data(contentsOf: folder.appendingPathComponent("manifest.json")))
         return try await withCheckedThrowingContinuation { continuation in
             restoreSourceStamp = expected
             syncTransaction = transaction
+            wifiInstallSession = session
+            wifiInstallProgress = progress
             syncCompletion = continuation
             pendingRestore = (folder, manifest, nil)
             confirmRestore()
@@ -1242,7 +1267,7 @@ final class BackupManager {
         RefundDraft.shared.flushAmount()
         pendingRestore = nil
         isWorking = true
-        stagingDriveRestore = syncTransaction != nil
+        stagingDriveRestore = syncTransaction != nil || wifiInstallSession != nil
         SharedModel.health.restoring = !stagingDriveRestore
         Task {
             defer { isWorking = false; stagingDriveRestore = false; restoreSourceStamp = nil; SharedModel.health.restoring = false; version += 1; try? FileManager.default.removeItem(at: pending.folder) }
@@ -1250,7 +1275,9 @@ final class BackupManager {
             if syncCompletion == nil { await WorkspaceSync.shared.rememberPoint("import") }
             let sink: ProgressSink
             let silent = stagingDriveRestore
-            if silent, let transaction = syncTransaction {
+            if let wifiInstallProgress {
+                sink = wifiInstallProgress
+            } else if silent, let transaction = syncTransaction {
                 sink = ProgressSink(start: 0, end: 1, detail: "") { fraction in
                     DriveTransfer.shared.updateRestore(fraction, transaction: transaction)
                 }
@@ -1279,7 +1306,7 @@ final class BackupManager {
                         settings = result.1
                         guard restoreSourceStamp == workSyncStamp, !container.mainContext.hasChanges,
                               !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting,
-                              !AppLock.shared.isLocked, !AppLock.shared.pendingForegroundCheck else { throw BackupError.sourceChanged }
+                              (wifiInstallSession.map { $0 == wifiSession } ?? (!AppLock.shared.isLocked && !AppLock.shared.pendingForegroundCheck)) else { throw BackupError.sourceChanged }
                         // تبقى القاعدة الحالية صالحة للقراءة حتى تجهيز آخر سجل وملف.
                         stagingDriveRestore = false
                         SharedModel.health.restoring = true
@@ -1347,6 +1374,8 @@ final class BackupManager {
                 if let continuation = syncCompletion {
                     syncCompletion = nil
                     syncTransaction = nil
+                    wifiInstallSession = nil
+                    wifiInstallProgress = nil
                     continuation.resume(returning: installedStamp ?? workSyncStamp)
                     return
                 }
@@ -1359,6 +1388,8 @@ final class BackupManager {
                 if let continuation = syncCompletion {
                     syncCompletion = nil
                     syncTransaction = nil
+                    wifiInstallSession = nil
+                    wifiInstallProgress = nil
                     continuation.resume(throwing: error)
                     return
                 }

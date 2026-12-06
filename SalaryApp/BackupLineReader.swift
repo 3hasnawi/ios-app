@@ -10,6 +10,7 @@ enum BackupLineReader {
         defer { try? file.close() }
         var pending = Data()
         while let chunk = try file.read(upToCount: chunkSize), !chunk.isEmpty {
+            try Task.checkCancellation()
             onChunk(chunk)
             var start = chunk.startIndex
             for index in chunk.indices where chunk[index] == 0x0A {

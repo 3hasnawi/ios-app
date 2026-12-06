@@ -16,6 +16,7 @@ struct SalaryApp: App {
         PerfLog.startIfEnabled()
         // النسخ من «الملفات» يدوي. تُلغى مهام النسخ المجدولة من الإصدارات السابقة.
         DriveTransfer.shared.registerRefresh()
+        WiFiTransfer.shared.register()
         BackupBackground.register()
         BackupBackground.schedule()
         AuditNotifications.registerDefaults()
