@@ -34,9 +34,9 @@ public partial class MainWindow
             return result;
         }
         var window=new ReportWindow(VarianceName,fields,Prepare){Owner=this};
-        from.SelectionChanged+=(_,_)=>window.RefreshComparison();
-        to.SelectionChanged+=(_,_)=>window.RefreshComparison();
-        all.Click+=(_,_)=>window.RefreshComparison();
+        from.SelectionChanged+=(_,_)=>window.RefreshStatement();
+        to.SelectionChanged+=(_,_)=>window.RefreshStatement();
+        all.Click+=(_,_)=>window.RefreshStatement();
         window.ShowDialog();
     }
     int expenseRequest;

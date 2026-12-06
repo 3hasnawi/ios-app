@@ -344,7 +344,7 @@ public partial class MainWindow : Window
     {
         // هذان الكشفان يفتحان عارضهما مباشرة.
         Guard(()=>{
-            if(name==AccountZeroForm.Name){_=OpenAccountZero();return;}
+            if(name==AccountZeroForm.Name){OpenAccountZero();return;}
             if(name is FundingName or VarianceName){
                 if(SelectedMonth==null || store.Active==null)DeskMessage.Show(this,"اختر شهراً محفوظاً لعرض الكشف.",name);
                 else ShowPage(name);

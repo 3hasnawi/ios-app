@@ -1,34 +1,42 @@
 using System.Windows;
 using System.Windows.Controls;
-using Microsoft.Win32;
 using A=SalaryDesktop.Core;
 
 namespace AnbarPayroll.Desktop;
 
 public partial class MainWindow
 {
-    async Task OpenAccountZero()
+    void OpenAccountZero()
     {
         var revision=store.Active;
         try{
             var month=SelectedMonth?.Name??"";
-            var source=store.Active==null?null:await Task.Run(()=>store.Snapshot());
-            var document=AccountZeroForm.Open(source,month);
-            while(true){
-                if(!IsLoaded)return;
-                var preview=new ReportWindow(document.Report(),editable:true){Owner=this};
-                preview.ShowDialog();
-                if(!preview.EditRequested)return;
-                var saved=EditAccountZero(document,source);
-                if(saved!=null)(document,source)=saved.Value;
+            A.BackupSnapshot? source=null;
+            AccountZeroForm? document=null;
+            ReportWindow? preview=null;
+            var edit=ButtonFor("تعديل",()=>{
+                if(document==null || preview==null)return;
+                var saved=EditAccountZero(preview,document,source);
+                if(saved==null)return;
+                (document,source)=saved.Value;
+                preview.RefreshStatement();
+            },FluentIcons.Edit);
+            async Task<Statement> Prepare(){
+                if(document==null){
+                    source=store.Active==null?null:await Task.Run(()=>store.Snapshot());
+                    document=AccountZeroForm.Open(source,month);
+                }
+                return document.Report();
             }
+            preview=new ReportWindow(AccountZeroForm.Name,edit,Prepare){Owner=this};
+            preview.ShowDialog();
         }catch(Exception ex){Error(ex);}
         finally{if(IsLoaded && store.Active!=revision){Reload(preservePeriod:true);RefreshBackgroundPage();}}
     }
 
-    (AccountZeroForm Document,A.BackupSnapshot Source)? EditAccountZero(AccountZeroForm document,A.BackupSnapshot? source)
+    (AccountZeroForm Document,A.BackupSnapshot Source)? EditAccountZero(Window owner,AccountZeroForm document,A.BackupSnapshot? source)
     {
-        var dialog=new Window{Title="تعديل تصفير حساب",Owner=this,Width=Math.Min(760,SystemParameters.WorkArea.Width*.94),
+        var dialog=new Window{Title="تعديل تصفير حساب",Owner=owner,Width=Math.Min(760,SystemParameters.WorkArea.Width*.94),
             Height=Math.Min(690,SystemParameters.WorkArea.Height*.9),WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var layout=new DockPanel{Margin=new Thickness(12)};
         var title=new TextBox();
@@ -73,16 +81,7 @@ public partial class MainWindow
             }catch(Exception ex){DeskMessage.Show(dialog,ex.Message,dialog.Title);}
             finally{running=false;layout.IsEnabled=true;}
         }
-        async void Import(){
-            var picker=new OpenFileDialog{Filter="Excel (*.xlsx)|*.xlsx"};
-            if(running||picker.ShowDialog(dialog)!=true)return;
-            running=true;layout.IsEnabled=false;
-            try{var path=picker.FileName;var form=await Task.Run(()=>AccountZeroForm.Import(path));Load(form);}
-            catch(Exception ex){DeskMessage.Show(dialog,ex.Message,dialog.Title);}
-            finally{running=false;layout.IsEnabled=true;}
-        }
-        var actions=Bar(ButtonFor("حفظ",Save,FluentIcons.Save,true),ButtonFor("إلغاء",()=>dialog.DialogResult=false),
-            ButtonFor("قراءة نموذج Excel",Import,FluentIcons.DocumentArrowDown));
+        var actions=Bar(ButtonFor("حفظ",Save,FluentIcons.Save,true),ButtonFor("إلغاء",()=>dialog.DialogResult=false));
         DockPanel.SetDock(actions,Dock.Top);layout.Children.Add(actions);
         layout.Children.Add(new ScrollViewer{VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Content=Column(pick,main,new Expander{Header="تفاصيل الحساب",Content=Column(Text("عنوان الكشف"),title,grid)})});
         Load(document);dialog.Content=layout;dialog.ShowDialog();

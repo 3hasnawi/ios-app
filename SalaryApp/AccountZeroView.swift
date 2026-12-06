@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct AccountZeroView: View {
     let initialMonth: String
@@ -26,8 +25,10 @@ struct AccountZeroView: View {
                 if let form, let pdf {
                     ReportShareMenu(pdf: { ActivityShare.present([pdf]) }, excel: { exportWorkbook(form, beside: pdf) })
                 }
-                Button(tr("تعديل", "Edit"), systemImage: "pencil") {
+                Button {
                     if let form { editing = Session(original: loaded, form: form) }
+                } label: {
+                    Text(tr("تعديل", "Edit"))
                 }.disabled(form == nil || loaded != stored)
             }
         }
@@ -36,7 +37,9 @@ struct AccountZeroView: View {
             form = nil; error = nil
             let data = stored
             do {
-                let doc = try data.map(AccountZeroForm.decode) ?? .blank(initialMonth)
+                var initial = try AccountZeroForm.open(saved: data, month: initialMonth)
+                if data == nil { initial.useSavedCommandAccount() }
+                let doc = initial
                 form = doc; loaded = data
                 let url = try await PDFWork.run {
                     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -85,8 +88,6 @@ private struct AccountZeroEditor: View {
     @State private var form: AccountZeroForm
     let save: (AccountZeroForm) throws -> Void
     @State private var row = 0
-    @State private var importing = false
-    @State private var reading = false
     @State private var error: String?
     init(form: AccountZeroForm, save: @escaping (AccountZeroForm) throws -> Void) {
         _form = State(initialValue: form)
@@ -124,7 +125,6 @@ private struct AccountZeroEditor: View {
                         ForEach(AccountZeroForm.fields.indices.filter { ![10,14,15].contains($0) }, id: \.self) { field($0) }
                     }
                 }
-                Button(tr("قراءة نموذج Excel", "Load Excel form"), systemImage: "square.and.arrow.down") { importing = true }
             }
             .navigationTitle(tr("تعديل تصفير حساب", "Edit account zeroing")).navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -135,22 +135,10 @@ private struct AccountZeroEditor: View {
                     }
                 }
             }
-            .disabled(reading)
-            .overlay { if reading { ProgressView() } }
-            .fileImporter(isPresented: $importing, allowedContentTypes: [UTType(filenameExtension: "xlsx") ?? .spreadsheet]) { result in
-                guard case .success(let url) = result else { return }
-                reading = true
-                Task {
-                    defer { reading = false }
-                    do { let incoming = try await Task.detached { try AccountZeroForm.readWorkbook(url) }.value; row = 0; form = incoming }
-                    catch { self.error = error.localizedDescription }
-                }
-            }
             .alert(tr("تصفير حساب", "Account zeroing"), isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
                 Button(tr("حسناً", "OK")) { error = nil }
             } message: { Text(error ?? "") }
         }
         .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
-        .interactiveDismissDisabled(reading)
     }
 }

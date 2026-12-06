@@ -7,9 +7,14 @@ nonisolated struct AccountZeroForm: Codable, Sendable {
     var month: String
     var accounts: [[String]]
 
-    static func blank(_ month: String) -> Self {
-        Self(title: "قيادة شرطة محافظة الانبار", month: month,
-             accounts: [Array(repeating: "", count: fields.count)])
+    static func open(saved: Data?, month: String, bundle: Bundle = .main) throws -> Self {
+        if let saved { return try decode(saved) }
+        guard let url = bundle.url(forResource: "AccountZeroTemplate", withExtension: "json") else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        var form = try decode(Data(contentsOf: url))
+        form.month = month
+        return form
     }
     func validate() throws {
         guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !accounts.isEmpty,

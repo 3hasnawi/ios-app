@@ -27,44 +27,43 @@ internal sealed class ReportWindow : Window
     readonly int? initialPage;
     string PdfPath=>Path.Combine(renderFolder??folder,fileName+".pdf");
 
-    readonly Func<Task<Statement>>? prepareComparison;
-    readonly Button? saveComparison;
-    Statement? displayedComparison;
+    readonly Func<Task<Statement>>? prepareStatement;
+    readonly Button? saveStatement;
+    Statement? displayedStatement;
     bool refreshing;
 
     public ReportWindow(string title,FrameworkElement fields,Func<Task<Statement>> prepare):this(title,title)
     {
-        prepareComparison=prepare;
+        prepareStatement=prepare;
         actions.Children.Add(fields);
-        saveComparison=AddWorkbook(path=>displayedComparison!.Excel(path));
-        saveComparison.IsEnabled=false;
-        Loaded+=(_,_)=>RefreshComparison();
+        saveStatement=AddWorkbook(path=>displayedStatement!.Excel(path));
+        saveStatement.IsEnabled=false;
+        Loaded+=(_,_)=>RefreshStatement();
     }
-    internal async void RefreshComparison()
+    internal async void RefreshStatement()
     {
-        if(!IsLoaded || refreshing || prepareComparison==null)return;
+        if(!IsLoaded || refreshing || prepareStatement==null)return;
         refreshing=true;
-        actions.IsEnabled=false;saveComparison!.IsEnabled=false;
+        actions.IsEnabled=false;saveStatement!.IsEnabled=false;
         viewer.Visibility=Visibility.Hidden;
-        status.Visibility=Visibility.Visible;status.Text="جارٍ تجهيز المقارنة…";
-        displayedComparison=null;
+        status.Visibility=Visibility.Visible;status.Text="جارٍ تجهيز المعاينة…";
+        displayedStatement=null;
         try{
-            var report=await prepareComparison();
+            var report=await prepareStatement();
             if(lifetime.IsCancellationRequested)return;
             if(renderFolder!=null)try{Directory.Delete(renderFolder,true);}catch(IOException){}catch(UnauthorizedAccessException){}
             renderFolder=Path.Combine(folder,Guid.NewGuid().ToString("N"));
             if(await LoadPreview(report,null)){
-                displayedComparison=report;
-                saveComparison.IsEnabled=true;
+                displayedStatement=report;
+                saveStatement.IsEnabled=true;
             }
         }catch(Exception ex){if(!lifetime.IsCancellationRequested)status.Text=ex.Message;}
         finally{refreshing=false;actions.IsEnabled=true;}
     }
 
-    public ReportWindow(Statement report,bool editable=false)
+    public ReportWindow(Statement report)
         :this("معاينة الكشف",report.GroupBookTitle??(report.Person==""?(report.Sheets.FirstOrDefault()?.Name??"الكشف"):"كشف استقطاعات "+report.Person))
     {
-        if(editable)AddAction("تعديل",FluentIcons.Edit,()=>{EditRequested=true;Close();});
         AddWorkbook(report.Excel);
         Loaded+=async (_,_)=>await LoadPreview(report,null);
     }
