@@ -49,6 +49,7 @@ struct ProgressSink {
         return url
     }
     func workSyncValidate(_ file: URL, progress: ProgressSink) async throws -> URL {
+        if !UIApplication.shared.isProtectedDataAvailable { throw CocoaError(.fileReadNoPermission) }
         guard try Data(contentsOf: file) == Data("backup".utf8) else { throw CocoaError(.fileReadCorruptFile) }
         progress.update(1)
         let dir = file.deletingLastPathComponent().appendingPathComponent("verified")
@@ -149,6 +150,17 @@ final class BGContinuedProcessingTaskRequest {
         cancelled.expirationHandler?()
         try await wait { !flow.active }
         precondition(cancelled.outcomes == [false] && manager.applied == 2 && manager.authorized == nil && !flow.pending)
+        let locked = start("receive", send: false)
+        try await wait { WiFiConnection.connected }
+        UIApplication.shared.isProtectedDataAvailable = false
+        WiFiConnection.proceed = true
+        try await wait { flow.status == "Waiting for device unlock" }
+        precondition(flow.active && flow.pending && manager.applied == 2)
+        UIApplication.shared.isProtectedDataAvailable = true
+        NotificationCenter.default.post(name: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil)
+        try await wait { !flow.active }
+        precondition(locked.outcomes == [true] && manager.applied == 3 && !flow.pending)
+
         BGTaskScheduler.shared.reject = true
         UIApplication.shared.applicationState = .active
         flow.start(code: "send", send: true)
@@ -157,6 +169,6 @@ final class BGContinuedProcessingTaskRequest {
         WiFiConnection.proceed = true
         try await wait { !flow.active }
         precondition(manager.remembered == 2 && !flow.limitedBackgroundTime)
-        print("PASS background Wi-Fi progress, bidirectional transfer, staged import, changed-data review after reopening, expiration")
+        print("PASS background Wi-Fi progress, bidirectional transfer, staged import, changed-data review after reopening, device unlock, limited time and expiration")
     }
 }
