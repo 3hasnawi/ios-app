@@ -455,6 +455,17 @@ public partial class MainWindow : Window
         }
         var top=FilterBar(("بحث في الأرشيف",searchBook,0),("شهر الكتاب",picker,1),
                           ("",add,0),("",scan,0));
+        // Keep the scan command on the row when the content area is narrow.
+        var scanLabel=(StackPanel)scan.Content;
+        var scanIcon=(CenteredIcon)scanLabel.Children[0];
+        var scanText=(TextBlock)scanLabel.Children[1];
+        var iconMargin=scanIcon.Margin;
+        scan.ToolTip="مسح كتاب بالسكنر";
+        top.SizeChanged+=(_,_)=>{
+            bool compact=top.ActualWidth<710*(1+appearance.Level*.05);
+            scanText.Visibility=compact?Visibility.Collapsed:Visibility.Visible;
+            scanIcon.Margin=compact?new Thickness(0):iconMargin;
+        };
         DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
         var list=GridView(("اسم الكتاب","Title",2.3),("رقم الكتاب","Number",1),("الجهة","Agency",1.5),("الشهر","Month",1),("الصفحات","Pages",.6),("الصفحة المطابقة","MatchPage",.8),("من نص الصفحة","Snippet",2));
         async Task EditBook(ArchivedBook book){
@@ -1326,7 +1337,7 @@ public partial class MainWindow : Window
                                 var layout=fields.Select(c=>c.TransformToAncestor(row).TransformBounds(new Rect(c.RenderSize))).OrderBy(r=>r.Left).ToArray();
                                 if(Math.Abs(search.ActualWidth-180)>1 || layout[0].Left<0 || layout[^1].Right>row.ActualWidth+1 ||
                                     layout.Zip(layout.Skip(1),(a,b)=>a.Right>b.Left+1 || Math.Min(a.Bottom,b.Bottom)<=Math.Max(a.Top,b.Top)).Any(invalid=>invalid))
-                                    throw new InvalidDataException("تزاحمت حقول شريط الأرشيف أو أوامره.");
+                                    throw new InvalidDataException($"تزاحمت حقول شريط الأرشيف أو أوامره. width={row.ActualWidth}, search={search.ActualWidth}, bounds={string.Join(" | ",layout.Select(r=>r.ToString(System.Globalization.CultureInfo.InvariantCulture)))}");
                             }
                             if(grid!=null && page==AgencyPage){
                                 var ledgerFields=inputs.ToArray();
