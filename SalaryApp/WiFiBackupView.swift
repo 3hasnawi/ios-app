@@ -207,7 +207,9 @@ struct WiFiBackupView: View {
             status = send ? tr("إرسال النسخة إلى الحاسبة…", "Sending backup to computer…") : tr("استلام النسخة من الحاسبة…", "Receiving backup from computer…")
             try await WiFiConnection().transfer(code: code, file: exported ?? received, send: send)
             try Task.checkCancellation()
-            if let checkedExport { store.rememberTransfer(from: checkedExport) }
+            if let exported, let sizes = try? await Task.detached(priority: .utility, operation: { try BackupSizes.read(exported) }).value {
+                store.rememberArchive(sizes)
+            }
             if send { status = tr("اكتمل إرسال الملف. أكمل الاستيراد على الحاسبة.", "File sent. Complete the import on the computer."); return }
             status = tr("فحص النسخة المستلمة…", "Verifying received backup…")
             let bytes = try received.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
