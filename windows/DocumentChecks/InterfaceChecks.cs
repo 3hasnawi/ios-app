@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using System.Windows.Input;
 using System.Windows.Threading;
 using AnbarPayroll.Desktop;
 
@@ -68,6 +69,33 @@ internal static class InterfaceChecks
             action.ApplyTemplate();
             Require(action.Template.FindName("MenuCheck", action) is CenteredIcon { Visibility: Visibility.Visible }, "Checked menu action lost its indicator");
             menu.IsOpen = false;
+
+            var payer = new TextBox();
+            var account = new TextBox();
+            buttons.Children.Add(payer);
+            buttons.Children.Add(account);
+            const string first = "IQ14DEMO000000000000001", second = "IQ84DEMO000000000000002";
+            CsvPayerLookup.Attach(payer, account, [
+                new("إدارة تجريبية",first,"أ","",""), new("إدارة تجريبية",second,"ب","",""),
+                new("إدارة تجريبية","invalid","ج","","")], () => false);
+            void Press(TextBox field, Key key) => field.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
+                PresentationSource.FromVisual(field), 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+            owner.UpdateLayout();
+            account.Focus();
+            account.Text = "ادارة";
+            Press(account, Key.Down);
+            Press(account, Key.Down);
+            Press(account, Key.Enter);
+            Require(account.Text == second && payer.Text == "إدارة تجريبية", "CSV lookup picked the wrong account for a repeated name");
+            account.Text = "تجريبيه";
+            Press(account, Key.Escape);
+            Require(account.Text == second, "Cancelling CSV account search lost the previous IBAN");
+            account.Text = first;
+            Press(account, Key.Enter);
+            Require(account.Text == first, "CSV lookup changed a manually entered IBAN");
+            buttons.Children.Remove(account);
+            buttons.Children.Remove(payer);
+            Console.WriteLine("PASS Windows CSV payer search, explicit selection, cancellation and manual IBAN");
 
             var preview=new Button();
             buttons.Children.Add(preview);
