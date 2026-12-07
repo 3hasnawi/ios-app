@@ -77,12 +77,27 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
             return result.Append("</tbody></table></html>").ToString();
         }
         var b=new StringBuilder("<!doctype html><html dir='rtl' lang='ar'><meta charset='utf-8'><style>");
-        b.Append("body{background:#e9eeec;margin:0;color:#172b26;font:12pt Arial}section{box-sizing:border-box;background:white;max-width:900px;margin:18px auto;padding:25px;break-after:page}section:last-child{break-after:auto}table{border-collapse:collapse;width:100%}th,td{box-sizing:border-box;border:1pt solid #9cb8d4;text-align:center;padding:2pt 4pt;font:bold 11.5pt Arial;height:20pt}th,.sum{background:#deebf7}tbody tr:nth-child(even){background:#f3f7fb}.agency{color:#000;table-layout:fixed}.agency th{height:24pt;font-size:11pt}.agency th.org{height:24pt;font-size:14pt}.agency th.title{height:30pt;font-size:14pt}.agency tr:not(.sum) td:nth-child(2),.agency tr:not(.sum) td:nth-child(3),.agency tr:not(.sum) td:nth-child(5){text-align:right}.agency td{line-height:14pt}.agency tbody tr.sum{height:24pt;background:#deebf7}.org{background:white;border:0;font-size:14pt}.title{background:#1f4f78;color:white;font-size:14pt}.bands{display:grid;grid-template-columns:repeat(4,25%);margin:12pt 0 7pt}.bands{align-items:start;break-inside:avoid}.bands th,.bands td{height:22.1pt;font-size:12pt;line-height:15pt;padding:1pt 3pt}.identity td,.identity th{line-height:15pt}.bands th,.banner{background:#1c3b4f;color:white}.banner,.info{display:flex;justify-content:space-around;padding:6pt;border:1pt solid #a6b8c4}.info{background:#e6eff5}.warn{color:#aa5200}p{margin:5pt}thead{display:table-header-group}tr{break-inside:avoid}td{overflow-wrap:anywhere}td.num{white-space:nowrap;direction:ltr;overflow-wrap:normal;font-variant-numeric:tabular-nums}@page{size:A4 ");
+        b.Append("body{background:#e9eeec;margin:0;color:#172b26;font:12pt Arial}section{box-sizing:border-box;background:white;max-width:900px;margin:18px auto;padding:25px;break-after:page}section:last-child{break-after:auto}table{border-collapse:collapse;width:100%}th,td{box-sizing:border-box;border:1pt solid #9cb8d4;text-align:center;padding:2pt 4pt;font:bold 11.5pt Arial;height:20pt}th,.sum{background:#deebf7}tbody tr:nth-child(even){background:#f3f7fb}.agency{color:#000;table-layout:fixed}.agency th{height:24pt;font-size:11pt}.agency th.org{height:24pt;font-size:14pt}.agency th.title{height:30pt;font-size:14pt}.agency tr:not(.sum) td:nth-child(2),.agency tr:not(.sum) td:nth-child(3),.agency tr:not(.sum) td:nth-child(5){text-align:right}.agency td{line-height:14pt}.agency tbody tr.sum{height:24pt;background:#deebf7}.org{background:white;border:0;font-size:14pt}.title{background:#1f4f78;color:white;font-size:14pt}p{margin:5pt}thead{display:table-header-group}tr{break-inside:avoid}td{overflow-wrap:anywhere}td.num{white-space:nowrap;direction:ltr;overflow-wrap:normal;font-variant-numeric:tabular-nums}@page{size:A4 ");
         b.Append(Person==""&&!WideTable?"portrait;margin:28pt 28pt 32pt":"landscape;margin:18pt 22pt 32pt");
         string footer=Person==""?"( قيادة شرطة محافظة الانبار - قسم الحسابات )":"كشف الاستقطاعات";
         var stamp=Arabic.Eastern(DateTime.Now.ToString("yyyy/MM/dd HH:mm",CultureInfo.InvariantCulture));
         b.Append("; @bottom-right{content:'"+footer+"';font:bold 8.5pt Arial;color:#444}@bottom-center{content:'صفحة ' counter(page,arabic-indic) ' من ' counter(pages,arabic-indic);font:8.5pt Arial;color:#444}@bottom-left{content:'"+stamp+"';font:8.5pt Arial;color:#444}");
         b.Append("}@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}body,section{background:white;margin:0;padding:0;max-width:none}}");
+        if(Person!="")b.Append("""
+            .employee{color:#171d1c;font:bold 12pt Arial}
+            .employee header{display:flex;align-items:center;justify-content:space-between;gap:12pt;padding:0 0 7pt;border-bottom:1.3pt solid #315450}
+            .employee h1{font-size:17pt;margin:0}
+            .employee table{table-layout:fixed;border-collapse:collapse}
+            .employee td,.employee th{border:.65pt solid #526764;padding:1pt 4pt;color:#121212;height:19pt;line-height:15pt}
+            .employee th{background:#e7eeec}
+            .employee tbody tr:nth-child(even){background:white}
+            .employee .identity{margin:7pt 0}
+            .employee .identity td{text-align:right}
+            .employee .ledger tfoot td,.employee .grand td{background:#e2ece7;border-top:1.2pt solid #315450}
+            .employee .grand{margin:6pt 0 0}
+            .employee .warn{color:#77460d;font-size:10pt}
+            .employee .audit{margin:10pt 0 0}
+            """);
         if(GroupBookTitle!=null)b.Append("section{break-after:auto;margin-bottom:8pt}.agency tbody tr:nth-last-child(2){break-after:avoid}");
         if(FitDeductionRows)b.Append("@media print{.compact-deductions .agency tbody tr:not(.sum) td{height:18pt;padding-block:1pt}}");
         if(Sheets.Any(s=>s.Name==AccountZeroForm.Name))
@@ -122,10 +137,31 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
         }
         if(Person==""){foreach(var s in Sheets){b.Append("<section>");Table(s,true);b.Append("</section>");}}
         else for(int i=0;i<Sheets.Count;i+=4){
-            b.Append("<section><div class='banner'><b>قيادة شرطة محافظة الأنبار / قسم الحسابات</b><b>كشف استقطاعات</b></div>");
-            b.Append($"<table class='identity'><tr><th>الاسم الكامل</th><td colspan='3'>{Display(Person)}</td></tr><tr><th>الرتبة</th><td>{Display(Rank)}</td><th>جهة الاستقطاع</th><td>{Display(Agency)}</td></tr><tr><th>عدد الأشهر</th><td>{PaidMonths}</td><th>رقم وتاريخ الإضبارة</th><td>{Display(Reference)}</td></tr></table><div class='bands'>");
-            foreach(var s in Sheets.Skip(i).Take(4))Table(s,false);b.Append("</div>");
-            if(i+4>=Sheets.Count){b.Append($"<div class='banner'>{(Partial?"مجموع القيود المتوفرة":"المجموع الكلي للاستقطاعات")}　{Display(Sheets.Sum(s=>s.Total))}</div>");if(Partial)b.Append("<p class='warn'>توجد أشهر غير متحققة؛ المجموع للقيود المتوفرة فقط.</p>");b.Append("<p>التدقيق</p>");}b.Append("</section>");
+            var years=Sheets.Skip(i).Take(4).ToList();
+            b.Append("<section class='employee'><header><b>قيادة شرطة محافظة الأنبار / قسم الحسابات</b><h1>كشف استقطاعات المنتسب</h1></header>");
+            b.Append($"<table class='identity'><colgroup><col style='width:14%'><col style='width:19%'><col style='width:16%'><col></colgroup><tr><th>الاسم الكامل</th><td colspan='3'>{Display(Person)}</td></tr><tr><th>الرتبة</th><td>{Display(Rank)}</td><th>جهة الاستقطاع</th><td>{Display(Agency)}</td></tr><tr><th>عدد الأشهر</th><td>{PaidMonths}</td><th>رقم وتاريخ الإضبارة</th><td>{Display(Reference)}</td></tr></table>");
+            b.Append("<table class='ledger'><colgroup><col style='width:17%'>");
+            foreach(var year in years)b.Append("<col>");
+            b.Append("</colgroup><thead><tr><th>الشهر</th>");
+            foreach(var year in years)b.Append($"<th>{Display(year.Name)}</th>");
+            b.Append("</tr></thead><tbody>");
+            for(int month=0;month<12;month++){
+                b.Append($"<tr><th scope='row'>{Display(Arabic.Months[month])}</th>");
+                foreach(var year in years){
+                    var value=year.Rows[month][1];
+                    b.Append(value is decimal ? $"<td class='num'>{Display(value)}</td>" : $"<td>{Display(value)}</td>");
+                }
+                b.Append("</tr>");
+            }
+            b.Append("</tbody><tfoot><tr><td>مجموع السنة</td>");
+            foreach(var year in years)b.Append($"<td class='num'>{Display(year.Total)}</td>");
+            b.Append("</tr></tfoot></table>");
+            if(i+years.Count==Sheets.Count){
+                b.Append($"<table class='grand'><tr><td>{(Partial?"مجموع القيود المتوفرة":"المجموع الكلي للاستقطاعات")}</td><td class='num'>{Display(Sheets.Sum(a=>a.Total))}</td></tr></table>");
+                if(Partial)b.Append("<p class='warn'>توجد أشهر غير متحققة؛ المجموع للقيود المتوفرة فقط.</p>");
+                b.Append("<p class='audit'>التدقيق</p>");
+            }
+            b.Append("</section>");
         }
         return b.Append("</html>").ToString();
     }
@@ -146,7 +182,7 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
             for(int j=0;j<width;j++)w.Cell(head,j+1).SetValue(s.Columns[j]);int row=head+1;
             foreach(var values in s.Rows){
                 for(int j=0;j<values.Length;j++){var c=w.Cell(row,j+1);switch(values[j]){case decimal d:c.SetValue((double)d);break;case int n:c.SetValue(n);break;default:c.SetValue(values[j]?.ToString()??"");break;}}
-                w.Row(row).Height=s.Annual?22.1:Math.Max(20,20*values.Select((v,index)=>v is string t?(int)Math.Ceiling(t.Length/(double)(index==3||index==1?14:32)):1).Max());row++;
+                w.Row(row).Height=s.Annual?Math.Max(19,16*Math.Ceiling((values[1]?.ToString()?.Length??0)/36.0)+3):Math.Max(20,20*values.Select((v,index)=>v is string t?(int)Math.Ceiling(t.Length/(double)(index==3||index==1?14:32)):1).Max());row++;
             }
             if(s.ShowTotal){
             if(s.AmountColumn>1)w.Range(row,1,row,s.AmountColumn).Merge();w.Cell(row,1).SetValue("المجموع");
@@ -158,6 +194,17 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
             w.Range(2,1,2,width).Style.Fill.BackgroundColor=XLColor.FromHtml("#1F4F78");w.Range(2,1,2,width).Style.Font.FontColor=XLColor.White;
             w.Range(head,1,head,width).Style.Fill.BackgroundColor=XLColor.FromHtml("#DEEBF7");w.Column(s.AmountColumn+1).Style.NumberFormat.Format="#,##0.###############";
             for(int j=1;j<=width;j++)w.Column(j).Width=s.Annual?34:j==1?7:j==3||j==5?39:20;
+            if(s.Annual){
+                w.Column(1).Width=20;w.Column(2).Width=52;
+                var compactHeader=XLColor.FromHtml("#E7EEEC");
+                var compactTotal=XLColor.FromHtml("#E2ECE7");
+                used.Style.Font.FontColor=XLColor.Black;
+                w.Range(2,1,2,width).Style.Fill.BackgroundColor=compactHeader;
+                w.Range(head,1,head,width).Style.Fill.BackgroundColor=compactHeader;
+                w.Range(row,1,row+1,width).Style.Fill.BackgroundColor=compactTotal;
+                used.Style.Border.InsideBorder=XLBorderStyleValues.Thin;
+                used.Style.Border.OutsideBorder=XLBorderStyleValues.Thin;
+            }
             if(s.Name=="فروقات المصروفات" && width==5 && s.Columns[0]=="الجهة أو البند"){
                 w.Column(1).Width=42;w.Columns(2,4).Width=23;w.Column(5).Width=18;
                 w.Columns(2,4).Style.NumberFormat.Format="#,##0";

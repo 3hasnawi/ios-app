@@ -130,9 +130,9 @@ nonisolated struct ReportSheet: Sendable {
 
 nonisolated enum XLSXWriter {
     /// يكتب ملف xlsx بالتنسيق (اتجاه من اليمين، ألوان، حدود، دمج، معادلة المجموع).
-    static func write(_ sheet: ReportSheet, to url: URL) throws {
+    static func write(_ sheet: ReportSheet, to url: URL, employeeStatement: Bool = false) throws {
         try validate(sheet)
-        try package(worksheet: worksheet(sheet), styles: styles, printTitles: "$1:$3", to: url)
+        try package(worksheet: worksheet(sheet, employeeStatement: employeeStatement), styles: employeeStatement ? workbookStyles(compact: true) : styles, printTitles: "$1:$3", to: url)
     }
 
     /// ملف بعدة كشوف بالشكل المعتمد: كل كشف في ورقة باسمه، ورأس الكشف يتكرر عند الطباعة.
@@ -279,7 +279,7 @@ nonisolated enum XLSXWriter {
         return max(compact ? 20 : 24, lineCount * 16 + (compact ? 4 : 6))
     }
 
-    static func worksheet(_ sheet: ReportSheet) -> String {
+    static func worksheet(_ sheet: ReportSheet, employeeStatement: Bool = false) -> String {
         let last = letter(sheet.columns.count - 1)
         var rows = ""
         // 1: اسم الجهة، 2: عنوان الكشف، 3: رؤوس الأعمدة
@@ -293,6 +293,14 @@ nonisolated enum XLSXWriter {
             var cells = ""
             for (c, column) in sheet.columns.enumerated() {
                 let ref = "\(letter(c))\(r)"
+                if employeeStatement && i == sheet.rows.count - 1 {
+                    if let value = sheet.workbookNumbers[c]?[i] {
+                        cells += "<c r=\"\(ref)\" s=\"8\"><v>\(number(value))</v></c>"
+                    } else {
+                        cells += textCell(ref, values[c], style: 7)
+                    }
+                    continue
+                }
                 switch column.kind {
                 case .serial:
                     let style = sheet.deductionList ? (i.isMultiple(of: 2) ? 20 : 21) : (i.isMultiple(of: 2) ? 5 : 12)
@@ -353,14 +361,17 @@ nonisolated enum XLSXWriter {
         """
     }
 
-    static let styles = """
+    static let styles = workbookStyles(compact: false)
+    private static func workbookStyles(compact: Bool) -> String {
+        let border = compact ? "FF526764" : "FF9BB7D4"
+        return """
     <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
     <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
     <numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.###############"/></numFmts>
     <fonts count="7">
     <font><sz val="11"/><name val="Arial"/></font>
     <font><b/><sz val="14"/><name val="Arial"/></font>
-    <font><b/><sz val="15"/><color rgb="FFFFFFFF"/><name val="Arial"/></font>
+    <font><b/><sz val="15"/><color rgb="\(compact ? "FF121212" : "FFFFFFFF")"/><name val="Arial"/></font>
     <font><b/><sz val="11"/><name val="Arial"/></font>
     <font><b/><sz val="11"/><name val="Arial"/></font>
     <font><sz val="10.5"/><name val="Arial"/></font>
@@ -369,13 +380,13 @@ nonisolated enum XLSXWriter {
     <fills count="5">
     <fill><patternFill patternType="none"/></fill>
     <fill><patternFill patternType="gray125"/></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FF1F4E79"/><bgColor indexed="64"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFDDEBF7"/><bgColor indexed="64"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFF3F7FB"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="\(compact ? "FFE2ECE7" : "FF1F4E79")"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="\(compact ? "FFE7EEEC" : "FFDDEBF7")"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="\(compact ? "FFFFFFFF" : "FFF3F7FB")"/><bgColor indexed="64"/></patternFill></fill>
     </fills>
     <borders count="2">
     <border><left/><right/><top/><bottom/><diagonal/></border>
-    <border><left style="thin"><color rgb="FF9BB7D4"/></left><right style="thin"><color rgb="FF9BB7D4"/></right><top style="thin"><color rgb="FF9BB7D4"/></top><bottom style="thin"><color rgb="FF9BB7D4"/></bottom><diagonal/></border>
+    <border><left style="thin"><color rgb="\(border)"/></left><right style="thin"><color rgb="\(border)"/></right><top style="thin"><color rgb="\(border)"/></top><bottom style="thin"><color rgb="\(border)"/></bottom><diagonal/></border>
     </borders>
     <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
     <cellXfs count="22">
@@ -405,6 +416,7 @@ nonisolated enum XLSXWriter {
     <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
     </styleSheet>
     """
+    }
 
     private static let contentTypes = """
     <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -602,11 +614,11 @@ enum ReportFiles {
         catch { try? FileManager.default.removeItem(at: folder); throw error }
     }
 
-    static func table(name: String, format: ExportFormat, sheet: @escaping () throws -> ReportSheet) async throws -> URL {
+    static func table(name: String, format: ExportFormat, employeeStatement: Bool = false, sheet: @escaping () throws -> ReportSheet) async throws -> URL {
         try await PDFWork.run {
             let report = try sheet()
             return try output(name: name, format: format) { url in
-                if format == .excel { try XLSXWriter.write(report, to: url) }
+                if format == .excel { try XLSXWriter.write(report, to: url, employeeStatement: employeeStatement) }
                 else { try PDFReportWriter.write(report, to: url); try PDFDecor.apply(to: url) }
             }
         }

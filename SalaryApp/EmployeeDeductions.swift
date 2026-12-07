@@ -472,7 +472,7 @@ struct EmployeeDeductionsView: View {
             let url = try await EmployeeDeductionPDF.make(report, logo: logo)
             guard requested == selectionKey else { return }
             pdf = StatementPDF(url: url, excel: {
-                try await ReportFiles.table(name: "كشف استقطاعات - " + report.person.name, format: .excel) { report.workbookSheet() }
+                try await ReportFiles.table(name: "كشف استقطاعات - " + report.person.name, format: .excel, employeeStatement: true) { report.workbookSheet() }
             })
         } catch { self.error = error.localizedDescription }
     }
@@ -575,8 +575,8 @@ extension EmployeeDeductionStatement {
         lines.append(["", "المجموع", "", incomplete ? "البيانات غير مكتملة" : ""])
         values.append(total)
         let info = [rank, person.name, workplace, entity] + references
-        var report = ReportSheet(header: info.filter { !$0.isEmpty }.joined(separator: " · "), title: "كشف استقطاعات موظف",
-                                 columns: columns, rows: lines, amounts: Array(repeating: 0, count: lines.count), showTotal: false)
+        var report = ReportSheet(header: info.filter { !$0.isEmpty }.joined(separator: " · "), title: "كشف استقطاعات المنتسب",
+                                 columns: columns, rows: lines, amounts: Array(repeating: 0, count: lines.count), showTotal: false, deductionList: true)
         report.workbookNumbers = [2: values]
         return report
     }
@@ -603,10 +603,10 @@ nonisolated enum EmployeeDeductionPDF {
     private static func write(_ statement: EmployeeDeductionStatement, logo: Data?, url: URL) throws {
         let page = CGRect(x: 0, y: 0, width: 842, height: 595)
         let margin: CGFloat = 22, width: CGFloat = 798
-        let navy = UIColor(red: 0.11, green: 0.23, blue: 0.31, alpha: 1)
-        let light = UIColor(red: 0.90, green: 0.94, blue: 0.96, alpha: 1)
-        let stripe = UIColor(red: 0.93, green: 0.95, blue: 0.96, alpha: 1)
-        let border = UIColor(red: 0.65, green: 0.72, blue: 0.77, alpha: 1)
+        let light = UIColor(red: 0.906, green: 0.933, blue: 0.925, alpha: 1)
+        let totalFill = UIColor(red: 0.886, green: 0.925, blue: 0.906, alpha: 1)
+        let border = UIColor(red: 0.322, green: 0.404, blue: 0.392, alpha: 1)
+        let warning = UIColor(red: 0.47, green: 0.27, blue: 0.05, alpha: 1)
         let grouped = Dictionary(grouping: statement.rows, by: \.year)
         let years = grouped.keys.sorted()
         let pages = stride(from: 0, to: years.count, by: 4).map { Array(years[$0..<min($0 + 4, years.count)]) }
@@ -624,22 +624,20 @@ nonisolated enum EmployeeDeductionPDF {
         let reference = statement.references.isEmpty ? "—" : statement.references.joined(separator: " | ")
         // لا نختصر رقم الإضبارة أو نرسمه فوق الجدول عند كثرة المراجع.
         let referenceFont = ReportFont.bold(9)
-        let referenceBox = (reference as NSString).boundingRect(with: CGSize(width: width * 0.48 - 8, height: 1000), options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: referenceFont], context: nil)
+        let referenceBox = (reference as NSString).boundingRect(with: CGSize(width: width * 0.51 - 8, height: 1000), options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: referenceFont], context: nil)
         let referenceHeight = max(29, ceil(referenceBox.height + 8))
         guard referenceHeight <= 65 else { throw EmployeeDeductionError.textTooLong }
         _ = try fitSize(statement.person.name, width: width * 0.74, sizes: [12, 11, 10, 9, 8])
         _ = try fitSize(statement.rank.isEmpty ? "—" : statement.rank, width: width * 0.25)
         _ = try fitSize("جهة الاستقطاع: " + statement.entity, width: width * 0.5)
-        let groupWidth = width / 4, valueWidth = groupWidth * 0.51, monthWidth = groupWidth - valueWidth
+        let monthWidth = width * 0.17
+        let valueWidth = (width - monthWidth) / CGFloat(min(4, years.count))
         func statusText(_ value: Double?, _ names: [String]) -> String {
             ([value.map(number)].compactMap { $0 } + names).joined(separator: " / ")
         }
         for month in DeductionCalendar.months { _ = try fitSize(month, width: monthWidth, sizes: [12]) }
         for row in statement.rows {
             if case .amount(let amount) = row.state { _ = try fitSize(number(amount), width: valueWidth, sizes: [12]) }
-            if case .status(let amount, let names) = row.state {
-                _ = try fitSize(statusText(amount, names), width: valueWidth, sizes: [12])
-            }
         }
         func total(_ rows: [DeductionPeriodRow]) -> Double {
             rows.reduce(0) { result, row in
@@ -655,6 +653,33 @@ nonisolated enum EmployeeDeductionPDF {
             if case .status(let value, _) = row.state { return value != nil }
             return false
         }.count
+        let headingHeight: CGFloat = 21, sumHeight: CGFloat = 21
+        let top = 99 + referenceHeight + 12
+        let statusFont = ReportFont.bold(12)
+        let monthHeights = try pages.map { pageYears in
+            let available = (width - monthWidth) / CGFloat(pageYears.count) - 8
+            var heights = Array(repeating: CGFloat(19), count: 12)
+            for year in pageYears {
+                for row in grouped[year, default: []] {
+                    guard case .status(let amount, let names) = row.state else { continue }
+                    let content = NSAttributedString(string: statusText(amount, names), attributes: [
+                        .font: statusFont, NSAttributedString.Key(kCTParagraphStyleAttributeName as String): PDFText.rtl
+                    ])
+                    let setter = CTTypesetterCreateWithAttributedString(content)
+                    var start = 0, lines = 0
+                    while start < content.length {
+                        start += max(1, CTTypesetterSuggestLineBreak(setter, start, Double(available)))
+                        lines += 1
+                    }
+                    heights[row.month - 1] = max(heights[row.month - 1], ceil(CGFloat(lines) * statusFont.lineHeight) + 2)
+                }
+            }
+            let tail: CGFloat = pageYears.last == years.last ? 76 : 0
+            guard top + headingHeight + heights.reduce(0, +) + sumHeight + tail <= page.height - 30 else {
+                throw EmployeeDeductionError.textTooLong
+            }
+            return heights
+        }
         let renderer = UIGraphicsPDFRenderer(bounds: page)
         try renderer.writePDF(to: url) { context in
             for (pageIndex, pageYears) in pages.enumerated() { autoreleasepool {
@@ -665,12 +690,13 @@ nonisolated enum EmployeeDeductionPDF {
                 }
                 func cell(_ rect: CGRect, fill: UIColor? = nil) {
                     if let fill { cg.setFillColor(fill.cgColor); cg.fill(rect) }
-                    cg.setStrokeColor(border.cgColor); cg.setLineWidth(ReportTableStyle.borderWidth); cg.stroke(rect)
+                    cg.setStrokeColor(border.cgColor); cg.setLineWidth(0.65); cg.stroke(rect)
                 }
                 let header = CGRect(x: margin, y: 18, width: width, height: 31)
-                cell(header, fill: navy)
-                text("قيادة شرطة محافظة الأنبار / قسم الحسابات", CGRect(x: header.midX, y: header.minY, width: width / 2, height: header.height), size: 10, color: .white)
-                text("كشف استقطاعات", CGRect(x: margin, y: header.minY, width: width / 2, height: header.height), size: 14, color: .white)
+                cg.setStrokeColor(border.cgColor); cg.setLineWidth(1.3)
+                cg.move(to: CGPoint(x: header.minX, y: header.maxY)); cg.addLine(to: CGPoint(x: header.maxX, y: header.maxY)); cg.strokePath()
+                text("قيادة شرطة محافظة الأنبار / قسم الحسابات", CGRect(x: header.midX, y: header.minY, width: width / 2, height: header.height), size: 10)
+                text("كشف استقطاعات المنتسب", CGRect(x: margin, y: header.minY, width: width / 2, height: header.height), size: 14)
                 let labelWidth = width * 0.25
                 func info(_ label: String, _ value: String, y: CGFloat, x: CGFloat, w: CGFloat, valueSize: CGFloat = 10) {
                     let labelRect = CGRect(x: x + w - labelWidth / 2, y: y, width: labelWidth / 2, height: 25)
@@ -681,55 +707,62 @@ nonisolated enum EmployeeDeductionPDF {
                 info("الاسم الكامل", statement.person.name, y: 49, x: margin, w: width, valueSize: (try? fitSize(statement.person.name, width: width * 0.74, sizes: [12, 11, 10, 9, 8])) ?? 8)
                 info("الرتبة", statement.rank.isEmpty ? "—" : statement.rank, y: 74, x: margin + width * 0.5, w: width * 0.5, valueSize: (try? fitSize(statement.rank.isEmpty ? "—" : statement.rank, width: width * 0.25)) ?? 7)
                 let entityRect = CGRect(x: margin, y: 74, width: width * 0.5, height: 25)
-                cell(entityRect, fill: stripe); text("جهة الاستقطاع: " + statement.entity, entityRect, size: (try? fitSize("جهة الاستقطاع: " + statement.entity, width: entityRect.width)) ?? 7)
+                cell(entityRect, fill: .white); text("جهة الاستقطاع: " + statement.entity, entityRect, size: (try? fitSize("جهة الاستقطاع: " + statement.entity, width: entityRect.width)) ?? 7)
                 let refY: CGFloat = 99
-                let refRect = CGRect(x: margin, y: refY, width: width * 0.48, height: referenceHeight)
-                let refLabel = CGRect(x: refRect.maxX, y: refY, width: width * 0.15, height: referenceHeight)
-                let countRect = CGRect(x: refLabel.maxX, y: refY, width: width * 0.25, height: referenceHeight)
-                let countLabel = CGRect(x: countRect.maxX, y: refY, width: width * 0.12, height: referenceHeight)
-                cell(refRect, fill: stripe); cell(refLabel, fill: light); cell(countRect, fill: stripe); cell(countLabel, fill: light)
+                let refRect = CGRect(x: margin, y: refY, width: width * 0.51, height: referenceHeight)
+                let refLabel = CGRect(x: refRect.maxX, y: refY, width: width * 0.16, height: referenceHeight)
+                let countRect = CGRect(x: refLabel.maxX, y: refY, width: width * 0.19, height: referenceHeight)
+                let countLabel = CGRect(x: countRect.maxX, y: refY, width: width * 0.14, height: referenceHeight)
+                cell(refRect, fill: .white); cell(refLabel, fill: light); cell(countRect, fill: .white); cell(countLabel, fill: light)
                 text(reference, refRect, size: 9, wrap: true); text("رقم وتاريخ الإضبارة", refLabel, size: 8)
                 text(String(count), countRect, size: 13); text("عدد الأشهر", countLabel, size: 8)
-                let top = refY + referenceHeight + 12
-                let headingHeight: CGFloat = 24, rowHeight: CGFloat = 22.1, sumHeight: CGFloat = 24
+                let heights = monthHeights[pageIndex]
+                var monthTops = [top + headingHeight]
+                for height in heights { monthTops.append(monthTops[monthTops.count - 1] + height) }
+                let monthX = page.width - margin - monthWidth
+                let columnWidth = (width - monthWidth) / CGFloat(pageYears.count)
+                func monthCell(_ label: String, y: CGFloat, height: CGFloat, fill: UIColor) {
+                    let rect = CGRect(x: monthX, y: y, width: monthWidth, height: height)
+                    cell(rect, fill: fill)
+                    text(label, rect, size: 12)
+                }
+                monthCell("الشهر", y: top, height: headingHeight, fill: light)
+                for month in 1...12 {
+                    monthCell(DeductionCalendar.months[month - 1], y: monthTops[month - 1], height: heights[month - 1], fill: light)
+                }
+                let sumY = monthTops[12]
+                monthCell("مجموع السنة", y: sumY, height: sumHeight, fill: totalFill)
                 for (column, year) in pageYears.enumerated() {
-                    let x = page.width - margin - groupWidth * CGFloat(column + 1)
-                    let amountHeader = CGRect(x: x, y: top, width: valueWidth, height: headingHeight)
-                    let monthHeader = CGRect(x: x + valueWidth, y: top, width: monthWidth, height: headingHeight)
-                    cell(amountHeader, fill: navy); cell(monthHeader, fill: navy)
-                    text(String(year), amountHeader, size: 12, color: .white); text("الشهر", monthHeader, size: 12, color: .white)
+                    let x = monthX - columnWidth * CGFloat(column + 1)
+                    let amountHeader = CGRect(x: x, y: top, width: columnWidth, height: headingHeight)
+                    cell(amountHeader, fill: light)
+                    text(String(year), amountHeader, size: 12)
                     let rows = grouped[year, default: []]
                     for month in 1...12 {
-                        let y = top + headingHeight + CGFloat(month - 1) * rowHeight
-                        let vr = CGRect(x: x, y: y, width: valueWidth, height: rowHeight)
-                        let mr = CGRect(x: x + valueWidth, y: y, width: monthWidth, height: rowHeight)
-                        let fill: UIColor = month.isMultiple(of: 2) ? stripe : .white
-                        cell(vr, fill: fill); cell(mr, fill: fill)
-                        text(DeductionCalendar.months[month - 1], mr, size: 12)
+                        let y = monthTops[month - 1]
+                        let vr = CGRect(x: x, y: y, width: columnWidth, height: heights[month - 1])
+                        cell(vr, fill: .white)
                         guard let row = rows.first(where: { $0.month == month }) else { continue }
                         switch row.state {
                         case .amount(let value): text(number(value), vr, size: 12)
                         case .none: text("—", vr, size: 12)
-                        case .unavailable: text("غير متحقق", vr, size: 12, color: .systemOrange)
+                        case .unavailable: text("غير متحقق", vr, size: 12, color: warning)
                         case .status(let value, let names):
-                            text(statusText(value, names), vr, size: 12)
-
+                            text(statusText(value, names), vr, size: 12, wrap: true)
                         }
                     }
-                    let y = top + headingHeight + 12 * rowHeight
-                    let amountCell = CGRect(x: x, y: y, width: valueWidth, height: sumHeight)
-                    let labelCell = CGRect(x: x + valueWidth, y: y, width: monthWidth, height: sumHeight)
-                    cell(amountCell, fill: light); cell(labelCell, fill: light)
-                    text("المجموع", labelCell, size: 12)
+                    let amountCell = CGRect(x: x, y: sumY, width: columnWidth, height: sumHeight)
+                    cell(amountCell, fill: totalFill)
                     text(number(total(rows)), amountCell, size: 12)
                 }
                 if pageIndex == pages.count - 1 {
-                    let y = top + headingHeight + 12 * rowHeight + sumHeight + 7
+                    let y = monthTops[12] + sumHeight + 7
                     let totalRect = CGRect(x: margin, y: y, width: width, height: 28)
-                    cell(totalRect, fill: navy)
-                    text(statement.incomplete ? "مجموع القيود المتوفرة" : "المجموع الكلي للاستقطاعات", CGRect(x: totalRect.midX, y: y, width: width / 2, height: 28), size: 11, color: .white)
-                    text(number(statement.total), CGRect(x: margin, y: y, width: width / 2, height: 28), size: (try? fitSize(number(statement.total), width: width / 2, sizes: [13, 12, 11, 10, 9])) ?? 9, color: .white)
-                    if statement.incomplete { text("توجد أشهر غير متحققة أو غير مفهومة؛ المجموع للقيود المتوفرة فقط.", CGRect(x: margin, y: y + 29, width: width, height: 18), size: 8, color: .systemOrange) }
+                    cell(totalRect, fill: totalFill)
+                    cg.move(to: CGPoint(x: totalRect.midX, y: y)); cg.addLine(to: CGPoint(x: totalRect.midX, y: totalRect.maxY)); cg.strokePath()
+                    text(statement.incomplete ? "مجموع القيود المتوفرة" : "المجموع الكلي للاستقطاعات", CGRect(x: totalRect.midX, y: y, width: width / 2, height: 28), size: 11)
+                    text(number(statement.total), CGRect(x: margin, y: y, width: width / 2, height: 28), size: (try? fitSize(number(statement.total), width: width / 2, sizes: [13, 12, 11, 10, 9])) ?? 9)
+                    if statement.incomplete { text("توجد أشهر غير متحققة أو غير مفهومة؛ المجموع للقيود المتوفرة فقط.", CGRect(x: margin, y: y + 29, width: width, height: 18), size: 8, color: warning) }
                     text("التدقيق", CGRect(x: page.width - margin - 170, y: y + 51, width: 170, height: 18), size: 10)
                 }
             } }
