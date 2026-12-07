@@ -1066,8 +1066,10 @@ public partial class MainWindow : Window
                 await CheckPreview(expectExcel:true);
                 BackButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 UpdateLayout();
-                if(PageTitle.Text!=FoodName || subpageBack!=null || !reportGrid.IsLoaded)
-                    throw new InvalidDataException("لم يُعد سهم العنوان ملخص عقد الإطعام.");
+                await Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
+                var visibleReport=Controls<DataGrid>(CanvasArea).SingleOrDefault();
+                if(PageTitle.Text!=FoodName || subpageBack!=null || visibleReport!=reportGrid || !reportGrid.IsVisible)
+                    throw new InvalidDataException($"لم يُعد سهم العنوان ملخص عقد الإطعام. العنوان {PageTitle.Text}، القائمة الأصلية {visibleReport==reportGrid}، ظاهرة {reportGrid.IsVisible}، يوجد رجوع فرعي {subpageBack!=null}");
             }
             if(name=="الإعدادات"){
                 UpdateLayout();
