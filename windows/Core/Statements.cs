@@ -5,7 +5,10 @@ using ClosedXML.Excel;
 
 namespace AnbarPayroll;
 
-public record Sheet(string Name,string Title,string[] Columns,List<object?[]> Rows,int AmountColumn,decimal Total,bool Annual=false,bool ShowTotal=true,bool Command=false);
+public record Sheet(string Name,string Title,string[] Columns,List<object?[]> Rows,int AmountColumn,decimal Total,bool Annual=false,bool ShowTotal=true,bool Command=false)
+{
+    public string? ExecutionMonth { get; init; }
+}
 public record Statement(string Header,List<Sheet> Sheets,string Person="",string Rank="",string Agency="",string Reference="",int PaidMonths=0,bool Partial=false)
 {
     private static readonly StringComparer ArabicOrder=StringComparer.Create(CultureInfo.GetCultureInfo("ar-IQ"),false);
@@ -14,12 +17,13 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
         var sheets=new List<Sheet>();
         foreach(var group in input.Where(r=>r.Amount.HasValue).GroupBy(r=>(r.Period,r.Month,r.Agency)).OrderBy(g=>g.Key.Period).ThenBy(g=>g.Key.Agency,ArabicOrder)){
             var rows=group.OrderBy(r=>r.Name,ArabicOrder).Select((r,i)=>new object?[]{i+1,r.Rank,r.Name,r.Amount,r.Reference}).ToList();
-            sheets.Add(new(group.Key.Agency,"قائمة الاستقطاعات لـ شهر "+Arabic.Eastern(group.Key.Month)+" - "+group.Key.Agency,["ت","الرتبة","الاسم الكامل","المبلغ","رقم وتاريخ الاضبارة"],rows,3,group.Sum(r=>r.Amount!.Value)));
+            sheets.Add(new(group.Key.Agency,"قائمة الاستقطاعات لـ شهر "+Arabic.Eastern(group.Key.Month)+" - "+group.Key.Agency,["ت","الرتبة","الاسم الكامل","المبلغ","رقم وتاريخ الاضبارة"],rows,3,group.Sum(r=>r.Amount!.Value)){ExecutionMonth=Arabic.Eastern(group.Key.Month)});
         }
         if(sheets.Count==0)throw new InvalidOperationException("لا توجد مبالغ ضمن الاختيار.");
         if(summary&&sheets.Count>1){
-            var rows=sheets.Select((s,i)=>new object?[]{i+1,s.Title,s.Rows.Count,s.Total}).ToList();
-            sheets.Insert(0,new("الخلاصة","خلاصة استقطاعات الجهات",["ت","جهة التنفيذ والفترة","عدد الاستقطاعات","المجموع"],rows,3,sheets.Sum(s=>s.Total)));
+            var months=sheets.Select(s=>s.ExecutionMonth!).Distinct().ToArray();
+            var rows=sheets.Select((s,i)=>new object?[]{i+1,months.Length==1?s.Name:s.Name+" · "+s.ExecutionMonth,s.Rows.Count,s.Total}).ToList();
+            sheets.Insert(0,new("الخلاصة","خلاصة استقطاعات الجهات",["ت",months.Length==1?"جهة التنفيذ":"جهة التنفيذ والفترة","عدد الاستقطاعات","المجموع"],rows,3,sheets.Sum(s=>s.Total)){ExecutionMonth=months.Length==1?months[0]:months[0]+" – "+months[^1]});
         }
         return new(header,sheets){FitDeductionRows=true};
     }
@@ -98,6 +102,20 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
             .employee .warn{color:#77460d;font-size:10pt}
             .employee .audit{margin:10pt 0 0}
             """);
+        if(Sheets.Any(sheet=>sheet.ExecutionMonth!=null))b.Append("""
+            @page{margin:12mm 13mm 17mm}
+            .execution{table-layout:fixed;color:#182923}
+            .execution td,.execution th{border:1pt solid #4a6259}
+            .execution thead th{background:#e4eee9;color:#18382d}
+            .execution thead th.org{border:0;border-bottom:1.5pt solid #264b40;background:white;text-align:right;font-size:10pt}
+            .execution thead th.title{border:0;background:white;color:#193c32;text-align:right;padding:6pt 0}
+            .execution .heading{display:flex;align-items:baseline;justify-content:space-between;gap:8pt;font-size:18pt}
+            .execution .period{font-size:10pt;flex:0 0 auto;max-width:38%;color:#43584f}
+            .execution tbody tr:nth-child(even){background:#f6f8f7}
+            .execution tbody tr.sum,.execution tbody tr.sum td{background:#dfeae4;color:#173c2f}
+            .execution tbody tr:nth-last-child(2){break-after:avoid}
+            .execution tbody td:nth-child(2),.execution tbody td:nth-child(3):not(.num){text-align:right}
+            """);
         if(GroupBookTitle!=null)b.Append("section{break-after:auto;margin-bottom:8pt}.agency tbody tr:nth-last-child(2){break-after:avoid}");
         if(FitDeductionRows)b.Append("@media print{.compact-deductions .agency tbody tr:not(.sum) td{height:18pt;padding-block:1pt}}");
         if(Sheets.Any(s=>s.Name==AccountZeroForm.Name))
@@ -106,12 +124,22 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
         void Table(Sheet s,bool entity){
             bool variance=s.Name=="فروقات المصروفات" && s.Columns.Length==5 && s.Columns[0]=="الجهة أو البند";
             bool agency=entity && !variance && s.Columns.Length==5 && s.AmountColumn==3;
-            if(s.Name==AccountZeroForm.Name && s.Columns.SequenceEqual(AccountZeroForm.Fields)){
+            bool execution=s.ExecutionMonth!=null;
+            bool summary=execution && s.Columns.Length==4;
+            if(execution){
+                b.Append("<table class='agency execution'><colgroup>");
+                double[] widths=summary?[6,48,21,25]:[5,14,33,17,31];
+                var digits=s.Rows.Select(row=>Arabic.Money((decimal)row[s.AmountColumn]!).Length).Append(Arabic.Money(s.Total).Length).Max();
+                var extra=Math.Max(0,(digits*6.4+10)/522*100-widths[s.AmountColumn]);
+                widths[s.AmountColumn]+=extra;widths[summary?1:2]-=extra;
+                foreach(var width in widths)b.Append(FormattableString.Invariant($"<col style='width:{width:0.###}%'>"));
+                b.Append("</colgroup>");
+            }else if(s.Name==AccountZeroForm.Name && s.Columns.SequenceEqual(AccountZeroForm.Fields)){
                 b.Append("<table class='account-zero'><colgroup>");
                 foreach(int width in AccountZeroForm.ColumnWidths)b.Append(FormattableString.Invariant($"<col style='width:{100.0*width/AccountZeroForm.ColumnWidths.Sum():0.###}%'>"));
                 b.Append("</colgroup>");
             }else b.Append(agency?"<table class='agency'>":variance?"<table><colgroup><col style='width:34%'><col style='width:18%'><col style='width:18%'><col style='width:18%'><col style='width:12%'></colgroup>":"<table>");
-            if(agency){
+            if(agency && !execution){
                 const double available=539;
                 var widths=new double[5];int digits=Arabic.Money(s.Total).Length;
                 for(int c=0;c<widths.Length;c++){
@@ -128,12 +156,20 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
                 b.Append("</colgroup>");
             }
             b.Append("<thead>");
-            if(entity)b.Append($"<tr><th class='org' colspan='{s.Columns.Length}'>{Display(Header)}{(GroupBookTitle==null?"":" · "+Display(GroupBookTitle))}</th></tr><tr><th class='title' colspan='{s.Columns.Length}'>{Display(s.Title)}</th></tr>");
-            b.Append("<tr>");foreach(var c in s.Columns)b.Append("<th>"+Display(c)+"</th>");b.Append("</tr></thead><tbody>");
+            if(execution){
+                string title=summary?"خلاصة استقطاعات جهات التنفيذ":"قائمة استقطاعات "+s.Name;
+                b.Append($"<tr><th class='org' colspan='{s.Columns.Length}'>{Display(Header)}</th></tr><tr><th class='title' colspan='{s.Columns.Length}'><div class='heading'><span>{Display(title)}</span><span class='period'>{Display(s.ExecutionMonth)}</span></div></th></tr>");
+            }else if(entity)b.Append($"<tr><th class='org' colspan='{s.Columns.Length}'>{Display(Header)}{(GroupBookTitle==null?"":" · "+Display(GroupBookTitle))}</th></tr><tr><th class='title' colspan='{s.Columns.Length}'>{Display(s.Title)}</th></tr>");
+            b.Append("<tr>");foreach(var c in s.Columns)b.Append("<th>"+Display(execution && c==s.Columns[s.AmountColumn]?c+" (د.ع)":c)+"</th>");b.Append("</tr></thead><tbody>");
             foreach(var row in s.Rows){b.Append(variance && ReferenceEquals(row,s.Rows[^1])?"<tr class='sum'>":"<tr>");foreach(var value in row)b.Append((value is decimal?"<td class=num>":"<td>")+Display(value)+"</td>");b.Append("</tr>");}
             if(!s.ShowTotal){b.Append("</tbody></table>");return;}
-            b.Append($"<tr class='sum'><td colspan='{s.AmountColumn}'>المجموع</td><td class='num'>{Display(s.Total)}</td>");
-            for(int i=s.AmountColumn+1;i<s.Columns.Length;i++)b.Append("<td></td>");b.Append("</tr></tbody></table>");
+            if(summary){
+                var count=s.Rows.Sum(row=>(int)row[2]!);
+                b.Append($"<tr class='sum'><td colspan='2'>المجموع الكلي</td><td>{count}</td><td class='num'>{Display(s.Total)}</td></tr></tbody></table>");
+                return;
+            }
+            b.Append($"<tr class='sum'><td colspan='{s.AmountColumn}'>{(execution?"مجموع الاستقطاعات":"المجموع")}</td><td class='num'>{Display(s.Total)}</td>");
+            for(int i=s.AmountColumn+1;i<s.Columns.Length;i++)b.Append(execution?$"<td>{s.Rows.Count} قيود</td>":"<td></td>");b.Append("</tr></tbody></table>");
         }
         if(Person==""){foreach(var s in Sheets){b.Append("<section>");Table(s,true);b.Append("</section>");}}
         else for(int i=0;i<Sheets.Count;i+=4){

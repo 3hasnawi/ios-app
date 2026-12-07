@@ -7,10 +7,11 @@ let previewNames = ["أحمد سامر محمود", "باسم علي حسن", "�
 let previewRows = previewNames.enumerated().map { index, name in
     [String(index + 1), index.isMultiple(of: 2) ? "مفوض" : "شرطي", name, "", "\(101 + index) / ٢٠٢٦"]
 }
-let previewSheet = ReportSheet(header: "قيادة شرطة محافظة الانبار",
+var previewSheet = ReportSheet(header: "قيادة شرطة محافظة الانبار",
     title: "قائمة الاستقطاعات لشهر تشرين الثاني ٢٠٢٦ - جهة تجريبية",
     columns: deductionColumns, rows: previewRows,
     amounts: previewNames.indices.map { Double(125000 + $0 * 2500) }, entityDeduction: true, deductionList: true).fitted()
+previewSheet.executionHeading = ("قائمة استقطاعات جهة تجريبية", "تشرين الثاني ٢٠٢٦", previewRows.count)
 let previewLayout = try EntityDeductionPDF.prepare(previewSheet)
 precondition(previewLayout.rowHeights.allSatisfy { $0 == 20 })
 for column in deductionColumns.dropFirst() {
@@ -34,6 +35,12 @@ func exportPreview(_ sheet: ReportSheet, stem: String) throws {
     try bitmap.representation(using: .png, properties: [:])!.write(to: previewDirectory.appendingPathComponent(stem + ".png"))
 }
 try exportPreview(previewSheet, stem: "deduction-preview")
+let summary = ReportSheet(header: previewSheet.header, title: "خلاصة استقطاعات الجهات",
+    columns: [.init(title: "ت", width: 6, kind: .serial), .init(title: "جهة التنفيذ", width: 48, kind: .text),
+              .init(title: "عدد الاستقطاعات", width: 21, kind: .text), .init(title: "المجموع", width: 25, kind: .amount)],
+    rows: [["1", "جهة تجريبية", "12", ""]], amounts: [previewSheet.total],
+    entityDeduction: true, deductionList: true, executionHeading: ("خلاصة استقطاعات الجهات", "تشرين الثاني ٢٠٢٦", 12))
+try exportPreview(summary, stem: "execution-summary")
 let genericColumns: [ReportSheet.Column] = [
     .init(title: "ت", width: 5, kind: .serial), .init(title: "الرتبة", width: 11, kind: .text),
     .init(title: "الاسم الكامل", width: 34, kind: .text), .init(title: "المبلغ", width: 14, kind: .amount),

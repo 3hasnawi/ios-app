@@ -123,7 +123,7 @@ nonisolated enum BulkExport {
     /// ورقة الخلاصة: كل جهة بعدد استقطاعاتها ومجموعها.
     static func summarySheet(_ entities: [Entity], category: EntityCategory, month: String) -> ReportSheet {
         let header = UserDefaults.standard.string(forKey: ReportSheet.headerKey) ?? ReportSheet.defaultHeader
-        return ReportSheet(
+        var sheet = ReportSheet(
             header: header,
             title: "خلاصة استقطاعات \(category.listName) لـ شهر \(ReportSheet.easternDigits(month))",
             columns: [
@@ -135,6 +135,10 @@ nonisolated enum BulkExport {
             rows: entities.enumerated().map { i, e in [String(i + 1), e.group.title, String(e.rows.count), ""] },
             amounts: entities.map { e in e.rows.reduce(0) { $0 + $1.amount } }
         ).fitted()
+        sheet.executionHeading = ("خلاصة استقطاعات " + category.listName, ReportSheet.easternDigits(month), entities.reduce(0) { $0 + $1.rows.count })
+        sheet.entityDeduction = true
+        sheet.deductionList = true
+        return sheet
     }
 
     static func excel(_ entities: [Entity], category: EntityCategory, month: String, summary: Bool) async throws -> URL {

@@ -29,6 +29,7 @@ nonisolated struct ReportSheet: Sendable {
     var fitMonthlyTrustRows = false
     /// تنسيق قوائم الاستقطاعات فقط؛ لا يغيّر كشوف الرواتب والخلاصات الأخرى.
     var deductionList = false
+    var executionHeading: (title: String, month: String, count: Int)?
     /// Numeric source for additional currency columns displayed as formatted text in a PDF.
     var workbookNumbers: [Int: [Double?]] = [:]
     var wholeDinarWorkbookNumbers = false
@@ -61,7 +62,7 @@ nonisolated struct ReportSheet: Sendable {
             let width = min(48, max(Double(column.title.count) + 2, Double(longest) * factor + padding, column.kind == .serial ? 5 : 8))
             return Column(title: column.title, width: width.rounded(deductionList ? .up : .toNearestOrAwayFromZero), kind: column.kind)
         }
-        return ReportSheet(header: header, title: title, columns: fittedColumns, rows: rows, amounts: amounts, showTotal: showTotal, entityDeduction: entityDeduction, fitMonthlyTrustRows: fitMonthlyTrustRows, deductionList: deductionList, workbookNumbers: workbookNumbers, wholeDinarWorkbookNumbers: wholeDinarWorkbookNumbers)
+        return ReportSheet(header: header, title: title, columns: fittedColumns, rows: rows, amounts: amounts, showTotal: showTotal, entityDeduction: entityDeduction, fitMonthlyTrustRows: fitMonthlyTrustRows, deductionList: deductionList, executionHeading: executionHeading, workbookNumbers: workbookNumbers, wholeDinarWorkbookNumbers: wholeDinarWorkbookNumbers)
     }
 
     /// "ايلول 2026" ← "ايلول ٢٠٢٦" كما في النموذج.
@@ -77,7 +78,11 @@ nonisolated struct ReportSheet: Sendable {
 
     /// من مجموعة تقرير وصفوفها.
     static func make(group: ReportGroup, rows: [ReportRow]) -> ReportSheet {
-        build(group: group, rows: rows).fitted()
+        var sheet = build(group: group, rows: rows).fitted()
+        if group.kind == .deductions {
+            sheet.executionHeading = ("قائمة استقطاعات " + group.title, easternDigits(group.month), rows.count)
+        }
+        return sheet
     }
 
     private static func build(group: ReportGroup, rows: [ReportRow]) -> ReportSheet {
@@ -477,7 +482,7 @@ nonisolated enum PDFReportWriter {
 
     /// عرض الأعمدة بالنسبة، مع ضمان أن التسلسل والمبالغ (ومنها المجموع) تظهر كاملة بلا "...":
     /// يُقاس أطول رقم بخطه الفعلي، والباقي يُوزّع على أعمدة النص.
-    static func columnWidths(_ sheet: ReportSheet, tableWidth: CGFloat) -> [CGFloat] {
+    static func columnWidths(_ sheet: ReportSheet, tableWidth: CGFloat, proportions: [CGFloat]? = nil) -> [CGFloat] {
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
         formatter.locale = Locale(identifier: "en_US")
@@ -486,7 +491,7 @@ nonisolated enum PDFReportWriter {
             ceil((text as NSString).size(withAttributes: [.font: ReportFont.bold(size)]).width)
         }
         let totalWidth = sheet.columns.reduce(0) { $0 + $1.width }
-        var widths = sheet.columns.map { CGFloat($0.width / totalWidth) * tableWidth }
+        var widths = proportions?.map { $0 * tableWidth / 100 } ?? sheet.columns.map { CGFloat($0.width / totalWidth) * tableWidth }
         var fixed = Set<Int>()
         for (c, column) in sheet.columns.enumerated() {
             let need: CGFloat

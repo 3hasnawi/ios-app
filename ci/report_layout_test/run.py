@@ -46,6 +46,7 @@ struct ReportSheet {
     var entityDeduction = false
     var fitMonthlyTrustRows = false
     var deductionList = false
+    var executionHeading: (title: String, month: String, count: Int)?
     var workbookNumbers: [Int: [Double?]] = [:]
     var wholeDinarWorkbookNumbers = false
     var total: Double { amounts.reduce(0, +) }
