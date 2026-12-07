@@ -42,7 +42,7 @@ public static class GroupAgencyReport
         foreach(var section in selected){
             if(!section.MatchesBook)throw new InvalidDataException("راجع مطابقة "+section.Entry.Title);
             var rows=section.Rows.Select((r,i)=>new object?[]{i+1,r.Rank,r.Name,r.Amount,r.Reference}).ToList();
-            sheets.Add(new(section.Entry.Title,section.Entry.Title,["ت","الرتبة","الاسم الكامل","المبلغ","رقم وتاريخ الإضبارة"],rows,3,section.DetailTotal));
+            sheets.Add(new(section.Entry.Title,section.Entry.Title,["ت","الرتبة","الاسم الكامل","المبلغ","رقم وتاريخ الإضبارة"],rows,3,section.DetailTotal){ExecutionMonth=Arabic.Eastern(section.Entry.Month)});
         }
         return new Statement(header,sheets){GroupBookTitle=title,FitDeductionRows=true};
     }

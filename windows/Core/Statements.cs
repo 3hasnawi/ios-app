@@ -102,7 +102,7 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
             .employee .warn{color:#77460d;font-size:10pt}
             .employee .audit{margin:10pt 0 0}
             """);
-        if(Sheets.Any(sheet=>sheet.ExecutionMonth!=null))b.Append("""
+        if(GroupBookTitle==null && Sheets.Any(sheet=>sheet.ExecutionMonth!=null))b.Append("""
             @page{margin:12mm 13mm 17mm}
             .execution{table-layout:fixed;color:#182923}
             .execution td,.execution th{border:1pt solid #4a6259}
@@ -124,7 +124,7 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
         void Table(Sheet s,bool entity){
             bool variance=s.Name=="فروقات المصروفات" && s.Columns.Length==5 && s.Columns[0]=="الجهة أو البند";
             bool agency=entity && !variance && s.Columns.Length==5 && s.AmountColumn==3;
-            bool execution=s.ExecutionMonth!=null;
+            bool execution=s.ExecutionMonth!=null && GroupBookTitle==null;
             bool summary=execution && s.Columns.Length==4;
             if(execution){
                 b.Append("<table class='agency execution'><colgroup>");
@@ -213,15 +213,27 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
             for(int i=2;book.Worksheets.Contains(name);i++){var end=" "+i;name=stem[..Math.Min(stem.Length,31-end.Length)]+end;}
             var w=book.Worksheets.Add(name);w.RightToLeft=true;int width=s.Columns.Length;
             void Heading(int row,string title){w.Range(row,1,row,width).Merge().FirstCell().SetValue(title);}
-            Heading(1,Header);Heading(2,s.Title);int head=3;
+            var month=s.ExecutionMonth;
+            bool execution=month!=null, summary=execution && width==4;
+            Heading(1,Header);
+            if(execution){
+                w.Range(2,1,2,width-1).Merge().FirstCell().SetValue(summary?"خلاصة استقطاعات جهات التنفيذ":"قائمة استقطاعات "+s.Name);
+                w.Cell(2,width).SetValue(month!);
+                if(GroupBookTitle!=null)w.Cell(1,1).SetValue(Header+" · "+GroupBookTitle);
+            }else Heading(2,s.Title);
+            int head=3;
             if(s.Annual){Heading(3,Person+"　"+Rank+"　"+Agency);Heading(4,"رقم وتاريخ الإضبارة　"+Reference);head=5;}
-            for(int j=0;j<width;j++)w.Cell(head,j+1).SetValue(s.Columns[j]);int row=head+1;
+            for(int j=0;j<width;j++)w.Cell(head,j+1).SetValue(execution && j==s.AmountColumn?s.Columns[j]+" (د.ع)":s.Columns[j]);int row=head+1;
             foreach(var values in s.Rows){
                 for(int j=0;j<values.Length;j++){var c=w.Cell(row,j+1);switch(values[j]){case decimal d:c.SetValue((double)d);break;case int n:c.SetValue(n);break;default:c.SetValue(values[j]?.ToString()??"");break;}}
                 w.Row(row).Height=s.Annual?Math.Max(19,16*Math.Ceiling((values[1]?.ToString()?.Length??0)/36.0)+3):Math.Max(20,20*values.Select((v,index)=>v is string t?(int)Math.Ceiling(t.Length/(double)(index==3||index==1?14:32)):1).Max());row++;
             }
             if(s.ShowTotal){
-            if(s.AmountColumn>1)w.Range(row,1,row,s.AmountColumn).Merge();w.Cell(row,1).SetValue("المجموع");
+            int labelWidth=summary?s.AmountColumn-1:s.AmountColumn;
+            if(labelWidth>1)w.Range(row,1,row,labelWidth).Merge();
+            w.Cell(row,1).SetValue(summary?"المجموع الكلي":execution?"مجموع الاستقطاعات":"المجموع");
+            if(summary)w.Cell(row,3).FormulaA1=$"SUM(C4:C{row-1})";
+            else if(execution)w.Cell(row,width).SetValue($"{s.Rows.Count} قيود");
             var amount=w.Cell(row,s.AmountColumn+1);if(s.Annual)amount.SetValue((double)s.Total);else amount.FormulaA1=$"SUM({amount.Address.ColumnLetter}{head+1}:{amount.Address.ColumnLetter}{row-1})";
             } else row--;
             if(s.Annual){Heading(row+1,(Partial?"مجموع القيود المتوفرة":"المجموع الكلي للاستقطاعات")+"　"+Arabic.Money(Sheets.Sum(a=>a.Total)));}
@@ -230,6 +242,50 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
             w.Range(2,1,2,width).Style.Fill.BackgroundColor=XLColor.FromHtml("#1F4F78");w.Range(2,1,2,width).Style.Font.FontColor=XLColor.White;
             w.Range(head,1,head,width).Style.Fill.BackgroundColor=XLColor.FromHtml("#DEEBF7");w.Column(s.AmountColumn+1).Style.NumberFormat.Format="#,##0.###############";
             for(int j=1;j<=width;j++)w.Column(j).Width=s.Annual?34:j==1?7:j==3||j==5?39:20;
+            if(execution){
+                double[] widths=summary?[6,46,19,22]:[6,15,34,19,32];
+                var printedAmounts=s.Rows.Select(values=>(decimal)values[s.AmountColumn]!).Append(s.Total);
+                int digits=printedAmounts.Max(value=>value.ToString("#,##0.###############",CultureInfo.InvariantCulture).Length);
+                widths[s.AmountColumn]=Math.Max(widths[s.AmountColumn],digits*1.3+3);
+                for(int j=0;j<width;j++)w.Column(j+1).Width=widths[j];
+                var heading=w.Range(2,1,2,width);
+                heading.Style.Fill.BackgroundColor=XLColor.White;
+                heading.Style.Font.FontColor=XLColor.FromHtml("#193C32");
+                heading.Style.Alignment.Horizontal=XLAlignmentHorizontalValues.Right;
+                w.Cell(2,1).Style.Font.FontSize=15;
+                w.Cell(2,width).Style.Alignment.Horizontal=XLAlignmentHorizontalValues.Left;
+                double titleHeight=20*Math.Ceiling(w.Cell(2,1).GetString().Length*1.4/(widths.Sum()-widths[^1]-5));
+                double monthHeight=16*Math.Ceiling(month!.Length*1.15/(widths[^1]-5))+4;
+                w.Row(2).Height=Math.Max(30,Math.Max(titleHeight,monthHeight));
+                var org=w.Range(1,1,1,width);
+                org.Style.Alignment.Horizontal=XLAlignmentHorizontalValues.Right;
+                org.Style.Border.BottomBorder=XLBorderStyleValues.Medium;
+                org.Style.Border.BottomBorderColor=XLColor.FromHtml("#264B40");
+                var grid=w.Range(head,1,row,width);
+                grid.Style.Border.InsideBorderColor=grid.Style.Border.OutsideBorderColor=XLColor.FromHtml("#4A6259");
+                w.Range(head,1,head,width).Style.Fill.BackgroundColor=XLColor.FromHtml("#E4EEE9");
+                w.Row(head).Height=24;
+                for(int r=head+1;r<row;r++){
+                    if((r-head)%2==0)w.Range(r,1,r,width).Style.Fill.BackgroundColor=XLColor.FromHtml("#F6F8F7");
+                    var values=s.Rows[r-head-1];
+                    var lines=values.Select((v,c)=>v is string t?t.Split('\n').Sum(part=>Math.Max(1,(int)Math.Ceiling(part.Length*1.15/(widths[c]-5)))):1).Max();
+                    w.Row(r).Height=Math.Max(20,16*lines+4);
+                }
+                var totals=w.Range(row,1,row,width);
+                totals.Style.Fill.BackgroundColor=XLColor.FromHtml("#DFEBE4");
+                totals.Style.Font.FontColor=XLColor.FromHtml("#173C2F");
+                w.Row(row).Height=24;
+                for(int r=head+1;r<=row;r++){
+                    var value=r==row?s.Total:(decimal)s.Rows[r-head-1][s.AmountColumn]!;
+                    var cell=w.Cell(r,s.AmountColumn+1);
+                    cell.Style.NumberFormat.Format=value==decimal.Truncate(value)?"#,##0":"#,##0.###############";
+                    cell.Style.Alignment.WrapText=false;
+                    cell.Style.Alignment.Horizontal=XLAlignmentHorizontalValues.Center;
+                }
+                w.PageSetup.Margins.Top=12/25.4;
+                w.PageSetup.Margins.Left=w.PageSetup.Margins.Right=13/25.4;
+                w.ShowGridLines=false;
+            }
             if(s.Annual){
                 w.Column(1).Width=20;w.Column(2).Width=52;
                 var compactHeader=XLColor.FromHtml("#E7EEEC");

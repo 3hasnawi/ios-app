@@ -137,18 +137,19 @@ nonisolated enum XLSXWriter {
     /// يكتب ملف xlsx بالتنسيق (اتجاه من اليمين، ألوان، حدود، دمج، معادلة المجموع).
     static func write(_ sheet: ReportSheet, to url: URL, employeeStatement: Bool = false) throws {
         try validate(sheet)
-        try package(worksheet: worksheet(sheet, employeeStatement: employeeStatement), styles: employeeStatement ? workbookStyles(compact: true) : styles, printTitles: "$1:$3", to: url)
+        try package(worksheet: worksheet(sheet, employeeStatement: employeeStatement), styles: workbookStyles(compact: employeeStatement, execution: sheet.executionHeading != nil), printTitles: "$1:$3", to: url)
     }
 
     /// ملف بعدة كشوف بالشكل المعتمد: كل كشف في ورقة باسمه، ورأس الكشف يتكرر عند الطباعة.
     static func writeWorkbook(_ sheets: [(name: String, sheet: ReportSheet)], to url: URL) throws {
         for (_, sheet) in sheets { try validate(sheet) }
-        try package(sheets: sheets.map { ($0.name, worksheet($0.sheet)) }, styles: styles, printTitles: "$1:$3", to: url)
+        try package(sheets: sheets.map { ($0.name, worksheet($0.sheet)) }, styles: workbookStyles(compact: false, execution: sheets.contains { $0.sheet.executionHeading != nil }), printTitles: "$1:$3", to: url)
     }
 
     /// لا ننشئ مصنفاً مبتوراً أو أرقاماً لا يمكن لـ Excel تمثيلها بالدقة المعتادة.
     static func validate(_ sheet: ReportSheet) throws {
         let limit = 999_999_999_999_999.0
+        let outputColumns = workbookColumns(sheet)
         let validExtraColumns = sheet.workbookNumbers.allSatisfy { column, values in
             sheet.columns.indices.contains(column) && values.count == sheet.rows.count &&
                 values.allSatisfy { value in value.map { $0.isFinite && abs($0) <= limit } ?? true }
@@ -159,7 +160,7 @@ nonisolated enum XLSXWriter {
               sheet.columns.allSatisfy({ $0.width.isFinite && $0.width > 0 }),
               sheet.amounts.allSatisfy({ $0.isFinite && abs($0) <= limit }),
               (!sheet.showTotal && !sheet.workbookNumbers.isEmpty) || (sheet.total.isFinite && abs(sheet.total) <= limit && sheet.amounts.reduce(0, { $0 + abs($1) }) <= limit),
-              sheet.rows.allSatisfy({ row in row.allSatisfy({ $0.utf16.count <= 32_767 }) && rowHeight(row, columns: sheet.columns, compact: sheet.deductionList) <= 409 }) else {
+              sheet.rows.allSatisfy({ row in row.allSatisfy({ $0.utf16.count <= 32_767 }) && rowHeight(row, columns: outputColumns, compact: sheet.deductionList) <= 409 }) else {
             throw NSError(domain: "XLSXWriter", code: 1, userInfo: [NSLocalizedDescriptionKey: tr("تعذّر إنشاء Excel كاملاً: راجع المبالغ أو طول أحد الصفوف قبل التصدير.", "Could not create a complete Excel report. Check amounts and row lengths before exporting.")])
         }
     }
@@ -284,20 +285,67 @@ nonisolated enum XLSXWriter {
         return max(compact ? 20 : 24, lineCount * 16 + (compact ? 4 : 6))
     }
 
+    private static func workbookColumns(_ sheet: ReportSheet) -> [ReportSheet.Column] {
+        guard sheet.executionHeading != nil else { return sheet.columns }
+        var widths: [Double]
+        switch sheet.columns.count {
+        case 4: widths = [6, 46, 19, 22]
+        case 5: widths = [6, 15, 34, 19, 32]
+        case 6: widths = [6, 15, 34, 19, 28, 32]
+        default: return sheet.columns
+        }
+        // fitted() measures the longest formatted amount, including the total.
+        widths[sheet.amountColumn] = max(widths[sheet.amountColumn], sheet.columns[sheet.amountColumn].width)
+        return zip(sheet.columns, widths).map { ReportSheet.Column(title: $0.title, width: $1, kind: $0.kind) }
+    }
+
     static func worksheet(_ sheet: ReportSheet, employeeStatement: Bool = false) -> String {
         let last = letter(sheet.columns.count - 1)
-        var rows = ""
-        // 1: اسم الجهة، 2: عنوان الكشف، 3: رؤوس الأعمدة
-        rows += "<row r=\"1\" ht=\"24\" customHeight=\"1\">" + textCell("A1", sheet.header, style: 1) + "</row>"
-        rows += "<row r=\"2\" ht=\"30\" customHeight=\"1\">" + textCell("A2", sheet.title, style: 2)
-            + (1..<sheet.columns.count).map { "<c r=\"\(letter($0))2\" s=\"2\"/>" }.joined() + "</row>"
-        rows += "<row r=\"3\" ht=\"22\" customHeight=\"1\">"
-            + sheet.columns.enumerated().map { textCell("\(letter($0.offset))3", $0.element.title, style: 3) }.joined() + "</row>"
+        let execution = sheet.executionHeading
+        let summary = execution != nil && sheet.columns.count == 4
+        let columns = workbookColumns(sheet)
+        var merges = ["A1:\(last)1"]
+        var rows = "<row r=\"1\" ht=\"24\" customHeight=\"1\">" + textCell("A1", sheet.header, style: execution == nil ? 1 : ExecutionStyle.organization.rawValue) + "</row>"
+        if let heading = execution {
+            let titleWidth = columns.dropLast().reduce(0) { $0 + $1.width }
+            let monthWidth = columns.last!.width
+            let height = max(30, ceil(Double(heading.title.count) * 1.4 / (titleWidth - 5)) * 20,
+                             ceil(Double(heading.month.count) * 1.15 / (monthWidth - 5)) * 16 + 4)
+            rows += "<row r=\"2\" ht=\"\(height)\" customHeight=\"1\">" + textCell("A2", heading.title, style: ExecutionStyle.title.rawValue)
+                + textCell("\(last)2", heading.month, style: ExecutionStyle.month.rawValue) + "</row>"
+            merges.append("A2:\(letter(columns.count - 2))2")
+        } else {
+            rows += "<row r=\"2\" ht=\"30\" customHeight=\"1\">" + textCell("A2", sheet.title, style: 2)
+                + (1..<columns.count).map { "<c r=\"\(letter($0))2\" s=\"2\"/>" }.joined() + "</row>"
+            merges.append("A2:\(last)2")
+        }
+        rows += "<row r=\"3\" ht=\"\(execution == nil ? 22 : 24)\" customHeight=\"1\">" + columns.enumerated().map { c, column in
+            let title = execution != nil && column.kind == .amount ? column.title + " (د.ع)" : column.title
+            return textCell("\(letter(c))3", title, style: execution == nil ? 3 : ExecutionStyle.heading.rawValue)
+        }.joined() + "</row>"
         for (i, values) in sheet.rows.enumerated() {
             let r = i + 4
             var cells = ""
             for (c, column) in sheet.columns.enumerated() {
                 let ref = "\(letter(c))\(r)"
+                if execution != nil {
+                    let striped = !i.isMultiple(of: 2)
+                    if column.kind == .serial || (summary && c == 2) {
+                        let count = column.kind == .serial ? i + 1 : Int(values[c])
+                        if let count {
+                            cells += "<c r=\"\(ref)\" s=\"\((striped ? ExecutionStyle.integerStripe : .integer).rawValue)\"><v>\(count)</v></c>"
+                            continue
+                        }
+                    }
+                    if column.kind == .amount {
+                        let value = sheet.amounts[i]
+                        let style: ExecutionStyle = value.rounded() == value ? (striped ? .integerStripe : .integer) : (striped ? .decimalStripe : .decimal)
+                        cells += "<c r=\"\(ref)\" s=\"\(style.rawValue)\"><v>\(number(value))</v></c>"
+                    } else {
+                        cells += textCell(ref, values[c], style: (striped ? ExecutionStyle.textStripe : .text).rawValue)
+                    }
+                    continue
+                }
                 if employeeStatement && i == sheet.rows.count - 1 {
                     if let value = sheet.workbookNumbers[c]?[i] {
                         cells += "<c r=\"\(ref)\" s=\"8\"><v>\(number(value))</v></c>"
@@ -325,7 +373,7 @@ nonisolated enum XLSXWriter {
                     cells += textCell(ref, values[c], style: style)
                 }
             }
-            let height = rowHeight(values, columns: sheet.columns, compact: sheet.deductionList)
+            let height = rowHeight(values, columns: columns, compact: sheet.deductionList)
             rows += "<row r=\"\(r)\" ht=\"\(height)\" customHeight=\"1\">\(cells)</row>"
         }
         // سطر المجموع: "المجموع" في الأعمدة قبل المبلغ، والمبلغ بمعادلة SUM.
@@ -335,39 +383,72 @@ nonisolated enum XLSXWriter {
         for c in 0..<sheet.columns.count {
             let ref = "\(letter(c))\(totalRow)"
             if c == 0 {
-                totalCells += textCell(ref, "المجموع", style: 7)
+                totalCells += textCell(ref, summary ? "المجموع الكلي" : execution != nil ? "مجموع الاستقطاعات" : "المجموع", style: execution == nil ? 7 : ExecutionStyle.totalLabel.rawValue)
             } else if c == amountCol {
                 let col = letter(amountCol)
                 let formula = sheet.rows.isEmpty ? "0" : "SUM(\(col)4:\(col)\(totalRow - 1))"
-                totalCells += "<c r=\"\(ref)\" s=\"8\"><f>\(formula)</f><v>\(number(sheet.total))</v></c>"
+                let style = execution == nil ? 8 : (sheet.total.rounded() == sheet.total ? ExecutionStyle.totalInteger : .totalDecimal).rawValue
+                totalCells += "<c r=\"\(ref)\" s=\"\(style)\"><f>\(formula)</f><v>\(number(sheet.total))</v></c>"
+            } else if let heading = execution {
+                if summary && c == amountCol - 1 {
+                    let formula = sheet.rows.isEmpty ? "0" : "SUM(\(letter(c))4:\(letter(c))\(totalRow - 1))"
+                    totalCells += "<c r=\"\(ref)\" s=\"\(ExecutionStyle.totalInteger.rawValue)\"><f>\(formula)</f><v>\(heading.count)</v></c>"
+                } else {
+                    totalCells += textCell(ref, c == columns.count - 1 ? "\(heading.count) قيود" : "", style: ExecutionStyle.totalLabel.rawValue)
+                }
             } else {
                 totalCells += "<c r=\"\(ref)\" s=\"\(c < amountCol ? 7 : 9)\"/>"
             }
         }
         if sheet.showTotal { rows += "<row r=\"\(totalRow)\" ht=\"22\" customHeight=\"1\">\(totalCells)</row>" }
 
-        var merges = ["A1:\(last)1", "A2:\(last)2"]
-        if sheet.showTotal, amountCol > 1 { merges.append("A\(totalRow):\(letter(amountCol - 1))\(totalRow)") }
-        let cols = sheet.columns.enumerated().map { "<col min=\"\($0.offset + 1)\" max=\"\($0.offset + 1)\" width=\"\($0.element.width)\" customWidth=\"1\"/>" }.joined()
+        let labelEnd = amountCol - (summary ? 2 : 1)
+        if sheet.showTotal, labelEnd > 0 { merges.append("A\(totalRow):\(letter(labelEnd))\(totalRow)") }
+        let cols = columns.enumerated().map { "<col min=\"\($0.offset + 1)\" max=\"\($0.offset + 1)\" width=\"\($0.element.width)\" customWidth=\"1\"/>" }.joined()
 
         return """
         <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
         <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
         <sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>
-        <sheetViews><sheetView rightToLeft="true" workbookViewId="0"><pane ySplit="3" topLeftCell="A4" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A4" sqref="A4"/></sheetView></sheetViews>
+        <sheetViews><sheetView rightToLeft="true" \(execution == nil ? "" : "showGridLines=\"0\"") workbookViewId="0"><pane ySplit="3" topLeftCell="A4" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A4" sqref="A4"/></sheetView></sheetViews>
         <sheetFormatPr defaultRowHeight="20"/>
         <cols>\(cols)</cols>
         <sheetData>\(rows)</sheetData>
         <mergeCells count="\(merges.count)">\(merges.map { "<mergeCell ref=\"\($0)\"/>" }.joined())</mergeCells>
         <printOptions horizontalCentered="1"/>
-        <pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/>
+        <pageMargins left="\(execution == nil ? 0.4 : 13/25.4)" right="\(execution == nil ? 0.4 : 13/25.4)" top="\(execution == nil ? 0.5 : 12/25.4)" bottom="0.5" header="0.3" footer="0.3"/>
         <pageSetup paperSize="9" orientation="\(sheet.landscape ? "landscape" : "portrait")" fitToWidth="1" fitToHeight="0"/>
         </worksheet>
         """
     }
 
     static let styles = workbookStyles(compact: false)
-    private static func workbookStyles(compact: Bool) -> String {
+    private enum ExecutionStyle: Int, CaseIterable {
+        case organization = 22, title, month, heading, text, textStripe, integer, integerStripe, decimal, decimalStripe, totalLabel, totalInteger, totalDecimal
+
+        var xml: String {
+            let font: Int, fill: Int, border: Int, format: Int, align: String
+            switch self {
+            case .organization: (font, fill, border, format, align) = (6, 0, 3, 0, "right")
+            case .title: (font, fill, border, format, align) = (1, 0, 0, 0, "right")
+            case .month: (font, fill, border, format, align) = (6, 0, 0, 0, "left")
+            case .heading: (font, fill, border, format, align) = (6, 5, 2, 0, "center")
+            case .text, .textStripe: (font, fill, border, format, align) = (6, self == .text ? 0 : 7, 2, 0, "right")
+            case .integer, .integerStripe: (font, fill, border, format, align) = (6, self == .integer ? 0 : 7, 2, 3, "center")
+            case .decimal, .decimalStripe: (font, fill, border, format, align) = (6, self == .decimal ? 0 : 7, 2, 164, "center")
+            case .totalLabel: (font, fill, border, format, align) = (6, 6, 2, 0, "right")
+            case .totalInteger, .totalDecimal: (font, fill, border, format, align) = (6, 6, 2, self == .totalInteger ? 3 : 164, "center")
+            }
+            return "<xf numFmtId=\"\(format)\" fontId=\"\(font)\" fillId=\"\(fill)\" borderId=\"\(border)\" xfId=\"0\" applyNumberFormat=\"1\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"\(align)\" vertical=\"center\" wrapText=\"\(format == 0 ? 1 : 0)\"/></xf>"
+        }
+    }
+
+    private static func workbookStyles(compact: Bool, execution: Bool = false) -> String {
+        let executionFills = execution ? ["FFE4EEE9", "FFDFEBE4", "FFF6F8F7"].map {
+            "<fill><patternFill patternType=\"solid\"><fgColor rgb=\"\($0)\"/><bgColor indexed=\"64\"/></patternFill></fill>"
+        }.joined() : ""
+        let edges = ["left", "right", "top", "bottom"].map { "<\($0) style=\"thin\"><color rgb=\"FF4A6259\"/></\($0)>" }.joined()
+        let executionBorders = execution ? "<border>\(edges)<diagonal/></border><border><bottom style=\"medium\"><color rgb=\"FF264B40\"/></bottom></border>" : ""
         let border = compact ? "FF526764" : "FF9BB7D4"
         return """
     <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -382,19 +463,19 @@ nonisolated enum XLSXWriter {
     <font><sz val="10.5"/><name val="Arial"/></font>
     <font><b/><sz val="11.5"/><name val="Arial"/></font>
     </fonts>
-    <fills count="5">
+    <fills count="\(execution ? 8 : 5)">
     <fill><patternFill patternType="none"/></fill>
     <fill><patternFill patternType="gray125"/></fill>
     <fill><patternFill patternType="solid"><fgColor rgb="\(compact ? "FFE2ECE7" : "FF1F4E79")"/><bgColor indexed="64"/></patternFill></fill>
     <fill><patternFill patternType="solid"><fgColor rgb="\(compact ? "FFE7EEEC" : "FFDDEBF7")"/><bgColor indexed="64"/></patternFill></fill>
     <fill><patternFill patternType="solid"><fgColor rgb="\(compact ? "FFFFFFFF" : "FFF3F7FB")"/><bgColor indexed="64"/></patternFill></fill>
-    </fills>
-    <borders count="2">
+    \(executionFills)</fills>
+    <borders count="\(execution ? 4 : 2)">
     <border><left/><right/><top/><bottom/><diagonal/></border>
     <border><left style="thin"><color rgb="\(border)"/></left><right style="thin"><color rgb="\(border)"/></right><top style="thin"><color rgb="\(border)"/></top><bottom style="thin"><color rgb="\(border)"/></bottom><diagonal/></border>
-    </borders>
+    \(executionBorders)</borders>
     <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-    <cellXfs count="22">
+    <cellXfs count="\(22 + (execution ? ExecutionStyle.allCases.count : 0))">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
     <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center" vertical="center" readingOrder="2"/></xf>
     <xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" readingOrder="2"/></xf>
@@ -417,7 +498,7 @@ nonisolated enum XLSXWriter {
     <xf numFmtId="3" fontId="4" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
     <xf numFmtId="0" fontId="6" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
     <xf numFmtId="0" fontId="6" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
-    </cellXfs>
+    \(execution ? ExecutionStyle.allCases.map(\.xml).joined() : "")</cellXfs>
     <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
     </styleSheet>
     """

@@ -6,6 +6,11 @@ extension GroupedExecutionBook {
         return try await PDFWork.run {
             let sheets = sections.map { section in
                 let s = ReportSheet.make(group: section.entity.group, rows: section.rows)
+                if format == .excel {
+                    var sheet = s
+                    sheet.executionHeading = (title + " · قائمة استقطاعات " + section.entity.group.title, ReportSheet.easternDigits(section.entity.group.month), section.rows.count)
+                    return sheet
+                }
                 return ReportSheet(header: s.header, title: title + " · " + s.title, columns: s.columns,
                                    rows: s.rows, amounts: s.amounts, entityDeduction: true, deductionList: true)
             }

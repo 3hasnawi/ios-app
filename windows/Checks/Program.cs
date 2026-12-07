@@ -125,7 +125,14 @@ var review=store.ReviewDeductionEntries(months[0],months[1]);
 Check(!review.Blocked && review.Rows["الاستقطاعات الجديدة"].Count==4 && review.Rows["الاستقطاعات المتوقفة"].Count==4
     && review.Rows["تغيّر مبلغ الاستقطاع (نفس الجهة والإضبارة)"].Count==6,"review cards count started, stopped and changed case files independently");
 string xlsx=Path.Combine(path,"agency.xlsx");entity.Excel(xlsx);
-using(var wb=new XLWorkbook(xlsx)){var w=wb.Worksheet(1);Check(w.RightToLeft&&w.Cell(6,4).GetDouble()==580000,"reopen workbook and total formula");}
+using(var wb=new XLWorkbook(xlsx)){
+    var summary=wb.Worksheet(1);
+    var detail=wb.Worksheet(2);
+    Check(summary.RightToLeft && summary.Cell(6,4).GetDouble()==580000,"reopen workbook and total formula");
+    Check(detail.Cell("A2").GetString().StartsWith("قائمة استقطاعات ") && detail.Cell("E2").GetString()==entity.Sheets[1].ExecutionMonth &&
+          summary.Cell("A3").Style.Fill.BackgroundColor==XLColor.FromHtml("#E4EEE9") && detail.Cell("D4").Style.NumberFormat.Format=="#,##0" &&
+          summary.Cell(6,3).GetDouble()==entity.Sheets.Skip(1).Sum(s=>s.Rows.Count),"compact execution Excel titles, colors, count and whole dinars");
+}
 var employee=Statement.Employee(store.Find(new(Person:one.Name)),months,one.Name,one.Agency,one.Reference,202502,202611,"بيانات وهمية");
 Check(employee.Partial&&employee.PaidMonths==1&&employee.Sheets.Sum(y=>y.Total)==13000,"multi-year statement, exact case, incomplete months marked");
 Check(entity.Html().Contains("580,000")&&employee.Html().Contains("13,000"),"preview values");
