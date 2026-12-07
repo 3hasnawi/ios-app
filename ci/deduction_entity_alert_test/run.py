@@ -8,6 +8,9 @@ review = (root / 'SalaryApp/DeductionAudit.swift').read_text().split('extension 
 review = review.replace('import SwiftUI', 'import Foundation').replace('import SwiftData', '')
 audit = (root / 'SalaryApp/Audit.swift').read_text().split('extension ReportEngine {')[0]
 audit = audit.replace('import SwiftUI', 'import Foundation').replace('import SwiftData', '')
+salary = (root / 'SalaryApp/SalaryAudit.swift').read_text()
+start = salary.index('nonisolated struct SalaryFieldChange:')
+audit += '\n' + salary[start:salary.index('\n}', start) + 2]
 arabic = (root / 'SalaryApp/ArabicText.swift').read_text().split('\nenum Money')[0]
 stubs = '''import Foundation
 func tr(_ arabic: String, _ english: String) -> String { arabic }
