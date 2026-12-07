@@ -134,7 +134,19 @@ precondition(noCount.changes(from: priorProfile, kind: .education).first?.after 
 let profileRow = SalaryChange(id: 1, key: "test", name: "منتسب تجريبي", rank: "", workplace: "",
                               before: 100, after: 100, reasons: [], fieldChanges: marriageChanges)
 let profileSheet = AuditExport.salarySheet(.marital, [profileRow], from: "أيلول", to: "تشرين الأول")
-precondition(profileSheet.rows.count == 2 && !profileSheet.showTotal && profileSheet.columns.suffix(2).map(\.title) == ["أيلول", "تشرين الأول"])
+precondition(profileSheet.rows.count == 2 && !profileSheet.showTotal && profileSheet.columns.suffix(2).map(\.title) == ["السابق · أيلول", "الجديد · تشرين الأول"])
 precondition(Array(profileSheet.rows[0].suffix(2)) == ["أعزب", "متزوج"])
 try XLSXWriter.validate(profileSheet)
 print("Payroll family and qualification comparison and report tests passed")
+
+let checkRow = AuditRow(id: 0, name: "منتسب تجريبي", detail: "الحساب", amount: -100,
+                        comparison: .init(label: "صافي الراتب", before: "600", after: "500"))
+let checkSheet = AuditExport.sheet(title: "حساب الصافي", rows: [checkRow], amountTitle: "الفرق", checkID: "calc")
+precondition(checkSheet.auditLayout && Array(checkSheet.rows[0][3...4]) == ["600", "500"] && checkSheet.amounts == [-100])
+let deduction = DeductionChange(id: 0, person: "شخص", name: "اسم تجريبي", entity: "جهة", note: "001",
+                                before: 400, after: 0, kind: .stopped)
+let stoppedSheet = AuditExport.deductionSheet(.stopped, [deduction], from: "أيلول", to: "تشرين الأول")
+try XLSXWriter.validate(stoppedSheet)
+precondition(stoppedSheet.workbookNumbers[4] == [400] && stoppedSheet.workbookNumbers[5] == [0])
+precondition(stoppedSheet.rows[0][3] == "001" && stoppedSheet.amounts == [-400])
+precondition(XLSXWriter.worksheet(stoppedSheet).contains("s=\"28\"><v>400</v>"))

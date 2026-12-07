@@ -4,7 +4,12 @@ using System.Runtime.CompilerServices;
 
 namespace SalaryDesktop.Core;
 
-public sealed record SalaryReviewRow(string Kind, string Name, string Detail, decimal? Before, decimal? After);
+public sealed record SalaryReviewRow(string Kind, string Name, string Detail, decimal? Before, decimal? After)
+{
+    // Textual fields (including IBANs) retain their source values for comparison reports.
+    public (string Previous,string Current)? ComparedField { get; init; }
+    public string? FieldNote { get; init; }
+}
 public sealed record SalaryReviewResult(string Month, string? PreviousMonth, int EmployeeCount, int ExcludedAmbiguous, IReadOnlyList<SalaryReviewRow> Rows, IReadOnlyList<string> Notes)
 {
     public string? ComparisonNote { get; init; }
@@ -22,7 +27,7 @@ public static class SalaryReview
         try {
             var fields=e.Details is null?new Dictionary<string,string>():JsonSerializer.Deserialize<Dictionary<string,string>>(e.Details)??throw new JsonException();
             if(e.RawColumns!=null){using var doc=JsonDocument.Parse(e.RawColumns);foreach(var (k,v) in doc.RootElement.GetProperty("headers").EnumerateArray().Zip(doc.RootElement.GetProperty("values").EnumerateArray())){
-                string name=k.GetString()!;if(name is "عدد الاطفال" or "عدد الأطفال" or "الاطفال" or "الحالة الزوجية" or "الزوجية" or "الحالة الاجتماعية" or "اسم الشهادة" or "اسم الشهدة" or "الشهادة" or "IBAN" or "توطين المصرف")fields.TryAdd(name,v.GetString()!);
+                string name=k.GetString()!;if(name is "عدد الاطفال" or "عدد الأطفال" or "الاطفال" or "مخصصات الأطفال" or "مخصصات الزوجية" or "مخصصات الشهادة" or "التحصيل الدراسي" or "الحالة الزوجية" or "الزوجية" or "الحالة الاجتماعية" or "اسم الشهادة" or "اسم الشهدة" or "الشهادة" or "IBAN" or "توطين المصرف")fields.TryAdd(name,v.GetString()!);
             }}
             return fields;
         }
@@ -82,17 +87,17 @@ public static class SalaryReview
         var details = current.Select(e => (Employee: e, Data: Details(e))).ToArray();
         string Iban(Dictionary<string, string> d) => TransferPreparation.NormalizeAccount(d.GetValueOrDefault("IBAN") ?? "");
         var withIban = details.Where(x => Iban(x.Data).Length > 0).ToArray();
-        foreach (var row in withIban.Where(x => !TransferPreparation.ValidIban(Iban(x.Data)))) rows.Add(new("IBAN يحتاج مراجعة", row.Employee.Name, "رقم الحساب غير صالح وفق فحص IBAN العراقي.", null, row.Employee.Net));
+        foreach (var row in withIban.Where(x => !TransferPreparation.ValidIban(Iban(x.Data)))) rows.Add(new("IBAN يحتاج مراجعة", row.Employee.Name, "رقم الحساب غير صالح وفق فحص IBAN العراقي.", null, row.Employee.Net) { ComparedField=("", Iban(row.Data)), FieldNote="رقم حساب غير صالح" });
         foreach (var group in withIban.GroupBy(x => Iban(x.Data)).Where(g => g.Select(x => Key(x.Employee.Name)).Distinct(StringComparer.Ordinal).Count() > 1))
-            foreach (var row in group) rows.Add(new("IBAN مكرر", row.Employee.Name, "رقم الحساب مستخدم لأكثر من اسم؛ راجع الهوية.", null, row.Employee.Net));
+            foreach (var row in group) rows.Add(new("IBAN مكرر", row.Employee.Name, "رقم الحساب مستخدم لأكثر من اسم؛ راجع الهوية.", null, row.Employee.Net) { ComparedField=("", group.Key), FieldNote="حساب مشترك بين أكثر من اسم" });
         if (withIban.Length > 0 && withIban.Length * 2 >= current.Length)
-            foreach (var row in details.Where(x => Iban(x.Data).Length == 0)) rows.Add(new("IBAN فارغ", row.Employee.Name, "رقم الحساب غير موجود في الراتب.", null, row.Employee.Net));
+            foreach (var row in details.Where(x => Iban(x.Data).Length == 0)) rows.Add(new("IBAN فارغ", row.Employee.Name, "رقم الحساب غير موجود في الراتب.", null, row.Employee.Net) { ComparedField=("", "غير مسجل") });
         if (withIban.Length == 0) notes.Add("لا توجد أرقام IBAN ضمن تفاصيل الرواتب؛ لم يُجرَ فحص الحسابات.");
         foreach (var label in new[] { "الرقم الوظيفي", "الرقم الموحد" })
         {
-            var shared = details.Select(x => (x.Employee, Number: Identifier(x.Data.GetValueOrDefault(label) ?? ""))).Where(x => x.Number.Length > 0)
+            var shared = details.Select(x => (x.Employee, Printed: x.Data.GetValueOrDefault(label) ?? "", Number: Identifier(x.Data.GetValueOrDefault(label) ?? ""))).Where(x => x.Number.Length > 0)
                 .GroupBy(x => x.Number).Where(g => g.Select(x => Key(x.Employee.Name)).Distinct(StringComparer.Ordinal).Count() > 1);
-            foreach (var group in shared) foreach (var person in group) rows.Add(new("رقم مكرر", person.Employee.Name, label + " مستخدم لأكثر من اسم؛ راجع الهوية.", null, person.Employee.Net));
+            foreach (var group in shared) foreach (var person in group) rows.Add(new("رقم مكرر", person.Employee.Name, label + " مستخدم لأكثر من اسم؛ راجع الهوية.", null, person.Employee.Net) { ComparedField=("", person.Printed), FieldNote=label+" مستخدم لأكثر من اسم" });
         }
         var calculations = new List<SalaryReviewRow>(); int calculated = 0, healthFound = 0;
         foreach (var (employee, data) in details)
@@ -139,17 +144,20 @@ public static class SalaryReview
                     if (!oldGroups.TryGetValue(personKey, out var oldList)) { rows.Add(new("جديد في الرواتب", after.Name, after.Workplace, null, after.Net)); continue; }
                     var before = oldList[0];
                     if (before.Net is not null && after.Net is not null && before.Net != after.Net) rows.Add(new("تغيّر الصافي", after.Name, "راجع سبب تغير صافي الراتب.", before.Net, after.Net));
-                    if (!string.IsNullOrWhiteSpace(before.Rank) && !string.IsNullOrWhiteSpace(after.Rank) && Rank(before.Rank) != Rank(after.Rank)) rows.Add(new("تغيّرت الرتبة", after.Name, before.Rank + " ← " + after.Rank, before.Net, after.Net));
-                    if (!string.IsNullOrWhiteSpace(before.Workplace) && !string.IsNullOrWhiteSpace(after.Workplace) && PayrollAnalysis.Normalize(before.Workplace) != PayrollAnalysis.Normalize(after.Workplace)) rows.Add(new("تغيّر محل العمل", after.Name, before.Workplace + " ← " + after.Workplace, before.Net, after.Net));
+                    if (!string.IsNullOrWhiteSpace(before.Rank) && !string.IsNullOrWhiteSpace(after.Rank) && Rank(before.Rank) != Rank(after.Rank)) rows.Add(new("تغيّرت الرتبة", after.Name, before.Rank + " ← " + after.Rank, before.Net, after.Net) { ComparedField=(before.Rank, after.Rank) });
+                    if (!string.IsNullOrWhiteSpace(before.Workplace) && !string.IsNullOrWhiteSpace(after.Workplace) && PayrollAnalysis.Normalize(before.Workplace) != PayrollAnalysis.Normalize(after.Workplace)) rows.Add(new("تغيّر محل العمل", after.Name, before.Workplace + " ← " + after.Workplace, before.Net, after.Net) { ComparedField=(before.Workplace, after.Workplace) });
                     var previousDetails=Details(before);var currentDetails=Details(after);
                     var oldIban=Iban(previousDetails);var newIban=Iban(currentDetails);
                     var oldBank=previousDetails.GetValueOrDefault("توطين المصرف","");var newBank=currentDetails.GetValueOrDefault("توطين المصرف","");
                     if(oldIban!=newIban||PayrollAnalysis.Normalize(oldBank)!=PayrollAnalysis.Normalize(newBank))
-                        rows.Add(new("تغيّر الحساب",after.Name,$"السابق {oldBank} {oldIban} — الجديد {newBank} {newIban}",null,null));
-                    foreach(var fields in new[]{new[]{"عدد الاطفال","عدد الأطفال","الاطفال"},new[]{"الحالة الزوجية","الزوجية","الحالة الاجتماعية"},new[]{"اسم الشهادة","اسم الشهدة","الشهادة"}}){
-                        string Read(Dictionary<string,string> data)=>data.FirstOrDefault(x=>fields.Any(f=>PayrollAnalysis.Normalize(f)==PayrollAnalysis.Normalize(x.Key))).Value??"";
-                        var was=Read(previousDetails);var now=Read(currentDetails);
-                        if(was!=now)rows.Add(new(fields[0],after.Name,$"السابق {was} — الجديد {now}",null,null));
+                        rows.Add(new("تغيّر الحساب",after.Name,$"السابق {oldBank} {oldIban} — الجديد {newBank} {newIban}",null,null) { ComparedField=((oldBank+" "+oldIban).Trim(), (newBank+" "+newIban).Trim()) });
+                    foreach(var fields in new[]{new[]{"عدد الاطفال","عدد الأطفال"},new[]{"مخصصات الأطفال","الاطفال"},new[]{"الحالة الزوجية","الحالة الاجتماعية"},new[]{"مخصصات الزوجية","الزوجية"},new[]{"اسم الشهادة","اسم الشهدة","التحصيل الدراسي"},new[]{"مخصصات الشهادة","الشهادة"}}){
+                        string? Read(Dictionary<string,string> data){
+                            foreach(var label in fields)if(data.TryGetValue(label,out var value))return value;
+                            return data.FirstOrDefault(x=>fields.Any(f=>PayrollAnalysis.Normalize(f)==PayrollAnalysis.Normalize(x.Key))).Value;
+                        }
+                        var was=Read(previousDetails)??"";var now=Read(currentDetails)??"";
+                        if(was!=now)rows.Add(new(fields[0],after.Name,$"السابق {was} — الجديد {now}",null,null) { ComparedField=(was, now) });
                     }
                 }
                 foreach (var (personKey, list) in oldGroups.Where(p => !ambiguousKeys.Contains(p.Key) && !currentGroups.ContainsKey(p.Key))) rows.Add(new("خارج من الرواتب", list[0].Name, list[0].Workplace, list[0].Net, null));
@@ -186,7 +194,7 @@ public static class SalaryReview
                 if (group.Count() > 1) { uncertain.Add(group.Key); skipped += group.Count(); continue; }
                 var employee = group.Single().Employee; var member = staff[group.Key]; matched.Add(group.Key);
                 if (!string.IsNullOrWhiteSpace(employee.Rank) && !string.IsNullOrWhiteSpace(member.Rank) && Rank(employee.Rank) != Rank(member.Rank))
-                    rows.Add(new("رتبة مختلفة عن الملاك", employee.Name, "الرواتب: " + employee.Rank + " · الملاك: " + member.Rank, null, employee.Net));
+                    rows.Add(new("رتبة مختلفة عن الملاك", employee.Name, "الرواتب: " + employee.Rank + " · الملاك: " + member.Rank, null, employee.Net) { ComparedField=(member.Rank, employee.Rank) });
             }
             string[] inactive = ["تقاعد", "احاله", "وفاه", "متوفي", "شهيد", "استشهد", "فصل", "مفصول", "استقاله", "مستقيل", "ترقين", "طي قيد", "منقول", "نقل خارج", "انهاء خدمه", "منتهي"];
             foreach (var (member, index) in indexed)

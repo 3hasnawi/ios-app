@@ -134,6 +134,21 @@ using(var wb=new XLWorkbook(xlsx)){
           summary.Cell("A3").Style.Fill.BackgroundColor==XLColor.FromHtml("#E4EEE9") && detail.Cell("D4").Style.NumberFormat.Format=="#,##0" &&
           summary.Cell(6,3).GetDouble()==entity.Sheets.Skip(1).Sum(s=>s.Rows.Count),"compact execution Excel titles, colors, count and whole dinars");
 }
+var auditReport=AuditStatements.Payroll("رأس تجريبي","تدقيق الرواتب",[
+    new("مخصصات الأطفال","منتسب تجريبي","السابق 60000 — الجديد 30000",null,null){ComparedField=("٦٠٬٠٠٠","٣٠٬٠٠٠")},
+    new("تغيّر الحساب","منتسب ثان","بيانات حساب",null,null){ComparedField=("00120","00121")}]);
+string auditPath=Path.Combine(path,"audit-comparison.xlsx");auditReport.Excel(auditPath);
+using(var wb=new XLWorkbook(auditPath)){
+    var sheet=wb.Worksheet(1);
+    Check(sheet.Cell("D3").GetString()=="السابق" && sheet.Cell("E3").GetString()=="الجديد" &&
+          sheet.Cell("D4").GetDouble()==60000 && sheet.Cell("E4").GetDouble()==30000 &&
+          sheet.Cell("D5").GetString()=="00120" && sheet.Cell("E5").GetString()=="00121" &&
+          !auditReport.Html().Contains("السابق 60000"),"audit workbook separates numeric changes and preserves account text");
+}
+var deductionCase=AuditStatements.Deductions("رأس","اختبار",[
+    new("اسم أول","جهة","001",500,0),new("اسم ثان","جهة","002",null,200,2)]);
+Check(deductionCase.Sheets[0].Rows[0][6] is -500m && deductionCase.Sheets[0].Rows[1][6] is "—" &&
+      deductionCase.Sheets[0].Rows[1][7] is 2,"audit keeps stopped deductions, unknown comparisons and duplicate counts distinct");
 var employee=Statement.Employee(store.Find(new(Person:one.Name)),months,one.Name,one.Agency,one.Reference,202502,202611,"بيانات وهمية");
 Check(employee.Partial&&employee.PaidMonths==1&&employee.Sheets.Sum(y=>y.Total)==13000,"multi-year statement, exact case, incomplete months marked");
 Check(entity.Html().Contains("580,000")&&employee.Html().Contains("13,000"),"preview values");

@@ -399,10 +399,7 @@ struct AuditCheckLink: View {
         }
         .accessibilityIdentifier("check-\(check.id)")
         .floatingContextMenu {
-            if !check.rows.isEmpty {
-                ReportShareMenu(title: tr("مشاركة", "Share"), pdf: { export(false) },
-                                excel: { export(true) })
-            }
+            ReportShareMenu(title: tr("مشاركة", "Share"), pdf: { export(false) }, excel: { export(true) })
             ContextAction(tr("نسخ النتيجة", "Copy result"), systemImage: "doc.on.doc") {
                 copyToClipboard("\(check.title): \(check.subtitle)" + (check.rows.isEmpty ? "" : " (\(Num.format(check.rows.count)))"))
             }

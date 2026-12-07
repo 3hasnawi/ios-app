@@ -49,17 +49,23 @@ public partial class MainWindow
         ShowPage(AgencyPage,selected);
     }
 
-    void DeductionReviewDetails(string title,List<DeductionReviewLine> rows)
+    void DeductionReviewDetails(string title,string month,List<DeductionReviewLine> rows)
     {
-        var table=GridView(("المنتسب","Name",1.4),("الجهة","Agency",1.4),("رقم وتاريخ الإضبارة","Reference",1.3),("السابق","Before",1),("الحالي","After",1));
+        var table=GridView(("المنتسب","Name",1.4),("الجهة","Agency",1.4),("رقم وتاريخ الإضبارة","Reference",1.3),("السابق","Before",1),("الجديد","After",1));
         if(rows.Any(r=>r.Copies>1))table.Columns.Add(new DataGridTextColumn{ElementStyle=(Style)table.FindResource("GridValueText"),Header="عدد القيود",Binding=new System.Windows.Data.Binding("Copies")});
         table.ItemsSource=rows.OrderByDescending(r=>Math.Abs(r.After-(r.Before??0))).ThenBy(r=>r.Name).ToList();
-        new Window{Owner=this,Title=title,Width=Math.Min(930,SystemParameters.WorkArea.Width*.9),
+        var window=new Window{Owner=this,Title=title,Width=Math.Min(930,SystemParameters.WorkArea.Width*.9),
             Height=Math.Min(550,SystemParameters.WorkArea.Height*.85),WindowStartupLocation=WindowStartupLocation.CenterOwner,
-            FlowDirection=FlowDirection.RightToLeft,Content=table}.ShowDialog();
+            FlowDirection=FlowDirection.RightToLeft};
+        var layout=new DockPanel();
+        var preview=PrintPreviewShortcut.Enable(ButtonFor("معاينة الكشف",()=>new ReportWindow(
+            AuditStatements.Deductions(ReportHeader(),title+" · "+month,table.Items.Cast<DeductionReviewLine>())){Owner=window}.ShowDialog(),FluentIcons.Eye,true));
+        preview.HorizontalAlignment=HorizontalAlignment.Left;
+        DockPanel.SetDock(preview,Dock.Top);layout.Children.Add(preview);layout.Children.Add(table);
+        window.Content=layout;window.ShowDialog();
     }
 
-    List<HomeReview> HomeReviewItems(MonthInfo month,IReadOnlyList<Review> alerts,bool hasSalary,A.SalaryReviewResult? audit,DeductionCardData deductions)
+    List<HomeReview> HomeReviewItems(MonthInfo month,MonthInfo? previous,IReadOnlyList<Review> alerts,bool hasSalary,A.SalaryReviewResult? audit,DeductionCardData deductions)
     {
         var items=new List<HomeReview>();
         foreach(var group in alerts.GroupBy(r=>r.Title)){
@@ -71,7 +77,7 @@ public partial class MainWindow
         foreach(var (title,rows) in deductions.Rows)
             items.Add(new(ReviewSection.Deductions,"deduction|"+title,title,
                 title=="تكرار محتمل في الاستقطاعات"?ReviewPriority.High:title=="الاستقطاعات الجديدة"?ReviewPriority.Information:ReviewPriority.Attention,
-                ()=>DeductionReviewDetails(title,rows),Count:rows.Count));
+                ()=>DeductionReviewDetails(title,previous==null || rows.All(r=>r.Before==null)?month.Name:previous.Name+" ← "+month.Name,rows),Count:rows.Count));
         if(!hasSalary)
             items.Add(new(ReviewSection.Payroll,"salary-missing","تدقيق الرواتب غير مكتمل",ReviewPriority.Attention,()=>Activate("الإعدادات"),Note:month.Name+"　·　فتح إعدادات الاستيراد"));
         else if(audit==null||audit.EmployeeCount==0||audit.PreviousMonth==null)

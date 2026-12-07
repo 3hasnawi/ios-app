@@ -53,7 +53,7 @@ public partial class MainWindow
         SetMonths(key%100 is >=1 and <=12?Arabic.Months[key%100-1]:null);
         if(review!=null)agency.SelectedItem=review.Agency;
 
-        export=HomeAction("معاينة",()=>_=EntityReport(),FluentIcons.Eye,true);
+        export=HomeAction("معاينة",()=>_=EntityReport(review),FluentIcons.Eye,true);
         PrintPreviewShortcut.Enable(export);
         export.IsEnabled=false;
         var tools=new Grid();
@@ -250,14 +250,23 @@ public partial class MainWindow
     }
 
     string ReportHeader()=>store.Metadata("header") is {Length:>0} h?h:"قيادة شرطة محافظة الانبار";
-    async Task EntityReport()
+    async Task EntityReport(Review? review=null)
     {
         var filters=Current();
         var anchor=export!;
         int version=generation;
         anchor.IsEnabled=false;
         try{
-            var report=await Task.Run(()=>Statement.Entities(store.Find(filters),ReportHeader(),true));
+            var report=await Task.Run(()=>{
+                var entries=store.Find(filters);
+                if(review!=null && review.Agency==filters.Agency && filters.Year*100+filters.Month==Arabic.Period(review.Month)){
+                    bool added=review.Title=="جهات جديدة";
+                    var changes=entries.Where(r=>r.Month==review.Month && r.Amount>0).Select(r=>
+                        new DeductionReviewLine(r.Name,r.Agency,r.Reference,added?0:r.Amount,added?r.Amount!.Value:0));
+                    return AuditStatements.Deductions(ReportHeader(),review.Title+" · "+review.Agency+" · "+review.Month,changes);
+                }
+                return Statement.Entities(entries,ReportHeader(),true);
+            });
             if(anchor.IsLoaded && version==generation)
                 new ReportWindow(report){Owner=this}.ShowDialog();
         }

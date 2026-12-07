@@ -75,8 +75,29 @@ struct DeductionEntityAlertsList: View {
         }
         .navigationTitle(kind.title).navigationBarTitleDisplayMode(.inline)
         .adaptiveSearchable(text: $search, prompt: tr("بحث باسم الجهة", "Search entities"))
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                ReportFileShareMenu(pdf: { try await file(.pdf) }, excel: { try await file(.excel) })
+            }
+        }
         .accessibilityIdentifier("deductionEntityAlertsList")
     }
+    private func file(_ format: ExportFormat) async throws -> URL {
+        let values = rows, title = kind.title + " · " + comparison.from + " ← " + comparison.to
+        let added = kind == .added
+        return try await ReportFiles.table(name: title, format: format) {
+            let before = values.map { added ? 0 : $0.amount }, after = values.map { added ? $0.amount : 0 }
+            return ReportSheet(header: AuditExport.header, title: title, columns: [
+                .init(title: "جهة التنفيذ", width: 35, kind: .text), .init(title: "عدد المنتسبين", width: 12, kind: .text),
+                .init(title: "السابق", width: 17, kind: .text), .init(title: "الجديد", width: 17, kind: .text),
+                .init(title: "الفرق", width: 17, kind: .amount)
+            ], rows: values.enumerated().map { i, r in
+                [r.title, Num.format(r.people), Money.format(before[i]), Money.format(after[i]), ""]
+            }, amounts: values.map { added ? $0.amount : -$0.amount }, auditLayout: true, deductionList: true,
+               workbookNumbers: [2: before.map { $0 }, 3: after.map { $0 }])
+        }
+    }
+
 }
 
 private struct DeductionEntityAlertDetail: View {
@@ -118,7 +139,21 @@ private struct DeductionEntityAlertDetail: View {
                 if rows.isEmpty { Text(tr("لا توجد نتائج للبحث.", "No search results.")) }
             }
         }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                ReportFileShareMenu(pdf: { try await file(.pdf) }, excel: { try await file(.excel) })
+            }
+        }
         .navigationTitle(alert.title).navigationBarTitleDisplayMode(.inline)
         .adaptiveSearchable(text: $search, prompt: tr("بحث بالاسم أو الإضبارة", "Name or case number"))
     }
+    private func file(_ format: ExportFormat) async throws -> URL {
+        let values = rows, from = comparison.from, to = comparison.to
+        let kind: DeductionGroupKind = alert.kind == .added ? .started : .stopped
+        let title = alert.title + " · " + kind.reportTitle
+        return try await ReportFiles.table(name: title, format: format) {
+            AuditExport.deductionSheet(kind, values, from: from, to: to)
+        }
+    }
+
 }

@@ -11,6 +11,7 @@ public partial class MainWindow
 {
     sealed class AuditLedgerEntry(A.SalaryReviewRow row)
     {
+        public A.SalaryReviewRow Source => row;
         public string Name => row.Name;
         public string Kind => row.Kind;
         public string Category { get; } = ReviewTitle(row.Kind);
@@ -66,12 +67,11 @@ public partial class MainWindow
         }
         var preview = ButtonFor("معاينة الكشف", () => Guard(() =>
         {
-            var rows = table.Items.Cast<AuditLedgerEntry>()
-                .Select(r => new object?[] { r.Name, r.Kind, r.Detail, r.Difference is decimal value ? value : "—" }).ToList();
-            string title = AuditName + " · " + result.Month + " · " + filter.SelectedItem;
+            var rows = table.Items.Cast<AuditLedgerEntry>().Select(r => r.Source).ToArray();
+            string period = result.PreviousMonth is {} previous ? previous+" ← "+result.Month : result.Month;
+            string title = AuditName + " · " + filter.SelectedItem + " · " + period;
             if (!string.IsNullOrWhiteSpace(search.Text)) title += " · " + search.Text.Trim();
-            var sheet = new Sheet(AuditName, title, ["المنتسب", "الحالة", "التفاصيل", "الفرق (د.ع)"], rows, 3, 0, ShowTotal: false);
-            new ReportWindow(new Statement(ReportHeader(), [sheet])) { Owner = this }.ShowDialog();
+            new ReportWindow(AuditStatements.Payroll(ReportHeader(),title,rows)) { Owner = this }.ShowDialog();
         }), FluentIcons.Eye, primary: true);
         PrintPreviewShortcut.Enable(preview);
 

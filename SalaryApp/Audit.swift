@@ -8,6 +8,7 @@ nonisolated struct AuditRow: Sendable, Identifiable, Hashable {
     let name: String
     let detail: String
     let amount: Double
+    var comparison: SalaryFieldChange? = nil
 }
 
 nonisolated struct AuditCheck: Sendable, Identifiable, Hashable {
@@ -63,7 +64,10 @@ extension ReportEngine {
                                      subtitle: abs(diff) < 1
                                         ? tr("مجموع الجهات = مجموع استقطاعات المصارف (\(money(dedTotal)))", "Entities = bank deductions (\(money(dedTotal)))")
                                         : tr("الجهات \(money(dedTotal)) · الرواتب \(money(bankTotal)) · الفرق \(money(diff))", "Entities \(money(dedTotal)) · payroll \(money(bankTotal))"),
-                                     ok: abs(diff) < 1, rows: []))
+                                     ok: abs(diff) < 1, rows: abs(diff) < 1 ? [] : [
+                                        AuditRow(id: 0, name: "مجموع الشهر", detail: "استقطاعات المصارف ومجموع جهات التنفيذ", amount: diff,
+                                                 comparison: .init(label: "مجموع الاستقطاعات", before: money(bankTotal), after: money(dedTotal)))
+                                     ], amountTitle: "الفرق"))
         }
 
         // ٣. تكرار محتمل.
@@ -116,18 +120,32 @@ nonisolated struct AuditDigest: Sendable {
 nonisolated enum AuditExport {
     static var header: String { UserDefaults.standard.string(forKey: ReportSheet.headerKey) ?? ReportSheet.defaultHeader }
 
-    static func sheet(title: String, rows: [AuditRow], detailTitle: String = "التفاصيل", amountTitle: String = "المبلغ") -> ReportSheet {
-        ReportSheet(
-            header: header, title: title,
-            columns: [
-                .init(title: "ت", width: 5, kind: .serial),
-                .init(title: "الاسم", width: 34, kind: .text),
-                .init(title: detailTitle, width: 40, kind: .text),
-                .init(title: amountTitle, width: 16, kind: .amount),
-            ],
-            rows: rows.enumerated().map { i, r in [String(i + 1), r.name, r.detail, ""] },
-            amounts: rows.map(\.amount)
-        ).fitted()
+    static func sheet(title: String, rows: [AuditRow], detailTitle: String = "التفاصيل", amountTitle: String = "المبلغ",
+                      checkID: String = "") -> ReportSheet {
+        let headings: (String, String) = switch checkID {
+        case "calc": ("المتوقع", "المسجّل")
+        case "staffRank": ("الملاك", "الرواتب")
+        case "totals": ("استقطاعات المصارف", "مجموع الجهات")
+        default: ("السابق", "الجديد")
+        }
+        let hasComparison = rows.contains { $0.comparison != nil }
+        let includesAmount = !amountTitle.trimmingCharacters(in: .whitespaces).isEmpty
+        var columns: [ReportSheet.Column] = [
+            .init(title: "ت", width: 6, kind: .serial), .init(title: "الاسم", width: 29, kind: .text),
+            .init(title: detailTitle, width: 35, kind: .text), .init(title: headings.0, width: 18, kind: .text)
+        ]
+        columns.append(.init(title: hasComparison || !includesAmount ? headings.1 : "الجديد · " + amountTitle,
+                             width: 18, kind: hasComparison || !includesAmount ? .text : .amount))
+        if hasComparison && includesAmount { columns.append(.init(title: amountTitle, width: 15, kind: .amount)) }
+        let numericSources: [Int: [Double?]] = ["calc", "totals"].contains(checkID) ? [
+            3: rows.map { $0.comparison.flatMap { ArabicText.number(from: $0.before) } },
+            4: rows.map { $0.comparison.flatMap { ArabicText.number(from: $0.after) } }
+        ] : [:]
+        return ReportSheet(header: header, title: title, columns: columns, rows: rows.enumerated().map { i, r in
+            var cells = [String(i + 1), r.name, r.comparison?.label ?? r.detail, r.comparison?.before ?? "—", r.comparison?.after ?? "—"]
+            if hasComparison && includesAmount { cells.append("") }
+            return cells
+        }, amounts: rows.map(\.amount), showTotal: includesAmount, auditLayout: true, deductionList: true, workbookNumbers: numericSources).fitted()
     }
 
     /// جدول خلاصة (الحالة، العدد، المبلغ) بلا سطر مجموع.
@@ -140,7 +158,7 @@ nonisolated enum AuditExport {
                 .init(title: "المبلغ", width: 18, kind: .amount),
             ],
             rows: rows.map { [$0.0, $0.1, ""] },
-            amounts: rows.map { $0.2 }
+            amounts: rows.map { $0.2 }, auditLayout: true, deductionList: true
         ).fitted()
         sheet.showTotal = false
         return sheet
@@ -151,7 +169,7 @@ nonisolated enum AuditExport {
         let names = BulkExport.sheetNames(sheets.map(\.name))
         let named = zip(names, sheets).map { ($0, $1.sheet) }
         return try await PDFWork.run {
-            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("report-export", isDirectory: true)
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let excel = folder.appendingPathComponent(safe + ".xlsx")
             let pdf = folder.appendingPathComponent(safe + ".pdf")
@@ -162,9 +180,18 @@ nonisolated enum AuditExport {
         }
     }
 
+    static func checkSheet(_ check: AuditCheck, month: String, rows: [AuditRow]? = nil) -> ReportSheet {
+        let title = check.title + " · " + ReportSheet.easternDigits(month)
+        if check.rows.isEmpty {
+            return ReportSheet(header: header, title: title, columns: [.init(title: "الفحص", width: 27, kind: .text), .init(title: "نتيجة التدقيق", width: 49, kind: .text)],
+                               rows: [[check.title, check.subtitle]], amounts: [0], showTotal: false, auditLayout: true, deductionList: true)
+        }
+        return sheet(title: title, rows: rows ?? check.rows, detailTitle: check.detailTitle, amountTitle: check.amountTitle, checkID: check.id)
+    }
+
     static func check(_ c: AuditCheck, month: String) async throws -> (excel: URL, pdf: URL) {
         try await files(name: "\(c.title) - \(month)",
-                        sheets: [(c.title, sheet(title: "\(c.title) - شهر \(ReportSheet.easternDigits(month))", rows: c.rows, detailTitle: c.detailTitle, amountTitle: c.amountTitle))])
+                        sheets: [(c.title, checkSheet(c, month: month))])
     }
 
     /// كل فحوص قائمة في ملف واحد: خلاصة ثم ورقة لكل فحص فيه ملاحظات.
@@ -172,8 +199,8 @@ nonisolated enum AuditExport {
         let m = ReportSheet.easternDigits(month)
         var sheets: [(String, ReportSheet)] = [("الخلاصة", summary(title: "\(title) - شهر \(m)",
                                                                    rows: list.map { ($0.title + ($0.ok ? " ✓" : ""), Num.format($0.rows.count), Double(0)) }))]
-        for c in list where !c.rows.isEmpty {
-            sheets.append((c.title, sheet(title: "\(c.title) - شهر \(m)", rows: c.rows, detailTitle: c.detailTitle, amountTitle: c.amountTitle)))
+        for c in list where !c.ok || !c.rows.isEmpty {
+            sheets.append((c.title, checkSheet(c, month: month)))
         }
         return try await files(name: "\(title) - \(month)", sheets: sheets)
     }
@@ -181,15 +208,20 @@ nonisolated enum AuditExport {
     // MARK: الرواتب
 
     static func salarySheet(_ kind: SalaryChangeKind, _ rows: [SalaryChange], from: String, to: String) -> ReportSheet {
-        if SalaryChangeKind.profileKinds.contains(kind) {
+        if SalaryChangeKind.profileKinds.contains(kind) || kind == .rank || kind == .workplace {
             let lines = rows.flatMap { row in row.fieldChanges.map { (row.name, $0) } }
+            func numeric(_ field: SalaryFieldChange, _ value: String) -> Double? {
+                let allowance = field.label == tr("مخصصات الزوجية", "Marriage allowance") || field.label == tr("مخصصات الشهادة", "Qualification allowance")
+                return kind == .children || allowance ? ArabicText.number(from: value) : nil
+            }
             return ReportSheet(header: header, title: kind.reportTitle, columns: [
                 .init(title: "ت", width: 5, kind: .serial), .init(title: "الاسم الكامل", width: 30, kind: .text),
-                .init(title: "البيان", width: 20, kind: .text), .init(title: from, width: 20, kind: .text),
-                .init(title: to, width: 20, kind: .text)
+                .init(title: "البيان", width: 20, kind: .text), .init(title: "السابق · " + from, width: 20, kind: .text),
+                .init(title: "الجديد · " + to, width: 20, kind: .text)
             ], rows: lines.enumerated().map { i, line in
                 [String(i + 1), line.0, line.1.label, line.1.before, line.1.after]
-            }, amounts: Array(repeating: 0, count: lines.count), showTotal: false).fitted()
+            }, amounts: Array(repeating: 0, count: lines.count), showTotal: false, auditLayout: true, deductionList: true,
+               workbookNumbers: [3: lines.map { numeric($0.1, $0.1.before) }, 4: lines.map { numeric($0.1, $0.1.after) }]).fitted()
         }
         if kind == .bank {
             return ReportSheet(
@@ -211,7 +243,7 @@ nonisolated enum AuditExport {
                             accounts?.before.bankText ?? "—", accounts?.before.ibanText ?? "—",
                             accounts?.after.bankText ?? "—", accounts?.after.ibanText ?? "—"]
                 },
-                amounts: Array(repeating: 0, count: rows.count), showTotal: false
+                amounts: Array(repeating: 0, count: rows.count), showTotal: false, auditLayout: true, deductionList: true
             )
         }
         let span = "\(ReportSheet.easternDigits(from)) ← \(ReportSheet.easternDigits(to))"
@@ -222,8 +254,8 @@ nonisolated enum AuditExport {
                 .init(title: "الاسم الكامل", width: 30, kind: .text),
                 .init(title: "الرتبة", width: 11, kind: .text),
                 .init(title: "محل العمل", width: 26, kind: .text),
-                .init(title: "صافي \(from)", width: 14, kind: .text),
-                .init(title: "صافي \(to)", width: 14, kind: .text),
+                .init(title: "السابق · صافي \(from)", width: 14, kind: .text),
+                .init(title: "الجديد · صافي \(to)", width: 14, kind: .text),
                 .init(title: "التفاصيل", width: 34, kind: .text),
                 .init(title: "الفرق", width: 14, kind: .amount),
             ],
@@ -232,7 +264,8 @@ nonisolated enum AuditExport {
                  r.before.map { Money.format($0) } ?? "—", r.after.map { Money.format($0) } ?? "—",
                  r.reasons.joined(separator: " · "), ""]
             },
-            amounts: rows.map(\.difference)
+            amounts: rows.map(\.difference), auditLayout: true, deductionList: true,
+            workbookNumbers: [4: rows.map(\.before), 5: rows.map(\.after)]
         ).fitted()
     }
 
@@ -270,14 +303,15 @@ nonisolated enum AuditExport {
                 .init(title: "الاسم الكامل", width: 30, kind: .text),
                 .init(title: "الجهة", width: 28, kind: .text),
                 .init(title: "الإضبارة", width: 18, kind: .text),
-                .init(title: from, width: 14, kind: .text),
-                .init(title: to, width: 14, kind: .text),
+                .init(title: "السابق · " + from, width: 14, kind: .text),
+                .init(title: "الجديد · " + to, width: 14, kind: .text),
                 .init(title: "الفرق", width: 14, kind: .amount),
             ],
             rows: rows.enumerated().map { i, r in
                 [String(i + 1), r.name, r.entity, r.note, Money.format(r.before), Money.format(r.after), ""]
             },
-            amounts: rows.map(\.difference)
+            amounts: rows.map(\.difference), auditLayout: true, deductionList: true,
+            workbookNumbers: [4: rows.map { $0.before }, 5: rows.map { $0.after }]
         ).fitted()
     }
 
@@ -376,7 +410,7 @@ struct AuditCheckView: View {
     private func file(_ format: ExportFormat) async throws -> URL {
         let rows = filtered, title = check.title + " - " + month
         return try await ReportFiles.table(name: title, format: format) {
-            AuditExport.sheet(title: title, rows: rows, detailTitle: check.detailTitle, amountTitle: check.amountTitle)
+            AuditExport.checkSheet(check, month: month, rows: rows)
         }
     }
 }

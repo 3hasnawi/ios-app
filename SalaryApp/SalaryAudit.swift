@@ -200,11 +200,15 @@ extension ReportEngine {
                     changes[.net, default: []].append(change(n, before: o.net, after: n.net, reasons: reasons))
                 }
                 if !o.rank.isEmpty, !n.rank.isEmpty, o.rank != n.rank, SalaryAuditRules.rank(o.rank) != SalaryAuditRules.rank(n.rank) {
-                    changes[.rank, default: []].append(change(n, before: o.net, after: n.net, reasons: ["\(o.rank) ← \(n.rank)"]))
+                    var row = change(n, before: o.net, after: n.net, reasons: ["\(o.rank) ← \(n.rank)"])
+                    row.fieldChanges = [.init(label: "الرتبة", before: o.rank, after: n.rank)]
+                    changes[.rank, default: []].append(row)
                 }
                 if !o.workplace.isEmpty, !n.workplace.isEmpty, o.workplace != n.workplace,
                    ArabicText.matchKey(o.workplace) != ArabicText.matchKey(n.workplace) {
-                    changes[.workplace, default: []].append(change(n, before: o.net, after: n.net, reasons: ["\(o.workplace) ← \(n.workplace)"]))
+                    var row = change(n, before: o.net, after: n.net, reasons: ["\(o.workplace) ← \(n.workplace)"])
+                    row.fieldChanges = [.init(label: "محل العمل", before: o.workplace, after: n.workplace)]
+                    changes[.workplace, default: []].append(row)
                 }
                 if let accounts = SalaryBankChange(before: o.account, after: n.account) {
                     changes[.bank, default: []].append(change(n, before: o.net, after: n.net, reasons: [], bankChange: accounts))
@@ -263,7 +267,7 @@ extension ReportEngine {
                     netErrors.append(AuditRow(id: i, name: s.name,
                                               detail: tr("الاستحقاق \(money(gross)) − الاستقطاعات \(money(deductions)) = \(money(expected)) · الصافي \(money(s.net))",
                                                          "Gross \(money(gross)) − deductions \(money(deductions)) = \(money(expected)) · net \(money(s.net))"),
-                                              amount: s.net - expected))
+                                              amount: s.net - expected, comparison: .init(label: tr("الاستحقاق \(money(gross)) − الاستقطاعات \(money(deductions))", "Gross \(money(gross)) − deductions \(money(deductions))"), before: money(expected), after: money(s.net))))
                 }
             }
             if s.values["الاسمي"] != nil {
@@ -273,7 +277,7 @@ extension ReportEngine {
                     grossErrors.append(AuditRow(id: 100_000 + i, name: s.name,
                                                 detail: tr("مجموع المخصصات \(money(sum)) · الاستحقاق \(money(gross))",
                                                            "Allowances \(money(sum)) · gross \(money(gross))"),
-                                                amount: gross - sum))
+                                                amount: gross - sum, comparison: .init(label: tr("مجموع المخصصات / الاستحقاق", "Allowances / gross pay"), before: money(sum), after: money(gross))))
                 }
             }
         }
@@ -296,18 +300,18 @@ extension ReportEngine {
                 let others = list.filter { $0.key != s.key }.map(\.name).joined(separator: "، ")
                 ibanRows.append(AuditRow(id: ibanRows.count, name: s.name,
                                          detail: tr("مكرر \(SalaryAuditRules.tail(iban)) مع: \(others)", "Shared \(SalaryAuditRules.tail(iban)) with: \(others)"),
-                                         amount: s.net))
+                                         amount: s.net, comparison: .init(label: tr("مكرر مع: ", "Shared with: ") + others, before: "—", after: iban)))
             }
         }
         for s in withIban where !SalaryAuditRules.validIban(s.iban) {
             ibanRows.append(AuditRow(id: ibanRows.count, name: s.name,
                                      detail: tr("غير صحيح: \(s.iban.count) خانة · \(String(s.iban.prefix(4)))…", "Invalid: \(s.iban.count) chars"),
-                                     amount: s.net))
+                                     amount: s.net, comparison: .init(label: "IBAN غير صالح", before: "—", after: s.iban)))
         }
         // الفارغ يُفحص فقط إذا كان العمود موجوداً لأغلب الموظفين.
         if !employees.isEmpty, Double(withIban.count) / Double(employees.count) >= 0.5 {
             for s in employees where s.iban.isEmpty {
-                ibanRows.append(AuditRow(id: ibanRows.count, name: s.name, detail: tr("IBAN فارغ", "Empty IBAN") + (s.line.isEmpty ? "" : " · " + s.line), amount: s.net))
+                ibanRows.append(AuditRow(id: ibanRows.count, name: s.name, detail: tr("IBAN فارغ", "Empty IBAN") + (s.line.isEmpty ? "" : " · " + s.line), amount: s.net, comparison: .init(label: s.line, before: "—", after: "غير مسجل")))
             }
         }
         checks.append(AuditCheck(id: "iban", title: "IBAN",
@@ -335,7 +339,7 @@ extension ReportEngine {
             for (number, list) in shared.sorted(by: { $0.key < $1.key }) {
                 for s in list {
                     let others = list.filter { $0.key != s.key }.map(\.name).joined(separator: "، ")
-                    idRows.append(AuditRow(id: idRows.count, name: s.name, detail: "\(label) \(number) · " + tr("مع: ", "with: ") + others, amount: s.net))
+                    idRows.append(AuditRow(id: idRows.count, name: s.name, detail: "\(label) \(number) · " + tr("مع: ", "with: ") + others, amount: s.net, comparison: .init(label: label + " · " + others, before: "—", after: number)))
                 }
             }
         }
@@ -398,7 +402,7 @@ extension ReportEngine {
             if !s.rank.isEmpty, !m.rank.isEmpty, s.rank != m.rank, rank(s.rank) != rank(m.rank) {
                 rankRows.append(AuditRow(id: i, name: s.name,
                                          detail: tr("الرواتب: \(s.rank) · الملاك: \(m.rank)", "Payroll: \(s.rank) · staff: \(m.rank)"),
-                                         amount: s.net))
+                                         amount: s.net, comparison: .init(label: "الرتبة", before: m.rank, after: s.rank)))
             }
         }
         var noSalary: [AuditRow] = []

@@ -122,18 +122,18 @@ nonisolated enum EntityDeductionPDF {
     static func prepare(_ sheet: ReportSheet, forContinuousBook: Bool = false) throws -> Layout {
         guard !sheet.columns.isEmpty, sheet.rows.count == sheet.amounts.count,
               sheet.rows.allSatisfy({ $0.count == sheet.columns.count }), sheet.amounts.allSatisfy({ $0.isFinite }), sheet.total.isFinite,
-              (sheet.columns.filter({ $0.kind == .amount }).count == 1 || (!sheet.showTotal && sheet.columns.allSatisfy { $0.kind == .text })),
+              (sheet.columns.filter({ $0.kind == .amount }).count == 1 || (!sheet.showTotal && sheet.columns.allSatisfy { $0.kind != .amount })),
               !sheet.showTotal || sheet.amountColumn > 0 else {
             throw invalid("بيانات الكشف غير مكتملة.")
         }
         let page = sheet.landscape ? CGRect(x: 0, y: 0, width: 842, height: 595) : CGRect(x: 0, y: 0, width: 595, height: 842)
         let bottom = page.height - margin - 18
-        let compact = sheet.executionHeading != nil
+        let compact = sheet.executionHeading != nil || sheet.auditLayout
         let side: CGFloat = compact ? 13 * 72 / 25.4 : margin
         let top: CGFloat = compact ? 12 * 72 / 25.4 : margin
         let tableWidth = page.width - side * 2
         let proportions: [CGFloat]?
-        switch (compact, sheet.columns.count) {
+        switch (sheet.executionHeading != nil, sheet.columns.count) {
         case (true, 5): proportions = [5, 14, 33, 17, 31]
         case (true, 4): proportions = [6, 48, 21, 25]
         default: proportions = nil
@@ -147,7 +147,7 @@ nonisolated enum EntityDeductionPDF {
         let positions = widths.map { width -> CGFloat in right -= width; return right }
         let headerFont = ReportFont.bold(compact ? 10 : 14), titleFont = ReportFont.bold(compact ? 18 : 14)
         let headerHeight = max(24, ceil(CGFloat(try lines(sheet.header, width: tableWidth - 8, font: headerFont)) * headerFont.lineHeight + 4))
-        let monthWidth = compact ? tableWidth * 0.25 : 0
+        let monthWidth = sheet.executionHeading != nil ? tableWidth * 0.25 : 0
         let titleLines = try lines(sheet.executionHeading?.title ?? sheet.title, width: tableWidth - monthWidth - 8, font: titleFont)
         var titleHeight = max(30, ceil(CGFloat(titleLines) * titleFont.lineHeight + 8))
         if let heading = sheet.executionHeading {
@@ -301,7 +301,7 @@ nonisolated enum EntityDeductionPDF {
     static func renderBlock(_ sheet: ReportSheet, layout: Layout, range: Range<Int>,
                             top: CGFloat, in context: UIGraphicsPDFRendererContext) {
         let page = layout.page
-        let compact = sheet.executionHeading != nil
+        let compact = sheet.executionHeading != nil || sheet.auditLayout
         let dark = UIColor(red: 0.12, green: 0.31, blue: 0.47, alpha: 1)
         let light = compact ? UIColor(red: 0.894, green: 0.933, blue: 0.914, alpha: 1) : UIColor(red: 0.87, green: 0.92, blue: 0.97, alpha: 1)
         let line = compact ? UIColor(red: 0.29, green: 0.384, blue: 0.349, alpha: 1) : UIColor(red: 0.61, green: 0.72, blue: 0.83, alpha: 1)
@@ -322,6 +322,10 @@ nonisolated enum EntityDeductionPDF {
             let (month, name) = title.divided(atDistance: tableWidth * 0.25, from: .minXEdge)
             text(heading.title, name, ReportFont.bold(18), .black, .right, wrap: true)
             text(heading.month, month, ReportFont.bold(10), .black, .left, wrap: true)
+        } else if sheet.auditLayout {
+            text(sheet.header, org, ReportFont.bold(10), .black, .right, wrap: true)
+            line.setFill(); cg.fill(CGRect(x: side, y: org.maxY - 1, width: tableWidth, height: 1))
+            text(sheet.title, title, ReportFont.bold(18), .black, .right, wrap: true)
         } else {
             text(sheet.header, org, ReportFont.bold(14), wrap: true)
             dark.setFill(); cg.fill(title); text(sheet.title, title, ReportFont.bold(14), .white, wrap: true)
@@ -355,7 +359,7 @@ nonisolated enum EntityDeductionPDF {
         }
         if range.upperBound == sheet.rows.count, sheet.showTotal, sheet.amountColumn > 0 {
             let amount = sheet.amountColumn
-            let summary = compact && amount == sheet.columns.count - 1
+            let summary = sheet.executionHeading != nil && amount == sheet.columns.count - 1
             let labelEnd = summary ? amount - 1 : amount
             let label = (0..<labelEnd).map { cell($0, y, layout.columnsHeight) }.reduce(CGRect.null) { $0.union($1) }
             for c in sheet.columns.indices { light.setFill(); cg.fill(cell(c, y, layout.columnsHeight)) }

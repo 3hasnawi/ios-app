@@ -28,6 +28,7 @@ nonisolated struct ReportSheet: Sendable {
     var entityDeduction = false
     var fitMonthlyTrustRows = false
     /// تنسيق قوائم الاستقطاعات فقط؛ لا يغيّر كشوف الرواتب والخلاصات الأخرى.
+    var auditLayout = false
     var deductionList = false
     var executionHeading: (title: String, month: String, count: Int)?
     /// Numeric source for additional currency columns displayed as formatted text in a PDF.
@@ -62,7 +63,7 @@ nonisolated struct ReportSheet: Sendable {
             let width = min(48, max(Double(column.title.count) + 2, Double(longest) * factor + padding, column.kind == .serial ? 5 : 8))
             return Column(title: column.title, width: width.rounded(deductionList ? .up : .toNearestOrAwayFromZero), kind: column.kind)
         }
-        return ReportSheet(header: header, title: title, columns: fittedColumns, rows: rows, amounts: amounts, showTotal: showTotal, entityDeduction: entityDeduction, fitMonthlyTrustRows: fitMonthlyTrustRows, deductionList: deductionList, executionHeading: executionHeading, workbookNumbers: workbookNumbers, wholeDinarWorkbookNumbers: wholeDinarWorkbookNumbers)
+        return ReportSheet(header: header, title: title, columns: fittedColumns, rows: rows, amounts: amounts, showTotal: showTotal, entityDeduction: entityDeduction, fitMonthlyTrustRows: fitMonthlyTrustRows, auditLayout: auditLayout, deductionList: deductionList, executionHeading: executionHeading, workbookNumbers: workbookNumbers, wholeDinarWorkbookNumbers: wholeDinarWorkbookNumbers)
     }
 
     /// "ايلول 2026" ← "ايلول ٢٠٢٦" كما في النموذج.
@@ -137,13 +138,13 @@ nonisolated enum XLSXWriter {
     /// يكتب ملف xlsx بالتنسيق (اتجاه من اليمين، ألوان، حدود، دمج، معادلة المجموع).
     static func write(_ sheet: ReportSheet, to url: URL, employeeStatement: Bool = false) throws {
         try validate(sheet)
-        try package(worksheet: worksheet(sheet, employeeStatement: employeeStatement), styles: workbookStyles(compact: employeeStatement, execution: sheet.executionHeading != nil), printTitles: "$1:$3", to: url)
+        try package(worksheet: worksheet(sheet, employeeStatement: employeeStatement), styles: workbookStyles(compact: employeeStatement, execution: sheet.executionHeading != nil || sheet.auditLayout), printTitles: "$1:$3", to: url)
     }
 
     /// ملف بعدة كشوف بالشكل المعتمد: كل كشف في ورقة باسمه، ورأس الكشف يتكرر عند الطباعة.
     static func writeWorkbook(_ sheets: [(name: String, sheet: ReportSheet)], to url: URL) throws {
         for (_, sheet) in sheets { try validate(sheet) }
-        try package(sheets: sheets.map { ($0.name, worksheet($0.sheet)) }, styles: workbookStyles(compact: false, execution: sheets.contains { $0.sheet.executionHeading != nil }), printTitles: "$1:$3", to: url)
+        try package(sheets: sheets.map { ($0.name, worksheet($0.sheet)) }, styles: workbookStyles(compact: false, execution: sheets.contains { $0.sheet.executionHeading != nil || $0.sheet.auditLayout }), printTitles: "$1:$3", to: url)
     }
 
     /// لا ننشئ مصنفاً مبتوراً أو أرقاماً لا يمكن لـ Excel تمثيلها بالدقة المعتادة.
@@ -303,11 +304,12 @@ nonisolated enum XLSXWriter {
     static func worksheet(_ sheet: ReportSheet, employeeStatement: Bool = false) -> String {
         let last = letter(sheet.columns.count - 1)
         let execution = sheet.executionHeading
+        let compactGrid = execution != nil || sheet.auditLayout
         let summary = execution != nil && sheet.columns.count == 4
         let columns = workbookColumns(sheet)
         var merges = ["A1:\(last)1"]
         let organization = execution == nil ? sheet.header : "قيادة شرطة محافظة الانبار / قسم الحسابات"
-        var rows = "<row r=\"1\" ht=\"\(execution == nil ? 24 : 15)\" customHeight=\"1\">" + textCell("A1", organization, style: execution == nil ? 1 : ExecutionStyle.organization.rawValue) + "</row>"
+        var rows = "<row r=\"1\" ht=\"\(execution == nil ? 24 : 15)\" customHeight=\"1\">" + textCell("A1", organization, style: !compactGrid ? 1 : ExecutionStyle.organization.rawValue) + "</row>"
         if let heading = execution {
             let titleWidth = columns.dropLast().reduce(0) { $0 + $1.width }
             let monthWidth = columns.last!.width
@@ -317,20 +319,20 @@ nonisolated enum XLSXWriter {
                 + textCell("\(last)2", heading.month, style: ExecutionStyle.month.rawValue) + "</row>"
             merges.append("A2:\(letter(columns.count - 2))2")
         } else {
-            rows += "<row r=\"2\" ht=\"30\" customHeight=\"1\">" + textCell("A2", sheet.title, style: 2)
+            rows += "<row r=\"2\" ht=\"30\" customHeight=\"1\">" + textCell("A2", sheet.title, style: sheet.auditLayout ? ExecutionStyle.title.rawValue : 2)
                 + (1..<columns.count).map { "<c r=\"\(letter($0))2\" s=\"2\"/>" }.joined() + "</row>"
             merges.append("A2:\(last)2")
         }
         rows += "<row r=\"3\" ht=\"\(execution == nil ? 22 : 24)\" customHeight=\"1\">" + columns.enumerated().map { c, column in
             let title = execution != nil && column.kind == .amount ? column.title + " (د.ع)" : column.title
-            return textCell("\(letter(c))3", title, style: execution == nil ? 3 : ExecutionStyle.heading.rawValue)
+            return textCell("\(letter(c))3", title, style: !compactGrid ? 3 : ExecutionStyle.heading.rawValue)
         }.joined() + "</row>"
         for (i, values) in sheet.rows.enumerated() {
             let r = i + 4
             var cells = ""
             for (c, column) in sheet.columns.enumerated() {
                 let ref = "\(letter(c))\(r)"
-                if execution != nil {
+                if compactGrid {
                     let striped = !i.isMultiple(of: 2)
                     if column.kind == .serial || (summary && c == 2) {
                         let count = column.kind == .serial ? i + 1 : Int(values[c])
@@ -339,8 +341,7 @@ nonisolated enum XLSXWriter {
                             continue
                         }
                     }
-                    if column.kind == .amount {
-                        let value = sheet.amounts[i]
+                    if let value = column.kind == .amount ? sheet.amounts[i] : sheet.workbookNumbers[c]?[i] {
                         let style: ExecutionStyle = value.rounded() == value ? (striped ? .integerStripe : .integer) : (striped ? .decimalStripe : .decimal)
                         cells += "<c r=\"\(ref)\" s=\"\(style.rawValue)\"><v>\(number(value))</v></c>"
                     } else {
@@ -385,11 +386,11 @@ nonisolated enum XLSXWriter {
         for c in 0..<sheet.columns.count {
             let ref = "\(letter(c))\(totalRow)"
             if c == 0 {
-                totalCells += textCell(ref, summary ? "المجموع الكلي" : execution != nil ? "مجموع الاستقطاعات" : "المجموع", style: execution == nil ? 7 : ExecutionStyle.totalLabel.rawValue)
+                totalCells += textCell(ref, summary ? "المجموع الكلي" : execution != nil ? "مجموع الاستقطاعات" : "المجموع", style: !compactGrid ? 7 : ExecutionStyle.totalLabel.rawValue)
             } else if c == amountCol {
                 let col = letter(amountCol)
                 let formula = sheet.rows.isEmpty ? "0" : "SUM(\(col)4:\(col)\(totalRow - 1))"
-                let style = execution == nil ? 8 : (sheet.total.rounded() == sheet.total ? ExecutionStyle.totalInteger : .totalDecimal).rawValue
+                let style = !compactGrid ? 8 : (sheet.total.rounded() == sheet.total ? ExecutionStyle.totalInteger : .totalDecimal).rawValue
                 totalCells += "<c r=\"\(ref)\" s=\"\(style)\"><f>\(formula)</f><v>\(number(sheet.total))</v></c>"
             } else if let heading = execution {
                 if summary && c == amountCol - 1 {
@@ -412,7 +413,7 @@ nonisolated enum XLSXWriter {
         <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
         <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
         <sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>
-        <sheetViews><sheetView rightToLeft="true" \(execution == nil ? "" : "showGridLines=\"0\"") workbookViewId="0"><pane ySplit="3" topLeftCell="A4" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A4" sqref="A4"/></sheetView></sheetViews>
+        <sheetViews><sheetView rightToLeft="true" \(!compactGrid ? "" : "showGridLines=\"0\"") workbookViewId="0"><pane ySplit="3" topLeftCell="A4" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A4" sqref="A4"/></sheetView></sheetViews>
         <sheetFormatPr defaultRowHeight="20"/>
         <cols>\(cols)</cols>
         <sheetData>\(rows)</sheetData>

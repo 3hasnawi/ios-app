@@ -411,7 +411,7 @@ public partial class MainWindow
                 try{audit=await Audit(month.Name);}
                 catch(Exception ex){if(Current())Status.Text=ex.Message;}
             }
-            if(Current())DrawReviews(HomeReviewItems(month,data.Alerts,data.Salary,audit,data.Deductions),
+            if(Current())DrawReviews(HomeReviewItems(month,previous,data.Alerts,data.Salary,audit,data.Deductions),
                 agencyEmpty:data.Deductions.Blocked?"تحتاج مقارنة الجهات إلى شهرين متحققين من الاستقطاعات.":null);
         }catch(Exception ex){
             if(Current()){DrawReviews([],"تعذّر تحميل حالات المراجعة.");Status.Text=ex.Message;}

@@ -7,6 +7,7 @@ namespace AnbarPayroll;
 
 public record Sheet(string Name,string Title,string[] Columns,List<object?[]> Rows,int AmountColumn,decimal Total,bool Annual=false,bool ShowTotal=true,bool Command=false)
 {
+    public double[]? AuditWidths {get;init;}
     public string? ExecutionMonth { get; init; }
 }
 public record Statement(string Header,List<Sheet> Sheets,string Person="",string Rank="",string Agency="",string Reference="",int PaidMonths=0,bool Partial=false)
@@ -102,7 +103,7 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
             .employee .warn{color:#77460d;font-size:10pt}
             .employee .audit{margin:10pt 0 0}
             """);
-        if(GroupBookTitle==null && Sheets.Any(sheet=>sheet.ExecutionMonth!=null))b.Append("""
+        if(GroupBookTitle==null && Sheets.Any(sheet=>sheet.ExecutionMonth!=null || sheet.AuditWidths!=null))b.Append("""
             @page{margin:12mm 13mm 17mm}
             .execution{table-layout:fixed;color:#182923}
             .execution td,.execution th{border:1pt solid #4a6259}
@@ -123,7 +124,7 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
         b.Append("</style>");
         void Table(Sheet s,bool entity){
             bool variance=s.Name=="فروقات المصروفات" && s.Columns.Length==5 && s.Columns[0]=="الجهة أو البند";
-            bool agency=entity && !variance && s.Columns.Length==5 && s.AmountColumn==3;
+            bool agency=entity && s.AuditWidths==null && !variance && s.Columns.Length==5 && s.AmountColumn==3;
             bool execution=s.ExecutionMonth!=null && GroupBookTitle==null;
             bool summary=execution && s.Columns.Length==4;
             if(execution){
@@ -133,6 +134,10 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
                 var extra=Math.Max(0,(digits*6.4+10)/522*100-widths[s.AmountColumn]);
                 widths[s.AmountColumn]+=extra;widths[summary?1:2]-=extra;
                 foreach(var width in widths)b.Append(FormattableString.Invariant($"<col style='width:{width:0.###}%'>"));
+                b.Append("</colgroup>");
+            }else if(s.AuditWidths is {} auditWidths){
+                b.Append("<table class='execution'><colgroup>");
+                foreach(var width in auditWidths)b.Append(FormattableString.Invariant($"<col style='width:{100*width/auditWidths.Sum():0.##}%'>"));
                 b.Append("</colgroup>");
             }else if(s.Name==AccountZeroForm.Name && s.Columns.SequenceEqual(AccountZeroForm.Fields)){
                 b.Append("<table class='account-zero'><colgroup>");
@@ -303,7 +308,30 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
                 w.Columns(2,4).Style.NumberFormat.Format="#,##0";
                 w.Range(row,1,row,width).Style.Fill.BackgroundColor=XLColor.FromHtml("#DEEBF7");
             }
-            if(WideTable){w.Columns(3,width).Style.NumberFormat.Format="#,##0.############";w.Columns(2,width).Width=23;}
+            if(WideTable && s.AuditWidths==null){w.Columns(3,width).Style.NumberFormat.Format="#,##0.############";w.Columns(2,width).Width=23;}
+            if(s.AuditWidths is {} auditWidths){
+                w.ShowGridLines=false;
+                w.Column(1).Style.NumberFormat.Format="0";
+                w.PageSetup.Margins.Top=12/25.4;
+                w.Range(1,1,1,width).Style.Border.BottomBorder=XLBorderStyleValues.Medium;
+                w.Range(1,1,1,width).Style.Border.BottomBorderColor=XLColor.FromHtml("#264B40");
+                w.Range(2,1,2,width).Style.Font.FontSize=15;
+                w.Row(2).Height=Math.Max(28,20*Math.Ceiling(s.Title.Length*1.4/auditWidths.Sum()));
+                w.Range(2,1,2,width).Style.Fill.BackgroundColor=XLColor.White;
+                used.Style.Font.FontColor=XLColor.FromHtml("#193C32");
+                w.Range(head,1,head,width).Style.Fill.BackgroundColor=XLColor.FromHtml("#E4EEE9");
+                var grid=w.Range(head,1,row,width);
+                grid.Style.Border.InsideBorderColor=grid.Style.Border.OutsideBorderColor=XLColor.FromHtml("#4A6259");
+                for(int c=0;c<width;c++)w.Column(c+1).Width=auditWidths[c];
+                for(int r=head+1;r<=row;r++){
+                    if((r-head)%2==0)w.Range(r,1,r,width).Style.Fill.BackgroundColor=XLColor.FromHtml("#F6F8F7");
+                    var values=s.Rows[r-head-1];
+                    int lines=values.Select((v,c)=>v is string text?text.Split('\n').Sum(t=>Math.Max(1,(int)Math.Ceiling(t.Length*1.15/(auditWidths[c]-2)))):1).Max();
+                    w.Row(r).Height=Math.Max(19,lines*16+3);
+                    for(int c=0;c<width;c++)if(values[c] is decimal d)
+                        w.Cell(r,c+1).Style.NumberFormat.Format=d==decimal.Truncate(d)?"#,##0":"#,##0.############";
+                }
+            }
             if(WholeDinarAmounts)w.Range(head+1,3,row,width).Style.NumberFormat.Format="#,##0";
             if(s.Command){
                 w.Range(1,1,1,width).FirstCell().Clear();w.Range(2,1,2,width).Style.Fill.BackgroundColor=XLColor.White;w.Range(2,1,2,width).Style.Font.FontColor=XLColor.Black;

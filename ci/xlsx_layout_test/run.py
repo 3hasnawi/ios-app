@@ -27,6 +27,7 @@ struct ReportSheet {
     var showTotal = true
     var entityDeduction = false
     var fitMonthlyTrustRows = false
+    var auditLayout = false
     var deductionList = false
     var executionHeading: (title: String, month: String, count: Int)?
     var workbookNumbers: [Int: [Double?]] = [:]
@@ -55,6 +56,12 @@ enum HealthCareReport {
     salary = (root / "SalaryApp/SalaryAudit.swift").read_text()
     models = salary[salary.index("nonisolated enum SalaryChangeKind"):salary.index("nonisolated struct SalaryAudit:")]
     method = audit[audit.index("static func salarySheet("):audit.index("    /// الكشف الشامل:")]
+    checks = audit[audit.index("nonisolated struct AuditRow"):audit.index("// MARK: - فحوص")]
+    deductions = (root / "SalaryApp/DeductionAudit.swift").read_text()
+    models += checks + deductions[deductions.index("nonisolated enum DeductionChangeKind"):deductions.index("nonisolated struct DeductionComparison")]
+    method += audit[audit.index("static func deductionSheet("):audit.index("    /// kinds")]
+    method += audit[audit.index("static func sheet(title:"):audit.index("    /// جدول خلاصة")]
+    method += audit[audit.index("static func checkSheet("):audit.index("    static func check(_ c:")]
     digits = source[source.index("    static func easternDigits("):source.index("    static var defaultHeader")]
     (directory / "Salary.swift").write_text("import Foundation\n" + models + "enum AuditExport {\nstatic let header = \"اختبار\"\n" +
         method + "}\nextension ReportSheet {\n" + digits + "}\n")
