@@ -43,11 +43,12 @@ static class FoodContractChecks
             var snapshot=store.Snapshot(month);
             string field=FoodContractNotes.Field(month, first);
             var leaveField=FoodContractNotes.LeaveField(month,first.Item);
-            var updated=store.SaveFoodContractNotes(snapshot,new Dictionary<string,string>{[field]="",[leaveField]="نص اختباري"});
+            var updated=store.SaveFoodContractNotes(snapshot,new Dictionary<string,string>{[field]="",[leaveField]="نص اختباري",[FoodContractNotes.LeaveSizeField(month,first.Item)]="18"});
             var receiver=new Store(Path.Combine(folder.FullName,"receiver"));
             receiver.Import(updated.SourcePath);
             var values=FoodContractNotes.Read(receiver.Snapshot(month));
-            if(values[field]!="" || values[leaveField]!="نص اختباري" || values.ContainsKey(FoodContractNotes.LeaveField("شهر آخر",first.Item)) || values.ContainsKey(FoodContractNotes.Field("شهر آخر",first)) ||
+            if(FoodContractNotes.LeaveSize(values,month,first.Item)!=18 || FoodContractNotes.LeaveSize(values,"شهر آخر",first.Item)!=10 ||
+               values[field]!="" || values[leaveField]!="نص اختباري" || values.ContainsKey(FoodContractNotes.LeaveField("شهر آخر",first.Item)) || values.ContainsKey(FoodContractNotes.Field("شهر آخر",first)) ||
                values.ContainsKey(FoodContractNotes.Field(month,groups[1])) || (first with {CustomNote=""}).Notes!="" ||
                !field.EndsWith("\u001f6000",StringComparison.Ordinal) || first.People[0].Note!=detail.Rows[0][3])
                 throw new Exception("Food note edit scope, backup or payroll source mismatch");
@@ -59,6 +60,18 @@ static class FoodContractChecks
             var company=Array.FindIndex(rows,r=>r.Value.Contains("صافي حصة شركة عراق الجوال"));
             if(company<0 || (text=="" ? company!=rows.Length-1 : company!=rows.Length-2 || rows[^1].Value!=text))
                 throw new Exception("Leave note must follow the company share and respect an empty override");
+        }
+        foreach(var size in new[]{8,10,18}){
+            using var bytes=new MemoryStream(A.FoodContractReport.Excel(groups,month,A.FoodContractReport.DefaultLeaveNote,size));
+            using var archive=new ZipArchive(bytes);
+            using var sheet=archive.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+            var cell=XDocument.Load(sheet).Descendants().Last(e=>e.Name.LocalName=="c");
+            using var styles=archive.GetEntry("xl/styles.xml")!.Open();
+            var styleSheet=XDocument.Load(styles);
+            var xf=styleSheet.Descendants().Single(e=>e.Name.LocalName=="cellXfs").Elements().ElementAt((int)cell.Attribute("s")!);
+            var font=styleSheet.Descendants().Single(e=>e.Name.LocalName=="fonts").Elements().ElementAt((int)xf.Attribute("fontId")!);
+            if((int)font.Elements().Single(e=>e.Name.LocalName=="sz").Attribute("val")! != size ||
+               !font.Elements().Any(e=>e.Name.LocalName=="b"))throw new Exception("Wrong leave note font in Excel");
         }
         using var zip = new ZipArchive(new MemoryStream(A.FoodContractReport.Excel(groups, month)));
         using var input = zip.GetEntry("xl/worksheets/sheet1.xml")!.Open();

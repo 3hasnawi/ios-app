@@ -28,6 +28,15 @@ public partial class MainWindow
             AddField(Arabic.Money(row.Amount)+" د.ع",FoodContractNotes.Field(month,row),row.PayrollNotes,"استعادة ملاحظة الرواتب");
         AddField("ملاحظة أسفل احتساب حصة الشركة",FoodContractNotes.LeaveField(month,rows[0].Item),
             A.FoodContractReport.DefaultLeaveNote,"استعادة النص الأصلي");
+        var sizes=Enumerable.Range(A.FoodContractReport.MinimumLeaveSize,A.FoodContractReport.MaximumLeaveSize-A.FoodContractReport.MinimumLeaveSize+1).ToArray();
+        var sizePicker=new ComboBox{ItemsSource=sizes,SelectedItem=FoodContractNotes.LeaveSize(values,month,rows[0].Item),MinWidth=80};
+        sizePicker.SelectionChanged+=(_,_)=>{
+            if(sizePicker.SelectedItem is not int size)return;
+            var key=FoodContractNotes.LeaveSizeField(month,rows[0].Item);
+            if(size==A.FoodContractReport.DefaultLeaveSize)values.Remove(key);
+            else values[key]=size.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        };
+        fields.Children.Add(Labeled("حجم خط الملاحظة (نقطة)",sizePicker,180));
         var layout=new DockPanel { Margin=new Thickness(12) };
         (A.BackupSnapshot,Dictionary<string,string>)? result=null;
         bool saving=false;

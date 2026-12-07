@@ -404,6 +404,7 @@ public partial class MainWindow
         }
         var sourceRows=rows;
         string leaveNote=A.FoodContractReport.DefaultLeaveNote;
+        int leaveSize=A.FoodContractReport.DefaultLeaveSize;
         var leaveText=Text(leaveNote,14,true);
         leaveText.TextWrapping=TextWrapping.Wrap;
         var grid=GridView(("ت","Serial",0.5),("عدد المشتركين","Count",1),("مبلغ الاستقطاع","Amount",1),("المجموع","Total",1),("ملاحظات","Notes",2));
@@ -411,14 +412,16 @@ public partial class MainWindow
         void ApplyNotes(Dictionary<string,string> values)
         {
             leaveNote=values.GetValueOrDefault(FoodContractNotes.LeaveField(month,sourceRows[0].Item),A.FoodContractReport.DefaultLeaveNote);
+            leaveSize=FoodContractNotes.LeaveSize(values,month,sourceRows[0].Item);
+            leaveText.FontSize=leaveSize*96.0/72.0;
             leaveText.Text=leaveNote;
             leaveText.Visibility=string.IsNullOrWhiteSpace(leaveNote)?Visibility.Collapsed:Visibility.Visible;
             rows=sourceRows.Select(r=>r with { CustomNote=values.GetValueOrDefault(FoodContractNotes.Field(month,r)) }).ToArray();
             grid.ItemsSource=rows.Select((r,index)=>new{Serial=index+1,r.Count,Amount=Arabic.Money(r.Amount),Total=Arabic.Money(r.Total),r.Notes}).ToList();
         }
         ApplyNotes(FoodContractNotes.Read(snapshot));
-        Task<byte[]> Pdf()=>Task.Run(()=>A.FoodContractReport.Pdf(rows,A.ReportSheet.HeaderFor(snapshot),month,Fonts(),DateTime.Now,leaveNote));
-        byte[] Excel()=>A.FoodContractReport.Excel(rows,title,leaveNote);
+        Task<byte[]> Pdf()=>Task.Run(()=>A.FoodContractReport.Pdf(rows,A.ReportSheet.HeaderFor(snapshot),month,Fonts(),DateTime.Now,leaveNote,leaveSize));
+        byte[] Excel()=>A.FoodContractReport.Excel(rows,title,leaveNote,leaveSize);
         var actions=Bar(Text(month,18,true),ButtonFor("المنتسبون حسب مبلغ الاستقطاع",OpenSubscribers),
             PreviewButton(name,Pdf,excel:Excel,configurePreview:preview=>preview.AddNoteEditor(async ()=>{
                 var edited=EditFoodNotes(preview,snapshot,month,sourceRows);

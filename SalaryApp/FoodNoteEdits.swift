@@ -3,6 +3,8 @@ import SwiftUI
 nonisolated struct FoodNoteEdits {
     static let key = "foodContractNotesV1"
     static let defaultLeaveNote = "يُستقطع مبلغ ٦٬٠٠٠ دينار عن كل يوم إجازة."
+    static let leaveSizes = 8...18
+    static let defaultLeaveSize = 10
     var values: [String: String]
     static func read(_ data: Data?) throws -> Self {
         guard let data else { return Self(values: [:]) }
@@ -18,6 +20,14 @@ nonisolated struct FoodNoteEdits {
     }
     func leaveNote(month: String, item: String) -> String {
         values[Self.leaveField(month: month, item: item)] ?? Self.defaultLeaveNote
+    }
+    static func leaveSizeField(month: String, item: String) -> String {
+        [month, item, "leaveNoteSize"].joined(separator: "\u{1f}")
+    }
+    func leaveSize(month: String, item: String) -> Int {
+        let key = Self.leaveSizeField(month: month, item: item)
+        guard let value = values[key], let size = Int(value), Self.leaveSizes.contains(size) else { return Self.defaultLeaveSize }
+        return size
     }
     func text(_ row: FoodContractReport.Row, month: String) -> String {
         values[Self.field(row, month: month)] ?? row.notes
@@ -58,6 +68,14 @@ struct FoodNoteEditor: View {
                         get: { draft.values[key] ?? FoodNoteEdits.defaultLeaveNote },
                         set: { draft.values[key] = $0 == FoodNoteEdits.defaultLeaveNote ? nil : $0 }
                     ), axis: .vertical)
+                    let item = rows.first?.item ?? ""
+                    let size = draft.leaveSize(month: month, item: item)
+                    Stepper(value: Binding(get: { size }, set: { value in
+                        draft.values[FoodNoteEdits.leaveSizeField(month: month, item: item)] =
+                            value == FoodNoteEdits.defaultLeaveSize ? nil : String(value)
+                    }), in: FoodNoteEdits.leaveSizes) {
+                        LabeledContent(tr("حجم الخط", "Font size"), value: tr("\(Num.format(size)) نقطة", "\(size) pt"))
+                    }
                     if draft.values[key] != nil {
                         Button(tr("استعادة النص الأصلي", "Restore default text")) { draft.values[key] = nil }
                     }

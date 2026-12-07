@@ -157,6 +157,7 @@ public static class FundReport
 /// كشف عقد الإطعام من بند شركة عراق الجوال: المشتركون حسب مبلغ الاستقطاع، ثم صندوق الشهداء ٣٪ وضريبة ١٫٨٪ من الباقي وحصة الشركة.
 public static class FoodContractReport
 {
+    public const int DefaultLeaveSize = 10, MinimumLeaveSize = 8, MaximumLeaveSize = 18;
     public const string DefaultLeaveNote = "يُستقطع مبلغ ٦٬٠٠٠ دينار عن كل يوم إجازة.";
     public const decimal FundRate = 0.03m, TaxRate = 0.018m;
     public sealed record Subscriber(string Name, string Workplace, string Note, decimal Amount);
@@ -253,7 +254,7 @@ public static class FoodContractReport
     public static string Title(BackupSnapshot source, string month) => $"{ReportSheet.HeaderFor(source)} · كشف عقد الإطعام · شركة عراق الجوال · {ReportSheet.Eastern(month)}";
     public static string FileName(string month) => ReportSheet.FileName($"كشف عقد الاطعام - {month}");
 
-    public static byte[] Excel(IReadOnlyList<Row> rows, string title, string leaveNote = DefaultLeaveNote)
+    public static byte[] Excel(IReadOnlyList<Row> rows, string title, string leaveNote = DefaultLeaveNote, int leaveSize = DefaultLeaveSize)
     {
         var count = rows.Sum(r => r.Count); var total = rows.Sum(r => r.Total); var split = new Split(total);
         var xml = new StringBuilder($"<row r=\"1\" ht=\"26\" customHeight=\"1\">{XlsxReport.Text("A1", title, 1)}</row><row r=\"2\" ht=\"24\" customHeight=\"1\">");
@@ -281,15 +282,15 @@ public static class FoodContractReport
         if (!string.IsNullOrWhiteSpace(leaveNote))
         {
             var r = first + formulas.Length;
-            xml.Append($"<row r=\"{r}\">{XlsxReport.Text($"B{r}", leaveNote, 9)}</row>");
+            xml.Append($"<row r=\"{r}\">{XlsxReport.Text($"B{r}", leaveNote, 10)}</row>");
         }
         var sheet = SpecialXlsx.Sheet(xml.ToString(), [7, 32, 22, 22, 49], ["A1:E1", $"B{h}:C{h}"], frozen: null, tab: null, autoFilter: null);
-        return XlsxReport.Package([("الكشف", sheet)], Styles, null);
+        return XlsxReport.Package([("الكشف", sheet)], Styles(leaveSize), null);
     }
-    private const string Styles = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><numFmts count=\"1\"><numFmt numFmtId=\"164\" formatCode=\"#,##0\"/></numFmts>" +
-        "<fonts count=\"3\"><font><sz val=\"12\"/><name val=\"Arial\"/></font><font><b/><sz val=\"13\"/><name val=\"Arial\"/></font><font><b/><sz val=\"12\"/><name val=\"Arial\"/></font></fonts>" +
+    private static string Styles(int leaveSize) => "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><numFmts count=\"1\"><numFmt numFmtId=\"164\" formatCode=\"#,##0\"/></numFmts>" +
+        $"<fonts count=\"4\"><font><sz val=\"12\"/><name val=\"Arial\"/></font><font><b/><sz val=\"13\"/><name val=\"Arial\"/></font><font><b/><sz val=\"12\"/><name val=\"Arial\"/></font><font><b/><sz val=\"{leaveSize}\"/><name val=\"Arial\"/></font></fonts>" +
         "<fills count=\"5\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill><fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFE8EFEB\"/><bgColor indexed=\"64\"/></patternFill></fill><fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFE5EEE8\"/><bgColor indexed=\"64\"/></patternFill></fill><fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFF2F2F2\"/><bgColor indexed=\"64\"/></patternFill></fill></fills>" +
-        SpecialXlsx.BlackBorders + "<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs><cellXfs count=\"10\">" +
+        SpecialXlsx.BlackBorders + "<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs><cellXfs count=\"11\">" +
         "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>" +
         "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\" readingOrder=\"2\"/></xf>" +
         "<xf numFmtId=\"0\" fontId=\"2\" fillId=\"2\" borderId=\"1\" xfId=\"0\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\" readingOrder=\"2\"/></xf>" +
@@ -300,9 +301,10 @@ public static class FoodContractReport
         "<xf numFmtId=\"0\" fontId=\"2\" fillId=\"4\" borderId=\"1\" xfId=\"0\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"right\" vertical=\"center\" readingOrder=\"2\"/></xf>" +
         "<xf numFmtId=\"164\" fontId=\"2\" fillId=\"3\" borderId=\"1\" xfId=\"0\" applyNumberFormat=\"1\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\"/></xf>" +
         "<xf numFmtId=\"0\" fontId=\"2\" fillId=\"0\" borderId=\"1\" xfId=\"0\" applyFont=\"1\" applyAlignment=\"1\"><alignment horizontal=\"right\" vertical=\"center\" wrapText=\"1\" readingOrder=\"2\"/></xf>" +
+        "<xf numFmtId=\"0\" fontId=\"3\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\" applyAlignment=\"1\"><alignment horizontal=\"right\" vertical=\"center\" wrapText=\"1\" readingOrder=\"2\"/></xf>" +
         "</cellXfs><cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles></styleSheet>";
 
-    public static byte[] Pdf(IReadOnlyList<Row> rows, string header, string month, ReportAssets assets, DateTime stamp, string leaveNote = DefaultLeaveNote)
+    public static byte[] Pdf(IReadOnlyList<Row> rows, string header, string month, ReportAssets assets, DateTime stamp, string leaveNote = DefaultLeaveNote, int leaveSize = DefaultLeaveSize)
     {
         using var canvas = new ReportCanvas(assets, stamp);
         const float margin = 40, rowH = 28, pageH = 842; float width = 595 - margin * 2;
@@ -334,17 +336,19 @@ public static class FoodContractReport
         }
         if (position + rowH > limit) { pages++; position = top; }
         var splitWidth = width * .68f;
+        using var footerPaint = canvas.Paint(leaveSize, true);
+        var footerHeight = MathF.Ceiling(footerPaint.FontSpacing);
         var footerLines = string.IsNullOrWhiteSpace(leaveNote) ? new List<string>() :
-            leaveNote.Trim().ReplaceLineEndings("\n").Split('\n').SelectMany(line => canvas.Lines(notePaint, line, splitWidth - 8)).ToList();
-        float required = rowH * 6 + (footerLines.Count == 0 ? 0 : 8 + lineHeight);
+            leaveNote.Trim().ReplaceLineEndings("\n").Split('\n').SelectMany(line => canvas.Lines(footerPaint, line, splitWidth - 8)).ToList();
+        float required = rowH * 6 + (footerLines.Count == 0 ? 0 : 8 + footerHeight);
         const float sectionTop = margin + 120;
         position += rowH + 15;
         if (position + required > limit) { pages++; position = sectionTop; }
         position += rowH * 6 + 8;
         foreach (var _ in footerLines)
         {
-            if (position + lineHeight > limit) { pages++; position = sectionTop; }
-            position += lineHeight;
+            if (position + footerHeight > limit) { pages++; position = sectionTop; }
+            position += footerHeight;
         }
         var totalPages = pages;
         var y = margin; var pageNumber = 0;
@@ -411,9 +415,9 @@ public static class FoodContractReport
         y += rowH + 8;
         foreach (var line in footerLines)
         {
-            if (y + lineHeight > limit) NewPage(false);
-            canvas.Text(notePaint, line, left + 4, 595 - margin - 4, y + 15, ReportCanvas.Align.Right);
-            y += lineHeight;
+            if (y + footerHeight > limit) NewPage(false);
+            canvas.Text(footerPaint, line, left, 595 - margin, y - footerPaint.FontMetrics.Ascent, ReportCanvas.Align.Right);
+            y += footerHeight;
         }
         canvas.EndPage(pageNumber, totalPages);
         return canvas.Finish();

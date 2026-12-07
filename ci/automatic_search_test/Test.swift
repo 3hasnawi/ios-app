@@ -88,9 +88,18 @@ import SwiftData
         var edits = try FoodNoteEdits.read(nil)
         let leaveKey = FoodNoteEdits.leaveField(month: foodMonth, item: foodItem)
         precondition(edits.leaveNote(month: foodMonth, item: foodItem) == FoodNoteEdits.defaultLeaveNote)
+        let sizeKey = FoodNoteEdits.leaveSizeField(month: foodMonth, item: foodItem)
+        precondition(edits.leaveSize(month: foodMonth, item: foodItem) == 10)
+        for size in [8, 10, 18, 7, 19] {
+            edits.values[sizeKey] = String(size)
+            precondition(edits.leaveSize(month: foodMonth, item: foodItem) == ((8...18).contains(size) ? size : 10))
+        }
+        edits.values[sizeKey] = "18"
         edits.values[leaveKey] = "نص اختباري"
         edits.values[field] = ""
         let storedEdits = try FoodNoteEdits.read(JSONEncoder().encode(edits.values))
+        precondition(storedEdits.leaveSize(month: foodMonth, item: foodItem) == 18)
+        precondition(storedEdits.leaveSize(month: older, item: foodItem) == 10)
         precondition(storedEdits.leaveNote(month: foodMonth, item: foodItem) == "نص اختباري")
         precondition(storedEdits.leaveNote(month: older, item: foodItem) == FoodNoteEdits.defaultLeaveNote)
         precondition(storedEdits.leaveNote(month: foodMonth, item: "بند آخر") == FoodNoteEdits.defaultLeaveNote)

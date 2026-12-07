@@ -115,7 +115,7 @@ nonisolated enum FoodContractReport {
         let leaveNote = edits.leaveNote(month: month, item: rows.first?.item ?? "")
         if !leaveNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             let r = first + formulas.count
-            xml += "<row r=\"\(r)\">" + t.textCell("B\(r)", leaveNote, style: 9) + "</row>"
+            xml += "<row r=\"\(r)\">" + t.textCell("B\(r)", leaveNote, style: 10) + "</row>"
         }
         let sheet = """
         <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -131,45 +131,49 @@ nonisolated enum FoodContractReport {
         <pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/>
         </worksheet>
         """
-        try XLSXWriter.package(worksheet: sheet, styles: styles, printTitles: nil, to: url)
+        try XLSXWriter.package(worksheet: sheet, styles: styles(leaveSize: edits.leaveSize(month: month, item: rows.first?.item ?? "")), printTitles: nil, to: url)
     }
 
-    private static let styles = """
-    <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-    <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-    <numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0"/></numFmts>
-    <fonts count="3">
-    <font><sz val="12"/><name val="Arial"/></font>
-    <font><b/><sz val="13"/><name val="Arial"/></font>
-    <font><b/><sz val="12"/><name val="Arial"/></font>
-    </fonts>
-    <fills count="5">
-    <fill><patternFill patternType="none"/></fill>
-    <fill><patternFill patternType="gray125"/></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFE8EFEB"/><bgColor indexed="64"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFE5EEE8"/><bgColor indexed="64"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFF2F2F2"/><bgColor indexed="64"/></patternFill></fill>
-    </fills>
-    <borders count="2">
-    <border><left/><right/><top/><bottom/><diagonal/></border>
-    <border><left style="thin"><color rgb="FF000000"/></left><right style="thin"><color rgb="FF000000"/></right><top style="thin"><color rgb="FF000000"/></top><bottom style="thin"><color rgb="FF000000"/></bottom><diagonal/></border>
-    </borders>
-    <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-    <cellXfs count="10">
-    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
-    <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center" vertical="center" readingOrder="2"/></xf>
-    <xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" readingOrder="2"/></xf>
-    <xf numFmtId="0" fontId="2" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
-    <xf numFmtId="164" fontId="2" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
-    <xf numFmtId="0" fontId="2" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" readingOrder="2"/></xf>
-    <xf numFmtId="164" fontId="2" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
-    <xf numFmtId="0" fontId="2" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" readingOrder="2"/></xf>
-    <xf numFmtId="164" fontId="2" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
-    <xf numFmtId="0" fontId="2" fillId="0" borderId="1" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1" readingOrder="2"/></xf>
-    </cellXfs>
-    <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
-    </styleSheet>
-    """
+    private static func styles(leaveSize: Int) -> String {
+        """
+        <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+        <numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0"/></numFmts>
+        <fonts count="4">
+        <font><sz val="12"/><name val="Arial"/></font>
+        <font><b/><sz val="13"/><name val="Arial"/></font>
+        <font><b/><sz val="12"/><name val="Arial"/></font>
+        <font><b/><sz val="\(leaveSize)"/><name val="Arial"/></font>
+        </fonts>
+        <fills count="5">
+        <fill><patternFill patternType="none"/></fill>
+        <fill><patternFill patternType="gray125"/></fill>
+        <fill><patternFill patternType="solid"><fgColor rgb="FFE8EFEB"/><bgColor indexed="64"/></patternFill></fill>
+        <fill><patternFill patternType="solid"><fgColor rgb="FFE5EEE8"/><bgColor indexed="64"/></patternFill></fill>
+        <fill><patternFill patternType="solid"><fgColor rgb="FFF2F2F2"/><bgColor indexed="64"/></patternFill></fill>
+        </fills>
+        <borders count="2">
+        <border><left/><right/><top/><bottom/><diagonal/></border>
+        <border><left style="thin"><color rgb="FF000000"/></left><right style="thin"><color rgb="FF000000"/></right><top style="thin"><color rgb="FF000000"/></top><bottom style="thin"><color rgb="FF000000"/></bottom><diagonal/></border>
+        </borders>
+        <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+        <cellXfs count="11">
+        <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+        <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center" vertical="center" readingOrder="2"/></xf>
+        <xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" readingOrder="2"/></xf>
+        <xf numFmtId="0" fontId="2" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+        <xf numFmtId="164" fontId="2" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+        <xf numFmtId="0" fontId="2" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" readingOrder="2"/></xf>
+        <xf numFmtId="164" fontId="2" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+        <xf numFmtId="0" fontId="2" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" readingOrder="2"/></xf>
+        <xf numFmtId="164" fontId="2" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+        <xf numFmtId="0" fontId="2" fillId="0" borderId="1" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1" readingOrder="2"/></xf>
+        <xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1" readingOrder="2"/></xf>
+        </cellXfs>
+        <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+        </styleSheet>
+        """
+    }
 
     // MARK: - PDF (A4 بالطول، أرقام هندية)
 
@@ -199,8 +203,8 @@ nonisolated enum FoodContractReport {
         let edits = try FoodNoteEdits.current()
         let rowH: CGFloat = 28
         let noteFont = ReportFont.bold(12)
-        func noteLines(_ text: String, fitting available: CGFloat) -> [String] {
-            let value = NSAttributedString(string: text, attributes: [.font: noteFont,
+        func noteLines(_ text: String, fitting available: CGFloat, font: UIFont) -> [String] {
+            let value = NSAttributedString(string: text, attributes: [.font: font,
                 NSAttributedString.Key(kCTParagraphStyleAttributeName as String): PDFText.rtl])
             let setter = CTTypesetterCreateWithAttributedString(value)
             var lines: [String] = [], start = 0
@@ -247,7 +251,7 @@ nonisolated enum FoodContractReport {
             }
             newPage()
             for (i, row) in rows.enumerated() {
-                let lines = noteLines(edits.text(row, month: month), fitting: widths[4] - 8)
+                let lines = noteLines(edits.text(row, month: month), fitting: widths[4] - 8, font: noteFont)
                 var start = 0
                 repeat {
                     if y + rowH > page.height - margin { newPage() }
@@ -277,8 +281,9 @@ nonisolated enum FoodContractReport {
             y += rowH + 15
             let splitWidth = width * 0.68
             let leaveNote = edits.leaveNote(month: month, item: rows.first?.item ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let footerLines = noteLines(leaveNote, fitting: splitWidth - 8)
-            let firstLineHeight: CGFloat = footerLines.isEmpty ? 0 : 8 + noteFont.lineHeight
+            let leaveFont = ReportFont.bold(CGFloat(edits.leaveSize(month: month, item: rows.first?.item ?? "")))
+            let footerLines = noteLines(leaveNote, fitting: splitWidth - 8, font: leaveFont)
+            let firstLineHeight: CGFloat = footerLines.isEmpty ? 0 : 8 + leaveFont.lineHeight
             if y + rowH * 6 + firstLineHeight > page.height - margin { newPage(table: false) }
             let left = page.width - margin - splitWidth
             draw("احتساب حصة الشركة", CGRect(x: left, y: y, width: splitWidth, height: rowH), size: 15, align: .right)
@@ -292,10 +297,10 @@ nonisolated enum FoodContractReport {
             }
             y += rowH + 8
             for line in footerLines {
-                if y + noteFont.lineHeight > page.height - margin { newPage(table: false) }
-                PDFText.draw(line, in: CGRect(x: left + 4, y: y, width: splitWidth - 8, height: noteFont.lineHeight),
-                             font: noteFont, align: .right)
-                y += noteFont.lineHeight
+                if y + leaveFont.lineHeight > page.height - margin { newPage(table: false) }
+                PDFText.draw(line, in: CGRect(x: left + 4, y: y, width: splitWidth - 8, height: leaveFont.lineHeight),
+                             font: leaveFont, align: .right)
+                y += leaveFont.lineHeight
             }
         }
     }
@@ -377,7 +382,10 @@ struct FoodContractSection: View {
             LabeledContent(tr("ضريبة ١٫٨٪", "Tax 1.8%")) { Text(Money.format(split.tax)).monospacedDigit() }
             LabeledContent(tr("شركة عراق الجوال", "Company")) { Text(Money.format(split.company)).monospacedDigit().bold() }
             let leaveNote = edits?.leaveNote(month: month, item: rows.first?.item ?? "") ?? FoodNoteEdits.defaultLeaveNote
-            if !leaveNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { Text(leaveNote).font(.footnote.bold()) }
+            if !leaveNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let size = edits?.leaveSize(month: month, item: rows.first?.item ?? "") ?? FoodNoteEdits.defaultLeaveSize
+                Text(leaveNote).font(.system(size: CGFloat(size), weight: .bold))
+            }
         }
     }
 }
