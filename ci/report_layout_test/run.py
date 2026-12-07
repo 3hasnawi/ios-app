@@ -45,6 +45,7 @@ struct ReportSheet {
     var accountZeroLayout = false
     var entityDeduction = false
     var fitMonthlyTrustRows = false
+    var auditLayout = false
     var deductionList = false
     var executionHeading: (title: String, month: String, count: Int)?
     var workbookNumbers: [Int: [Double?]] = [:]
