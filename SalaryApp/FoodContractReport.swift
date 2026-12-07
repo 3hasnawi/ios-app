@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import CoreText
 
 /// كشف عقد الإطعام: من بند "شركة عراق الجوال" في ورقة الرواتب، مجمّعاً حسب مبلغ الاستقطاع
 /// (كم مشترك يُستقطع منه كل مبلغ، ومجموعه)، ثم تفاصيل النسبة:
@@ -7,13 +8,6 @@ import UIKit
 nonisolated enum FoodContractReport {
     static let fundRate = 0.03
     static let taxRate = 0.018
-
-    struct Row: Sendable, Hashable, Identifiable {
-        var id: Double { amount }
-        let amount: Double
-        let count: Int
-        var total: Double { amount * Double(count) }
-    }
 
     struct Split: Sendable {
         let total: Double
@@ -28,10 +22,28 @@ nonisolated enum FoodContractReport {
     }
 
     static func rows(from people: [ReportRow]) -> [Row] {
-        var counts: [Double: Int] = [:]
-        for p in people where p.amount != 0 { counts[p.amount, default: 0] += 1 }
-        return counts.map { Row(amount: $0.key, count: $0.value) }.sorted { $0.amount < $1.amount }
+        Dictionary(grouping: people.filter { $0.amount != 0 }, by: \.amount)
+            .map { Row(amount: $0.key, people: $0.value) }
+            .sorted { $0.amount < $1.amount }
     }
+
+    struct Row: Sendable, Identifiable {
+        var id: Double { amount }
+        let amount: Double
+        let people: [ReportRow]
+        var count: Int { people.count }
+        var total: Double { amount * Double(count) }
+        let notes: String
+
+        init(amount: Double, people: [ReportRow]) {
+            self.amount = amount
+            self.people = people
+            self.notes = Set(people.lazy.map(\.note).filter { !$0.isEmpty }).sorted().joined(separator: "، ")
+        }
+    }
+
+    static let noteHeader = ArabicText.normalize("ملاحظات التسوية")
+    static let headers = ["ت", "عدد المشتركين", "مبلغ الاستقطاع", "المجموع", "ملاحظات"]
 
     static func title(month: String) -> String {
         let header = UserDefaults.standard.string(forKey: ReportSheet.headerKey) ?? ReportSheet.defaultHeader
@@ -53,15 +65,15 @@ nonisolated enum FoodContractReport {
         let split = Split(total: total)
         var xml = "<row r=\"1\" ht=\"26\" customHeight=\"1\">" + t.textCell("A1", title(month: month), style: 1) + "</row>"
         xml += "<row r=\"2\" ht=\"24\" customHeight=\"1\">"
-            + ["ت", "عدد المشتركين", "مبلغ الاستقطاع", "المجموع"].enumerated().map { t.textCell("\(t.letter($0.offset))2", $0.element, style: 2) }.joined()
+            + headers.enumerated().map { t.textCell("\(t.letter($0.offset))2", $0.element, style: 2) }.joined()
             + "</row>"
         for (i, row) in rows.enumerated() {
             let r = i + 3
-            xml += "<row r=\"\(r)\" ht=\"22\" customHeight=\"1\">"
+            xml += "<row r=\"\(r)\">"
                 + "<c r=\"A\(r)\" s=\"3\"><v>\(i + 1)</v></c>"
                 + "<c r=\"B\(r)\" s=\"4\"><v>\(row.count)</v></c>"
                 + "<c r=\"C\(r)\" s=\"4\"><v>\(t.number(row.amount))</v></c>"
-                + "<c r=\"D\(r)\" s=\"4\"><f>B\(r)*C\(r)</f><v>\(t.number(row.total))</v></c></row>"
+                + "<c r=\"D\(r)\" s=\"4\"><f>B\(r)*C\(r)</f><v>\(t.number(row.total))</v></c>" + t.textCell("E\(r)", row.notes, style: 9) + "</row>"
         }
         let last = rows.count + 2
         let tr = last + 1
@@ -93,9 +105,9 @@ nonisolated enum FoodContractReport {
         <sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>
         <sheetViews><sheetView rightToLeft="true" workbookViewId="0"/></sheetViews>
         <sheetFormatPr defaultRowHeight="20"/>
-        <cols><col min="1" max="1" width="7" customWidth="1"/><col min="2" max="2" width="28" customWidth="1"/><col min="3" max="3" width="22" customWidth="1"/><col min="4" max="4" width="22" customWidth="1"/></cols>
+        <cols><col min="1" max="1" width="7" customWidth="1"/><col min="2" max="2" width="28" customWidth="1"/><col min="3" max="3" width="22" customWidth="1"/><col min="4" max="4" width="22" customWidth="1"/><col min="5" max="5" width="40" customWidth="1"/></cols>
         <sheetData>\(xml)</sheetData>
-        <mergeCells count="2"><mergeCell ref="A1:D1"/><mergeCell ref="B\(h):C\(h)"/></mergeCells>
+        <mergeCells count="2"><mergeCell ref="A1:E1"/><mergeCell ref="B\(h):C\(h)"/></mergeCells>
         <printOptions horizontalCentered="1"/>
         <pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/>
         <pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/>
@@ -125,7 +137,7 @@ nonisolated enum FoodContractReport {
     <border><left style="thin"><color rgb="FF000000"/></left><right style="thin"><color rgb="FF000000"/></right><top style="thin"><color rgb="FF000000"/></top><bottom style="thin"><color rgb="FF000000"/></bottom><diagonal/></border>
     </borders>
     <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-    <cellXfs count="9">
+    <cellXfs count="10">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
     <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center" vertical="center" readingOrder="2"/></xf>
     <xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" readingOrder="2"/></xf>
@@ -135,6 +147,7 @@ nonisolated enum FoodContractReport {
     <xf numFmtId="164" fontId="2" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
     <xf numFmtId="0" fontId="2" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" readingOrder="2"/></xf>
     <xf numFmtId="164" fontId="2" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1" readingOrder="2"/></xf>
     </cellXfs>
     <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
     </styleSheet>
@@ -146,7 +159,7 @@ nonisolated enum FoodContractReport {
         let page = CGRect(x: 0, y: 0, width: 595, height: 842)
         let margin: CGFloat = 40
         let width = page.width - margin * 2
-        let ratios: [CGFloat] = [13, 28, 26, 29]
+        let ratios: [CGFloat] = [50, 86, 90, 111, 178]
         let widths = ratios.map { $0 / ratios.reduce(0, +) * width }
         var xs: [CGFloat] = []
         var x = page.width - margin
@@ -166,6 +179,19 @@ nonisolated enum FoodContractReport {
         }
 
         let rowH: CGFloat = 24
+        let noteFont = ReportFont.regular(10)
+        func noteLines(_ text: String) -> [String] {
+            let value = NSAttributedString(string: text, attributes: [.font: noteFont,
+                NSAttributedString.Key(kCTParagraphStyleAttributeName as String): PDFText.rtl])
+            let setter = CTTypesetterCreateWithAttributedString(value)
+            var lines: [String] = [], start = 0
+            while start < value.length {
+                let length = max(1, CTTypesetterSuggestLineBreak(setter, start, Double(widths[4] - 8)))
+                lines.append((text as NSString).substring(with: NSRange(location: start, length: length)))
+                start += length
+            }
+            return lines
+        }
         let renderer = UIGraphicsPDFRenderer(bounds: page)
         try renderer.writePDF(to: url) { context in
             let cg = context.cgContext
@@ -175,28 +201,44 @@ nonisolated enum FoodContractReport {
                 context.beginPage()
                 draw(title(month: month), CGRect(x: margin, y: margin, width: width, height: 44), size: 13)
                 y = margin + 50
-                for (c, t) in ["ت", "عدد المشتركين", "مبلغ الاستقطاع", "المجموع"].enumerated() {
+                for (c, t) in headers.enumerated() {
                     let r = CGRect(x: xs[c], y: y, width: widths[c], height: rowH)
                     gray.setFill(); cg.fill(r); cg.stroke(r, width: ReportTableStyle.borderWidth)
                     draw(t, r)
                 }
                 y += rowH
             }
-            func cell(_ c: Int, _ fill: UIColor? = nil) -> CGRect {
-                let r = CGRect(x: xs[c], y: y, width: widths[c], height: rowH)
+            func cell(_ c: Int, _ fill: UIColor? = nil, height: CGFloat = 24) -> CGRect {
+                let r = CGRect(x: xs[c], y: y, width: widths[c], height: height)
                 if let fill { fill.setFill(); cg.fill(r) }
                 cg.stroke(r, width: ReportTableStyle.borderWidth)
                 return r
             }
             newPage()
             for (i, row) in rows.enumerated() {
-                if y + rowH > page.height - margin { newPage() }
-                draw(num(Double(i + 1)), cell(0))
-                draw(num(Double(row.count)), cell(1))
-                draw(num(row.amount), cell(2))
-                draw(num(row.total), cell(3))
-                y += rowH
+                let lines = noteLines(row.notes)
+                var start = 0
+                repeat {
+                    if y + rowH > page.height - margin { newPage() }
+                    let capacity = max(1, Int((page.height - margin - y - 4) / noteFont.lineHeight))
+                    let end = min(lines.count, start + capacity)
+                    let height = max(rowH, CGFloat(end - start) * noteFont.lineHeight + 4)
+                    let values = [num(Double(i + 1)), num(Double(row.count)), num(row.amount), num(row.total)]
+                    for c in values.indices {
+                        let rect = cell(c, height: height)
+                        if start == 0 { draw(values[c], rect) }
+                    }
+                    let rect = cell(4, height: height).insetBy(dx: 4, dy: 2)
+                    for (offset, line) in lines[start..<end].enumerated() {
+                        PDFText.draw(line, in: CGRect(x: rect.minX, y: rect.minY + CGFloat(offset) * noteFont.lineHeight,
+                                                     width: rect.width, height: noteFont.lineHeight), font: noteFont, align: .right)
+                    }
+                    y += height
+                    start = end
+                } while start < lines.count
             }
+            if y + rowH > page.height - margin { newPage() }
+            _ = cell(4)
             draw("الإجمالي", cell(0))
             draw(num(Double(count)), cell(1, yellow))
             _ = cell(2)
@@ -205,13 +247,14 @@ nonisolated enum FoodContractReport {
             if y + rowH * 7 > page.height - margin { context.beginPage(); y = margin }
             // تفاصيل النسبة
             // في العمودين الأوسطين (عدد المشتركين ومبلغ الاستقطاع).
-            let labelW = widths[1] + widths[2]
-            let headerRect = CGRect(x: xs[2], y: y, width: labelW, height: rowH)
+            let labelW = width * 0.62
+            let splitX = page.midX - labelW / 2
+            let headerRect = CGRect(x: splitX, y: y, width: labelW, height: rowH)
             gray.setFill(); cg.fill(headerRect); cg.stroke(headerRect, width: ReportTableStyle.borderWidth)
             draw("تفاصيل النسبة", headerRect)
             y += rowH
-            let labelRect = { CGRect(x: xs[1], y: y, width: widths[1], height: rowH) }
-            let amountRect = { CGRect(x: xs[2], y: y, width: widths[2], height: rowH) }
+            let labelRect = { CGRect(x: splitX + labelW * 0.4, y: y, width: labelW * 0.6, height: rowH) }
+            let amountRect = { CGRect(x: splitX, y: y, width: labelW * 0.4, height: rowH) }
             var r1 = labelRect(), r2 = amountRect()
             gray.setFill(); cg.fill(r1); cg.fill(r2); cg.stroke(r1, width: ReportTableStyle.borderWidth); cg.stroke(r2, width: ReportTableStyle.borderWidth)
             draw("البيان", r1); draw("المبلغ", r2)
@@ -242,14 +285,29 @@ nonisolated enum FoodContractReport {
     }
 }
 
+extension FoodContractReport.Row {
+    func sheet(month: String) -> ReportSheet {
+        let header = UserDefaults.standard.string(forKey: ReportSheet.headerKey) ?? ReportSheet.defaultHeader
+        return ReportSheet(header: header, title: "منتسبو عقد الإطعام · " + month + " · " + Money.format(amount),
+            columns: [.init(title: "ت", width: 5, kind: .serial), .init(title: "الاسم الكامل", width: 30, kind: .text),
+                      .init(title: "محل العمل", width: 25, kind: .text), .init(title: "ملاحظات التسوية", width: 30, kind: .text),
+                      .init(title: "مبلغ الاستقطاع", width: 14, kind: .amount)],
+            rows: people.enumerated().map { [String($0.offset + 1), $0.element.name, $0.element.workplace, $0.element.note, ""] },
+            amounts: people.map(\.amount)).fitted()
+    }
+}
+
 /// ملخّص عقد الإطعام داخل صفحة البند.
 struct FoodContractSection: View {
     let rows: [FoodContractReport.Row]
+
+    let month: String
 
     var body: some View {
         let total = rows.reduce(0) { $0 + $1.total }
         let split = FoodContractReport.Split(total: total)
         Section {
+            FoodAmountLink(rows: rows, month: month)
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 7) {
                 GridRow {
                     Text(tr("المشتركون", "Subscribers")).bold()
@@ -265,6 +323,7 @@ struct FoodContractSection: View {
                         Text(Money.format(row.total)).monospacedDigit().fontWeight(.semibold)
                     }
                     .font(.subheadline)
+                    if !row.notes.isEmpty { Text(row.notes).font(.caption).foregroundStyle(.secondary).gridCellColumns(3) }
                 }
                 Divider().gridCellColumns(3)
                 GridRow {
@@ -285,5 +344,56 @@ struct FoodContractSection: View {
             LabeledContent(tr("ضريبة ١٫٨٪", "Tax 1.8%")) { Text(Money.format(split.tax)).monospacedDigit() }
             LabeledContent(tr("شركة عراق الجوال", "Company")) { Text(Money.format(split.company)).monospacedDigit().bold() }
         }
+    }
+}
+
+struct FoodAmountLink: View {
+    let rows: [FoodContractReport.Row]
+    let month: String
+
+    var body: some View {
+        NavigationLink {
+            List(rows) { row in
+                NavigationLink {
+                    FoodSubscriberList(row: row, month: month)
+                } label: {
+                    LabeledContent(Money.format(row.amount)) { Text("\(Num.format(row.count)) مشترك") }
+                }
+            }
+            .navigationTitle(tr("مبالغ الاستقطاع", "Deduction amounts"))
+        } label: {
+            Label(tr("المنتسبون حسب مبلغ الاستقطاع", "Subscribers by deduction amount"), systemImage: "person.2")
+        }
+    }
+}
+
+private struct FoodSubscriberList: View {
+    let row: FoodContractReport.Row
+    let month: String
+
+    private func file(_ format: ExportFormat) async throws -> URL {
+        try await ReportFiles.table(name: "منتسبو عقد الإطعام - " + month + " - " + Money.format(row.amount), format: format) {
+            row.sheet(month: month)
+        }
+    }
+
+    var body: some View {
+        List {
+            Section {
+                LabeledContent(tr("عدد المشتركين", "Subscribers"), value: Num.format(row.count))
+                LabeledContent(tr("المجموع", "Total"), value: Money.format(row.total))
+            } header: { Text(month) }
+            Section {
+                ForEach(row.people) { person in
+                    VStack(alignment: .leading, spacing: 4) {
+                        LabeledContent(person.name) { Text(Money.format(person.amount)).monospacedDigit() }
+                        if !person.workplace.isEmpty { Text(person.workplace).foregroundStyle(.secondary) }
+                        if !person.note.isEmpty { Text(person.note).font(.footnote) }
+                    }
+                }
+            }
+        }
+        .navigationTitle(Money.format(row.amount))
+        .toolbar { ReportFileShareMenu(pdf: { try await file(.pdf) }, excel: { try await file(.excel) }) }
     }
 }

@@ -37,6 +37,7 @@ struct ReportPreviewSheet: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
                 }
+                if let foodRows { FoodAmountLink(rows: foodRows, month: group.month).padding(.bottom, 8) }
                 ZStack {
                     Color(.systemGray5)
                     if let current {

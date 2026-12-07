@@ -23,6 +23,8 @@ records = '\n'.join(block(source('ExcelImporter.swift'), 'nonisolated ' + name) 
     'struct ImportedEmployee:', 'struct ImportedDeduction:', 'enum DeductionStatus {', 'struct ImportedExecutionAccount:'])
 accounts = '\n'.join(block(source('ExecutionAccounts.swift'), name) for name in ['nonisolated struct SavedExecutionAccount:', 'nonisolated enum ExecutionAccountStore {'])
 report = 'import Foundation\n' + source('Reports.swift').split('struct ReportDetailView:')[0].replace('import SwiftUI','').replace('import UIKit','')
+food = source('FoodContractReport.swift').split('nonisolated enum FoodContractReport', 1)[1].split('    static func title(', 1)[0]
+report += '\nnonisolated enum FoodContractReport' + food + '}\n'
 books = block(source('OfficialBooks.swift'), 'nonisolated struct OfficialBook:')
 predicate = 'enum StaffResultsList {\n' + block(source('StaffView.swift'), 'nonisolated static func predicate(mode:') + '\n}'
 lookup = 'enum EmployeeLookup {\n' + block(source('Shortcuts.swift'), 'nonisolated static func find(_ text:') + '\n}'

@@ -56,6 +56,26 @@ import SwiftData
                 rank: "اختبار", status: "مستمر", workplace: "قسم", sections: i == 269 ? [.init(title: "فحص", fields: [.init(label: "حقل متأخر", value: "معلومة متأخرة وحيدة")])] : []))
         }
         try context.save()
+        let foodContainer = try ModelContainer(for: schema, configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
+        let foodContext = ModelContext(foodContainer)
+        let foodItem = "شركة عراق الجوال"
+        let foodMonth = "شهر اختبار عقد الإطعام"
+        for i in 0..<38 {
+            let period = i == 37 ? older : foodMonth
+            let note = i == 0 ? "إجازة مرضية" : (i == 1 ? "  إجازة   مرضية  " : (i == 2 || i == 35 ? "تنسيب" : ""))
+            let raw = PayrollColumnSnapshot.encode(headers: ["ملاحظات", "ملاحظات التسوية"], values: ["غير معني", note])
+            foodContext.insert(Employee(month: period, name: "منتسب عقد تجريبي", rank: "", workplace: "قسم \(i)",
+                netSalary: 0, items: [foodItem: i == 35 ? 30000 : (i == 36 ? 0 : 6000)],
+                details: i == 2 ? ["ملاحظات التسوية": note] : [:], rawColumnsData: i == 2 ? nil : raw))
+        }
+        try foodContext.save()
+        let foodGroup = ReportGroup(kind: .payroll, month: foodMonth, title: foodItem, count: 0, total: 0, byEntity: false)
+        let subscribers = try await ReportEngine(modelContainer: foodContainer).rows(for: foodGroup)
+        let amounts = FoodContractReport.rows(from: subscribers)
+        precondition(amounts.map(\.amount) == [6000, 30000] && amounts[0].count == 35 && amounts[0].total == 210000)
+        precondition(amounts[0].notes == "إجازة مرضية، تنسيب" && amounts[1].notes == "تنسيب")
+        precondition(amounts[0].people.first { $0.workplace == "قسم 1" }?.note == "إجازة مرضية")
+
         let ledger = SalaryTrust.Ledger(version: 2, entries: [
             entry(first, month: 8, amount: 300, note: "مرجع مشترك وهمي"),
             entry(first, month: 9, amount: 200, status: "صرف"),

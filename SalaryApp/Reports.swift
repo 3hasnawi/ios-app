@@ -110,9 +110,28 @@ actor ReportEngine {
         case .payroll:
             e.propertiesToFetch = [\.name, \.rank, \.workplace, \.itemsData]
             var rows: [ReportRow] = []
-            for (i, emp) in try modelContext.fetch(e).enumerated() {
-                guard let amount = PayrollItems.decode(emp.itemsData)[group.title] else { continue }
-                rows.append(ReportRow(id: i, name: emp.name, rank: emp.rank, workplace: emp.workplace, amount: amount, note: ""))
+            let food = FoodContractReport.applies(to: group.title)
+            if food { e.propertiesToFetch = [\.name, \.rank, \.workplace, \.itemsData, \.detailsData, \.rawColumnsData] }
+            var noteHeaders: [String: Bool] = [:]
+            func isNoteHeader(_ header: String) -> Bool {
+                if let cached = noteHeaders[header] { return cached }
+                let match = ArabicText.normalize(header) == FoodContractReport.noteHeader
+                noteHeaders[header] = match
+                return match
+            }
+            try modelContext.enumerate(e, batchSize: 256) { emp in
+                try Task.checkCancellation()
+                guard let amount = PayrollItems.decode(emp.itemsData)[group.title] else { return }
+                var note = ""
+                if food {
+                    if let field = emp.details.first(where: { isNoteHeader($0.key) }) {
+                        note = field.value
+                    } else if let raw = emp.rawColumns, let index = raw.headers.firstIndex(where: isNoteHeader) {
+                        note = raw.values[index]
+                    }
+                    note = note.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                }
+                rows.append(ReportRow(id: rows.count, name: emp.name, rank: emp.rank, workplace: emp.workplace, amount: amount, note: note))
             }
             return rows.sorted { $0.name < $1.name }
         }
@@ -244,7 +263,7 @@ struct ReportDetailView: View {
 
             if let fundRows { FundSummarySection(rows: fundRows) }
             if let foodRows, !foodRows.isEmpty {
-                FoodContractSection(rows: foodRows)
+                FoodContractSection(rows: foodRows, month: group.month)
                 NavigationLink(WorkReport.mobileTax.title) { MobileTaxView(referenceMonth: group.month, hasSource: true) }
             }
             if let healthLists { HealthCareSection(lists: healthLists) }

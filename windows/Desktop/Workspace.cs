@@ -357,16 +357,62 @@ public partial class MainWindow
         var name=A.FoodContractReport.FileName(month);
         var split=new A.FoodContractReport.Split(rows.Sum(r=>r.Total));
         var dock=new DockPanel();
-        var actions=Bar(Text(month,18,true),
+        var content=new ContentControl { Content=dock, HorizontalContentAlignment=HorizontalAlignment.Stretch, VerticalContentAlignment=VerticalAlignment.Stretch };
+        void WrapNotes(DataGrid table,int index)
+        {
+            var column=(DataGridTextColumn)table.Columns[index];
+            var style=new Style(typeof(TextBlock),column.ElementStyle);
+            style.Setters.Add(new Setter(TextBlock.TextWrappingProperty,TextWrapping.Wrap));
+            column.ElementStyle=style;
+            table.RowHeight=double.NaN;
+            table.SetResourceReference(DataGrid.MinRowHeightProperty,"TableRowHeight");
+        }
+        void ShowSummary()
+        {
+            content.Content=dock;
+            subpageBack=null;
+            UpdateBackButton();
+        }
+        void OpenSubscribers()
+        {
+            var picker=Choices(rows.Select(r=>Arabic.Money(r.Amount)));
+            var detail=new DockPanel();
+            var table=GridView(("الاسم الكامل","Name",2),("محل العمل","Workplace",2),
+                ("ملاحظات التسوية","Note",2),("مبلغ الاستقطاع","Deduction",1));
+            WrapNotes(table,2);
+            var summary=Text("");
+            var commands=Bar(ButtonFor("رجوع",ShowSummary),Labeled("مبلغ الاستقطاع",picker,156),Text(month),summary);
+            var preview=new ContentControl();
+            commands.Children.Add(preview);
+            DockPanel.SetDock(commands,Dock.Top);
+            detail.Children.Add(commands);
+            detail.Children.Add(table);
+            void SelectAmount()
+            {
+                if(picker.SelectedIndex<0)return;
+                var row=rows[picker.SelectedIndex];
+                table.ItemsSource=row.People.Select(p=>new{p.Name,p.Workplace,p.Note,Deduction=Arabic.Money(p.Amount)}).ToList();
+                summary.Text=$"عدد المشتركين {row.Count}　·　المجموع {Arabic.Money(row.Total)}";
+                A.ReportSheet Sheet()=>A.FoodContractReport.SubscriberSheet(A.ReportSheet.HeaderFor(snapshot),month,row);
+                preview.Content=PreviewButton("منتسبو عقد الإطعام - "+month+" - "+Arabic.Money(row.Amount),
+                    ()=>Task.Run(()=>A.ReportPdf.Generate([Sheet()],Fonts(),DateTime.Now)),excel:()=>A.XlsxReport.Generate(Sheet()));
+            }
+            picker.SelectionChanged+=(_,_)=>SelectAmount();
+            SelectAmount();
+            content.Content=detail;
+            SetSubpageBack(ShowSummary);
+        }
+        var actions=Bar(Text(month,18,true),ButtonFor("المنتسبون حسب مبلغ الاستقطاع",OpenSubscribers),
             PreviewButton(name,()=>Task.Run(()=>A.FoodContractReport.Pdf(rows,title,Fonts(),DateTime.Now)),excel:()=>A.FoodContractReport.Excel(rows,title)),
             ButtonFor("تصدير Excel",()=>_=SaveFile(name,"xlsx",()=>A.FoodContractReport.Excel(rows,title))),tax);
         DockPanel.SetDock(actions,Dock.Top);dock.Children.Add(actions);
         var totals=Text($"عدد المشتركين {rows.Sum(r=>r.Count)}　·　مجموع الاستقطاع {Arabic.Money(split.Total)}　·　صندوق الشهداء {Arabic.Money(split.Fund)}　·　الضريبة {Arabic.Money(split.Tax)}　·　حصة الشركة {Arabic.Money(split.Company)}",14);
         totals.TextWrapping=TextWrapping.Wrap;
         DockPanel.SetDock(totals,Dock.Bottom);dock.Children.Add(totals);
-        var grid=GridView(("ت","Serial",0.5),("عدد المشتركين","Count",1),("مبلغ الاستقطاع","Amount",1),("المجموع","Total",1));
-        grid.ItemsSource=rows.Select((r,index)=>new{Serial=index+1,r.Count,Amount=Arabic.Money(r.Amount),Total=Arabic.Money(r.Total)}).ToList();
-        dock.Children.Add(grid);CanvasArea.Children.Add(dock);
+        var grid=GridView(("ت","Serial",0.5),("عدد المشتركين","Count",1),("مبلغ الاستقطاع","Amount",1),("المجموع","Total",1),("ملاحظات","Notes",2));
+        WrapNotes(grid,4);
+        grid.ItemsSource=rows.Select((r,index)=>new{Serial=index+1,r.Count,Amount=Arabic.Money(r.Amount),Total=Arabic.Money(r.Total),r.Notes}).ToList();
+        dock.Children.Add(grid);CanvasArea.Children.Add(content);
     }
     void SpecialDesk(A.BackupSnapshot s,string month,bool health)
     {
