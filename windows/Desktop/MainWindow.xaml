@@ -134,7 +134,7 @@
         Click="BackClick" IsEnabled="False" ToolTip="الرجوع (Backspace أو Esc)" AutomationProperties.Name="الرجوع"/>
 <TextBlock Foreground="{DynamicResource DeskInk}" x:Name="PageTitle" Grid.Column="1" FontWeight="Bold" FontSize="{DynamicResource UiFont19}" TextAlignment="Left" Margin="12,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
 <TextBlock Grid.Column="1" Text="البحث الشامل" Visibility="{Binding Visibility, ElementName=SearchLayer}" FontWeight="Bold" FontSize="{DynamicResource UiFont19}" HorizontalAlignment="Left" Margin="12,0" VerticalAlignment="Center"/>
-<StackPanel x:Name="PeriodTools" Grid.Column="2" HorizontalAlignment="Right" Orientation="Horizontal" VerticalAlignment="Center"><Grid>
+<StackPanel x:Name="PeriodTools" Grid.Column="2" HorizontalAlignment="Right" Orientation="Horizontal" VerticalAlignment="Center"><Grid Width="188">
   <Border x:Name="LedgerPeriodHeader" Height="40" VerticalAlignment="Center" Visibility="Collapsed"
           Background="{DynamicResource DeskSoft}" BorderBrush="{DynamicResource DeskLine}" BorderThickness="1" CornerRadius="7" Padding="10,0">
     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -142,7 +142,7 @@
       <local:DisplayText x:Name="LedgerPeriodText" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="{DynamicResource UiFont16}"/>
     </StackPanel>
   </Border>
-  <ComboBox x:Name="Period" MaxWidth="188" Tag="WorkingMonth" ItemTemplate="{StaticResource DisplayNumberItem}" Height="40" HorizontalAlignment="Left" VerticalAlignment="Center"
+  <ComboBox x:Name="Period" Tag="WorkingMonth" ItemTemplate="{StaticResource DisplayNumberItem}" Height="40" HorizontalAlignment="Stretch" VerticalAlignment="Center"
             ToolTip="شهر العمل" AutomationProperties.Name="شهر العمل" SelectionChanged="PeriodChanged"/>
 </Grid></StackPanel></Grid></Border>
 <DockPanel Grid.Row="1">

@@ -127,7 +127,7 @@ public partial class MainWindow
             bool separateField=fitField && available.Width<requiredField+requiredMetrics;
             ColumnDefinitions[0].Width=new GridLength(requiredField,fitField && !separateField ? GridUnitType.Pixel : GridUnitType.Star);
             ColumnDefinitions[1].Width=new GridLength(metricsWidth,GridUnitType.Star);
-            ColumnDefinitions[2].Width=new GridLength(stacked?0:commandWidth,GridUnitType.Star);
+            ColumnDefinitions[2].Width=fitField && !stacked && count>0 ? GridLength.Auto : new GridLength(stacked?0:commandWidth,GridUnitType.Star);
             if(fitField){
                 SetColumnSpan(Children[0],separateField?3:1);
                 SetRow(Children[1],separateField?1:0);SetColumn(Children[1],separateField?0:1);SetColumnSpan(Children[1],separateField?3:1);

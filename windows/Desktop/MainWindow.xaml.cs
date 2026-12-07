@@ -288,7 +288,7 @@ public partial class MainWindow : Window
         query?.Cancel();generation++;debounce.Stop();page=name;
         PageTitle.Text=name switch{AgencyPage when reportOwner!=null && Title is (AgencyPage or EmployeePage or HistoryPage)=>Title,AgencyPage=>DeductionsName,CurrentTransfers or DeferredTransfers=>TransfersName,DirectoryName=>DirectoryTitle,_=>name};CanvasArea.Children.Clear();grid=null;
         bool fitViewport=name is "الرئيسية" or "الإعدادات" or AgencyPage;
-        CanvasArea.MinWidth=fitViewport?0:628;
+        CanvasArea.MinWidth=fitViewport || name==FoodName?0:628;
         CanvasArea.MinHeight=fitViewport?0:400;
         UpdateTransferTabs(name);
         string active=name switch{AgencyPage=>DeductionsName,TransfersName or CurrentTransfers or DeferredTransfers or RefundTransfers or CustomBooks=>TransfersName,_=>name};
@@ -334,7 +334,6 @@ public partial class MainWindow : Window
         AutomationProperties.SetName(SidebarToggle,action);
         NavScroller.VerticalScrollBarVisibility=compact?ScrollBarVisibility.Hidden:ScrollBarVisibility.Auto;
         bool shortWindow=ActualHeight<500;
-        SectionHeaderRow.Height=new GridLength(shortWindow?42:65);
         StatusBand.Padding=shortWindow?new Thickness(8,1,8,1):new Thickness(25,6,25,6);
         BodyViewport.Margin=shortWindow?new Thickness(6,1,6,1):NarrowWindow?new Thickness(6):new Thickness(26,22,26,10);
         foreach(var button in Nav.Children.OfType<Button>()){
@@ -1055,6 +1054,20 @@ public partial class MainWindow : Window
                     throw new InvalidDataException("لم يظهر كشف عراق الجوال المثبت للشهر المختار.");
                 FindAction(CanvasArea,"تصدير Excel");
                 await CheckPreview(expectExcel:true,expectNoteEditor:true);
+                Click(CanvasArea,"المنتسبون حسب مبلغ الاستقطاع");
+                UpdateLayout();
+                var amount=Controls<ComboBox>(CanvasArea).Single();
+                var preview=FindAction(CanvasArea,"معاينة الكشف");
+                if(PageTitle.Text!="منتسبو عقد الإطعام" || !BackButton.IsEnabled ||
+                    Controls<Button>(CanvasArea).Any(b=>AutomationProperties.GetName(b)=="رجوع") ||
+                    Math.Abs(amount.ActualHeight-preview.ActualHeight)>1 ||
+                    Math.Abs(ScreenBounds(amount).Bottom-ScreenBounds(preview).Bottom)>1)
+                    throw new InvalidDataException("اختل شريط قائمة منتسبي عقد الإطعام.");
+                await CheckPreview(expectExcel:true);
+                BackButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                UpdateLayout();
+                if(PageTitle.Text!=FoodName || subpageBack!=null || !reportGrid.IsLoaded)
+                    throw new InvalidDataException("لم يُعد سهم العنوان ملخص عقد الإطعام.");
             }
             if(name=="الإعدادات"){
                 UpdateLayout();
@@ -1388,6 +1401,11 @@ public partial class MainWindow : Window
                     }
                 }finally{CanvasArea.MaxWidth=original;UpdateLayout();}
             }
+            UpdateLayout();
+            var monthHeader=LedgerPeriodHeader.IsVisible?(FrameworkElement)LedgerPeriodHeader:Period;
+            if(Math.Abs(SectionHeaderRow.ActualHeight-65)>1 || Math.Abs(monthHeader.ActualWidth-188)>1 ||
+                Math.Abs(ScreenBounds(BackButton).Top-ScreenBounds(monthHeader).Top)>1)
+                throw new InvalidDataException("تغيّرت أبعاد شريط العنوان عند فتح "+name);
             CaptureWindow((FrameworkElement)Content,file);
         }
         void CheckSidebarSyncRing()

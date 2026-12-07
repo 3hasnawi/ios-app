@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using Microsoft.Win32;
 using A=SalaryDesktop.Core;
@@ -370,6 +371,7 @@ public partial class MainWindow
         void ShowSummary()
         {
             content.Content=dock;
+            PageTitle.Text=FoodName;
             subpageBack=null;
             UpdateBackButton();
         }
@@ -380,10 +382,25 @@ public partial class MainWindow
             var table=GridView(("الاسم الكامل","Name",2),("محل العمل","Workplace",2),
                 ("ملاحظات التسوية","Note",2),("مبلغ الاستقطاع","Deduction",1));
             WrapNotes(table,2);
-            var summary=Text("");
-            var commands=Bar(ButtonFor("رجوع",ShowSummary),Labeled("مبلغ الاستقطاع",picker,156),Text(month),summary);
-            var preview=new ContentControl();
-            commands.Children.Add(preview);
+            const double controlHeight=36;
+            picker.Height=controlHeight;
+            var field=BatchField("مبلغ الاستقطاع (د.ع)",picker);
+            var metrics=new Grid{VerticalAlignment=VerticalAlignment.Bottom};
+            TextBlock AddMetric(string caption)
+            {
+                var value=Text("",16,true);
+                var line=new Border{Height=controlHeight,Child=value,Margin=new Thickness(0,2,0,0)};
+                var item=Column(Text(caption,12,true),line);
+                item.Margin=new Thickness(12,0,12,0);
+                Grid.SetColumn(item,metrics.ColumnDefinitions.Count);
+                metrics.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
+                metrics.Children.Add(item);
+                return value;
+            }
+            var count=AddMetric("عدد المشتركين");
+            var total=AddMetric("المجموع (د.ع)");
+            var previewActions=new UniformGrid{Rows=1,HorizontalAlignment=HorizontalAlignment.Right};
+            var commands=BatchToolbar(field,metrics,previewActions,156,260,fitField:true);
             DockPanel.SetDock(commands,Dock.Top);
             detail.Children.Add(commands);
             detail.Children.Add(table);
@@ -392,14 +409,19 @@ public partial class MainWindow
                 if(picker.SelectedIndex<0)return;
                 var row=rows[picker.SelectedIndex];
                 table.ItemsSource=row.People.Select(p=>new{p.Name,p.Workplace,p.Note,Deduction=Arabic.Money(p.Amount)}).ToList();
-                summary.Text=$"عدد المشتركين {row.Count}　·　المجموع {Arabic.Money(row.Total)}";
+                count.Text=Arabic.Money(row.Count);
+                total.Text=Arabic.Money(row.Total);
                 A.ReportSheet Sheet()=>A.FoodContractReport.SubscriberSheet(A.ReportSheet.HeaderFor(snapshot),month,row);
-                preview.Content=PreviewButton("منتسبو عقد الإطعام - "+month+" - "+Arabic.Money(row.Amount),
+                var preview=PreviewButton("منتسبو عقد الإطعام - "+month+" - "+Arabic.Money(row.Amount),
                     ()=>Task.Run(()=>A.ReportPdf.Generate([Sheet()],Fonts(),DateTime.Now)),excel:()=>A.XlsxReport.Generate(Sheet()));
+                preview.Height=controlHeight;
+                previewActions.Children.Clear();
+                AddBatchAction(previewActions,preview);
             }
             picker.SelectionChanged+=(_,_)=>SelectAmount();
             SelectAmount();
             content.Content=detail;
+            PageTitle.Text="منتسبو عقد الإطعام";
             SetSubpageBack(ShowSummary);
         }
         var sourceRows=rows;
@@ -422,7 +444,7 @@ public partial class MainWindow
         ApplyNotes(FoodContractNotes.Read(snapshot));
         Task<byte[]> Pdf()=>Task.Run(()=>A.FoodContractReport.Pdf(rows,A.ReportSheet.HeaderFor(snapshot),month,Fonts(),DateTime.Now,leaveNote,leaveSize));
         byte[] Excel()=>A.FoodContractReport.Excel(rows,title,leaveNote,leaveSize);
-        var actions=Bar(Text(month,18,true),ButtonFor("المنتسبون حسب مبلغ الاستقطاع",OpenSubscribers),
+        var actions=Bar(ButtonFor("المنتسبون حسب مبلغ الاستقطاع",OpenSubscribers),
             PreviewButton(name,Pdf,excel:Excel,configurePreview:preview=>preview.AddNoteEditor(async ()=>{
                 var edited=EditFoodNotes(preview,snapshot,month,sourceRows);
                 if(edited==null)return null;
