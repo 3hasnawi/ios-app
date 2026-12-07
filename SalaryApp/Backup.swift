@@ -112,7 +112,7 @@ nonisolated enum BackupFormat {
     struct AccountRecord: Codable { var entity: String; var iban: String; var branch: String; var swift: String; var localAccount: String? = nil }
 
     /// مفاتيح البيانات المحاسبية ومحتوى المستندات المشتركة بين الجهازين.
-    static let settingsKeys = [approvalKey, AccountZeroForm.key, BankCSVLibrary.key, LeaveRegister.key, ContractTransferArchive.key,
+    static let settingsKeys = [approvalKey, AccountZeroForm.key, "foodContractNotesV1", BankCSVLibrary.key, LeaveRegister.key, ContractTransferArchive.key,
                                "staffCount", "staffImportedAt", "staffFileName", "staffStatuses", StaffInfo.sourceSizeKey,
                                SalaryTrust.settingsKey, FundingApproval.settingsKey, CustomTransferTemplate.settingsKey,
                                "bankStatementAccountName", "bankStatementIBAN", "bankStatementBranch", "bankStatementLocalAccount", "bankStatementManualAmounts",
@@ -1353,7 +1353,7 @@ final class BackupManager {
                 if syncCompletion != nil {
                     for key in BackupFormat.settingsKeys where settings[key] == nil { UserDefaults.standard.removeObject(forKey: key) }
                 }
-                for key in [BackupFormat.approvalKey, AccountZeroForm.key, BankCSVLibrary.key, LeaveRegister.key, SalaryTrust.settingsKey, "pendingTrustPayrollMonths", "pendingTrustPayrollStarted", ContractTransferArchive.key] where settings[key] == nil {
+                for key in [BackupFormat.approvalKey, AccountZeroForm.key, "foodContractNotesV1", BankCSVLibrary.key, LeaveRegister.key, SalaryTrust.settingsKey, "pendingTrustPayrollMonths", "pendingTrustPayrollStarted", ContractTransferArchive.key] where settings[key] == nil {
                     UserDefaults.standard.removeObject(forKey: key)
                 }
                 try BackupFormat.installSettings(settings)

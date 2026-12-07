@@ -20,6 +20,7 @@ public sealed record ReportColumn(string Title, double Width, ReportColumnKind K
 /// قيم الصفوف نصوص، وعمود المبلغ رقم في Amounts؛ ونص غير فارغ في خانة المبلغ (مثل «غير محتسب») يُعرض بدل الرقم ومبلغه صفر.
 public sealed record ReportSheet(string Header, string Title, IReadOnlyList<ReportColumn> Columns, IReadOnlyList<string[]> Rows, IReadOnlyList<decimal> Amounts, bool ShowTotal = true, bool ForcePortrait = false)
 {
+    public bool BoldDetailRows { get; init; }
     public bool FitMonthlyTrustRows { get; init; }
     public const string DefaultHeader = "قيادة شرطة محافظة الانبار";
     public decimal Total => Amounts.Sum();
@@ -133,7 +134,7 @@ public static class XlsxReport
                 {
                     ReportColumnKind.Serial => $"<c r=\"{reference}\" s=\"5\"><v>{i + 1}</v></c>",
                     ReportColumnKind.Amount => sheet.Rows[i][c].Length > 0 ? Text(reference, sheet.Rows[i][c], 4) : $"<c r=\"{reference}\" s=\"6\"><v>{Number(sheet.Amounts[i])}</v></c>",
-                    _ => Text(reference, sheet.Rows[i][c], sheet.ForcePortrait ? (ReportPdf.IsNameColumn(sheet.Columns[c]) ? 11 : 10) : 4)
+                    _ => Text(reference, sheet.Rows[i][c], sheet.BoldDetailRows ? 11 : sheet.ForcePortrait ? (ReportPdf.IsNameColumn(sheet.Columns[c]) ? 11 : 10) : 4)
                 });
             }
             rows.Append("</row>");
@@ -349,7 +350,7 @@ public static class ReportPdf
     public static bool IsNameColumn(ReportColumn column) => column.Kind == ReportColumnKind.Text && (column.Title.Contains("الاسم", StringComparison.Ordinal) || column.Title.StartsWith("اسم", StringComparison.Ordinal));
 
     private static bool UseNameFont(ReportSheet sheet, ReportColumn column) =>
-        IsNameColumn(column) || (sheet.FitMonthlyTrustRows && column.Title is "الرتبة" or "Rank" or "Full name");
+        sheet.BoldDetailRows || IsNameColumn(column) || (sheet.FitMonthlyTrustRows && column.Title is "الرتبة" or "Rank" or "Full name");
 
     private sealed record Layout(ReportSheet Sheet, float[] Widths, float[] Xs, List<string>[][] Cells, float[] Heights, List<(int First, int End)> Pages);
 

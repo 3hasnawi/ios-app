@@ -84,6 +84,17 @@ import SwiftData
         for i in [3, 4] { precondition(amounts[0].people.first { $0.workplace == "قسم \(i)" }?.note == "تسوية سابقة") }
         precondition(amounts[0].people.first { $0.workplace == "قسم 5" }?.note == "")
 
+        let field = FoodNoteEdits.field(amounts[0], month: foodMonth)
+        var edits = try FoodNoteEdits.read(nil)
+        edits.values[field] = ""
+        let storedEdits = try FoodNoteEdits.read(JSONEncoder().encode(edits.values))
+        precondition(storedEdits.text(amounts[0], month: foodMonth).isEmpty)
+        precondition(storedEdits.text(amounts[0], month: older) == amounts[0].notes)
+        precondition(storedEdits.text(amounts[1], month: foodMonth) == amounts[1].notes)
+        edits.values[field] = nil
+        precondition(edits.text(amounts[0], month: foodMonth) == amounts[0].notes)
+        precondition(field.hasSuffix("\u{1f}6000"))
+
         let ledger = SalaryTrust.Ledger(version: 2, entries: [
             entry(first, month: 8, amount: 300, note: "مرجع مشترك وهمي"),
             entry(first, month: 9, amount: 200, status: "صرف"),

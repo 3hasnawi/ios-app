@@ -749,7 +749,7 @@ final class QuickExporter {
             try await ReportEngine(modelContainer: container).rows(for: group)
         }.value
         if FoodContractReport.applies(to: group.title) {
-            return try await FoodContractReport.files(FoodContractReport.rows(from: rows), month: group.month)
+            return try await FoodContractReport.files(FoodContractReport.rows(from: rows, item: group.title), month: group.month)
         }
         return try await ReportFiles.make(group: group, rows: rows)
     }

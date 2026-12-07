@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using AnbarPayroll;
 using System.Text.Json;
 using System.Xml.Linq;
 using A = SalaryDesktop.Core;
@@ -35,6 +36,21 @@ static class FoodContractChecks
         if (detail.Rows.Count != first.Count || detail.Amounts.Sum() != first.Total ||
             !detail.Rows.Any(r => r[2] == "قسم 2" && r[3] == "تنسيب"))
             throw new Exception("Food contract subscriber list mismatch");
+        var folder=Directory.CreateTempSubdirectory("food-notes-");
+        try {
+            var store=new Store(Path.Combine(folder.FullName,"first"));
+            store.ApplyExcel(new(month,employees.Where(e=>e.Month==month).ToList(),[],[]),store.Active);
+            var snapshot=store.Snapshot(month);
+            string field=FoodContractNotes.Field(month, first);
+            var updated=store.SaveFoodContractNotes(snapshot,new Dictionary<string,string>{[field]=""});
+            var receiver=new Store(Path.Combine(folder.FullName,"receiver"));
+            receiver.Import(updated.SourcePath);
+            var values=FoodContractNotes.Read(receiver.Snapshot(month));
+            if(values[field]!="" || values.ContainsKey(FoodContractNotes.Field("شهر آخر",first)) ||
+               values.ContainsKey(FoodContractNotes.Field(month,groups[1])) || (first with {CustomNote=""}).Notes!="" ||
+               !field.EndsWith("\u001f6000",StringComparison.Ordinal) || first.People[0].Note!=detail.Rows[0][3])
+                throw new Exception("Food note edit scope, backup or payroll source mismatch");
+        } finally {Directory.Delete(folder.FullName,true);}
         using var zip = new ZipArchive(new MemoryStream(A.FoodContractReport.Excel(groups, month)));
         using var input = zip.GetEntry("xl/worksheets/sheet1.xml")!.Open();
         var cells = XDocument.Load(input).Descendants().Where(c => c.Name.LocalName == "c").ToDictionary(c => (string)c.Attribute("r")!);

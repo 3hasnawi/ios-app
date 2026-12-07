@@ -181,7 +181,7 @@ struct ReportDetailView: View {
     /// لبند شركة عراق الجوال: كشف عقد الإطعام.
     private var foodRows: [FoodContractReport.Row]? {
         guard group.kind == .payroll, FoodContractReport.applies(to: group.title), let rows else { return nil }
-        return FoodContractReport.rows(from: rows)
+        return FoodContractReport.rows(from: rows, item: group.title)
     }
 
     private var executionAccount: SavedExecutionAccount? {

@@ -131,6 +131,23 @@ internal sealed class ReportWindow : Window
         Closed+=(_,_)=>{lifetime.Cancel();ready.TrySetResult(false);viewer.Dispose();Cleanup();};
     }
 
+    internal void AddNoteEditor(Func<Task<byte[]?>> edit)
+    {
+        var button=AddAction("تعديل الملاحظات",FluentIcons.Edit,async ()=>{
+            actions.IsEnabled=false;
+            try{
+                var pdf=await edit();
+                if(pdf==null || lifetime.IsCancellationRequested)return;
+                renderFolder=Path.Combine(folder,Guid.NewGuid().ToString("N"));
+                viewer.Visibility=Visibility.Hidden;
+                await LoadPreview(null,pdf);
+            }catch(Exception ex){if(!lifetime.IsCancellationRequested)DeskMessage.Show(this,ex.Message,Title);}
+            finally{actions.IsEnabled=true;}
+        });
+        button.IsEnabled=false;
+        Loaded+=async (_,_)=>button.IsEnabled=await Ready;
+    }
+
     internal void AddStatementEdit(bool locked,Action edit)
     {
         var button=MainWindow.ButtonFor("تعديل الكشف",()=>{Close();edit();},FluentIcons.Edit);

@@ -402,16 +402,30 @@ public partial class MainWindow
             content.Content=detail;
             SetSubpageBack(ShowSummary);
         }
+        var sourceRows=rows;
+        var grid=GridView(("ت","Serial",0.5),("عدد المشتركين","Count",1),("مبلغ الاستقطاع","Amount",1),("المجموع","Total",1),("ملاحظات","Notes",2));
+        WrapNotes(grid,4);
+        void ApplyNotes(Dictionary<string,string> values)
+        {
+            rows=sourceRows.Select(r=>r with { CustomNote=values.GetValueOrDefault(FoodContractNotes.Field(month,r)) }).ToArray();
+            grid.ItemsSource=rows.Select((r,index)=>new{Serial=index+1,r.Count,Amount=Arabic.Money(r.Amount),Total=Arabic.Money(r.Total),r.Notes}).ToList();
+        }
+        ApplyNotes(FoodContractNotes.Read(snapshot));
+        Task<byte[]> Pdf()=>Task.Run(()=>A.FoodContractReport.Pdf(rows,A.ReportSheet.HeaderFor(snapshot),month,Fonts(),DateTime.Now));
+        byte[] Excel()=>A.FoodContractReport.Excel(rows,title);
         var actions=Bar(Text(month,18,true),ButtonFor("المنتسبون حسب مبلغ الاستقطاع",OpenSubscribers),
-            PreviewButton(name,()=>Task.Run(()=>A.FoodContractReport.Pdf(rows,title,Fonts(),DateTime.Now)),excel:()=>A.FoodContractReport.Excel(rows,title)),
-            ButtonFor("تصدير Excel",()=>_=SaveFile(name,"xlsx",()=>A.FoodContractReport.Excel(rows,title))),tax);
+            PreviewButton(name,Pdf,excel:Excel,configurePreview:preview=>preview.AddNoteEditor(async ()=>{
+                var edited=EditFoodNotes(preview,snapshot,month,sourceRows);
+                if(edited==null)return null;
+                snapshot=edited.Value.Snapshot;
+                ApplyNotes(edited.Value.Values);
+                return await Pdf();
+            })),
+            ButtonFor("تصدير Excel",()=>_=SaveFile(name,"xlsx",Excel)),tax);
         DockPanel.SetDock(actions,Dock.Top);dock.Children.Add(actions);
         var totals=Text($"عدد المشتركين {rows.Sum(r=>r.Count)}　·　مجموع الاستقطاع {Arabic.Money(split.Total)}　·　صندوق الشهداء {Arabic.Money(split.Fund)}　·　الضريبة {Arabic.Money(split.Tax)}　·　حصة الشركة {Arabic.Money(split.Company)}",14);
         totals.TextWrapping=TextWrapping.Wrap;
         DockPanel.SetDock(totals,Dock.Bottom);dock.Children.Add(totals);
-        var grid=GridView(("ت","Serial",0.5),("عدد المشتركين","Count",1),("مبلغ الاستقطاع","Amount",1),("المجموع","Total",1),("ملاحظات","Notes",2));
-        WrapNotes(grid,4);
-        grid.ItemsSource=rows.Select((r,index)=>new{Serial=index+1,r.Count,Amount=Arabic.Money(r.Amount),Total=Arabic.Money(r.Total),r.Notes}).ToList();
         dock.Children.Add(grid);CanvasArea.Children.Add(content);
     }
     void SpecialDesk(A.BackupSnapshot s,string month,bool health)

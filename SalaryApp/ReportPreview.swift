@@ -17,13 +17,19 @@ struct ReportPreviewSheet: View {
     @State private var failed: String?
     @Environment(\.dismiss) private var dismiss
 
+    @AppStorage(FoodNoteEdits.key) private var noteData: Data?
+    @State private var renderedNotes: Data?
+    private struct NoteSession: Identifiable { let id = UUID(); let original: Data? }
+    @State private var noteSession: NoteSession?
+    private struct Request: Equatable { let part: Part; let notes: Data? }
+
     private var hasSpecial: Bool { fundRows != nil || foodRows != nil || healthLists != nil }
     private var specialTitle: String {
         if fundRows != nil { return tr("كشف حسب الفئة", "By category") }
         if foodRows != nil { return tr("كشف عقد الإطعام", "Food contract") }
         return tr("المشتركون وغير المشتركين", "Subscribers")
     }
-    private var current: URL? { hasSpecial && part == .special ? specialPDF : listPDF }
+    private var current: URL? { hasSpecial && part == .special ? (foodRows == nil || renderedNotes == noteData ? specialPDF : nil) : listPDF }
 
     var body: some View {
         NavigationStack {
@@ -57,6 +63,13 @@ struct ReportPreviewSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(tr("إغلاق", "Close"), systemImage: "xmark") { dismiss() }
                 }
+                if foodRows != nil && part == .special {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button(tr("تعديل الملاحظات", "Edit notes"), systemImage: "pencil") {
+                            noteSession = NoteSession(original: noteData)
+                        }
+                    }
+                }
                 ToolbarItem(placement: .primaryAction) {
                     GroupReportShare(group: group, rows: rows, fundRows: part == .special ? fundRows : nil,
                                      foodRows: part == .special ? foodRows : nil, healthLists: part == .special ? healthLists : nil,
@@ -70,15 +83,20 @@ struct ReportPreviewSheet: View {
         .environment(\.layoutDirection, AppSettings.isEnglish ? .leftToRight : .rightToLeft)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
-        .task(id: part) {
+        .sheet(item: $noteSession) { session in
+            if let foodRows { FoodNoteEditor(month: group.month, rows: foodRows, original: session.original) }
+        }
+        .task(id: Request(part: part, notes: foodRows == nil ? nil : noteData)) {
+            let revision = noteData
             failed = nil
             do {
                 // تجهيز ما يراه المستخدم فقط، دون إنشاء Excel أو كشف مخفي.
                 if hasSpecial && part == .special {
-                    if specialPDF == nil {
+                    if specialPDF == nil || (foodRows != nil && revision != renderedNotes) {
                         let url = try await ReportFiles.preview(group: group, rows: rows,
                                                                fundRows: fundRows, foodRows: foodRows, healthLists: healthLists)
                         guard !Task.isCancelled else { return }
+                        renderedNotes = revision
                         specialPDF = url
                     }
                 } else if listPDF == nil {
@@ -155,7 +173,7 @@ struct ReportPreviewLoader: View {
 
     private var foodRows: [FoodContractReport.Row]? {
         guard group.kind == .payroll, FoodContractReport.applies(to: group.title), let rows else { return nil }
-        return FoodContractReport.rows(from: rows)
+        return FoodContractReport.rows(from: rows, item: group.title)
     }
 
     var body: some View {
