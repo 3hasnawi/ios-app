@@ -596,18 +596,23 @@ public partial class MainWindow : Window
             }finally{TransferRail.MaxWidth=previousMax;UpdateLayout();}
             return toolbar;
         }
-        static void CheckNativePreview(ReportWindow preview,bool expectExcel,bool? editEnabled=null){
+        static void CheckNativePreview(ReportWindow preview,bool expectExcel,bool? editEnabled=null,bool expectNoteEditor=false){
             CheckFrame(preview);
             var root=(FrameworkElement)preview.Content;
             var viewer=Controls<Microsoft.Web.WebView2.Wpf.WebView2>(root).Single();
             var uri=new Uri(viewer.CoreWebView2.Source);
             var buttons=Controls<Button>(root).ToArray();
+            var expectedActions=new Dictionary<string,bool>();
+            if(expectExcel)expectedActions.Add("حفظ Excel",true);
+            if(editEnabled.HasValue)expectedActions.Add("تعديل الكشف",editEnabled.Value);
+            if(expectNoteEditor)expectedActions.Add("تعديل الملاحظات",true);
             if(!uri.IsFile || !File.Exists(uri.LocalPath) || Path.GetExtension(uri.LocalPath)!=".pdf" ||
                 viewer.CoreWebView2.Settings.HiddenPdfToolbarItems!=Microsoft.Web.WebView2.Core.CoreWebView2PdfToolbarItems.None ||
-                (expectExcel ? buttons.Length!=1 || !buttons[0].IsEnabled || AutomationProperties.GetName(buttons[0])!="حفظ Excel" : editEnabled.HasValue ? buttons.Length!=1 || AutomationProperties.GetName(buttons[0])!="تعديل الكشف" || buttons[0].IsEnabled!=editEnabled.Value : buttons.Length!=0))
+                buttons.Length!=expectedActions.Count || expectedActions.Any(action=>
+                    !buttons.Any(button=>AutomationProperties.GetName(button)==action.Key && button.IsEnabled==action.Value)))
                 throw new InvalidDataException("أوامر معاينة الكشف لا تطابق نوع المستند.");
         }
-        async Task CheckPreview(string caption="معاينة الكشف",bool expectExcel=false,Action? open=null,Action<ReportWindow>? capture=null,bool? editEnabled=null){
+        async Task CheckPreview(string caption="معاينة الكشف",bool expectExcel=false,Action? open=null,Action<ReportWindow>? capture=null,bool? editEnabled=null,bool expectNoteEditor=false){
             var finished=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var probe=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(100)};
             probe.Tick+=async (_,_)=>{
@@ -618,7 +623,7 @@ public partial class MainWindow : Window
                     if(!await preview.Ready.WaitAsync(TimeSpan.FromSeconds(40)))
                         throw new InvalidDataException("أُغلقت نافذة المعاينة قبل تحميل الملف.");
                     await Dispatcher.InvokeAsync(()=>preview.Activate(),DispatcherPriority.ApplicationIdle);
-                    CheckNativePreview(preview,expectExcel,editEnabled);
+                    CheckNativePreview(preview,expectExcel,editEnabled,expectNoteEditor);
                     capture?.Invoke(preview);
                     var escape=new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(preview)!,Environment.TickCount,Key.Escape){RoutedEvent=Keyboard.KeyDownEvent};
                     preview.RaiseEvent(escape);
@@ -1049,7 +1054,7 @@ public partial class MainWindow : Window
                 if(reportGrid.Items.Count!=1 || !Names("food").SequenceEqual(new[]{FoodName}))
                     throw new InvalidDataException("لم يظهر كشف عراق الجوال المثبت للشهر المختار.");
                 FindAction(CanvasArea,"تصدير Excel");
-                await CheckPreview(expectExcel:true);
+                await CheckPreview(expectExcel:true,expectNoteEditor:true);
             }
             if(name=="الإعدادات"){
                 UpdateLayout();
