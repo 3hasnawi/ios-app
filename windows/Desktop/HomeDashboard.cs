@@ -275,13 +275,26 @@ public partial class MainWindow
         panes.RowDefinitions.Add(new());
         panes.RowDefinitions.Add(new(){Height=new GridLength(0)});
         var pinArea=new DockPanel();
-        var pinActions=new StackPanel{Orientation=Orientation.Horizontal};
+        static Grid PaneHeading(string title)
+        {
+            var row=new Grid{MinHeight=34};
+            row.ColumnDefinitions.Add(new());
+            row.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+            row.ColumnDefinitions.Add(new());
+            var caption=Text(title,16,true);
+            caption.TextAlignment=TextAlignment.Center;
+            Grid.SetColumn(caption,1);
+            row.Children.Add(caption);
+            return row;
+        }
+        var heading=PaneHeading("كشوفي المثبتة");
         var directory=HomeIcon("دليل الكشوف وتخصيصها",FluentIcons.Navigation,()=>{});
         directory.Click+=(_,_)=>OpenHomeDirectory(directory);
-        pinActions.Children.Add(directory);
-        var pager=new ContentControl();pinActions.Children.Add(pager);
-        var heading=HomeHeading("كشوفي المثبتة",pinActions);
-        heading.MinHeight=34;
+        directory.HorizontalAlignment=HorizontalAlignment.Right;
+        Grid.SetColumn(directory,2);
+        heading.Children.Add(directory);
+        var pager=new ContentControl{HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Center};
+        heading.Children.Add(pager);
         DockPanel.SetDock(heading,Dock.Top);pinArea.Children.Add(heading);
         var tileArea=new Grid();pinArea.Children.Add(tileArea);
         var pinPane=new Border{Child=pinArea,Margin=new Thickness(4)};
@@ -289,7 +302,7 @@ public partial class MainWindow
         var reviews=new UniformGrid{Rows=3,Columns=1};
         AutomationProperties.SetAutomationId(reviews,"HomeReviewCards");
         var reviewLayout=new DockPanel();
-        var reviewHeading=Text("حالات المراجعة",16,true);reviewHeading.MinHeight=34;
+        var reviewHeading=PaneHeading("حالات المراجعة");
         DockPanel.SetDock(reviewHeading,Dock.Top);reviewLayout.Children.Add(reviewHeading);
         reviewLayout.Children.Add(reviews);
         var reviewPane=new Border{Child=reviewLayout,Margin=new Thickness(4)};

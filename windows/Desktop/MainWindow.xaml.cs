@@ -1153,6 +1153,13 @@ public partial class MainWindow : Window
                     if(BodyViewport.ScrollableHeight>1 || BodyViewport.ScrollableWidth>1 ||
                         visiblePins.Count>pins.Count || (pins.Count>0 && visiblePins.Count==0))
                         throw new InvalidDataException("لم تتكيف الرئيسية مع مساحة النافذة.");
+                    foreach(string caption in new[]{"كشوفي المثبتة","حالات المراجعة"}){
+                        var title=Controls<TextBlock>(CanvasArea).Single(t=>t.Text==caption);
+                        var pane=(DockPanel)((Grid)title.Parent).Parent;
+                        double center=title.TranslatePoint(new Point(title.ActualWidth/2,0),pane).X;
+                        if(Math.Abs(center-pane.ActualWidth/2)>1 || title.TextAlignment!=TextAlignment.Center)
+                            throw new InvalidDataException("اختل توسيط عنوان القسم فوق بطاقاته: "+caption);
+                    }
                     foreach(var pin in visiblePins){
                         var title=Controls<TextBlock>(pin).Single(t=>t.Text==AutomationProperties.GetName(pin));
                         var center=title.TranslatePoint(new Point(title.ActualWidth/2,0),pin).X;
