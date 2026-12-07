@@ -34,7 +34,7 @@ public partial class MainWindow
 
     void RefundFiles(A.BackupSnapshot source,string month,RefundBatch batch,IReadOnlyList<RefundBatch>? saved=null)
     {
-        CanvasArea.Children.Clear();PageTitle.Text=RefundTransfers;
+        CanvasArea.Children.Clear();SetSectionTitle(RefundTransfers);
         subpageBack=null;UpdateBackButton();
         saved??=store.Refunds().Where(b=>b.ArchiveId!="draft").ToArray();
         var picker=Choices(saved.Select(b=>string.Join(" · ",new[]{b.Date.ToString("yyyy/MM/dd"),b.Source,Arabic.Money(b.People.Sum(p=>(decimal)p.Amount))}.Where(v=>!string.IsNullOrWhiteSpace(v)))));

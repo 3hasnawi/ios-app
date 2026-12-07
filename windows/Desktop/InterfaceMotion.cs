@@ -1,7 +1,9 @@
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Media.Animation;
 
 namespace AnbarPayroll.Desktop;
@@ -26,6 +28,24 @@ public static class InterfaceMotion
     }
 
     internal static void Reveal(UIElement element) => Transition(element, .86, 1, 120);
+
+    internal static void RevealSectionTitle(TextBlock title)
+    {
+        if (!Enabled) {
+            title.RenderTransform = Transform.Identity;
+            title.BeginAnimation(UIElement.OpacityProperty, null);
+            return;
+        }
+        // The RTL header's local X axis points toward the physical left.
+        double from = title.FlowDirection == FlowDirection.RightToLeft ? -16 : 16;
+        var offset = new TranslateTransform();
+        title.RenderTransform = offset;
+        offset.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(from, 0, TimeSpan.FromMilliseconds(190)) {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+            FillBehavior = FillBehavior.Stop
+        });
+        Transition(title, .52, 1, 150);
+    }
 
     static void Transition(UIElement element, double from, double to, int milliseconds)
     {

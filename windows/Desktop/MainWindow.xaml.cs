@@ -278,6 +278,19 @@ public partial class MainWindow : Window
         bankPeriodId=null;
         if(page!=DirectoryName)ShowPage(page);
     }
+    void SetSectionTitle(string title)
+    {
+        if(PageTitle.Text==title)return;
+        PageTitle.Text=title;
+        if(PageTitle.IsVisible)InterfaceMotion.RevealSectionTitle(PageTitle);
+    }
+
+    void SectionTitleVisibilityChanged(object sender,DependencyPropertyChangedEventArgs e)
+    {
+        if(e.NewValue is true && sender is TextBlock title && title.Text.Length>0)
+            InterfaceMotion.RevealSectionTitle(title);
+    }
+
     void ShowPage(string name,Review? review=null,bool goingBack=false)
     {
         if(name==VarianceName){OpenExpenseVariance();return;}
@@ -291,7 +304,7 @@ public partial class MainWindow : Window
         else if(page!=name && !goingBack)pageHistory.Push(page);
         subpageBack=null;UpdateBackButton();
         query?.Cancel();generation++;debounce.Stop();page=name;
-        PageTitle.Text=name switch{AgencyPage when reportOwner!=null && Title is (AgencyPage or EmployeePage or HistoryPage)=>Title,AgencyPage=>DeductionsName,CurrentTransfers or DeferredTransfers=>TransfersName,DirectoryName=>DirectoryTitle,_=>name};CanvasArea.Children.Clear();grid=null;
+        SetSectionTitle(name switch{AgencyPage when reportOwner!=null && Title is (AgencyPage or EmployeePage or HistoryPage)=>Title,AgencyPage=>DeductionsName,CurrentTransfers or DeferredTransfers=>TransfersName,DirectoryName=>DirectoryTitle,_=>name});CanvasArea.Children.Clear();grid=null;
         bool fitViewport=name is "الرئيسية" or "الإعدادات" or AgencyPage;
         CanvasArea.MinWidth=fitViewport || name==FoodName?0:628;
         CanvasArea.MinHeight=fitViewport?0:400;

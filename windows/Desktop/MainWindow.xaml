@@ -5,6 +5,15 @@
   <ControlTemplate TargetType="Window"><AdornerDecorator><ContentPresenter/></AdornerDecorator></ControlTemplate>
 </Window.Template>
 <Window.Resources>
+  <Style x:Key="SectionTitleStyle" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="{DynamicResource UiFont21}"/>
+    <Setter Property="FontWeight" Value="Bold"/>
+    <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
+    <Setter Property="TextAlignment" Value="Left"/>
+    <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="Margin" Value="12,0"/>
+  </Style>
   <Style x:Key="HeaderNavigationButton" TargetType="Button">
     <Setter Property="FocusVisualStyle" Value="{StaticResource DeskKeyboardFocus}"/>
     <Setter Property="FontFamily" Value="{StaticResource FluentRegular}"/>
@@ -132,8 +141,11 @@
 <Border Background="{DynamicResource DeskPaper}" BorderBrush="{DynamicResource DeskLine}" BorderThickness="0,0,0,1" Padding="8,0"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="40"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
 <Button x:Name="BackButton" Style="{StaticResource HeaderNavigationButton}" Content="{x:Static local:FluentIcons.ChevronRight}"
         Click="BackClick" IsEnabled="False" ToolTip="الرجوع (Backspace أو Esc)" AutomationProperties.Name="الرجوع"/>
-<TextBlock Foreground="{DynamicResource DeskInk}" x:Name="PageTitle" Grid.Column="1" FontWeight="Bold" FontSize="{DynamicResource UiFont19}" TextAlignment="Left" Margin="12,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-<TextBlock Grid.Column="1" Text="البحث الشامل" Visibility="{Binding Visibility, ElementName=SearchLayer}" FontWeight="Bold" FontSize="{DynamicResource UiFont19}" HorizontalAlignment="Left" Margin="12,0" VerticalAlignment="Center"/>
+<Grid Grid.Column="1" ClipToBounds="True">
+  <TextBlock x:Name="PageTitle" Style="{StaticResource SectionTitleStyle}" IsVisibleChanged="SectionTitleVisibilityChanged"/>
+  <TextBlock Text="البحث الشامل" Style="{StaticResource SectionTitleStyle}" Visibility="{Binding Visibility, ElementName=SearchLayer}"
+             IsVisibleChanged="SectionTitleVisibilityChanged"/>
+</Grid>
 <StackPanel x:Name="PeriodTools" Grid.Column="2" HorizontalAlignment="Right" Orientation="Horizontal" VerticalAlignment="Center"><Grid Width="188">
   <Border x:Name="LedgerPeriodHeader" Height="40" VerticalAlignment="Center" Visibility="Collapsed"
           Background="{DynamicResource DeskSoft}" BorderBrush="{DynamicResource DeskLine}" BorderThickness="1" CornerRadius="7" Padding="10,0">

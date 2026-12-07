@@ -371,7 +371,7 @@ public partial class MainWindow
         void ShowSummary()
         {
             content.Content=dock;
-            PageTitle.Text=FoodName;
+            SetSectionTitle(FoodName);
             subpageBack=null;
             UpdateBackButton();
         }
@@ -421,7 +421,7 @@ public partial class MainWindow
             picker.SelectionChanged+=(_,_)=>SelectAmount();
             SelectAmount();
             content.Content=detail;
-            PageTitle.Text="منتسبو عقد الإطعام";
+            SetSectionTitle("منتسبو عقد الإطعام");
             SetSubpageBack(ShowSummary);
         }
         var sourceRows=rows;

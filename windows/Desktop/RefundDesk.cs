@@ -8,7 +8,7 @@ public partial class MainWindow
 {
     void RefundDesk(A.BackupSnapshot source,string month,RefundBatch? editing=null,bool hasHistory=true)
     {
-        TransferActions.Children.Clear();CanvasArea.Children.Clear();PageTitle.Text="إعادة المبالغ";var revision=Path.GetDirectoryName(source.SourcePath);
+        TransferActions.Children.Clear();CanvasArea.Children.Clear();SetSectionTitle("إعادة المبالغ");var revision=Path.GetDirectoryName(source.SourcePath);
         var pay=A.TransferPreparation.Payer(source);var rows=editing?.People.ToList()??[];
         var id=editing?.Id??Guid.NewGuid().ToString().ToUpperInvariant();
         var styles=new Dictionary<bool,A.GroupLetterSettings>();
@@ -71,7 +71,7 @@ public partial class MainWindow
                 if(editing?.ArchiveId is null or "draft" && rows.Any(row=>row.Month!=p.Month))throw new InvalidDataException("اختر منتسباً من شهر المسودة.");
                 rows.Add(p with{Amount=Value()});Redraw();searchBox.Clear();amounts.Clear();searchBox.Focus();
             }),FluentIcons.Add);
-        PageTitle.Text=editing?.ArchiveId is null or "draft"?"دفعة جديدة":"تعديل الدفعة";
+        SetSectionTitle(editing?.ArchiveId is null or "draft"?"دفعة جديدة":"تعديل الدفعة");
         if(hasHistory)SetSubpageBack(()=>{if(editing?.ArchiveId is null or "draft")ShowPage(RefundTransfers);else RefundFiles(source,month,editing);});
         var head=Column(
             FilterBar(("ابحث في رواتب "+month,searchBox,1),("المنتسب",results,1.2),("المبلغ",amounts,.75),("",add,0)),

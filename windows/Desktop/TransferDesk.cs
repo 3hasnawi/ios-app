@@ -103,7 +103,7 @@ public partial class MainWindow
 
     void TransferDesk(A.BackupSnapshot s,string month,bool held,ContractBatch? batch,A.TransferSnapshot plan,ContractBatch? proposal,string? issue,IReadOnlyList<Store.CancelledContract> cancelled)
     {
-        PageTitle.Text=TransfersName;
+        SetSectionTitle(TransfersName);
         var route=held?DeferredTransfers:CurrentTransfers;
         var head=Column();
         var dock=new DockPanel();
