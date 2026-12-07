@@ -44,7 +44,9 @@ public static class InterfaceMotion
         void Update()
         {
             app.Resources[SystemParameters.MenuPopupAnimationKey] = Enabled && SystemParameters.MenuAnimation ? PopupAnimation.Fade : PopupAnimation.None;
-            app.Resources["DeskPopupAnimation"] = Enabled && SystemParameters.ComboBoxAnimation ? PopupAnimation.Fade : PopupAnimation.None;
+            bool animateChoices = Enabled && SystemParameters.ComboBoxAnimation;
+            app.Resources["DeskPopupAnimation"] = animateChoices ? PopupAnimation.Fade : PopupAnimation.None;
+            app.Resources["DeskMonthPopupAnimation"] = animateChoices ? PopupAnimation.Slide : PopupAnimation.None;
             foreach (Window window in app.Windows) ConfigureFrame(window);
         }
         Update();

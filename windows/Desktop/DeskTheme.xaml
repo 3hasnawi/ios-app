@@ -182,6 +182,33 @@
       </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
+  <Style x:Key="WorkingMonthOption" TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
+    <Setter Property="Padding" Value="9,4"/>
+    <Setter Property="MinHeight" Value="34"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem">
+      <Border x:Name="MonthRow" Margin="0,1" Padding="{TemplateBinding Padding}" CornerRadius="6" Background="Transparent">
+        <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <ContentPresenter VerticalAlignment="Center" ContentSource="Content"/>
+          <local:CenteredIcon x:Name="SelectedMark" Grid.Column="1" Visibility="Hidden" Margin="7,0,0,0"
+                              VerticalAlignment="Center" FontFamily="{StaticResource FluentRegular}" FontSize="14"
+                              Text="{x:Static local:FluentIcons.Checkmark}"/>
+        </Grid>
+      </Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsHighlighted" Value="True">
+          <Setter TargetName="MonthRow" Property="Background" Value="{DynamicResource DeskSelected}"/>
+          <Setter Property="Foreground" Value="{DynamicResource DeskSelectedText}"/>
+        </Trigger>
+        <Trigger Property="IsSelected" Value="True">
+          <Setter TargetName="MonthRow" Property="Background" Value="{DynamicResource DeskPrimaryFill}"/>
+          <Setter TargetName="SelectedMark" Property="Visibility" Value="Visible"/>
+          <Setter Property="Foreground" Value="{DynamicResource DeskPrimaryText}"/>
+          <Setter Property="FontWeight" Value="SemiBold"/>
+        </Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
   <ControlTemplate x:Key="ChoiceField" TargetType="ComboBox">
     <Grid>
       <Border x:Name="Surface" Style="{StaticResource FieldSurface}" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"/>
@@ -209,7 +236,7 @@
         <local:CenteredIcon x:Name="DropDownChevron" Grid.Column="2" IsHitTestVisible="False" Text="{x:Static local:FluentIcons.ChevronDown}" FontFamily="{StaticResource FluentRegular}" FontSize="11" Margin="7,0,0,0" VerticalAlignment="Center"/>
       </Grid>
       <Popup x:Name="PART_Popup" Placement="Bottom" PopupAnimation="{DynamicResource DeskPopupAnimation}" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False">
-        <Border Style="{StaticResource FieldSurface}" Background="{DynamicResource DeskSoft}"
+        <Border x:Name="ChoicePopupSurface" Style="{StaticResource FieldSurface}" Background="{DynamicResource DeskSoft}"
                 MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" MaxHeight="{TemplateBinding MaxDropDownHeight}" Padding="5">
           <ScrollViewer VerticalScrollBarVisibility="Auto" CanContentScroll="True"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/></ScrollViewer>
         </Border>
@@ -217,12 +244,21 @@
     </Grid>
     <ControlTemplate.Triggers>
       <Trigger Property="Tag" Value="WorkingMonth">
+        <Setter TargetName="PART_Popup" Property="PopupAnimation" Value="{DynamicResource DeskMonthPopupAnimation}"/>
+        <Setter TargetName="PART_Popup" Property="VerticalOffset" Value="3"/>
+        <Setter TargetName="ChoicePopupSurface" Property="BorderBrush" Value="{DynamicResource DeskMonthOutline}"/>
+        <Setter TargetName="ChoicePopupSurface" Property="Background" Value="{DynamicResource DeskPaper}"/>
+        <Setter TargetName="ChoicePopupSurface" Property="CornerRadius" Value="10"/>
         <Setter TargetName="MonthRim" Property="Visibility" Value="Visible"/>
         <Setter TargetName="CalendarIcon" Property="Visibility" Value="Visible"/>
         <Setter TargetName="CalendarIcon" Property="Foreground" Value="{DynamicResource DeskAmountText}"/>
         <Setter TargetName="CalendarIcon" Property="FontSize" Value="17"/>
         <Setter TargetName="SelectedContent" Property="TextElement.FontWeight" Value="SemiBold"/>
       </Trigger>
+      <MultiTrigger>
+        <MultiTrigger.Conditions><Condition Property="Tag" Value="WorkingMonth"/><Condition Property="IsDropDownOpen" Value="True"/></MultiTrigger.Conditions>
+        <Setter TargetName="DropDownChevron" Property="Text" Value="{x:Static local:FluentIcons.ChevronUp}"/>
+      </MultiTrigger>
       <MultiTrigger><MultiTrigger.Conditions><Condition Property="Tag" Value="WorkingMonth"/><Condition Property="SelectedIndex" Value="-1"/></MultiTrigger.Conditions><Setter TargetName="MonthHint" Property="Visibility" Value="Visible"/></MultiTrigger>
       <Trigger Property="IsEditable" Value="True">
         <Setter Property="IsTabStop" Value="False"/><Setter TargetName="PART_EditableTextBox" Property="Visibility" Value="Visible"/>

@@ -142,7 +142,8 @@
       <local:DisplayText x:Name="LedgerPeriodText" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="{DynamicResource UiFont16}"/>
     </StackPanel>
   </Border>
-  <ComboBox x:Name="Period" Tag="WorkingMonth" ItemTemplate="{StaticResource DisplayNumberItem}" Height="40" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+  <ComboBox x:Name="Period" Tag="WorkingMonth" ItemTemplate="{StaticResource DisplayNumberItem}"
+            ItemContainerStyle="{StaticResource WorkingMonthOption}" MaxDropDownHeight="296" Height="40" HorizontalAlignment="Stretch" VerticalAlignment="Center"
             Background="{DynamicResource DeskMonthFill}" BorderBrush="{DynamicResource DeskMonthOutline}"
             ToolTip="شهر العمل" AutomationProperties.Name="شهر العمل" SelectionChanged="PeriodChanged"/>
 </Grid></StackPanel></Grid></Border>
