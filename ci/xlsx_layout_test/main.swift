@@ -66,7 +66,10 @@ precondition(compactXML.contains("SUM(D4:D5)") && compactXML.contains("<v>255000
 precondition(XLSXWriter.styles.contains("<cellXfs count=\"22\">"))
 var agencyList = compact
 agencyList.executionHeading = ("قائمة استقطاعات جهة تجريبية", "تشرين الثاني ٢٠٢٦", 2)
+agencyList.rows[0][4] = "إضبارة ٣٤ في ١٢ / ٥ / ٢٠٢٦"
 let agencyXML = XLSXWriter.worksheet(agencyList.fitted())
+precondition(agencyXML.contains("قيادة شرطة محافظة الانبار / قسم الحسابات") && agencyXML.contains("<row r=\"1\" ht=\"15\""))
+precondition(agencyXML.contains("<row r=\"4\" ht=\"15\"") && agencyXML.contains("<row r=\"5\" ht=\"15\""))
 precondition(agencyXML.contains("A2:D2") && agencyXML.contains("تشرين الثاني ٢٠٢٦") && !agencyXML.contains(compact.title))
 precondition(agencyXML.contains("مجموع الاستقطاعات") && agencyXML.contains("2 قيود") && agencyXML.contains("SUM(D4:D5)"))
 print("Deduction Excel fields share bold 11.5 styles, 20-point rows and unchanged numerical totals")

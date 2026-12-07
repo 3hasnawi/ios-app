@@ -160,7 +160,7 @@ nonisolated enum XLSXWriter {
               sheet.columns.allSatisfy({ $0.width.isFinite && $0.width > 0 }),
               sheet.amounts.allSatisfy({ $0.isFinite && abs($0) <= limit }),
               (!sheet.showTotal && !sheet.workbookNumbers.isEmpty) || (sheet.total.isFinite && abs(sheet.total) <= limit && sheet.amounts.reduce(0, { $0 + abs($1) }) <= limit),
-              sheet.rows.allSatisfy({ row in row.allSatisfy({ $0.utf16.count <= 32_767 }) && rowHeight(row, columns: outputColumns, compact: sheet.deductionList) <= 409 }) else {
+              sheet.rows.allSatisfy({ row in row.allSatisfy({ $0.utf16.count <= 32_767 }) && rowHeight(row, columns: outputColumns, compact: sheet.deductionList, executionList: sheet.executionHeading != nil) <= 409 }) else {
             throw NSError(domain: "XLSXWriter", code: 1, userInfo: [NSLocalizedDescriptionKey: tr("تعذّر إنشاء Excel كاملاً: راجع المبالغ أو طول أحد الصفوف قبل التصدير.", "Could not create a complete Excel report. Check amounts and row lengths before exporting.")])
         }
     }
@@ -275,13 +275,14 @@ nonisolated enum XLSXWriter {
         return String(value)
     }
 
-    static func rowHeight(_ row: [String], columns: [ReportSheet.Column], compact: Bool = false) -> Int {
+    static func rowHeight(_ row: [String], columns: [ReportSheet.Column], compact: Bool = false, executionList: Bool = false) -> Int {
         let lineCount = columns.enumerated().filter { $0.element.kind == .text }.map { index, column in
-            let width = max(1, column.width - 5)
+            let width = max(1, column.width - (executionList ? 2 : 5))
             return row[index].split(separator: "\n", omittingEmptySubsequences: false).reduce(0) { count, part in
                 count + max(1, Int(ceil(Double(part.count) * 1.15 / width)))
             }
         }.max() ?? 1
+        if executionList && lineCount <= 1 { return 15 }
         return max(compact ? 20 : 24, lineCount * 16 + (compact ? 4 : 6))
     }
 
@@ -305,7 +306,8 @@ nonisolated enum XLSXWriter {
         let summary = execution != nil && sheet.columns.count == 4
         let columns = workbookColumns(sheet)
         var merges = ["A1:\(last)1"]
-        var rows = "<row r=\"1\" ht=\"24\" customHeight=\"1\">" + textCell("A1", sheet.header, style: execution == nil ? 1 : ExecutionStyle.organization.rawValue) + "</row>"
+        let organization = execution == nil ? sheet.header : "قيادة شرطة محافظة الانبار / قسم الحسابات"
+        var rows = "<row r=\"1\" ht=\"\(execution == nil ? 24 : 15)\" customHeight=\"1\">" + textCell("A1", organization, style: execution == nil ? 1 : ExecutionStyle.organization.rawValue) + "</row>"
         if let heading = execution {
             let titleWidth = columns.dropLast().reduce(0) { $0 + $1.width }
             let monthWidth = columns.last!.width
@@ -373,7 +375,7 @@ nonisolated enum XLSXWriter {
                     cells += textCell(ref, values[c], style: style)
                 }
             }
-            let height = rowHeight(values, columns: columns, compact: sheet.deductionList)
+            let height = rowHeight(values, columns: columns, compact: sheet.deductionList, executionList: execution != nil)
             rows += "<row r=\"\(r)\" ht=\"\(height)\" customHeight=\"1\">\(cells)</row>"
         }
         // سطر المجموع: "المجموع" في الأعمدة قبل المبلغ، والمبلغ بمعادلة SUM.

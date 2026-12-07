@@ -215,11 +215,12 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
             void Heading(int row,string title){w.Range(row,1,row,width).Merge().FirstCell().SetValue(title);}
             var month=s.ExecutionMonth;
             bool execution=month!=null, summary=execution && width==4;
-            Heading(1,Header);
+            Heading(1,execution?"قيادة شرطة محافظة الانبار / قسم الحسابات":Header);
             if(execution){
-                w.Range(2,1,2,width-1).Merge().FirstCell().SetValue(summary?"خلاصة استقطاعات جهات التنفيذ":"قائمة استقطاعات "+s.Name);
+                w.Row(1).Height=15;
+                var title=summary?"خلاصة استقطاعات جهات التنفيذ":"قائمة استقطاعات "+s.Name;
+                w.Range(2,1,2,width-1).Merge().FirstCell().SetValue(GroupBookTitle==null?title:GroupBookTitle+" · "+title);
                 w.Cell(2,width).SetValue(month!);
-                if(GroupBookTitle!=null)w.Cell(1,1).SetValue(Header+" · "+GroupBookTitle);
             }else Heading(2,s.Title);
             int head=3;
             if(s.Annual){Heading(3,Person+"　"+Rank+"　"+Agency);Heading(4,"رقم وتاريخ الإضبارة　"+Reference);head=5;}
@@ -268,8 +269,8 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
                 for(int r=head+1;r<row;r++){
                     if((r-head)%2==0)w.Range(r,1,r,width).Style.Fill.BackgroundColor=XLColor.FromHtml("#F6F8F7");
                     var values=s.Rows[r-head-1];
-                    var lines=values.Select((v,c)=>v is string t?t.Split('\n').Sum(part=>Math.Max(1,(int)Math.Ceiling(part.Length*1.15/(widths[c]-5)))):1).Max();
-                    w.Row(r).Height=Math.Max(20,16*lines+4);
+                    var lines=values.Select((v,c)=>v is string t?t.Split('\n').Sum(part=>Math.Max(1,(int)Math.Ceiling(part.Length*1.15/(widths[c]-2)))):1).Max();
+                    w.Row(r).Height=lines<=1?15:16*lines+4;
                 }
                 var totals=w.Range(row,1,row,width);
                 totals.Style.Fill.BackgroundColor=XLColor.FromHtml("#DFEBE4");
