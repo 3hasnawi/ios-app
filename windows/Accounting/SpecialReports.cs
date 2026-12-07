@@ -171,7 +171,7 @@ public static class FoodContractReport
         public string PayrollNotes { get; } = string.Join("، ", People.Select(p => p.Note).Where(n => n.Length > 0)
             .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
     }
-    private static readonly string[] Headers = ["ت", "عدد المشتركين", "مبلغ الاستقطاع", "المجموع", "ملاحظات"];
+    private static readonly string[] Headers = ["ت", "عدد المشتركين", "مبلغ الاستقطاع", "المجموع", "ملاحظات التسوية"];
     private enum NoteColumn { Other, Settlement, SecondDeductionName }
     public sealed record Split(decimal Total)
     {
@@ -267,24 +267,26 @@ public static class FoodContractReport
             xml.Append($"<row r=\"{r}\"><c r=\"A{r}\" s=\"3\"><v>{i + 1}</v></c><c r=\"B{r}\" s=\"4\"><v>{rows[i].Count}</v></c><c r=\"C{r}\" s=\"4\"><v>{XlsxReport.Number(rows[i].Amount)}</v></c><c r=\"D{r}\" s=\"4\"><f>B{r}*C{r}</f><v>{XlsxReport.Number(rows[i].Total)}</v></c>{XlsxReport.Text($"E{r}", rows[i].Notes, 9)}</row>");
         }
         var last = rows.Count + 2; var tr = last + 1;
-        xml.Append($"<row r=\"{tr}\" ht=\"26\" customHeight=\"1\">{XlsxReport.Text($"A{tr}", "الإجمالي", 5)}<c r=\"B{tr}\" s=\"6\"><f>SUM(B3:B{last})</f><v>{count}</v></c><c r=\"C{tr}\" s=\"3\"/><c r=\"D{tr}\" s=\"6\"><f>SUM(D3:D{last})</f><v>{XlsxReport.Number(total)}</v></c></row>");
+        xml.Append($"<row r=\"{tr}\" ht=\"20\" customHeight=\"1\"><c r=\"A{tr}\" s=\"6\"/><c r=\"B{tr}\" s=\"6\"><f>SUM(B3:B{last})</f><v>{count}</v></c>{XlsxReport.Text($"C{tr}", "الإجمالي", 5)}<c r=\"D{tr}\" s=\"6\"><f>SUM(D3:D{last})</f><v>{XlsxReport.Number(total)}</v></c><c r=\"E{tr}\" s=\"6\"/></row>");
         var h = tr + 2;
-        xml.Append($"<row r=\"{h}\" ht=\"24\" customHeight=\"1\">{XlsxReport.Text($"B{h}", "احتساب حصة الشركة", 2)}<c r=\"C{h}\" s=\"2\"/></row>");
-        xml.Append($"<row r=\"{h + 1}\" ht=\"22\" customHeight=\"1\">{XlsxReport.Text($"B{h + 1}", "البيان", 2)}{XlsxReport.Text($"C{h + 1}", "المبلغ", 2)}</row>");
+        var merges = new List<string> { "A1:E1", $"A{h}:E{h}", $"A{h+1}:D{h+1}" };
+        xml.Append($"<row r=\"{h}\" ht=\"24\" customHeight=\"1\">{XlsxReport.Text($"A{h}", "احتساب حصة الشركة", 2)}<c r=\"C{h}\" s=\"2\"/></row>");
+        xml.Append($"<row r=\"{h + 1}\" ht=\"20\" customHeight=\"1\">{XlsxReport.Text($"A{h + 1}", "البيان", 2)}{XlsxReport.Text($"E{h + 1}", "المبلغ", 2)}</row>");
         var first = h + 2;
-        var formulas = new (string Formula, decimal Value)[] { ($"D{tr}", split.Total), ($"ROUND(C{first}*{FundRate.ToString(CultureInfo.InvariantCulture)},0)", split.Fund), ($"C{first}-C{first + 1}", split.AfterFund),
-            ($"ROUND(C{first + 2}*{TaxRate.ToString(CultureInfo.InvariantCulture)},0)", split.Tax), ($"C{first + 2}-C{first + 3}", split.Company) };
+        var formulas = new (string Formula, decimal Value)[] { ($"D{tr}", split.Total), ($"ROUND(E{first}*{FundRate.ToString(CultureInfo.InvariantCulture)},0)", split.Fund), ($"E{first}-E{first + 1}", split.AfterFund),
+            ($"ROUND(E{first + 2}*{TaxRate.ToString(CultureInfo.InvariantCulture)},0)", split.Tax), ($"E{first + 2}-E{first + 3}", split.Company) };
         for (int i = 0; i < formulas.Length; i++)
         {
             var r = first + i;
-            xml.Append($"<row r=\"{r}\" ht=\"22\" customHeight=\"1\">{XlsxReport.Text($"B{r}", SplitLabels[i], 7)}<c r=\"C{r}\" s=\"{(i == 4 ? 8 : 4)}\"><f>{formulas[i].Formula}</f><v>{XlsxReport.Number(formulas[i].Value)}</v></c></row>");
+            merges.Add($"A{r}:D{r}");
+            xml.Append($"<row r=\"{r}\" ht=\"20\" customHeight=\"1\">{XlsxReport.Text($"A{r}", SplitLabels[i], i == 4 ? 8 : 7)}<c r=\"E{r}\" s=\"{(i == 4 ? 8 : 4)}\"><f>{formulas[i].Formula}</f><v>{XlsxReport.Number(formulas[i].Value)}</v></c></row>");
         }
         if (!string.IsNullOrWhiteSpace(leaveNote))
         {
             var r = first + formulas.Length;
-            xml.Append($"<row r=\"{r}\">{XlsxReport.Text($"B{r}", leaveNote, 10)}</row>");
+            xml.Append($"<row r=\"{r}\">{XlsxReport.Text($"E{r}", leaveNote, 10)}</row>");
         }
-        var sheet = SpecialXlsx.Sheet(xml.ToString(), [7, 32, 22, 22, 49], ["A1:E1", $"B{h}:C{h}"], frozen: null, tab: null, autoFilter: null);
+        var sheet = SpecialXlsx.Sheet(xml.ToString(), [5, 13, 15, 21, 62], merges.ToArray(), frozen: null, tab: null, autoFilter: null, bottomMargin: 2.5);
         return XlsxReport.Package([("الكشف", sheet)], Styles(leaveSize), null);
     }
     private static string Styles(int leaveSize) => "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><numFmts count=\"1\"><numFmt numFmtId=\"164\" formatCode=\"#,##0\"/></numFmts>" +
@@ -307,16 +309,18 @@ public static class FoodContractReport
     public static byte[] Pdf(IReadOnlyList<Row> rows, string header, string month, ReportAssets assets, DateTime stamp, string leaveNote = DefaultLeaveNote, int leaveSize = DefaultLeaveSize)
     {
         using var canvas = new ReportCanvas(assets, stamp);
-        const float margin = 40, rowH = 28, pageH = 842; float width = 595 - margin * 2;
-        float[] ratios = [31, 77, 88, 92, 227]; var widths = ratios.Select(r => r / ratios.Sum() * width).ToArray();
+        const float margin = 40, rowH = 21, pageH = 842; float width = 595 - margin * 2;
+        float[] ratios = [4, 11, 13, 18, 54]; var widths = ratios.Select(r => r / ratios.Sum() * width).ToArray();
         var xs = new float[widths.Length]; var x = 595 - margin; for (int i = 0; i < widths.Length; i++) { x -= widths[i]; xs[i] = x; }
-        SKColor gray = new(232, 239, 235), accent = new(229, 238, 232), lineColor = new(163, 169, 164);
+        SKColor gray = new(232, 239, 235), accent = new(229, 238, 232), lineColor = new(82, 103, 100);
         using var bold = canvas.Paint(12, true); using var titlePaint = canvas.Paint(25, true); using var label = canvas.Paint(15, true);
         using var small = canvas.Paint(10.5f, true);
         var count = rows.Sum(r => r.Count); var total = rows.Sum(r => r.Total); var split = new Split(total);
-        const float limit = pageH - margin, top = margin + 120 + rowH + 8;
+        // Keep 55 mm of clear paper above the printed footer.
+        const float limit = pageH - margin - 156, sectionTop = margin + 120;
+        const float headerHeight = 30, top = sectionTop + rowH + headerHeight;
         using var notePaint = canvas.Paint(12, true);
-        const float lineHeight = 19;
+        const float lineHeight = 17;
         var blocks = new List<(int Index, bool First, List<string> Lines, int Start, int Count, float Height, int Page)>();
         int pages = 1;
         float position = top;
@@ -335,16 +339,15 @@ public static class FoodContractReport
             } while (start < lines.Count);
         }
         if (position + rowH > limit) { pages++; position = top; }
-        var splitWidth = width * .68f;
+        var splitWidth = width;
         using var footerPaint = canvas.Paint(leaveSize, true);
         var footerHeight = MathF.Ceiling(footerPaint.FontSpacing);
         var footerLines = string.IsNullOrWhiteSpace(leaveNote) ? new List<string>() :
             leaveNote.Trim().ReplaceLineEndings("\n").Split('\n').SelectMany(line => canvas.Lines(footerPaint, line, splitWidth - 8)).ToList();
-        float required = rowH * 6 + (footerLines.Count == 0 ? 0 : 8 + footerHeight);
-        const float sectionTop = margin + 120;
+        float required = rowH * 7 + (footerLines.Count == 0 ? 0 : 8 + footerHeight);
         position += rowH + 15;
         if (position + required > limit) { pages++; position = sectionTop; }
-        position += rowH * 6 + 8;
+        position += rowH * 7 + 8;
         foreach (var _ in footerLines)
         {
             if (position + footerHeight > limit) { pages++; position = sectionTop; }
@@ -358,7 +361,7 @@ public static class FoodContractReport
         {
             var r = SKRect.Create(xs[c], y, widths[c], height);
             if (fill is { } color) canvas.Fill(r, color);
-            Rule(r);
+            canvas.Stroke(r, lineColor, .65f);
             return r;
         }
         void NewPage(bool table = true)
@@ -372,10 +375,23 @@ public static class FoodContractReport
             Rule(SKRect.Create(margin, margin + 42, width, 1));
             canvas.Text(titlePaint, "كشف عقد الإطعام", margin, 595 - margin, margin + 80, ReportCanvas.Align.Right);
             canvas.Text(bold, "شركة عراق الجوال · المبالغ بالدينار العراقي", margin, 595 - margin, margin + 108, ReportCanvas.Align.Right);
-            y = margin + 120;
+            y = sectionTop;
             if (!table) return;
+            Draw(label, "استقطاعات المشتركين", SKRect.Create(margin, y, width, rowH), ReportCanvas.Align.Right);
+            y += rowH;
             for (int c = 0; c < Headers.Length; c++)
-                Draw(bold, Headers[c], Cell(c, gray, rowH + 8), c == 4 ? ReportCanvas.Align.Right : ReportCanvas.Align.Center);
+            {
+                var rect = Cell(c, gray, headerHeight);
+                if (c is 1 or 2)
+                {
+                    var words = Headers[c].Split(' ');
+                    var half = SKRect.Create(rect.Left, rect.Top, rect.Width, rect.Height / 2);
+                    Draw(small, words[0], half);
+                    half.Offset(0, half.Height);
+                    Draw(small, words[1], half);
+                }
+                else Draw(bold, Headers[c], rect, c == 4 ? ReportCanvas.Align.Right : ReportCanvas.Align.Center);
+            }
             y = top;
         }
         NewPage();
@@ -396,22 +412,31 @@ public static class FoodContractReport
             y += block.Height;
         }
         if (y + rowH > limit) NewPage();
-        Cell(4, gray); Draw(small, "الكلي", Cell(0, gray)); Draw(bold, SpecialXlsx.EasternNumber(count), Cell(1, gray));
-        Cell(2, gray); Draw(bold, SpecialXlsx.EasternNumber(total), Cell(3, gray));
+        Cell(4, accent);
+        var totalCaption = SKRect.Create(xs[1], y, widths[0] + widths[1], rowH);
+        canvas.Fill(totalCaption, accent);
+        canvas.Stroke(totalCaption, lineColor, .65f);
+        Draw(small, "الإجمالي · " + SpecialXlsx.EasternNumber(count), totalCaption);
+        Draw(small, "مجموع الاستقطاع", Cell(2, accent)); Draw(bold, SpecialXlsx.EasternNumber(total), Cell(3, accent));
         y += rowH + 15;
         if (y + required > limit) NewPage(false);
         var left = 595 - margin - splitWidth;
         Draw(label, "احتساب حصة الشركة", SKRect.Create(left, y, splitWidth, rowH), ReportCanvas.Align.Right);
         decimal[] figures = [split.Total, split.Fund, split.AfterFund, split.Tax, split.Company];
-        for (int i = 0; i < figures.Length; i++)
+        void SplitRow(string caption, string value, SKColor? fill = null)
         {
             y += rowH;
-            var rect = SKRect.Create(left, y, splitWidth, rowH);
-            if (i == 4) { canvas.Fill(rect, accent); Rule(SKRect.Create(left, y, splitWidth, 1)); }
-            Rule(rect);
-            Draw(bold, SplitLabels[i], SKRect.Create(left + splitWidth * .37f, y, splitWidth * .63f, rowH), ReportCanvas.Align.Right);
-            Draw(bold, SpecialXlsx.EasternNumber(figures[i]), SKRect.Create(left, y, splitWidth * .37f, rowH), ReportCanvas.Align.Left);
+            var amount = SKRect.Create(left, y, splitWidth * .38f, rowH);
+            var description = SKRect.Create(amount.Right, y, splitWidth - amount.Width, rowH);
+            if (fill is { } color) canvas.Fill(SKRect.Create(left, y, splitWidth, rowH), color);
+            canvas.Stroke(description, lineColor, .65f);
+            canvas.Stroke(amount, lineColor, .65f);
+            Draw(bold, caption, description, ReportCanvas.Align.Right);
+            Draw(bold, value, amount, ReportCanvas.Align.Left);
         }
+        SplitRow("البيان", "المبلغ (د.ع)", gray);
+        for (int i = 0; i < figures.Length; i++)
+            SplitRow(SplitLabels[i], SpecialXlsx.EasternNumber(figures[i]), i == 4 ? accent : null);
         y += rowH + 8;
         foreach (var line in footerLines)
         {
@@ -592,7 +617,7 @@ internal static class SpecialXlsx
     /// أرقام هندية بفاصل الآلاف العربي، كما في الكشوف الخاصة.
     internal static string EasternNumber(decimal value) => ReportSheet.Eastern(value.ToString("#,0.##", CultureInfo.GetCultureInfo("en-US"))).Replace(',', '٬').Replace('.', '٫');
     internal static string EasternNumber(int value) => EasternNumber((decimal)value);
-    internal static string Sheet(string rows, double[] widths, string[] merges, int? frozen, string? tab, string? autoFilter)
+    internal static string Sheet(string rows, double[] widths, string[] merges, int? frozen, string? tab, string? autoFilter, double bottomMargin = .6)
     {
         var cols = string.Concat(widths.Select((w, i) => $"<col min=\"{i + 1}\" max=\"{i + 1}\" width=\"{w.ToString(CultureInfo.InvariantCulture)}\" customWidth=\"1\"/>"));
         var view = frozen is { } f ? $"<sheetView rightToLeft=\"true\" workbookViewId=\"0\"><pane ySplit=\"{f}\" topLeftCell=\"A{f + 1}\" activePane=\"bottomLeft\" state=\"frozen\"/><selection pane=\"bottomLeft\" activeCell=\"A{f + 1}\" sqref=\"A{f + 1}\"/></sheetView>" : "<sheetView rightToLeft=\"true\" workbookViewId=\"0\"/>";
@@ -600,6 +625,6 @@ internal static class SpecialXlsx
             $"<sheetPr>{(tab is null ? "" : $"<tabColor rgb=\"{tab}\"/>")}<pageSetUpPr fitToPage=\"1\"/></sheetPr><sheetViews>{view}</sheetViews><sheetFormatPr defaultRowHeight=\"20\"/><cols>{cols}</cols><sheetData>{rows}</sheetData>" +
             (autoFilter is null ? "" : $"<autoFilter ref=\"{autoFilter}\"/>") +
             $"<mergeCells count=\"{merges.Length}\">{string.Concat(merges.Select(m => $"<mergeCell ref=\"{m}\"/>"))}</mergeCells>" +
-            "<printOptions horizontalCentered=\"1\"/><pageMargins left=\"0.5\" right=\"0.5\" top=\"0.6\" bottom=\"0.6\" header=\"0.3\" footer=\"0.3\"/><pageSetup paperSize=\"9\" orientation=\"portrait\" fitToWidth=\"1\" fitToHeight=\"0\"/></worksheet>";
+            $"<printOptions horizontalCentered=\"1\"/><pageMargins left=\"0.5\" right=\"0.5\" top=\"0.6\" bottom=\"{bottomMargin.ToString(CultureInfo.InvariantCulture)}\" header=\"0.3\" footer=\"0.3\"/><pageSetup paperSize=\"9\" orientation=\"portrait\" fitToWidth=\"1\" fitToHeight=\"0\"/></worksheet>";
     }
 }

@@ -76,7 +76,13 @@ static class FoodContractChecks
         using var zip = new ZipArchive(new MemoryStream(A.FoodContractReport.Excel(groups, month)));
         using var input = zip.GetEntry("xl/worksheets/sheet1.xml")!.Open();
         var cells = XDocument.Load(input).Descendants().Where(c => c.Name.LocalName == "c").ToDictionary(c => (string)c.Attribute("r")!);
-        if (cells["E2"].Value != "ملاحظات" || cells["E3"].Value != first.Notes || cells["D3"].Elements().Single(e => e.Name.LocalName == "f").Value != "B3*C3" ||
+        var firstShare = groups.Count + 7;
+        var shareFormulas = new[] { $"D{groups.Count + 3}", $"ROUND(E{firstShare}*0.03,0)",
+            $"E{firstShare}-E{firstShare + 1}", $"ROUND(E{firstShare + 2}*0.018,0)", $"E{firstShare + 2}-E{firstShare + 3}" };
+        for (int i = 0; i < shareFormulas.Length; i++)
+            if (cells[$"E{firstShare+i}"].Elements().Single(e => e.Name.LocalName == "f").Value != shareFormulas[i])
+                throw new Exception("Company share formula does not match the compact worksheet layout");
+        if (cells["E2"].Value != "ملاحظات التسوية" || cells["E3"].Value != first.Notes || cells["D3"].Elements().Single(e => e.Name.LocalName == "f").Value != "B3*C3" ||
             cells["D3"].Elements().Single(e => e.Name.LocalName == "v").Value != "210000")
             throw new Exception("Food contract workbook notes or numeric total mismatch");
     }

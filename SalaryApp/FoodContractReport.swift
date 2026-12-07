@@ -55,7 +55,7 @@ nonisolated enum FoodContractReport {
             }
         }
     }
-    static let headers = ["ت", "عدد المشتركين", "مبلغ الاستقطاع", "المجموع", "ملاحظات"]
+    static let headers = ["ت", "عدد المشتركين", "مبلغ الاستقطاع", "المجموع", "ملاحظات التسوية"]
 
     static func title(month: String) -> String {
         let header = UserDefaults.standard.string(forKey: ReportSheet.headerKey) ?? ReportSheet.defaultHeader
@@ -90,32 +90,34 @@ nonisolated enum FoodContractReport {
         }
         let last = rows.count + 2
         let tr = last + 1
-        xml += "<row r=\"\(tr)\" ht=\"26\" customHeight=\"1\">"
-            + t.textCell("A\(tr)", "الإجمالي", style: 5)
+        xml += "<row r=\"\(tr)\" ht=\"20\" customHeight=\"1\">"
+            + "<c r=\"A\(tr)\" s=\"6\"/>"
             + "<c r=\"B\(tr)\" s=\"6\"><f>SUM(B3:B\(last))</f><v>\(count)</v></c>"
-            + "<c r=\"C\(tr)\" s=\"3\"/>"
-            + "<c r=\"D\(tr)\" s=\"6\"><f>SUM(D3:D\(last))</f><v>\(t.number(total))</v></c></row>"
-        // تفاصيل النسبة (بعد سطر فارغ)، في العمودين B و C.
+            + t.textCell("C\(tr)", "الإجمالي", style: 5)
+            + "<c r=\"D\(tr)\" s=\"6\"><f>SUM(D3:D\(last))</f><v>\(t.number(total))</v></c><c r=\"E\(tr)\" s=\"6\"/></row>"
+        // تفاصيل النسبة (بعد سطر فارغ).
         let h = tr + 2
-        xml += "<row r=\"\(h)\" ht=\"24\" customHeight=\"1\">" + t.textCell("B\(h)", "احتساب حصة الشركة", style: 2) + "<c r=\"C\(h)\" s=\"2\"/></row>"
-        xml += "<row r=\"\(h + 1)\" ht=\"22\" customHeight=\"1\">" + t.textCell("B\(h + 1)", "البيان", style: 2) + t.textCell("C\(h + 1)", "المبلغ", style: 2) + "</row>"
+        var merges = ["A1:E1", "A\(h):E\(h)", "A\(h + 1):D\(h + 1)"]
+        xml += "<row r=\"\(h)\" ht=\"24\" customHeight=\"1\">" + t.textCell("A\(h)", "احتساب حصة الشركة", style: 2) + "<c r=\"C\(h)\" s=\"2\"/></row>"
+        xml += "<row r=\"\(h + 1)\" ht=\"20\" customHeight=\"1\">" + t.textCell("A\(h + 1)", "البيان", style: 2) + t.textCell("E\(h + 1)", "المبلغ", style: 2) + "</row>"
         let first = h + 2
         let formulas = [
             ("D\(tr)", split.total),
-            ("ROUND(C\(first)*\(fundRate),0)", split.fund),
-            ("C\(first)-C\(first + 1)", split.afterFund),
-            ("ROUND(C\(first + 2)*\(taxRate),0)", split.tax),
-            ("C\(first + 2)-C\(first + 3)", split.company),
+            ("ROUND(E\(first)*\(fundRate),0)", split.fund),
+            ("E\(first)-E\(first + 1)", split.afterFund),
+            ("ROUND(E\(first + 2)*\(taxRate),0)", split.tax),
+            ("E\(first + 2)-E\(first + 3)", split.company),
         ]
         for (i, (formula, value)) in formulas.enumerated() {
             let r = first + i
-            xml += "<row r=\"\(r)\" ht=\"22\" customHeight=\"1\">" + t.textCell("B\(r)", splitLabels[i], style: 7)
-                + "<c r=\"C\(r)\" s=\"\(i == 4 ? 8 : 4)\"><f>\(formula)</f><v>\(t.number(value))</v></c></row>"
+            merges.append("A\(r):D\(r)")
+            xml += "<row r=\"\(r)\" ht=\"20\" customHeight=\"1\">" + t.textCell("A\(r)", splitLabels[i], style: i == 4 ? 8 : 7)
+                + "<c r=\"E\(r)\" s=\"\(i == 4 ? 8 : 4)\"><f>\(formula)</f><v>\(t.number(value))</v></c></row>"
         }
         let leaveNote = edits.leaveNote(month: month, item: rows.first?.item ?? "")
         if !leaveNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             let r = first + formulas.count
-            xml += "<row r=\"\(r)\">" + t.textCell("B\(r)", leaveNote, style: 10) + "</row>"
+            xml += "<row r=\"\(r)\">" + t.textCell("E\(r)", leaveNote, style: 10) + "</row>"
         }
         let sheet = """
         <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -123,11 +125,11 @@ nonisolated enum FoodContractReport {
         <sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>
         <sheetViews><sheetView rightToLeft="true" workbookViewId="0"/></sheetViews>
         <sheetFormatPr defaultRowHeight="20"/>
-        <cols><col min="1" max="1" width="7" customWidth="1"/><col min="2" max="2" width="32" customWidth="1"/><col min="3" max="3" width="22" customWidth="1"/><col min="4" max="4" width="22" customWidth="1"/><col min="5" max="5" width="49" customWidth="1"/></cols>
+        <cols><col min="1" max="1" width="5" customWidth="1"/><col min="2" max="2" width="13" customWidth="1"/><col min="3" max="3" width="15" customWidth="1"/><col min="4" max="4" width="21" customWidth="1"/><col min="5" max="5" width="62" customWidth="1"/></cols>
         <sheetData>\(xml)</sheetData>
-        <mergeCells count="2"><mergeCell ref="A1:E1"/><mergeCell ref="B\(h):C\(h)"/></mergeCells>
+        <mergeCells count="\(merges.count)">\(merges.map { "<mergeCell ref=\"\($0)\"/>" }.joined())</mergeCells>
         <printOptions horizontalCentered="1"/>
-        <pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/>
+        <pageMargins left="0.5" right="0.5" top="0.6" bottom="2.5" header="0.3" footer="0.3"/>
         <pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/>
         </worksheet>
         """
@@ -181,7 +183,7 @@ nonisolated enum FoodContractReport {
         let page = CGRect(x: 0, y: 0, width: 595, height: 842)
         let margin: CGFloat = 40
         let width = page.width - margin * 2
-        let ratios: [CGFloat] = [31, 77, 88, 92, 227]
+        let ratios: [CGFloat] = [4, 11, 13, 18, 54]
         let widths = ratios.map { $0 / ratios.reduce(0, +) * width }
         var xs: [CGFloat] = []
         var x = page.width - margin
@@ -200,8 +202,16 @@ nonisolated enum FoodContractReport {
             PDFText.draw(text, in: rect.insetBy(dx: 4, dy: 0), font: ReportFont.bold(size), align: align, wrap: true)
         }
 
+        func drawFitted(_ text: String, _ rect: CGRect, size: CGFloat = 12) {
+            let font = ReportFont.bold(size)
+            let measured = (text as NSString).size(withAttributes: [.font: font]).width
+            let fitted = min(size, size * (rect.width - 9) / max(measured, 1))
+            PDFText.draw(text, in: rect.insetBy(dx: 4, dy: 0), font: ReportFont.bold(fitted), align: .center)
+        }
+
         let edits = try FoodNoteEdits.current()
-        let rowH: CGFloat = 28
+        let rowH: CGFloat = 21
+        let limit = page.height - margin - 156 // 55 mm above the footer
         let noteFont = ReportFont.bold(12)
         func noteLines(_ text: String, fitting available: CGFloat, font: UIFont) -> [String] {
             let value = NSAttributedString(string: text, attributes: [.font: font,
@@ -218,7 +228,12 @@ nonisolated enum FoodContractReport {
         let renderer = UIGraphicsPDFRenderer(bounds: page)
         try renderer.writePDF(to: url) { context in
             let cg = context.cgContext
-            UIColor.black.setStroke()
+            let gridColor = UIColor(red: 82 / 255, green: 103 / 255, blue: 100 / 255, alpha: 1)
+            func frame(_ rect: CGRect, fill: UIColor? = nil) {
+                if let fill { fill.setFill(); cg.fill(rect) }
+                gridColor.setStroke()
+                cg.stroke(rect, width: 0.65)
+            }
             var y = margin
             func rule(_ rect: CGRect) {
                 UIColor(white: 0.64, alpha: 1).setFill()
@@ -236,17 +251,25 @@ nonisolated enum FoodContractReport {
                 draw("شركة عراق الجوال · المبالغ بالدينار العراقي", CGRect(x: margin, y: margin + 92, width: width, height: 22), align: .right)
                 y = margin + 120
                 guard table else { return }
+                draw("استقطاعات المشتركين", CGRect(x: margin, y: y, width: width, height: rowH), size: 15, align: .right)
+                y += rowH
                 for (c, t) in headers.enumerated() {
-                    let r = CGRect(x: xs[c], y: y, width: widths[c], height: rowH + 8)
-                    gray.setFill(); cg.fill(r); rule(r)
-                    draw(t, r, align: c == 4 ? .right : .center)
+                    let r = CGRect(x: xs[c], y: y, width: widths[c], height: 30)
+                    frame(r, fill: gray)
+                    if c == 1 || c == 2 {
+                        let halves = r.divided(atDistance: r.height / 2, from: .minYEdge)
+                        let words = t.components(separatedBy: " ")
+                        draw(words[0], halves.slice, size: 10.5)
+                        draw(words[1], halves.remainder, size: 10.5)
+                    } else {
+                        draw(t, r, align: c == 4 ? .right : .center)
+                    }
                 }
-                y += rowH + 8
+                y += 30
             }
-            func cell(_ c: Int, _ fill: UIColor? = nil, height: CGFloat = 28) -> CGRect {
-                let r = CGRect(x: xs[c], y: y, width: widths[c], height: height)
-                if let fill { fill.setFill(); cg.fill(r) }
-                rule(r)
+            func cell(_ c: Int, _ fill: UIColor? = nil, height: CGFloat? = nil) -> CGRect {
+                let r = CGRect(x: xs[c], y: y, width: widths[c], height: height ?? rowH)
+                frame(r, fill: fill)
                 return r
             }
             newPage()
@@ -254,14 +277,14 @@ nonisolated enum FoodContractReport {
                 let lines = noteLines(edits.text(row, month: month), fitting: widths[4] - 8, font: noteFont)
                 var start = 0
                 repeat {
-                    if y + rowH > page.height - margin { newPage() }
-                    let capacity = max(1, Int((page.height - margin - y - 4) / noteFont.lineHeight))
+                    if y + rowH > limit { newPage() }
+                    let capacity = max(1, Int((limit - y - 4) / noteFont.lineHeight))
                     let end = min(lines.count, start + capacity)
                     let height = max(rowH, CGFloat(end - start) * noteFont.lineHeight + 4)
                     let values = [num(Double(i + 1)), num(Double(row.count)), num(row.amount), num(row.total)]
                     for c in values.indices {
                         let rect = cell(c, height: height)
-                        if start == 0 { draw(values[c], rect) }
+                        if start == 0 { drawFitted(values[c], rect) }
                     }
                     let rect = cell(4, height: height).insetBy(dx: 4, dy: 2)
                     for (offset, line) in lines[start..<end].enumerated() {
@@ -272,32 +295,38 @@ nonisolated enum FoodContractReport {
                     start = end
                 } while start < lines.count
             }
-            if y + rowH > page.height - margin { newPage() }
-            _ = cell(4, gray)
-            draw("الكلي", cell(0, gray), size: 11)
-            draw(num(Double(count)), cell(1, gray))
-            _ = cell(2, gray)
-            draw(num(total), cell(3, gray))
+            if y + rowH > limit { newPage() }
+            _ = cell(4, accent)
+            let totalCaption = CGRect(x: xs[1], y: y, width: widths[0] + widths[1], height: rowH)
+            frame(totalCaption, fill: accent)
+            drawFitted("الإجمالي · " + num(Double(count)), totalCaption, size: 10)
+            drawFitted("مجموع الاستقطاع", cell(2, accent), size: 10)
+            drawFitted(num(total), cell(3, accent))
             y += rowH + 15
-            let splitWidth = width * 0.68
+            let splitWidth = width
             let leaveNote = edits.leaveNote(month: month, item: rows.first?.item ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let leaveFont = ReportFont.bold(CGFloat(edits.leaveSize(month: month, item: rows.first?.item ?? "")))
             let footerLines = noteLines(leaveNote, fitting: splitWidth - 8, font: leaveFont)
             let firstLineHeight: CGFloat = footerLines.isEmpty ? 0 : 8 + leaveFont.lineHeight
-            if y + rowH * 6 + firstLineHeight > page.height - margin { newPage(table: false) }
+            if y + rowH * 7 + firstLineHeight > limit { newPage(table: false) }
             let left = page.width - margin - splitWidth
             draw("احتساب حصة الشركة", CGRect(x: left, y: y, width: splitWidth, height: rowH), size: 15, align: .right)
-            for (i, value) in [split.total, split.fund, split.afterFund, split.tax, split.company].enumerated() {
+            func splitRow(_ caption: String, _ value: String, fill: UIColor? = nil) {
                 y += rowH
-                let rect = CGRect(x: left, y: y, width: splitWidth, height: rowH)
-                if i == 4 { accent.setFill(); cg.fill(rect); rule(rect.offsetBy(dx: 0, dy: -rowH)) }
-                rule(rect)
-                draw(splitLabels[i], CGRect(x: left + splitWidth * 0.37, y: y, width: splitWidth * 0.63, height: rowH), align: .right)
-                draw(num(value), CGRect(x: left, y: y, width: splitWidth * 0.37, height: rowH), align: .left)
+                let amount = CGRect(x: left, y: y, width: splitWidth * 0.38, height: rowH)
+                let description = CGRect(x: amount.maxX, y: y, width: splitWidth - amount.width, height: rowH)
+                frame(amount, fill: fill)
+                frame(description, fill: fill)
+                draw(caption, description, align: .right)
+                draw(value, amount, align: .left)
+            }
+            splitRow("البيان", "المبلغ (د.ع)", fill: gray)
+            for (i, value) in [split.total, split.fund, split.afterFund, split.tax, split.company].enumerated() {
+                splitRow(splitLabels[i], num(value), fill: i == 4 ? accent : nil)
             }
             y += rowH + 8
             for line in footerLines {
-                if y + leaveFont.lineHeight > page.height - margin { newPage(table: false) }
+                if y + leaveFont.lineHeight > limit { newPage(table: false) }
                 PDFText.draw(line, in: CGRect(x: left + 4, y: y, width: splitWidth - 8, height: leaveFont.lineHeight),
                              font: leaveFont, align: .right)
                 y += leaveFont.lineHeight
