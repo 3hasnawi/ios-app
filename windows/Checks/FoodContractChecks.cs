@@ -42,15 +42,24 @@ static class FoodContractChecks
             store.ApplyExcel(new(month,employees.Where(e=>e.Month==month).ToList(),[],[]),store.Active);
             var snapshot=store.Snapshot(month);
             string field=FoodContractNotes.Field(month, first);
-            var updated=store.SaveFoodContractNotes(snapshot,new Dictionary<string,string>{[field]=""});
+            var leaveField=FoodContractNotes.LeaveField(month,first.Item);
+            var updated=store.SaveFoodContractNotes(snapshot,new Dictionary<string,string>{[field]="",[leaveField]="نص اختباري"});
             var receiver=new Store(Path.Combine(folder.FullName,"receiver"));
             receiver.Import(updated.SourcePath);
             var values=FoodContractNotes.Read(receiver.Snapshot(month));
-            if(values[field]!="" || values.ContainsKey(FoodContractNotes.Field("شهر آخر",first)) ||
+            if(values[field]!="" || values[leaveField]!="نص اختباري" || values.ContainsKey(FoodContractNotes.LeaveField("شهر آخر",first.Item)) || values.ContainsKey(FoodContractNotes.Field("شهر آخر",first)) ||
                values.ContainsKey(FoodContractNotes.Field(month,groups[1])) || (first with {CustomNote=""}).Notes!="" ||
                !field.EndsWith("\u001f6000",StringComparison.Ordinal) || first.People[0].Note!=detail.Rows[0][3])
                 throw new Exception("Food note edit scope, backup or payroll source mismatch");
         } finally {Directory.Delete(folder.FullName,true);}
+        foreach(var text in new[]{A.FoodContractReport.DefaultLeaveNote,"نص اختباري",""}){
+            using var archive=new ZipArchive(new MemoryStream(A.FoodContractReport.Excel(groups,month,text)));
+            using var stream=archive.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+            var rows=XDocument.Load(stream).Descendants().Where(e=>e.Name.LocalName=="row").ToArray();
+            var company=Array.FindIndex(rows,r=>r.Value.Contains("صافي حصة شركة عراق الجوال"));
+            if(company<0 || (text=="" ? company!=rows.Length-1 : company!=rows.Length-2 || rows[^1].Value!=text))
+                throw new Exception("Leave note must follow the company share and respect an empty override");
+        }
         using var zip = new ZipArchive(new MemoryStream(A.FoodContractReport.Excel(groups, month)));
         using var input = zip.GetEntry("xl/worksheets/sheet1.xml")!.Open();
         var cells = XDocument.Load(input).Descendants().Where(c => c.Name.LocalName == "c").ToDictionary(c => (string)c.Attribute("r")!);

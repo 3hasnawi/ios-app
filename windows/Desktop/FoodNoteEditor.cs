@@ -12,19 +12,22 @@ public partial class MainWindow
             Height=Math.Min(630,SystemParameters.WorkArea.Height*.9),WindowStartupLocation=WindowStartupLocation.CenterOwner };
         var values=FoodContractNotes.Read(source);
         var fields=Column();
-        foreach(var row in rows){
-            var key=FoodContractNotes.Field(month,row);
-            var input=new TextBox { Text=values.GetValueOrDefault(key,row.PayrollNotes), AcceptsReturn=true,
+        void AddField(string label,string key,string original,string restoreLabel){
+            var input=new TextBox { Text=values.GetValueOrDefault(key,original), AcceptsReturn=true,
                 TextWrapping=TextWrapping.Wrap, MinHeight=44 };
-            var restore=ButtonFor("استعادة ملاحظة الرواتب",()=>input.Text=row.PayrollNotes);
+            var restore=ButtonFor(restoreLabel,()=>input.Text=original);
             restore.IsEnabled=values.ContainsKey(key);
             input.TextChanged+=(_,_)=>{
-                if(input.Text==row.PayrollNotes)values.Remove(key);
+                if(input.Text==original)values.Remove(key);
                 else values[key]=input.Text;
                 restore.IsEnabled=values.ContainsKey(key);
             };
-            fields.Children.Add(Column(Bar(Text(Arabic.Money(row.Amount)+" د.ع",16,true),restore),input));
+            fields.Children.Add(Column(Bar(Text(label,16,true),restore),input));
         }
+        foreach(var row in rows)
+            AddField(Arabic.Money(row.Amount)+" د.ع",FoodContractNotes.Field(month,row),row.PayrollNotes,"استعادة ملاحظة الرواتب");
+        AddField("ملاحظة أسفل احتساب حصة الشركة",FoodContractNotes.LeaveField(month,rows[0].Item),
+            A.FoodContractReport.DefaultLeaveNote,"استعادة النص الأصلي");
         var layout=new DockPanel { Margin=new Thickness(12) };
         (A.BackupSnapshot,Dictionary<string,string>)? result=null;
         bool saving=false;

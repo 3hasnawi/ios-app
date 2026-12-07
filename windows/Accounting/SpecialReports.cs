@@ -157,6 +157,7 @@ public static class FundReport
 /// كشف عقد الإطعام من بند شركة عراق الجوال: المشتركون حسب مبلغ الاستقطاع، ثم صندوق الشهداء ٣٪ وضريبة ١٫٨٪ من الباقي وحصة الشركة.
 public static class FoodContractReport
 {
+    public const string DefaultLeaveNote = "يُستقطع مبلغ ٦٬٠٠٠ دينار عن كل يوم إجازة.";
     public const decimal FundRate = 0.03m, TaxRate = 0.018m;
     public sealed record Subscriber(string Name, string Workplace, string Note, decimal Amount);
     public sealed record Row(decimal Amount, IReadOnlyList<Subscriber> People)
@@ -252,7 +253,7 @@ public static class FoodContractReport
     public static string Title(BackupSnapshot source, string month) => $"{ReportSheet.HeaderFor(source)} · كشف عقد الإطعام · شركة عراق الجوال · {ReportSheet.Eastern(month)}";
     public static string FileName(string month) => ReportSheet.FileName($"كشف عقد الاطعام - {month}");
 
-    public static byte[] Excel(IReadOnlyList<Row> rows, string title)
+    public static byte[] Excel(IReadOnlyList<Row> rows, string title, string leaveNote = DefaultLeaveNote)
     {
         var count = rows.Sum(r => r.Count); var total = rows.Sum(r => r.Total); var split = new Split(total);
         var xml = new StringBuilder($"<row r=\"1\" ht=\"26\" customHeight=\"1\">{XlsxReport.Text("A1", title, 1)}</row><row r=\"2\" ht=\"24\" customHeight=\"1\">");
@@ -277,6 +278,11 @@ public static class FoodContractReport
             var r = first + i;
             xml.Append($"<row r=\"{r}\" ht=\"22\" customHeight=\"1\">{XlsxReport.Text($"B{r}", SplitLabels[i], 7)}<c r=\"C{r}\" s=\"{(i == 4 ? 8 : 4)}\"><f>{formulas[i].Formula}</f><v>{XlsxReport.Number(formulas[i].Value)}</v></c></row>");
         }
+        if (!string.IsNullOrWhiteSpace(leaveNote))
+        {
+            var r = first + formulas.Length;
+            xml.Append($"<row r=\"{r}\">{XlsxReport.Text($"B{r}", leaveNote, 9)}</row>");
+        }
         var sheet = SpecialXlsx.Sheet(xml.ToString(), [7, 32, 22, 22, 49], ["A1:E1", $"B{h}:C{h}"], frozen: null, tab: null, autoFilter: null);
         return XlsxReport.Package([("الكشف", sheet)], Styles, null);
     }
@@ -296,7 +302,7 @@ public static class FoodContractReport
         "<xf numFmtId=\"0\" fontId=\"2\" fillId=\"0\" borderId=\"1\" xfId=\"0\" applyFont=\"1\" applyAlignment=\"1\"><alignment horizontal=\"right\" vertical=\"center\" wrapText=\"1\" readingOrder=\"2\"/></xf>" +
         "</cellXfs><cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles></styleSheet>";
 
-    public static byte[] Pdf(IReadOnlyList<Row> rows, string header, string month, ReportAssets assets, DateTime stamp)
+    public static byte[] Pdf(IReadOnlyList<Row> rows, string header, string month, ReportAssets assets, DateTime stamp, string leaveNote = DefaultLeaveNote)
     {
         using var canvas = new ReportCanvas(assets, stamp);
         const float margin = 40, rowH = 28, pageH = 842; float width = 595 - margin * 2;
@@ -327,7 +333,20 @@ public static class FoodContractReport
             } while (start < lines.Count);
         }
         if (position + rowH > limit) { pages++; position = top; }
-        var totalPages = position + rowH * 7 + 15 > limit ? pages + 1 : pages;
+        var splitWidth = width * .68f;
+        var footerLines = string.IsNullOrWhiteSpace(leaveNote) ? new List<string>() :
+            leaveNote.Trim().ReplaceLineEndings("\n").Split('\n').SelectMany(line => canvas.Lines(notePaint, line, splitWidth - 8)).ToList();
+        float required = rowH * 6 + (footerLines.Count == 0 ? 0 : 8 + lineHeight);
+        const float sectionTop = margin + 120;
+        position += rowH + 15;
+        if (position + required > limit) { pages++; position = sectionTop; }
+        position += rowH * 6 + 8;
+        foreach (var _ in footerLines)
+        {
+            if (position + lineHeight > limit) { pages++; position = sectionTop; }
+            position += lineHeight;
+        }
+        var totalPages = pages;
         var y = margin; var pageNumber = 0;
         void Draw(SKPaint paint, string text, SKRect r, ReportCanvas.Align align = ReportCanvas.Align.Center) => canvas.Text(paint, text, r.Left, r.Right, r.MidY + paint.TextSize / 2.8f, align, align == ReportCanvas.Align.Center);
         void Rule(SKRect rect) => canvas.Fill(SKRect.Create(rect.Left, rect.Bottom - .6f, rect.Width, .6f), lineColor);
@@ -376,8 +395,7 @@ public static class FoodContractReport
         Cell(4, gray); Draw(small, "الكلي", Cell(0, gray)); Draw(bold, SpecialXlsx.EasternNumber(count), Cell(1, gray));
         Cell(2, gray); Draw(bold, SpecialXlsx.EasternNumber(total), Cell(3, gray));
         y += rowH + 15;
-        if (y + rowH * 6 > limit) NewPage(false);
-        var splitWidth = width * .68f;
+        if (y + required > limit) NewPage(false);
         var left = 595 - margin - splitWidth;
         Draw(label, "احتساب حصة الشركة", SKRect.Create(left, y, splitWidth, rowH), ReportCanvas.Align.Right);
         decimal[] figures = [split.Total, split.Fund, split.AfterFund, split.Tax, split.Company];
@@ -389,6 +407,13 @@ public static class FoodContractReport
             Rule(rect);
             Draw(bold, SplitLabels[i], SKRect.Create(left + splitWidth * .37f, y, splitWidth * .63f, rowH), ReportCanvas.Align.Right);
             Draw(bold, SpecialXlsx.EasternNumber(figures[i]), SKRect.Create(left, y, splitWidth * .37f, rowH), ReportCanvas.Align.Left);
+        }
+        y += rowH + 8;
+        foreach (var line in footerLines)
+        {
+            if (y + lineHeight > limit) NewPage(false);
+            canvas.Text(notePaint, line, left + 4, 595 - margin - 4, y + 15, ReportCanvas.Align.Right);
+            y += lineHeight;
         }
         canvas.EndPage(pageNumber, totalPages);
         return canvas.Finish();

@@ -403,16 +403,22 @@ public partial class MainWindow
             SetSubpageBack(ShowSummary);
         }
         var sourceRows=rows;
+        string leaveNote=A.FoodContractReport.DefaultLeaveNote;
+        var leaveText=Text(leaveNote,14,true);
+        leaveText.TextWrapping=TextWrapping.Wrap;
         var grid=GridView(("ت","Serial",0.5),("عدد المشتركين","Count",1),("مبلغ الاستقطاع","Amount",1),("المجموع","Total",1),("ملاحظات","Notes",2));
         WrapNotes(grid,4);
         void ApplyNotes(Dictionary<string,string> values)
         {
+            leaveNote=values.GetValueOrDefault(FoodContractNotes.LeaveField(month,sourceRows[0].Item),A.FoodContractReport.DefaultLeaveNote);
+            leaveText.Text=leaveNote;
+            leaveText.Visibility=string.IsNullOrWhiteSpace(leaveNote)?Visibility.Collapsed:Visibility.Visible;
             rows=sourceRows.Select(r=>r with { CustomNote=values.GetValueOrDefault(FoodContractNotes.Field(month,r)) }).ToArray();
             grid.ItemsSource=rows.Select((r,index)=>new{Serial=index+1,r.Count,Amount=Arabic.Money(r.Amount),Total=Arabic.Money(r.Total),r.Notes}).ToList();
         }
         ApplyNotes(FoodContractNotes.Read(snapshot));
-        Task<byte[]> Pdf()=>Task.Run(()=>A.FoodContractReport.Pdf(rows,A.ReportSheet.HeaderFor(snapshot),month,Fonts(),DateTime.Now));
-        byte[] Excel()=>A.FoodContractReport.Excel(rows,title);
+        Task<byte[]> Pdf()=>Task.Run(()=>A.FoodContractReport.Pdf(rows,A.ReportSheet.HeaderFor(snapshot),month,Fonts(),DateTime.Now,leaveNote));
+        byte[] Excel()=>A.FoodContractReport.Excel(rows,title,leaveNote);
         var actions=Bar(Text(month,18,true),ButtonFor("المنتسبون حسب مبلغ الاستقطاع",OpenSubscribers),
             PreviewButton(name,Pdf,excel:Excel,configurePreview:preview=>preview.AddNoteEditor(async ()=>{
                 var edited=EditFoodNotes(preview,snapshot,month,sourceRows);
@@ -425,7 +431,8 @@ public partial class MainWindow
         DockPanel.SetDock(actions,Dock.Top);dock.Children.Add(actions);
         var totals=Text($"عدد المشتركين {rows.Sum(r=>r.Count)}　·　مجموع الاستقطاع {Arabic.Money(split.Total)}　·　صندوق الشهداء {Arabic.Money(split.Fund)}　·　الضريبة {Arabic.Money(split.Tax)}　·　حصة الشركة {Arabic.Money(split.Company)}",14);
         totals.TextWrapping=TextWrapping.Wrap;
-        DockPanel.SetDock(totals,Dock.Bottom);dock.Children.Add(totals);
+        var summary=Column(totals,leaveText);
+        DockPanel.SetDock(summary,Dock.Bottom);dock.Children.Add(summary);
         dock.Children.Add(grid);CanvasArea.Children.Add(content);
     }
     void SpecialDesk(A.BackupSnapshot s,string month,bool health)

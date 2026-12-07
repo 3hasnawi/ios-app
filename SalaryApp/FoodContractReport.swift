@@ -112,6 +112,11 @@ nonisolated enum FoodContractReport {
             xml += "<row r=\"\(r)\" ht=\"22\" customHeight=\"1\">" + t.textCell("B\(r)", splitLabels[i], style: 7)
                 + "<c r=\"C\(r)\" s=\"\(i == 4 ? 8 : 4)\"><f>\(formula)</f><v>\(t.number(value))</v></c></row>"
         }
+        let leaveNote = edits.leaveNote(month: month, item: rows.first?.item ?? "")
+        if !leaveNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let r = first + formulas.count
+            xml += "<row r=\"\(r)\">" + t.textCell("B\(r)", leaveNote, style: 9) + "</row>"
+        }
         let sheet = """
         <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
         <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
@@ -194,13 +199,13 @@ nonisolated enum FoodContractReport {
         let edits = try FoodNoteEdits.current()
         let rowH: CGFloat = 28
         let noteFont = ReportFont.bold(12)
-        func noteLines(_ text: String) -> [String] {
+        func noteLines(_ text: String, fitting available: CGFloat) -> [String] {
             let value = NSAttributedString(string: text, attributes: [.font: noteFont,
                 NSAttributedString.Key(kCTParagraphStyleAttributeName as String): PDFText.rtl])
             let setter = CTTypesetterCreateWithAttributedString(value)
             var lines: [String] = [], start = 0
             while start < value.length {
-                let length = max(1, CTTypesetterSuggestLineBreak(setter, start, Double(widths[4] - 8)))
+                let length = max(1, CTTypesetterSuggestLineBreak(setter, start, Double(available)))
                 lines.append((text as NSString).substring(with: NSRange(location: start, length: length)))
                 start += length
             }
@@ -242,7 +247,7 @@ nonisolated enum FoodContractReport {
             }
             newPage()
             for (i, row) in rows.enumerated() {
-                let lines = noteLines(edits.text(row, month: month))
+                let lines = noteLines(edits.text(row, month: month), fitting: widths[4] - 8)
                 var start = 0
                 repeat {
                     if y + rowH > page.height - margin { newPage() }
@@ -270,8 +275,11 @@ nonisolated enum FoodContractReport {
             _ = cell(2, gray)
             draw(num(total), cell(3, gray))
             y += rowH + 15
-            if y + rowH * 6 > page.height - margin { newPage(table: false) }
             let splitWidth = width * 0.68
+            let leaveNote = edits.leaveNote(month: month, item: rows.first?.item ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let footerLines = noteLines(leaveNote, fitting: splitWidth - 8)
+            let firstLineHeight: CGFloat = footerLines.isEmpty ? 0 : 8 + noteFont.lineHeight
+            if y + rowH * 6 + firstLineHeight > page.height - margin { newPage(table: false) }
             let left = page.width - margin - splitWidth
             draw("احتساب حصة الشركة", CGRect(x: left, y: y, width: splitWidth, height: rowH), size: 15, align: .right)
             for (i, value) in [split.total, split.fund, split.afterFund, split.tax, split.company].enumerated() {
@@ -281,6 +289,13 @@ nonisolated enum FoodContractReport {
                 rule(rect)
                 draw(splitLabels[i], CGRect(x: left + splitWidth * 0.37, y: y, width: splitWidth * 0.63, height: rowH), align: .right)
                 draw(num(value), CGRect(x: left, y: y, width: splitWidth * 0.37, height: rowH), align: .left)
+            }
+            y += rowH + 8
+            for line in footerLines {
+                if y + noteFont.lineHeight > page.height - margin { newPage(table: false) }
+                PDFText.draw(line, in: CGRect(x: left + 4, y: y, width: splitWidth - 8, height: noteFont.lineHeight),
+                             font: noteFont, align: .right)
+                y += noteFont.lineHeight
             }
         }
     }
@@ -361,6 +376,8 @@ struct FoodContractSection: View {
             LabeledContent(tr("بعد حسم حصة الصندوق", "After fund share")) { Text(Money.format(split.afterFund)).monospacedDigit() }
             LabeledContent(tr("ضريبة ١٫٨٪", "Tax 1.8%")) { Text(Money.format(split.tax)).monospacedDigit() }
             LabeledContent(tr("شركة عراق الجوال", "Company")) { Text(Money.format(split.company)).monospacedDigit().bold() }
+            let leaveNote = edits?.leaveNote(month: month, item: rows.first?.item ?? "") ?? FoodNoteEdits.defaultLeaveNote
+            if !leaveNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { Text(leaveNote).font(.footnote.bold()) }
         }
     }
 }

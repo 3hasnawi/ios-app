@@ -2,6 +2,7 @@ import SwiftUI
 
 nonisolated struct FoodNoteEdits {
     static let key = "foodContractNotesV1"
+    static let defaultLeaveNote = "يُستقطع مبلغ ٦٬٠٠٠ دينار عن كل يوم إجازة."
     var values: [String: String]
     static func read(_ data: Data?) throws -> Self {
         guard let data else { return Self(values: [:]) }
@@ -11,6 +12,12 @@ nonisolated struct FoodNoteEdits {
     static func field(_ row: FoodContractReport.Row, month: String) -> String {
         let number = NSDecimalNumber(string: String(row.amount), locale: Locale(identifier: "en_US_POSIX")).stringValue
         return [month, row.item, number].joined(separator: "\u{1f}")
+    }
+    static func leaveField(month: String, item: String) -> String {
+        [month, item, "leaveNote"].joined(separator: "\u{1f}")
+    }
+    func leaveNote(month: String, item: String) -> String {
+        values[Self.leaveField(month: month, item: item)] ?? Self.defaultLeaveNote
     }
     func text(_ row: FoodContractReport.Row, month: String) -> String {
         values[Self.field(row, month: month)] ?? row.notes
@@ -45,6 +52,16 @@ struct FoodNoteEditor: View {
                         }
                     }
                 } header: { Text(month) }
+                Section(tr("ملاحظة أسفل احتساب حصة الشركة", "Note below the company share")) {
+                    let key = FoodNoteEdits.leaveField(month: month, item: rows.first?.item ?? "")
+                    TextField(tr("ملاحظة الإجازة", "Leave note"), text: Binding(
+                        get: { draft.values[key] ?? FoodNoteEdits.defaultLeaveNote },
+                        set: { draft.values[key] = $0 == FoodNoteEdits.defaultLeaveNote ? nil : $0 }
+                    ), axis: .vertical)
+                    if draft.values[key] != nil {
+                        Button(tr("استعادة النص الأصلي", "Restore default text")) { draft.values[key] = nil }
+                    }
+                }
             }
             .navigationTitle(tr("تعديل الملاحظات", "Edit notes")).navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -10,6 +10,7 @@ public static class FoodContractNotes
     public const string Key="foodContractNotesV1";
     public static string Field(string month,A.FoodContractReport.Row row) =>
         string.Join("\u001f",month,row.Item,row.Amount.ToString("0.############################",CultureInfo.InvariantCulture));
+    public static string LeaveField(string month,string item) => string.Join("\u001f",month,item,"leaveNote");
     public static Dictionary<string,string> Read(A.BackupSnapshot source) =>
         source.SettingsPlists.TryGetValue(Key,out var plist)
             ? JsonSerializer.Deserialize<Dictionary<string,string>>(PlistData.Unwrap(plist)) ?? throw new InvalidDataException("تعذّرت قراءة ملاحظات الكشف.")

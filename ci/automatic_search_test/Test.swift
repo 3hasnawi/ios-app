@@ -86,8 +86,18 @@ import SwiftData
 
         let field = FoodNoteEdits.field(amounts[0], month: foodMonth)
         var edits = try FoodNoteEdits.read(nil)
+        let leaveKey = FoodNoteEdits.leaveField(month: foodMonth, item: foodItem)
+        precondition(edits.leaveNote(month: foodMonth, item: foodItem) == FoodNoteEdits.defaultLeaveNote)
+        edits.values[leaveKey] = "نص اختباري"
         edits.values[field] = ""
         let storedEdits = try FoodNoteEdits.read(JSONEncoder().encode(edits.values))
+        precondition(storedEdits.leaveNote(month: foodMonth, item: foodItem) == "نص اختباري")
+        precondition(storedEdits.leaveNote(month: older, item: foodItem) == FoodNoteEdits.defaultLeaveNote)
+        precondition(storedEdits.leaveNote(month: foodMonth, item: "بند آخر") == FoodNoteEdits.defaultLeaveNote)
+        edits.values[leaveKey] = ""
+        precondition(edits.leaveNote(month: foodMonth, item: foodItem).isEmpty)
+        edits.values[leaveKey] = nil
+        precondition(edits.leaveNote(month: foodMonth, item: foodItem) == FoodNoteEdits.defaultLeaveNote)
         precondition(storedEdits.text(amounts[0], month: foodMonth).isEmpty)
         precondition(storedEdits.text(amounts[0], month: older) == amounts[0].notes)
         precondition(storedEdits.text(amounts[1], month: foodMonth) == amounts[1].notes)
