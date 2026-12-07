@@ -112,25 +112,37 @@ actor ReportEngine {
             var rows: [ReportRow] = []
             let food = FoodContractReport.applies(to: group.title)
             if food { e.propertiesToFetch = [\.name, \.rank, \.workplace, \.itemsData, \.detailsData, \.rawColumnsData] }
-            var noteHeaders: [String: Bool] = [:]
-            func isNoteHeader(_ header: String) -> Bool {
-                if let cached = noteHeaders[header] { return cached }
-                let match = ArabicText.normalize(header) == FoodContractReport.noteHeader
-                noteHeaders[header] = match
-                return match
+            var noteHeaders: [String: FoodContractReport.NoteColumn] = [:]
+            func noteColumn(_ header: String) -> FoodContractReport.NoteColumn {
+                if let column = noteHeaders[header] { return column }
+                let column = FoodContractReport.NoteColumn(header)
+                noteHeaders[header] = column
+                return column
+            }
+            func foodNote(_ employee: Employee) -> String {
+                var settlement = "", secondName = ""
+                func read(_ header: String, _ value: String) {
+                    switch noteColumn(header) {
+                    case .settlement where settlement.isEmpty:
+                        settlement = value.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                    case .secondDeductionName where secondName.isEmpty:
+                        secondName = value.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                    default: break
+                    }
+                }
+                for (header, value) in employee.details { read(header, value) }
+                if settlement.isEmpty, let raw = employee.rawColumns {
+                    for (header, value) in zip(raw.headers, raw.values) {
+                        read(header, value)
+                        if !settlement.isEmpty { break }
+                    }
+                }
+                return settlement.isEmpty ? secondName : settlement
             }
             try modelContext.enumerate(e, batchSize: 256) { emp in
                 try Task.checkCancellation()
                 guard let amount = PayrollItems.decode(emp.itemsData)[group.title] else { return }
-                var note = ""
-                if food {
-                    if let field = emp.details.first(where: { isNoteHeader($0.key) }) {
-                        note = field.value
-                    } else if let raw = emp.rawColumns, let index = raw.headers.firstIndex(where: isNoteHeader) {
-                        note = raw.values[index]
-                    }
-                    note = note.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-                }
+                let note = food ? foodNote(emp) : ""
                 rows.append(ReportRow(id: rows.count, name: emp.name, rank: emp.rank, workplace: emp.workplace, amount: amount, note: note))
             }
             return rows.sorted { $0.name < $1.name }

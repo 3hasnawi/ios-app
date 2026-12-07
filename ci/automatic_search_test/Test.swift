@@ -63,18 +63,26 @@ import SwiftData
         for i in 0..<38 {
             let period = i == 37 ? older : foodMonth
             let note = i == 0 ? "إجازة مرضية" : (i == 1 ? "  إجازة   مرضية  " : (i == 2 || i == 35 ? "تنسيب" : ""))
-            let raw = PayrollColumnSnapshot.encode(headers: ["ملاحظات", "ملاحظات التسوية"], values: ["غير معني", note])
+            let fallback = i == 3 || i == 4 ? "  تسوية   سابقة " : (i == 1 ? "قيمة احتياطية" : "")
+            let raw = PayrollColumnSnapshot.encode(headers: ["اسم الاستقطاع", "اسم الاستقطاع ٢", "ملاحظات التسوية"],
+                                                   values: ["غير معني", fallback, i == 3 ? "  " : note])
+            var details: [String: String] = [:]
+            if i == 1 || i == 4 { details = ["2اسم الاستقطاع": fallback] }
+            if i == 2 { details = ["ملاحظات التسوية": note] }
             foodContext.insert(Employee(month: period, name: "منتسب عقد تجريبي", rank: "", workplace: "قسم \(i)",
                 netSalary: 0, items: [foodItem: i == 35 ? 30000 : (i == 36 ? 0 : 6000)],
-                details: i == 2 ? ["ملاحظات التسوية": note] : [:], rawColumnsData: i == 2 ? nil : raw))
+                details: details, rawColumnsData: i == 2 || i == 4 ? nil : raw))
         }
         try foodContext.save()
         let foodGroup = ReportGroup(kind: .payroll, month: foodMonth, title: foodItem, count: 0, total: 0, byEntity: false)
         let subscribers = try await ReportEngine(modelContainer: foodContainer).rows(for: foodGroup)
         let amounts = FoodContractReport.rows(from: subscribers)
         precondition(amounts.map(\.amount) == [6000, 30000] && amounts[0].count == 35 && amounts[0].total == 210000)
-        precondition(amounts[0].notes == "إجازة مرضية، تنسيب" && amounts[1].notes == "تنسيب")
+        precondition(amounts[0].notes == "إجازة مرضية، تسوية سابقة، تنسيب" && amounts[1].notes == "تنسيب")
         precondition(amounts[0].people.first { $0.workplace == "قسم 1" }?.note == "إجازة مرضية")
+
+        for i in [3, 4] { precondition(amounts[0].people.first { $0.workplace == "قسم \(i)" }?.note == "تسوية سابقة") }
+        precondition(amounts[0].people.first { $0.workplace == "قسم 5" }?.note == "")
 
         let ledger = SalaryTrust.Ledger(version: 2, entries: [
             entry(first, month: 8, amount: 300, note: "مرجع مشترك وهمي"),

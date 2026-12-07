@@ -42,7 +42,17 @@ nonisolated enum FoodContractReport {
         }
     }
 
-    static let noteHeader = ArabicText.normalize("ملاحظات التسوية")
+    enum NoteColumn {
+        case settlement, secondDeductionName, other
+
+        init(_ header: String) {
+            switch ArabicText.matchKey(ArabicText.latinDigits(header)) {
+            case ArabicText.matchKey("ملاحظات التسوية"): self = .settlement
+            case "اسمالاستقطاع2", "2اسمالاستقطاع": self = .secondDeductionName
+            default: self = .other
+            }
+        }
+    }
     static let headers = ["ت", "عدد المشتركين", "مبلغ الاستقطاع", "المجموع", "ملاحظات"]
 
     static func title(month: String) -> String {

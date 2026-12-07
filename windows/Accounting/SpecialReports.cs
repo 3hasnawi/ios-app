@@ -167,7 +167,7 @@ public static class FoodContractReport
             .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
     }
     private static readonly string[] Headers = ["ت", "عدد المشتركين", "مبلغ الاستقطاع", "المجموع", "ملاحظات"];
-    private static readonly string NoteHeader = PayrollAnalysis.Normalize("ملاحظات التسوية");
+    private enum NoteColumn { Other, Settlement, SecondDeductionName }
     public sealed record Split(decimal Total)
     {
         public decimal Fund => Math.Round(Total * FundRate, MidpointRounding.AwayFromZero);
@@ -179,25 +179,48 @@ public static class FoodContractReport
     public static bool Applies(string title) => PayrollAnalysis.Normalize(title).Contains(PayrollAnalysis.Normalize("الجوال"), StringComparison.Ordinal);
     public static IReadOnlyList<Row> Rows(BackupSnapshot source, string month, string item)
     {
-        var headers = new Dictionary<string, bool>(StringComparer.Ordinal);
-        bool IsNote(string header)
+        var headers = new Dictionary<string, NoteColumn>(StringComparer.Ordinal);
+        NoteColumn Column(string header)
         {
-            if (!headers.TryGetValue(header, out var match))
-                headers[header] = match = PayrollAnalysis.Normalize(header) == NoteHeader;
-            return match;
+            if (headers.TryGetValue(header, out var column)) return column;
+            var key = StandardReports.Key(header).Replace('٢', '2').Replace('۲', '2');
+            return headers[header] = key switch
+            {
+                "ملاحظاتالتسويه" => NoteColumn.Settlement,
+                "اسمالاستقطاع2" or "2اسمالاستقطاع" => NoteColumn.SecondDeductionName,
+                _ => NoteColumn.Other
+            };
         }
         string ReadNote(Employee employee)
         {
-            var value = PersonProfiles.Details(employee).FirstOrDefault(pair => IsNote(pair.Key)).Value;
-            if (value == null && employee.RawColumns is { Length: > 0 } bytes)
+            string settlement = "", secondName = "";
+            void Read(NoteColumn column, string value)
+            {
+                switch (column)
+                {
+                    case NoteColumn.Settlement when settlement.Length == 0:
+                        settlement = string.Join(" ", value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+                        break;
+                    case NoteColumn.SecondDeductionName when secondName.Length == 0:
+                        secondName = string.Join(" ", value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+                        break;
+                }
+            }
+            foreach (var (header, value) in PersonProfiles.Details(employee)) Read(Column(header), value);
+            if (settlement.Length == 0 && employee.RawColumns is { Length: > 0 } bytes)
             {
                 using var raw = JsonDocument.Parse(bytes);
                 var names = raw.RootElement.GetProperty("headers").EnumerateArray();
                 var values = raw.RootElement.GetProperty("values").EnumerateArray();
                 while (names.MoveNext() && values.MoveNext())
-                    if (IsNote(names.Current.GetString() ?? "")) { value = values.Current.GetString(); break; }
+                {
+                    var column = Column(names.Current.GetString() ?? "");
+                    if (column == NoteColumn.Other) continue;
+                    Read(column, values.Current.GetString() ?? "");
+                    if (settlement.Length != 0) break;
+                }
             }
-            return string.Join(" ", (value ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            return settlement.Length == 0 ? secondName : settlement;
         }
         var people = new List<Subscriber>();
         foreach (var employee in source.Employees.Where(e => e.Month == month))

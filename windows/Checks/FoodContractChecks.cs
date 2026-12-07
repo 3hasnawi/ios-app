@@ -12,16 +12,23 @@ static class FoodContractChecks
         {
             var note = i switch { 0 => "إجازة مرضية", 1 => "  إجازة   مرضية  ", 2 or 35 => "تنسيب", _ => "" };
             var items = JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, decimal> { [item] = i == 35 ? 30000 : i == 36 ? 0 : 6000 });
-            var raw = JsonSerializer.SerializeToUtf8Bytes(new { headers = new[] { "ملاحظات", "ملاحظات التسوية" }, values = new[] { "غير معني", note } });
-            var details = JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, string> { ["ملاحظات التسوية"] = note });
+            var fallback = i switch { 3 or 4 => "  تسوية   سابقة ", 1 => "قيمة احتياطية", _ => "" };
+            var raw = JsonSerializer.SerializeToUtf8Bytes(new { headers = new[] { "اسم الاستقطاع", "اسم الاستقطاع ٢", "ملاحظات التسوية" },
+                values = new[] { "غير معني", fallback, i == 3 ? "  " : note } });
+            var details = new Dictionary<string, string>();
+            if (i is 1 or 4) details["2اسم الاستقطاع"] = fallback;
+            if (i == 2) details["ملاحظات التسوية"] = note;
             return new A.Employee(i == 37 ? "شهر آخر" : month, "منتسب تجريبي", "", $"قسم {i}", 0,
-                items, i == 2 ? details : null, i == 2 ? null : raw);
+                items, JsonSerializer.SerializeToUtf8Bytes(details), i is 2 or 4 ? null : raw);
         }).ToArray();
         var source = new A.BackupSnapshot("", "", 1, [], employees, [], 0, [], [], new Dictionary<string, byte[]>());
         var groups = A.FoodContractReport.Rows(source, month, item);
         var first = groups.First();
         if (groups.Count != 2 || first.Amount != 6000 || first.Count != 35 || first.Total != 210000 ||
-            first.Notes != "إجازة مرضية، تنسيب" || groups[1].Notes != "تنسيب" ||
+            first.Notes != "إجازة مرضية، تسوية سابقة، تنسيب" || groups[1].Notes != "تنسيب" ||
+            first.People.Single(p => p.Workplace == "قسم 3").Note != "تسوية سابقة" ||
+            first.People.Single(p => p.Workplace == "قسم 4").Note != "تسوية سابقة" ||
+            first.People.Single(p => p.Workplace == "قسم 5").Note != "" ||
             first.People.Single(p => p.Workplace == "قسم 1").Note != "إجازة مرضية")
             throw new Exception("Food contract settlement grouping or payroll source mismatch");
         var detail = A.FoodContractReport.SubscriberSheet("جهة تجريبية", month, first);
