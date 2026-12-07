@@ -143,6 +143,7 @@
     </StackPanel>
   </Border>
   <ComboBox x:Name="Period" Tag="WorkingMonth" ItemTemplate="{StaticResource DisplayNumberItem}" Height="40" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+            Background="{DynamicResource DeskMonthFill}" BorderBrush="{DynamicResource DeskMonthOutline}"
             ToolTip="شهر العمل" AutomationProperties.Name="شهر العمل" SelectionChanged="PeriodChanged"/>
 </Grid></StackPanel></Grid></Border>
 <DockPanel Grid.Row="1">

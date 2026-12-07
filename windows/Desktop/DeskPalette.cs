@@ -58,6 +58,8 @@ internal static class DeskPalette
         Set("DeskInk", "#242625", "#EEEEEE", SystemColors.WindowTextBrush);
         Set("DeskDim", "#636964", "#B3B7B3", SystemColors.WindowTextBrush);
         Set("DeskLine", "#E3E5E1", "#3C403C", SystemColors.WindowTextBrush);
+        Set("DeskMonthFill", "#F4F8F8", "#252E32", SystemColors.WindowBrush);
+        Set("DeskMonthOutline", "#49676C", "#779593", SystemColors.WindowTextBrush);
         Set("DeskSoft", "#F6F7F5", "#2B2D2B", SystemColors.WindowBrush);
         Set("DeskSelected", "#E7EEF0", "#313C42", SystemColors.HighlightBrush);
         Set("DeskSelectedText", "#153646", "#EAF3F4", SystemColors.HighlightTextBrush);
