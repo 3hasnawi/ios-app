@@ -36,7 +36,8 @@ def prepare(work):
  writer=(root/'SalaryApp/ReportExport.swift').read_text()
  methods=[block(writer,'    static func '+name+'(') for name in ('letter','esc','textCell')]
  methods.append(block(writer,'    static func package(sheets:'))
- methods.extend(re.search(r'    static let '+name+r' = """.*?\n    """',writer,re.S).group() for name in ('styles','rootRels'))
+ methods.append(writer[writer.index('    static let styles ='):writer.index('    private static let contentTypes')])
+ methods.append(re.search(r'    static let rootRels = """.*?\n    """',writer,re.S).group())
  writer='enum XLSXWriter {\n'+'\n'.join(methods)+'\n}'
  center=(root/'SalaryApp/ImportCenter.swift').read_text()
  parts=[importer,month,arabic,block(models,'nonisolated struct PayrollColumnSnapshot'),block(center,'nonisolated enum ImportKind'),block(center,'struct ImportCandidate')]+[(root/f'SalaryApp/{name}.swift').read_text() for name in ['SalaryTrust','SalaryTrustImport','SalaryTrustSpreadsheet','LeaveRegister','LeaveWorkbook','CheckedArchive','BoundedFile']]
