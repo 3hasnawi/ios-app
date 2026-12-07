@@ -35,19 +35,24 @@ public partial class MainWindow
         => BatchMetrics(0,metrics);
 
     static Grid BatchMetrics(int emphasis,params (string Label,string Value)[] metrics)
+        => BatchMetrics(emphasis,false,metrics);
+
+    static Grid BatchMetrics(int emphasis,bool centered,params (string Label,string Value)[] metrics)
     {
         var grid=new Grid{VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(4,0,4,0)};
         foreach(var (label,value) in metrics){
             int column=grid.ColumnDefinitions.Count;
-            grid.ColumnDefinitions.Add(new(){Width=new GridLength(column==emphasis?1.35:1,GridUnitType.Star)});
+            grid.ColumnDefinitions.Add(new(){Width=new GridLength(!centered && column==emphasis?1.35:1,GridUnitType.Star)});
             var number=Text(value,column==emphasis?17:15,true);
             if(column==emphasis)number.SetResourceReference(TextBlock.ForegroundProperty,"DeskAmountText");
             number.TextWrapping=TextWrapping.NoWrap;
             var fittedNumber=new Viewbox{
                 Child=number, Stretch=Stretch.Uniform, StretchDirection=StretchDirection.DownOnly,
-                HorizontalAlignment=HorizontalAlignment.Left
+                HorizontalAlignment=centered?HorizontalAlignment.Center:HorizontalAlignment.Left
             };
-            var cell=new Border{Child=Column(Text(label,12),fittedNumber),Padding=new Thickness(6,0,6,0),
+            var caption=Text(label,centered?16:12,centered);
+            if(centered)caption.TextAlignment=TextAlignment.Center;
+            var cell=new Border{Child=Column(caption,fittedNumber),Padding=new Thickness(6,0,6,0),
                 BorderThickness=new Thickness(0,0,1,0)};
             cell.SetResourceReference(Border.BorderBrushProperty,"CardStrokeColorDefaultBrush");
             Grid.SetColumn(cell,column);grid.Children.Add(cell);

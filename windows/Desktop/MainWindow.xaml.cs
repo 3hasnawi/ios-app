@@ -272,7 +272,12 @@ public partial class MainWindow : Window
         var textStyle=(Style)g.FindResource("GridValueText");
         foreach(var c in cols)g.Columns.Add(new DataGridTextColumn{ElementStyle=textStyle,Header=c.Title,Binding=new Binding(c.Field){Mode=BindingMode.OneWay,Converter=(DisplayNumberConverter)Application.Current.FindResource("NumeralConverter")},Width=new DataGridLength(c.Width,DataGridLengthUnitType.Star),MinWidth=65});return g;
     }
-    void PeriodChanged(object s,SelectionChangedEventArgs e){if(!initializing&&page!=DirectoryName)ShowPage(page);}
+    void PeriodChanged(object s,SelectionChangedEventArgs e)
+    {
+        if(initializing)return;
+        bankPeriodId=null;
+        if(page!=DirectoryName)ShowPage(page);
+    }
     void ShowPage(string name,Review? review=null,bool goingBack=false)
     {
         if(name==VarianceName){OpenExpenseVariance();return;}
@@ -1313,6 +1318,8 @@ public partial class MainWindow : Window
                     return actions;
                 }
                 CheckBankRail("معاينة الكشف","إعدادات الكشف");
+                if(Controls<ComboBox>(CanvasArea).Any(box=>AutomationProperties.GetName(box)=="شهر الكشف"))
+                    throw new InvalidDataException("تكرر اختيار شهر الكشف داخل الصفحة.");
                 CaptureWindow((FrameworkElement)Content,"bank-month");
                 await CheckPreview(expectExcel:true);
                 Click(CanvasArea,BankLedger);

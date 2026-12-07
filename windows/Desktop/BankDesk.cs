@@ -131,12 +131,11 @@ public partial class MainWindow
         var sheet = A.MonthlyBankReport.Sheet(source,summary);
         var dock = new DockPanel();
         host.Children.Add(dock);
-        var picker=Choices(months.Select(m=>m.Name));
-        picker.SelectedItem=summary.Month;
-        picker.SelectionChanged+=(_,_)=>{if(current() && picker.SelectedIndex>=0)Period.SelectedIndex=picker.SelectedIndex;};
-        var figures=BatchMetrics(("مجموع كشف البنك (د.ع)",Arabic.Money(summary.BankTotal)),
+        var figures=BatchMetrics(0,true,("مجموع كشف البنك (د.ع)",Arabic.Money(summary.BankTotal)),
             ("صافي الرواتب",Arabic.Money(summary.Net)),("استقطاعات المصارف",Arabic.Money(summary.BankDeductions)));
-        var head=Column(BatchToolbar(BatchField("شهر الكشف",picker),figures,null,155,360));
+        var summaryCard=Box(figures);
+        summaryCard.Padding=new Thickness(10,7,10,7);
+        var head=Column(summaryCard);
         if(!summary.ExecutionMatched || summary.ContractOverrideStale || summary.MissingNet>0)
             head.Children.Add(Text(string.Join("　·　", new[]{
                 !summary.ExecutionMatched?"مطابقة استقطاعات المصارف مع ملف التنفيذ غير مكتملة":null,
@@ -227,7 +226,7 @@ public partial class MainWindow
             if(totals.Balance!=0 && totals.OutstandingRefunds.Count>0)
                 detail.Text+="　·　المتبقي من المبالغ المسترجعة　"+Arabic.Money(totals.OutstandingRefunds.Sum(r=>r.Remaining));
             if(p.Movements.Count==0)detail.Text+="　·　أضف حركة لمعاينة الكشف وتصديره.";
-            metrics.Children.Add(BatchMetrics(3,("الافتتاحي",Arabic.Money(p.OpeningBalance)),
+            metrics.Children.Add(BatchMetrics(3,true,("الافتتاحي",Arabic.Money(p.OpeningBalance)),
                 ("الدائن",Arabic.Money(totals.Credits)),("المدين",Arabic.Money(totals.Debits)),("الختامي",Arabic.Money(totals.Balance))));
             table.ItemsSource=totals.Lines.Select(l=>new MovementView(l.Movement,l.Movement.Date.ToString("yyyy/MM/dd"),l.Movement.Description,l.Movement.Direction==A.MovementDirection.Credit?"دائن":"مدين",Arabic.Money(l.Movement.Amount),Arabic.Money(l.Balance))).ToArray();
             void Edit(A.BankMovement? old){
