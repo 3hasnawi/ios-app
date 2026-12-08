@@ -75,6 +75,11 @@ jobs:
           path: ${{ runner.temp }}/accounting/exchange
       - name: Export fictional payroll and edited preferences
         run: dotnet run --project windows/Checks/Payroll.Checks.csproj -- --write-preference-archive "$env:RUNNER_TEMP/windows.zip"
+      - name: Verify level-nine ZIP before windows artifact exchange
+        shell: bash
+        run: |
+          python3 ci/full_backup_compression_trial/repack.py "$RUNNER_TEMP/windows.zip" "$RUNNER_TEMP/repacked-windows.zip"
+          mv "$RUNNER_TEMP/repacked-windows.zip" "$RUNNER_TEMP/windows.zip"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && steps.documents.outcome == 'success' }}
         with:
@@ -141,6 +146,11 @@ jobs:
           PREFERENCES_FROM_WINDOWS: ${{ runner.temp }}/windows.zip
           PREFERENCES_FOR_WINDOWS: ${{ runner.temp }}/apple.zip
         run: python3 ci/compact_backup_test/run.py
+      - name: Verify level-nine ZIP before apple artifact exchange
+        shell: bash
+        run: |
+          python3 ci/full_backup_compression_trial/repack.py "$RUNNER_TEMP/apple.zip" "$RUNNER_TEMP/repacked-apple.zip"
+          mv "$RUNNER_TEMP/repacked-apple.zip" "$RUNNER_TEMP/apple.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: apple-preferences
