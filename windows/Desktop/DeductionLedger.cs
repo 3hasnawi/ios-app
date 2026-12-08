@@ -29,6 +29,28 @@ public partial class MainWindow
     Filters Current()=>new(Search:search?.Text??"",Agency:agency?.SelectedIndex>0?(string)agency.SelectedItem:"",
         Year:int.TryParse(year?.SelectedItem?.ToString(),out int y)?y:0,Month:Array.IndexOf(Arabic.Months,monthFilter?.SelectedItem as string)+1);
 
+    sealed record LedgerPeriod(int Year,int Month)
+    {
+        public string MonthLabel=>Month==0?"كل الأشهر":Arabic.Months[Month-1];
+        public string YearLabel=>Year==0?"كل السنوات":Year.ToString();
+        public override string ToString()=>Year==0 && Month==0?"كل الفترات":MonthLabel+" "+YearLabel;
+    }
+
+    bool settingLedgerPeriod;
+    void LedgerPeriodChanged(object sender,SelectionChangedEventArgs e)
+    {
+        if(settingLedgerPeriod || page!=AgencyPage || LedgerPeriodHeader.SelectedItem is not LedgerPeriod choice ||
+            year==null || monthFilter==null)return;
+        var filters=Current();
+        if(filters.Year==choice.Year && filters.Month==choice.Month)return;
+        // تغيّر السنة يعيد تجهيز قائمة الأشهر المتاحة قبل اختيار الشهر المطلوب.
+        settingLedgerPeriod=true;
+        try{
+            year.SelectedItem=choice.YearLabel;
+            monthFilter.SelectedItem=choice.MonthLabel;
+        }finally{settingLedgerPeriod=false;}
+    }
+
     void DeductionGrid(Review? review)
     {
         offset=0;
@@ -53,6 +75,13 @@ public partial class MainWindow
         if(key>0)year.SelectedItem=(key/100).ToString();
         SetMonths(key%100 is >=1 and <=12?Arabic.Months[key%100-1]:null);
         if(review!=null)agency.SelectedItem=review.Agency;
+        var periods=new List<LedgerPeriod>{new(0,0)};
+        foreach(var group in keys.OrderDescending().GroupBy(k=>k/100)){
+            periods.Add(new(group.Key,0));
+            periods.AddRange(group.Select(k=>new LedgerPeriod(group.Key,k%100)));
+        }
+        periods.AddRange(keys.Select(k=>k%100).Distinct().Order().Select(m=>new LedgerPeriod(0,m)));
+        LedgerPeriodHeader.ItemsSource=periods;
 
         ledgerHeading=Text("سجل القيود",16,true);
         canPreviewLedger=false;
@@ -107,7 +136,7 @@ public partial class MainWindow
         grid.RowHeight=double.NaN;grid.MinRowHeight=36;
         void PeriodLabel(){
             var filters=Current();
-            LedgerPeriodText.Text=string.Join(" ",monthFilter.SelectedItem,year.SelectedItem);
+            if(!settingLedgerPeriod)LedgerPeriodHeader.SelectedItem=new LedgerPeriod(filters.Year,filters.Month);
             columns[nameof(Deduction.Month)].Visibility=filters.Year>0 && filters.Month>0?Visibility.Collapsed:Visibility.Visible;
         }
         PeriodLabel();

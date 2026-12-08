@@ -147,16 +147,9 @@
              IsVisibleChanged="SectionTitleVisibilityChanged"/>
 </Grid>
 <StackPanel x:Name="PeriodTools" Grid.Column="2" HorizontalAlignment="Right" Orientation="Horizontal" VerticalAlignment="Center"><Grid Width="188">
-  <Border x:Name="LedgerPeriodHeader" Height="40" VerticalAlignment="Center" Visibility="Collapsed"
-          Background="{DynamicResource DeskSoft}" BorderBrush="{DynamicResource DeskLine}" BorderThickness="1" CornerRadius="7" Padding="10,0">
-    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-      <local:CenteredIcon FontFamily="{StaticResource FluentRegular}" Text="{x:Static local:FluentIcons.CalendarMonth}" FontSize="16" VerticalAlignment="Center"/>
-      <local:DisplayText x:Name="LedgerPeriodText" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="{DynamicResource UiFont16}"/>
-    </StackPanel>
-  </Border>
-  <ComboBox x:Name="Period" Tag="WorkingMonth" ItemTemplate="{StaticResource DisplayNumberItem}"
-            ItemContainerStyle="{StaticResource WorkingMonthOption}" MaxDropDownHeight="296" Height="40" HorizontalAlignment="Stretch" VerticalAlignment="Center"
-            Background="{DynamicResource DeskMonthFill}" BorderBrush="{DynamicResource DeskMonthOutline}"
+  <ComboBox x:Name="LedgerPeriodHeader" Style="{StaticResource HeaderMonthPicker}" Visibility="Collapsed"
+            ToolTip="فترة الاستقطاعات" AutomationProperties.Name="فترة الاستقطاعات" SelectionChanged="LedgerPeriodChanged"/>
+  <ComboBox x:Name="Period" Style="{StaticResource HeaderMonthPicker}"
             ToolTip="شهر العمل" AutomationProperties.Name="شهر العمل" SelectionChanged="PeriodChanged"/>
 </Grid></StackPanel></Grid></Border>
 <DockPanel Grid.Row="1">

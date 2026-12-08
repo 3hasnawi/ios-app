@@ -823,8 +823,16 @@ public partial class MainWindow : Window
                     ledgerCount.Text!=DisplayNumerals.Format(Arabic.Money(totals.Count)) ||
                     ledgerTotal.Text!=DisplayNumerals.Format(Arabic.Money(totals.Total)+" د.ع"))
                     throw new InvalidDataException("حصيلة كل الفترات أو شهر العمل غير صحيح.");
-                year.SelectedItem=(sample.Period/100).ToString();monthFilter.SelectedItem=Arabic.Months[sample.Period%100-1];
+                if(!Equals(LedgerPeriodHeader.SelectedItem,new LedgerPeriod(0,0)))
+                    throw new InvalidDataException("لم يتبع محدد الشريط اختيار كل الفترات.");
+                LedgerPeriodHeader.IsDropDownOpen=true;UpdateLayout();
+                if(LedgerPeriodHeader.Template.FindName("PART_Popup",LedgerPeriodHeader) is not System.Windows.Controls.Primitives.Popup {IsOpen:true})
+                    throw new InvalidDataException("لم تفتح قائمة فترة الاستقطاعات.");
+                LedgerPeriodHeader.SelectedItem=new LedgerPeriod(sample.Period/100,sample.Period%100);
+                LedgerPeriodHeader.IsDropDownOpen=false;
                 debounce.Stop();await LoadGrid();
+                if(Current().Year!=sample.Period/100 || Current().Month!=sample.Period%100 || Current().Agency!=sample.Agency || SelectedMonth!=workMonth)
+                    throw new InvalidDataException("لم يطبّق محدد الشريط فترة الاستقطاعات مع الحفاظ على الجهة وشهر العمل.");
             }else if(name==EmployeePage){
                 search!.Text=sample.Name;
                 debounce.Stop();await LoadGrid();
@@ -1570,8 +1578,8 @@ public partial class MainWindow : Window
             if(BodyViewport.ScrollableWidth>1 || BodyViewport.ScrollableHeight>1 || grid.ActualHeight<36)
                 throw new InvalidDataException($"لم يتكيف سجل الاستقطاعات مع النافذة الصغيرة: مساحة العرض {BodyViewport.ViewportWidth} × {BodyViewport.ViewportHeight}، التمرير {BodyViewport.ScrollableWidth} × {BodyViewport.ScrollableHeight}، ارتفاع الجدول {grid.ActualHeight}.");
             if(!LedgerPeriodHeader.IsVisible || Period.IsVisible || ScreenBounds(LedgerPeriodHeader).Bottom>ScreenBounds(CanvasArea).Top ||
-                LedgerPeriodText.Text!=DisplayNumerals.Format(string.Join(" ",monthFilter!.SelectedItem,year!.SelectedItem)))
-                throw new InvalidDataException("تسمية فترة الاستقطاعات في الشريط العلوي لا تطابق التصفية.");
+                LedgerPeriodHeader.Style!=Period.Style || !Equals(LedgerPeriodHeader.SelectedItem,new LedgerPeriod(Current().Year,Current().Month)))
+                throw new InvalidDataException("محدد فترة الاستقطاعات في الشريط العلوي لا يطابق التصميم أو التصفية.");
             foreach(var item in new FrameworkElement[]{search!,agency,year!,monthFilter!,ledgerHeading!,ledgerTotal,ledgerPeople,ledgerCount}){
                 var bounds=item.TransformToAncestor(CanvasArea).TransformBounds(new Rect(item.RenderSize));
                 // الرقم المفرد يأخذ عرضه الطبيعي، أما حقول الاختيار فتحتاج مساحة للتفاعل.

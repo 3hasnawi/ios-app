@@ -289,6 +289,17 @@
   <Style TargetType="ComboBox" BasedOn="{StaticResource FieldControl}">
     <Setter Property="Template" Value="{StaticResource ChoiceField}"/>
   </Style>
+  <Style x:Key="HeaderMonthPicker" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+    <Setter Property="Tag" Value="WorkingMonth"/>
+    <Setter Property="ItemTemplate" Value="{StaticResource DisplayNumberItem}"/>
+    <Setter Property="ItemContainerStyle" Value="{StaticResource WorkingMonthOption}"/>
+    <Setter Property="MaxDropDownHeight" Value="296"/>
+    <Setter Property="Height" Value="40"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="Background" Value="{DynamicResource DeskMonthFill}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource DeskMonthOutline}"/>
+  </Style>
   <Style TargetType="TextBox" BasedOn="{StaticResource FieldControl}">
     <Setter Property="CaretBrush" Value="{DynamicResource DeskInk}"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
