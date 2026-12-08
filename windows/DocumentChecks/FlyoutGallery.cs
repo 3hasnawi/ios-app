@@ -31,8 +31,8 @@ internal static class FlyoutGallery
         var main=new MainWindow(store);
         main.Show();
         main.Dispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);
-        var snapshot=store.Snapshot();
         string month="تشرين الثاني 2026";
+        var snapshot=store.Snapshot(month);
         var period=A.BankReconciliation.ReadFromBackup(snapshot).First();
         var trust=A.SalaryTrust.ReadFromBackup(snapshot).Entries.First();
         var refund=store.Refunds().First().People.First();
