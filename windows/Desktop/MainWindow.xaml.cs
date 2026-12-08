@@ -1350,14 +1350,20 @@ public partial class MainWindow : Window
                 foreach(string nameOfFont in new[]{Appearance.Noto,Appearance.Segoe,Appearance.Plex}){
                     var currentPicker=Setting("خط الواجهة");
                     currentPicker.SelectedIndex=Array.IndexOf(Appearance.FontChoices,nameOfFont);
+                    await Dispatcher.InvokeAsync(UpdateLayout,DispatcherPriority.ApplicationIdle);
                     var livePicker=Setting("خط الواجهة");
                     if(Appearance.Read(store.Root).InterfaceFont!=nameOfFont ||
                        !Equals(livePicker.FontFamily,PageTitle.FontFamily))
                         throw new InvalidDataException("تعذّر تبديل خط الواجهة وحفظ الاختيار.");
                     var face=new Typeface(livePicker.FontFamily,FontStyles.Normal,FontWeights.Normal,FontStretches.Normal);
-                    if(!face.TryGetGlyphTypeface(out var glyphs) ||
-                       !glyphs.FamilyNames.Values.Contains(nameOfFont,StringComparer.OrdinalIgnoreCase))
-                        throw new InvalidDataException("الخط المعروض لا يطابق الخط المختار: "+nameOfFont);
+                    if(!face.TryGetGlyphTypeface(out var glyphs))
+                        throw new InvalidDataException($"تعذر تحميل ملف خط {nameOfFont} من {livePicker.FontFamily.Source}.");
+                    bool matches=nameOfFont switch{
+                        Appearance.Noto=>glyphs.FontUri.ToString().Contains("/notosansarabic/notosansarabic-regular.ttf",StringComparison.OrdinalIgnoreCase),
+                        Appearance.Plex=>glyphs.FontUri.ToString().Contains("/ibmplexsansarabic/ibmplexsansarabic-regular.ttf",StringComparison.OrdinalIgnoreCase),
+                        _=>glyphs.FamilyNames.Values.Contains(nameOfFont,StringComparer.OrdinalIgnoreCase)
+                    };
+                    if(!matches)throw new InvalidDataException($"اختير {nameOfFont} وعرضت الواجهة {livePicker.FontFamily.Source} من {glyphs.FontUri}.");
                 }
                 Setting("خط الواجهة").SelectedIndex=initialFont;
                 var themeAtStart=Setting("ثيم الواجهة").SelectedIndex;
