@@ -80,14 +80,12 @@
                 CornerRadius="{StaticResource DeskWindowRadius}" UseAeroCaptionButtons="False" ResizeBorderThickness="0"/>
   <ControlTemplate x:Key="DeskFlyoutTemplate" TargetType="Window">
     <AdornerDecorator>
-      <Border Background="{TemplateBinding Background}" BorderBrush="{DynamicResource DeskLine}" BorderThickness="1"
-              CornerRadius="{StaticResource DeskWindowRadius}">
-        <DockPanel>
-          <TextBlock DockPanel.Dock="Top" Text="{TemplateBinding Title}" Height="32" Padding="14,3,14,0"
-                     FontSize="{DynamicResource UiFont14}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-          <ContentPresenter/>
-        </DockPanel>
-      </Border>
+      <!-- WindowChrome clips the whole surface, including content, to the outer corner. -->
+      <DockPanel Background="{TemplateBinding Background}">
+        <TextBlock DockPanel.Dock="Top" Text="{TemplateBinding Title}" Height="32" Padding="14,3,14,0"
+                   FontSize="{DynamicResource UiFont14}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+        <ContentPresenter/>
+      </DockPanel>
     </AdornerDecorator>
   </ControlTemplate>
   <CornerRadius x:Key="GlassButtonRadius">10</CornerRadius>
