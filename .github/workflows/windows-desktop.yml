@@ -37,6 +37,7 @@ jobs:
         env:
           FLYOUT_PREVIEWS: ${{ runner.temp }}/flyout-previews
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: windows-flyout-previews
           path: ${{ runner.temp }}/flyout-previews/*.png

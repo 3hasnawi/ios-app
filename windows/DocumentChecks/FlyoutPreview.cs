@@ -48,6 +48,22 @@ internal static class FlyoutPreview
         DwmFlush();DwmFlush();
     }
 
+    static void WaitForComposition(Window window)
+    {
+        var frame=new DispatcherFrame();
+        var timer=new DispatcherTimer(DispatcherPriority.Background,window.Dispatcher){Interval=TimeSpan.FromMilliseconds(350)};
+        timer.Tick+=(_,_)=>{timer.Stop();frame.Continue=false;};
+        timer.Start();Dispatcher.PushFrame(frame);DwmFlush();
+    }
+
+    static void Save(BitmapSource bitmap,string file){
+        var output=Environment.GetEnvironmentVariable("FLYOUT_PREVIEWS");
+        if(output==null)return;
+        Directory.CreateDirectory(output);
+        var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var stream=File.Create(Path.Combine(output,file));encoder.Save(stream);
+    }
+
     public static void Verify(Window window,string? filename=null)
     {
         Present(window);
@@ -73,11 +89,12 @@ internal static class FlyoutPreview
         if(filename==null)return;
 
         const int pad=16;
+        WaitForComposition(window);
         var displayed=Screen(r,pad);
         edge.Opacity=0;
         BitmapSource backdrop;
-        try{Present(window);backdrop=Screen(r,pad);}
-        finally{edge.Opacity=1;Present(window);}
+        try{WaitForComposition(window);backdrop=Screen(r,pad);}
+        finally{edge.Opacity=1;WaitForComposition(window);}
         int width=r.Right-r.Left,height=r.Bottom-r.Top;
         int Difference(int x,int y){
             var pos=new Int32Rect(x+pad,y+pad,1,1);var a=new byte[4];var b=new byte[4];
@@ -86,12 +103,12 @@ internal static class FlyoutPreview
         }
         foreach(int x in new[]{1,width-2})foreach(int y in new[]{1,height-2})
             if(Difference(x,y)>3)throw new InvalidOperationException($"Desktop shows a filled corner at {x},{y}");
-        if(Difference(width/2,8)<10)
-            throw new InvalidOperationException("Desktop capture did not distinguish the flyout from its backdrop");
-        var output=Environment.GetEnvironmentVariable("FLYOUT_PREVIEWS");
-        if(output==null)return;
-        Directory.CreateDirectory(output);
-        var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(displayed));
-        using var stream=File.Create(Path.Combine(output,filename));encoder.Save(stream);
+        Save(displayed,filename);
+        if(Difference(width/2,8)<10){
+            Save(backdrop,"baseline-"+filename);
+            byte[] color=new byte[4];
+            displayed.CopyPixels(new Int32Rect(width/2+pad,8+pad,1,1),color,4,0);
+            throw new InvalidOperationException($"Desktop capture did not distinguish window from backdrop ({string.Join(",",color)}; HWND {r.Left},{r.Top},{r.Right},{r.Bottom})");
+        }
     }
 }
