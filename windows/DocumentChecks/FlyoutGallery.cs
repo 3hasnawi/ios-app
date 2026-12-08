@@ -43,7 +43,7 @@ internal static class FlyoutGallery
         var entry=plan.Entries.First(e=>e.Id.StartsWith("deduction|"));
         var review=new List<DeductionReviewLine>{new(row.Name,row.Agency,row.Reference,100000,150000)};
         var food=new A.FoodContractReport.Row[]{new(6000,[new("اسم تجريبي","قسم تجريبي","إجازة مرضية",6000)]){Item="عقد الإطعام"}};
-        var book=store.Books().First();
+        var book=store.Books().FirstOrDefault()??new ArchivedBook(Guid.NewGuid(),"كتاب تجريبي",month,entry.Title,1,"١٢٣");
         var manifest=new List<object>();
         var failures=new List<string>();
         var output=Environment.GetEnvironmentVariable("FLYOUT_PREVIEWS")??throw new InvalidOperationException("Missing output directory");
