@@ -76,11 +76,22 @@ public partial class MainWindow
         }
     }
 
-    Button TransferIcon(string title,string symbol,Action action){
-        var button=ButtonFor(title,()=>Guard(action));
-        SetButtonIcon(button,symbol,38);
-        button.ToolTip=title;
-        button.Margin=new Thickness(2,0,2,0);
+    Button TransferTool(string title,string symbol,Action action,string? caption=null){
+        var button=new Button{ToolTip=title};
+        button.SetResourceReference(StyleProperty,"TransferToolButton");
+        System.Windows.Automation.AutomationProperties.SetName(button,title);
+        button.Click+=(_,_)=>Guard(action);
+        var icon=new CenteredIcon{Text=symbol,FontSize=20};
+        if(caption==null)button.Content=icon;
+        else{
+            var content=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
+            icon.Margin=new Thickness(0,0,IconLabelGap,0);
+            content.Children.Add(icon);content.Children.Add(Text(caption,14,true));
+            button.Content=content;
+            button.Padding=new Thickness(8,0,8,0);
+            button.SetResourceReference(BackgroundProperty,"DeskSelected");
+            button.SetResourceReference(ForegroundProperty,"DeskSelectedText");
+        }
         return button;
     }
 
@@ -426,8 +437,9 @@ public partial class MainWindow
                 empty.IsHitTestVisible=false;
                 body.Children.Add(empty);
             }
+            var groupTools=new StackPanel{Orientation=Orientation.Horizontal};
             if(bankGroup && rows.Length>0){
-                var export=ButtonFor("CSV",()=>Guard(()=>{
+                var export=TransferTool("CSV",FluentIcons.Save,()=>{
                     CheckSource();
                     var portion=held?DeferredTransfers:batch==null?CurrentTransfers:"الدفعة الحالية";
                     var filename=$"تحويل {group.SelectedItem} - {portion} - {month}";
@@ -439,8 +451,9 @@ public partial class MainWindow
                     _=SaveFile(filename,"csv",Generate,
                         batch==null?null:()=>store.UpdateBatch(s,month,prepared:marker,date:exportedAt.UtcDateTime),
                         batch==null?null:()=>ShowPage(route));
-                }),FluentIcons.Save,true);
-                AddBatchAction(actions,export);
+                },caption:"CSV");
+                export.ToolTip="تصدير ملف CSV للمجموعة";
+                groupTools.Children.Add(export);
             }
             if(batch!=null && g!=A.TransferGroup.Unresolved){
                 var parts=batch.Parts.Where(p=>p.Portion(held)?.Group==g).ToList();
@@ -459,12 +472,12 @@ public partial class MainWindow
             }
             if(!held){
                 string label=batch==null?"تعديل الحساب وربط الجهة":"حسابات وربط التحويلات اللاحقة";
-                var gear=TransferIcon(label,FluentIcons.Settings,()=>{
+                var gear=TransferTool(label,FluentIcons.Settings,()=>{
                     var live=batch==null?plan:A.TransferPreparation.Prepare(s,month);
                     var selected=(table.SelectedItem as TransferRow)?.Entry;
                     TransferAccounts(s,live,live.Entries.FirstOrDefault(e=>e.Id==selected?.Id),batch!=null);
                 });
-                TransferIcons.Children.Add(gear);
+                groupTools.Children.Add(gear);
             }
             var linkedLetters=Store.LetterLibrary(s).Where(t=>t.TransferLink!=null && rows.Any(e=>A.TemplateLetterPdf.MatchesBeneficiary(t,e) && (t.TransferLink.EntryId==null || t.TransferLink.EntryId==e.Id))).ToArray();
             if(linkedLetters.Length>0){
@@ -481,7 +494,7 @@ public partial class MainWindow
             }
             if(bankGroup){
                 var id=g==A.TransferGroup.Rafidain?"rafidain_group":"other_banks_group";
-                var preview=TransferIcon("معاينة كتاب المجموعة",FluentIcons.Eye,()=>{
+                var preview=TransferTool("معاينة كتاب المجموعة",FluentIcons.Eye,()=>{
                     CheckSource();
                     var source=s;
                     byte[] Render(A.LetterTemplate book)=>A.GroupLetterPdf.Generate(A.GroupLetterPreparation.Prepare(plan,g,A.BankReconciliation.BaghdadDay(DateTimeOffset.UtcNow)),
@@ -491,7 +504,14 @@ public partial class MainWindow
                     });
                 });
                 PrintPreviewShortcut.Enable(preview);
-                preview.IsEnabled=rows.Length>0;TransferIcons.Children.Add(preview);
+                preview.IsEnabled=rows.Length>0;groupTools.Children.Add(preview);
+            }
+            if(groupTools.Children.Count>0){
+                var frame=new Border{Child=groupTools,CornerRadius=new CornerRadius(10),Padding=new Thickness(2),
+                    BorderThickness=new Thickness(1),VerticalAlignment=VerticalAlignment.Center,SnapsToDevicePixels=true};
+                frame.SetResourceReference(Border.BackgroundProperty,"DeskMonthFill");
+                frame.SetResourceReference(Border.BorderBrushProperty,"DeskTransferTabOutline");
+                TransferIcons.Children.Add(frame);
             }
         }
         group.SelectionChanged+=(_,_)=>Guard(Draw);

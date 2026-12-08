@@ -931,6 +931,12 @@ public partial class MainWindow : Window
                     if(FindAction(TransferIcons,"معاينة كتاب المجموعة").Content is not CenteredIcon {Text:FluentIcons.Eye} ||
                         FindAction(TransferIcons,"تعديل الحساب وربط الجهة").Content is not CenteredIcon {Text:FluentIcons.Settings})
                         throw new InvalidDataException("لم تظهر العين والترس في شريط الدفعة.");
+                    var tools=Controls<Button>(TransferIcons).ToList();
+                    var csv=FindAction(TransferIcons,"CSV");
+                    if(tools.Count!=3 || tools.Any(tool=>tool.Parent!=csv.Parent ||
+                       Math.Abs(tool.ActualHeight-csv.ActualHeight)>1 ||
+                       Math.Abs(ScreenBounds(tool).Top-ScreenBounds(csv).Top)>1))
+                        throw new InvalidDataException("لم تصطف أدوات ملف المجموعة داخل إطار واحد.");
                     var transferTable=Controls<DataGrid>(CanvasArea).Single();
                     if(transferTable.Parent is not Grid tableArea || transferTable.ActualWidth<tableArea.ActualWidth-3)
                         throw new InvalidDataException("جدول التحويلات لا يشغل مساحة العرض المتاحة.");
@@ -946,7 +952,7 @@ public partial class MainWindow : Window
                     PressKey(searchInput,Key.Escape);
                     if(SearchIsOpen || !group.IsVisible || page!=CurrentTransfers)throw new InvalidDataException("تعذّر الرجوع إلى الدفعة من البحث.");
                     group.SelectedIndex=(int)SalaryDesktop.Core.TransferGroup.Anbar;
-                    if(Controls<Button>(TransferActions).Any(b=>AutomationProperties.GetName(b)=="CSV"))throw new InvalidDataException("ظهر زر CSV لمجموعة الكتب المنفردة.");
+                    if(Controls<Button>(TransferRail).Any(b=>AutomationProperties.GetName(b)=="CSV"))throw new InvalidDataException("ظهر زر CSV لمجموعة الكتب المنفردة.");
                     if(!Equals(group.SelectedItem,"فرع الانبار") || Controls<Button>(TransferIcons).Any(b=>AutomationProperties.GetName(b)=="معاينة الكتاب المحدد"))
                         throw new InvalidDataException("تسمية فرع الانبار أو أوامر شريطه غير صحيحة.");
                     var books=Controls<DataGrid>(CanvasArea).Single(c=>AutomationProperties.GetName(c)=="كتب فردية");
