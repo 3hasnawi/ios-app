@@ -96,19 +96,29 @@ internal static class FlyoutPreview
         try{WaitForComposition(window);backdrop=Screen(r,pad);}
         finally{edge.Opacity=1;WaitForComposition(window);}
         int width=r.Right-r.Left,height=r.Bottom-r.Top;
+        int stride=displayed.PixelWidth*4;
+        var visiblePixels=new byte[stride*displayed.PixelHeight];
+        var backgroundPixels=new byte[visiblePixels.Length];
+        displayed.CopyPixels(visiblePixels,stride,0);
+        backdrop.CopyPixels(backgroundPixels,stride,0);
         int Difference(int x,int y){
-            var pos=new Int32Rect(x+pad,y+pad,1,1);var a=new byte[4];var b=new byte[4];
-            displayed.CopyPixels(pos,a,4,0);backdrop.CopyPixels(pos,b,4,0);
-            return Enumerable.Range(0,3).Max(i=>Math.Abs(a[i]-b[i]));
+            int offset=(y+pad)*stride+(x+pad)*4;
+            int difference=0;
+            for(int i=offset;i<offset+3;i++)
+                difference=Math.Max(difference,Math.Abs(visiblePixels[i]-backgroundPixels[i]));
+            return difference;
         }
         foreach(int x in new[]{1,width-2})foreach(int y in new[]{1,height-2})
             if(Difference(x,y)>3)throw new InvalidOperationException($"Desktop shows a filled corner at {x},{y}");
         Save(displayed,filename);
-        if(Difference(width/2,8)<10){
+        // A flat title can match the background in dark mode. Sample the actual controls as well.
+        int changedSamples=0;
+        for(int y=8;y<height-8;y+=8)
+            for(int x=8;x<width-8;x+=8)
+                if(Difference(x,y)>=20)changedSamples++;
+        if(changedSamples<5){
             Save(backdrop,"baseline-"+filename);
-            byte[] color=new byte[4];
-            displayed.CopyPixels(new Int32Rect(width/2+pad,8+pad,1,1),color,4,0);
-            throw new InvalidOperationException($"Desktop capture did not distinguish window from backdrop ({string.Join(",",color)}; HWND {r.Left},{r.Top},{r.Right},{r.Bottom})");
+            throw new InvalidOperationException($"Only {changedSamples} desktop samples distinguish the window from its backdrop");
         }
     }
 }

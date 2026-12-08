@@ -101,7 +101,7 @@ public static class InterfaceMotion
 
     internal static void HideNativeFlyoutFrame(IntPtr handle)
     {
-        // WindowChrome still provides hit testing. Only the client draws the visible edge.
+        // ActionWindow handles caption and resize hit testing and draws the visible edge.
         const int nonClientRenderingPolicy = 2, borderColor = 34;
         int disabled = 1;  // DWMNCRP_DISABLED
         int noColor = unchecked((int)0xFFFFFFFE);  // DWMWA_COLOR_NONE
