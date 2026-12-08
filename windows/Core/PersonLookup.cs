@@ -8,6 +8,8 @@ namespace AnbarPayroll;
 // فهرس محلي لحقول الملف الشخصي فقط. لا تُنسخ أعمدة Excel الخام إلى الفهرس.
 internal sealed class PersonIndexWriter:IDisposable
 {
+    internal const int Version=4;
+    internal const string SearchIndexSql="CREATE INDEX IF NOT EXISTS search_pay_name ON people(profile_key(person)) WHERE kind='راتب'; PRAGMA user_version=4";
     readonly SqliteCommand insert;
     internal PersonIndexWriter(SqliteConnection db,SqliteTransaction transaction,bool existing=false){
         using var schema=db.CreateCommand();schema.Transaction=transaction;
@@ -39,7 +41,7 @@ internal sealed class PersonIndexWriter:IDisposable
     }
     public void Finish(){
         using var cmd=insert.Connection!.CreateCommand();cmd.Transaction=insert.Transaction;
-        cmd.CommandText="CREATE INDEX IF NOT EXISTS profile_name ON profile_rows(person); PRAGMA user_version=3";cmd.ExecuteNonQuery();
+        cmd.CommandText="CREATE INDEX IF NOT EXISTS profile_name ON profile_rows(person); "+SearchIndexSql;cmd.ExecuteNonQuery();
     }
     public void Dispose()=>insert.Dispose();
 }
@@ -53,13 +55,18 @@ public sealed partial class Store
         lock(profileIndexLock)EnsurePersonIndex(dir);
     }
     static void EnsurePersonIndex(string dir){
-        static bool Ready(SqliteConnection db,SqliteTransaction? tx=null){
+        static int Version(SqliteConnection db,SqliteTransaction? tx=null){
             using var cmd=db.CreateCommand();cmd.Transaction=tx;cmd.CommandText="PRAGMA user_version";
-            return Convert.ToInt32(cmd.ExecuteScalar())>=3;
+            return Convert.ToInt32(cmd.ExecuteScalar());
         }
-        using(var read=Connect(dir)){if(Ready(read))return;}
+        using(var read=Connect(dir)){if(Version(read)>=PersonIndexWriter.Version)return;}
         using var db=Connect(dir,false);using var tx=db.BeginTransaction();
-        if(Ready(db,tx))return;
+        int version=Version(db,tx);
+        if(version>=PersonIndexWriter.Version)return;
+        if(version==3){
+            using var index=db.CreateCommand();index.Transaction=tx;index.CommandText=PersonIndexWriter.SearchIndexSql;
+            index.ExecuteNonQuery();tx.Commit();return;
+        }
         // ترقية الفهرس السابق في معاملة واحدة وبقاء النسخة وتخصيصاتها في موضعها.
         using var zip=ZipFile.OpenRead(Path.Combine(dir,BackupName));using var writer=new PersonIndexWriter(db,tx);
         Records(zip,"employees.jsonl",writer.Payroll);Records(zip,"staff.jsonl",writer.Staff);

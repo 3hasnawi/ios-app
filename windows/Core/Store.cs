@@ -61,7 +61,7 @@ public sealed partial class Store(string root)
                     using var previous=Connect(expected!);
                     using var schema=previous.CreateCommand();
                     schema.CommandText="PRAGMA user_version";
-                    if(Convert.ToInt32(schema.ExecuteScalar())==3)previous.BackupDatabase(db);
+                    if(Convert.ToInt32(schema.ExecuteScalar())==PersonIndexWriter.Version)previous.BackupDatabase(db);
                     else retainedIndex=null;
                 }
                 BackupReader.Index(zip,db,progress,token,localLedger:!imported && !restoring,retained:retainedIndex);
@@ -100,7 +100,7 @@ public sealed partial class Store(string root)
             using var read=Connect(previous);
             using var version=read.CreateCommand();version.CommandText="PRAGMA user_version";
             // الفهرس المكتمل يُقرأ فقط. تحتفظ كل مراجعة باسم مستقل للملف نفسه.
-            if(Convert.ToInt32(version.ExecuteScalar())==3){
+            if(Convert.ToInt32(version.ExecuteScalar())==PersonIndexWriter.Version){
                 bool linked=OperatingSystem.IsWindows()?CreateHardLinkW(destination,source,IntPtr.Zero):LinkFile(source,destination)==0;
                 if(!linked)File.Copy(source,destination);
                 return;
@@ -248,13 +248,32 @@ public sealed partial class Store(string root)
     }
     public record SearchResult(string Name,bool Payroll,bool Deductions,bool Staff,bool Trust,bool Leave=false)
     {
+        public string Rank {get;init;}="";
+        public string Workplace {get;init;}="";
+        public string Mother {get;init;}="";
+        public string Status {get;init;}="";
+        public string StatusDate {get;init;}="";
+        public bool HighlightStatus {get;init;}
+        public long? OutstandingTrust {get;init;}
+        public long TrustForReview {get;init;}
+        public long TrustPaid {get;init;}
+        public int TrustMonths {get;init;}
+        public string TrustDetails=>OutstandingTrust.HasValue?$"عدد الأشهر · {TrustMonths}\nالمصروف · {Arabic.Money(TrustPaid)} د.ع":"";
+        public string MotherLabel=>Mother.Length==0?"":"اسم الأم · "+Mother;
+        public string JobText=>string.Join("\n",new[]{Rank,Workplace}.Where(s=>s.Length>0));
+        public string StatusText=>StatusDate.Length==0?Status:Status+"\n"+StatusDate;
+        public string TrustText=>OutstandingTrust is not {} amount?"":string.Join(" · ",new[]{
+            amount>0?"المتبقي "+Arabic.Money(amount)+" د.ع":TrustForReview>0?"":"مصروفة بالكامل",
+            TrustForReview>0?"قيد المراجعة "+Arabic.Money(TrustForReview)+" د.ع":""}.Where(s=>s.Length>0));
         public string Sources=>string.Join(" · ",new[]{Payroll?"الرواتب":null,Deductions?"الاستقطاعات":null,Staff?"الملاك":null,Trust?"أمانات الرواتب":null,Leave?"الإجازات المتراكمة":null}.Where(s=>s!=null));
     }
-    public List<SearchResult> SearchPeople(string query,CancellationToken token=default)
+    public List<SearchResult> SearchPeople(string query,CancellationToken token=default,string? month=null)
     {
         var words=Arabic.Key(query).Split(' ',StringSplitOptions.RemoveEmptyEntries).Distinct().OrderByDescending(w=>w.Length).ToArray();
-        if(words.Length==0||Active==null)return [];
-        using var db=Open();using var cmd=db.CreateCommand();
+        if(words.Length==0||Active is not {} dir)return [];
+        token.ThrowIfCancellationRequested();
+        PreparePersonIndex(dir);
+        using var db=Connect(dir);using var cmd=db.CreateCommand();
         using var cancellation=token.Register(()=>SQLitePCL.raw.sqlite3_interrupt(db.Handle));
         token.ThrowIfCancellationRequested();
         string where=string.Join(" AND ",words.Select((w,i)=>"instr(search,$w"+i+")>0"));
@@ -275,8 +294,9 @@ public sealed partial class Store(string root)
             ORDER BY (identity=$name) DESC,(instr(identity,$name)>0) DESC,
                      min(person) COLLATE ARABIC,min(person) LIMIT 301
             """;
-        using var rows=cmd.ExecuteReader();var hits=new List<SearchResult>();
-        while(rows.Read())hits.Add(new(rows.GetString(0),rows.GetBoolean(1),rows.GetBoolean(2),rows.GetBoolean(3),rows.GetBoolean(4),rows.GetBoolean(5)));
+        var hits=new List<SearchResult>();
+        using(var rows=cmd.ExecuteReader())while(rows.Read())hits.Add(new(rows.GetString(0),rows.GetBoolean(1),rows.GetBoolean(2),rows.GetBoolean(3),rows.GetBoolean(4),rows.GetBoolean(5)));
+        if(hits.Count>0)LoadSearchSummaries(db,hits,month,token);
         return hits;
     }
     public List<ArchivedBook> Books()

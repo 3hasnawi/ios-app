@@ -88,6 +88,8 @@ internal static class FieldCopy
         if (!current.IsValid) return null;
         var content = current.Column.GetCellContent(current.Item);
         if (content is TextBlock label) return label.Text;
+        if (current.Column is DataGridTemplateColumn {ClipboardContentBinding: not null})
+            return current.Column.OnCopyingCellClipboardContent(current.Item)?.ToString();
         if (content is ContentPresenter presenter &&
             System.Windows.Media.VisualTreeHelper.GetChildrenCount(presenter) > 0 &&
             System.Windows.Media.VisualTreeHelper.GetChild(presenter, 0) is TextBox field) return field.Text;

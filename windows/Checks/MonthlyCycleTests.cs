@@ -72,7 +72,8 @@ static class MonthlyCycleTests
         check(entries.Count==2&&entries.Sum(e=>e.Amount)==201&&entries[0].ImportedPaymentDate=="2026/11/01"&&ids.SequenceEqual(entries.Select(e=>e.Id)),"Excel trust replaces ledger and preserves person/month links and payment date");
         var hits=store.SearchPeople(name);
         check(hits[0].Name==name&&hits.Where(h=>h.Name==name).ToArray() is [{Payroll:true,Staff:true,Deductions:true,Trust:true}],"single result across four sources and multiple periods");
-        check(store.SearchPeople("والدة تجريبية") is [{Staff:true} mother]&&mother.Name==name,"mother search leads to the same person");
+        check(store.SearchPeople("والدة تجريبية") is [{Staff:true,Trust:false,OutstandingTrust:101,TrustForReview:0,TrustPaid:100,TrustMonths:2} mother]
+            &&mother.Name==name&&mother.Mother==staff.Mother&&mother.Rank==staff.Rank,"mother search shows the employee and unpaid trust independently of matched sources");
         var details=store.EmployeeDetails(name);
         check(details.Staff.Single().Stat=="900123"&&details.Months.Length==3&&details.Trust.Entries.Sum(e=>e.Amount)==201&&details.Deductions.All(e=>e.Name==name),
             "profile links the salary, roster, deductions and imported trusts of one employee");

@@ -5,7 +5,7 @@ using A=SalaryDesktop.Core;
 namespace AnbarPayroll.Desktop;
 public partial class MainWindow
 {
-    async Task OpenPerson(Store.SearchResult hit,Action<FrameworkElement>? capture=null,Func<bool>? current=null)
+    async Task OpenPerson(Store.SearchResult hit,Action<FrameworkElement>? capture=null,Func<bool>? current=null,bool openTrust=false)
     {
         var revision=store.Active;
         var window=new Window{Owner=this,Title=hit.Name,WindowStartupLocation=WindowStartupLocation.CenterOwner,
@@ -126,7 +126,7 @@ public partial class MainWindow
                 Tab(members.Count==1?"الملاك":"ملاك "+(string.IsNullOrWhiteSpace(member.Stat)?(i+1).ToString():member.Stat),pane);
                 staffTabs.Add((TabItem)tabs.Items[tabs.Items.Count-1],i);
             }
-            var target=hit.Leave?LeaveName:hit.Payroll?"الملخص":hit.Deductions?"الاستقطاعات":hit.Staff?"الملاك":"أمانات الرواتب";
+            var target=openTrust?"أمانات الرواتب":hit.Leave?LeaveName:hit.Payroll?"الملخص":hit.Deductions?"الاستقطاعات":hit.Staff?"الملاك":"أمانات الرواتب";
             foreach(TabItem item in tabs.Items)if(Equals(item.Header,target)){tabs.SelectedItem=item;break;}
             var panel=new DockPanel();
             var title=Text(profile.Name,22,true);title.SetResourceReference(TextBlock.ForegroundProperty,"DeskBrandText");

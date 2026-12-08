@@ -73,6 +73,14 @@ static class AccountingTests
         catch(IOException){check(A.SalaryTrust.ReadFromBackup(reopened.Snapshot()).Entries.Single().Id==prior.Id,"stale deletion leaves current ledger intact");}
         var solo=new Store(Path.Combine(dir,"trust-only-delete"));
         solo.ImportTrust(new(2,[prior],true),null);
+        var pending=prior with{Id=Guid.NewGuid().ToString(),Month=9,Amount=450,ImportedStatus="تدقيق",ReviewPending=true};
+        var paid=prior with{LegacyPaid=true,ImportedStatus="مصروف"};
+        solo.ImportTrust(new(2,[paid,pending],true),solo.Active);
+        check(solo.SearchPeople(prior.Name) is [{Payroll:false,Staff:false,Trust:true,TrustMonths:2,OutstandingTrust:0,TrustPaid:2000,TrustForReview:450} review]
+            && !review.TrustText.Contains("مصروفة بالكامل"),"trust-only search separates review amounts from settled payments");
+        solo.ImportTrust(new(2,[paid],true),solo.Active);
+        check(solo.SearchPeople(prior.Name).Single().TrustText=="مصروفة بالكامل"
+            && store.SearchPeople("اسم آخر").Single().OutstandingTrust==null,"fully settled and absent salary trusts have distinct search presentations");
         solo.DeleteTrustEntry(solo.Snapshot(),prior.Id);
         check(A.SalaryTrust.ReadFromBackup(new Store(solo.Root).Snapshot()).Entries.Count==0,"can delete the last local trust with no other accounting data");
     }

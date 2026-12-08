@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Data;
 using Microsoft.Win32;
 using A=SalaryDesktop.Core;
 
@@ -158,10 +159,37 @@ public partial class MainWindow
     TextBox SearchAll(Grid? overlay=null)
     {
         const string prompt="ابحث بالاسم أو اسم الأم أو الرقم الإحصائي أو الجهة أو الإضبارة";
-        var dock=new DockPanel();var input=new TextBox();var title=Text(prompt,15);
-        var top=Column(title,FilterBar(("بحث في الرواتب والملاك والاستقطاعات والأمانات والإجازات",input,1)));DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
-        var list=GridView(("اسم المنتسب","Name",1.4),("مصادر المطابقة","Sources",1.6));
-        var showFeedback=AddSearchResults(dock,list);
+        var dock=new DockPanel();var input=new TextBox{MinHeight=36,VerticalContentAlignment=VerticalAlignment.Center};
+        System.Windows.Automation.AutomationProperties.SetName(input,prompt);
+        input.ToolTip=prompt;
+        var title=Text("نتائج البحث",14,true);
+        title.Margin=new Thickness(16,0,8,0);
+        var searchBar=new DockPanel{LastChildFill=true};
+        var icon=Glyph(FluentIcons.Search,besideText:true);DockPanel.SetDock(icon,Dock.Left);searchBar.Children.Add(icon);
+        DockPanel.SetDock(title,Dock.Right);searchBar.Children.Add(title);searchBar.Children.Add(input);
+        var top=Box(searchBar);top.Padding=new Thickness(12,8,12,8);DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
+
+        var list=GridView(("مصادر المطابقة","Sources",1.15),("أمانات الرواتب","TrustText",1.15));
+        list.RowHeight=double.NaN;list.MinRowHeight=52;
+        void AddDetail(int index,string header,string template,string field,string copyField,double width){
+            list.Columns.Insert(index,new DataGridTemplateColumn{Header=header,CellTemplate=(DataTemplate)FindResource(template),
+                SortMemberPath=field,ClipboardContentBinding=new Binding(copyField),Width=new DataGridLength(width,DataGridLengthUnitType.Star)});
+        }
+        AddDetail(0,"المنتسب","SearchPersonCell","Name","Name",1.55);
+        AddDetail(1,"الرتبة ومحل العمل","SearchJobCell","Rank","JobText",1.25);
+        AddDetail(2,"حالة الملاك","SearchStatusCell","Status","StatusText",1);
+        foreach(var col in list.Columns.OfType<DataGridTextColumn>()){
+            var style=new Style(typeof(TextBlock),col.ElementStyle);
+            style.Setters.Add(new Setter(TextBlock.TextWrappingProperty,TextWrapping.Wrap));
+            style.Setters.Add(new Setter(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center));
+            style.Setters.Add(new Setter(FrameworkElement.MarginProperty,new Thickness(8,6,8,6)));
+            if(ReferenceEquals(col,list.Columns[^1]))
+                style.Setters.Add(new Setter(FrameworkElement.ToolTipProperty,new Binding(nameof(Store.SearchResult.TrustDetails))));
+            col.ElementStyle=style;
+        }
+        var trustColumn=list.Columns[^1];
+        trustColumn.Visibility=Visibility.Collapsed;
+        var showFeedback=AddSearchResults(dock,list);showFeedback(prompt);
         var host=overlay??CanvasArea;
         host.Children.Add(dock);
         int serial=0;
@@ -171,9 +199,10 @@ public partial class MainWindow
             var q=input.Text;int current=++serial;
             pending?.Cancel();
             list.ItemsSource=null;
-            title.Text=prompt;
+            title.Text="نتائج البحث";
+            trustColumn.Visibility=Visibility.Collapsed;
             if(string.IsNullOrWhiteSpace(q)){
-                showFeedback("");
+                showFeedback(prompt);
                 return;
             }
             showFeedback("جارٍ البحث…",true);
@@ -181,9 +210,12 @@ public partial class MainWindow
             pending=search;
             try{
                 await Task.Delay(150,search.Token);
-                var hits=await Task.Run(()=>store.SearchPeople(q,search.Token),search.Token);
+                var month=SelectedMonth?.Name;
+                var hits=await Task.Run(()=>store.SearchPeople(q,search.Token,month),search.Token);
                 if(current!=serial||!dock.IsLoaded)return;
-                list.ItemsSource=hits.Take(300);
+                var visible=hits.Take(300).ToArray();
+                trustColumn.Visibility=visible.Any(h=>h.OutstandingTrust.HasValue)?Visibility.Visible:Visibility.Collapsed;
+                list.ItemsSource=visible;
                 showFeedback(hits.Count==0?"لا توجد نتائج":"");
                 if(hits.Count>0)
                     title.Text=hits.Count>300?"تظهر أسماء أول 300 منتسب. ضيّق البحث.":$"عدد المنتسبين　{hits.Count}";
@@ -195,16 +227,18 @@ public partial class MainWindow
             }finally{if(pending==search)pending=null;}
         };
         bool opening=false;
-        async Task Open(Store.SearchResult hit){
+        async Task Open(Store.SearchResult hit,bool openTrust=false){
             if(opening)return;
             opening=true;
             int version=serial;
-            try{await OpenPerson(hit,current:()=>dock.IsLoaded && serial==version);}
+            try{await OpenPerson(hit,current:()=>dock.IsLoaded && serial==version,openTrust:openTrust);}
             finally{opening=false;}
         }
         var refundMenu=new ContextMenu{FlowDirection=FlowDirection.RightToLeft};
         var refundAction=new MenuItem{Header="إضافة أو تعديل مبلغ في دفعة الإعادة"};
-        refundMenu.Items.Add(refundAction);
+        var trustAction=new MenuItem{Header="عرض أمانات الرواتب"};
+        trustAction.Click+=async (_,_)=>{if(list.SelectedItem is Store.SearchResult hit)await Open(hit,true);};
+        refundMenu.Items.Add(trustAction);refundMenu.Items.Add(refundAction);
         string? copyValue=null;
         var copy=new MenuItem{Header="نسخ قيمة الحقل",InputGestureText="Ctrl+C"};refundMenu.Items.Add(copy);
         copy.Click+=(_,_)=>{if(copyValue!=null)Guard(()=>Clipboard.SetText(copyValue));};
@@ -213,6 +247,7 @@ public partial class MainWindow
             if(e.OriginalSource is DependencyObject el && ItemsControl.ContainerFromElement(list,el) is DataGridRow row)
                 list.SelectedItem=row.Item;
             else if(e.CursorLeft>=0){e.Handled=true;return;}
+            trustAction.Visibility=list.SelectedItem is Store.SearchResult {OutstandingTrust:not null}?Visibility.Visible:Visibility.Collapsed;
             if(list.SelectedItem is not Store.SearchResult)e.Handled=true;
         };
         refundAction.Click+=async (_,_)=>{if(list.SelectedItem is Store.SearchResult hit)await SearchRefund(hit.Name,null,this);};
@@ -236,10 +271,10 @@ public partial class MainWindow
             var started=pressed;
             pressed=null;
             var point=e.GetPosition(list);
-            if(started!=null && !Dragged(point) && ReferenceEquals(started,Hit(point)))await Open(started);
+            if(started!=null && !Dragged(point) && ReferenceEquals(started,Hit(point)))await Open(started,started.OutstandingTrust.HasValue && list.CurrentCell.Column==trustColumn);
         };
         list.PreviewKeyDown+=async (_,e)=>{
-            if(e.Key==System.Windows.Input.Key.Enter && list.SelectedItem is Store.SearchResult hit){e.Handled=true;await Open(hit);}
+            if(e.Key==System.Windows.Input.Key.Enter && list.SelectedItem is Store.SearchResult hit){e.Handled=true;await Open(hit,hit.OutstandingTrust.HasValue && list.CurrentCell.Column==trustColumn);}
         };
         input.Focus();
         return input;

@@ -434,6 +434,42 @@
   <Style x:Key="GridValueText" TargetType="TextBlock" BasedOn="{x:Static DataGridTextColumn.DefaultElementStyle}">
     <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=DataGridCell}}"/>
   </Style>
+  <Style x:Key="SearchResultLine" TargetType="TextBlock">
+    <Setter Property="TextWrapping" Value="Wrap"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="FontFamily" Value="{StaticResource InterfaceFontFamily}"/>
+    <Style.Triggers>
+      <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger>
+    </Style.Triggers>
+  </Style>
+  <Style x:Key="SearchResultSecondary" TargetType="TextBlock" BasedOn="{StaticResource SearchResultLine}">
+    <Setter Property="FontSize" Value="{DynamicResource UiFont13}"/>
+    <Setter Property="Foreground" Value="{DynamicResource DeskDim}"/>
+  </Style>
+  <DataTemplate x:Key="SearchPersonCell">
+    <StackPanel Margin="8,6" VerticalAlignment="Center">
+      <TextBlock Text="{Binding Name}" Style="{StaticResource SearchResultLine}" FontWeight="SemiBold"/>
+      <TextBlock Text="{Binding MotherLabel}" Style="{StaticResource SearchResultSecondary}"/>
+    </StackPanel>
+  </DataTemplate>
+  <DataTemplate x:Key="SearchJobCell">
+    <StackPanel Margin="8,6" VerticalAlignment="Center">
+      <TextBlock Text="{Binding Rank, Converter={StaticResource NumeralConverter}}" Style="{StaticResource SearchResultLine}"/>
+      <TextBlock Text="{Binding Workplace, Converter={StaticResource NumeralConverter}}" Style="{StaticResource SearchResultSecondary}"/>
+    </StackPanel>
+  </DataTemplate>
+  <DataTemplate x:Key="SearchStatusCell">
+    <StackPanel Margin="8,6" VerticalAlignment="Center">
+      <TextBlock Text="{Binding Status}">
+        <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource SearchResultLine}">
+          <Style.Triggers><DataTrigger Binding="{Binding HighlightStatus}" Value="True">
+            <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}"/><Setter Property="FontWeight" Value="SemiBold"/>
+          </DataTrigger></Style.Triggers>
+        </Style></TextBlock.Style>
+      </TextBlock>
+      <TextBlock Text="{Binding StatusDate, Converter={StaticResource NumeralConverter}}" Style="{StaticResource SearchResultSecondary}"/>
+    </StackPanel>
+  </DataTemplate>
   <Style TargetType="DataGridCell"><Setter Property="BorderThickness" Value="0"/><Setter Property="FontFamily" Value="Arial"/><Setter Property="Foreground" Value="{DynamicResource DeskInk}"/><Setter Property="Padding" Value="7,3"/><Setter Property="VerticalContentAlignment" Value="Center"/>
     <Style.Triggers>
       <DataTrigger Binding="{Binding IsMouseOver,RelativeSource={RelativeSource AncestorType=DataGridRow}}" Value="True"><Setter Property="Background" Value="{DynamicResource DeskSoft}"/></DataTrigger>
