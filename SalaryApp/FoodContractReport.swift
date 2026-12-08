@@ -248,7 +248,7 @@ nonisolated enum FoodContractReport {
                 draw(ReportSheet.easternDigits(month), CGRect(x: margin, y: margin + 17, width: width / 2, height: 20), align: .left)
                 rule(CGRect(x: margin, y: margin + 42, width: width, height: 1))
                 draw("كشف عقد الإطعام", CGRect(x: margin, y: margin + 49, width: width, height: 42), size: 25, align: .right)
-                draw("شركة عراق الجوال · المبالغ بالدينار العراقي", CGRect(x: margin, y: margin + 92, width: width, height: 22), align: .right)
+                draw("شركة عراق الجوال", CGRect(x: margin, y: margin + 92, width: width, height: 22), align: .right)
                 y = margin + 120
                 guard table else { return }
                 draw("استقطاعات المشتركين", CGRect(x: margin, y: y, width: width, height: rowH), size: 15, align: .right)

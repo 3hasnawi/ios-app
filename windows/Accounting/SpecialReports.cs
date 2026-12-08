@@ -374,7 +374,7 @@ public static class FoodContractReport
             canvas.Text(bold, ReportSheet.Eastern(month), margin, 297, margin + 32, ReportCanvas.Align.Left);
             Rule(SKRect.Create(margin, margin + 42, width, 1));
             canvas.Text(titlePaint, "كشف عقد الإطعام", margin, 595 - margin, margin + 80, ReportCanvas.Align.Right);
-            canvas.Text(bold, "شركة عراق الجوال · المبالغ بالدينار العراقي", margin, 595 - margin, margin + 108, ReportCanvas.Align.Right);
+            canvas.Text(bold, "شركة عراق الجوال", margin, 595 - margin, margin + 108, ReportCanvas.Align.Right);
             y = sectionTop;
             if (!table) return;
             Draw(label, "استقطاعات المشتركين", SKRect.Create(margin, y, width, rowH), ReportCanvas.Align.Right);
