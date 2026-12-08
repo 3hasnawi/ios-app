@@ -1,5 +1,6 @@
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -14,6 +15,8 @@ using A=SalaryDesktop.Core;
 // Open the real WPF dialogs against the disposable installer-test store and capture the composed desktop.
 internal static class FlyoutGallery
 {
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
+
     const BindingFlags Private=BindingFlags.Instance|BindingFlags.Static|BindingFlags.NonPublic;
     static readonly Type Desk=typeof(MainWindow);
     static object? Invoke(MainWindow desk,string method,params object?[] args)
@@ -50,7 +53,9 @@ internal static class FlyoutGallery
         var store=new Store(Path.Combine(fixture,"print-source"));
         var main=new MainWindow(store);
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(main.Dispatcher));
+        main.WindowState=WindowState.Maximized;
         main.Show();
+        SetCursorPos(1,1);
         main.Dispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);
         string month="تشرين الثاني 2026";
         var snapshot=store.Snapshot(month);
@@ -91,6 +96,14 @@ internal static class FlyoutGallery
                         if(win==null)throw new InvalidOperationException("Dialog did not open");
                         if(loaded?.Invoke(win)==false)throw new InvalidOperationException("The dialog did not finish loading");
                         if(title!=null && title!=win.Title)throw new InvalidOperationException("Unexpected window: "+win.Title);
+                        // Keep every corner and its surrounding pixels on the CI monitor.
+                        var area=SystemParameters.WorkArea;
+                        const double margin=20;
+                        win.MaxWidth=Math.Min(win.MaxWidth,Math.Max(win.MinWidth,area.Width-2*margin));
+                        win.MaxHeight=Math.Min(win.MaxHeight,Math.Max(win.MinHeight,area.Height-2*margin));
+                        win.UpdateLayout();
+                        win.Left=area.Left+(area.Width-win.ActualWidth)/2;
+                        win.Top=area.Top+(area.Height-win.ActualHeight)/2;
                         ready?.Invoke(win);
                         FlyoutPreview.Verify(win,file);
                         manifest.Add(new{id,label,theme,file,title=win.Title});
@@ -106,7 +119,11 @@ internal static class FlyoutGallery
                     if(!captured)throw new InvalidOperationException("No capture");
                     Console.WriteLine("PASS gallery "+id+" "+theme);
                 }catch(Exception ex){failures.Add(id+" "+theme+": "+ex.GetBaseException().Message);Console.WriteLine("FAIL "+failures.Last());}
-                finally{timer.Stop();}
+                finally{
+                    timer.Stop();
+                    File.WriteAllText(Path.Combine(output,"gallery.json"),JsonSerializer.Serialize(manifest));
+                    File.WriteAllLines(Path.Combine(output,"results.txt"),failures);
+                }
             }
 
             void NetworkDialog(string method,bool upload)
@@ -151,7 +168,7 @@ internal static class FlyoutGallery
             var template=new A.LetterTemplate{Title="كتاب تجريبي",Body="يرجى التفضل بمراجعة الكشف المرفق.",FirstSigner="عضو اللجنة"};
             var fonts=(A.LetterFonts)Call("DocumentFonts")!;
             Shot("letter-editor","محرّر الكتب",()=>new LetterWindow(template,"custom",snapshot,true,t=>t.Validate(),
-                t=>A.TemplateLetterPdf.Custom(t,snapshot,month,fonts)){Owner=main}.ShowDialog(),loaded:w=>w is LetterWindow {DocumentVisible:true});
+                t=>A.TemplateLetterPdf.Custom(t,snapshot,month,fonts)){Owner=main}.ShowDialog(),loaded:w=>w is LetterWindow {DocumentVisible:true} && FlyoutPreview.DocumentPainted(w));
             Shot("agency-name","توحيد تسمية جهة التنفيذ",()=>Open("RenameAgency",entry.Title));
             Shot("choose-book","ربط الجهة بكتاب",()=>Open("ChooseBookForEntry",snapshot,entry,plan.Entries.ToArray()));
             Shot("review-agency","اختيار جهة التنفيذ للمراجعة",()=>Open("AgencyReview",(object)new[]{new Review("جهات جديدة",entry.Title,month),new Review("جهات جديدة","جهة تجريبية",month)}));

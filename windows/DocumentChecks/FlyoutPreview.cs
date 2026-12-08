@@ -64,6 +64,25 @@ internal static class FlyoutPreview
         using var stream=File.Create(Path.Combine(output,file));encoder.Save(stream);
     }
 
+    internal static bool DocumentPainted(Window editor)
+    {
+        // The PDF plug-in navigates before it paints. Check the actual left preview pane.
+        if(!GetWindowRect(new WindowInteropHelper(editor).Handle,out var r))return false;
+        int w=r.Right-r.Left,h=r.Bottom-r.Top;
+        var pane=new Bounds{Left=r.Left+w/12,Right=r.Left+w*2/5,Top=r.Top+h/3,Bottom=r.Top+h*3/4};
+        var frame=Screen(pane,0);
+        int stride=frame.PixelWidth*4;
+        var pixels=new byte[stride*frame.PixelHeight];
+        frame.CopyPixels(pixels,stride,0);
+        int samples=0,white=0;
+        for(int y=0;y<frame.PixelHeight;y+=5)for(int x=0;x<frame.PixelWidth;x+=5){
+            int i=y*stride+4*x;
+            if(pixels[i]>247 && pixels[i+1]>247 && pixels[i+2]>247)white++;
+            samples++;
+        }
+        return white>samples/8;
+    }
+
     public static void Verify(Window window,string? filename=null)
     {
         Present(window);
