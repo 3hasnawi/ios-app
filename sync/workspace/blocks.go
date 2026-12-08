@@ -199,7 +199,7 @@ func (g *drive) upload(path, previous string) string {
 			panic(failure)
 		}
 	}
-	g.verifyUpload(ids)
+	g.verifyUpload(f, ids, refs)
 	id := g.put(indexPrefix, encode(idx))
 	g.indexFor(id) // Read and hash the actual descriptor before the caller can publish it.
 	return id
@@ -253,6 +253,16 @@ func (g *drive) download(id, dest string) {
 	defer f.Close()
 	h := sha256.New()
 	var total int64
+	var received map[string]blockReceipt
+	if g.receiptFile != "" {
+		g.loadReceipts()
+		received = make(map[string]blockReceipt, len(needed))
+		for id := range needed {
+			if v, ok := g.verified[id]; ok {
+				received[id] = v
+			}
+		}
+	}
 	defer g.setTransferring(false)
 	for _, hash := range idx.Blocks {
 		var data []byte
@@ -276,7 +286,15 @@ func (g *drive) download(id, dest string) {
 		if data == nil {
 			g.setTransferring(true)
 			g.progress(Download, total, idx.Size)
+			var observed blockReceipt
+			if received != nil {
+				delete(received, hash)
+				observed = g.blockVersion(hash)
+			}
 			data = g.get(chunkPrefix, hash, maxBlock)
+			if received != nil && observed.Tag != "" && observed == g.blockVersion(hash) {
+				received[hash] = observed
+			}
 			if g.cacheDir != "" {
 				must(atomicFile(cache, data))
 			}
@@ -293,5 +311,8 @@ func (g *drive) download(id, dest string) {
 	check(total == idx.Size && hex.EncodeToString(h.Sum(nil)) == idx.SHA, "Invalid archive checksum")
 	must(f.Sync())
 	must(f.Close())
+	if received != nil {
+		g.saveReceipts(received)
+	}
 	// نحذف الأجزاء المؤقتة بعد تثبيت ملف النسخة في مجلد الجلسة (أو بعد إقرارها).
 }

@@ -345,8 +345,8 @@ func TestRetentionPreservesLegacySharedBlocks(t *testing.T) {
 		t.Fatal(r)
 	}
 	for _, id := range clone.Blocks {
-		if server.blobs[chunkPrefix+id] != nil {
-			t.Fatal("unreferenced block retained")
+		if server.blobs[chunkPrefix+id] == nil {
+			t.Fatal("deleted a block which an offline or in-flight publisher can reuse")
 		}
 	}
 	if server.blobs[indexPrefix+previous] != nil || len(server.names) != 2 {

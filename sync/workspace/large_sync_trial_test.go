@@ -16,7 +16,7 @@ const trialPeople = 25000
 const trialMonths = 24
 
 // A transport fixture, not an app import: monthly records plus 128 synthetic 8 MiB scan payloads.
-func largeTrialArchive(t *testing.T, path string, edit bool) int64 {
+func largeTrialArchive(t *testing.T, path string, edit bool, months, scans int) int64 {
 	t.Helper()
 	f, err := os.Create(path)
 	must(err)
@@ -31,7 +31,7 @@ func largeTrialArchive(t *testing.T, path string, edit bool) int64 {
 	must(err)
 	var total int64
 	for _, kind := range []string{"payroll", "deductions"} {
-		for month := 1; month <= trialMonths; month++ {
+		for month := 1; month <= months; month++ {
 			out, err := z.Create(fmt.Sprintf("%s/month-%02d.jsonl", kind, month))
 			must(err)
 			buf := bufio.NewWriter(out)
@@ -48,7 +48,7 @@ func largeTrialArchive(t *testing.T, path string, edit bool) int64 {
 		}
 	}
 	rng := rand.New(rand.NewSource(2936))
-	for i := 0; i < 128; i++ {
+	for i := 0; i < scans; i++ {
 		w, err := z.CreateHeader(&zip.FileHeader{Name: fmt.Sprintf("synthetic-scans/%03d.bin", i), Method: zip.Store})
 		must(err)
 		_, err = io.CopyN(w, rng, 8<<20)
@@ -66,11 +66,12 @@ func TestVerifiedTrialGigabyte(t *testing.T) {
 	dir := t.TempDir()
 	local := filepath.Join(dir, "desktop.zip")
 	phone := filepath.Join(dir, "phone.zip")
-	total := largeTrialArchive(t, local, false)
+	total := largeTrialArchive(t, local, false, trialMonths, 128)
 	s := &trialVersionGraph{&mockDrive{blobs: map[string][]byte{}}, map[string]string{}}
 	sender, up := trialClient(s)
 	receiver, down := trialClient(s)
 	sender.receiptFile = filepath.Join(dir, "desktop-receipts.json")
+	receiver.receiptFile = filepath.Join(dir, "phone-receipts.json")
 	original := trialHash(local)
 	first := publishVerified(sender, sender.marker(true), local)
 	receiver.download(first, phone)
@@ -81,7 +82,7 @@ func TestVerifiedTrialGigabyte(t *testing.T) {
 	sender, up = trialClient(s)
 	sender.receiptFile = filepath.Join(dir, "desktop-receipts.json")
 	down.received.Store(0)
-	if largeTrialArchive(t, local, true) != total {
+	if largeTrialArchive(t, local, true, trialMonths, 128) != total {
 		t.Fatal("unexpected fixture total")
 	}
 	second := publishVerified(sender, sender.marker(false), local)
@@ -132,4 +133,27 @@ func TestVerifiedTrialGigabyte(t *testing.T) {
 	}
 	t.Logf("archive=%d payroll=%d deductions=%d scans=128 deduction_total=%d sender_upload=%d sender_verification_download=%d receiver_download=%d hashes=match",
 		info.Size(), trialPeople*trialMonths, n, total, up.sent.Load(), up.received.Load(), down.received.Load())
+
+	// The receiver becomes the publisher after a restart: add a full month and one scan.
+	// Its first download supplied verified receipts; no full round-trip read is needed.
+	phoneSender, returnUp := trialClient(s)
+	phoneSender.receiptFile = receiver.receiptFile
+	largeTrialArchive(t, phone, true, trialMonths+1, 129)
+	next := publishVerified(phoneSender, phoneSender.marker(false), phone)
+	want = trialHash(phone)
+	info, err = os.Stat(phone)
+	must(err)
+	must(os.Remove(phone))
+	desktop, returnDown := trialClient(s)
+	desktop.sources = []string{local}
+	desktop.download(next, phone)
+	if trialHash(phone) != want {
+		t.Fatal("new month or scan lost on return trip")
+	}
+	for _, size := range []int64{returnUp.sent.Load(), returnUp.received.Load(), returnDown.received.Load()} {
+		if size <= 0 || size >= info.Size()/10 {
+			t.Fatal("return trip retransmitted unchanged data", size)
+		}
+	}
+	t.Logf("return month + 25000 payroll + 25000 deductions + 8MiB scan: archive=%d sender_upload=%d sender_verification_download=%d receiver_download=%d hashes=match", info.Size(), returnUp.sent.Load(), returnUp.received.Load(), returnDown.received.Load())
 }

@@ -62,15 +62,12 @@ func (g *drive) pruneBackups(current string) (warning string) {
 	}
 	// Chunk publishers can be paused between staging and claiming the head. A client
 	// cannot prove these shared blocks unreachable. Defer chunk GC in this lane.
-	incremental := g.indexFor(current).Format == 1
+
 	protected := map[string]bool{}
 	cursor := current
 	for n := 0; n < retainedBackups && cursor != ""; n++ {
 		idx := g.indexFor(cursor)
 		protected[idx.FileID] = true
-		for _, id := range idx.Blocks {
-			protected[id] = true
-		}
 		cursor = idx.Previous
 	}
 	var expired []string
@@ -90,12 +87,6 @@ func (g *drive) pruneBackups(current string) (warning string) {
 		}
 		if idx.Format == 2 && !protected[idx.FileID] {
 			g.removeWholeArchive(idx)
-		}
-		for _, block := range idx.Blocks {
-			check(validHash(block), "فهرس النسخة القديمة غير صالح.")
-			if !incremental && !protected[block] {
-				g.removeBackupObject(g.root+chunkPrefix+block, nil)
-			}
 		}
 		g.removeBackupObject(g.root+indexPrefix+id, nil)
 	}

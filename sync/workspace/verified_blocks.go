@@ -14,7 +14,7 @@ func (g *drive) blockVersion(id string) blockReceipt {
 	return blockReceipt{g.folder, m.ID, m.ETag}
 }
 
-func (g *drive) verifyUpload(ids []string) {
+func (g *drive) loadReceipts() {
 	if g.verified == nil {
 		g.verified = map[string]blockReceipt{}
 		if g.receiptFile != "" {
@@ -26,18 +26,37 @@ func (g *drive) verifyUpload(ids []string) {
 			}
 		}
 	}
+}
+
+func (g *drive) saveReceipts(next map[string]blockReceipt) {
+	if g.receiptFile != "" {
+		must(atomicFile(g.receiptFile, encode(next)))
+	}
+	g.verified = next
+}
+
+func (g *drive) verifyUpload(local *os.File, ids []string, refs map[string]blockRef) {
+	g.loadReceipts()
 	next := make(map[string]blockReceipt, len(ids))
 	for _, id := range ids {
 		before := g.blockVersion(id)
 		if before.Tag == "" || g.verified[id] != before {
 			g.setTransferring(true)
-			g.get(chunkPrefix, id, maxBlock)
+			r := refs[id]
+			_, matches := g.blobMatches(g.root+chunkPrefix+id, id, r.size)
+			if !matches {
+				// Repair from the exact local block. ensureBlob verifies its hash and
+				// uses the server item's ETag for replacement, then verifies the result.
+				data := make([]byte, r.size)
+				_, err := local.ReadAt(data, r.offset)
+				must(err)
+				g.ensureBlob(chunkPrefix, id, data, true)
+				before = g.blockVersion(id)
+				g.get(chunkPrefix, id, maxBlock)
+			}
 			check(before == g.blockVersion(id), "تغيّر جزء من النسخة أثناء التحقق.")
 		}
 		next[id] = before
 	}
-	if g.receiptFile != "" {
-		must(atomicFile(g.receiptFile, encode(next)))
-	}
-	g.verified = next
+	g.saveReceipts(next)
 }
