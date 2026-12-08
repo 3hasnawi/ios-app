@@ -320,7 +320,7 @@ nonisolated enum FoodContractReport {
                 draw(caption, description, align: .right)
                 draw(value, amount, align: .left)
             }
-            splitRow("البيان", "المبلغ (د.ع)", fill: gray)
+            splitRow("البيان", "المبلغ", fill: gray)
             for (i, value) in [split.total, split.fund, split.afterFund, split.tax, split.company].enumerated() {
                 splitRow(splitLabels[i], num(value), fill: i == 4 ? accent : nil)
             }

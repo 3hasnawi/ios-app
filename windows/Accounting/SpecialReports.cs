@@ -434,7 +434,7 @@ public static class FoodContractReport
             Draw(bold, caption, description, ReportCanvas.Align.Right);
             Draw(bold, value, amount, ReportCanvas.Align.Left);
         }
-        SplitRow("البيان", "المبلغ (د.ع)", gray);
+        SplitRow("البيان", "المبلغ", gray);
         for (int i = 0; i < figures.Length; i++)
             SplitRow(SplitLabels[i], SpecialXlsx.EasternNumber(figures[i]), i == 4 ? accent : null);
         y += rowH + 8;
