@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Threading;
 using AnbarPayroll.Desktop;
 
@@ -53,6 +54,17 @@ internal static class FlyoutChecks
         var input=new TextBox{Text="قيد تجريبي"};
         owner.Content=input;
         owner.Show();Drain();
+        foreach(string name in new[]{Appearance.Noto,Appearance.Segoe,Appearance.Plex}){
+            InterfaceTypography.Current.Select(name);Drain();
+            var family=InterfaceTypography.Current.Family;
+            Check(Equals(input.FontFamily,family),"Input did not adopt "+family.Source);
+            foreach(var weight in new[]{FontWeights.Normal,FontWeights.SemiBold}){
+                var typeface=new Typeface(family,FontStyles.Normal,weight,FontStretches.Normal);
+                Check(typeface.TryGetGlyphTypeface(out var glyphs),"Missing physical face for "+family.Source);
+                Check(glyphs.Weight==weight && glyphs.FamilyNames.Values.Contains(name,StringComparer.OrdinalIgnoreCase),
+                    $"Expected {name} {weight}, got {glyphs.FontUri} {glyphs.Weight} ({string.Join(", ",glyphs.FamilyNames.Values)})");
+            }
+        }
         Window Make(Window parent,int w,int h) => new(){Owner=parent,Title="اختيار",Width=w,Height=h,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,Content=new ComboBox{ItemsSource=new[]{"أ","ب"},SelectedIndex=0}};
         void Outside(){

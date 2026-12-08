@@ -16,7 +16,7 @@ public sealed class InterfaceTypography : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 
     static FontFamily Bundled(string directory, string family) =>
-        new($"pack://application:,,,/AnbarPayroll;component/Fonts/{directory}/#{family}");
+        new(new Uri("pack://application:,,,/AnbarPayroll;component/"), $"./Fonts/{directory}/#{family}");
 
     internal void Select(string name)
     {
