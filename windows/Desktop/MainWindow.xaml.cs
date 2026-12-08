@@ -648,7 +648,7 @@ public partial class MainWindow : Window
             var finished=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var probe=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(100)};
             probe.Tick+=async (_,_)=>{
-                var preview=OwnedWindows.OfType<ReportWindow>().FirstOrDefault();
+                var preview=OwnedWindows.Cast<Window>().SelectMany(w=>w.OwnedWindows.Cast<Window>().Prepend(w)).OfType<ReportWindow>().FirstOrDefault();
                 if(preview==null)return;
                 probe.Stop();
                 try{
@@ -834,7 +834,8 @@ public partial class MainWindow : Window
                                 !to.Items.Cast<MonthInfo>().Select(m=>m.Key).SequenceEqual(expected) ||
                                 (from.SelectedItem as MonthInfo)?.Key!=expected.First() || (to.SelectedItem as MonthInfo)?.Key!=expected.Last())
                                 throw new InvalidDataException("أشهر كشف المنتسب لا تطابق قيود الجهة والإضبارة.");
-                            Click(dialog,"معاينة الكشف");
+                            if(!PrintPreviewShortcut.TryOpen(dialog) || !dialog.IsVisible)throw new InvalidDataException("لم تعد المعاينة إلى خيارات المنتسب.");
+                            dialog.Close();
                         }catch(Exception ex){dialogError=ex;dialog.Close();}
                     }));
                     OpenEmployee(picked);

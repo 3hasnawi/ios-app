@@ -26,7 +26,7 @@ public partial class App : Application
         // نغلق بعد انتهاء حدث لوحة المفاتيح حتى لا نتخلص من عارض PDF أثناء معالجته للحدث.
         if (!e.IsRepeat)
             window.Dispatcher.InvokeAsync(() => {
-                if (window.IsActive && window.IsEnabled && window.IsVisible) window.Close();
+                if (window.IsActive && window.IsEnabled && window.IsVisible && !(bool)window.GetValue(ActionFlyout.KeepOpenProperty)) window.Close();
             });
     }
 

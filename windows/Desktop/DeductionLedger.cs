@@ -284,10 +284,14 @@ public partial class MainWindow
         var balance=Text("",18,true);
         balance.SetResourceReference(ForegroundProperty,"DeskBrandText");
         var coverage=Text("",13);
+        var verified=months.Where(m=>m.Verified).Select(m=>m.Key).ToHashSet();
+        var sumLabel=Text("",12);
         void UpdateBalance(){
             var lines=Statement.EmployeeRows(records,row.Name,entities.SelectedItem as string??"",Reference())
                 .Where(r=>start.SelectedItem is MonthInfo a && end.SelectedItem is MonthInfo b && a.Key<=r.Period && r.Period<=b.Key).ToArray();
-            balance.Text=DisplayNumerals.Format(Arabic.Money(lines.Sum(r=>r.Amount??0))+" د.ع");
+            var checkedRows=lines.Where(r=>verified.Contains(r.Period)).ToArray();
+            sumLabel.Text=checkedRows.Length==lines.Length?"مجموع الاستقطاعات للفترة":"مجموع القيود المتحققة";
+            balance.Text=DisplayNumerals.Format(Arabic.Money(checkedRows.Sum(r=>r.Amount??0))+" د.ع");
             coverage.Text=DisplayNumerals.Format($"عدد القيود {lines.Length}   ·   الأشهر المشمولة {lines.Select(r=>r.Period).Distinct().Count()}");
         }
         void Preview(){
@@ -320,18 +324,17 @@ public partial class MainWindow
         end.SelectionChanged+=(_,_)=>{if(start.SelectedItem is MonthInfo a && end.SelectedItem is MonthInfo b && b.Key<a.Key)start.SelectedItem=b;UpdateBalance();};
         var name=Text(row.Name,21,true);
         name.SetResourceReference(ForegroundProperty,"DeskBrandText");
-        var sumLabel=Text("مجموع الاستقطاعات للفترة",12);
         sumLabel.SetResourceReference(ForegroundProperty,"DeskBrandText");
         var summary=new DockPanel();
         var amount=Column(sumLabel,balance);
-        DockPanel.SetDock(amount,Dock.Left);
+        DockPanel.SetDock(amount,Dock.Right);
         summary.Children.Add(amount);summary.Children.Add(name);
         var banner=Box(summary,"DeskBrandSurface");
         var fields=FilterBar(("جهة الاستقطاع",entities,1.45),("رقم وتاريخ الإضبارة",refs,1.35),
             ("من شهر",start,1),("إلى شهر",end,1));
         var footer=new DockPanel();
         var shortcut=Text("معاينة الكشف  Ctrl+P",12);
-        DockPanel.SetDock(shortcut,Dock.Left);
+        DockPanel.SetDock(shortcut,Dock.Right);
         footer.Children.Add(shortcut);footer.Children.Add(coverage);
         dialog.Content=Box(Column(banner,fields,footer));
         dialog.ShowDialog();
