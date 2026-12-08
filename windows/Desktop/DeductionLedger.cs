@@ -301,7 +301,7 @@ public partial class MainWindow
         finally{if(anchor.IsLoaded && version==generation)canPreviewLedger=true;}
     }
 
-    void OpenEmployee(Deduction row,Window? owner=null,IReadOnlyList<Deduction>? loaded=null)
+    internal void OpenEmployee(Deduction row,Window? owner=null,IReadOnlyList<Deduction>? loaded=null)
     {
         var records=loaded??store.Find(new(Person:row.Name)).ToList();
         var entities=Choices(records.Select(r=>r.Agency).Distinct());

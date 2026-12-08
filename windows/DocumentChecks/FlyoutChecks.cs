@@ -92,19 +92,29 @@ internal static class FlyoutChecks
         try{
             main.Show();Drain();
             var account=new SalaryDesktop.Core.ExecutionAccount("جهة تجريبية","IQ00TEST000000000000000","فرع تجريبي","TESTIQ00","");
-            foreach(string theme in new[]{"light","dark"}){
-                new Appearance(Theme:theme).Apply();
+            void VerifyDialog(Action open,string title,SizeToContent sizing,string filename)
+            {
                 main.Dispatcher.InvokeAsync(()=>{
                     var dialog=main.OwnedWindows.OfType<ActionWindow>().Single(w=>w.IsVisible);
                     try{
-                        Check(dialog.Title=="تعديل الحساب" && dialog.SizeToContent==SizeToContent.WidthAndHeight,"Unexpected account dialog");
-                        CheckOutline(dialog);
-                        FlyoutPreview.Verify(dialog,"account-"+theme+".png");
+                        Check(dialog.Title==title && dialog.SizeToContent==sizing,"Unexpected dialog geometry: "+title);
+                        Check(dialog.AllowsTransparency && dialog.Background==Brushes.Transparent,"Opaque dialog host: "+title);
+                        FlyoutPreview.Verify(dialog,filename);
                     }catch(Exception ex){failure=ex;}
                     finally{dialog.Close();}
                 },DispatcherPriority.ApplicationIdle);
-                main.EditDirectoryAccount(null,account);
+                open();
                 if(failure!=null)throw failure;
+            }
+            var update=main.SettingsShortcut.ContextMenu.Items.OfType<MenuItem>().Single(i=>Equals(i.Header,"تحديث التطبيق"));
+            var deduction=new AnbarPayroll.Deduction("تشرين الثاني 2026",202611,"اسم تجريبي","مفوض","جهة تجريبية","",150000m,"");
+            foreach(string theme in new[]{"light","dark"}){
+                new Appearance(Theme:theme).Apply();
+                VerifyDialog(()=>main.EditDirectoryAccount(null,account),"تعديل الحساب",SizeToContent.WidthAndHeight,"account-"+theme+".png");
+                VerifyDialog(()=>update.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent,update)),
+                    "تحديث التطبيق",SizeToContent.Height,"update-"+theme+".png");
+                VerifyDialog(()=>main.OpenEmployee(deduction,main,[deduction]),
+                    "كشف استقطاع منتسب",SizeToContent.Manual,"deductions-"+theme+".png");
             }
         }finally{main.Close();folder.Delete(true);}
         Console.WriteLine("PASS modal, modeless, nested report, dropdown, busy work and original owner");
