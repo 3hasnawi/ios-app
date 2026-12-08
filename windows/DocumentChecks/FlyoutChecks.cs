@@ -27,6 +27,7 @@ internal static class FlyoutChecks
     public static void Run() {
         var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
         app.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("/AnbarPayroll;component/DeskTheme.xaml",UriKind.Relative)});
+        new Appearance(Theme:"light").Apply();
         EventManager.RegisterClassHandler(typeof(Window),FrameworkElement.LoadedEvent,new RoutedEventHandler(WindowPlacement.OnLoaded));
         var owner=new Window{Title="المحاسبة",Left=10,Top=10,Width=780,Height=540};
         var input=new TextBox{Text="قيد تجريبي"};
