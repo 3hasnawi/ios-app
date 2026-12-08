@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace AnbarPayroll.Desktop;
 
@@ -16,6 +17,11 @@ internal sealed class ActionFlyout
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr hwnd);
 
+    [DllImport("gdi32.dll")] static extern IntPtr CreateRoundRectRgn(int left, int top, int right, int bottom, int ellipseWidth, int ellipseHeight);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
+    [DllImport("user32.dll")] static extern int SetWindowRgn(IntPtr hwnd, IntPtr region, bool redraw);
+
+    DispatcherOperation? pendingOutline;
     readonly Window window;
     readonly Window root;
     readonly IntPtr handle;
@@ -48,6 +54,10 @@ internal sealed class ActionFlyout
             window.SetResourceReference(Control.TemplateProperty, "DeskFlyoutTemplate");
             window.SetResourceReference(System.Windows.Shell.WindowChrome.WindowChromeProperty,
                 window.ResizeMode is ResizeMode.CanResize or ResizeMode.CanResizeWithGrip ? "DeskFlyoutChrome" : "DeskFlyoutFixedChrome");
+            window.SizeChanged += OutlineSizeChanged;
+            window.DpiChanged += OutlineDpiChanged;
+            window.StateChanged += OutlineStateChanged;
+            QueueOutline();
         }
         window.ShowInTaskbar = false;
         window.Closed += Closed;
@@ -58,9 +68,34 @@ internal sealed class ActionFlyout
         Position();
     }
 
+    void OutlineSizeChanged(object sender, SizeChangedEventArgs args) => QueueOutline();
+    void OutlineDpiChanged(object sender, DpiChangedEventArgs args) => QueueOutline();
+    void OutlineStateChanged(object? sender, EventArgs args) => QueueOutline();
+
+    void QueueOutline()
+    {
+        // Apply after WPF finishes updating the non-client frame for this size or DPI.
+        if (pendingOutline != null) return;
+        pendingOutline = window.Dispatcher.InvokeAsync(() => {
+            pendingOutline = null;
+            if (!window.IsVisible || window.WindowState != WindowState.Normal || !GetWindowRect(handle, out var bounds)) return;
+            var dpi = VisualTreeHelper.GetDpi(window);
+            double diameter = 2 * ((CornerRadius)window.FindResource("DeskWindowRadius")).TopLeft;
+            int width = bounds.Right - bounds.Left, height = bounds.Bottom - bounds.Top;
+            if (width <= 0 || height <= 0) return;
+            var region = CreateRoundRectRgn(0, 0, width + 1, height + 1,
+                (int)Math.Round(diameter * dpi.DpiScaleX), (int)Math.Round(diameter * dpi.DpiScaleY));
+            // Windows takes ownership of the region on success.
+            if (region != IntPtr.Zero && SetWindowRgn(handle, region, true) == 0) DeleteObject(region);
+        }, DispatcherPriority.Loaded);
+    }
+
     void VisibilityChanged(object sender, DependencyPropertyChangedEventArgs args)
     {
-        if (window.IsVisible) Position();
+        if (window.IsVisible) {
+            Position();
+            if (!window.AllowsTransparency) QueueOutline();
+        }
         else ReleaseShade();
     }
 
@@ -110,6 +145,10 @@ internal sealed class ActionFlyout
 
     void Closed(object? sender, EventArgs args)
     {
+        pendingOutline?.Abort();
+        window.SizeChanged -= OutlineSizeChanged;
+        window.DpiChanged -= OutlineDpiChanged;
+        window.StateChanged -= OutlineStateChanged;
         root.LocationChanged -= BoundsChanged;
         root.SizeChanged -= BoundsChanged;
         window.Activated -= BoundsChanged;
