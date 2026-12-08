@@ -4,6 +4,17 @@ using A=SalaryDesktop.Core;
 namespace AnbarPayroll;
 public static class WorkReports
 {
+    public static Statement MonthlyBank(A.ReportSheet bank)
+    {
+        var rows=bank.Rows.Select((r,i)=>new object?[]{r[0],r[1],bank.Amounts[i]}).ToList();
+        var sheet=new Sheet("كشف حساب البنك",bank.Title,bank.Columns.Select(c=>c.Title).ToArray(),
+            rows,bank.AmountColumn,bank.Amounts[^1],ShowTotal:false){
+            CompactWidths=bank.Columns.Select(c=>c.Width).ToArray(),HighlightLastRow=true
+        };
+        var header=bank.Header==A.ReportSheet.DefaultHeader?bank.Header+" / قسم الحسابات":bank.Header;
+        return new(header,[sheet]);
+    }
+
     public static Statement Expenses(A.BackupSnapshot snapshot,string month)
     {
         var source=ExpenseSource(snapshot,month);

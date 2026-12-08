@@ -155,7 +155,11 @@ public partial class MainWindow
         if(!summary.ApprovedContractTotal.HasValue && (summary.ContractCount>0 || summary.ContractOverrideStale))
             AddBatchAction(actions,ButtonFor("اعتماد ضمان العقود",EditContractAmount,FluentIcons.Shield),"ضمان العقود");
         AddBatchAction(actions,BankSettingsButton(source,summary.Month,summary.Manual,current));
-        AddBatchAction(actions,PreviewButton(MonthlyBank+" - "+summary.Month,()=>Task.Run(()=>A.ReportPdf.Generate([sheet],Fonts(),DateTime.Now)),current,excel:()=>A.XlsxReport.Generate(sheet),primary:true));
+        var reportTitle=MonthlyBank+" - "+summary.Month;
+        var preview=ButtonFor("معاينة الكشف",()=>Guard(()=>{
+            if(current())new ReportWindow(WorkReports.MonthlyBank(sheet),reportTitle){Owner=this}.ShowDialog();
+        }),FluentIcons.Eye,true);
+        AddBatchAction(actions,PrintPreviewShortcut.Enable(preview,reportTitle));
         DockPanel.SetDock(head,Dock.Top);
         dock.Children.Add(head);
         var table = GridView(("القسم","Section",1.25),("البيان","Label",1.8),("المبلغ (دينار)","Amount",1));

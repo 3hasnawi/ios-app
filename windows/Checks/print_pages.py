@@ -26,6 +26,8 @@ for path in sorted([*screens.glob("*.pdf"), *native.glob("*.pdf")]):
             assert len(document) == 2 and all(p.rect.width > p.rect.height for p in document)
             assert all(str(year) in document[0].get_text() for year in range(2022,2026))
             assert "2026" in document[-1].get_text() and "61,770" in document[-1].get_text()
+        if path.stem == "bank-month":
+            assert len(document) == 1 and document[0].rect.height > document[0].rect.width
         if path.stem == "bank-long":
             assert len(document) >= 3
             for page in document:

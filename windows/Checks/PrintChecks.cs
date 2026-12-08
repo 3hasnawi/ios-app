@@ -60,8 +60,6 @@ static class PrintChecks
             var left = receipt.Min(l => l.StartBaseLine.X);
             check(left is >= 45 and <= 54, "group receipt and closing fit one line near the printable left edge");
         }
-        var monthly=A.MonthlyBankReport.Sheet(snapshot,A.BankStatementCalculator.Calculate(snapshot,"تشرين الثاني 2026"));
-        Pdf("bank-month",A.ReportPdf.Generate([monthly],assets,DateTime.UtcNow),n=>n==1);
         var period=A.BankReconciliation.ReadFromBackup(snapshot).Single();
         var extra=Enumerable.Range(1,90).Select(i=>new A.BankMovement(Guid.NewGuid(),period.Start,"صرف دفعة تجريبية من المصرف "+i,i,A.MovementDirection.Debit,Matched:true));
         Pdf("bank-long",A.ReconciliationPdf.Statement(period with{Movements=period.Movements.Concat(extra).ToArray(),OpeningBalance=10000,Committee=(period.Committee??new A.BankCommittee()) with{SecondDate="٢٠٢٦ / ١٢"}},A.TransferPreparation.Account(snapshot),true,assets,new DateTimeOffset(2026,12,31,21,5,0,TimeSpan.Zero)),n=>n>=3);

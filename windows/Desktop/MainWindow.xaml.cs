@@ -645,7 +645,7 @@ public partial class MainWindow : Window
                     !buttons.Any(button=>AutomationProperties.GetName(button)==action.Key && button.IsEnabled==action.Value)))
                 throw new InvalidDataException("أوامر معاينة الكشف لا تطابق نوع المستند.");
         }
-        async Task CheckPreview(string caption="معاينة الكشف",bool expectExcel=false,Action? open=null,Action<ReportWindow>? capture=null,bool? editEnabled=null,bool expectNoteEditor=false){
+        async Task CheckPreview(string caption="معاينة الكشف",bool expectExcel=false,Action? open=null,Action<ReportWindow>? capture=null,bool? editEnabled=null,bool expectNoteEditor=false,string? printFile=null){
             var finished=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var probe=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(100)};
             probe.Tick+=async (_,_)=>{
@@ -658,6 +658,7 @@ public partial class MainWindow : Window
                     await Dispatcher.InvokeAsync(()=>preview.Activate(),DispatcherPriority.ApplicationIdle);
                     CheckNativePreview(preview,expectExcel,editEnabled,expectNoteEditor);
                     capture?.Invoke(preview);
+                    if(printFile!=null)await preview.PrintPdf(Path.Combine(directory,printFile));
                     if(preview.Owner?.Owner!=null){
                         var caption=(CaptionControls)preview.Template.FindName("DialogCaption",preview);
                         var close=Controls<Button>(caption).Single(b=>AutomationProperties.GetAutomationId(b)=="FrameClose");
@@ -1366,7 +1367,7 @@ public partial class MainWindow : Window
                 if(Controls<ComboBox>(CanvasArea).Any(box=>AutomationProperties.GetName(box)=="شهر الكشف"))
                     throw new InvalidDataException("تكرر اختيار شهر الكشف داخل الصفحة.");
                 CaptureWindow((FrameworkElement)Content,"bank-month");
-                await CheckPreview(expectExcel:true);
+                await CheckPreview(expectExcel:true,printFile:"bank-month.pdf");
                 Click(CanvasArea,BankLedger);
                 await bankLoad;
                 var movements=Controls<DataGrid>(CanvasArea).Single();

@@ -341,7 +341,8 @@ nonisolated enum EntityDeductionPDF {
             let height = layout.rowHeights[index]
             for c in sheet.columns.indices {
                 let rect = cell(c, y, height)
-                if index % 2 == 1 { zebra.setFill(); cg.fill(rect) }
+                if sheet.highlightLastRow && index == sheet.rows.count - 1 { light.setFill(); cg.fill(rect) }
+                else if index % 2 == 1 { zebra.setFill(); cg.fill(rect) }
                 line.setStroke(); cg.stroke(rect, width: borderWidth)
                 switch sheet.columns[c].kind {
                 case .serial: text(String(index + 1), rect, dataFont(sheet.columns[c], sheet: sheet))

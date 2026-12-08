@@ -61,8 +61,8 @@ internal sealed class ReportWindow : Window
         finally{refreshing=false;actions.IsEnabled=true;}
     }
 
-    public ReportWindow(Statement report)
-        :this("معاينة الكشف",report.GroupBookTitle??(report.Person==""?(report.Sheets.FirstOrDefault()?.Name??"الكشف"):"كشف استقطاعات "+report.Person))
+    public ReportWindow(Statement report,string? documentTitle=null)
+        :this(documentTitle==null?"معاينة الكشف":"معاينة "+documentTitle,documentTitle??report.GroupBookTitle??(report.Person==""?(report.Sheets.FirstOrDefault()?.Name??"الكشف"):"كشف استقطاعات "+report.Person))
     {
         AddWorkbook(report.Excel);
         Loaded+=async (_,_)=>await LoadPreview(report,null);

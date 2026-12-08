@@ -594,29 +594,47 @@ private struct BankManualAmountRow: View {
 extension BankStatementSummary {
     nonisolated func shareFile(_ format: ExportFormat, manual: BankManualAmounts, name: String, iban: String) async throws -> URL {
         try await ReportFiles.table(name: "كشف حساب البنك - " + month, format: format) {
-            var items: [(String, Double)] = [("كاش", cashNet), ("بطاقة", cardNet)]
-            if unclassifiedCount > 0 { items.append(("غير مصنف", unclassifiedNet)) }
-            items += [("مجموع الصافي", netSalary), ("الإجازات المتراكمة", manual.accumulatedLeave),
-                      ("مكافآت منتسبين", manual.employeeRewards), ("قائمة مفردة", manual.singleList), ("مجموع استقطاعات المصارف", bankDeductions)]
+            var rows: [[String]] = []
+            var amounts: [Double] = []
+            func add(_ section: String, _ label: String, _ value: Double) {
+                rows.append([section, label, ""])
+                amounts.append(value)
+            }
+            let pay = "صافي الرواتب", additions = "مبالغ تضاف للرواتب", deductions = "الاستقطاعات المحتسبة"
+            let contracts = "الضمان الاجتماعي للعقود", execution = "مطابقة الاستقطاعات التنفيذية"
+            add(pay, "كاش", cashNet)
+            add(pay, "بطاقة", cardNet)
+            if unclassifiedCount > 0 { add(pay, "غير مصنف", unclassifiedNet) }
+            add(pay, "مجموع الصافي", netSalary)
+            add(additions, "الإجازات المتراكمة", manual.accumulatedLeave)
+            add(additions, "مكافآت منتسبين", manual.employeeRewards)
+            add(additions, "قائمة مفردة", manual.singleList)
+            add(deductions, "مجموع استقطاعات المصارف", bankDeductions)
             for key in ["الرعاية الصحية", "صندوق شهداء الشرطة", "النشاط الرياضي", "الضريبة", "الحماية الاجتماعية", "شركة عراق الجوال"] {
-                items.append((key, breakdown[key] ?? 0))
+                add(deductions, key, breakdown[key] ?? 0)
             }
-            items += [("مجموع الاسمي للعقود", contractNominal), ("12% من اسمي العقود", contractNominalShare),
-                      ("توقيفات العقود", contractRetirement), ("المبلغ المحسوب تلقائياً", calculatedContractContribution)]
+            add(contracts, "مجموع الاسمي للعقود", contractNominal)
+            add(contracts, "12% من اسمي العقود", contractNominalShare)
+            add(contracts, "توقيفات العقود", contractRetirement)
+            add(contracts, "المبلغ المحسوب تلقائياً", calculatedContractContribution)
             if !contractOverrideStale, let approvedContractTotal, approvedContractTotal != calculatedContractContribution {
-                items.append(("فرق التعديل اليدوي", approvedContractTotal - calculatedContractContribution))
+                add(contracts, "فرق التعديل اليدوي", approvedContractTotal - calculatedContractContribution)
             }
-            items += [("مبلغ العقود النهائي المستخدم", contractContribution), ("ملف جهات التنفيذ", executionDeductions),
-                      ("فرق مطابقة التنفيذ", executionDifference), (executionMatched && !contractOverrideStale ? "المبلغ المطلوب" : "مبلغ أولي", bankTotal + manual.total)]
+            add(contracts, "مبلغ العقود النهائي المستخدم", contractContribution)
+            add(execution, "ملف جهات التنفيذ", executionDeductions)
+            add(execution, "فرق مطابقة التنفيذ", executionDifference)
+            add("الإجمالي", executionMatched && !contractOverrideStale ? "المبلغ المطلوب" : "مبلغ أولي", bankTotal + manual.total)
             var notes: [String] = []
             if !executionMatched { notes.append("يحتاج مطابقة التنفيذ") }
             if contractOverrideStale { notes.append("مبلغ العقود يحتاج مراجعة") }
             if missingNet > 0 { notes.append("رواتب بلا صافي: " + String(missingNet)) }
             if unreviewedContractNominal > 0 { notes.append("عقود بلا اسمي: " + String(missingContractNominal)) }
             let title = (["كشف حساب البنك", month] + notes).joined(separator: " · ")
-            return ReportSheet(header: [name, iban].filter { !$0.isEmpty }.joined(separator: " · "), title: title,
-                               columns: [.init(title: "البيان", width: 50, kind: .text), .init(title: "المبلغ", width: 25, kind: .amount)],
-                               rows: items.map { [$0.0, ""] }, amounts: items.map { $0.1 }, showTotal: false)
+            let account = [name, iban].filter { !$0.isEmpty }.joined(separator: " · ")
+            return ReportSheet(header: account.isEmpty ? ReportSheet.defaultHeader + " / قسم الحسابات" : account, title: title,
+                               columns: [.init(title: "القسم", width: 28, kind: .text), .init(title: "البيان", width: 38, kind: .text),
+                                         .init(title: "المبلغ (دينار)", width: 22, kind: .amount)],
+                               rows: rows, amounts: amounts, showTotal: false, auditLayout: true, deductionList: true, highlightLastRow: true)
         }
     }
 }

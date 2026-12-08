@@ -51,7 +51,7 @@ public static class AuditStatements
             rows.Any(row=>row[c] is not (null or "" or "—"))).ToArray();
         var sheet=new Sheet(title,title,keep.Select(c=>columns[c]).ToArray(),
             rows.Select(row=>keep.Select(c=>row[c]).ToArray()).ToList(),0,0,ShowTotal:false)
-            {AuditWidths=keep.Select(c=>widths[c]).ToArray()};
+            {CompactWidths=keep.Select(c=>widths[c]).ToArray()};
         return new(header,[sheet]){WideTable=true};
     }
 }

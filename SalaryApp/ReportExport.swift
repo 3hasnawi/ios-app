@@ -27,9 +27,10 @@ nonisolated struct ReportSheet: Sendable {
     /// كشف الجهة المفردة يبقى A4 عمودياً مهما طال الاسم أو رقم الإضبارة.
     var entityDeduction = false
     var fitMonthlyTrustRows = false
-    /// تنسيق قوائم الاستقطاعات فقط؛ لا يغيّر كشوف الرواتب والخلاصات الأخرى.
+    /// تنسيق الجدول المحاسبي المدمج للكشوف التي تطلبه.
     var auditLayout = false
     var deductionList = false
+    var highlightLastRow = false
     var executionHeading: (title: String, month: String, count: Int)?
     /// Numeric source for additional currency columns displayed as formatted text in a PDF.
     var workbookNumbers: [Int: [Double?]] = [:]
@@ -63,7 +64,7 @@ nonisolated struct ReportSheet: Sendable {
             let width = min(48, max(Double(column.title.count) + 2, Double(longest) * factor + padding, column.kind == .serial ? 5 : 8))
             return Column(title: column.title, width: width.rounded(deductionList ? .up : .toNearestOrAwayFromZero), kind: column.kind)
         }
-        return ReportSheet(header: header, title: title, columns: fittedColumns, rows: rows, amounts: amounts, showTotal: showTotal, entityDeduction: entityDeduction, fitMonthlyTrustRows: fitMonthlyTrustRows, auditLayout: auditLayout, deductionList: deductionList, executionHeading: executionHeading, workbookNumbers: workbookNumbers, wholeDinarWorkbookNumbers: wholeDinarWorkbookNumbers)
+        return ReportSheet(header: header, title: title, columns: fittedColumns, rows: rows, amounts: amounts, showTotal: showTotal, entityDeduction: entityDeduction, fitMonthlyTrustRows: fitMonthlyTrustRows, auditLayout: auditLayout, deductionList: deductionList, highlightLastRow: highlightLastRow, executionHeading: executionHeading, workbookNumbers: workbookNumbers, wholeDinarWorkbookNumbers: wholeDinarWorkbookNumbers)
     }
 
     /// "ايلول 2026" ← "ايلول ٢٠٢٦" كما في النموذج.
@@ -319,8 +320,10 @@ nonisolated enum XLSXWriter {
                 + textCell("\(last)2", heading.month, style: ExecutionStyle.month.rawValue) + "</row>"
             merges.append("A2:\(letter(columns.count - 2))2")
         } else {
-            rows += "<row r=\"2\" ht=\"30\" customHeight=\"1\">" + textCell("A2", sheet.title, style: sheet.auditLayout ? ExecutionStyle.title.rawValue : 2)
-                + (1..<columns.count).map { "<c r=\"\(letter($0))2\" s=\"2\"/>" }.joined() + "</row>"
+            let titleStyle = sheet.auditLayout ? ExecutionStyle.title.rawValue : 2
+            let titleHeight = sheet.auditLayout ? max(30, Int(ceil(Double(sheet.title.count) * 1.4 / max(1, columns.reduce(0) { $0 + $1.width } - 5))) * 20) : 30
+            rows += "<row r=\"2\" ht=\"\(titleHeight)\" customHeight=\"1\">" + textCell("A2", sheet.title, style: titleStyle)
+                + (1..<columns.count).map { "<c r=\"\(letter($0))2\" s=\"\(titleStyle)\"/>" }.joined() + "</row>"
             merges.append("A2:\(last)2")
         }
         rows += "<row r=\"3\" ht=\"\(execution == nil ? 22 : 24)\" customHeight=\"1\">" + columns.enumerated().map { c, column in
@@ -329,6 +332,7 @@ nonisolated enum XLSXWriter {
         }.joined() + "</row>"
         for (i, values) in sheet.rows.enumerated() {
             let r = i + 4
+            let lastTotal = sheet.highlightLastRow && i == sheet.rows.count - 1
             var cells = ""
             for (c, column) in sheet.columns.enumerated() {
                 let ref = "\(letter(c))\(r)"
@@ -343,9 +347,10 @@ nonisolated enum XLSXWriter {
                     }
                     if let value = column.kind == .amount ? sheet.amounts[i] : sheet.workbookNumbers[c]?[i] {
                         let style: ExecutionStyle = value.rounded() == value ? (striped ? .integerStripe : .integer) : (striped ? .decimalStripe : .decimal)
-                        cells += "<c r=\"\(ref)\" s=\"\(style.rawValue)\"><v>\(number(value))</v></c>"
+                        let numberStyle: ExecutionStyle = lastTotal ? (value.rounded() == value ? .totalInteger : .totalDecimal) : style
+                        cells += "<c r=\"\(ref)\" s=\"\(numberStyle.rawValue)\"><v>\(number(value))</v></c>"
                     } else {
-                        cells += textCell(ref, values[c], style: (striped ? ExecutionStyle.textStripe : .text).rawValue)
+                        cells += textCell(ref, values[c], style: (lastTotal ? ExecutionStyle.totalLabel : (striped ? .textStripe : .text)).rawValue)
                     }
                     continue
                 }
