@@ -65,7 +65,7 @@ public partial class MainWindow
                     if(hit is DataGridRow {Item:A.ExecutionAccount row}){Edit(row);break;}
             };
             var toolbar=HomeHeading(DirectoryTitle,Bar(add,edit,exportButton));
-            var head=Column(toolbar,FilterBar(("ابحث عن جهة أو مصرف أو رقم حساب",searchBox,1)),count);DockPanel.SetDock(head,Dock.Top);host.Children.Add(head);host.Children.Add(table);
+            var head=Column(toolbar,FilterBar(("ابحث عن جهة أو مصرف أو رقم حساب",searchBox,1)),count);DockPanel.SetDock(head,Dock.Top);host.Children.Add(head);host.Children.Add(new SectionDivider());host.Children.Add(table);
             Filter();
             if(selected!=null&&visible.Contains(selected)){table.SelectedItem=selected;table.ScrollIntoView(selected);}
         }catch(Exception ex){if(CanvasArea.Children.Contains(host)){host.Children.Clear();host.Children.Add(Text(ex.Message));}}

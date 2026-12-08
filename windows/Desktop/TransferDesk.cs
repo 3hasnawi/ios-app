@@ -53,14 +53,6 @@ public partial class MainWindow
         return row.Book is {NeedsLink:false,Id:not "entry_only"}?row:null;
     }
 
-    static Border TransferDivider()
-    {
-        var line=new Border{Height=1,Margin=new Thickness(0,3,0,3),SnapsToDevicePixels=true,IsHitTestVisible=false};
-        line.SetResourceReference(Border.BackgroundProperty,"DeskTransferDivider");
-        DockPanel.SetDock(line,Dock.Top);
-        return line;
-    }
-
     void UpdateTransferTabs(string route)
     {
         TransferTabs.Children.Clear();
@@ -129,7 +121,7 @@ public partial class MainWindow
         var route=held?DeferredTransfers:CurrentTransfers;
         var head=Column();
         var dock=new DockPanel();
-        DockPanel.SetDock(head,Dock.Top);dock.Children.Add(head);dock.Children.Add(TransferDivider());CanvasArea.Children.Add(dock);
+        DockPanel.SetDock(head,Dock.Top);dock.Children.Add(head);dock.Children.Add(new SectionDivider());CanvasArea.Children.Add(dock);
         var split=batch??proposal;
         Grid summary;
         if(held && split!=null){

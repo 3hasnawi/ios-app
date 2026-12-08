@@ -35,6 +35,7 @@ public partial class MainWindow
         var toolbar=FilterBar(("كتاب المجموعة",book,1.45),("الدفعة",portion,1),("",preview,0));
         var root=new DockPanel();
         DockPanel.SetDock(toolbar,Dock.Top);root.Children.Add(toolbar);
+        root.Children.Add(new SectionDivider());
         var footer=Box(total);
         DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);
         var split=new Grid();

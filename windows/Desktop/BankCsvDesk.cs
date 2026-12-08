@@ -33,7 +33,6 @@ public partial class MainWindow
         bool updating=false,dirty=false,savedSection=false;
         var panel = new DockPanel();
         var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4) };
-        var details = new DockPanel();
         var empty = Text("لا توجد دفعات محفوظة.");
         AutomationProperties.SetName(batches,"اختيار دفعة محفوظة");
         batches.Width=170;
@@ -42,6 +41,7 @@ public partial class MainWindow
         CsvPayerLookup.Attach(payer, account, source?.Accounts ?? [], () => updating);
         var information = new TextBox();
         var filename = Text("");
+        var fields=Column(filename,FilterBar(("اسم الجهة الدافعة",payer,1),("رقم حساب الدافع (IBAN)",account,1.2),("بيانات الحوالة",information,1.3)));
         var grid = GridView(("المصرف", "Bank", 2), ("رمز المصرف", "Code", 1), ("عدد الحوالات", "Count", 1), ("المجموع (د.ع)", "Total", 1));
         IReadOnlyList<A.BankCsvPayment> rows = [];
         var export = ButtonFor("تصدير ملفات CSV", async () => {
@@ -86,8 +86,9 @@ public partial class MainWindow
             filename.Text=batch?.Filename??""; payer.Text=batch?.Payer??""; account.Text=batch?.Account??""; information.Text=batch?.Information??"";
             batches.ItemsSource=library.Batches; batches.SelectedItem=batch;
             ShowRows(); dirty=false; updating=false;
-            details.Visibility=savedSection && batch==null ? Visibility.Collapsed : Visibility.Visible;
-            empty.Visibility=details.Visibility==Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+            fields.Visibility=savedSection && batch==null ? Visibility.Collapsed : Visibility.Visible;
+            grid.Visibility=fields.Visibility;
+            empty.Visibility=fields.Visibility==Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
         }
         bool Discard()=>!dirty || ConfirmForm("تجاهل تعديلات الدفعة؟","متابعة",Text("توجد تعديلات لم تُحفظ."));
         batches.SelectionChanged+=(_,_)=>{
@@ -206,9 +207,9 @@ public partial class MainWindow
         };
         var strip=new ScrollViewer{Content=toolbar,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Disabled};
         DockPanel.SetDock(strip,Dock.Top);panel.Children.Add(strip);
-        var fields=Column(filename,FilterBar(("اسم الجهة الدافعة",payer,1),("رقم حساب الدافع (IBAN)",account,1.2),("بيانات الحوالة",information,1.3)));
-        DockPanel.SetDock(fields,Dock.Top);details.Children.Add(fields);details.Children.Add(grid);
-        var content=new Grid();content.Children.Add(details);content.Children.Add(empty);panel.Children.Add(content);
+        DockPanel.SetDock(fields,Dock.Top);panel.Children.Add(fields);
+        panel.Children.Add(new SectionDivider());
+        var content=new Grid();content.Children.Add(grid);content.Children.Add(empty);panel.Children.Add(content);
         Open(null);RenderToolbar();CanvasArea.Children.Add(panel);
     }
 }

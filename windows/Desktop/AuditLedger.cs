@@ -117,6 +117,7 @@ public partial class MainWindow
         var frame = Box(surface);
         frame.Padding = new Thickness(5);
         table.BorderThickness = new Thickness(0);
+        dock.Children.Add(new SectionDivider());
         dock.Children.Add(frame);
         CanvasArea.Children.Add(dock);
 

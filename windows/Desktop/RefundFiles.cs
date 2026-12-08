@@ -71,7 +71,7 @@ public partial class MainWindow
         var summary=BatchMetrics(("مبلغ الدفعة",Arabic.Money(batch.People.Sum(p=>(decimal)p.Amount))),
             ("عدد المنتسبين",Arabic.Money(batch.People.Count)),
             ("المصارف",Arabic.Money(batch.People.Select(p=>A.TransferPreparation.NormalizeAccount(p.Iban)).Where(A.TransferPreparation.ValidIban).Select(iban=>iban.Substring(4,4)).Distinct().Count())));
-        var toolbar=Column(BatchToolbar(BatchField("الدفعات المحفوظة",picker),summary,null,180,265),TransferDivider());
+        var toolbar=Column(BatchToolbar(BatchField("الدفعات المحفوظة",picker),summary,null,180,265),new SectionDivider());
         Grid.SetColumnSpan(toolbar,2);
         layout.Children.Add(toolbar);
 

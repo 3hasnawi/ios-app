@@ -60,7 +60,7 @@ public partial class MainWindow
                 menu.Items.Add(saveImage);menu.Items.Add(copyImage);image.Click+=(_,_)=>menu.IsOpen=true;
                 var refund=ButtonFor("مبلغ الإعادة",()=>{},FluentIcons.Add);
                 refund.Click+=async (_,_)=>{refund.IsEnabled=false;try{await SearchRefund(profile.Name,salaries[months.SelectedIndex].Month,window);}finally{refund.IsEnabled=true;}};
-                var actions=Bar(months,preview,image,refund);DockPanel.SetDock(actions,Dock.Top);pane.Children.Add(actions);
+                var actions=Bar(months,preview,image,refund);DockPanel.SetDock(actions,Dock.Top);pane.Children.Add(actions);pane.Children.Add(new SectionDivider());
                 var summary=new StackPanel();
                 pane.Children.Add(new ScrollViewer{Content=summary,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
                 void Draw(){
@@ -96,13 +96,13 @@ public partial class MainWindow
                 grid.ItemsSource=deductions;
                 var preview=ButtonFor("كشف استقطاعات المنتسب",()=>Guard(()=>OpenEmployee(grid.SelectedItem as Deduction??deductions[0],Window.GetWindow(grid),deductions)),FluentIcons.Eye);
                 PrintPreviewShortcut.Enable(preview);
-                var pane=new DockPanel();DockPanel.SetDock(preview,Dock.Top);pane.Children.Add(preview);pane.Children.Add(grid);
+                var pane=new DockPanel();DockPanel.SetDock(preview,Dock.Top);pane.Children.Add(preview);pane.Children.Add(new SectionDivider());pane.Children.Add(grid);
                 Tab("الاستقطاعات",pane);
             }
             if(profile.Leave.Count>0){
                 var grid=ProfileGrid(("المبلغ المستلم (د.ع)","Money",1),("الشهر","Month",1),("السنة","Year",.7),("الرتبة","Rank",.8),("الملاحظات","Note",1.4));
                 grid.ItemsSource=profile.Leave.OrderByDescending(r=>r.Year).Select(r=>new{Money=Arabic.Money(r.Amount),r.Month,r.Year,r.Rank,r.Note});
-                Tab(LeaveName,grid);
+                Tab(LeaveName,SectionDivider.Above(grid));
             }
             if(trust.Count>0){
                 var grid=ProfileGrid(("الشهر","Month",1),("المبلغ","Amount",.8),("الحالة","Status",.9),("تاريخ الصرف","Date",.9),("الملاحظات","Note",1.4));
@@ -111,7 +111,7 @@ public partial class MainWindow
                 A.ReportSheet Sheet()=>A.SalaryTrustReports.Sheet(ledger,trust,header,"كل الأشهر","كل الحالات",profile.Name);
                 var actions=Bar(sum,PreviewButton(reportName,()=>Task.Run(()=>A.SalaryTrustReports.Pdf(Sheet(),Fonts(),DateTime.Now)),excel:()=>A.SalaryTrustReports.Excel(Sheet(),trust)),
                     ButtonFor("تصدير Excel",()=>_=SaveFile(reportName,"xlsx",()=>A.SalaryTrustReports.Excel(Sheet(),trust),owner:Window.GetWindow(grid))));
-                DockPanel.SetDock(actions,Dock.Top);body.Children.Add(actions);body.Children.Add(grid);Tab("أمانات الرواتب",body);
+                DockPanel.SetDock(actions,Dock.Top);body.Children.Add(actions);body.Children.Add(new SectionDivider());body.Children.Add(grid);Tab("أمانات الرواتب",body);
             }
             for(int i=0;i<members.Count;i++){
                 var member=members[i];
@@ -122,7 +122,7 @@ public partial class MainWindow
                     .Where(f=>!string.IsNullOrWhiteSpace(f.Value)).DistinctBy(f=>(Arabic.Key(f.Label),f.Value)).ToList();
                 var preview=PreviewButton("تقرير الملاك - "+member.Name,()=>Task.Run(()=>A.StaffReportPdf.Generate(member,Fonts(),Logo(),DateTime.Now)),
                     caption:"معاينة تقرير الملاك");
-                var pane=new DockPanel();DockPanel.SetDock(preview,Dock.Top);pane.Children.Add(preview);pane.Children.Add(fields);
+                var pane=new DockPanel();DockPanel.SetDock(preview,Dock.Top);pane.Children.Add(preview);pane.Children.Add(new SectionDivider());pane.Children.Add(fields);
                 Tab(members.Count==1?"الملاك":"ملاك "+(string.IsNullOrWhiteSpace(member.Stat)?(i+1).ToString():member.Stat),pane);
                 staffTabs.Add((TabItem)tabs.Items[tabs.Items.Count-1],i);
             }

@@ -102,7 +102,7 @@ public partial class MainWindow
         var card=Box(list);
         card.Padding=new Thickness(8);
         var results=new DockPanel();
-        results.Children.Add(TransferDivider());
+        results.Children.Add(new SectionDivider());
         results.Children.Add(card);
         CanvasArea.Children.Add(results);
     }

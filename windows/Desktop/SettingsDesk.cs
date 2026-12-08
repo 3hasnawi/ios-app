@@ -100,7 +100,7 @@ public partial class MainWindow
             picker.SelectionChanged+=(_,_)=>{
                 if(picker.SelectedIndex>=0)host.Content=SettingsSection(picker.SelectedIndex,dialog);
             };
-            panel.Children.Add(picker);host.Content=SettingsSection(picker.SelectedIndex,dialog);
+            panel.Children.Add(picker);panel.Children.Add(new SectionDivider());host.Content=SettingsSection(picker.SelectedIndex,dialog);
         }else host.Content=SettingsSection(index.Value,dialog);
         panel.Children.Add(host);
         dialog.Content=new ScrollViewer{Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
@@ -212,12 +212,13 @@ public partial class MainWindow
         layout.ColumnDefinitions.Add(new(){Width=new GridLength(1.15,GridUnitType.Star)});
         layout.ColumnDefinitions.Add(new());
         for(int i=0;i<4;i++)layout.RowDefinitions.Add(new(){Height=GridLength.Auto});
-        layout.Children.Add(section);Grid.SetColumnSpan(section,2);
+        var sectionHeader=Column(section,new SectionDivider());
+        layout.Children.Add(sectionHeader);Grid.SetColumnSpan(sectionHeader,2);
         foreach(var card in cards)layout.Children.Add(card);
         void Arrange(){
             double scale=1+appearance.Level*.05;
             bool compact=layout.ActualWidth<780*scale || layout.ActualHeight<380*scale;
-            section.Visibility=compact?Visibility.Visible:Visibility.Collapsed;
+            sectionHeader.Visibility=compact?Visibility.Visible:Visibility.Collapsed;
             for(int i=0;i<cards.Length;i++){
                 var card=cards[i];
                 card.Visibility=!compact || section.SelectedIndex==i ? Visibility.Visible : Visibility.Collapsed;

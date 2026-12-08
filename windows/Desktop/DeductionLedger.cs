@@ -116,6 +116,7 @@ public partial class MainWindow
         var top=Box(Column(ledgerHeading,tools));
         top.Padding=new Thickness(6,1,6,3);top.Margin=new Thickness(4,1,4,2);
         DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
+        dock.Children.Add(new SectionDivider());
         var gridView=GridView(("الرتبة",nameof(Deduction.Rank),.65),("الاسم",nameof(Deduction.Name),1.5),
             ("المبلغ · د.ع",nameof(Deduction.Value),.9),("جهة التنفيذ",nameof(Deduction.Agency),1.3),
             ("رقم الإضبارة",nameof(Deduction.Reference),1.5),("الشهر",nameof(Deduction.Month),1));

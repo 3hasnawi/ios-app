@@ -84,7 +84,7 @@ public partial class MainWindow
             foreach(var r in latest.Where(r=>r.CancelledAt!=null && r.Tax!=null))top.Children.Add(Text(r.Month+" · بانتظار إعادة الاعتماد"));
             if(monthStatus.Length>0)top.Children.Add(Text(monthStatus,14));
             DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);DockPanel.SetDock(info,Dock.Bottom);dock.Children.Add(info);
-            dock.Children.Add(grid);CanvasArea.Children.Add(dock);Draw();
+            dock.Children.Add(new SectionDivider());dock.Children.Add(grid);CanvasArea.Children.Add(dock);Draw();
         }catch(Exception ex){if(Current())Error(ex);}
     }
 }

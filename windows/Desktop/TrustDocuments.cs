@@ -142,7 +142,7 @@ public partial class MainWindow
                 PreviewButton(TrustName+" - "+name,()=>Task.Run(()=>A.SalaryTrustReports.Pdf(sheet,Fonts(),DateTime.Now)),excel:()=>A.SalaryTrustReports.Excel(sheet,entries)),edit,delete);
             var top=Column(actions,Bar(Text("الكتب المرتبطة"),linked,preview,unlink));var dock=new DockPanel();
             DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
-            var footer=Bar(all,total,review,ButtonFor("إغلاق",dialog.Close));DockPanel.SetDock(footer,Dock.Bottom);dock.Children.Add(footer);dock.Children.Add(grid);
+            var footer=Bar(all,total,review,ButtonFor("إغلاق",dialog.Close));DockPanel.SetDock(footer,Dock.Bottom);dock.Children.Add(footer);dock.Children.Add(new SectionDivider());dock.Children.Add(grid);
             dialog.Content=dock;
         }
         Display();dialog.ShowDialog();if(changed)refreshed(source);

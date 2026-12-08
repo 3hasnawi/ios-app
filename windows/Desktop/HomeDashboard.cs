@@ -296,6 +296,7 @@ public partial class MainWindow
         var pager=new ContentControl{HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Center};
         heading.Children.Add(pager);
         DockPanel.SetDock(heading,Dock.Top);pinArea.Children.Add(heading);
+        pinArea.Children.Add(new SectionDivider());
         var tileArea=new Grid();pinArea.Children.Add(tileArea);
         var pinPane=new Border{Child=pinArea,Margin=new Thickness(4)};
         panes.Children.Add(pinPane);
@@ -304,6 +305,7 @@ public partial class MainWindow
         var reviewLayout=new DockPanel();
         var reviewHeading=PaneHeading("حالات المراجعة");
         DockPanel.SetDock(reviewHeading,Dock.Top);reviewLayout.Children.Add(reviewHeading);
+        reviewLayout.Children.Add(new SectionDivider());
         reviewLayout.Children.Add(reviews);
         var reviewPane=new Border{Child=reviewLayout,Margin=new Thickness(4)};
         Grid.SetColumn(reviewPane,1);panes.Children.Add(reviewPane);

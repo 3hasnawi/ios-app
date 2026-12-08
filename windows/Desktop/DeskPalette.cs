@@ -54,7 +54,7 @@ internal static class DeskPalette
         resources["DeskBrandSurface"] = contrast ? SystemColors.WindowBrush : brand;
         resources["DeskPrimaryFill"] = contrast ? SystemColors.HighlightBrush : brand;
         Set("DeskTransferTabOutline", "#B4C6C5", "#536A6C", SystemColors.WindowTextBrush);
-        Set("DeskTransferDivider", "#477B7A", "#79A9A7", SystemColors.WindowTextBrush);
+        Set("DeskSectionDivider", "#477B7A", "#79A9A7", SystemColors.WindowTextBrush);
         Set("DeskPaper", "#FFFFFF", "#232323", SystemColors.WindowBrush);
         Set("DeskCaptionFill", "#F7F7F6", "#181818", SystemColors.WindowBrush);
         Set("DeskInk", "#242625", "#EEEEEE", SystemColors.WindowTextBrush);

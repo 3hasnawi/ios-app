@@ -121,6 +121,6 @@ public partial class MainWindow
         top.Children.Add(actions);
         if(record.Warnings.Length>0)top.Children.Add(new Expander{Header="ملاحظات الاعتماد",Content=new ScrollViewer{MaxHeight=130,Content=Text(string.Join("\n",record.Warnings))}});
         top.Children.Add(Text(record.Month+" · اعتُمدت "+ApprovalStamp(record.ApprovedAt)+(record.CancelledAt is long end?" · أُلغي الاعتماد "+ApprovalStamp(end):""),12));
-        dock.Children.Add(TransferDivider());dock.Children.Add(table);ShowRows(false);
+        dock.Children.Add(new SectionDivider());dock.Children.Add(table);ShowRows(false);
     }
 }

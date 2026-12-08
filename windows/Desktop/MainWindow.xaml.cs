@@ -1141,7 +1141,7 @@ public partial class MainWindow : Window
                 CheckNavigationRows(SidebarCollapsed);
                 var cards=CanvasArea.Children.OfType<Grid>().Single();
                 var sections=cards.Children.OfType<Border>().ToArray();
-                var section=cards.Children.OfType<ComboBox>().Single();
+                var section=Controls<ComboBox>(cards).Single(c=>AutomationProperties.GetName(c)=="قسم الإعدادات");
                 void CheckSettingsFit(){
                     UpdateLayout();
                     if(BodyViewport.ScrollableHeight>1 || BodyViewport.ScrollableWidth>1)
@@ -1446,6 +1446,10 @@ public partial class MainWindow : Window
                 try{
                     foreach(double available in new[]{628d,original}){
                         CanvasArea.MaxWidth=available;UpdateLayout();
+                        var dividers=Controls<SectionDivider>(CanvasArea).Where(d=>d.IsVisible).ToArray();
+                        if(dividers.Length!=1 || dividers[0].Height!=1 || dividers[0].ActualHeight<=0 ||
+                           ScreenBounds(dividers[0]).Top+1<ScreenBounds(rows[0]).Bottom)
+                            throw new InvalidDataException("موضع الفاصل أسفل خيارات القسم غير صحيح في "+name);
                         foreach(var row in rows){
                             var inputs=row is BatchToolbarGrid ? Controls<Control>(row.Children[0]).Where(c=>c is ComboBox or DatePicker) : row.Children.OfType<StackPanel>().SelectMany(field=>field.Children.OfType<Control>());
                             if(name==SearchName)inputs=[row.Children.OfType<TextBox>().Single()];

@@ -46,7 +46,7 @@ public partial class MainWindow
             var revision = store.Active;
             var month = SelectedMonth?.Name ?? "";
             bool Current() => CanvasArea.Children.Contains(dock) && content.Children.Contains(host) && store.Active == revision;
-            if (revision == null) { host.Children.Add(Text("استورد نسخة احتياطية أو البيانات أولاً.")); return; }
+            if (revision == null) { host.Children.Add(SectionDivider.Above(Text("استورد نسخة احتياطية أو البيانات أولاً."))); return; }
             bankLoad = Load();
             async Task Load()
             {
@@ -67,13 +67,13 @@ public partial class MainWindow
                         host.Children.Clear();
                         if (data.summary == null)
                         {
-                            host.Children.Add(Text("لا توجد رواتب محفوظة للشهر المختار. " + month));
+                            host.Children.Add(SectionDivider.Above(Text("لا توجد رواتب محفوظة للشهر المختار. " + month)));
                             AddBatchAction(actions,BankSettingsButton(data.snapshot,month,null,Current));
                         }
                         else MonthlyStatement(host,actions,data.snapshot,data.summary,Current);
                     }
                 }
-                catch (Exception ex) { if (Current()) { actions.Children.Clear(); host.Children.Clear(); host.Children.Add(Text(ex.Message)); } }
+                catch (Exception ex) { if (Current()) { actions.Children.Clear(); host.Children.Clear(); host.Children.Add(SectionDivider.Above(Text(ex.Message))); } }
             }
         }
         BankPage();
@@ -181,6 +181,7 @@ public partial class MainWindow
                 DeskOptionsButton.Open(menu);
             };
         }
+        dock.Children.Add(new SectionDivider());
         dock.Children.Add(table);
     }
 
@@ -207,6 +208,7 @@ public partial class MainWindow
         DockPanel.SetDock(head,Dock.Top);dock.Children.Add(head);
         var table=GridView(("تاريخ المصرف","Date",1),("البيان","Description",2),("الحركة","Direction",.85),("المبلغ","Value",1),("الرصيد","Balance",1));
         table.CanUserSortColumns=false;
+        dock.Children.Add(new SectionDivider());
         dock.Children.Add(table);
         async Task Save(A.BankPeriod updated,decimal? judicial=null){
             var after=periods.Where(p=>p.Id!=updated.Id).Append(updated).ToList();

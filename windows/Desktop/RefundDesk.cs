@@ -90,6 +90,6 @@ public partial class MainWindow
             MenuAction(menu,"قالب الرافدين",()=>EditTemplate(true));
             MenuAction(menu,"قالب الرشيد والمصارف الأخرى",()=>EditTemplate(false));
         }));
-        DockPanel.SetDock(head,Dock.Top);dock.Children.Add(head);dock.Children.Add(TransferDivider());dock.Children.Add(selected);CanvasArea.Children.Add(dock);Redraw();
+        DockPanel.SetDock(head,Dock.Top);dock.Children.Add(head);dock.Children.Add(new SectionDivider());dock.Children.Add(selected);CanvasArea.Children.Add(dock);Redraw();
     }
 }

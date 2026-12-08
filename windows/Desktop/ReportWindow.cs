@@ -121,11 +121,12 @@ internal sealed class ReportWindow : Window
         var name=A.ReportSheet.FileName(documentName);
         fileName="كشف - "+(name.Length>90?name[..90]:name);
         var layout=new DockPanel();
-        var toolbar=new Border{Child=actions,Padding=new Thickness(4,1,4,1),BorderThickness=new Thickness(0,0,0,1)};
+        var toolbar=new Border{Child=actions,Padding=new Thickness(4,1,4,1)};
         toolbar.SetBinding(VisibilityProperty,new System.Windows.Data.Binding("Visibility"){Source=actions});
         toolbar.SetResourceReference(Border.BackgroundProperty,"DeskPaper");
-        toolbar.SetResourceReference(Border.BorderBrushProperty,"DeskLine");
-        DockPanel.SetDock(toolbar,Dock.Top);layout.Children.Add(toolbar);
+        var divider=new SectionDivider();
+        divider.SetBinding(VisibilityProperty,new System.Windows.Data.Binding("Visibility"){Source=actions});
+        DockPanel.SetDock(toolbar,Dock.Top);layout.Children.Add(toolbar);layout.Children.Add(divider);
         DockPanel.SetDock(status,Dock.Top);layout.Children.Add(status);
         layout.Children.Add(viewer);Content=layout;
         Closed+=(_,_)=>{lifetime.Cancel();ready.TrySetResult(false);viewer.Dispose();Cleanup();};

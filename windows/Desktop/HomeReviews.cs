@@ -61,7 +61,7 @@ public partial class MainWindow
         var preview=PrintPreviewShortcut.Enable(ButtonFor("معاينة الكشف",()=>new ReportWindow(
             AuditStatements.Deductions(ReportHeader(),title+" · "+month,table.Items.Cast<DeductionReviewLine>())){Owner=window}.ShowDialog(),FluentIcons.Eye,true));
         preview.HorizontalAlignment=HorizontalAlignment.Left;
-        DockPanel.SetDock(preview,Dock.Top);layout.Children.Add(preview);layout.Children.Add(table);
+        DockPanel.SetDock(preview,Dock.Top);layout.Children.Add(preview);layout.Children.Add(new SectionDivider());layout.Children.Add(table);
         window.Content=layout;window.ShowDialog();
     }
 

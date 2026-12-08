@@ -60,6 +60,7 @@ public partial class MainWindow
             var panel=new DockPanel();
             var head=Column(Bar(add,import),FilterBar(("بحث باسم المنتسب",search,1)));
             DockPanel.SetDock(head,Dock.Top);panel.Children.Add(head);
+            panel.Children.Add(new SectionDivider());
             DockPanel.SetDock(count,Dock.Bottom);panel.Children.Add(count);
             panel.Children.Add(grid);CanvasArea.Children.Add(panel);Draw();
         }catch(Exception ex){if(opened==generation)Error(ex);}

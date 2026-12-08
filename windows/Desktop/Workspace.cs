@@ -148,6 +148,7 @@ public partial class MainWindow
         feedback.IsHitTestVisible=false;
         feedback.Visibility=Visibility.Collapsed;
         results.Children.Add(feedback);
+        dock.Children.Add(new SectionDivider());
         dock.Children.Add(results);
         return (text,searching)=>{
             message.Text=text;
@@ -378,7 +379,7 @@ public partial class MainWindow
                 var columns=sheet.Columns.Select((name,i)=>(name,"["+i+"]",i==1?2.1:1)).ToArray();
                 var table=GridView(columns);
                 table.ItemsSource=sheet.Rows.Select(row=>row.Select(v=>v is decimal amount?Arabic.Money(amount):v?.ToString()??"").ToArray()).ToList();
-                tabs.Items.Add(new TabItem{Header=sheet.Name,Content=table});
+                tabs.Items.Add(new TabItem{Header=sheet.Name,Content=SectionDivider.Above(table)});
             }
             panel.Children.Add(tabs);CanvasArea.Children.Add(panel);
         }catch(Exception e){if(generation==requestGeneration && page==key && revision==store.Active){CanvasArea.Children.Clear();CanvasArea.Children.Add(Text(e.Message,16));}}
@@ -387,7 +388,7 @@ public partial class MainWindow
     {
         var tax=ButtonFor(TaxName,()=>Activate(TaxName),FluentIcons.Document);
         if(rows.Count==0){
-            CanvasArea.Children.Add(Column(tax,Text("لا توجد استقطاعات لشركة عراق الجوال في رواتب "+month+".")));
+            CanvasArea.Children.Add(Column(tax,new SectionDivider(),Text("لا توجد استقطاعات لشركة عراق الجوال في رواتب "+month+".")));
             return;
         }
         var title=A.FoodContractReport.Title(snapshot,month);
@@ -439,6 +440,7 @@ public partial class MainWindow
             var commands=BatchToolbar(field,metrics,previewActions,156,260,fitField:true);
             DockPanel.SetDock(commands,Dock.Top);
             detail.Children.Add(commands);
+            detail.Children.Add(new SectionDivider());
             detail.Children.Add(table);
             void SelectAmount()
             {
@@ -494,7 +496,7 @@ public partial class MainWindow
         totals.TextWrapping=TextWrapping.Wrap;
         var summary=Column(totals,leaveText);
         DockPanel.SetDock(summary,Dock.Bottom);dock.Children.Add(summary);
-        dock.Children.Add(grid);CanvasArea.Children.Add(content);
+        dock.Children.Add(new SectionDivider());dock.Children.Add(grid);CanvasArea.Children.Add(content);
     }
     void SpecialDesk(A.BackupSnapshot s,string month,bool health)
     {
@@ -502,7 +504,7 @@ public partial class MainWindow
             .Distinct().Where(t=>health?A.HealthCareReport.Applies(t):A.FundReport.Applies(t)).ToArray();
         if(items.Length==0){CanvasArea.Children.Add(Text("لم يُعثر على بند لهذا الكشف في رواتب الشهر."));return;}
         var picker=Choices(items);var dock=new DockPanel();var top=Column(FilterBar(("بند الرواتب",picker,1)));DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
-        var rows=GridView(("الاسم أو الفئة","Name",2),("الحالة أو العدد","State",1.4),("المبلغ","Value",1));dock.Children.Add(rows);CanvasArea.Children.Add(dock);
+        var rows=GridView(("الاسم أو الفئة","Name",2),("الحالة أو العدد","State",1.4),("المبلغ","Value",1));dock.Children.Add(new SectionDivider());dock.Children.Add(rows);CanvasArea.Children.Add(dock);
         var actions=Bar();top.Children.Add(actions);
         void Draw(){
             string item=(string)picker.SelectedItem;actions.Children.Clear();Func<byte[]> excel,pdf;string name;
@@ -526,7 +528,7 @@ public partial class MainWindow
         var month=Choices(new[]{"كل الأشهر"}.Concat(periods.Select(m=>A.SalaryTrust.MonthLabel(m.Year,m.Month))));
         var status=Choices(A.SalaryTrust.Filters.Select(f=>f.Title));
         var top=Column(FilterBar(("بحث عن منتسب",q,1),("الشهر",month,0),("حالة الصرف",status,0)));
-        DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);dock.Children.Add(g);CanvasArea.Children.Add(dock);
+        DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);dock.Children.Add(new SectionDivider());dock.Children.Add(g);CanvasArea.Children.Add(dock);
         A.SalaryTrustEntry[] Visible(){
             var key=Arabic.Match(q.Text);
             var filter=A.SalaryTrust.Filters[status.SelectedIndex].Filter;
