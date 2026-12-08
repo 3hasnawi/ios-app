@@ -16,8 +16,26 @@ public static class PayrollFrame {
     [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
-    [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] static extern int GetMenuItemCount(IntPtr menu);
+    [DllImport("user32.dll")] static extern uint GetMenuItemID(IntPtr menu, int index);
+    [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(uint processId);
+    public static bool SelectTrayLogout(IntPtr owner, uint expectedProcess) {
+        IntPtr popup=IntPtr.Zero;
+        while ((popup=FindWindowEx(IntPtr.Zero,popup,"#32768",null))!=IntPtr.Zero) {
+            uint pid;
+            GetWindowThreadProcessId(popup,out pid);
+            if (pid!=expectedProcess || !IsWindowVisible(popup)) continue;
+            // Native TrackPopupMenuEx menus expose their HMENU, even on hosts without a UIA menu provider.
+            IntPtr menu=SendMessage(popup,0x01E1,IntPtr.Zero,IntPtr.Zero);
+            if (GetMenuItemCount(menu)!=2 || GetMenuItemID(menu,1)!=2) continue;
+            // Deliver actual keyboard navigation to the active menu loop.
+            return PostMessage(owner,0x100,new IntPtr(0x23),new IntPtr(1)) &&
+                   PostMessage(owner,0x100,new IntPtr(0x0D),new IntPtr(1));
+        }
+        return false;
+    }
     [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr other, int x, int y, int w, int height, uint flags);
     [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h,int message,IntPtr w,IntPtr l);
@@ -148,21 +166,12 @@ try {
 
     function Invoke-TrayLogout {
         # Exercise the real menu independently of Explorer's hidden-icons setting.
+        [void][PayrollFrame]::AllowSetForegroundWindow($p.Id)
         if (![PayrollFrame]::PostMessage($h,0x8002,[IntPtr]::new(-1),[IntPtr]::new(0x1007b))) { throw 'Tray callback failed' }
         for ($i=0; $i -lt 50; $i++) {
-            $menu=[IntPtr]::Zero
-            while (($menu=[PayrollFrame]::FindWindowEx([IntPtr]::Zero,$menu,'#32768',$null)) -ne [IntPtr]::Zero) {
-                [uint32]$processId=0
-                [void][PayrollFrame]::GetWindowThreadProcessId($menu,[ref]$processId)
-                if ($processId -ne $p.Id) { continue }
-                $popup=[System.Windows.Automation.AutomationElement]::FromHandle($menu)
-                $itemType=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::MenuItem)
-                $commands=$popup.FindAll([System.Windows.Automation.TreeScope]::Descendants,$itemType)
-                if ($commands.Count -eq 2) {
-                    $commands[1].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-                    if (!$p.WaitForExit(5000) -or $p.ExitCode -ne 0) { throw 'Tray logout did not exit cleanly' }
-                    return
-                }
+            if ([PayrollFrame]::SelectTrayLogout($h,$p.Id)) {
+                if (!$p.WaitForExit(5000) -or $p.ExitCode -ne 0) { throw 'Tray logout did not exit cleanly' }
+                return
             }
             Start-Sleep -Milliseconds 100
         }
