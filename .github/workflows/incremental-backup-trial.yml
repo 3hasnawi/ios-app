@@ -33,4 +33,4 @@ jobs:
         env:
           PAYROLL_GIGABYTE_TRIAL: '1'
           PAYROLL_BACKUP_TRIAL: '1'
-        run: go test -v -count=1 -run '^TestVerifiedTrial(Gigabyte|Traffic)$'
+        run: go test -v -count=1 -run '^TestVerifiedTrial(Gigabyte|Traffic|RepackedArchive)$'
