@@ -308,9 +308,9 @@ public partial class MainWindow
         var entities=Choices(records.Select(r=>r.Agency).Distinct());
         entities.SelectedItem=row.Agency;
         var refs=Choices([]);var start=Choices([]);var end=Choices([]);
-        var dialog=new Window{Owner=owner??this,Title="كشف استقطاع منتسب",FlowDirection=FlowDirection.RightToLeft,Width=Math.Min(800,SystemParameters.WorkArea.Width*.94),
-            SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner};
-        var balance=Text("",18,true);
+        var dialog=new Window{Owner=owner??this,Title="كشف استقطاع منتسب",FlowDirection=FlowDirection.RightToLeft,Width=410,Height=410,
+            ResizeMode=ResizeMode.NoResize,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var balance=Text("",21,true);
         balance.SetResourceReference(ForegroundProperty,"DeskBrandText");
         var coverage=Text("",13);
         var verified=months.Where(m=>m.Verified).Select(m=>m.Key).ToHashSet();
@@ -351,21 +351,50 @@ public partial class MainWindow
         refs.SelectionChanged+=(_,_)=>SetPeriods();
         start.SelectionChanged+=(_,_)=>{if(start.SelectedItem is MonthInfo a && end.SelectedItem is MonthInfo b && a.Key>b.Key)end.SelectedItem=a;UpdateBalance();};
         end.SelectionChanged+=(_,_)=>{if(start.SelectedItem is MonthInfo a && end.SelectedItem is MonthInfo b && b.Key<a.Key)start.SelectedItem=b;UpdateBalance();};
-        var name=Text(row.Name,21,true);
+        var name=Text(row.Name,17,true);
         name.SetResourceReference(ForegroundProperty,"DeskBrandText");
-        sumLabel.SetResourceReference(ForegroundProperty,"DeskBrandText");
-        var summary=new DockPanel();
-        var amount=Column(sumLabel,balance);
-        DockPanel.SetDock(amount,Dock.Right);
-        summary.Children.Add(amount);summary.Children.Add(name);
-        var banner=Box(summary,"DeskBrandSurface");
-        var fields=FilterBar(("جهة الاستقطاع",entities,1.45),("رقم وتاريخ الإضبارة",refs,1.35),
-            ("من شهر",start,1),("إلى شهر",end,1));
+        sumLabel.SetResourceReference(ForegroundProperty,"DeskBrandSecondaryText");
+        var totals=new DockPanel();
+        DockPanel.SetDock(balance,Dock.Right);
+        totals.Children.Add(balance);totals.Children.Add(sumLabel);
+        var divider=new Border{Height=1,Margin=new Thickness(0,5,0,4)};
+        divider.SetResourceReference(Border.BackgroundProperty,"DeskBrandLine");
+        var banner=Box(Column(name,divider,totals),"DeskBrandSurface");
+        banner.Padding=new Thickness(13,8,13,8);
+        banner.Margin=new Thickness(0,0,0,8);
+        banner.CornerRadius=new CornerRadius(10);
+
+        StackPanel Field(string caption,ComboBox picker){
+            AutomationProperties.SetName(picker,caption);
+            picker.MinHeight=32;
+            picker.Margin=new Thickness(0,3,0,0);
+            picker.SetBinding(ToolTipProperty,new System.Windows.Data.Binding("SelectedItem"){Source=picker});
+            return Column(Text(caption,12,true),picker);
+        }
+        var range=new Grid();
+        range.ColumnDefinitions.Add(new ColumnDefinition());
+        range.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(10)});
+        range.ColumnDefinitions.Add(new ColumnDefinition());
+        range.Children.Add(Field("من شهر",start));
+        var until=Field("إلى شهر",end);
+        Grid.SetColumn(until,2);range.Children.Add(until);
+        var agencyField=Field("جهة الاستقطاع",entities);
+        var referenceField=Field("رقم وتاريخ الإضبارة",refs);
+        agencyField.Margin=referenceField.Margin=new Thickness(0,0,0,8);
+
         var footer=new DockPanel();
         var shortcut=Text("معاينة الكشف  Ctrl+P",12);
+        shortcut.Margin=new Thickness(5,0,0,0);
         DockPanel.SetDock(shortcut,Dock.Right);
         footer.Children.Add(shortcut);footer.Children.Add(coverage);
-        dialog.Content=Box(Column(banner,fields,footer));
+        var footerBand=new Border{Child=footer,BorderThickness=new Thickness(0,1,0,0),Padding=new Thickness(0,7,0,0),
+            Margin=new Thickness(0,8,0,0)};
+        footerBand.SetResourceReference(Border.BorderBrushProperty,"DeskLine");
+        var body=new DockPanel{Margin=new Thickness(15,10,15,10)};
+        DockPanel.SetDock(footerBand,Dock.Bottom);
+        body.Children.Add(footerBand);body.Children.Add(Column(banner,agencyField,referenceField,range));
+        dialog.Content=new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
         dialog.ShowDialog();
     }
 }

@@ -846,6 +846,13 @@ public partial class MainWindow : Window
                         try{
                             ComboBox Picker(string label)=>Controls<ComboBox>(dialog).Single(c=>AutomationProperties.GetName(c)==label);
                             var from=Picker("من شهر");var to=Picker("إلى شهر");
+                            var agencyField=Picker("جهة الاستقطاع");var referenceField=Picker("رقم وتاريخ الإضبارة");
+                            dialog.UpdateLayout();
+                            if(dialog.Width!=410 || dialog.Height!=410 || agencyField.ActualWidth<from.ActualWidth*1.9 ||
+                                ScreenBounds(referenceField).Top<=ScreenBounds(agencyField).Top ||
+                                ScreenBounds(from).Top<=ScreenBounds(referenceField).Top ||
+                                Math.Abs(ScreenBounds(from).Top-ScreenBounds(to).Top)>1)
+                                throw new InvalidDataException("أبعاد نافذة كشف المنتسب أو ترتيب حقولها لا يطابق التصميم المربّع.");
                             var expected=store.Find(new(Person:picked.Name,Agency:picked.Agency,Reference:picked.Reference,ExactReference:true))
                                 .Select(r=>r.Period).Where(k=>k>0).Distinct().Order().ToArray();
                             if(!from.Items.Cast<MonthInfo>().Select(m=>m.Key).SequenceEqual(expected) ||

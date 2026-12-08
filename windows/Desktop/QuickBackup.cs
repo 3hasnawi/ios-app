@@ -47,7 +47,7 @@ public partial class MainWindow
         choices.ColumnDefinitions.Add(new ColumnDefinition());
         var body = Box(Column(title, choices));
         body.Margin = new Thickness(0);
-        body.CornerRadius = new CornerRadius(16);
+        body.SetResourceReference(Border.CornerRadiusProperty, "DeskWindowRadius");
         body.Padding = new Thickness(16, 9, 16, 14);
         window.Content = body;
         bool choosing = true;

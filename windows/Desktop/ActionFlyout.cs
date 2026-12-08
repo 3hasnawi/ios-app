@@ -27,10 +27,13 @@ internal sealed class ActionFlyout
     internal static readonly DependencyProperty KeepOpenProperty = DependencyProperty.RegisterAttached(
         "KeepOpen", typeof(bool), typeof(ActionFlyout), new PropertyMetadata(false));
 
+    internal static bool IsActionWindow(Window window) =>
+        window.Owner != null && window is not (MainWindow or ReportWindow) &&
+        !(Application.Current is App app && app.DeviceLock?.IsPrompt(window) == true);
+
     internal static void Attach(Window window)
     {
-        if (window.Owner == null || window is MainWindow or ReportWindow || window.GetValue(InstanceProperty) != null ||
-            Application.Current is App app && app.DeviceLock?.IsPrompt(window) == true) return;
+        if (!IsActionWindow(window) || window.GetValue(InstanceProperty) != null) return;
         window.SetValue(InstanceProperty, new ActionFlyout(window));
     }
 

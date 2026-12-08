@@ -93,7 +93,9 @@ public static class InterfaceMotion
         DwmSetWindowAttribute(handle, transitionsForcedDisabled, ref disabled, sizeof(int));
         int dark = DeskPalette.Dark && !SystemParameters.HighContrast ? 1 : 0;
         DwmSetWindowAttribute(handle, 20, ref dark, sizeof(int));
-        int corners = SystemParameters.HighContrast ? 0 : 2;
+        // Flyouts already have a single outline from WindowChrome or their transparent surface.
+        const int defaultCorners = 0, doNotRound = 1, round = 2;
+        int corners = ActionFlyout.IsActionWindow(window) ? doNotRound : SystemParameters.HighContrast ? defaultCorners : round;
         DwmSetWindowAttribute(handle, 33, ref corners, sizeof(int));
     }
 
