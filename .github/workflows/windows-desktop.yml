@@ -6,6 +6,10 @@ on:
         description: Check Windows modal and modeless action surfaces only
         type: boolean
         default: false
+      flyout_gallery:
+        description: Capture the production action windows in both themes with the synthetic store
+        type: boolean
+        default: false
       intel_mac:
         description: Use the Intel macOS 26 host when arm64 runners are unavailable
         type: boolean
@@ -78,6 +82,17 @@ jobs:
         with:
           name: synthetic-windows-exchange
           path: ${{ runner.temp }}/fixture/exchange
+      - name: Capture the Windows flyout gallery on the desktop
+        if: inputs.flyout_gallery
+        run: dotnet run --project windows/DocumentChecks -- --flyout-gallery "$env:RUNNER_TEMP/fixture"
+        env:
+          FLYOUT_PREVIEWS: ${{ runner.temp }}/gallery
+      - uses: actions/upload-artifact@v4
+        if: always() && inputs.flyout_gallery
+        with:
+          name: windows-flyout-gallery
+          path: ${{ runner.temp }}/gallery/
+          if-no-files-found: error
       - name: Publish desktop
         run: dotnet publish windows/Desktop/Payroll.Desktop.csproj -c Release -r win-x64 --self-contained true -o "$env:RUNNER_TEMP/app"
       - name: Include the x64 Visual C++ runtime required by archive OCR

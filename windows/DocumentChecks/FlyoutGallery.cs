@@ -1,0 +1,153 @@
+using System.IO;
+using System.Reflection;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Threading;
+using AnbarPayroll;
+using AnbarPayroll.Desktop;
+using A=SalaryDesktop.Core;
+
+// Open the real WPF dialogs against the disposable installer-test store and capture the composed desktop.
+internal static class FlyoutGallery
+{
+    const BindingFlags Private=BindingFlags.Instance|BindingFlags.Static|BindingFlags.NonPublic;
+    static readonly Type Desk=typeof(MainWindow);
+    static object? Invoke(MainWindow desk,string method,params object?[] args)
+        =>(Desk.GetMethod(method,Private)??throw new MissingMethodException(method)).Invoke(desk,args);
+    static void Field(MainWindow desk,string name,object value)
+        =>Desk.GetField(name,Private)!.SetValue(desk,value);
+    static T Nested<T>(string type,params object?[] args)
+        =>(T)Activator.CreateInstance(Desk.GetNestedType(type,BindingFlags.NonPublic)!,args)!;
+
+    public static void Run(string fixture)
+    {
+        var app=new App{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+        app.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("/AnbarPayroll;component/DeskTheme.xaml",UriKind.Relative)});
+        typeof(App).GetProperty("DeviceLock",Private)!.SetValue(app,new DeviceLock());
+        EventManager.RegisterClassHandler(typeof(Window),FrameworkElement.LoadedEvent,new RoutedEventHandler(WindowPlacement.OnLoaded));
+        var store=new Store(Path.Combine(fixture,"print-source"));
+        var main=new MainWindow(store);
+        main.Show();
+        main.Dispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);
+        var snapshot=store.Snapshot();
+        string month="تشرين الثاني 2026";
+        var period=A.BankReconciliation.ReadFromBackup(snapshot).First();
+        var trust=A.SalaryTrust.ReadFromBackup(snapshot).Entries.First();
+        var refund=store.Refunds().First().People.First();
+        var row=store.Find(new Filters()).First();
+        var account=snapshot.Accounts.First();
+        var person=store.SearchPeople(refund.Name).First(x=>x.Name==refund.Name);
+        var plan=A.TransferPreparation.Prepare(snapshot,month);
+        var entry=plan.Entries.First(e=>e.Id.StartsWith("deduction|"));
+        var review=new List<DeductionReviewLine>{new(row.Name,row.Agency,row.Reference,100000,150000)};
+        var food=new A.FoodContractReport.Row[]{new(6000,[new("اسم تجريبي","قسم تجريبي","إجازة مرضية",6000)]){Item="عقد الإطعام"}};
+        var book=store.Books().First();
+        var manifest=new List<object>();
+        var failures=new List<string>();
+        var output=Environment.GetEnvironmentVariable("FLYOUT_PREVIEWS")??throw new InvalidOperationException("Missing output directory");
+        Directory.CreateDirectory(output);
+        object? Call(string name,params object?[] args)=>Invoke(main,name,args);
+        void Open(string name,params object?[] args)=>Call(name,args);
+        void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent,button));
+
+        foreach(string theme in new[]{"light","dark"}){
+            new Appearance(Theme:theme).Apply();
+            void Shot(string id,string label,Action open, Action<ActionWindow>? ready=null,string? title=null)
+            {
+                var frame=new DispatcherFrame();
+                var start=DateTime.UtcNow;
+                var timer=new DispatcherTimer(DispatcherPriority.ApplicationIdle,main.Dispatcher){Interval=TimeSpan.FromMilliseconds(150)};
+                Exception? failure=null;
+                bool captured=false;
+                var file=id+"-"+theme+".png";
+                timer.Tick+=(_,_)=>{
+                    var win=app.Windows.OfType<ActionWindow>().LastOrDefault(w=>w.IsVisible);
+                    if(win==null && DateTime.UtcNow-start<TimeSpan.FromSeconds(8))return;
+                    timer.Stop();
+                    try{
+                        if(win==null)throw new InvalidOperationException("Dialog did not open");
+                        if(title!=null && title!=win.Title)throw new InvalidOperationException("Unexpected window: "+win.Title);
+                        ready?.Invoke(win);
+                        FlyoutPreview.Verify(win,file);
+                        manifest.Add(new{id,label,theme,file,title=win.Title});
+                        captured=true;
+                    }catch(Exception ex){failure=ex;}
+                    finally{win?.Close();frame.Continue=false;}
+                };
+                try{
+                    timer.Start();
+                    open();
+                    if(frame.Continue)Dispatcher.PushFrame(frame);
+                    if(failure!=null)throw failure;
+                    if(!captured)throw new InvalidOperationException("No capture");
+                    Console.WriteLine("PASS gallery "+id+" "+theme);
+                }catch(Exception ex){failures.Add(id+" "+theme+": "+ex.GetBaseException().Message);Console.WriteLine("FAIL "+failures.Last());}
+                finally{timer.Stop();}
+            }
+            ActionWindow? Current()=>app.Windows.OfType<ActionWindow>().LastOrDefault(w=>w.IsVisible);
+            void NetworkDialog(string method,bool upload)
+            {
+                // The gallery exercises the displayed connection choices with no account, transfer or pairing.
+                if(method=="OpenWorkspaceSync" && upload){
+                    Field(main,"cloudUpload",true);Field(main,"cloudFailed",true);
+                    Field(main,"syncStatus","تعذّر الاتصال بـ OneDrive.");
+                }
+                if(method=="OpenWiFiBackup")Open(method,upload,null);else Open(method,upload);
+                Field(main,"windowSyncing",true);
+            }
+
+            Shot("account-edit","تعديل الحساب",()=>main.EditDirectoryAccount(snapshot,account),title:"تعديل الحساب");
+            Shot("account-new","إضافة حساب",()=>main.EditDirectoryAccount(snapshot,null),title:"إضافة حساب");
+            Shot("account-zero","تعديل تصفير حساب",()=>Open("EditAccountZero",main,AccountZeroForm.Open(snapshot,month),snapshot));
+            Shot("bank-settings","إعدادات كشف حساب البنك",()=>Click((Button)Call("BankSettingsButton",snapshot,month,A.BankStatementCalculator.Manual(snapshot,month),(Func<bool>)(()=>true))!));
+            Shot("period-new","فترة مطابقة جديدة",()=>new ReconciliationEditor(null,month,period){Owner=main}.ShowDialog());
+            Shot("period-edit","تعديل الفترة واللجنة",()=>new ReconciliationEditor(period,month){Owner=main}.ShowDialog());
+            Shot("movement-new","حركة مصرفية جديدة",()=>new ReconciliationEditor(period,(A.BankMovement?)null){Owner=main}.ShowDialog());
+            Shot("movement-edit","تعديل الحركة المصرفية",()=>new ReconciliationEditor(period,period.Movements.First()){Owner=main}.ShowDialog());
+            var payment=new A.BankCsvPayment(refund.Name,150000,refund.Bank,refund.Bic,refund.Iban);
+            Shot("bank-csv","تعديل مستفيدي ملف المصرف",()=>Open("EditBankRows",Nested<object>("CsvBankTotal",payment.BankCode,payment.Bank,1,"150,000"),new[]{payment},true));
+            Shot("transfer-link","تعديل الحساب وربط الجهة",()=>Open("TransferAccounts",snapshot,plan,entry,false));
+            Shot("transfer-unlink","فك ربط الحساب",()=>Open("UnlinkAccount",snapshot,entry,account.Entity,""));
+            Shot("book-link","ربط جهة بالكتاب",()=>Open("LinkBook",snapshot,Nested<object>("IndividualBook","كتاب تجريبي","rafidain_group",null,null),plan.Entries.ToArray(),entry));
+            Shot("deductions","كشف استقطاع منتسب",()=>main.OpenEmployee(row));
+            Shot("case-reference","توحيد رقم الإضبارة",()=>Open("UnifyCaseReference",row));
+            Shot("review","تفاصيل مراجعة الاستقطاعات",()=>Open("DeductionReviewDetails","الاستقطاعات الجديدة",month,review));
+            Shot("employee","معلومات المنتسب",()=>Open("OpenPerson",person,null,null,false),title:person.Name);
+            Shot("refund","مبلغ الإعادة",()=>Open("SearchRefund",refund.Name,refund.Month,main),title:"مبلغ الإعادة");
+            Shot("trust","أمانات المنتسب",()=>Open("TrustDetails",snapshot,A.PersonProfiles.Key(trust.Name),trust.Name,(Action<A.BackupSnapshot>)(_=>{})));
+            Shot("trust-edit","تعديل الأمانة",()=>Open("EditTrustEntry",snapshot,trust,main,(Action<Action,string>)((_,_)=>{})));
+            Shot("food-notes","ملاحظات عقد الإطعام",()=>Open("EditFoodNotes",main,snapshot,month,food));
+            Shot("archive-new","إضافة كتاب إلى الأرشيف",()=>Open("BookInformation","كتاب تجريبي",null,null));
+            Shot("archive-edit","تعديل معلومات الكتاب",()=>Open("BookInformation",book.Title,book,
+                Call("ArchivePageOrder",(object)new[]{Path.Combine(fixture,"original-book.pdf")})));
+            Shot("payroll-import","استيراد ملف الرواتب والاستقطاعات",()=>Open("ReviewPayrollFile",Path.Combine(fixture,"monthly.xlsx"),ImportData.Salaries|ImportData.Deductions));
+            Shot("pinned","تخصيص كشوفي المثبتة",()=>Open("EditPins"));
+            string[] settings={"النسخ الاحتياطي","المظهر والأرقام","البيانات على الحاسبة","قفل التطبيق","تحديث التطبيق","كل الإعدادات"};
+            foreach(var (label,index) in settings.Select((label,index)=>(label,index))){
+                Shot("settings-"+index,label,()=>Open("ShowQuickSettings",index==5?null:(object)index),title:label);
+            }
+            Shot("storage","تفصيل مساحة النسخة",()=>Open("ShowStorageBreakdown",BackupDetails.Read(store.Active!),main));
+            Shot("release","تفاصيل تحديث محاسبي",()=>Open("ShowUpdate",new WindowsRelease(new Version(6,7,0),"بيانات توضيحية لمعاينة نافذة التحديث.",64000000,""),main));
+            Shot("backup","النسخ الاحتياطي السريع",()=>Open("ShowQuickBackup",main));
+            foreach(var upload in new[]{true,false}){
+                string verb=upload?"رفع":"استيراد";
+                Shot("wifi-"+(upload?"send":"receive"),verb+" نسخة عبر الواي فاي",()=>NetworkDialog("OpenWiFiBackup",upload));
+                Field(main,"windowSyncing",false);
+                Shot("cloud-"+(upload?"send":"receive"),verb+" نسخة عبر OneDrive",()=>NetworkDialog("OpenWorkspaceSync",upload),win=>{
+                    Field(main,"windowSyncing",false);
+                    Field(main,"cloudFailed",true);
+                    Call("SetSyncStatus","تعذّر الاتصال بـ OneDrive.");
+                    Call("DrawWorkspaceSync");
+                });
+                Field(main,"windowSyncing",false);
+            }
+            Shot("confirmation","رسالة التأكيد",()=>DeskMessage.Show(main,"هل تريد استيراد النسخة التجريبية؟","استيراد نسخة",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No));
+        }
+        File.WriteAllText(Path.Combine(output,"gallery.json"),JsonSerializer.Serialize(manifest));
+        File.WriteAllLines(Path.Combine(output,"results.txt"),failures);
+        main.Close();
+        if(failures.Count!=0)throw new InvalidOperationException(string.Join(Environment.NewLine,failures));
+    }
+}

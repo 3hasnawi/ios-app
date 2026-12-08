@@ -12,6 +12,7 @@ internal static class Program
 
     [STAThread]
     static void Main(string[] args){
+        if(args is ["--flyout-gallery",var fixtures]){ FlyoutGallery.Run(fixtures); return; }
         if(args is ["--flyouts"]){ FlyoutChecks.Run(); return; }
         InterfaceChecks.Run();
         var folder=args.Single();Directory.CreateDirectory(folder);
