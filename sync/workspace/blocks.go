@@ -199,7 +199,10 @@ func (g *drive) upload(path, previous string) string {
 			panic(failure)
 		}
 	}
-	return g.put(indexPrefix, encode(idx))
+	g.verifyUpload(ids)
+	id := g.put(indexPrefix, encode(idx))
+	g.indexFor(id) // Read and hash the actual descriptor before the caller can publish it.
+	return id
 }
 
 func (g *drive) download(id, dest string) {

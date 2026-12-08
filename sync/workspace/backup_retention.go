@@ -57,6 +57,12 @@ func (g *drive) pruneBackups(current string) (warning string) {
 			warning = "اكتمل الرفع، وتعذّر إكمال حذف النسخ الأقدم. ستُعاد محاولة التنظيف عند الرفع التالي."
 		}
 	}()
+	if g.marker(false).Hash != current {
+		return ""
+	}
+	// Chunk publishers can be paused between staging and claiming the head. A client
+	// cannot prove these shared blocks unreachable. Defer chunk GC in this lane.
+	incremental := g.indexFor(current).Format == 1
 	protected := map[string]bool{}
 	cursor := current
 	for n := 0; n < retainedBackups && cursor != ""; n++ {
@@ -87,7 +93,7 @@ func (g *drive) pruneBackups(current string) (warning string) {
 		}
 		for _, block := range idx.Blocks {
 			check(validHash(block), "فهرس النسخة القديمة غير صالح.")
-			if !protected[block] {
+			if !incremental && !protected[block] {
 				g.removeBackupObject(g.root+chunkPrefix+block, nil)
 			}
 		}

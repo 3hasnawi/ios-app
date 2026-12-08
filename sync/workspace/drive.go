@@ -16,6 +16,8 @@ const graph = "https://graph.microsoft.com/v1.0/me/drive/"
 const markerName = "payroll-workspace-v1.json"
 
 type drive struct {
+	verified            map[string]blockReceipt
+	receiptFile         string
 	onTransfer          func(bool)
 	onProgress          func(int, int64, int64)
 	cacheDir            string

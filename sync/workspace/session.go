@@ -178,6 +178,7 @@ func runWith(r Request, openDrive func(string) *drive) Result {
 		must(atomicFile(stateFile, encode(s)))
 	}
 	g.cacheDir = filepath.Join(r.Dir, "incoming-blocks")
+	g.receiptFile = filepath.Join(r.Dir, "verified-blocks.json")
 	if s.Base != "" {
 		g.sources = append(g.sources, cached(s.Base))
 	}

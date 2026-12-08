@@ -166,6 +166,10 @@ func (m *mockDrive) RoundTrip(r *http.Request) (*http.Response, error) {
 			data = b
 		} else {
 			meta := Object{"name": name, "createdDateTime": m.created[name], "id": name, "eTag": "idx", "description": m.descriptions[name]}
+			if r.URL.RawQuery == "$select=id,eTag,name" {
+				// Rotating opaque object version in the mock. The client never sees this value as a checksum.
+				meta["eTag"] = "v-" + sum(b)
+			}
 			if !m.omitSize {
 				meta["size"] = len(b)
 			}
@@ -869,7 +873,7 @@ func TestIncrementalTransferAndResume(t *testing.T) {
 	}
 	d.cacheDir = filepath.Join(dir, "cache")
 	d.sources = []string{oldPath}
-	server.failGetAt = 2
+	server.failGetAt = server.payloadGets + 2
 	func() {
 		defer func() {
 			if recover() == nil {
