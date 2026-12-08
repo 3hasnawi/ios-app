@@ -49,6 +49,7 @@ internal static class FlyoutGallery
         EventManager.RegisterClassHandler(typeof(Window),FrameworkElement.LoadedEvent,new RoutedEventHandler(WindowPlacement.OnLoaded));
         var store=new Store(Path.Combine(fixture,"print-source"));
         var main=new MainWindow(store);
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(main.Dispatcher));
         main.Show();
         main.Dispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);
         string month="تشرين الثاني 2026";
@@ -83,7 +84,7 @@ internal static class FlyoutGallery
                 bool captured=false;
                 var file=id+"-"+theme+".png";
                 timer.Tick+=(_,_)=>{
-                    var win=app.Windows.OfType<ActionWindow>().LastOrDefault(w=>w.IsVisible);
+                    var win=app.Windows.OfType<ActionWindow>().Where(w=>w.IsVisible).OrderByDescending(w=>w.IsActive).FirstOrDefault();
                     if((win==null || loaded?.Invoke(win)==false) && DateTime.UtcNow-start<TimeSpan.FromSeconds(25))return;
                     timer.Stop();
                     try{
@@ -135,8 +136,11 @@ internal static class FlyoutGallery
             Shot("deductions","كشف استقطاع منتسب",()=>main.OpenEmployee(row));
             Shot("case-reference","توحيد رقم الإضبارة",()=>Open("UnifyCaseReference",row));
             Shot("review","تفاصيل مراجعة الاستقطاعات",()=>Open("DeductionReviewDetails","الاستقطاعات الجديدة",month,review));
-            Shot("employee","معلومات المنتسب",()=>Open("OpenPerson",person,null,null,false),title:person.Name);
+            Open("ShowPage","البحث الشامل",null,false);
+            Shot("employee","معلومات المنتسب",()=>Open("OpenPerson",person,null,null,false),title:person.Name,
+                loaded:w=>Children<TabControl>(w).Any());
             Shot("refund","مبلغ الإعادة",()=>Open("SearchRefund",refund.Name,refund.Month,main),title:"مبلغ الإعادة");
+            Open("ShowPage","الرئيسية",null,false);
             Shot("trust","أمانات المنتسب",()=>Open("TrustDetails",snapshot,A.PersonProfiles.Key(trust.Name),trust.Name,(Action<A.BackupSnapshot>)(_=>{})));
             Shot("trust-edit","تعديل الأمانة",()=>Open("EditTrustEntry",snapshot,trust,main,(Action<Action,string>)((_,_)=>{})));
             Shot("food-notes","ملاحظات عقد الإطعام",()=>Open("EditFoodNotes",main,snapshot,month,food));
