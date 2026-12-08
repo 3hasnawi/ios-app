@@ -44,6 +44,7 @@ internal static class WindowPlacement
         var hwnd=new WindowInteropHelper(window).Handle;
         var source=HwndSource.FromHwnd(hwnd);
         if(source==null)return;
+        ActionFlyout.Attach(window);
         double minWidth=window.MinWidth,minHeight=window.MinHeight;
         double maxWidth=window.MaxWidth,maxHeight=window.MaxHeight;
         bool autoSize=window.SizeToContent!=SizeToContent.Manual;

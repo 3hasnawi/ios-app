@@ -14,6 +14,7 @@ internal static class DeskMessage
         MessageBoxButton buttons = MessageBoxButton.OK, MessageBoxImage image = MessageBoxImage.None,
         MessageBoxResult defaultResult = MessageBoxResult.None)
     {
+        owner ??= Application.Current?.Windows.OfType<Window>().FirstOrDefault(w=>w.IsActive && w.IsVisible);
         var window = new Window {
             Owner = owner, Title = title, ShowInTaskbar = owner == null,
             WindowStartupLocation = owner == null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner,

@@ -9,7 +9,8 @@ namespace AnbarPayroll.Desktop;
 public partial class MainWindow
 {
     CancellationTokenSource? query;
-    Button? export;
+    TextBlock? ledgerHeading;
+    bool canPreviewLedger;
     TextBlock ledgerTotal=null!,ledgerPeople=null!,ledgerCount=null!;
 
     static StackPanel LedgerLabel(string title,string symbol)
@@ -53,9 +54,9 @@ public partial class MainWindow
         SetMonths(key%100 is >=1 and <=12?Arabic.Months[key%100-1]:null);
         if(review!=null)agency.SelectedItem=review.Agency;
 
-        export=HomeAction("معاينة",()=>_=EntityReport(review),FluentIcons.Eye,true);
-        PrintPreviewShortcut.Enable(export);
-        export.IsEnabled=false;
+        ledgerHeading=Text("سجل القيود",16,true);
+        canPreviewLedger=false;
+        PrintPreviewShortcut.Enable(ledgerHeading,"معاينة كشف الاستقطاعات",()=>_=EntityReport(review),()=>canPreviewLedger);
         var tools=new Grid();
         AutomationProperties.SetAutomationId(tools,"ReportFilterRow");
         void Field(string title,string symbol,Control input,double weight){
@@ -83,9 +84,7 @@ public partial class MainWindow
                 Grid.SetColumn(tools.Children[i],compact?i%2:i);
             }
         };
-        export.Height=38;
-        var title=HomeHeading("سجل القيود",export);
-        var top=Box(Column(title,tools));
+        var top=Box(Column(ledgerHeading,tools));
         top.Padding=new Thickness(6,1,6,3);top.Margin=new Thickness(4,1,4,2);
         DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
         var gridView=GridView(("الرتبة",nameof(Deduction.Rank),.65),("الاسم",nameof(Deduction.Name),1.5),
@@ -139,7 +138,7 @@ public partial class MainWindow
         dock.Children.Add(gridView);CanvasArea.Children.Add(dock);
         void Changed(){
             query?.Cancel();generation++;offset=0;
-            export.IsEnabled=previous.IsEnabled=next.IsEnabled=false;
+            canPreviewLedger=previous.IsEnabled=next.IsEnabled=false;
             PeriodLabel();ledgerTotal.Text=ledgerPeople.Text=ledgerCount.Text="—";
             gridView.ItemsSource=null;footer.Text="جارٍ تحميل القيود…";
             debounce.Stop();debounce.Start();
@@ -244,7 +243,7 @@ public partial class MainWindow
             ledgerCount.Text=Arabic.Money(result.Count);
             footer!.Text=result.Count==0?"لا توجد قيود":result.Count>PageSize?$"{skip+1}–{skip+result.Rows.Count}":"";
             previous.Visibility=next.Visibility=result.Count>PageSize?Visibility.Visible:Visibility.Collapsed;
-            previous.IsEnabled=skip>0;next.IsEnabled=skip+PageSize<result.Count;export!.IsEnabled=result.Count>0;
+            previous.IsEnabled=skip>0;next.IsEnabled=skip+PageSize<result.Count;canPreviewLedger=result.Count>0;
         }catch(OperationCanceledException){}catch(Exception ex){if(version==generation)Error(ex);}
         finally{if(query==current)query=null;}
     }
@@ -253,9 +252,9 @@ public partial class MainWindow
     async Task EntityReport(Review? review=null)
     {
         var filters=Current();
-        var anchor=export!;
+        var anchor=ledgerHeading!;
         int version=generation;
-        anchor.IsEnabled=false;
+        canPreviewLedger=false;
         try{
             var report=await Task.Run(()=>{
                 var entries=store.Find(filters);
@@ -271,7 +270,7 @@ public partial class MainWindow
                 new ReportWindow(report){Owner=this}.ShowDialog();
         }
         catch(Exception ex){if(anchor.IsLoaded && version==generation)Error(ex);}
-        finally{if(anchor.IsLoaded && version==generation)anchor.IsEnabled=true;}
+        finally{if(anchor.IsLoaded && version==generation)canPreviewLedger=true;}
     }
 
     void OpenEmployee(Deduction row,Window? owner=null,IReadOnlyList<Deduction>? loaded=null)
@@ -282,8 +281,22 @@ public partial class MainWindow
         var refs=Choices([]);var start=Choices([]);var end=Choices([]);
         var dialog=new Window{Owner=owner??this,Title="كشف استقطاع منتسب",FlowDirection=FlowDirection.RightToLeft,Width=Math.Min(800,SystemParameters.WorkArea.Width*.94),
             SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner};
-        var preview=ButtonFor("معاينة الكشف",()=>dialog.DialogResult=true,FluentIcons.Eye,true);
-        PrintPreviewShortcut.Enable(preview);
+        var balance=Text("",18,true);
+        balance.SetResourceReference(ForegroundProperty,"DeskBrandText");
+        var coverage=Text("",13);
+        void UpdateBalance(){
+            var lines=Statement.EmployeeRows(records,row.Name,entities.SelectedItem as string??"",Reference())
+                .Where(r=>start.SelectedItem is MonthInfo a && end.SelectedItem is MonthInfo b && a.Key<=r.Period && r.Period<=b.Key).ToArray();
+            balance.Text=DisplayNumerals.Format(Arabic.Money(lines.Sum(r=>r.Amount??0))+" د.ع");
+            coverage.Text=DisplayNumerals.Format($"عدد القيود {lines.Length}   ·   الأشهر المشمولة {lines.Select(r=>r.Period).Distinct().Count()}");
+        }
+        void Preview(){
+            if(start.SelectedItem is not MonthInfo first || end.SelectedItem is not MonthInfo last)return;
+            var report=store.PersonStatement(row.Name,(string)entities.SelectedItem,Reference(),first.Key,last.Key,ReportHeader());
+            new ReportWindow(report){Owner=dialog}.ShowDialog();
+        }
+        PrintPreviewShortcut.Enable(dialog,"معاينة كشف استقطاعات المنتسب",()=>Guard(Preview),
+            ()=>start.SelectedItem is MonthInfo && end.SelectedItem is MonthInfo);
         string Reference()=>refs.SelectedIndex>0?(string)refs.SelectedItem:"";
         void SetPeriods(){
             var keys=Statement.EmployeeRows(records,row.Name,entities.SelectedItem as string??"",Reference())
@@ -291,7 +304,7 @@ public partial class MainWindow
             var periods=months.Where(m=>keys.Contains(m.Key)).DistinctBy(m=>m.Key).OrderBy(m=>m.Key).ToList();
             start.ItemsSource=end.ItemsSource=periods;
             start.SelectedIndex=periods.Count>0?0:-1;end.SelectedIndex=periods.Count-1;
-            preview.IsEnabled=periods.Count>0;
+            UpdateBalance();
         }
         void SetRefs(string initial){
             var options=records.Where(r=>r.Agency==(string?)entities.SelectedItem && r.Reference.Length>0)
@@ -303,12 +316,24 @@ public partial class MainWindow
         SetRefs(row.Reference);
         entities.SelectionChanged+=(_,_)=>SetRefs("");
         refs.SelectionChanged+=(_,_)=>SetPeriods();
-        start.SelectionChanged+=(_,_)=>{if(start.SelectedItem is MonthInfo a && end.SelectedItem is MonthInfo b && a.Key>b.Key)end.SelectedItem=a;};
-        end.SelectionChanged+=(_,_)=>{if(start.SelectedItem is MonthInfo a && end.SelectedItem is MonthInfo b && b.Key<a.Key)start.SelectedItem=b;};
-        dialog.Content=Box(Column(Text(row.Name,20,true),FilterBar(("جهة الاستقطاع",entities,1.25),("رقم وتاريخ الإضبارة",refs,1.4),
-            ("من شهر",start,1),("إلى شهر",end,1)),preview));
-        if(dialog.ShowDialog()!=true || start.SelectedItem is not MonthInfo first || end.SelectedItem is not MonthInfo last)return;
-        var report=store.PersonStatement(row.Name,(string)entities.SelectedItem,Reference(),first.Key,last.Key,ReportHeader());
-        new ReportWindow(report){Owner=owner??this}.ShowDialog();
+        start.SelectionChanged+=(_,_)=>{if(start.SelectedItem is MonthInfo a && end.SelectedItem is MonthInfo b && a.Key>b.Key)end.SelectedItem=a;UpdateBalance();};
+        end.SelectionChanged+=(_,_)=>{if(start.SelectedItem is MonthInfo a && end.SelectedItem is MonthInfo b && b.Key<a.Key)start.SelectedItem=b;UpdateBalance();};
+        var name=Text(row.Name,21,true);
+        name.SetResourceReference(ForegroundProperty,"DeskBrandText");
+        var sumLabel=Text("مجموع الاستقطاعات للفترة",12);
+        sumLabel.SetResourceReference(ForegroundProperty,"DeskBrandText");
+        var summary=new DockPanel();
+        var amount=Column(sumLabel,balance);
+        DockPanel.SetDock(amount,Dock.Left);
+        summary.Children.Add(amount);summary.Children.Add(name);
+        var banner=Box(summary,"DeskBrandSurface");
+        var fields=FilterBar(("جهة الاستقطاع",entities,1.45),("رقم وتاريخ الإضبارة",refs,1.35),
+            ("من شهر",start,1),("إلى شهر",end,1));
+        var footer=new DockPanel();
+        var shortcut=Text("معاينة الكشف  Ctrl+P",12);
+        DockPanel.SetDock(shortcut,Dock.Left);
+        footer.Children.Add(shortcut);footer.Children.Add(coverage);
+        dialog.Content=Box(Column(banner,fields,footer));
+        dialog.ShowDialog();
     }
 }

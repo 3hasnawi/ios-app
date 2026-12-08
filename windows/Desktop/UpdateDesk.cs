@@ -63,6 +63,7 @@ public partial class MainWindow
         dialog.Closed+=(_,_)=>cancel.Cancel();
         install.Click+=async (_,_)=>{
             if(syncing || busy){status.Text="أكمل عملية البيانات الجارية قبل تثبيت التحديث.";return;}
+            dialog.SetValue(ActionFlyout.KeepOpenProperty,true);
             install.IsEnabled=false;progress.Visibility=Visibility.Visible;
             back.Content="إلغاء التنزيل";status.Text="جارٍ تنزيل المثبّت…";progress.Value=0;
             var token=cancel.Token;
@@ -72,7 +73,7 @@ public partial class MainWindow
                 using var installer=Process.Start(new ProcessStartInfo(file){UseShellExecute=true})??throw new IOException("تعذّر فتح المثبّت.");
                 Application.Current.Shutdown();
             }catch(OperationCanceledException) when(token.IsCancellationRequested){}
-            catch(Exception ex){if(!token.IsCancellationRequested){status.Text="تعذّر إكمال التحديث. "+ex.Message;install.IsEnabled=true;back.Content="إغلاق";}}
+            catch(Exception ex){dialog.ClearValue(ActionFlyout.KeepOpenProperty);if(!token.IsCancellationRequested){status.Text="تعذّر إكمال التحديث. "+ex.Message;install.IsEnabled=true;back.Content="إغلاق";}}
         };
         dialog.ShowDialog();
     }

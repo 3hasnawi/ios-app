@@ -74,6 +74,22 @@
       <Trigger Property="ResizeMode" Value="CanMinimize"><Setter Property="WindowChrome.WindowChrome" Value="{StaticResource DeskFixedChrome}"/></Trigger>
     </Style.Triggers>
   </Style>
+  <WindowChrome x:Key="DeskFlyoutChrome" CaptionHeight="32" GlassFrameThickness="0"
+                CornerRadius="{StaticResource DeskWindowRadius}" UseAeroCaptionButtons="False" ResizeBorderThickness="6"/>
+  <WindowChrome x:Key="DeskFlyoutFixedChrome" CaptionHeight="32" GlassFrameThickness="0"
+                CornerRadius="{StaticResource DeskWindowRadius}" UseAeroCaptionButtons="False" ResizeBorderThickness="0"/>
+  <ControlTemplate x:Key="DeskFlyoutTemplate" TargetType="Window">
+    <AdornerDecorator>
+      <Border Background="{TemplateBinding Background}" BorderBrush="{DynamicResource DeskLine}" BorderThickness="1"
+              CornerRadius="{StaticResource DeskWindowRadius}">
+        <DockPanel>
+          <TextBlock DockPanel.Dock="Top" Text="{TemplateBinding Title}" Height="32" Padding="14,3,14,0"
+                     FontSize="{DynamicResource UiFont14}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+          <ContentPresenter/>
+        </DockPanel>
+      </Border>
+    </AdornerDecorator>
+  </ControlTemplate>
   <CornerRadius x:Key="GlassButtonRadius">10</CornerRadius>
   <LinearGradientBrush x:Key="GlassSheen" StartPoint="0,0" EndPoint="1,1">
     <GradientStop Color="#0BFFFFFF" Offset="0"/>

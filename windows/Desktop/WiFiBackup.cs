@@ -64,7 +64,7 @@ public partial class MainWindow
         async Task Run()
         {
             if(running || closed || busy || syncing)return;
-            running=true;syncing=true;
+            running=true;syncing=true;window.SetValue(ActionFlyout.KeepOpenProperty,true);
             using var activity=BeginActivity(send?ActivityKind.Upload:ActivityKind.Download,send?"تجهيز النسخة للإرسال…":"انتظار استلام النسخة…");
             transferActivity=activity;
             bool paired=false;
@@ -137,7 +137,7 @@ public partial class MainWindow
                 }
                 picture.Source=null;picture.Visibility=Visibility.Collapsed;
                 try{File.Delete(temp);}catch(IOException ex){Debug.WriteLine(ex);}
-                running=false;syncing=false;transferActivity=null;
+                window.ClearValue(ActionFlyout.KeepOpenProperty);running=false;syncing=false;transferActivity=null;
                 if(closed)stop.Dispose();
                 else if(quickWindow!=null)window.Close();
                 else if(!window.IsVisible)window.Close();

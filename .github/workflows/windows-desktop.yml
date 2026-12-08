@@ -2,6 +2,10 @@ name: Windows accounting desktop
 on:
   workflow_dispatch:
     inputs:
+      flyouts_only:
+        description: Check Windows modal and modeless action surfaces only
+        type: boolean
+        default: false
       intel_mac:
         description: Use the Intel macOS 26 host when arm64 runners are unavailable
         type: boolean
@@ -17,7 +21,21 @@ on:
 permissions:
   contents: read
 jobs:
+  flyouts:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+          cache: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet run --project windows/DocumentChecks -- --flyouts
   desktop:
+    if: inputs.flyouts_only != true
     runs-on: windows-latest
     timeout-minutes: 20
     outputs:
@@ -140,7 +158,7 @@ jobs:
             ${{ runner.temp }}/fixture/printed
 
   apple-readback:
-    if: always() && !cancelled()
+    if: always() && !cancelled() && inputs.flyouts_only != true
     needs: desktop
     runs-on: ${{ inputs.intel_mac && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 15
@@ -176,7 +194,7 @@ jobs:
           path: ${{ runner.temp }}/apple-pages
 
   release-windows:
-    if: inputs.publish_installer && github.ref == 'refs/heads/main'
+    if: inputs.flyouts_only != true && inputs.publish_installer && github.ref == 'refs/heads/main'
     needs: [desktop, apple-readback]
     runs-on: ubuntu-latest
     permissions:

@@ -122,6 +122,8 @@ internal sealed class DeviceLock
         return ok;
     }
 
+    internal bool IsPrompt(Window window) => window == gate;
+
     bool Prompt(Window? owner,int seconds,bool replace=false){
         bool legacy=Delay>=0 && settings.Pin==null;
         bool enrolling=Delay<0 || replace || legacy;

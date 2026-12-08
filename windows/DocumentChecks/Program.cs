@@ -12,6 +12,7 @@ internal static class Program
 
     [STAThread]
     static void Main(string[] args){
+        if(args is ["--flyouts"]){ FlyoutChecks.Run(); return; }
         InterfaceChecks.Run();
         var folder=args.Single();Directory.CreateDirectory(folder);
         // WinRT renders the scanned page on a worker thread, just as in the archive.

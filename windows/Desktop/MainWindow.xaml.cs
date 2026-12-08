@@ -586,8 +586,8 @@ public partial class MainWindow : Window
             window.ApplyTemplate();
             var chrome=System.Windows.Shell.WindowChrome.GetWindowChrome(window);
             if(chrome==null || chrome.CornerRadius!=(CornerRadius)window.FindResource("DeskWindowRadius") ||
-                chrome.UseAeroCaptionButtons || chrome.CaptionHeight!=46 ||
-                (window is not MainWindow && window.Template.FindName("DialogCaption",window) is not CaptionControls))
+                chrome.UseAeroCaptionButtons || chrome.CaptionHeight!=(window is MainWindow?46:32) ||
+                (window is not MainWindow && window.Template.FindName("DialogCaption",window) is CaptionControls))
                 throw new InvalidDataException("لم يظهر إطار التطبيق الموحّد في نافذة "+window.Title);
         }
         CheckFrame(this);
@@ -766,7 +766,7 @@ public partial class MainWindow : Window
                 UpdateLayout();
                 var ledgerHeaders=grid.Columns.OfType<DataGridTextColumn>().Where(c=>c.Visibility==Visibility.Visible).OrderBy(c=>c.DisplayIndex).Select(c=>c.Header as string);
                 if(PageTitle.FontFamily.Source!="Segoe UI" || agency.FontFamily.Source!="Segoe UI" ||
-                    search.FontFamily.Source!="Segoe UI" || export!.FontFamily.Source!="Segoe UI")
+                    search.FontFamily.Source!="Segoe UI" || ledgerHeading!.FontFamily.Source!="Segoe UI")
                     throw new InvalidDataException("خط أدوات سجل الاستقطاعات لا يطابق خط الواجهة.");
                 if(!ledgerHeaders.SequenceEqual(new[]{"الرتبة","الاسم","المبلغ · د.ع","جهة التنفيذ","رقم الإضبارة"}))
                     throw new InvalidDataException("ترتيب أعمدة سجل الاستقطاعات لا يطابق الترتيب المعتمد.");
@@ -1543,7 +1543,7 @@ public partial class MainWindow : Window
         UpdateLayout();CaptureWindow((FrameworkElement)Content,"account-directory");
         ShowPage(DeductionsName);
         agency!.SelectedItem=sample.Agency;debounce.Stop();await LoadGrid();
-        if(export!.IsEnabled)await CheckPreview(open:()=>{
+        if(canPreviewLedger)await CheckPreview(open:()=>{
             if(!PrintPreviewShortcut.TryOpen(this))throw new InvalidDataException("تعذّر فتح معاينة الاستقطاعات المحددة بالاختصار.");
         },expectExcel:true);
         double savedWidth=Width,savedHeight=Height;
@@ -1561,7 +1561,7 @@ public partial class MainWindow : Window
             if(!LedgerPeriodHeader.IsVisible || Period.IsVisible || ScreenBounds(LedgerPeriodHeader).Bottom>ScreenBounds(CanvasArea).Top ||
                 LedgerPeriodText.Text!=DisplayNumerals.Format(string.Join(" ",monthFilter!.SelectedItem,year!.SelectedItem)))
                 throw new InvalidDataException("تسمية فترة الاستقطاعات في الشريط العلوي لا تطابق التصفية.");
-            foreach(var item in new FrameworkElement[]{search!,agency,year!,monthFilter!,export!,ledgerTotal,ledgerPeople,ledgerCount}){
+            foreach(var item in new FrameworkElement[]{search!,agency,year!,monthFilter!,ledgerHeading!,ledgerTotal,ledgerPeople,ledgerCount}){
                 var bounds=item.TransformToAncestor(CanvasArea).TransformBounds(new Rect(item.RenderSize));
                 // الرقم المفرد يأخذ عرضه الطبيعي، أما حقول الاختيار فتحتاج مساحة للتفاعل.
                 double minimumWidth=item is TextBlock number ? number.DesiredSize.Width-number.Margin.Left-number.Margin.Right : 42;
