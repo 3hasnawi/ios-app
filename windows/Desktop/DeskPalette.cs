@@ -58,7 +58,17 @@ internal static class DeskPalette
         Set("DeskInk", "#242625", "#EEEEEE", SystemColors.WindowTextBrush);
         Set("DeskDim", "#636964", "#B3B7B3", SystemColors.WindowTextBrush);
         Set("DeskLine", "#E3E5E1", "#3C403C", SystemColors.WindowTextBrush);
-        Set("DeskMonthFill", "#F4F8F8", "#252E32", SystemColors.WindowBrush);
+        Set("DeskMonthFill", "#F6F9F8", "#252E32", SystemColors.WindowBrush);
+        Brush MonthRim(string navy, string teal, Brush accessible)
+        {
+            if (contrast) return accessible;
+            var rim = new LinearGradientBrush((Color)ColorConverter.ConvertFromString(navy),
+                (Color)ColorConverter.ConvertFromString(teal), new Point(0, .5), new Point(1, .5));
+            rim.Freeze();
+            return rim;
+        }
+        resources["DeskMonthIdleRim"] = MonthRim(dark ? "#627987" : "#889CA9", dark ? "#648780" : "#81A9A4", SystemColors.WindowTextBrush);
+        resources["DeskMonthActiveRim"] = MonthRim(dark ? "#90ABBA" : "#577788", dark ? "#8CB7AE" : "#54837D", SystemColors.HighlightBrush);
         Set("DeskMonthOutline", "#49676C", "#779593", SystemColors.WindowTextBrush);
         Set("DeskSoft", "#F6F7F5", "#2B2D2B", SystemColors.WindowBrush);
         Set("DeskSelected", "#E7EEF0", "#313C42", SystemColors.HighlightBrush);

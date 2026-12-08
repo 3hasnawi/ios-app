@@ -227,8 +227,6 @@
     <Grid>
       <Border x:Name="Surface" Style="{StaticResource FieldSurface}" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"/>
       <Border Background="{StaticResource GlassSheen}" CornerRadius="7" IsHitTestVisible="False"/>
-      <Border x:Name="MonthRim" Visibility="Collapsed" Margin="1" CornerRadius="8" BorderThickness="2"
-              BorderBrush="{DynamicResource DeskPrimaryFill}" IsHitTestVisible="False"/>
       <ToggleButton x:Name="FieldToggle" Style="{x:Null}" OverridesDefaultStyle="True"
                     HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Margin="0" Padding="0" BorderThickness="0"
                     Height="{TemplateBinding Height}" Background="Transparent" Focusable="False" ClickMode="Release" IsTabStop="False"
@@ -263,7 +261,7 @@
         <Setter TargetName="ChoicePopupSurface" Property="BorderBrush" Value="{DynamicResource DeskMonthOutline}"/>
         <Setter TargetName="ChoicePopupSurface" Property="Background" Value="{DynamicResource DeskPaper}"/>
         <Setter TargetName="ChoicePopupSurface" Property="CornerRadius" Value="10"/>
-        <Setter TargetName="MonthRim" Property="Visibility" Value="Visible"/>
+        <Setter TargetName="Surface" Property="CornerRadius" Value="10"/>
         <Setter TargetName="CalendarIcon" Property="Visibility" Value="Visible"/>
         <Setter TargetName="CalendarIcon" Property="Foreground" Value="{DynamicResource DeskAmountText}"/>
         <Setter TargetName="CalendarIcon" Property="FontSize" Value="17"/>
@@ -281,6 +279,18 @@
       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource DeskDim}"/></Trigger>
       <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource AccentTextFillColorPrimaryBrush}"/></Trigger>
       <Trigger Property="IsDropDownOpen" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource AccentTextFillColorPrimaryBrush}"/></Trigger>
+      <MultiTrigger>
+        <MultiTrigger.Conditions><Condition Property="Tag" Value="WorkingMonth"/><Condition Property="IsMouseOver" Value="True"/></MultiTrigger.Conditions>
+        <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource DeskMonthIdleRim}"/>
+      </MultiTrigger>
+      <MultiTrigger>
+        <MultiTrigger.Conditions><Condition Property="Tag" Value="WorkingMonth"/><Condition Property="IsKeyboardFocusWithin" Value="True"/></MultiTrigger.Conditions>
+        <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource DeskMonthActiveRim}"/>
+      </MultiTrigger>
+      <MultiTrigger>
+        <MultiTrigger.Conditions><Condition Property="Tag" Value="WorkingMonth"/><Condition Property="IsDropDownOpen" Value="True"/></MultiTrigger.Conditions>
+        <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource DeskMonthActiveRim}"/>
+      </MultiTrigger>
       <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}"/></Trigger>
     </ControlTemplate.Triggers>
   </ControlTemplate>
@@ -296,7 +306,7 @@
     <Setter Property="HorizontalAlignment" Value="Stretch"/>
     <Setter Property="VerticalAlignment" Value="Center"/>
     <Setter Property="Background" Value="{DynamicResource DeskMonthFill}"/>
-    <Setter Property="BorderBrush" Value="{DynamicResource DeskMonthOutline}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource DeskMonthIdleRim}"/>
   </Style>
   <Style TargetType="TextBox" BasedOn="{StaticResource FieldControl}">
     <Setter Property="CaretBrush" Value="{DynamicResource DeskInk}"/>
