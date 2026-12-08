@@ -3,6 +3,8 @@ using System.Reflection;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Automation;
 using System.Windows.Media;
 using System.Windows.Threading;
 using AnbarPayroll;
@@ -20,6 +22,24 @@ internal static class FlyoutGallery
         =>Desk.GetField(name,Private)!.SetValue(desk,value);
     static T Nested<T>(string type,params object?[] args)
         =>(T)Activator.CreateInstance(Desk.GetNestedType(type,BindingFlags.NonPublic)!,args)!;
+
+    static IEnumerable<T> Children<T>(DependencyObject root) where T:DependencyObject
+    {
+        if(root is T target)yield return target;
+        foreach(var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+            foreach(var match in Children<T>(child))yield return match;
+    }
+
+    static void Finish(Task task)
+    {
+        if(!task.IsCompleted){
+            var frame=new DispatcherFrame();
+            var dispatcher=Dispatcher.CurrentDispatcher;
+            task.GetAwaiter().OnCompleted(()=>dispatcher.InvokeAsync(()=>frame.Continue=false));
+            Dispatcher.PushFrame(frame);
+        }
+        task.GetAwaiter().GetResult();
+    }
 
     public static void Run(string fixture)
     {
@@ -134,6 +154,35 @@ internal static class FlyoutGallery
             var edit=Enum.Parse(Desk.GetNestedType("BookCommand",BindingFlags.NonPublic)!,"Edit");
             Shot("treasury-guarantee","إعداد كتاب التضمين",()=>Open("TreasuryBook",snapshot,month,"treasury_guarantee",edit));
             Shot("treasury-schools","إعداد كتاب رسم الطابع وبناء المدارس",()=>Open("TreasuryBook",snapshot,month,"treasury_schools",edit));
+            Shot("leave-payment","إضافة دفعة إجازات متراكمة",()=>{
+                Finish((Task)Call("LeaveDesk")!);
+                var add=Children<Button>(main.CanvasArea).Last(b=>AutomationProperties.GetName(b)=="إضافة دفعة");
+                Click(add);
+            },title:"دفعة إجازات متراكمة");
+            Open("ShowPage","الرئيسية",null,false);
+            Shot("contract-approval","اعتماد ضمان العقود",()=>{
+                var actions=new UniformGrid();
+                var summary=A.BankStatementCalculator.Calculate(snapshot,month) with{ManualContractOverride=null,ContractCount=1};
+                Open("MonthlyStatement",new Grid(),actions,snapshot,summary,(Func<bool>)(()=>true));
+                Click(Children<Button>(actions).Single(b=>AutomationProperties.GetName(b)=="اعتماد ضمان العقود"));
+            });
+            void TrustAction(string caption,bool full=false){
+                main.Dispatcher.InvokeAsync(()=>{
+                    var parent=app.Windows.OfType<ActionWindow>().Single(w=>w.IsVisible);
+                    try{
+                        Button ButtonNamed(string name)=>Children<Button>(parent).First(b=>AutomationProperties.GetName(b)==name);
+                        if(full)Click(ButtonNamed("صرف كامل المتبقي لكل الأشهر"));
+                        Click(ButtonNamed(caption));
+                    }finally{parent.Close();}
+                },DispatcherPriority.ApplicationIdle);
+                Open("TrustDetails",snapshot,A.PersonProfiles.Key(trust.Name),trust.Name,(Action<A.BackupSnapshot>)(_=>{}));
+            }
+            Shot("trust-delete","حذف قيد الأمانة",()=>TrustAction("حذف القيد"),title:"حذف قيد الأمانة؟");
+            Shot("trust-pay","مراجعة صرف الأمانات",()=>TrustAction("مراجعة الصرف",true),title:"مراجعة صرف "+trust.Name);
+            Shot("transfer-frozen","تعديل حساب الدفعات اللاحقة",()=>Open("TransferAccounts",snapshot,plan,entry,true));
+            var localEntry=new A.TransferEntry("deduction|تجريبي",month,"مديرية تجريبية",150000,1,0,
+                new A.ExecutionAccount("جهة تجريبية","","الرافدين / فرع الانبار","","000000000123456"),A.TransferGroup.Anbar,"جهة تجريبية",false);
+            Shot("beneficiary-letter","إنشاء كتاب لجهة التحويل",()=>Open("CreateBeneficiaryLetter",snapshot,plan,localEntry),title:"إنشاء كتاب لهذه الجهة");
             Shot("pinned","تخصيص كشوفي المثبتة",()=>Open("EditPins"));
             string[] settings={"النسخ الاحتياطي","المظهر والأرقام","البيانات على الحاسبة","قفل التطبيق","تحديث التطبيق","كل الإعدادات"};
             foreach(var (label,index) in settings.Select((label,index)=>(label,index))){
