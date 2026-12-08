@@ -3,9 +3,6 @@
                     xmlns:local="clr-namespace:AnbarPayroll.Desktop">
   <FontFamily x:Key="FluentRegular">pack://application:,,,/AnbarPayroll;component/Fonts/#FluentSystemIcons-Regular</FontFamily>
   <FontFamily x:Key="FluentFilled">pack://application:,,,/AnbarPayroll;component/Fonts/#FluentSystemIcons-Filled</FontFamily>
-  <FontFamily x:Key="BundledInterfaceFont">pack://application:,,,/AnbarPayroll;component/Fonts/IBMPlexSansArabic/#IBM Plex Sans Arabic</FontFamily>
-  <FontFamily x:Key="NotoInterfaceFont">pack://application:,,,/AnbarPayroll;component/Fonts/NotoSansArabic/#Noto Sans Arabic</FontFamily>
-  <StaticResourceExtension x:Key="InterfaceFontFamily" ResourceKey="BundledInterfaceFont"/>
   <local:DisplayNumberConverter x:Key="NumeralConverter"/>
   <DataTemplate x:Key="SavedBankPeriodItem">
     <StackPanel Margin="1,2">
@@ -39,7 +36,7 @@
     <Setter Property="VerticalAlignment" Value="Center"/>
   </Style>
   <CornerRadius x:Key="DeskWindowRadius">16</CornerRadius>
-  <Style x:Key="DeskBaseWindow" TargetType="Window"><Setter Property="NumberSubstitution.Substitution" Value="European"/><Setter Property="Background" Value="{DynamicResource DeskPaper}"/><Setter Property="FontFamily" Value="{DynamicResource InterfaceFontFamily}"/><Setter Property="FontSize" Value="{DynamicResource UiFont15}"/><Setter Property="Foreground" Value="{DynamicResource DeskInk}"/><Setter Property="FlowDirection" Value="RightToLeft"/></Style>
+  <Style x:Key="DeskBaseWindow" TargetType="Window"><Setter Property="NumberSubstitution.Substitution" Value="European"/><Setter Property="Background" Value="{DynamicResource DeskPaper}"/><Setter Property="FontFamily" Value="{Binding Family, Source={x:Static local:InterfaceTypography.Current}, Mode=OneWay}"/><Setter Property="FontSize" Value="{DynamicResource UiFont15}"/><Setter Property="Foreground" Value="{DynamicResource DeskInk}"/><Setter Property="FlowDirection" Value="RightToLeft"/></Style>
   <Style x:Key="DeskCaptionSurface" TargetType="Border">
     <Setter Property="Height" Value="46"/>
     <Setter Property="Background" Value="{DynamicResource DeskCaptionFill}"/>
@@ -109,7 +106,7 @@
   </Style>
   <Style TargetType="Button">
     <Setter Property="FocusVisualStyle" Value="{StaticResource DeskKeyboardFocus}"/>
-    <Setter Property="FontFamily" Value="{DynamicResource InterfaceFontFamily}"/>
+    <Setter Property="FontFamily" Value="{Binding Family, Source={x:Static local:InterfaceTypography.Current}, Mode=OneWay}"/>
     <Setter Property="Padding" Value="14,9"/>
     <Setter Property="Background" Value="{DynamicResource DeskPaper}"/>
     <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
@@ -187,7 +184,7 @@
     <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="9"/>
   </Style>
   <Style x:Key="FieldControl" TargetType="Control">
-    <Setter Property="FontFamily" Value="{DynamicResource InterfaceFontFamily}"/>
+    <Setter Property="FontFamily" Value="{Binding Family, Source={x:Static local:InterfaceTypography.Current}, Mode=OneWay}"/>
     <Setter Property="MinHeight" Value="34"/><Setter Property="Padding" Value="8,4"/>
     <Setter Property="VerticalContentAlignment" Value="Center"/>
     <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
@@ -195,7 +192,7 @@
     <Setter Property="BorderBrush" Value="{DynamicResource DeskDim}"/>
     <Setter Property="BorderThickness" Value="1"/>
   </Style>
-  <Style TargetType="ComboBoxItem"><Setter Property="FontFamily" Value="{DynamicResource InterfaceFontFamily}"/>
+  <Style TargetType="ComboBoxItem"><Setter Property="FontFamily" Value="{Binding Family, Source={x:Static local:InterfaceTypography.Current}, Mode=OneWay}"/>
     <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
     <Setter Property="Padding" Value="9,6"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem">
@@ -389,7 +386,7 @@
     </ControlTemplate></Setter.Value></Setter>
   </Style>
   <Style TargetType="ContextMenu">
-    <Setter Property="FontFamily" Value="{DynamicResource InterfaceFontFamily}"/>
+    <Setter Property="FontFamily" Value="{Binding Family, Source={x:Static local:InterfaceTypography.Current}, Mode=OneWay}"/>
     <Setter Property="Background" Value="{DynamicResource DeskSoft}"/>
     <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource DeskLine}"/>
@@ -420,7 +417,7 @@
     </ControlTemplate.Triggers>
   </ControlTemplate>
   <Style TargetType="MenuItem">
-    <Setter Property="FontFamily" Value="{DynamicResource InterfaceFontFamily}"/>
+    <Setter Property="FontFamily" Value="{Binding Family, Source={x:Static local:InterfaceTypography.Current}, Mode=OneWay}"/>
     <Style.Triggers><Trigger Property="Role" Value="SubmenuItem">
       <Setter Property="Background" Value="{DynamicResource DeskPaper}"/>
       <Setter Property="Padding" Value="10,7"/><Setter Property="Template" Value="{StaticResource GlassMenuAction}"/>
@@ -428,7 +425,7 @@
   </Style>
   <Style TargetType="CheckBox">
     <Setter Property="FocusVisualStyle" Value="{StaticResource DeskKeyboardFocus}"/>
-    <Setter Property="FontFamily" Value="{DynamicResource InterfaceFontFamily}"/>
+    <Setter Property="FontFamily" Value="{Binding Family, Source={x:Static local:InterfaceTypography.Current}, Mode=OneWay}"/>
     <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
       <Grid Background="Transparent" MinHeight="24">
@@ -443,7 +440,7 @@
       </Grid>
       <ControlTemplate.Triggers>
         <Trigger Property="IsChecked" Value="True"><Setter TargetName="CheckSurface" Property="Background" Value="{DynamicResource DeskPrimaryFill}"/><Setter TargetName="Mark" Property="Visibility" Value="Visible"/></Trigger>
-        <Trigger Property="IsChecked" Value="{x:Null}"><Setter TargetName="Mark" Property="Text" Value="−"/><Setter TargetName="Mark" Property="FontFamily" Value="{DynamicResource InterfaceFontFamily}"/><Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource DeskInk}"/><Setter TargetName="Mark" Property="Visibility" Value="Visible"/></Trigger>
+        <Trigger Property="IsChecked" Value="{x:Null}"><Setter TargetName="Mark" Property="Text" Value="−"/><Setter TargetName="Mark" Property="FontFamily" Value="{Binding Family, Source={x:Static local:InterfaceTypography.Current}, Mode=OneWay}"/><Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource DeskInk}"/><Setter TargetName="Mark" Property="Visibility" Value="Visible"/></Trigger>
         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="CheckTint" Property="local:InterfaceMotion.Tint" Value=".6"/></Trigger>
         <Trigger Property="IsPressed" Value="True"><Setter TargetName="CheckTint" Property="local:InterfaceMotion.Tint" Value="1"/></Trigger>
         <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger>
@@ -466,7 +463,7 @@
     <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource DeskLine}"/>
   </Style>
-  <Style TargetType="TabItem"><Setter Property="FocusVisualStyle" Value="{StaticResource DeskKeyboardFocus}"/><Setter Property="FontFamily" Value="{DynamicResource InterfaceFontFamily}"/>
+  <Style TargetType="TabItem"><Setter Property="FocusVisualStyle" Value="{StaticResource DeskKeyboardFocus}"/><Setter Property="FontFamily" Value="{Binding Family, Source={x:Static local:InterfaceTypography.Current}, Mode=OneWay}"/>
     <Setter Property="Padding" Value="12,6"/><Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TabItem">
       <Grid Margin="2">
@@ -481,7 +478,7 @@
       </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
-  <Style TargetType="DataGridColumnHeader"><Setter Property="FontFamily" Value="{DynamicResource InterfaceFontFamily}"/><Setter Property="Foreground" Value="{DynamicResource DeskInk}"/><Setter Property="Background" Value="{DynamicResource DeskSoft}"/><Setter Property="Padding" Value="8,4"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="BorderThickness" Value="0,0,0,1"/><Setter Property="BorderBrush" Value="{DynamicResource DeskLine}"/></Style>
+  <Style TargetType="DataGridColumnHeader"><Setter Property="FontFamily" Value="{Binding Family, Source={x:Static local:InterfaceTypography.Current}, Mode=OneWay}"/><Setter Property="Foreground" Value="{DynamicResource DeskInk}"/><Setter Property="Background" Value="{DynamicResource DeskSoft}"/><Setter Property="Padding" Value="8,4"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="BorderThickness" Value="0,0,0,1"/><Setter Property="BorderBrush" Value="{DynamicResource DeskLine}"/></Style>
   <Style x:Key="GridValueText" TargetType="TextBlock" BasedOn="{x:Static DataGridTextColumn.DefaultElementStyle}">
     <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=DataGridCell}}"/>
   </Style>
@@ -491,7 +488,7 @@
   <Style x:Key="SearchResultLine" TargetType="TextBlock">
     <Setter Property="TextWrapping" Value="Wrap"/>
     <Setter Property="VerticalAlignment" Value="Center"/>
-    <Setter Property="FontFamily" Value="{DynamicResource InterfaceFontFamily}"/>
+    <Setter Property="FontFamily" Value="{Binding Family, Source={x:Static local:InterfaceTypography.Current}, Mode=OneWay}"/>
     <Style.Triggers>
       <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger>
     </Style.Triggers>
@@ -527,7 +524,7 @@
   <Style TargetType="DataGridCell">
     <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
     <Setter Property="Background" Value="Transparent"/>
-    <Setter Property="FontFamily" Value="{DynamicResource InterfaceFontFamily}"/>
+    <Setter Property="FontFamily" Value="{Binding Family, Source={x:Static local:InterfaceTypography.Current}, Mode=OneWay}"/>
     <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
     <Setter Property="Padding" Value="7,3"/>
     <Setter Property="VerticalContentAlignment" Value="Center"/>
@@ -559,7 +556,7 @@
     <Setter Property="Background" Value="{DynamicResource DeskPaper}"/>
   </Style>
   <Style x:Key="CustomBookTitle" TargetType="TextBlock" BasedOn="{StaticResource GridValueText}">
-    <Setter Property="FontFamily" Value="{DynamicResource InterfaceFontFamily}"/>
+    <Setter Property="FontFamily" Value="{Binding Family, Source={x:Static local:InterfaceTypography.Current}, Mode=OneWay}"/>
     <Setter Property="FontWeight" Value="SemiBold"/>
     <Setter Property="VerticalAlignment" Value="Center"/>
     <Setter Property="Margin" Value="8,0"/>
@@ -572,7 +569,7 @@
     <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/><Setter Property="RowBackground" Value="{DynamicResource DeskPaper}"/><Setter Property="VirtualizingPanel.ScrollUnit" Value="Pixel"/><Setter Property="AutoGenerateColumns" Value="False"/><Setter Property="IsReadOnly" Value="True"/><Setter Property="CanUserAddRows" Value="False"/><Setter Property="HeadersVisibility" Value="Column"/><Setter Property="RowHeaderWidth" Value="0"/><Setter Property="GridLinesVisibility" Value="Horizontal"/><Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource DeskLine}"/><Setter Property="AlternatingRowBackground" Value="{DynamicResource DeskPaper}"/><Setter Property="RowHeight" Value="{DynamicResource TableRowHeight}"/><Setter Property="ColumnHeaderHeight" Value="{DynamicResource TableHeaderHeight}"/><Setter Property="BorderBrush" Value="{DynamicResource DeskLine}"/><Setter Property="Background" Value="{DynamicResource DeskPaper}"/><Setter Property="EnableRowVirtualization" Value="True"/><Setter Property="EnableColumnVirtualization" Value="True"/><Setter Property="SelectionMode" Value="Single"/></Style>
   <Style TargetType="ToolTip">
     <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/><Setter Property="Background" Value="{DynamicResource DeskPaper}"/>
-    <Setter Property="FontFamily" Value="{DynamicResource InterfaceFontFamily}"/>
+    <Setter Property="FontFamily" Value="{Binding Family, Source={x:Static local:InterfaceTypography.Current}, Mode=OneWay}"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToolTip">
       <Border Padding="10,6" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource DeskLine}" Background="{TemplateBinding Background}"><ContentPresenter/></Border>
     </ControlTemplate></Setter.Value></Setter>

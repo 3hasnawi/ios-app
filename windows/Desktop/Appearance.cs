@@ -49,12 +49,7 @@ internal sealed record Appearance(int Level=0,bool Hindi=false,string Theme="sys
         DeskPalette.Select(Theme);
         double scale=1+Level*.05;
         var resources=Application.Current.Resources;
-        resources["InterfaceFontFamily"] = InterfaceFont switch {
-            Segoe => new FontFamily(Segoe),
-            Noto => (FontFamily)resources["NotoInterfaceFont"],
-            Sf when InstalledSfArabic is {} local => local,
-            _ => (FontFamily)resources["BundledInterfaceFont"]
-        };
+        InterfaceTypography.Current.Select(InterfaceFont);
         for(int half=20;half<=64;half++){
             double size=half*.5;
             resources[FontKey(size)]=size*scale;

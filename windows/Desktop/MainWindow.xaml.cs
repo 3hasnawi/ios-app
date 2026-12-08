@@ -789,12 +789,12 @@ public partial class MainWindow : Window
                 if(search==null||grid!.Items.Count==0||grid.Items.Cast<Deduction>().Any(r=>r.Agency!=sample.Agency))throw new InvalidDataException("تصفية القائمة لا تطابق الجهة المختارة.");
                 UpdateLayout();
                 var ledgerHeaders=grid.Columns.OfType<DataGridTextColumn>().Where(c=>c.Visibility==Visibility.Visible).OrderBy(c=>c.DisplayIndex).Select(c=>c.Header as string);
-                var family=(FontFamily)FindResource("InterfaceFontFamily");
+                var family=InterfaceTypography.Current.Family;
                 if(!Equals(PageTitle.FontFamily,family) || !Equals(agency.FontFamily,family) ||
                     !Equals(search.FontFamily,family) || !Equals(ledgerHeading!.FontFamily,family))
                     throw new InvalidDataException("خط أدوات سجل الاستقطاعات لا يطابق خط الواجهة.");
                 foreach(var weight in new[]{FontWeights.Normal,FontWeights.SemiBold}){
-                    var bundled=(FontFamily)FindResource("BundledInterfaceFont");
+                    var bundled=InterfaceTypography.Current.Plex;
                     var face=new Typeface(bundled,FontStyles.Normal,weight,FontStretches.Normal);
                     if(!face.TryGetGlyphTypeface(out var glyphs) || glyphs.Weight!=weight ||
                        !glyphs.FontUri.ToString().Contains("IBMPlexSansArabic-",StringComparison.OrdinalIgnoreCase) ||
@@ -1342,7 +1342,7 @@ public partial class MainWindow : Window
                     throw new InvalidDataException("خيار خط الواجهة لا يطابق الخطوط المثبتة على الجهاز.");
                 try{
                     (appearance with {InterfaceFont=Appearance.Sf}).Apply();
-                    var expectedFont=Appearance.InstalledSfArabic??(FontFamily)FindResource("BundledInterfaceFont");
+                    var expectedFont=Appearance.InstalledSfArabic??InterfaceTypography.Current.Plex;
                     if(!Equals(fontPicker.FontFamily,expectedFont) || !Equals(PageTitle.FontFamily,expectedFont))
                         throw new InvalidDataException("تعذّر تطبيق الخط المحلي أو البديل.");
                 }finally{appearance.Apply();}
@@ -1363,7 +1363,7 @@ public partial class MainWindow : Window
                         Appearance.Plex=>glyphs.FontUri.ToString().Contains("/ibmplexsansarabic/ibmplexsansarabic-regular.ttf",StringComparison.OrdinalIgnoreCase),
                         _=>glyphs.FamilyNames.Values.Contains(nameOfFont,StringComparer.OrdinalIgnoreCase)
                     };
-                    if(!matches)throw new InvalidDataException($"اختير {nameOfFont} وعرضت الواجهة {livePicker.FontFamily.Source} من {glyphs.FontUri}.");
+                    if(!matches)throw new InvalidDataException($"اختير {nameOfFont} وحُدد {InterfaceTypography.Current.Family.Source} وعرضت الواجهة {livePicker.FontFamily.Source} من {glyphs.FontUri}.");
                 }
                 Setting("خط الواجهة").SelectedIndex=initialFont;
                 var themeAtStart=Setting("ثيم الواجهة").SelectedIndex;
