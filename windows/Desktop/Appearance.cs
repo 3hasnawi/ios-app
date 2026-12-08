@@ -146,17 +146,21 @@ public partial class MainWindow
             field.Margin=new Thickness(2,0,2,0);fields.Children.Add(field);
         }
         fields.SizeChanged+=(_,_)=>{
-            fields.Columns=fields.ActualWidth<360?1:fields.ActualWidth>=780?4:2;
+            fields.Columns=dialog==null && fields.ActualWidth>=520 || fields.ActualWidth>=780?4:2;
         };
         var example=new Border{Child=sample,Padding=new Thickness(8,3,8,3),Margin=new Thickness(2,6,2,0),CornerRadius=new CornerRadius(4)};
         example.SetResourceReference(Border.BackgroundProperty,"SystemFillColorSuccessBackgroundBrush");
         if(sfAvailable)return SettingsCard("المظهر والأرقام",FluentIcons.Color,fields,example);
-        var install=ButtonFor("فتح إعدادات خطوط ويندوز",()=>{
+        var install=ButtonFor("خطوط ويندوز",()=>{
             try{
                 using var process=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:fonts"){UseShellExecute=true});
             }catch(System.ComponentModel.Win32Exception ex){Error(ex);}
         },FluentIcons.Settings);
         install.ToolTip="ثبّت ملف الخط في ويندوز ثم أعد فتح محاسبي.";
-        return SettingsCard("المظهر والأرقام",FluentIcons.Color,fields,example,SettingsActions(install));
+        var footer=new DockPanel{Margin=new Thickness(0,3,0,0)};
+        DockPanel.SetDock(install,Dock.Left);
+        footer.Children.Add(install);
+        footer.Children.Add(example);
+        return SettingsCard("المظهر والأرقام",FluentIcons.Color,fields,footer);
     }
 }

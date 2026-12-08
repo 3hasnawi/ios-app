@@ -1173,7 +1173,7 @@ public partial class MainWindow : Window
                         var bounds=control.TransformToAncestor(CanvasArea).TransformBounds(new Rect(control.RenderSize));
                         if(bounds.Width<22 || bounds.Height<20 || bounds.X< -1 || bounds.Right>CanvasArea.ActualWidth+1 ||
                             bounds.Y< -1 || bounds.Bottom>CanvasArea.ActualHeight+1)
-                            throw new InvalidDataException("تعذر الوصول إلى إعداد ظاهر على الشاشة.");
+                            throw new InvalidDataException($"تعذر الوصول إلى إعداد ظاهر على الشاشة: {AutomationProperties.GetName(control)} {bounds} / {CanvasArea.RenderSize}");
                     }
                 }
                 if(sections.Length!=5 || section.Items.Count!=5 || (CanvasArea.ActualWidth>=820 && CanvasArea.ActualHeight>=500 &&
