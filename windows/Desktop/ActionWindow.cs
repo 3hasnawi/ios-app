@@ -34,7 +34,8 @@ public class ActionWindow : Window
         int hit = 0;
         if (WindowState == WindowState.Normal && ResizeMode is ResizeMode.CanResize or ResizeMode.CanResizeWithGrip)
             hit = WindowPlacement.ResizeHit(handle, screen, VisualTreeHelper.GetDpi(this), new Thickness(6));
-        if (hit == 0 && Template?.FindName("FlyoutCaption", this) is FrameworkElement { IsVisible: true } caption) {
+        if (hit == 0 && Template?.FindName("FlyoutCaption", this) is FrameworkElement { IsVisible: true } caption &&
+            PresentationSource.FromVisual(caption) != null) {
             var p = caption.PointFromScreen(screen);
             if (new Rect(caption.RenderSize).Contains(p)) hit = 2; // HTCAPTION
         }

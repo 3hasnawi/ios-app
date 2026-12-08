@@ -18,6 +18,12 @@ internal static class FlyoutChecks
         FlyoutPreview.Verify(window);
     }
 
+    static int HitAt(Window window,double x,double y){
+        var point=window.PointToScreen(new Point(x,y));
+        int packed=(ushort)(int)point.X | ((ushort)(int)point.Y<<16);
+        return (int)SendMessage(new WindowInteropHelper(window).Handle,0x84,0,packed);
+    }
+
     static void Check(bool value,string message) { if(!value)throw new InvalidOperationException(message); }
     static void Drain() {
         var frame=new DispatcherFrame();
@@ -58,6 +64,8 @@ internal static class FlyoutChecks
             try{
                 Check(first.WindowStyle==WindowStyle.None && first.Template.FindName("DialogCaption",first)==null,"Unexpected window caption");
                 Drain(); CheckOutline(first);
+                Check(HitAt(first,first.ActualWidth/2,16)==2,"Caption cannot drag window");
+                Check(HitAt(first,3,first.ActualHeight/2) is 10 or 11,"Missing resize edge");
                 first.Width += 60; first.Height += 40; Drain(); CheckOutline(first);
                 var combo=(ComboBox)first.Content;
                 combo.IsDropDownOpen=true;Drain();combo.SelectedIndex=1;combo.IsDropDownOpen=false;
