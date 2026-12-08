@@ -37,6 +37,18 @@ static class MonthlyCycleTests
         var source=store.Snapshot(month);var claim=WorkReports.FundingData(source,month);
         store.ChangeFunding(source,month,false);
         check(Store.FundingHistory(store.Snapshot(),month).Single().Snapshot.BankTotal==claim.BankTotal,"funding approval records the reviewed bank total");
+        foreach(var (status,dateKey,red) in new[]{("محال إلى التقاعد","تاريخ الاحالة على التقاعد",true),
+                ("هارب","تاريخ الهروب",true),("متوفى","تاريخ الوفاة",false),("مستقيل","تاريخ قبول الاستقالة",false)}){
+            var row=new Dictionary<string,string>{{"الاسم الكامل",name},{"الحالة الوظيفية",status},{"اسم الام","والدة تجريبية"},
+                {"القسم","القسم التجريبي"},{"اسم الزوجة/ الزوج","زوجة تجريبية"},{dateKey,"2026/03/12"},
+                {"تاريخ الحالة","2026/04/01"},{"تاريخ التحديث","2026/05/20"}};
+            var facts=A.StaffProfileFacts.Read(StaffInput.Member(row));
+            check(facts.HighlightStatus==red && facts.Date=="2026/03/12" && facts.Mother=="والدة تجريبية" && facts.Spouse=="زوجة تجريبية"
+                && facts.Workplace=="القسم التجريبي" && !facts.OtherFields.Any(f=>f.Label=="القسم"),"roster profile resolves family, workplace and dated status: "+status);
+            row.Remove(dateKey);row.Remove("تاريخ الحالة");row.Remove("اسم الزوجة/ الزوج");
+            facts=A.StaffProfileFacts.Read(StaffInput.Member(row));
+            check(facts.Date=="" && facts.Spouse=="","no unrelated update date or missing spouse in "+status);
+        }
         var staff=StaffInput.Member(new Dictionary<string,string>{{"الاسم الكامل",name},{"الرقم الاحصائي","900123"},{"اسم الام","والدة تجريبية"},{"الرتبة","عقود"}});
         store.ImportStaff([staff],"test.accdb",store.Active);
         check(store.SearchPeople("900123").Any(p=>p.Name==name)&&A.StaffRecords.Read(store.Snapshot()).Single().Name==name,"staff fields indexed and readable from archive");
