@@ -17,7 +17,7 @@ public partial class MainWindow
             if(opened!=generation)return;
             var search=new TextBox();
             var count=Text("",14);
-            var grid=GridView(("الاسم","Name",1.8),("الرتبة","Rank",.8),("المبلغ المستلم (د.ع)","Money",1),("الشهر","Month",1),("السنة","Year",.6),("الملاحظات","Note",1.2));
+            var grid=GridViewWithAmounts([2], ("الاسم","Name",1.8),("الرتبة","Rank",.8),("المبلغ المستلم (د.ع)","Money",1),("الشهر","Month",1),("السنة","Year",.6),("الملاحظات","Note",1.2));
             void Draw(){
                 var words=Arabic.Key(search.Text).Split(' ',StringSplitOptions.RemoveEmptyEntries);
                 var rows=ledger.Rows.Where(r=>words.All(Arabic.Key(r.Name).Contains)).OrderByDescending(r=>r.Year).ToArray();

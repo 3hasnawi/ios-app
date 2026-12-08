@@ -16,12 +16,12 @@ public partial class MainWindow
         portion.IsEnabled=data.Batch!=null;
         var options=Column();
         var total=Text("",15,true);
-        var list=GridView(("ت","Number",.45),("الرتبة","Rank",.85),("الاسم الكامل","Name",2.1),
+        var list=GridViewWithAmounts([3], ("ت","Number",.45),("الرتبة","Rank",.85),("الاسم الكامل","Name",2.1),
             ("المبلغ","Amount",1.2),("رقم وتاريخ الإضبارة","Reference",1.4));
         list.CanUserSortColumns=false;
         var rowStyle=new Style(typeof(DataGridRow),(Style?)list.TryFindResource(typeof(DataGridRow)));
         var emphasis=new DataTrigger{Binding=new System.Windows.Data.Binding(nameof(AgencyPreviewLine.Emphasis)),Value=true};
-        emphasis.Setters.Add(new Setter(Control.FontWeightProperty,FontWeights.Bold));
+        emphasis.Setters.Add(new Setter(Control.FontWeightProperty,FontWeights.SemiBold));
         rowStyle.Triggers.Add(emphasis);list.RowStyle=rowStyle;
         var selected=new HashSet<string>();
         AgencyBookSection[] sections=[];

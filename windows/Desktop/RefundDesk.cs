@@ -16,7 +16,7 @@ public partial class MainWindow
         var date=new DatePicker{SelectedDate=editing?.Date.ToDateTime(TimeOnly.MinValue)??DateTime.Today};
         var searchBox=new TextBox();var amounts=new TextBox();var results=new ComboBox{DisplayMemberPath="Name"};
         var dock=new DockPanel();var note=Text("",16,true);
-        var selected=GridView(("المنتسب","Name",1.8),("المصرف","Bank",1.3),("آيبان المستفيد","Iban",1.7),("سويفت الفرع","Bic",1),("مبلغ الإعادة","Amount",1));
+        var selected=GridViewWithAmounts([4], ("المنتسب","Name",1.8),("المصرف","Bank",1.3),("آيبان المستفيد","Iban",1.7),("سويفت الفرع","Bic",1),("مبلغ الإعادة","Amount",1));
         void Redraw(){selected.ItemsSource=rows.ToArray();note.Text=rows.Count+" منتسب　·　المجموع　"+Arabic.Money(rows.Sum(p=>(decimal)p.Amount));}
         var available=source.Employees.Where(e=>e.Month==month).Select(e=>(Key:Arabic.Match(e.Name),Person:e)).ToArray();
         searchBox.TextChanged+=(_,_)=>{string q=Arabic.Match(searchBox.Text);results.ItemsSource=q.Length<2?[]:available.Where(x=>x.Key.Contains(q)).Take(60).Select(x=>RefundBatch.Employee(x.Person)).ToArray();results.SelectedIndex=results.Items.Count==1?0:-1;};

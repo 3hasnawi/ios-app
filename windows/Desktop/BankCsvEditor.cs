@@ -48,11 +48,15 @@ public partial class MainWindow
         {
             var column = new DataGridTextColumn { Header = title, Width = new DataGridLength(width, DataGridLengthUnitType.Star),
                 MinWidth = field == nameof(CsvEditRow.Iban) ? 218 : latin ? 125 : 90, Binding = new Binding(field) { Mode = BindingMode.TwoWay, UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged } };
-            var display = new Style(typeof(TextBlock), (Style)table.FindResource("GridValueText"));
-            if (latin) {
-                display.Setters.Add(new Setter(FlowDirectionProperty, FlowDirection.LeftToRight));
+            bool isAmount = field == nameof(CsvEditRow.Amount);
+            var display = new Style(typeof(TextBlock), (Style)table.FindResource(isAmount ? "GridAmountText" : "GridValueText"));
+            if (latin || isAmount) {
                 var editor = new Style(typeof(TextBox), (Style)table.FindResource(typeof(TextBox)));
-                editor.Setters.Add(new Setter(FlowDirectionProperty, FlowDirection.LeftToRight));
+                if (latin) {
+                    display.Setters.Add(new Setter(FlowDirectionProperty, FlowDirection.LeftToRight));
+                    editor.Setters.Add(new Setter(FlowDirectionProperty, FlowDirection.LeftToRight));
+                }
+                if (isAmount) editor.Setters.Add(new Setter(FontWeightProperty, FontWeights.SemiBold));
                 column.EditingElementStyle = editor;
             }
             column.ElementStyle = display;

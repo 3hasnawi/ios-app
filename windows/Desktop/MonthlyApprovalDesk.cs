@@ -95,7 +95,7 @@ public partial class MainWindow
         picker.SelectedIndex=0;
         top.Children.Add(BatchToolbar(BatchField("المجموعة",picker),metrics,null,205,530,true));
         var lines=record.Rows;
-        var table=GridView(("الجهة / البند","Title",1.5),("الكتاب","Book",1.5),("المطلوب","Expected",1),("الشاملة","Current",1),("المؤجلة","Deferred",1),("الفرق","Delta",1));
+        var table=GridViewWithAmounts([2,3,4,5], ("الجهة / البند","Title",1.5),("الكتاب","Book",1.5),("المطلوب","Expected",1),("الشاملة","Current",1),("المؤجلة","Deferred",1),("الفرق","Delta",1));
         void ShowRows(bool differences){
             var category=groups[Math.Max(0,picker.SelectedIndex)];
             table.ItemsSource=lines.Where(r=>(category==null || r.Category==category) && (!differences || r.Difference!=0)).Select(r=>new{r.Title,Book=string.Join("، ",r.Books),Expected=Arabic.Money(r.Expected),

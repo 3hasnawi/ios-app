@@ -133,7 +133,7 @@ internal sealed class DeviceLock
             Width=364,SizeToContent=SizeToContent.Height,MinWidth=285,MinHeight=180,ShowInTaskbar=owner==null,
             WindowStartupLocation=owner==null?WindowStartupLocation.CenterScreen:WindowStartupLocation.CenterOwner};
         string heading=enrolling?"تعيين رمز التطبيق":seconds==Delay?"تطبيق الرواتب مقفل":"تأكيد تغيير إعداد القفل";
-        panel.Children.Add(new TextBlock{Text=heading,FontSize=20,FontWeight=FontWeights.Bold});
+        panel.Children.Add(new TextBlock{Text=heading,FontSize=20,FontWeight=FontWeights.SemiBold});
         PasswordBox Field(string label){
             panel.Children.Add(new TextBlock{Text=label,Margin=new Thickness(0,12,0,3)});
             var box=new PasswordBox{MaxLength=12,MinHeight=34,FlowDirection=FlowDirection.LeftToRight,

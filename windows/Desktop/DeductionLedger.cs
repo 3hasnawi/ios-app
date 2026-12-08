@@ -128,12 +128,10 @@ public partial class MainWindow
         cellText.Setters.Add(new Setter(TextBlock.TextWrappingProperty,TextWrapping.Wrap));
         cellText.Setters.Add(new Setter(FrameworkElement.MarginProperty,new Thickness(5,4,5,4)));
         foreach(DataGridTextColumn col in grid.Columns)col.ElementStyle=cellText;
-        foreach(var column in new[]{nameColumn,amountColumn}){
-            var emphasis=new Style(typeof(TextBlock),cellText);
-            emphasis.Setters.Add(new Setter(TextBlock.FontWeightProperty,FontWeights.SemiBold));
-            if(column==amountColumn)emphasis.Setters.Add(new Setter(TextBlock.TextAlignmentProperty,TextAlignment.Left));
-            column.ElementStyle=emphasis;
-        }
+        var amountText=new Style(typeof(TextBlock),cellText);
+        amountText.Setters.Add(new Setter(TextBlock.FontWeightProperty,FontWeights.SemiBold));
+        amountText.Setters.Add(new Setter(TextBlock.TextAlignmentProperty,TextAlignment.Left));
+        amountColumn.ElementStyle=amountText;
         grid.RowHeight=double.NaN;grid.MinRowHeight=36;
         void PeriodLabel(){
             var filters=Current();
@@ -352,7 +350,7 @@ public partial class MainWindow
         refs.SelectionChanged+=(_,_)=>SetPeriods();
         start.SelectionChanged+=(_,_)=>{if(start.SelectedItem is MonthInfo a && end.SelectedItem is MonthInfo b && a.Key>b.Key)end.SelectedItem=a;UpdateBalance();};
         end.SelectionChanged+=(_,_)=>{if(start.SelectedItem is MonthInfo a && end.SelectedItem is MonthInfo b && b.Key<a.Key)start.SelectedItem=b;UpdateBalance();};
-        var name=Text(row.Name,17,true);
+        var name=Text(row.Name,17);
         name.SetResourceReference(ForegroundProperty,"DeskBrandText");
         sumLabel.SetResourceReference(ForegroundProperty,"DeskBrandSecondaryText");
         var totals=new DockPanel();

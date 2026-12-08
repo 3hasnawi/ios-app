@@ -272,10 +272,24 @@ public partial class MainWindow : Window
     static ComboBox Choices(IEnumerable<string> values){var c=new ComboBox{ItemsSource=values.ToList(),ItemTemplate=(DataTemplate)Application.Current.FindResource("DisplayNumberItem"),SelectedIndex=0};return c;}
     static StackPanel Column(params UIElement[] items){var p=new StackPanel();foreach(var i in items)p.Children.Add(i);return p;}
     static DataGrid GridView(params (string Title,string Field,double Width)[] cols)
+        => GridViewWithAmounts([], cols);
+
+    static DataGrid GridViewWithAmounts(int[] amountColumns, params (string Title,string Field,double Width)[] cols)
     {
-        var g=new DataGrid();
-        var textStyle=(Style)g.FindResource("GridValueText");
-        foreach(var c in cols)g.Columns.Add(new DataGridTextColumn{ElementStyle=textStyle,Header=c.Title,Binding=new Binding(c.Field){Mode=BindingMode.OneWay,Converter=(DisplayNumberConverter)Application.Current.FindResource("NumeralConverter")},Width=new DataGridLength(c.Width,DataGridLengthUnitType.Star),MinWidth=65});return g;
+        var grid=new DataGrid();
+        var textStyle=(Style)grid.FindResource("GridValueText");
+        var amountStyle=(Style)grid.FindResource("GridAmountText");
+        var numerals=(DisplayNumberConverter)grid.FindResource("NumeralConverter");
+        for(int i=0;i<cols.Length;i++){
+            var column=cols[i];
+            grid.Columns.Add(new DataGridTextColumn{
+                ElementStyle=amountColumns.Contains(i)?amountStyle:textStyle,
+                Header=column.Title,
+                Binding=new Binding(column.Field){Mode=BindingMode.OneWay,Converter=numerals},
+                Width=new DataGridLength(column.Width,DataGridLengthUnitType.Star),MinWidth=65
+            });
+        }
+        return grid;
     }
     void PeriodChanged(object s,SelectionChangedEventArgs e)
     {
@@ -775,9 +789,17 @@ public partial class MainWindow : Window
                 if(search==null||grid!.Items.Count==0||grid.Items.Cast<Deduction>().Any(r=>r.Agency!=sample.Agency))throw new InvalidDataException("تصفية القائمة لا تطابق الجهة المختارة.");
                 UpdateLayout();
                 var ledgerHeaders=grid.Columns.OfType<DataGridTextColumn>().Where(c=>c.Visibility==Visibility.Visible).OrderBy(c=>c.DisplayIndex).Select(c=>c.Header as string);
-                if(PageTitle.FontFamily.Source!="Segoe UI" || agency.FontFamily.Source!="Segoe UI" ||
-                    search.FontFamily.Source!="Segoe UI" || ledgerHeading!.FontFamily.Source!="Segoe UI")
+                var family=(FontFamily)FindResource("InterfaceFontFamily");
+                if(!Equals(PageTitle.FontFamily,family) || !Equals(agency.FontFamily,family) ||
+                    !Equals(search.FontFamily,family) || !Equals(ledgerHeading!.FontFamily,family))
                     throw new InvalidDataException("خط أدوات سجل الاستقطاعات لا يطابق خط الواجهة.");
+                foreach(var weight in new[]{FontWeights.Normal,FontWeights.SemiBold}){
+                    var face=new Typeface(family,FontStyles.Normal,weight,FontStretches.Normal);
+                    if(!face.TryGetGlyphTypeface(out var glyphs) || glyphs.Weight!=weight ||
+                       !glyphs.FontUri.ToString().Contains("IBMPlexSansArabic-",StringComparison.OrdinalIgnoreCase) ||
+                       !"محاسبي0123456789".All(c=>glyphs.CharacterToGlyphMap.ContainsKey(c)))
+                        throw new InvalidDataException("تعذر تحميل خط الواجهة المضمّن بأحرفه العربية وأرقامه.");
+                }
                 if(!ledgerHeaders.SequenceEqual(new[]{"الرتبة","الاسم","المبلغ · د.ع","جهة التنفيذ","رقم الإضبارة"}))
                     throw new InvalidDataException("ترتيب أعمدة سجل الاستقطاعات لا يطابق الترتيب المعتمد.");
                 var firstRow=grid.Items[0];
@@ -790,8 +812,8 @@ public partial class MainWindow : Window
                        FieldCopy.ValueAt(displayed)!=displayed.Text ||
                        displayed.Parent is DataGridCell cell && FieldCopy.ValueAt(cell)!=displayed.Text)
                         throw new InvalidDataException("تعذّر نسخ قيمة خلية الاستقطاع المعروضة.");
-                    if(displayed.FontFamily.Source!="Arial")
-                        throw new InvalidDataException("خط بيانات جدول الاستقطاعات يجب أن يكون Arial.");
+                    if(!Equals(displayed.FontFamily,family) || displayed.FontWeight!=(column==grid.Columns[2]?FontWeights.SemiBold:FontWeights.Normal))
+                        throw new InvalidDataException("خط أو وزن خلية الاستقطاعات لا يطابق نوع البيانات.");
                 }
                 var oldSelection=grid.SelectedItem;
                 try{

@@ -42,7 +42,7 @@ public partial class MainWindow
         var information = new TextBox();
         var filename = Text("");
         var fields=Column(filename,FilterBar(("اسم الجهة الدافعة",payer,1),("رقم حساب الدافع (IBAN)",account,1.2),("بيانات الحوالة",information,1.3)));
-        var grid = GridView(("المصرف", "Bank", 2), ("رمز المصرف", "Code", 1), ("عدد الحوالات", "Count", 1), ("المجموع (د.ع)", "Total", 1));
+        var grid = GridViewWithAmounts([3], ("المصرف", "Bank", 2), ("رمز المصرف", "Code", 1), ("عدد الحوالات", "Count", 1), ("المجموع (د.ع)", "Total", 1));
         IReadOnlyList<A.BankCsvPayment> rows = [];
         var export = ButtonFor("تصدير ملفات CSV", async () => {
             if (busy || syncing) return;

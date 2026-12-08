@@ -19,8 +19,8 @@ public partial class MainWindow
             var ledger=profile.Trust;var trust=ledger.Entries;var header=profile.Header;
             var members=profile.Staff;var deductions=profile.Deductions;
             var tabs=new TabControl();
-            DataGrid ProfileGrid(params (string Title,string Field,double Width)[] columns){
-                var grid=GridView(columns);
+            DataGrid ProfileGrid(int[] amountColumns, params (string Title,string Field,double Width)[] columns){
+                var grid=GridViewWithAmounts(amountColumns,columns);
                 double weights=columns.Sum(c=>c.Width);
                 grid.SizeChanged+=(_,_)=>{
                     double available=Math.Max(0,grid.ActualWidth-24);
@@ -87,12 +87,12 @@ public partial class MainWindow
                     }
                     summary.Children.Add(ProfileColumns(ProfileCard("المعلومات الوظيفية",job),paymentCard));
                     summary.Children.Add(new Expander{Header="تفاصيل الاستحقاقات والاستقطاعات",Margin=new Thickness(4),
-                        Content=ProfileColumns(ProfileCard("الاستحقاقات",slip.Allowances),ProfileCard("الاستقطاعات",slip.Deductions))});
+                        Content=ProfileColumns(ProfileCard("الاستحقاقات",slip.Allowances, monetary:true),ProfileCard("الاستقطاعات",slip.Deductions, monetary:true))});
                 }
                 months.SelectionChanged+=(_,_)=>Draw();Draw();Tab("الملخص",pane);
             }
             if(deductions.Count>0){
-                var grid=ProfileGrid(("الشهر","Month",1),("جهة التنفيذ","Agency",1.3),("المبلغ","Value",.7),("رقم وتاريخ الإضبارة","Reference",1.4));
+                var grid=ProfileGrid([2], ("الشهر","Month",1),("جهة التنفيذ","Agency",1.3),("المبلغ","Value",.7),("رقم وتاريخ الإضبارة","Reference",1.4));
                 grid.ItemsSource=deductions;
                 var preview=ButtonFor("كشف استقطاعات المنتسب",()=>Guard(()=>OpenEmployee(grid.SelectedItem as Deduction??deductions[0],Window.GetWindow(grid),deductions)),FluentIcons.Eye);
                 PrintPreviewShortcut.Enable(preview);
@@ -100,12 +100,12 @@ public partial class MainWindow
                 Tab("الاستقطاعات",pane);
             }
             if(profile.Leave.Count>0){
-                var grid=ProfileGrid(("المبلغ المستلم (د.ع)","Money",1),("الشهر","Month",1),("السنة","Year",.7),("الرتبة","Rank",.8),("الملاحظات","Note",1.4));
+                var grid=ProfileGrid([0], ("المبلغ المستلم (د.ع)","Money",1),("الشهر","Month",1),("السنة","Year",.7),("الرتبة","Rank",.8),("الملاحظات","Note",1.4));
                 grid.ItemsSource=profile.Leave.OrderByDescending(r=>r.Year).Select(r=>new{Money=Arabic.Money(r.Amount),r.Month,r.Year,r.Rank,r.Note});
                 Tab(LeaveName,SectionDivider.Above(grid));
             }
             if(trust.Count>0){
-                var grid=ProfileGrid(("الشهر","Month",1),("المبلغ","Amount",.8),("الحالة","Status",.9),("تاريخ الصرف","Date",.9),("الملاحظات","Note",1.4));
+                var grid=ProfileGrid([1], ("الشهر","Month",1),("المبلغ","Amount",.8),("الحالة","Status",.9),("تاريخ الصرف","Date",.9),("الملاحظات","Note",1.4));
                 grid.ItemsSource=trust.Select(e=>new{Month=A.SalaryTrust.MonthLabel(e.Year,e.Month),Amount=Arabic.Money(e.Amount),Status=A.SalaryTrust.PaymentStatus(e),Date=e.ImportedPaymentDate??string.Join("، ",e.Payments.Select(p=>p.BookDate)),Note=string.Join(" · ",new[]{e.CaseStatus,e.Note}.Where(x=>x.Length>0).Distinct())});
                 var body=new DockPanel();var sum=Text("مجموع الأمانات　"+Arabic.Money(trust.Sum(e=>(decimal)e.Amount)),16,true);string reportName="كشف أمانات الرواتب - "+profile.Name;
                 A.ReportSheet Sheet()=>A.SalaryTrustReports.Sheet(ledger,trust,header,"كل الأشهر","كل الحالات",profile.Name);
@@ -115,7 +115,7 @@ public partial class MainWindow
             }
             for(int i=0;i<members.Count;i++){
                 var member=members[i];
-                var fields=ProfileGrid(("الحقل","Label",1),("القيمة","Value",1.6));
+                var fields=ProfileGrid([], ("الحقل","Label",1),("القيمة","Value",1.6));
                 var basics=new A.StaffField[]{new("الرتبة",member.Rank),
                     new("الرقم الإحصائي",member.Stat),new("الرقم الموحد",member.Unified)};
                 fields.ItemsSource=basics.Concat(facts[i].OtherFields)
@@ -129,7 +129,7 @@ public partial class MainWindow
             var target=openTrust?"أمانات الرواتب":hit.Leave?LeaveName:hit.Payroll?"الملخص":hit.Deductions?"الاستقطاعات":hit.Staff?"الملاك":"أمانات الرواتب";
             foreach(TabItem item in tabs.Items)if(Equals(item.Header,target)){tabs.SelectedItem=item;break;}
             var panel=new DockPanel();
-            var title=Text(profile.Name,22,true);title.SetResourceReference(TextBlock.ForegroundProperty,"DeskBrandText");
+            var title=Text(profile.Name,22);title.SetResourceReference(TextBlock.ForegroundProperty,"DeskBrandText");
             var banner=Box(Column(title,workplace),"DeskBrandSurface");banner.Padding=new Thickness(14,7,14,8);
             var top=Column(banner,identity);DockPanel.SetDock(top,Dock.Top);panel.Children.Add(top);panel.Children.Add(tabs);
             tabs.SelectionChanged+=(_,e)=>{if(ReferenceEquals(e.OriginalSource,tabs))RefreshIdentity();};

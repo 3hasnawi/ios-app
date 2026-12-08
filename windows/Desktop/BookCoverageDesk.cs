@@ -69,7 +69,7 @@ public partial class MainWindow
         List<IndividualBook> books,A.TransferSnapshot plan,A.BankSummary bank,BookCoverage report)
     {
         var panel=new DockPanel();body.Children.Add(panel);
-        var table=GridView(("البند / الجهة","Title",1.5),("مبلغ كشف البنك","Expected",1),("الكتاب","Book",1.4),
+        var table=GridViewWithAmounts([1,3,4,5], ("البند / الجهة","Title",1.5),("مبلغ كشف البنك","Expected",1),("الكتاب","Book",1.4),
             ("الشاملة","Current",1),("المؤجلة","Deferred",1),("المتبقي","Difference",1),("المراجعة","Note",1.5));
         panel.Children.Add(table);
         var missingBooks=books.Where(b=>batch==null && b.Id=="entry_only" && b.Entry?.Account!=null &&

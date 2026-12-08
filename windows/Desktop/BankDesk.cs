@@ -162,7 +162,7 @@ public partial class MainWindow
         AddBatchAction(actions,PrintPreviewShortcut.Enable(preview,reportTitle));
         DockPanel.SetDock(head,Dock.Top);
         dock.Children.Add(head);
-        var table = GridView(("القسم","Section",1.25),("البيان","Label",1.8),("المبلغ (دينار)","Amount",1));
+        var table = GridViewWithAmounts([2], ("القسم","Section",1.25),("البيان","Label",1.8),("المبلغ (دينار)","Amount",1));
         var rows=sheet.Rows.Select((r,i)=>new { Section=r[0],Label=r[1],Amount=Arabic.Money(sheet.Amounts[i]) }).ToArray();
         table.ItemsSource=rows;
         if(summary.ApprovedContractTotal.HasValue){
@@ -206,7 +206,7 @@ public partial class MainWindow
         var metrics=new Grid();
         var head=Column(BatchToolbar(BatchField("الفترة المحفوظة",picker),metrics,null,240,410,fitField:true),detail);
         DockPanel.SetDock(head,Dock.Top);dock.Children.Add(head);
-        var table=GridView(("تاريخ المصرف","Date",1),("البيان","Description",2),("الحركة","Direction",.85),("المبلغ","Value",1),("الرصيد","Balance",1));
+        var table=GridViewWithAmounts([3,4], ("تاريخ المصرف","Date",1),("البيان","Description",2),("الحركة","Direction",.85),("المبلغ","Value",1),("الرصيد","Balance",1));
         table.CanUserSortColumns=false;
         dock.Children.Add(new SectionDivider());
         dock.Children.Add(table);

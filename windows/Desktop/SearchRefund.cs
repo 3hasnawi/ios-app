@@ -49,7 +49,7 @@ public partial class MainWindow
                 finally{saving=false;dialog.IsEnabled=true;}
             };
             dialog.Closing+=(_,e)=>{if(saving)e.Cancel=true;};
-            dialog.Content=Box(Column(Text(candidate.Name,19,true),Text(candidate.Month+"　·　"+candidate.Bank+"　·　…"+candidate.Iban[^4..]),
+            dialog.Content=Box(Column(Text(candidate.Name,19),Text(candidate.Month+"　·　"+candidate.Bank+"　·　…"+candidate.Iban[^4..]),
                 Labeled("مبلغ الإعادة بالدينار",value,335),note,Bar(save,ButtonFor("إلغاء",()=>dialog.DialogResult=false))));
             dialog.Loaded+=(_,_)=>{value.Focus();value.SelectAll();};
             if(dialog.ShowDialog()==true && owner!=this)owner.Close();

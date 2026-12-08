@@ -121,7 +121,7 @@ public partial class MainWindow
         layout.Children.Add(roster);
         DockPanel.SetDock(rosterActions,Dock.Top);
         roster.Children.Add(rosterActions);
-        var table=GridView(("اسم المنتسب","Name",1.4),("المبلغ (د.ع)","Value",.85),("المصرف","Bank",1.55));
+        var table=GridViewWithAmounts([1], ("اسم المنتسب","Name",1.4),("المبلغ (د.ع)","Value",.85),("المصرف","Bank",1.55));
         AutomationProperties.SetName(table,"منتسبو الدفعة");
         table.Columns[1].SortMemberPath="Amount";
         roster.Children.Add(table);

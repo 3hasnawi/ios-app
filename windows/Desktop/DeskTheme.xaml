@@ -3,7 +3,7 @@
                     xmlns:local="clr-namespace:AnbarPayroll.Desktop">
   <FontFamily x:Key="FluentRegular">pack://application:,,,/AnbarPayroll;component/Fonts/#FluentSystemIcons-Regular</FontFamily>
   <FontFamily x:Key="FluentFilled">pack://application:,,,/AnbarPayroll;component/Fonts/#FluentSystemIcons-Filled</FontFamily>
-  <FontFamily x:Key="InterfaceFontFamily">Segoe UI</FontFamily>
+  <FontFamily x:Key="InterfaceFontFamily">pack://application:,,,/AnbarPayroll;component/Fonts/IBMPlexSansArabic/#IBM Plex Sans Arabic</FontFamily>
   <local:DisplayNumberConverter x:Key="NumeralConverter"/>
   <DataTemplate x:Key="SavedBankPeriodItem">
     <StackPanel Margin="1,2">
@@ -480,6 +480,9 @@
   <Style x:Key="GridValueText" TargetType="TextBlock" BasedOn="{x:Static DataGridTextColumn.DefaultElementStyle}">
     <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=DataGridCell}}"/>
   </Style>
+  <Style x:Key="GridAmountText" TargetType="TextBlock" BasedOn="{StaticResource GridValueText}">
+    <Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
   <Style x:Key="SearchResultLine" TargetType="TextBlock">
     <Setter Property="TextWrapping" Value="Wrap"/>
     <Setter Property="VerticalAlignment" Value="Center"/>
@@ -494,7 +497,7 @@
   </Style>
   <DataTemplate x:Key="SearchPersonCell">
     <StackPanel Margin="8,6" VerticalAlignment="Center">
-      <TextBlock Text="{Binding Name}" Style="{StaticResource SearchResultLine}" FontWeight="SemiBold"/>
+      <TextBlock Text="{Binding Name}" Style="{StaticResource SearchResultLine}"/>
       <TextBlock Text="{Binding MotherLabel}" Style="{StaticResource SearchResultSecondary}"/>
     </StackPanel>
   </DataTemplate>
@@ -519,7 +522,7 @@
   <Style TargetType="DataGridCell">
     <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
     <Setter Property="Background" Value="Transparent"/>
-    <Setter Property="FontFamily" Value="Arial"/>
+    <Setter Property="FontFamily" Value="{StaticResource InterfaceFontFamily}"/>
     <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
     <Setter Property="Padding" Value="7,3"/>
     <Setter Property="VerticalContentAlignment" Value="Center"/>

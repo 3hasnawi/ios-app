@@ -8,7 +8,7 @@ public partial class MainWindow
 {
     static string ProfileValue(string? value) => string.IsNullOrWhiteSpace(value) ? "غير مسجّل" : value.Trim();
 
-    static Border ProfileCard(string title, IEnumerable<A.ProfileLine> lines, bool highlightFirst=false)
+    static Border ProfileCard(string title, IEnumerable<A.ProfileLine> lines, bool highlightFirst=false, bool monetary=false)
     {
         var body=Column(Text(title,15,true));
         int index=0;
@@ -18,7 +18,7 @@ public partial class MainWindow
             row.ColumnDefinitions.Add(new(){Width=new GridLength(3,GridUnitType.Star)});
             var label=Text(field.Title,13);
             label.SetResourceReference(TextBlock.ForegroundProperty,"DeskDim");
-            var value=Text(ProfileValue(field.Value),14,true);
+            var value=Text(ProfileValue(field.Value),14,monetary);
             if(index++==0 && highlightFirst)value.SetResourceReference(TextBlock.ForegroundProperty,"SystemFillColorCriticalBrush");
             value.Margin=new Thickness(6,0,6,0);
             if(field.Title=="IBAN")value.FlowDirection=FlowDirection.LeftToRight;

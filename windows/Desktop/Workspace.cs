@@ -171,7 +171,7 @@ public partial class MainWindow
         DockPanel.SetDock(title,Dock.Right);searchBar.Children.Add(title);searchBar.Children.Add(input);
         var top=Box(searchBar);top.Padding=new Thickness(12,8,12,8);DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
 
-        var list=GridView(("مصادر المطابقة","Sources",1.15),("أمانات الرواتب","TrustText",1.15));
+        var list=GridViewWithAmounts([1],("مصادر المطابقة","Sources",1.15),("أمانات الرواتب","TrustText",1.15));
         list.RowHeight=double.NaN;list.MinRowHeight=52;
         void AddDetail(int index,string header,string template,string field,string copyField,double width){
             list.Columns.Insert(index,new DataGridTemplateColumn{Header=header,CellTemplate=(DataTemplate)FindResource(template),
@@ -377,7 +377,7 @@ public partial class MainWindow
             var tabs=new TabControl();
             foreach(var sheet in report.Sheets){
                 var columns=sheet.Columns.Select((name,i)=>(name,"["+i+"]",i==1?2.1:1)).ToArray();
-                var table=GridView(columns);
+                var table=GridViewWithAmounts([sheet.AmountColumn], columns);
                 table.ItemsSource=sheet.Rows.Select(row=>row.Select(v=>v is decimal amount?Arabic.Money(amount):v?.ToString()??"").ToArray()).ToList();
                 tabs.Items.Add(new TabItem{Header=sheet.Name,Content=SectionDivider.Above(table)});
             }
@@ -416,7 +416,7 @@ public partial class MainWindow
         {
             var picker=Choices(rows.Select(r=>Arabic.Money(r.Amount)));
             var detail=new DockPanel();
-            var table=GridView(("الاسم الكامل","Name",2),("محل العمل","Workplace",2),
+            var table=GridViewWithAmounts([3], ("الاسم الكامل","Name",2),("محل العمل","Workplace",2),
                 ("ملاحظات التسوية","Note",2),("مبلغ الاستقطاع","Deduction",1));
             WrapNotes(table,2);
             const double controlHeight=36;
@@ -467,7 +467,7 @@ public partial class MainWindow
         int leaveSize=A.FoodContractReport.DefaultLeaveSize;
         var leaveText=Text(leaveNote,14,true);
         leaveText.TextWrapping=TextWrapping.Wrap;
-        var grid=GridView(("ت","Serial",0.5),("عدد المشتركين","Count",1),("مبلغ الاستقطاع","Amount",1),("المجموع","Total",1),("ملاحظات","Notes",2));
+        var grid=GridViewWithAmounts([2,3], ("ت","Serial",0.5),("عدد المشتركين","Count",1),("مبلغ الاستقطاع","Amount",1),("المجموع","Total",1),("ملاحظات","Notes",2));
         WrapNotes(grid,4);
         void ApplyNotes(Dictionary<string,string> values)
         {
@@ -504,7 +504,7 @@ public partial class MainWindow
             .Distinct().Where(t=>health?A.HealthCareReport.Applies(t):A.FundReport.Applies(t)).ToArray();
         if(items.Length==0){CanvasArea.Children.Add(Text("لم يُعثر على بند لهذا الكشف في رواتب الشهر."));return;}
         var picker=Choices(items);var dock=new DockPanel();var top=Column(FilterBar(("بند الرواتب",picker,1)));DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
-        var rows=GridView(("الاسم أو الفئة","Name",2),("الحالة أو العدد","State",1.4),("المبلغ","Value",1));dock.Children.Add(new SectionDivider());dock.Children.Add(rows);CanvasArea.Children.Add(dock);
+        var rows=GridViewWithAmounts([2], ("الاسم أو الفئة","Name",2),("الحالة أو العدد","State",1.4),("المبلغ","Value",1));dock.Children.Add(new SectionDivider());dock.Children.Add(rows);CanvasArea.Children.Add(dock);
         var actions=Bar();top.Children.Add(actions);
         void Draw(){
             string item=(string)picker.SelectedItem;actions.Children.Clear();Func<byte[]> excel,pdf;string name;
@@ -523,7 +523,7 @@ public partial class MainWindow
     void TrustDesk(A.BackupSnapshot s)
     {
         var ledger=A.SalaryTrust.ReadFromBackup(s);
-        var dock=new DockPanel();var q=new TextBox();var g=GridView(("الاسم","Name",2),("عدد القيود","Count",1),("المجموع","Total",1),("المتبقي المؤكد","Remaining",1));
+        var dock=new DockPanel();var q=new TextBox();var g=GridViewWithAmounts([2,3], ("الاسم","Name",2),("عدد القيود","Count",1),("المجموع","Total",1),("المتبقي المؤكد","Remaining",1));
         var periods=ledger.Entries.Select(e=>(e.Year,e.Month)).Distinct().OrderByDescending(m=>m.Year).ThenByDescending(m=>m.Month).ToArray();
         var month=Choices(new[]{"كل الأشهر"}.Concat(periods.Select(m=>A.SalaryTrust.MonthLabel(m.Year,m.Month))));
         var status=Choices(A.SalaryTrust.Filters.Select(f=>f.Title));

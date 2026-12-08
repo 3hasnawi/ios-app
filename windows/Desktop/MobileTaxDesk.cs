@@ -29,7 +29,7 @@ public partial class MainWindow
             var years=keys.Select(k=>k/100).Distinct().ToArray();
             var year=Choices(new[]{"كل السنوات"}.Concat(years.Select(y=>y.ToString())));
             string[] headers=["ت","الشهر","المبلغ الكلي","صندوق الشهداء ٣٪","حساب البنك","ضريبة ١٫٨٪","الطابع المالي","الطابع العدلي","صافي عراق الجوال"];
-            var grid=GridView(headers.Select((h,i)=>(h,"["+i+"]",i==0?.4:i==1?1.45:1)).ToArray());
+            var grid=GridViewWithAmounts(Enumerable.Range(2,headers.Length-2).ToArray(), headers.Select((h,i)=>(h,"["+i+"]",i==0?.4:i==1?1.45:1)).ToArray());
             var info=Text("",14);
             string monthStatus="";
             if(SelectedMonth is {} selected && !rows.ContainsKey(selected.Key) && source!=null){

@@ -134,7 +134,7 @@ public partial class MainWindow
         var actions=TransferActions;
         Button? change=null;
         if(held && cancelled.Count>0){
-            var history=GridView(("شهر الاستحقاق","Month",1.5),("المبلغ المؤجل","Amount",1.2),("تاريخ الإلغاء","Date",1.4),
+            var history=GridViewWithAmounts([1], ("شهر الاستحقاق","Month",1.5),("المبلغ المؤجل","Amount",1.2),("تاريخ الإلغاء","Date",1.4),
                 ("ملفات مجهّزة","Prepared",1),("تحويلات مؤكدة","Confirmed",1));
             history.MaxHeight=210;
             history.ItemsSource=cancelled;
@@ -284,7 +284,7 @@ public partial class MainWindow
             var rows=plan.Entries.Where(e=>e.Group==g).ToArray();
             bool branch=g==A.TransferGroup.Anbar;
             body.Children.Clear();
-            var table=GridView((branch?"الكتاب / الجهة":"الجهة","Title",1.8),("مصدر المبلغ","Source",1.6),("المصرف","Entry.Account.Branch",1.35),
+            var table=GridViewWithAmounts([3,4], (branch?"الكتاب / الجهة":"الجهة","Title",1.8),("مصدر المبلغ","Source",1.6),("المصرف","Entry.Account.Branch",1.35),
                 ("قبل الفصل","Original",.9),("مبلغ الدفعة","Amount",.9),("المراجعة","Issues",1.45));
             if(batch==null)table.Columns.RemoveAt(3);
             if(!branch)table.Columns.RemoveAt(1);
@@ -513,11 +513,11 @@ public partial class MainWindow
     void ShowSplitReview(DockPanel dock,StackPanel head,ContractBatch proposal){
         head.Children.Add(Text("الكتب المتأثرة بفصل العقود",16,true));
         var impacts=ContractLetterImpact.For(proposal);
-        var letters=GridView(("الكتاب","Title",1.7),("قبل الفصل","Original",1),("المؤجل","Held",1),("بعد الفصل","Current",1));
+        var letters=GridViewWithAmounts([1,2,3], ("الكتاب","Title",1.7),("قبل الفصل","Original",1),("المؤجل","Held",1),("بعد الفصل","Current",1));
         var impactRows=impacts.Select(i=>new{Impact=i,i.Title,Original=Arabic.Money(i.Before),Held=Arabic.Money(i.Deferred),Current=Arabic.Money(i.Current)}).ToArray();
         letters.ItemsSource=impactRows;
         System.Windows.Automation.AutomationProperties.SetName(letters,"الكتب المتأثرة بفصل العقود");
-        var recipients=GridView(("الجهة أو البند","Title",2),("حصتها المؤجلة","Value",1));
+        var recipients=GridViewWithAmounts([1], ("الجهة أو البند","Title",2),("حصتها المؤجلة","Value",1));
         var detail=new Expander{Header="جهات الكتاب المحدد",Content=recipients};
         recipients.MaxHeight=140;
         letters.SelectionChanged+=(_,_)=>{
