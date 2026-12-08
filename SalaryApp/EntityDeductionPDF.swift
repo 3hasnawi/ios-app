@@ -32,7 +32,8 @@ nonisolated enum EntityDeductionPDF {
     }
 
     private static func columnTitle(_ column: ReportSheet.Column, in sheet: ReportSheet) -> String {
-        sheet.executionHeading != nil && column.kind == .amount ? column.title + " (د.ع)" : column.title
+        let summary = sheet.executionHeading != nil && sheet.amountColumn == sheet.columns.count - 1
+        return summary && column.kind == .amount ? column.title + " (د.ع)" : column.title
     }
 
     private static func isAccountIdentifier(_ column: Int, in sheet: ReportSheet) -> Bool {
@@ -367,8 +368,9 @@ nonisolated enum EntityDeductionPDF {
             for c in labelEnd..<sheet.columns.count { cg.stroke(cell(c, y, layout.columnsHeight), width: borderWidth) }
             if let heading = sheet.executionHeading {
                 text(summary ? "المجموع الكلي" : "مجموع الاستقطاعات", label, ReportFont.bold(11.5), .black, .right)
-                let countColumn = summary ? amount - 1 : sheet.columns.count - 1
-                text(summary ? String(heading.count) : "\(heading.count) قيود", cell(countColumn, y, layout.columnsHeight), ReportFont.bold(11.5))
+                if summary {
+                    text(String(heading.count), cell(amount - 1, y, layout.columnsHeight), ReportFont.bold(11.5))
+                }
             } else {
                 text("المجموع", label, ReportFont.bold(11.5))
             }

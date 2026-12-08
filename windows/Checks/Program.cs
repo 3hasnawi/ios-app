@@ -129,6 +129,12 @@ using(var wb=new XLWorkbook(xlsx)){
     var summary=wb.Worksheet(1);
     var detail=wb.Worksheet(2);
     Check(new[]{summary,detail}.All(sheet=>sheet.Cell("A1").GetString()=="قيادة شرطة محافظة الانبار / قسم الحسابات" && sheet.Row(1).Height==15 && sheet.Row(4).Height==15),"compact single-line execution rows and organization");
+    var detailSheet=entity.Sheets[1];
+    var detailPreview=(entity with {Sheets=[detailSheet]}).Html();
+    Check(detail.Cell("D3").GetString()=="المبلغ" && detail.Cell(detailSheet.Rows.Count+4,5).IsEmpty()
+          && detail.Cell(detailSheet.Rows.Count+4,4).GetDouble()==(double)detailSheet.Total
+          && detailPreview.Contains("مجموع الاستقطاعات") && !detailPreview.Contains(" قيود</td>") && !detailPreview.Contains("(د.ع)"),
+          "agency list exports show the amount and total without a currency suffix or footer count");
     Check(summary.RightToLeft && summary.Cell(6,4).GetDouble()==580000,"reopen workbook and total formula");
     Check(detail.Cell("A2").GetString().StartsWith("قائمة استقطاعات ") && detail.Cell("E2").GetString()==entity.Sheets[1].ExecutionMonth &&
           summary.Cell("A3").Style.Fill.BackgroundColor==XLColor.FromHtml("#E4EEE9") && detail.Cell("D4").Style.NumberFormat.Format=="#,##0" &&

@@ -71,7 +71,7 @@ let agencyXML = XLSXWriter.worksheet(agencyList.fitted())
 precondition(agencyXML.contains("قيادة شرطة محافظة الانبار / قسم الحسابات") && agencyXML.contains("<row r=\"1\" ht=\"15\""))
 precondition(agencyXML.contains("<row r=\"4\" ht=\"15\"") && agencyXML.contains("<row r=\"5\" ht=\"15\""))
 precondition(agencyXML.contains("A2:D2") && agencyXML.contains("تشرين الثاني ٢٠٢٦") && !agencyXML.contains(compact.title))
-precondition(agencyXML.contains("مجموع الاستقطاعات") && agencyXML.contains("2 قيود") && agencyXML.contains("SUM(D4:D5)"))
+precondition(agencyXML.contains("مجموع الاستقطاعات") && !agencyXML.contains("قيود") && !agencyXML.contains("(د.ع)") && agencyXML.contains("SUM(D4:D5)"))
 print("Deduction Excel fields share bold 11.5 styles, 20-point rows and unchanged numerical totals")
 
 let healthLongName = String(repeating: "اسم وهمي طويل ", count: 8)

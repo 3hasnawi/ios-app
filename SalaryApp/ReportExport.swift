@@ -324,7 +324,7 @@ nonisolated enum XLSXWriter {
             merges.append("A2:\(last)2")
         }
         rows += "<row r=\"3\" ht=\"\(execution == nil ? 22 : 24)\" customHeight=\"1\">" + columns.enumerated().map { c, column in
-            let title = execution != nil && column.kind == .amount ? column.title + " (د.ع)" : column.title
+            let title = summary && column.kind == .amount ? column.title + " (د.ع)" : column.title
             return textCell("\(letter(c))3", title, style: !compactGrid ? 3 : ExecutionStyle.heading.rawValue)
         }.joined() + "</row>"
         for (i, values) in sheet.rows.enumerated() {
@@ -397,7 +397,7 @@ nonisolated enum XLSXWriter {
                     let formula = sheet.rows.isEmpty ? "0" : "SUM(\(letter(c))4:\(letter(c))\(totalRow - 1))"
                     totalCells += "<c r=\"\(ref)\" s=\"\(ExecutionStyle.totalInteger.rawValue)\"><f>\(formula)</f><v>\(heading.count)</v></c>"
                 } else {
-                    totalCells += textCell(ref, c == columns.count - 1 ? "\(heading.count) قيود" : "", style: ExecutionStyle.totalLabel.rawValue)
+                    totalCells += "<c r=\"\(ref)\" s=\"\(ExecutionStyle.totalLabel.rawValue)\"/>"
                 }
             } else {
                 totalCells += "<c r=\"\(ref)\" s=\"\(c < amountCol ? 7 : 9)\"/>"
