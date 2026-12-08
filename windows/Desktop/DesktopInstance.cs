@@ -45,17 +45,23 @@ internal sealed class DesktopInstance : IDisposable
     {
         if (message != ActivateMessage) return IntPtr.Zero;
         handled = true;
-        var window = Application.Current?.MainWindow;
-        if (window?.IsVisible != true || window.Dispatcher.HasShutdownStarted) return IntPtr.Zero;
+        bool activated = Application.Current is App { Tray: {} tray }
+            ? tray.Open() : ActivateWindow(Application.Current?.MainWindow);
+        return activated ? 1 : 0;
+    }
+
+    internal static bool ActivateWindow(Window? window)
+    {
+        if (window?.IsVisible != true || window.Dispatcher.HasShutdownStarted) return false;
         var main = new WindowInteropHelper(window).Handle;
         if (IsIconic(main)) ShowWindow(main, 9); // SW_RESTORE يحتفظ بحالة التكبير السابقة.
         // استعد نافذة التحقق أو الحوار التابع إذا كانت النافذة الرئيسية معطلة.
         var target = GetLastActivePopup(main);
         if (!IsWindowVisible(target) || !IsWindowEnabled(target)) target = GetWindow(main, 6); // GW_ENABLEDPOPUP
-        if (!IsWindowVisible(target) || !IsWindowEnabled(target)) return IntPtr.Zero;
+        if (!IsWindowVisible(target) || !IsWindowEnabled(target)) return false;
         if (target != main && IsIconic(target)) ShowWindow(target, 9);
         SetForegroundWindow(target);
-        return new IntPtr(1);
+        return true;
     }
 
     public void Dispose()

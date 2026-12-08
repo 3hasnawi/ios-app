@@ -29,6 +29,8 @@ public partial class MainWindow : Window
     private bool initializing=true,windowBusy;
     readonly MainWindow? reportOwner;
     bool busy {get=>windowBusy || reportOwner?.busy==true;set=>windowBusy=value;}
+    internal bool HasActiveWorkspaceOperation => Application.Current.Windows.OfType<MainWindow>()
+        .Any(workspace => workspace.windowBusy || workspace.windowSyncing || workspace.activities.Count > 0);
     private string page="الرئيسية";
     private List<MonthInfo> months=[];
     private List<string> agencies=[];
@@ -151,6 +153,7 @@ public partial class MainWindow : Window
             ActivityCaption.SetResourceReference(TextBlock.ForegroundProperty,"DeskDim");
         }
         Closing+=(_,e)=>{
+            if((Application.Current as App)?.Tray?.HideOnClose(this)==true){e.Cancel=true;return;}
             if(!windowBusy && !windowSyncing && (reportOwner==null || activities.Count==0))return;
             e.Cancel=true;
             DeskMessage.Show(this,"توجد عملية بيانات جارية. يمكنك متابعة استخدام التطبيق إلى أن تكتمل.","عملية جارية");
@@ -171,7 +174,9 @@ public partial class MainWindow : Window
             if(e.Key is (Key.K or Key.F) && Keyboard.Modifiers==ModifierKeys.Control){OpenKeyboardSearch();e.Handled=true;}
         };
         KeyDown+=HandleBackKey;
-        Loaded+=async (_,_)=>{
+        Loaded+=InitializeWorkspace;
+        async void InitializeWorkspace(object sender,RoutedEventArgs args){
+            Loaded-=InitializeWorkspace;
             if(owner!=null){
                 months=owner.months;
                 agencies=owner.agencies;
@@ -187,7 +192,7 @@ public partial class MainWindow : Window
                 try{await Task.Run(()=>store.PreparePersonIndex(revision));}
                 catch(Exception ex){if(store.Active==revision)Status.Text="تعذّر تجهيز فهرس المنتسبين. "+ex.Message;}
             }
-        };
+        }
     }
     void Guard(Action work){try{work();}catch(Exception e){Error(e);}}
     void Error(Exception e){if(reportOwner!=null && !IsLoaded)return;Status.Text="تعذّر إكمال العملية. "+e.Message;DeskMessage.Show(this,e.Message,"قسم الحسابات",MessageBoxButton.OK,MessageBoxImage.Warning);}

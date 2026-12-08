@@ -14,6 +14,10 @@ public static class PayrollFrame {
     [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr h, int cmd);
     [DllImport("user32.dll",EntryPoint="GetWindowLongW")] public static extern int GetWindowStyle(IntPtr h,int index);
     [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr other, int x, int y, int w, int height, uint flags);
     [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h,int message,IntPtr w,IntPtr l);
@@ -142,11 +146,56 @@ try {
         if ($p.HasExited -or [PayrollFrame]::IsIconic($h)) { throw 'Original window was not restored' }
     } finally { if (!$second.HasExited) { $second.Kill() }; $second.Dispose() }
 
+    function Invoke-TrayLogout {
+        # Exercise the real menu independently of Explorer's hidden-icons setting.
+        if (![PayrollFrame]::PostMessage($h,0x8002,[IntPtr]::new(-1),[IntPtr]::new(0x1007b))) { throw 'Tray callback failed' }
+        for ($i=0; $i -lt 50; $i++) {
+            $menu=[IntPtr]::Zero
+            while (($menu=[PayrollFrame]::FindWindowEx([IntPtr]::Zero,$menu,'#32768',$null)) -ne [IntPtr]::Zero) {
+                [uint32]$processId=0
+                [void][PayrollFrame]::GetWindowThreadProcessId($menu,[ref]$processId)
+                if ($processId -ne $p.Id) { continue }
+                $popup=[System.Windows.Automation.AutomationElement]::FromHandle($menu)
+                $itemType=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::MenuItem)
+                $commands=$popup.FindAll([System.Windows.Automation.TreeScope]::Descendants,$itemType)
+                if ($commands.Count -eq 2) {
+                    $commands[1].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                    if (!$p.WaitForExit(5000) -or $p.ExitCode -ne 0) { throw 'Tray logout did not exit cleanly' }
+                    return
+                }
+            }
+            Start-Sleep -Milliseconds 100
+        }
+        throw 'Missing notification area menu'
+    }
+    function Wait-Visible([bool]$expected) {
+        for ($i=0; $i -lt 50; $i++) {
+            if ($p.HasExited) { throw 'Closing to the notification area terminated the process' }
+            if ([PayrollFrame]::IsWindowVisible($h) -eq $expected -and (!$expected -or ![PayrollFrame]::IsIconic($h))) { return }
+            Start-Sleep -Milliseconds 100
+        }
+        throw "Window visibility did not become $expected"
+    }
+
+    Invoke-Caption 'FrameClose'
+    Wait-Visible $false
+    $second=Start-Process $Executable -PassThru
+    try {
+        if (!$second.WaitForExit(10000) -or $second.ExitCode -ne 0) { throw 'Shortcut did not restore background instance' }
+        Wait-Visible $true
+    } finally { if (!$second.HasExited) { $second.Kill() }; $second.Dispose() }
+    Invoke-Caption 'FrameClose'
+    Wait-Visible $false
+    [void][PayrollFrame]::PostMessage($h,0x8002,[IntPtr]::Zero,[IntPtr]::new(0x10400))
+    Wait-Visible $true
+    if ([PayrollFrame]::IsIconic($h)) { throw 'Tray activation left the window minimized' }
+
     # Keep a non-owning handle alive to reproduce the stale named-object case.
     $observer=[Threading.Mutex]::OpenExisting('Local\AnbarPayroll.Desktop')
     try {
         Invoke-Caption 'FrameClose'
-        if (!$p.WaitForExit(5000)) { throw 'Close button did not close the window' }
+        Wait-Visible $false
+        Invoke-TrayLogout
         $p=Start-Process $Executable -PassThru
         for ($i=0; $i -lt 100; $i++) {
             $p.Refresh()
@@ -160,9 +209,10 @@ try {
             catch [Threading.AbandonedMutexException] { $ownsMutex=$true }
             if ($ownsMutex) { throw 'Reopened application did not own the instance mutex' }
         } finally { if ($ownsMutex) { $observer.ReleaseMutex() } }
-        if (!$p.CloseMainWindow() -or !$p.WaitForExit(5000)) { throw 'Reopened application did not close cleanly' }
+        $h=$p.MainWindowHandle
+        Invoke-TrayLogout
     } finally { $observer.Dispose() }
 } finally {
-    if (!$p.HasExited) { [void]$p.CloseMainWindow(); if (!$p.WaitForExit(5000)) { $p.Kill() } }
+    if (!$p.HasExited) { $p.Kill() }
     [void][PayrollFrame]::SetThreadDpiAwarenessContext($oldDpi)
 }

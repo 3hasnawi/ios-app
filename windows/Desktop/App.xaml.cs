@@ -7,11 +7,12 @@ namespace AnbarPayroll.Desktop;
 public partial class App : Application
 {
     private DesktopInstance? instance;
+    internal NotificationArea? Tray { get; private set; }
 
     protected override void OnExit(ExitEventArgs e)
     {
         try { base.OnExit(e); }
-        finally { instance?.Dispose(); }
+        finally { Tray?.Dispose(); instance?.Dispose(); }
     }
 
     internal DeviceLock DeviceLock {get;private set;}=null!;
@@ -67,6 +68,9 @@ public partial class App : Application
         ShutdownMode=ShutdownMode.OnMainWindowClose;
         if(capture)window.Loaded+=async (_,_)=>{try{await window.Capture(e.Args[2]);Shutdown(0);}catch(Exception ex){File.WriteAllText(Path.Combine(e.Args[2],"capture-error.txt"),ex.ToString());Shutdown(1);}};
         window.Show();
-        if(!capture)window.StartUpdateChecks();
+        if(!capture){
+            Tray = new NotificationArea(window);
+            window.StartUpdateChecks();
+        }
     }
 }
