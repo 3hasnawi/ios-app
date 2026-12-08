@@ -1403,8 +1403,8 @@ public partial class MainWindow : Window
             if(grid!=null&&name!=EmployeePage)await LoadGrid();
             await Task.Delay(280);await Dispatcher.InvokeAsync(()=>UpdateLayout(),DispatcherPriority.ApplicationIdle);
             if(name is DeductionsName or EmployeePage or CurrentTransfers or DeferredTransfers or "كشف البنك" or AuditName or SearchName or TrustName or ArchiveName or HealthName or FundName){
-                static IEnumerable<Grid> FilterRows(DependencyObject root){
-                    if(root is Grid row && (row is BatchToolbarGrid || AutomationProperties.GetAutomationId(row)=="ReportFilterRow")){yield return row;yield break;}
+                static IEnumerable<Panel> FilterRows(DependencyObject root){
+                    if(root is Panel row && (row is BatchToolbarGrid || AutomationProperties.GetAutomationId(row)=="ReportFilterRow")){yield return row;yield break;}
                     foreach(var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
                         foreach(var result in FilterRows(child))yield return result;
                 }
@@ -1416,6 +1416,7 @@ public partial class MainWindow : Window
                         CanvasArea.MaxWidth=available;UpdateLayout();
                         foreach(var row in rows){
                             var inputs=row is BatchToolbarGrid ? Controls<Control>(row.Children[0]).Where(c=>c is ComboBox or DatePicker) : row.Children.OfType<StackPanel>().SelectMany(field=>field.Children.OfType<Control>());
+                            if(name==SearchName)inputs=[row.Children.OfType<TextBox>().Single()];
                             if(name==ArchiveName){
                                 var actions=row.Children.OfType<Button>().ToArray();
                                 var actionNames=actions.Select(AutomationProperties.GetName).ToHashSet();

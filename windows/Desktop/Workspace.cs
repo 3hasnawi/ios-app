@@ -165,6 +165,7 @@ public partial class MainWindow
         var title=Text("نتائج البحث",14,true);
         title.Margin=new Thickness(16,0,8,0);
         var searchBar=new DockPanel{LastChildFill=true};
+        System.Windows.Automation.AutomationProperties.SetAutomationId(searchBar,"ReportFilterRow");
         var icon=Glyph(FluentIcons.Search,besideText:true);DockPanel.SetDock(icon,Dock.Left);searchBar.Children.Add(icon);
         DockPanel.SetDock(title,Dock.Right);searchBar.Children.Add(title);searchBar.Children.Add(input);
         var top=Box(searchBar);top.Padding=new Thickness(12,8,12,8);DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
