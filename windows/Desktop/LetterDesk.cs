@@ -101,7 +101,10 @@ public partial class MainWindow
         if(custom.Count==0){var empty=Text("لا توجد كتب مخصصة.");empty.HorizontalAlignment=HorizontalAlignment.Center;empty.VerticalAlignment=VerticalAlignment.Center;empty.IsHitTestVisible=false;list.Children.Add(empty);}
         var card=Box(list);
         card.Padding=new Thickness(8);
-        CanvasArea.Children.Add(card);
+        var results=new DockPanel();
+        results.Children.Add(TransferDivider());
+        results.Children.Add(card);
+        CanvasArea.Children.Add(results);
     }
     async void EditTransferTemplate(A.BackupSnapshot s,string month,string kind,A.LetterTemplate? initial=null){
         try{await SaveEditedLetter(s,month,kind,initial);}catch(Exception ex){Error(ex);}

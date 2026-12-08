@@ -155,7 +155,13 @@
 <DockPanel Grid.Row="1">
   <Button x:Name="UpdateNotice" DockPanel.Dock="Top" Visibility="Collapsed" Click="OpenUpdate" HorizontalContentAlignment="Center" Margin="8,4" Background="{DynamicResource SystemFillColorSuccessBackgroundBrush}"/>
   <local:TransferToolbarPanel x:Name="TransferRail" DockPanel.Dock="Top" Margin="10,6,10,0" Visibility="Collapsed">
-    <WrapPanel x:Name="TransferTabs" AutomationProperties.Name="تبويبات قسم تحويلات مالية"/>
+    <WrapPanel x:Name="TransferNavigation">
+      <Border CornerRadius="10" BorderThickness="1" Padding="2"
+              Background="{DynamicResource DeskMonthFill}" BorderBrush="{DynamicResource DeskTransferTabOutline}">
+        <WrapPanel x:Name="TransferTabs" AutomationProperties.Name="تبويبات قسم تحويلات مالية"/>
+      </Border>
+      <WrapPanel x:Name="TransferHistory" VerticalAlignment="Center"/>
+    </WrapPanel>
     <DockPanel>
       <StackPanel x:Name="TransferIcons" DockPanel.Dock="Right" Orientation="Horizontal"/>
       <WrapPanel x:Name="TransferActions" AutomationProperties.Name="أوامر قسم تحويلات مالية"/>

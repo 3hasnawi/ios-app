@@ -338,7 +338,7 @@ public partial class MainWindow
                         },FluentIcons.Clock);
                         history.Content=ButtonFor("سجل الاعتماد",()=>{},FluentIcons.Clock).Content;
                         System.Windows.Automation.AutomationProperties.SetName(history,"سجل الاعتماد");
-                        AddBatchAction(TransferTabs,history);
+                        AddBatchAction(TransferHistory,history);
                     }
                     if(archive.records.LastOrDefault(r=>r.Month==month && r.CancelledAt==null) is {} active){
                         ApprovedDesk(archive.saved,active);return;

@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
 using A=SalaryDesktop.Core;
 
 namespace AnbarPayroll.Desktop;
@@ -52,15 +53,25 @@ public partial class MainWindow
         return row.Book is {NeedsLink:false,Id:not "entry_only"}?row:null;
     }
 
+    static Border TransferDivider()
+    {
+        var line=new Border{Height=1,Margin=new Thickness(0,3,0,3),SnapsToDevicePixels=true,IsHitTestVisible=false};
+        line.SetResourceReference(Border.BackgroundProperty,"DeskTransferDivider");
+        DockPanel.SetDock(line,Dock.Top);
+        return line;
+    }
+
     void UpdateTransferTabs(string route)
     {
         TransferTabs.Children.Clear();
+        TransferHistory.Children.Clear();
         TransferActions.Children.Clear();TransferIcons.Children.Clear();
         bool visible=IsTransferPage(route);
         TransferRail.Visibility=visible?Visibility.Visible:Visibility.Collapsed;
         if(!visible)return;
         foreach(var (name,icon) in new[]{(CurrentTransfers,FluentIcons.Document),(DeferredTransfers,FluentIcons.Clock),(RefundTransfers,FluentIcons.ArrowSwap),(CustomBooks,FluentIcons.Library)}){
             var tab=SectionTab(name,()=>{if(page!=name || subpageBack!=null)ShowPage(name);},icon,route==name);
+            if(route!=name)tab.Background=Brushes.Transparent;
             AddBatchAction(TransferTabs,tab);
         }
     }
@@ -107,7 +118,7 @@ public partial class MainWindow
         var route=held?DeferredTransfers:CurrentTransfers;
         var head=Column();
         var dock=new DockPanel();
-        DockPanel.SetDock(head,Dock.Top);dock.Children.Add(head);CanvasArea.Children.Add(dock);
+        DockPanel.SetDock(head,Dock.Top);dock.Children.Add(head);dock.Children.Add(TransferDivider());CanvasArea.Children.Add(dock);
         var split=batch??proposal;
         Grid summary;
         if(held && split!=null){
@@ -159,7 +170,7 @@ public partial class MainWindow
                 var state=Column(Text("شهر الاستحقاق · الفصل غير معتمد",12),Text(month,15,true));
                 head.Children.Insert(0,BatchToolbar(state,summary,null,175,300));
                 if(proposal!=null)ShowSplitReview(dock,head,proposal);
-                else head.Children.Add(Text(issue??"لا توجد حصة عقود قابلة للفصل."));
+                else dock.Children.Add(Text(issue??"لا توجد حصة عقود قابلة للفصل."));
                 return;
             }
         }

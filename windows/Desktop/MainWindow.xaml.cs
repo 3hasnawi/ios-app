@@ -603,16 +603,16 @@ public partial class MainWindow : Window
             foreach(string name in requiredActions)FindAction(TransferRail,name);
             var commands=(FrameworkElement)TransferIcons.Parent;
             var natural=new Size(double.PositiveInfinity,double.PositiveInfinity);
-            TransferTabs.Measure(natural);
+            TransferNavigation.Measure(natural);
             commands.Measure(natural);
-            double singleRowWidth=TransferTabs.DesiredSize.Width+commands.DesiredSize.Width+8;
+            double singleRowWidth=TransferNavigation.DesiredSize.Width+commands.DesiredSize.Width+8;
             double previousMax=TransferRail.MaxWidth;
             try{
                 foreach(double width in new[]{Math.Min(previousMax,800),Math.Min(previousMax,480),previousMax}){
                     TransferRail.MaxWidth=width;
                     TransferRail.InvalidateMeasure();
                     UpdateLayout();
-                    var tabs=ScreenBounds(TransferTabs);
+                    var tabs=ScreenBounds(TransferNavigation);
                     var actions=ScreenBounds(commands);
                     if(TransferRail.ActualWidth>=singleRowWidth){
                         if(Math.Abs(tabs.Top-actions.Top)>1 || actions.Right>tabs.Left+1)
