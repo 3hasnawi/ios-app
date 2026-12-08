@@ -505,11 +505,35 @@
       <TextBlock Text="{Binding StatusDate, Converter={StaticResource NumeralConverter}}" Style="{StaticResource SearchResultSecondary}"/>
     </StackPanel>
   </DataTemplate>
-  <Style TargetType="DataGridCell"><Setter Property="BorderThickness" Value="0"/><Setter Property="FontFamily" Value="Arial"/><Setter Property="Foreground" Value="{DynamicResource DeskInk}"/><Setter Property="Padding" Value="7,3"/><Setter Property="VerticalContentAlignment" Value="Center"/>
+  <Style TargetType="DataGridCell">
+    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="FontFamily" Value="Arial"/>
+    <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
+    <Setter Property="Padding" Value="7,3"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="DataGridCell">
+          <Grid Background="{TemplateBinding Background}" SnapsToDevicePixels="True">
+            <ContentPresenter VerticalAlignment="{TemplateBinding VerticalContentAlignment}" SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"/>
+            <Border x:Name="CellFocus" Margin="2" CornerRadius="4" BorderThickness="1"
+                    BorderBrush="{DynamicResource DeskCellFocus}" Visibility="Hidden" IsHitTestVisible="False"/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="CellFocus" Property="Visibility" Value="Visible"/>
+            </Trigger>
+            <Trigger Property="IsSelected" Value="True">
+              <Setter TargetName="CellFocus" Property="BorderBrush" Value="{DynamicResource DeskSelectedCellFocus}"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
     <Style.Triggers>
       <DataTrigger Binding="{Binding IsMouseOver,RelativeSource={RelativeSource AncestorType=DataGridRow}}" Value="True"><Setter Property="Background" Value="{DynamicResource DeskSoft}"/></DataTrigger>
       <Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="{DynamicResource DeskSelected}"/><Setter Property="Foreground" Value="{DynamicResource DeskSelectedText}"/></Trigger>
-      <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource DeskDim}"/><Setter Property="BorderThickness" Value="1"/></Trigger>
     </Style.Triggers>
   </Style>
   <Style x:Key="CustomBookCell" TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">

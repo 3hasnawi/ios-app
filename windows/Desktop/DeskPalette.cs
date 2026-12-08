@@ -72,6 +72,8 @@ internal static class DeskPalette
         Set("DeskMonthOutline", "#49676C", "#779593", SystemColors.WindowTextBrush);
         Set("DeskSoft", "#F6F7F5", "#2B2D2B", SystemColors.WindowBrush);
         Set("DeskSelected", "#E7EEF0", "#313C42", SystemColors.HighlightBrush);
+        Set("DeskCellFocus", "#537C7E", "#85B0B1", SystemColors.WindowTextBrush);
+        resources["DeskSelectedCellFocus"] = contrast ? SystemColors.HighlightTextBrush : resources["DeskCellFocus"];
         Set("DeskSelectedText", "#153646", "#EAF3F4", SystemColors.HighlightTextBrush);
         Set("DeskPrimaryText", "#FFFFFF", "#FFFFFF", SystemColors.HighlightTextBrush);
         Set("DeskActivitySuccess", "#237748", "#82D6A3", SystemColors.WindowTextBrush);
