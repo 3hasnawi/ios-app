@@ -3,6 +3,7 @@ package workspace
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	bolt "go.etcd.io/bbolt"
@@ -40,11 +41,11 @@ type Result struct {
 	Transaction string          `json:"transaction,omitempty"`
 	Apply       bool            `json:"apply,omitempty"`
 }
-type checkpoint struct{ Folder, Marker, Base, Stamp, Generation, LastReceipt string }
+type checkpoint struct{ Folder, Marker, Base, Stamp, Generation, LastReceipt, BaseSHA string }
 type prepared struct {
 	Transaction, ETag, Seen, Target, Stamp, Generation, Restore string
-	ChoicesDigest                                               string
-	Apply, Publish                                              bool
+	ChoicesDigest, SHA                                          string
+	Apply, Publish, Confirmed                                   bool
 }
 
 func load(path string, v any) bool {
@@ -57,6 +58,21 @@ func load(path string, v any) bool {
 	return true
 }
 func copyFile(src, dest string) {
+	copyChecked(src, dest, "")
+}
+
+func archiveSHA(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	_, err = io.Copy(h, f)
+	return hex.EncodeToString(h.Sum(nil)), err
+}
+
+func copyChecked(src, dest, expected string) {
 	s, e := os.Open(src)
 	must(e)
 	defer s.Close()
@@ -64,8 +80,14 @@ func copyFile(src, dest string) {
 	must(e)
 	defer os.Remove(f.Name())
 	defer f.Close()
-	_, e = io.Copy(f, s)
+	var target io.Writer = f
+	h := sha256.New()
+	if expected != "" {
+		target = io.MultiWriter(f, h)
+	}
+	_, e = io.Copy(target, s)
 	must(e)
+	check(expected == "" || expected == hex.EncodeToString(h.Sum(nil)), "تغيّر محتوى الملف المؤقت. أعد تجهيز المزامنة.")
 	must(f.Sync())
 	must(f.Close())
 	must(os.Rename(f.Name(), dest))
@@ -123,16 +145,19 @@ func runWith(r Request, openDrive func(string) *drive) Result {
 			return Result{Status: "imported"}
 		}
 		check(bound && load(path, &receipt) && receipt.Transaction == r.Transaction && validHash(receipt.Revision), "انتهت جلسة استيراد النسخة.")
+		s.BaseSHA = ""
 		s.Base, s.Stamp, s.Generation, s.LastReceipt = receipt.Revision, r.Stamp, receipt.Generation, r.Transaction
 		must(atomicFile(stateFile, encode(s)))
 		os.Remove(path)
 		return Result{Status: "imported"}
 	}
 	if r.Action == "ack" {
-		check(load(pendingFile, &p) && r.Transaction == p.Transaction && validHash(p.Target), "Expired sync transaction")
+		check(load(pendingFile, &p) && r.Transaction == p.Transaction && validHash(p.Target) && p.Confirmed, "Expired sync transaction")
 		candidate := fileFor(p.Transaction)
 		dest := cached(p.Target)
-		copyFile(candidate, dest)
+		check(validHash(p.SHA), "أعد تجهيز المزامنة للتحقق من بصمة النسخة.")
+		copyChecked(candidate, dest, p.SHA)
+		s.BaseSHA = p.SHA
 		previous := s.Base
 		s.Generation = p.Generation
 		s.Base = p.Target
@@ -202,6 +227,7 @@ func runWith(r Request, openDrive func(string) *drive) Result {
 			g.request("DELETE", "items/"+url.PathEscape(idx.FileID), nil, nil, 1<<20)
 			panic(errRace)
 		}
+		s.BaseSHA = idx.SHA
 		s.Base, s.Stamp, s.Generation = revision, r.Stamp, generation
 		must(atomicFile(stateFile, encode(s)))
 		return Result{Status: "uploaded", Warning: g.pruneBackups(revision)}
@@ -226,12 +252,16 @@ func runWith(r Request, openDrive func(string) *drive) Result {
 		candidate := fileFor(transaction)
 		g.download(point.ID, candidate)
 		p = prepared{Transaction: transaction, ETag: h.ETag, Seen: h.Hash, Stamp: r.Stamp, Generation: sum(id), Restore: point.ID, Apply: true, Publish: true}
+		p.SHA = g.indexFor(point.ID).SHA
 		must(atomicFile(pendingFile, encode(p)))
 		return Result{Status: "ready", Transaction: transaction, File: candidate, Apply: true}
 	}
 	if r.Action == "publish" {
 		check(load(pendingFile, &p) && r.Transaction == p.Transaction && r.Stamp == p.Stamp, "Expired sync transaction")
 		candidate := fileFor(p.Transaction)
+		actual, e := archiveSHA(candidate)
+		must(e)
+		check(validHash(p.SHA) && actual == p.SHA, "تغيّر ملف المزامنة المؤقت. أعد تجهيز المزامنة.")
 		if p.Target == "" || p.Target != h.Hash {
 			check(h.ETag == p.ETag && h.Hash == p.Seen, errRace.Error())
 			if p.Publish {
@@ -249,13 +279,16 @@ func runWith(r Request, openDrive func(string) *drive) Result {
 				} else {
 					p.Target = g.upload(candidate, p.Seen)
 				}
+				check(g.indexFor(p.Target).SHA == p.SHA, "تغيّر محتوى النسخة أثناء النشر.")
 				must(atomicFile(pendingFile, encode(p)))
 				g.claim(h, p.Target, p.Generation)
 			} else {
+				check(g.indexFor(h.Hash).SHA == p.SHA, "لا يطابق الملف المحلي إصدار OneDrive.")
 				p.Target = h.Hash
-				must(atomicFile(pendingFile, encode(p)))
 			}
 		}
+		p.Confirmed = true
+		must(atomicFile(pendingFile, encode(p)))
 		return Result{Status: "committed", File: candidate, Transaction: p.Transaction, Apply: p.Apply}
 	}
 	check(r.Action == "prepare", "Unknown action")
@@ -266,8 +299,27 @@ func runWith(r Request, openDrive func(string) *drive) Result {
 		deferred := r.ResumeDeferred && p.Apply && p.Target == "" && p.Restore == "" && p.Seen == h.Hash &&
 			p.ETag == h.ETag && p.Generation == h.Generation && p.ChoicesDigest == choicesDigest
 		if committed || deferred {
-			if info, e := os.Stat(fileFor(p.Transaction)); e == nil && info.Mode().IsRegular() && info.Size() > 0 {
-				return Result{Status: "ready", Transaction: p.Transaction, File: fileFor(p.Transaction), Apply: p.Apply}
+			candidate := fileFor(p.Transaction)
+			expected := p.SHA
+			if committed {
+				expected = g.indexFor(p.Target).SHA
+			}
+			actual, err := archiveSHA(candidate)
+			if committed && (err != nil || actual != expected) {
+				scratch, e := os.MkdirTemp(r.Dir, "working-")
+				must(e)
+				defer os.RemoveAll(scratch)
+				tmp := filepath.Join(scratch, "verified.zip")
+				g.download(p.Target, tmp)
+				must(os.Rename(tmp, candidate))
+				actual, err = expected, nil
+			}
+			if err == nil && validHash(expected) && actual == expected {
+				if p.SHA != expected {
+					p.SHA = expected
+					must(atomicFile(pendingFile, encode(p)))
+				}
+				return Result{Status: "ready", Transaction: p.Transaction, File: candidate, Apply: p.Apply}
 			}
 		}
 	}
@@ -293,16 +345,25 @@ func runWith(r Request, openDrive func(string) *drive) Result {
 	scratch, e := os.MkdirTemp(r.Dir, "working-")
 	must(e)
 	defer os.RemoveAll(scratch)
+	verifyRevision := func(revision, expected string) string {
+		if expected == "" {
+			expected = g.indexFor(revision).SHA
+		}
+		path := cached(revision)
+		actual, err := archiveSHA(path)
+		if err != nil && !os.IsNotExist(err) {
+			must(err)
+		}
+		if actual != expected {
+			tmp := filepath.Join(scratch, "download.zip")
+			g.download(revision, tmp)
+			must(os.Rename(tmp, path))
+		}
+		return path
+	}
 	remote := ""
 	if h.Hash != "" {
-		remote = cached(h.Hash)
-		if _, e := os.Stat(remote); os.IsNotExist(e) {
-			tmp := filepath.Join(scratch, "download.zip")
-			g.download(h.Hash, tmp)
-			must(os.Rename(tmp, remote))
-		} else {
-			must(e)
-		}
+		remote = verifyRevision(h.Hash, "")
 	}
 	id := make([]byte, 16)
 	_, e = rand.Read(id)
@@ -313,20 +374,16 @@ func runWith(r Request, openDrive func(string) *drive) Result {
 	local := r.Local
 	base := ""
 	if s.Base != "" {
-		base = cached(s.Base)
+		if s.Base == h.Hash {
+			base = remote
+		} else {
+			base = verifyRevision(s.Base, s.BaseSHA)
+		}
 	}
 	reconcileHistory := false
 	if s.Base != "" && !r.Empty && h.Generation == s.Generation {
 		if localUnchanged {
 			local = base
-			if _, e := os.Stat(base); os.IsNotExist(e) {
-				if r.Local == "" {
-					return Result{Status: "export"}
-				}
-				base, local = r.Local, r.Local
-			} else {
-				must(e)
-			}
 			reconcileHistory = needsContractMerge(local, remote)
 		} else if h.Hash == s.Base {
 			reconcileHistory = needsContractMerge(remote, local)
@@ -366,6 +423,8 @@ func runWith(r Request, openDrive func(string) *drive) Result {
 			must(os.Rename(tmp, candidate))
 		}
 	}
+	p.SHA, e = archiveSHA(candidate)
+	must(e)
 	must(atomicFile(pendingFile, encode(p)))
 	return Result{Status: "ready", Transaction: p.Transaction, File: candidate, Apply: p.Apply}
 }

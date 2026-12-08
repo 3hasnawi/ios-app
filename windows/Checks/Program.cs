@@ -2,6 +2,8 @@ using System.Security.Cryptography;
 using AnbarPayroll;
 using ClosedXML.Excel;
 
+if(args is ["--interrupt-restore",var trialStore,var trialArchive]){InterruptedRestoreTrial.Interrupt(trialStore,trialArchive);return;}
+if(args is ["--trial-restore",var trialFixtures]){InterruptedRestoreTrial.Run(trialFixtures);return;}
 if(args is ["--mobile-tax",var taxDir]){MobileTaxChecks.Run(taxDir);return;}
 if(args is ["--read-contract-history",var mergedHistory,var missingHistory]){
     var root=Directory.CreateTempSubdirectory();

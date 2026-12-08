@@ -82,6 +82,7 @@ func nativeBackup(r Request, g *drive, h head, s *checkpoint, stateFile string) 
 		g.put(indexPrefix, encode(idx))
 		g.claim(h, revision, generation)
 	}
+	s.BaseSHA = idx.SHA
 	s.Base, s.Generation, s.Stamp = revision, generation, r.Stamp
 	must(atomicFile(stateFile, encode(s)))
 	return Result{Status: "uploaded", Head: revision, Warning: g.pruneBackups(revision)}
