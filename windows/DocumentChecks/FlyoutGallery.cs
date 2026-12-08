@@ -54,7 +54,7 @@ internal static class FlyoutGallery
 
         foreach(string theme in new[]{"light","dark"}){
             new Appearance(Theme:theme).Apply();
-            void Shot(string id,string label,Action open, Action<ActionWindow>? ready=null,string? title=null)
+            void Shot(string id,string label,Action open, Action<ActionWindow>? ready=null,string? title=null,Func<ActionWindow,bool>? loaded=null)
             {
                 var frame=new DispatcherFrame();
                 var start=DateTime.UtcNow;
@@ -64,10 +64,11 @@ internal static class FlyoutGallery
                 var file=id+"-"+theme+".png";
                 timer.Tick+=(_,_)=>{
                     var win=app.Windows.OfType<ActionWindow>().LastOrDefault(w=>w.IsVisible);
-                    if(win==null && DateTime.UtcNow-start<TimeSpan.FromSeconds(8))return;
+                    if((win==null || loaded?.Invoke(win)==false) && DateTime.UtcNow-start<TimeSpan.FromSeconds(25))return;
                     timer.Stop();
                     try{
                         if(win==null)throw new InvalidOperationException("Dialog did not open");
+                        if(loaded?.Invoke(win)==false)throw new InvalidOperationException("The dialog did not finish loading");
                         if(title!=null && title!=win.Title)throw new InvalidOperationException("Unexpected window: "+win.Title);
                         ready?.Invoke(win);
                         FlyoutPreview.Verify(win,file);
@@ -86,7 +87,7 @@ internal static class FlyoutGallery
                 }catch(Exception ex){failures.Add(id+" "+theme+": "+ex.GetBaseException().Message);Console.WriteLine("FAIL "+failures.Last());}
                 finally{timer.Stop();}
             }
-            ActionWindow? Current()=>app.Windows.OfType<ActionWindow>().LastOrDefault(w=>w.IsVisible);
+
             void NetworkDialog(string method,bool upload)
             {
                 // The gallery exercises the displayed connection choices with no account, transfer or pairing.
@@ -123,6 +124,16 @@ internal static class FlyoutGallery
             Shot("archive-edit","تعديل معلومات الكتاب",()=>Open("BookInformation",book.Title,book,
                 Call("ArchivePageOrder",(object)new[]{Path.Combine(fixture,"original-book.pdf")})));
             Shot("payroll-import","استيراد ملف الرواتب والاستقطاعات",()=>Open("ReviewPayrollFile",Path.Combine(fixture,"monthly.xlsx"),ImportData.Salaries|ImportData.Deductions));
+            var template=new A.LetterTemplate{Title="كتاب تجريبي",Body="يرجى التفضل بمراجعة الكشف المرفق.",FirstSigner="عضو اللجنة"};
+            var fonts=(A.LetterFonts)Call("DocumentFonts")!;
+            Shot("letter-editor","محرّر الكتب",()=>new LetterWindow(template,"custom",snapshot,true,t=>t.Validate(),
+                t=>A.TemplateLetterPdf.Custom(t,snapshot,month,fonts)){Owner=main}.ShowDialog(),loaded:w=>w is LetterWindow {DocumentVisible:true});
+            Shot("agency-name","توحيد تسمية جهة التنفيذ",()=>Open("RenameAgency",entry.Title));
+            Shot("choose-book","ربط الجهة بكتاب",()=>Open("ChooseBookForEntry",snapshot,entry,plan.Entries.ToArray()));
+            Shot("review-agency","اختيار جهة التنفيذ للمراجعة",()=>Open("AgencyReview",(object)new[]{new Review("جهات جديدة",entry.Title,month),new Review("جهات جديدة","جهة تجريبية",month)}));
+            var edit=Enum.Parse(Desk.GetNestedType("BookCommand",BindingFlags.NonPublic)!,"Edit");
+            Shot("treasury-guarantee","إعداد كتاب التضمين",()=>Open("TreasuryBook",snapshot,month,"treasury_guarantee",edit));
+            Shot("treasury-schools","إعداد كتاب رسم الطابع وبناء المدارس",()=>Open("TreasuryBook",snapshot,month,"treasury_schools",edit));
             Shot("pinned","تخصيص كشوفي المثبتة",()=>Open("EditPins"));
             string[] settings={"النسخ الاحتياطي","المظهر والأرقام","البيانات على الحاسبة","قفل التطبيق","تحديث التطبيق","كل الإعدادات"};
             foreach(var (label,index) in settings.Select((label,index)=>(label,index))){
