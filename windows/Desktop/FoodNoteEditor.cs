@@ -8,7 +8,7 @@ public partial class MainWindow
 {
     (A.BackupSnapshot Snapshot,Dictionary<string,string> Values)? EditFoodNotes(Window owner,A.BackupSnapshot source,string month,IReadOnlyList<A.FoodContractReport.Row> rows)
     {
-        var dialog=new Window { Title="تعديل الملاحظات",Owner=owner,Width=Math.Min(600,SystemParameters.WorkArea.Width*.94),
+        var dialog=new ActionWindow { Title="تعديل الملاحظات",Owner=owner,Width=Math.Min(600,SystemParameters.WorkArea.Width*.94),
             Height=Math.Min(630,SystemParameters.WorkArea.Height*.9),WindowStartupLocation=WindowStartupLocation.CenterOwner };
         var values=FoodContractNotes.Read(source);
         var fields=Column();

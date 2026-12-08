@@ -8,10 +8,9 @@ public partial class MainWindow
 {
     Task<bool> ShowArchiveBookEditor(TextBox title,TextBox number,ComboBox month,ComboBox agency,FrameworkElement pages)
     {
-        var dialog=new Window{Owner=this,Title="تعديل معلومات الكتاب",FlowDirection=FlowDirection.RightToLeft,
+        var dialog=new ActionWindow{Owner=this,Title="تعديل معلومات الكتاب",FlowDirection=FlowDirection.RightToLeft,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,ShowInTaskbar=false,Width=Math.Min(840,ActualWidth*.96),
             Height=Math.Min(570,ActualHeight*.94),MinWidth=360,MinHeight=300,UseLayoutRounding=true};
-        dialog.SetResourceReference(BackgroundProperty,"DeskPaper");
         dialog.SetResourceReference(ForegroundProperty,"DeskInk");
         var layout=new DockPanel();
 

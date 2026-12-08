@@ -5,7 +5,7 @@ using SalaryDesktop.Core;
 
 namespace AnbarPayroll.Desktop;
 
-public partial class ReconciliationEditor : Window
+public partial class ReconciliationEditor : ActionWindow
 {
     private readonly BankPeriod? period;
     private readonly BankMovement? old;

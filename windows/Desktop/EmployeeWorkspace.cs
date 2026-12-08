@@ -8,7 +8,7 @@ public partial class MainWindow
     async Task OpenPerson(Store.SearchResult hit,Action<FrameworkElement>? capture=null,Func<bool>? current=null,bool openTrust=false)
     {
         var revision=store.Active;
-        var window=new Window{Owner=this,Title=hit.Name,WindowStartupLocation=WindowStartupLocation.CenterOwner,
+        var window=new ActionWindow{Owner=this,Title=hit.Name,WindowStartupLocation=WindowStartupLocation.CenterOwner,
             Width=Math.Min(900,SystemParameters.WorkArea.Width*.94),Height=Math.Min(690,SystemParameters.WorkArea.Height*.94),
             MinWidth=350,MinHeight=280,FlowDirection=FlowDirection.RightToLeft,
             Content=Box(Column(Text(hit.Name,21,true),Text("جارٍ فتح ملف المنتسب…")))};

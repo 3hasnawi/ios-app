@@ -15,13 +15,16 @@ internal static class DeskMessage
         MessageBoxResult defaultResult = MessageBoxResult.None)
     {
         owner ??= Application.Current?.Windows.OfType<Window>().FirstOrDefault(w=>w.IsActive && w.IsVisible);
-        var window = new Window {
-            Owner = owner, Title = title, ShowInTaskbar = owner == null,
-            WindowStartupLocation = owner == null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner,
-            Width = Math.Min(440, SystemParameters.WorkArea.Width), SizeToContent = SizeToContent.Height,
-            MinWidth = 290, MinHeight = 170,
-            FlowDirection = FlowDirection.RightToLeft
-        };
+        Window window = owner == null ? new Window() : new ActionWindow();
+        window.Owner = owner;
+        window.Title = title;
+        window.ShowInTaskbar = owner == null;
+        window.WindowStartupLocation = owner == null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner;
+        window.Width = Math.Min(440, SystemParameters.WorkArea.Width);
+        window.SizeToContent = SizeToContent.Height;
+        window.MinWidth = 290;
+        window.MinHeight = 170;
+        window.FlowDirection = FlowDirection.RightToLeft;
         var layout = new DockPanel { Margin = new Thickness(18) };
         var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0,16,0,0) };
         DockPanel.SetDock(actions, Dock.Bottom);

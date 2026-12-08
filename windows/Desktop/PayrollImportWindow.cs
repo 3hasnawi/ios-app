@@ -17,7 +17,7 @@ public partial class MainWindow
 
     async Task<A.PayrollImportPreview?> ReviewPayrollFile(string file,ImportData detected)
     {
-        var dialog=new Window{Title="استيراد ملف Excel",Owner=this,ShowInTaskbar=false,FlowDirection=FlowDirection.RightToLeft,
+        var dialog=new ActionWindow{Title="استيراد ملف Excel",Owner=this,ShowInTaskbar=false,FlowDirection=FlowDirection.RightToLeft,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,Width=Math.Min(490,SystemParameters.WorkArea.Width),
             SizeToContent=SizeToContent.Height,MaxHeight=SystemParameters.WorkArea.Height*.9};
         var today=A.BankReconciliation.BaghdadDay(DateTimeOffset.UtcNow);

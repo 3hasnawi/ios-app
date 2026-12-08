@@ -87,7 +87,7 @@ public partial class MainWindow
 
     void ShowQuickSettings(int? index)
     {
-        var dialog=new Window{Title=index is int i?SettingsTitles[i]:"كل الإعدادات",Owner=this,
+        var dialog=new ActionWindow{Title=index is int i?SettingsTitles[i]:"كل الإعدادات",Owner=this,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,ShowInTaskbar=false,FlowDirection=FlowDirection.RightToLeft,
             SizeToContent=SizeToContent.Height,Width=Math.Min(560,ActualWidth*.94),MinWidth=300,
             MaxHeight=SystemParameters.WorkArea.Height*.9};
@@ -246,7 +246,7 @@ public partial class MainWindow
         if(details.Trust==null && details.TrustBeforeCompression>0)
             content.Children.Add(Text("من الإعدادات · أمانات الرواتب قبل الضغط   "+BackupSize(details.TrustBeforeCompression),13));
         content.Children.Add(Text("يُنقل ملف النسخة عند الحفظ. يُنشأ فهرس البحث محلياً عند فتح النسخة.",13));
-        var dialog=new Window{Title="تفصيل المساحة",Owner=owner,FlowDirection=FlowDirection.RightToLeft,
+        var dialog=new ActionWindow{Title="تفصيل المساحة",Owner=owner,FlowDirection=FlowDirection.RightToLeft,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,SizeToContent=SizeToContent.Height,
             Width=Math.Min(580,Math.Min(ActualWidth-24,SystemParameters.WorkArea.Width)),MinWidth=300,MinHeight=180};
         var close=ButtonFor("إغلاق",()=>dialog.Close(),FluentIcons.Dismiss);close.IsCancel=true;

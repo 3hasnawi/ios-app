@@ -12,32 +12,10 @@ internal static class FlyoutChecks
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(ScreenPoint point);
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hwnd,int message,IntPtr wParam,IntPtr lParam);
 
-    [StructLayout(LayoutKind.Sequential)] struct Rect { public int Left, Top, Right, Bottom; }
-    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out Rect bounds);
-    [DllImport("user32.dll")] static extern int GetWindowRgn(IntPtr hwnd, IntPtr region);
-    [DllImport("gdi32.dll")] static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
-    [DllImport("gdi32.dll")] static extern bool PtInRegion(IntPtr region, int x, int y);
-    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr region);
-
-    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
-
     static void CheckOutline(Window window) {
-        var hwnd = new WindowInteropHelper(window).Handle;
-        Check(GetWindowRect(hwnd, out var bounds), "Missing flyout bounds");
-        Check(DwmGetWindowAttribute(hwnd, 1, out int nativeFrame, sizeof(int)) == 0 && nativeFrame == 0,
-            "DWM still draws a rectangular frame outside the flyout");
-        Check(window.Template.FindName("FlyoutEdge", window) is Border edge && !edge.IsHitTestVisible &&
-              edge.CornerRadius.Equals(window.FindResource("DeskWindowRadius")), "Missing rounded client edge");
-        var region = CreateRectRgn(0, 0, 0, 0);
-        try {
-            Check(GetWindowRgn(hwnd, region) == 3, "Expected a non-rectangular native window");
-            int w = bounds.Right - bounds.Left, h = bounds.Bottom - bounds.Top;
-            foreach (var x in new[] { 1, w - 2 })
-                foreach (var y in new[] { 1, h - 2 })
-                    Check(!PtInRegion(region, x, y), "Opaque outer corner");
-            Check(PtInRegion(region, 1, h/2) && PtInRegion(region, w-2, h/2) &&
-                  PtInRegion(region, w/2, 1) && PtInRegion(region, w/2, h-2), "Outline did not fit window");
-        } finally { DeleteObject(region); }
+        Check(window is ActionWindow && window.AllowsTransparency && window.Background==Brushes.Transparent,
+            "Flyout host is opaque");
+        FlyoutPreview.Verify(window);
     }
 
     static void Check(bool value,string message) { if(!value)throw new InvalidOperationException(message); }
@@ -65,7 +43,7 @@ internal static class FlyoutChecks
                     $"Expected {name} {weight}, got {glyphs.FontUri} {glyphs.Weight} ({string.Join(", ",glyphs.FamilyNames.Values)})");
             }
         }
-        Window Make(Window parent,int w,int h) => new(){Owner=parent,Title="اختيار",Width=w,Height=h,
+        Window Make(Window parent,int w,int h) => new ActionWindow{Owner=parent,Title="اختيار",Width=w,Height=h,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,Content=new ComboBox{ItemsSource=new[]{"أ","ب"},SelectedIndex=0}};
         void Outside(){
             var point=owner.PointToScreen(new Point(50,85));
@@ -100,6 +78,26 @@ internal static class FlyoutChecks
         Check(input.Text=="قيد تجريبي" && owner.IsEnabled,"Owner state was not restored");
         var modeless=Make(owner,320,170);modeless.ResizeMode=ResizeMode.NoResize;modeless.Show();Drain();CheckOutline(modeless);Outside();Check(!modeless.IsVisible,"Modeless flyout remained open");
         owner.Close();
+        var folder=System.IO.Directory.CreateTempSubdirectory("mahasibi-flyout");
+        var main=new MainWindow(new AnbarPayroll.Store(folder.FullName));
+        try{
+            main.Show();Drain();
+            var account=new SalaryDesktop.Core.ExecutionAccount("جهة تجريبية","IQ00TEST000000000000000","فرع تجريبي","TESTIQ00","");
+            foreach(string theme in new[]{"light","dark"}){
+                new Appearance(Theme:theme).Apply();
+                main.Dispatcher.InvokeAsync(()=>{
+                    var dialog=main.OwnedWindows.OfType<ActionWindow>().Single(w=>w.IsVisible);
+                    try{
+                        Check(dialog.Title=="تعديل الحساب" && dialog.SizeToContent==SizeToContent.WidthAndHeight,"Unexpected account dialog");
+                        CheckOutline(dialog);
+                        FlyoutPreview.Verify(dialog,"account-"+theme+".png");
+                    }catch(Exception ex){failure=ex;}
+                    finally{dialog.Close();}
+                },DispatcherPriority.ApplicationIdle);
+                main.EditDirectoryAccount(null,account);
+                if(failure!=null)throw failure;
+            }
+        }finally{main.Close();folder.Delete(true);}
         Console.WriteLine("PASS modal, modeless, nested report, dropdown, busy work and original owner");
     }
 }

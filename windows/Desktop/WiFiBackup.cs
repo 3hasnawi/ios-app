@@ -48,7 +48,7 @@ public partial class MainWindow
         var addresses=WiFiAddresses().ToArray();
         if(addresses.Length==0){quickWindow?.Close();DeskMessage.Show(this,"اربط الحاسبة والآيفون بنفس الراوتر باستخدام الواي فاي أو الكيبل.","عبر الواي فاي");return;}
         var panel=Column();
-        var window=quickWindow ?? new Window{Owner=this,Title=send?"رفع نسخة عبر الواي فاي":"استيراد نسخة عبر الواي فاي",Content=Box(panel),
+        var window=quickWindow ?? new ActionWindow{Owner=this,Title=send?"رفع نسخة عبر الواي فاي":"استيراد نسخة عبر الواي فاي",Content=Box(panel),
             FlowDirection=FlowDirection.RightToLeft,WindowStartupLocation=WindowStartupLocation.CenterOwner,
             Width=470,SizeToContent=SizeToContent.Height,MaxHeight=SystemParameters.WorkArea.Height};
         wifiDialog=window;

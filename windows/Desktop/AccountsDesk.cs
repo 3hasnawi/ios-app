@@ -71,9 +71,9 @@ public partial class MainWindow
         }catch(Exception ex){if(CanvasArea.Children.Contains(host)){host.Children.Clear();host.Children.Add(Text(ex.Message));}}
     }
 
-    A.ExecutionAccount? EditDirectoryAccount(A.BackupSnapshot? snapshot,A.ExecutionAccount? original)
+    internal A.ExecutionAccount? EditDirectoryAccount(A.BackupSnapshot? snapshot,A.ExecutionAccount? original)
     {
-        var dialog=new Window{Title=original==null?"إضافة حساب":"تعديل الحساب",Owner=this,SizeToContent=SizeToContent.WidthAndHeight,
+        var dialog=new ActionWindow{Title=original==null?"إضافة حساب":"تعديل الحساب",Owner=this,SizeToContent=SizeToContent.WidthAndHeight,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,FlowDirection=FlowDirection.RightToLeft};
         var entity=new TextBox{Text=original?.Entity??""};
         var branch=new TextBox{Text=original?.Branch??""};

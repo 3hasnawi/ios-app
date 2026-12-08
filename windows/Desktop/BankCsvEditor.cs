@@ -37,7 +37,7 @@ public partial class MainWindow
             .Select(item => new CsvEditRow(item.index, item.payment)).ToArray();
         if (entries.Length == 0) return null;
 
-        var window = new Window {
+        var window = new ActionWindow {
             Owner = this, Title = bank.Bank + " · " + bank.Code, FlowDirection = FlowDirection.RightToLeft,
             Width = Math.Min(1080, SystemParameters.WorkArea.Width * .94),
             Height = Math.Min(530, SystemParameters.WorkArea.Height * .86), WindowStartupLocation = WindowStartupLocation.CenterOwner

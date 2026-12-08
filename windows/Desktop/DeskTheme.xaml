@@ -73,22 +73,23 @@
       <Trigger Property="ResizeMode" Value="CanMinimize"><Setter Property="WindowChrome.WindowChrome" Value="{StaticResource DeskFixedChrome}"/></Trigger>
     </Style.Triggers>
   </Style>
-  <WindowChrome x:Key="DeskFlyoutChrome" CaptionHeight="32" GlassFrameThickness="0"
-                CornerRadius="{StaticResource DeskWindowRadius}" UseAeroCaptionButtons="False" ResizeBorderThickness="6"/>
-  <WindowChrome x:Key="DeskFlyoutFixedChrome" CaptionHeight="32" GlassFrameThickness="0"
-                CornerRadius="{StaticResource DeskWindowRadius}" UseAeroCaptionButtons="False" ResizeBorderThickness="0"/>
   <ControlTemplate x:Key="DeskFlyoutTemplate" TargetType="Window">
     <AdornerDecorator>
-      <Grid SnapsToDevicePixels="True">
-        <DockPanel Background="{TemplateBinding Background}">
-          <TextBlock DockPanel.Dock="Top" Text="{TemplateBinding Title}" Height="32" Padding="14,3,14,0"
+      <local:FlyoutSurface x:Name="FlyoutEdge" CornerRadius="{StaticResource DeskWindowRadius}"
+                           Background="{DynamicResource DeskPaper}" BorderBrush="{DynamicResource DeskLine}" BorderThickness="1">
+        <DockPanel>
+          <TextBlock x:Name="FlyoutCaption" DockPanel.Dock="Top" Text="{TemplateBinding Title}" Height="32" Padding="14,3,14,0"
                      FontSize="{DynamicResource UiFont14}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
           <ContentPresenter/>
         </DockPanel>
-        <Border x:Name="FlyoutEdge" CornerRadius="{StaticResource DeskWindowRadius}" BorderThickness="1"
-                BorderBrush="{DynamicResource DeskLine}" IsHitTestVisible="False"/>
-      </Grid>
+      </local:FlyoutSurface>
     </AdornerDecorator>
+    <ControlTemplate.Triggers>
+      <DataTrigger Binding="{Binding ShowFlyoutCaption, RelativeSource={RelativeSource TemplatedParent}}" Value="False">
+        <Setter TargetName="FlyoutCaption" Property="Visibility" Value="Collapsed"/>
+      </DataTrigger>
+      <Trigger Property="WindowState" Value="Maximized"><Setter TargetName="FlyoutEdge" Property="CornerRadius" Value="0"/></Trigger>
+    </ControlTemplate.Triggers>
   </ControlTemplate>
   <CornerRadius x:Key="GlassButtonRadius">10</CornerRadius>
   <LinearGradientBrush x:Key="GlassSheen" StartPoint="0,0" EndPoint="1,1">

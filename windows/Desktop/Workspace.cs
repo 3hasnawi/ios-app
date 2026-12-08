@@ -125,7 +125,7 @@ public partial class MainWindow
         => ConfirmFormFor(this,title,accept,fields);
     bool ConfirmFormFor(Window owner,string title,string accept,params FrameworkElement[] fields)
     {
-        var dialog=new Window{Title=title,Owner=owner,MaxHeight=SystemParameters.WorkArea.Height*.9,SizeToContent=SizeToContent.WidthAndHeight,WindowStartupLocation=WindowStartupLocation.CenterOwner,FlowDirection=FlowDirection.RightToLeft};
+        var dialog=new ActionWindow{Title=title,Owner=owner,MaxHeight=SystemParameters.WorkArea.Height*.9,SizeToContent=SizeToContent.WidthAndHeight,WindowStartupLocation=WindowStartupLocation.CenterOwner,FlowDirection=FlowDirection.RightToLeft};
         var stack=Column(Text(title,19,true));foreach(var f in fields)stack.Children.Add(f);
         stack.Children.Add(Bar(ButtonFor(accept,()=>dialog.DialogResult=true,FluentIcons.Checkmark,true),ButtonFor("إلغاء",()=>dialog.DialogResult=false)));
         dialog.Content=new ScrollViewer{Content=Box(stack),HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};return dialog.ShowDialog()==true;

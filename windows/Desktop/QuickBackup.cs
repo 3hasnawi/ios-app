@@ -30,12 +30,12 @@ public partial class MainWindow
 
     void ShowQuickBackup(Window owner)
     {
-        var window = new Window
+        var window = new ActionWindow
         {
             Owner = owner, Title = "رفع نسخة", Width = 296, SizeToContent = SizeToContent.Height,
-            Style = (Style)FindResource("DeskBaseWindow"), WindowStyle = WindowStyle.None,
-            ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, AllowsTransparency = true,
-            Background = Brushes.Transparent, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            ShowFlyoutCaption = false,
+            ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
             UseLayoutRounding = true
         };
         var title = Text("رفع نسخة", 14, true);
@@ -45,10 +45,8 @@ public partial class MainWindow
         choices.ColumnDefinitions.Add(new ColumnDefinition());
         choices.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
         choices.ColumnDefinitions.Add(new ColumnDefinition());
-        var body = Box(Column(title, choices));
-        body.Margin = new Thickness(0);
-        body.SetResourceReference(Border.CornerRadiusProperty, "DeskWindowRadius");
-        body.Padding = new Thickness(16, 9, 16, 14);
+        var body = Column(title, choices);
+        body.Margin = new Thickness(16, 9, 16, 14);
         window.Content = body;
         bool choosing = true;
         var cloud = MakeButton("ون درايف", FluentIcons.Cloud, 0);

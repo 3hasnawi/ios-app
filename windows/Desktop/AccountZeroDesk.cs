@@ -36,7 +36,7 @@ public partial class MainWindow
 
     (AccountZeroForm Document,A.BackupSnapshot Source)? EditAccountZero(Window owner,AccountZeroForm document,A.BackupSnapshot? source)
     {
-        var dialog=new Window{Title="تعديل تصفير حساب",Owner=owner,Width=Math.Min(760,SystemParameters.WorkArea.Width*.94),
+        var dialog=new ActionWindow{Title="تعديل تصفير حساب",Owner=owner,Width=Math.Min(760,SystemParameters.WorkArea.Width*.94),
             Height=Math.Min(690,SystemParameters.WorkArea.Height*.9),WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var layout=new DockPanel{Margin=new Thickness(12)};
         var title=new TextBox();

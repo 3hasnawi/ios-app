@@ -34,6 +34,13 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - run: dotnet run --project windows/DocumentChecks -- --flyouts
+        env:
+          FLYOUT_PREVIEWS: ${{ runner.temp }}/flyout-previews
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-flyout-previews
+          path: ${{ runner.temp }}/flyout-previews/*.png
+          if-no-files-found: error
   desktop:
     if: inputs.flyouts_only != true
     runs-on: windows-latest

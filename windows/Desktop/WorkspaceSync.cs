@@ -75,7 +75,7 @@ public partial class MainWindow
         DockPanel.SetDock(header,Dock.Top);
         layout.Children.Add(header);
         layout.Children.Add(new ScrollViewer{Content=syncPanel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
-        syncDialog=new Window{Owner=this,Title=upload?"رفع نسخة · OneDrive":"استيراد نسخة · OneDrive",FlowDirection=FlowDirection.RightToLeft,
+        syncDialog=new ActionWindow{Owner=this,Title=upload?"رفع نسخة · OneDrive":"استيراد نسخة · OneDrive",FlowDirection=FlowDirection.RightToLeft,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,Width=480,SizeToContent=SizeToContent.Height,MaxHeight=460,Content=layout};
         syncDialog.PreviewKeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.Escape)syncDialog.Close();};
         ShowSyncProgress();

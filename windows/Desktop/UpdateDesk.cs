@@ -51,7 +51,7 @@ public partial class MainWindow
     void ShowUpdate(WindowsRelease release,Window? owner=null)
     {
         using var cancel=CancellationTokenSource.CreateLinkedTokenSource(updateLifetime.Token);
-        var dialog=new Window{Owner=owner??this,Title="تحديث محاسبي",Width=490,Height=370,MinWidth=320,MinHeight=230,WindowStartupLocation=WindowStartupLocation.CenterOwner,FlowDirection=FlowDirection.RightToLeft};
+        var dialog=new ActionWindow{Owner=owner??this,Title="تحديث محاسبي",Width=490,Height=370,MinWidth=320,MinHeight=230,WindowStartupLocation=WindowStartupLocation.CenterOwner,FlowDirection=FlowDirection.RightToLeft};
         var notes=Text(release.Notes.Trim(),15);var status=Text("احفظ تعديلاتك قبل التثبيت. سيُغلق التطبيق بعد اكتمال التنزيل.",14);
         var progress=new ProgressBar{Minimum=0,Maximum=100,Height=8,Visibility=Visibility.Collapsed,Margin=new Thickness(2,8,2,8)};
         var install=ButtonFor("تنزيل وتثبيت",()=>{},FluentIcons.ArrowDownload,true);var back=ButtonFor("لاحقاً",dialog.Close);

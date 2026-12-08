@@ -11,7 +11,7 @@ using A=SalaryDesktop.Core;
 
 namespace AnbarPayroll.Desktop;
 
-internal sealed class LetterWindow:Window
+internal sealed class LetterWindow:ActionWindow
 {
     readonly A.LetterTemplate initial;
     readonly Dictionary<string,TextBox> fields=new();
@@ -41,7 +41,6 @@ internal sealed class LetterWindow:Window
     public A.LetterTemplate? Result {get;private set;}
 
     public LetterWindow(A.LetterTemplate template,string kind,A.BackupSnapshot snapshot,bool accountEnabled,Action<A.LetterTemplate> validate,Func<A.LetterTemplate,byte[]> preview){
-        SetResourceReference(StyleProperty,typeof(Window));
         error.SetResourceReference(TextBlock.ForegroundProperty,"SystemFillColorCriticalBrush");
         render=preview;initial=template;sizes=new(template.FontSizes??[]);Title="قالب الكتاب";Width=Math.Min(1240,SystemParameters.WorkArea.Width);Height=Math.Min(860,SystemParameters.WorkArea.Height);MinHeight=450;MinWidth=Math.Min(740,SystemParameters.WorkArea.Width);WindowStartupLocation=WindowStartupLocation.CenterOwner;FlowDirection=FlowDirection.RightToLeft;
         var workspace=new Grid{FlowDirection=FlowDirection.LeftToRight};

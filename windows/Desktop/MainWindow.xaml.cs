@@ -404,7 +404,7 @@ public partial class MainWindow : Window
     void EditPins()
     {
         var pending=pins.ToList();var body=new StackPanel{Margin=new Thickness(15)};
-        var dialog=new Window{Owner=this,Title="تخصيص كشوفي المثبتة",Content=new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto},SizeToContent=SizeToContent.WidthAndHeight,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var dialog=new ActionWindow{Owner=this,Title="تخصيص كشوفي المثبتة",Content=new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto},SizeToContent=SizeToContent.WidthAndHeight,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         void Draw(){body.Children.Clear();foreach(var name in pending.Concat(Cards.Select(c=>c.Name).Except(pending)).ToArray()){
             var check=new CheckBox{Content=name,IsChecked=pending.Contains(name),Width=200,VerticalAlignment=VerticalAlignment.Center};
             check.Click+=(_,_)=>{if(check.IsChecked==true)pending.Add(name);else pending.Remove(name);Draw();};
@@ -598,6 +598,11 @@ public partial class MainWindow : Window
         }
         static void CheckFrame(Window window){
             window.ApplyTemplate();
+            if(window is ActionWindow){
+                if(!window.AllowsTransparency || window.Template.FindName("FlyoutEdge",window) is not FlyoutSurface)
+                    throw new InvalidDataException("إطار النافذة العائمة غير مكتمل: "+window.Title);
+                return;
+            }
             var chrome=System.Windows.Shell.WindowChrome.GetWindowChrome(window);
             bool fullFrame=window is MainWindow or ReportWindow;
             if(chrome==null || chrome.CornerRadius!=(CornerRadius)window.FindResource("DeskWindowRadius") ||

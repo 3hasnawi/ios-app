@@ -30,7 +30,7 @@ public partial class MainWindow
             if(!owner.IsVisible || store.Active!=revision)return;
             var previous=batch.People.FirstOrDefault(p=>p.Iban==candidate.Iban);
             var value=new TextBox{Text=previous?.Amount.ToString()??""};
-            var dialog=new Window{Owner=owner,Title="مبلغ الإعادة",Width=440,SizeToContent=SizeToContent.Height,
+            var dialog=new ActionWindow{Owner=owner,Title="مبلغ الإعادة",Width=440,SizeToContent=SizeToContent.Height,
                 WindowStartupLocation=WindowStartupLocation.CenterOwner,FlowDirection=FlowDirection.RightToLeft};
             bool saving=false;
             var note=Text(A.TransferPreparation.ValidSwift(candidate.Bic)&&candidate.Bic.StartsWith(candidate.Iban.Substring(4,4)+"IQ") ? "" : "راجع عمود الرفرنس في الرواتب قبل إصدار ملفات المصرف.",14);

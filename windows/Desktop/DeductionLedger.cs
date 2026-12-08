@@ -307,7 +307,7 @@ public partial class MainWindow
         var entities=Choices(records.Select(r=>r.Agency).Distinct());
         entities.SelectedItem=row.Agency;
         var refs=Choices([]);var start=Choices([]);var end=Choices([]);
-        var dialog=new Window{Owner=owner??this,Title="كشف استقطاع منتسب",FlowDirection=FlowDirection.RightToLeft,Width=410,Height=410,
+        var dialog=new ActionWindow{Owner=owner??this,Title="كشف استقطاع منتسب",FlowDirection=FlowDirection.RightToLeft,Width=410,Height=410,
             ResizeMode=ResizeMode.NoResize,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var balance=Text("",21,true);
         balance.SetResourceReference(ForegroundProperty,"DeskBrandText");

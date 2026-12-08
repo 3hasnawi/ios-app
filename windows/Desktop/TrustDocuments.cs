@@ -42,7 +42,7 @@ public partial class MainWindow
         public string Payment { get; set; }="";
     }
     void TrustDetails(A.BackupSnapshot source,string key,string name,Action<A.BackupSnapshot> refreshed){
-        var dialog=new Window{Title="أمانات المنتسب · "+name,Owner=this,WindowStartupLocation=WindowStartupLocation.CenterOwner,
+        var dialog=new ActionWindow{Title="أمانات المنتسب · "+name,Owner=this,WindowStartupLocation=WindowStartupLocation.CenterOwner,
             Width=Math.Min(1020,ActualWidth*.94),Height=Math.Min(660,ActualHeight*.9),FlowDirection=FlowDirection.RightToLeft};
         bool saving=false,changed=false;
         Dictionary<string,string>? draftAfterDelete=null;
