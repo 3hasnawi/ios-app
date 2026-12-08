@@ -575,7 +575,7 @@ extension EmployeeDeductionStatement {
         lines.append(["", "المجموع", "", incomplete ? "البيانات غير مكتملة" : ""])
         values.append(total)
         let info = [rank, person.name, workplace, entity] + references
-        var report = ReportSheet(header: info.filter { !$0.isEmpty }.joined(separator: " · "), title: "كشف استقطاعات المنتسب",
+        var report = ReportSheet(header: info.filter { !$0.isEmpty }.joined(separator: " · "), title: "كشف استقطاعات",
                                  columns: columns, rows: lines, amounts: Array(repeating: 0, count: lines.count), showTotal: false, deductionList: true)
         report.workbookNumbers = [2: values]
         return report
@@ -696,7 +696,7 @@ nonisolated enum EmployeeDeductionPDF {
                 cg.setStrokeColor(border.cgColor); cg.setLineWidth(1.3)
                 cg.move(to: CGPoint(x: header.minX, y: header.maxY)); cg.addLine(to: CGPoint(x: header.maxX, y: header.maxY)); cg.strokePath()
                 text("قيادة شرطة محافظة الأنبار / قسم الحسابات", CGRect(x: header.midX, y: header.minY, width: width / 2, height: header.height), size: 10)
-                text("كشف استقطاعات المنتسب", CGRect(x: margin, y: header.minY, width: width / 2, height: header.height), size: 14)
+                text("كشف استقطاعات", CGRect(x: margin, y: header.minY, width: width / 2, height: header.height), size: 14)
                 let labelWidth = width * 0.25
                 func info(_ label: String, _ value: String, y: CGFloat, x: CGFloat, w: CGFloat, valueSize: CGFloat = 10) {
                     let labelRect = CGRect(x: x + w - labelWidth / 2, y: y, width: labelWidth / 2, height: 25)

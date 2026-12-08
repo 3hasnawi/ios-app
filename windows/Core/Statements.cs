@@ -180,7 +180,7 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
         if(Person==""){foreach(var s in Sheets){b.Append("<section>");Table(s,true);b.Append("</section>");}}
         else for(int i=0;i<Sheets.Count;i+=4){
             var years=Sheets.Skip(i).Take(4).ToList();
-            b.Append("<section class='employee'><header><b>قيادة شرطة محافظة الأنبار / قسم الحسابات</b><h1>كشف استقطاعات المنتسب</h1></header>");
+            b.Append("<section class='employee'><header><b>قيادة شرطة محافظة الأنبار / قسم الحسابات</b><h1>كشف استقطاعات</h1></header>");
             b.Append($"<table class='identity'><colgroup><col style='width:14%'><col style='width:19%'><col style='width:16%'><col></colgroup><tr><th>الاسم الكامل</th><td colspan='3'>{Display(Person)}</td></tr><tr><th>الرتبة</th><td>{Display(Rank)}</td><th>جهة الاستقطاع</th><td>{Display(Agency)}</td></tr><tr><th>عدد الأشهر</th><td>{PaidMonths}</td><th>رقم وتاريخ الإضبارة</th><td>{Display(Reference)}</td></tr></table>");
             b.Append("<table class='ledger'><colgroup><col style='width:17%'>");
             foreach(var year in years)b.Append("<col>");
