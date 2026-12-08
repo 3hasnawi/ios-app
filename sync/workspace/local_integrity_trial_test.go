@@ -136,3 +136,42 @@ func TestTrialDamagedAncestorPreservesBothEdits(t *testing.T) {
 		t.Fatal("lost an independent edit", rows)
 	}
 }
+
+// ملف قديم سليم قد يخلو من حساب أضيف لاحقًا، رغم أن بصمة الملف نفسه صحيحة.
+func TestTrialOlderValidExportOfferedByChangedDevice(t *testing.T) {
+	cloud := &mockDrive{blobs: map[string][]byte{}}
+	older := fixture(t, map[string]string{"first": "10"})
+	full := fixture(t, map[string]string{"first": "10", "second": "20"})
+	r := Request{Dir: t.TempDir(), Token: "test", Stamp: "current", Local: full}
+	syncTest(t, cloud, r, "")
+	state := filepath.Join(r.Dir, "checkpoint.json")
+	before, err := os.ReadFile(state)
+	must(err)
+	head := cloud.hash
+	r.Stamp, r.Action, r.Local = "modified", "prepare", older
+	r.Automatic = true
+	if publicationError(func() { runWith(r, cloud.open) }) == nil {
+		t.Fatal("automatic publication unexpectedly enabled")
+	}
+	r.Automatic = false
+	candidate := runWith(r, cloud.open)
+	if candidate.Status != "ready" || len(candidate.Conflicts) != 0 {
+		t.Fatal("unexpected manual deletion policy", candidate)
+	}
+	z, err := zip.OpenReader(candidate.File)
+	must(err)
+	defer z.Close()
+	rows := 0
+	readLines(&z.Reader, "accounts.jsonl", func(row Object) {
+		if str(row, "entity") != "first" || str(row, "iban") != "10" {
+			t.Fatal(row)
+		}
+		rows++
+	})
+	after, err := os.ReadFile(state)
+	must(err)
+	if rows != 1 || !bytes.Equal(before, after) || head != cloud.hash {
+		t.Fatal("incorrect candidate or changes during preparation")
+	}
+	t.Log("manual preparation accepted a valid older export with 1 of 2 accounts; automated request refused; local checkpoint and remote head still intact")
+}

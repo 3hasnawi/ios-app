@@ -28,7 +28,7 @@ jobs:
           PAYROLL_BACKUP_TRIAL: '1'
         run: go test -v -count=1 -run '^TestTrialIncrementalPublicationGuards$'
       - name: Exercise stale writers, corruption, and recovery across repeated schedules
-        run: go test -race -count=20 -shuffle=on -run '^(TestTrialChangedCandidateAcrossRestart|TestTrialCorruptCachedHead|TestTrialFailedClaimCannotAck|TestTrialDamagedAncestorPreservesBothEdits|TestVerifiedTrialFailureAndRecovery|TestVerifiedTrialQuotaAuthAndLostResponse|TestVerifiedTrialIndependentRecovery|TestVerifiedTrialStagedBlockDuringFullCleanup|TestVerifiedTrialRepeatedOfflineWriters|TestSimultaneousManualSyncRetainsBothEdits|TestThreeDevicesOfflineMergeAndAccountConflict|TestManualSyncInterruptedUploadAndAcknowledgement|TestHistoryRestoreSafetyOfflineReviewAndUndo|TestThrottleStopsRequestsUntilServerDeadline)$'
+        run: go test -race -count=20 -shuffle=on -run '^(TestTrialChangedCandidateAcrossRestart|TestTrialCorruptCachedHead|TestTrialFailedClaimCannotAck|TestTrialDamagedAncestorPreservesBothEdits|TestTrialOlderValidExportOfferedByChangedDevice|TestVerifiedTrialFailureAndRecovery|TestVerifiedTrialQuotaAuthAndLostResponse|TestVerifiedTrialIndependentRecovery|TestVerifiedTrialStagedBlockDuringFullCleanup|TestVerifiedTrialRepeatedOfflineWriters|TestSimultaneousManualSyncRetainsBothEdits|TestThreeDevicesOfflineMergeAndAccountConflict|TestManualSyncInterruptedUploadAndAcknowledgement|TestHistoryRestoreSafetyOfflineReviewAndUndo|TestThrottleStopsRequestsUntilServerDeadline)$'
       - name: Restore 1.2 million synthetic accounting records and over 1 GB of scans
         env:
           PAYROLL_GIGABYTE_TRIAL: '1'
