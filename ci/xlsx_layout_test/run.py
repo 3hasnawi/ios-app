@@ -29,6 +29,7 @@ struct ReportSheet {
     var fitMonthlyTrustRows = false
     var auditLayout = false
     var deductionList = false
+    var highlightLastRow = false
     var executionHeading: (title: String, month: String, count: Int)?
     var workbookNumbers: [Int: [Double?]] = [:]
     var wholeDinarWorkbookNumbers = false
