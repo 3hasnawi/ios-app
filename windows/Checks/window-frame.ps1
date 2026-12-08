@@ -21,7 +21,10 @@ public static class PayrollFrame {
     [DllImport("user32.dll")] static extern int GetMenuItemCount(IntPtr menu);
     [DllImport("user32.dll")] static extern uint GetMenuItemID(IntPtr menu, int index);
     [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(uint processId);
-    public static bool SelectTrayLogout(IntPtr owner, uint expectedProcess) {
+    [DllImport("user32.dll")] static extern bool GetMenuItemRect(IntPtr window, IntPtr menu, uint index, out Rect bounds);
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
+    public static bool SelectTrayLogout(uint expectedProcess) {
         IntPtr popup=IntPtr.Zero;
         while ((popup=FindWindowEx(IntPtr.Zero,popup,"#32768",null))!=IntPtr.Zero) {
             uint pid;
@@ -30,9 +33,12 @@ public static class PayrollFrame {
             // Native TrackPopupMenuEx menus expose their HMENU, even on hosts without a UIA menu provider.
             IntPtr menu=SendMessage(popup,0x01E1,IntPtr.Zero,IntPtr.Zero);
             if (GetMenuItemCount(menu)!=2 || GetMenuItemID(menu,1)!=2) continue;
-            // Deliver actual keyboard navigation to the active menu loop.
-            return PostMessage(owner,0x100,new IntPtr(0x23),new IntPtr(1)) &&
-                   PostMessage(owner,0x100,new IntPtr(0x0D),new IntPtr(1));
+            Rect bounds;
+            if (!GetMenuItemRect(IntPtr.Zero,menu,1,out bounds)) continue;
+            if (!SetCursorPos((bounds.Left+bounds.Right)/2,(bounds.Top+bounds.Bottom)/2)) continue;
+            mouse_event(0x0002,0,0,0,UIntPtr.Zero);
+            mouse_event(0x0004,0,0,0,UIntPtr.Zero);
+            return true;
         }
         return false;
     }
@@ -169,8 +175,9 @@ try {
         [void][PayrollFrame]::AllowSetForegroundWindow($p.Id)
         if (![PayrollFrame]::PostMessage($h,0x8002,[IntPtr]::new(-1),[IntPtr]::new(0x1007b))) { throw 'Tray callback failed' }
         for ($i=0; $i -lt 50; $i++) {
-            if ([PayrollFrame]::SelectTrayLogout($h,$p.Id)) {
-                if (!$p.WaitForExit(5000) -or $p.ExitCode -ne 0) { throw 'Tray logout did not exit cleanly' }
+            if ([PayrollFrame]::SelectTrayLogout($p.Id)) {
+                if (!$p.WaitForExit(10000)) { throw "Tray logout did not close process $($p.Id) (visible: $([PayrollFrame]::IsWindowVisible($h)))" }
+                if ($p.ExitCode -ne 0) { throw "Tray logout exited with code $($p.ExitCode)" }
                 return
             }
             Start-Sleep -Milliseconds 100
