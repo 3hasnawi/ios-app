@@ -18,9 +18,15 @@ internal static class FlyoutChecks
     [DllImport("gdi32.dll")] static extern bool PtInRegion(IntPtr region, int x, int y);
     [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr region);
 
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
+
     static void CheckOutline(Window window) {
         var hwnd = new WindowInteropHelper(window).Handle;
         Check(GetWindowRect(hwnd, out var bounds), "Missing flyout bounds");
+        Check(DwmGetWindowAttribute(hwnd, 1, out int nativeFrame, sizeof(int)) == 0 && nativeFrame == 0,
+            "DWM still draws a rectangular frame outside the flyout");
+        Check(window.Template.FindName("FlyoutEdge", window) is Border edge && !edge.IsHitTestVisible &&
+              edge.CornerRadius.Equals(window.FindResource("DeskWindowRadius")), "Missing rounded client edge");
         var region = CreateRectRgn(0, 0, 0, 0);
         try {
             Check(GetWindowRgn(hwnd, region) == 3, "Expected a non-rectangular native window");

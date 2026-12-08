@@ -195,7 +195,7 @@ jobs:
 
   release-windows:
     if: inputs.flyouts_only != true && inputs.publish_installer && github.ref == 'refs/heads/main'
-    needs: [desktop, apple-readback]
+    needs: [desktop, apple-readback, flyouts]
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -83,6 +83,7 @@ internal sealed class ActionFlyout
             double diameter = 2 * ((CornerRadius)window.FindResource("DeskWindowRadius")).TopLeft;
             int width = bounds.Right - bounds.Left, height = bounds.Bottom - bounds.Top;
             if (width <= 0 || height <= 0) return;
+            InterfaceMotion.HideNativeFlyoutFrame(handle);
             var region = CreateRoundRectRgn(0, 0, width + 1, height + 1,
                 (int)Math.Round(diameter * dpi.DpiScaleX), (int)Math.Round(diameter * dpi.DpiScaleY));
             // Windows takes ownership of the region on success.

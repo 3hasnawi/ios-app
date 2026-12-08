@@ -80,12 +80,15 @@
                 CornerRadius="{StaticResource DeskWindowRadius}" UseAeroCaptionButtons="False" ResizeBorderThickness="0"/>
   <ControlTemplate x:Key="DeskFlyoutTemplate" TargetType="Window">
     <AdornerDecorator>
-      <!-- ActionFlyout rounds the native window, including the caption and the content. -->
-      <DockPanel Background="{TemplateBinding Background}">
-        <TextBlock DockPanel.Dock="Top" Text="{TemplateBinding Title}" Height="32" Padding="14,3,14,0"
-                   FontSize="{DynamicResource UiFont14}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-        <ContentPresenter/>
-      </DockPanel>
+      <Grid SnapsToDevicePixels="True">
+        <DockPanel Background="{TemplateBinding Background}">
+          <TextBlock DockPanel.Dock="Top" Text="{TemplateBinding Title}" Height="32" Padding="14,3,14,0"
+                     FontSize="{DynamicResource UiFont14}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+          <ContentPresenter/>
+        </DockPanel>
+        <Border x:Name="FlyoutEdge" CornerRadius="{StaticResource DeskWindowRadius}" BorderThickness="1"
+                BorderBrush="{DynamicResource DeskLine}" IsHitTestVisible="False"/>
+      </Grid>
     </AdornerDecorator>
   </ControlTemplate>
   <CornerRadius x:Key="GlassButtonRadius">10</CornerRadius>

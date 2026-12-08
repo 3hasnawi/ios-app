@@ -99,6 +99,16 @@ public static class InterfaceMotion
         DwmSetWindowAttribute(handle, 33, ref corners, sizeof(int));
     }
 
+    internal static void HideNativeFlyoutFrame(IntPtr handle)
+    {
+        // WindowChrome still provides hit testing. Only the client draws the visible edge.
+        const int nonClientRenderingPolicy = 2, borderColor = 34;
+        int disabled = 1;  // DWMNCRP_DISABLED
+        int noColor = unchecked((int)0xFFFFFFFE);  // DWMWA_COLOR_NONE
+        DwmSetWindowAttribute(handle, borderColor, ref noColor, sizeof(int));
+        DwmSetWindowAttribute(handle, nonClientRenderingPolicy, ref disabled, sizeof(int));
+    }
+
     [DllImport("dwmapi.dll")]
     static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 }
