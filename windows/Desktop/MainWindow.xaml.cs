@@ -585,9 +585,10 @@ public partial class MainWindow : Window
         static void CheckFrame(Window window){
             window.ApplyTemplate();
             var chrome=System.Windows.Shell.WindowChrome.GetWindowChrome(window);
+            bool fullFrame=window is MainWindow or ReportWindow;
             if(chrome==null || chrome.CornerRadius!=(CornerRadius)window.FindResource("DeskWindowRadius") ||
-                chrome.UseAeroCaptionButtons || chrome.CaptionHeight!=(window is MainWindow?46:32) ||
-                (window is not MainWindow && window.Template.FindName("DialogCaption",window) is CaptionControls))
+                chrome.UseAeroCaptionButtons || chrome.CaptionHeight!=(fullFrame?46:32) ||
+                (window is not MainWindow && (window.Template.FindName("DialogCaption",window) is CaptionControls)!=fullFrame))
                 throw new InvalidDataException("لم يظهر إطار التطبيق الموحّد في نافذة "+window.Title);
         }
         CheckFrame(this);
@@ -657,10 +658,18 @@ public partial class MainWindow : Window
                     await Dispatcher.InvokeAsync(()=>preview.Activate(),DispatcherPriority.ApplicationIdle);
                     CheckNativePreview(preview,expectExcel,editEnabled,expectNoteEditor);
                     capture?.Invoke(preview);
-                    var escape=new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(preview)!,Environment.TickCount,Key.Escape){RoutedEvent=Keyboard.KeyDownEvent};
-                    preview.RaiseEvent(escape);
+                    if(preview.Owner?.Owner!=null){
+                        var caption=(CaptionControls)preview.Template.FindName("DialogCaption",preview);
+                        var close=Controls<Button>(caption).Single(b=>AutomationProperties.GetAutomationId(b)=="FrameClose");
+                        if(!close.IsVisible || !close.IsEnabled)throw new InvalidDataException("زر إغلاق معاينة الكشف غير متاح.");
+                        close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    }else{
+                        var escape=new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(preview)!,Environment.TickCount,Key.Escape){RoutedEvent=Keyboard.KeyDownEvent};
+                        preview.RaiseEvent(escape);
+                        if(!escape.Handled)throw new InvalidDataException("تعذر إغلاق نافذة المعاينة بمفتاح Escape.");
+                    }
                     await Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
-                    if(!escape.Handled || preview.IsVisible)throw new InvalidDataException("تعذر إغلاق نافذة المعاينة بمفتاح Escape.");
+                    if(preview.IsVisible)throw new InvalidDataException("لم تُغلق نافذة معاينة الكشف.");
                     finished.TrySetResult(true);
                 }catch(Exception ex){finished.TrySetException(ex);}
                 finally{if(preview.IsVisible)preview.Close();}

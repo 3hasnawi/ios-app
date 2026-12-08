@@ -29,7 +29,7 @@ internal sealed class ActionFlyout
 
     internal static void Attach(Window window)
     {
-        if (window.Owner == null || window is MainWindow || window.GetValue(InstanceProperty) != null ||
+        if (window.Owner == null || window is MainWindow or ReportWindow || window.GetValue(InstanceProperty) != null ||
             Application.Current is App app && app.DeviceLock?.IsPrompt(window) == true) return;
         window.SetValue(InstanceProperty, new ActionFlyout(window));
     }
