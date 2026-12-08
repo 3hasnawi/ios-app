@@ -29,7 +29,7 @@ public partial class MainWindow
         var plus=ArchiveIconButton(FluentIcons.Add,"إضافة صفحة");
         plus.HorizontalAlignment=HorizontalAlignment.Center;
         plus.IsEnabled=false;
-        var view=new ScrollViewer{Content=Column(rows,plus),MaxHeight=375,AllowDrop=true,
+        var view=new ScrollViewer{Content=Column(rows,plus),MaxHeight=375,
             VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
         byte[]? currentPdf=null;
         var lifetime=new CancellationTokenSource();

@@ -450,17 +450,27 @@ public partial class MainWindow : Window
         var add=ButtonFor("إضافة كتاب",()=>Guard(ImportSigned),FluentIcons.Add,true);
         add.ToolTip="اختر ملف PDF أو صور JPG لكتاب واحد، أو اسحبها إلى الأرشيف.";
         add.IsEnabled=store.Active!=null && months.Count>0;
+        bool dropPending=false;
         dock.AllowDrop=add.IsEnabled;
         dock.PreviewDragOver+=(_,e)=>{
             if(!e.Data.GetDataPresent(DataFormats.FileDrop))return;
-            e.Effects=!busy && !syncing && e.Data.GetData(DataFormats.FileDrop) is string[] paths &&
+            e.Effects=!dropPending && !busy && !syncing && e.Data.GetData(DataFormats.FileDrop) is string[] paths &&
                 BookImport.Accepts(paths)?e.AllowedEffects & DragDropEffects.Copy:DragDropEffects.None;
             e.Handled=true;
         };
         dock.PreviewDrop+=(_,e)=>{
             if(e.Data.GetData(DataFormats.FileDrop) is not string[] paths)return;
             e.Handled=true;
-            if(!busy && !syncing)Guard(()=>ImportSignedFiles(paths));
+            e.Effects=DragDropEffects.None;
+            if(dropPending || busy || syncing || !e.AllowedEffects.HasFlag(DragDropEffects.Copy) || !BookImport.Accepts(paths))return;
+            e.Effects=DragDropEffects.Copy;
+            dropPending=true;
+            // Return to Explorer before opening the modal archive form.
+            Dispatcher.InvokeAsync(()=>{
+                try{
+                    if(dock.IsLoaded && store.Active==revision && !busy && !syncing)Guard(()=>ImportSignedFiles(paths));
+                }finally{dropPending=false;}
+            },DispatcherPriority.Background);
         };
         var scan=ButtonFor("مسح كتاب بالسكنر",()=>Guard(()=>{
             if(ArchiveScanner.Scan(this) is {} pdf)ArchiveSigned("كتاب موقّع",()=>pdf);

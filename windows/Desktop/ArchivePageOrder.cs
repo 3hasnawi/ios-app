@@ -15,7 +15,7 @@ public partial class MainWindow
     {
         const double rowHeight=70;
         var rows=new StackPanel();
-        var view=new ScrollViewer{Content=rows,MaxHeight=rowHeight*3.5,AllowDrop=true,
+        var view=new ScrollViewer{Content=rows,MaxHeight=rowHeight*3.5,
             CanContentScroll=false,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         var previews=new List<(string Path,Image Image)>();
         var numbers=new Dictionary<Border,TextBlock>();
@@ -59,12 +59,15 @@ public partial class MainWindow
             foreach(var (path,image) in previews){
                 if(!view.IsLoaded)break;
                 try{
-                    var bytes=await Task.Run(()=>BookImport.Thumbnail(path));
-                    using var stream=new MemoryStream(bytes);
-                    var thumb=new BitmapImage();
-                    thumb.BeginInit();thumb.CacheOption=BitmapCacheOption.OnLoad;thumb.StreamSource=stream;thumb.EndInit();
-                    thumb.Freeze();image.Source=thumb;
-                }catch(Exception ex) when(ex is IOException or InvalidDataException or UnauthorizedAccessException){
+                    var thumb=await Task.Run(()=>{
+                        using var stream=new MemoryStream(BookImport.Thumbnail(path));
+                        var bitmap=BitmapFrame.Create(stream,BitmapCreateOptions.None,BitmapCacheOption.OnLoad);
+                        bitmap.Freeze();
+                        return bitmap;
+                    });
+                    if(!view.IsLoaded)break;
+                    image.Source=thumb;
+                }catch(Exception ex){
                     image.ToolTip=ex.Message;
                 }
             }
@@ -75,7 +78,7 @@ public partial class MainWindow
 
     static void MoveArchivePage(StackPanel rows,Border row,int index,Action renumber){
         int from=rows.Children.IndexOf(row);
-        if(from==index || index<0 || index>=rows.Children.Count)return;
+        if(from<0 || from==index || index<0 || index>=rows.Children.Count)return;
         rows.Children.RemoveAt(from);
         rows.Children.Insert(index,row);
         renumber();
@@ -85,59 +88,83 @@ public partial class MainWindow
 
     static Action<Border,Button> ArchivePageDrag(ScrollViewer view,StackPanel rows,double rowHeight,Action renumber)
     {
-        Border? moving=null;
-        var marker=new Border{Height=2,CornerRadius=new CornerRadius(1),IsHitTestVisible=false};
-        marker.SetResourceReference(Border.BackgroundProperty,"AccentTextFillColorPrimaryBrush");
-        Grid.SetColumnSpan(marker,3);
-
-        int Slot(Point point)=>Math.Clamp((int)Math.Floor(point.Y/rowHeight+.5),0,rows.Children.Count);
-        void Mark(int slot){
-            bool last=slot==rows.Children.Count;
-            Grid? target=slot<0 || rows.Children.Count==0?null:(Grid)((Border)rows.Children[last?slot-1:slot]).Child;
-            if(marker.Parent!=target){
-                (marker.Parent as Grid)?.Children.Remove(marker);
-                target?.Children.Add(marker);
-            }
-            marker.VerticalAlignment=last?VerticalAlignment.Bottom:VerticalAlignment.Top;
-        }
+        Border? pressed=null;
+        Point start=default;
+        bool dragging=false;
+        var markers=new Dictionary<Border,Border>();
+        Border? visibleMarker=null;
         var scroll=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(70)};
+
+        bool Inside(Point point)=>point.X>=0 && point.X<=view.ActualWidth && point.Y>=0 && point.Y<=view.ViewportHeight;
+        int Slot()=>Math.Clamp((int)Math.Floor(Mouse.GetPosition(rows).Y/rowHeight+.5),0,rows.Children.Count);
+        void Mark(int slot){
+            Border? next=null;
+            if(slot>=0 && rows.Children.Count>0){
+                bool last=slot==rows.Children.Count;
+                next=markers[(Border)rows.Children[last?slot-1:slot]];
+                next.VerticalAlignment=last?VerticalAlignment.Bottom:VerticalAlignment.Top;
+            }
+            if(visibleMarker==next)return;
+            if(visibleMarker!=null)visibleMarker.Visibility=Visibility.Collapsed;
+            visibleMarker=next;
+            if(next!=null)next.Visibility=Visibility.Visible;
+        }
+        void End(){
+            scroll.Stop();
+            Mark(-1);
+            if(pressed!=null)pressed.Opacity=1;
+            pressed=null;
+            dragging=false;
+            if(view.IsMouseCaptured)view.ReleaseMouseCapture();
+        }
         scroll.Tick+=(_,_)=>{
             var point=Mouse.GetPosition(view);
-            if(point.X<0 || point.X>view.ActualWidth || point.Y<0 || point.Y>view.ViewportHeight)return;
+            if(!Inside(point))return;
             int step=point.Y<22?-18:point.Y>view.ViewportHeight-22?18:0;
             if(step!=0){
                 view.ScrollToVerticalOffset(view.VerticalOffset+step);
-                Mark(Slot(Mouse.GetPosition(rows)));
+                Mark(Slot());
             }
         };
-        view.PreviewDragOver+=(_,e)=>{
-            if(moving==null)return;
-            Mark(Slot(e.GetPosition(rows)));e.Effects=DragDropEffects.Move;e.Handled=true;
+        view.PreviewMouseMove+=(_,e)=>{
+            if(pressed==null)return;
+            if(e.LeftButton!=MouseButtonState.Pressed){End();return;}
+            var point=e.GetPosition(view);
+            if(!dragging){
+                if(Math.Abs(point.Y-start.Y)<SystemParameters.MinimumVerticalDragDistance)return;
+                dragging=true;
+                pressed.Opacity=SystemParameters.HighContrast?1:.75;
+                scroll.Start();
+            }
+            Mark(Inside(point)?Slot():-1);
+            e.Handled=true;
         };
-        view.DragLeave+=(_,_)=>Mark(-1);
-        view.PreviewDrop+=(_,e)=>{
-            if(moving==null)return;
-            int slot=Slot(e.GetPosition(rows));
-            int from=rows.Children.IndexOf(moving);
-            MoveArchivePage(rows,moving,slot>from?slot-1:slot,renumber);
-            e.Effects=DragDropEffects.Move;e.Handled=true;
+        view.PreviewMouseLeftButtonUp+=(_,e)=>{
+            if(pressed is not {} row)return;
+            int slot=dragging && Inside(e.GetPosition(view))?Slot():-1;
+            int from=rows.Children.IndexOf(row);
+            End();
+            if(slot>=0)MoveArchivePage(rows,row,slot>from?slot-1:slot,renumber);
+            e.Handled=true;
+        };
+        view.LostMouseCapture+=(_,e)=>{if(ReferenceEquals(e.OriginalSource,view))End();};
+        view.Unloaded+=(_,_)=>End();
+        view.PreviewKeyDown+=(_,e)=>{
+            if(pressed!=null && e.Key==Key.Escape){End();e.Handled=true;}
         };
 
         return (row,handle)=>{
-            Point start=default;
-            handle.PreviewMouseLeftButtonDown+=(_,e)=>start=e.GetPosition(view);
-            handle.PreviewMouseMove+=(_,e)=>{
-                if(moving!=null || !handle.IsMouseCaptured || e.LeftButton!=MouseButtonState.Pressed)return;
-                if(Math.Abs(e.GetPosition(view).Y-start.Y)<SystemParameters.MinimumVerticalDragDistance)return;
-                moving=row;
-                row.Opacity=SystemParameters.HighContrast?1:.75;
-                try{
-                    scroll.Start();
-                    DragDrop.DoDragDrop(handle,new DataObject("ArchiveBookPageMove",true),DragDropEffects.Move);
-                }finally{
-                    scroll.Stop();Mark(-1);row.Opacity=1;moving=null;
-                    if(handle.IsMouseCaptured)handle.ReleaseMouseCapture();
-                }
+            var marker=new Border{Height=2,CornerRadius=new CornerRadius(1),IsHitTestVisible=false,Visibility=Visibility.Collapsed};
+            marker.SetResourceReference(Border.BackgroundProperty,"AccentTextFillColorPrimaryBrush");
+            Grid.SetColumnSpan(marker,3);
+            ((Grid)row.Child).Children.Add(marker);
+            markers.Add(row,marker);
+            handle.PreviewMouseLeftButtonDown+=(_,e)=>{
+                handle.Focus();
+                if(!view.CaptureMouse())return;
+                pressed=row;
+                start=e.GetPosition(view);
+                e.Handled=true;
             };
             handle.PreviewKeyDown+=(_,e)=>{
                 if(e.Key is not (Key.Up or Key.Down))return;

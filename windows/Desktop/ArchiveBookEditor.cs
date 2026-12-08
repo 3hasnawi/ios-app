@@ -19,7 +19,7 @@ public partial class MainWindow
         bool accepted=false;
         var save=ButtonFor("حفظ",()=>{accepted=true;dialog.Close();},FluentIcons.Save,true);
         var cancel=ButtonFor("إلغاء",()=>dialog.Close());
-        dialog.PreviewKeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.Escape){e.Handled=true;dialog.Close();}};
+        dialog.KeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.Escape){e.Handled=true;dialog.Close();}};
         var buttons=Bar(save,cancel);buttons.HorizontalAlignment=HorizontalAlignment.Right;
         var footer=new Border{Child=buttons,Padding=new Thickness(14,6,14,6),BorderThickness=new Thickness(0,1,0,0)};
         footer.SetResourceReference(Border.BorderBrushProperty,"DeskLine");
