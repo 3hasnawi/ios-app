@@ -9,10 +9,12 @@ using A=SalaryDesktop.Core;
 
 namespace AnbarPayroll.Desktop;
 
-internal sealed record Appearance(int Level=0,bool Hindi=false,string Theme="system", bool UseSfArabic=false)
+internal sealed record Appearance(int Level=0,bool Hindi=false,string Theme="system", string InterfaceFont="IBM Plex Sans Arabic")
 {
     const string FileName="appearance.json";
 
+    internal const string Plex="IBM Plex Sans Arabic", Segoe="Segoe UI", Noto="Noto Sans Arabic", Sf="SF Arabic";
+    internal static readonly string[] FontChoices=[Plex,Segoe,Noto,Sf];
     static readonly Lazy<FontFamily?> installedSfArabic = new(() => {
         var families = Fonts.SystemFontFamilies;
         foreach (string name in new[] { "SF Arabic", "SF Arabic Text", "SF Arabic Display" }) {
@@ -47,8 +49,12 @@ internal sealed record Appearance(int Level=0,bool Hindi=false,string Theme="sys
         DeskPalette.Select(Theme);
         double scale=1+Level*.05;
         var resources=Application.Current.Resources;
-        var font = UseSfArabic ? InstalledSfArabic : null;
-        resources["InterfaceFontFamily"] = font ?? (FontFamily)resources["BundledInterfaceFont"];
+        resources["InterfaceFontFamily"] = InterfaceFont switch {
+            Segoe => new FontFamily(Segoe),
+            Noto => (FontFamily)resources["NotoInterfaceFont"],
+            Sf when InstalledSfArabic is {} local => local,
+            _ => (FontFamily)resources["BundledInterfaceFont"]
+        };
         for(int half=20;half<=64;half++){
             double size=half*.5;
             resources[FontKey(size)]=size*scale;
@@ -108,16 +114,16 @@ public partial class MainWindow
             ItemTemplate=(DataTemplate)FindResource("NumeralExamples")};
         bool sfAvailable = Appearance.InstalledSfArabic != null;
         var font = new ComboBox();
-        font.Items.Add(new ComboBoxItem { Content="IBM Plex Sans Arabic" });
-        font.Items.Add(new ComboBoxItem {
-            Content=sfAvailable ? "SF Arabic" : "SF Arabic · غير مثبّت",
-            IsEnabled=sfAvailable
-        });
-        font.SelectedIndex = appearance.UseSfArabic && sfAvailable ? 1 : 0;
+        foreach(string name in Appearance.FontChoices){
+            bool available=name!=Appearance.Sf || sfAvailable;
+            font.Items.Add(new ComboBoxItem{Tag=name,Content=available?name:name+" · غير مثبّت",IsEnabled=available});
+        }
+        string selectedFont=appearance.InterfaceFont==Appearance.Sf && !sfAvailable?Appearance.Plex:appearance.InterfaceFont;
+        font.SelectedIndex=Math.Max(0,Array.IndexOf(Appearance.FontChoices,selectedFont));
         var sample=Text("مثال　12,500 دينار",16,true);
-        void Change(){
+        void Change(bool fontChanged=false){
             var next=new Appearance(sizes.SelectedIndex,numbers.SelectedIndex==1,themes[theme.SelectedIndex],
-                sfAvailable ? font.SelectedIndex==1 : appearance.UseSfArabic);
+                fontChanged ? (string)((ComboBoxItem)font.SelectedItem).Tag : appearance.InterfaceFont);
             try{
                 bool numbersChanged=appearance.Hindi!=next.Hindi;
                 SaveAppearance(next);appearance=next;appearance.Apply();
@@ -134,7 +140,7 @@ public partial class MainWindow
             }catch(Exception ex){Error(ex);}
         }
         theme.SelectionChanged+=(_,_)=>Change();sizes.SelectionChanged+=(_,_)=>Change();numbers.SelectionChanged+=(_,_)=>Change();
-        font.SelectionChanged+=(_,_)=>Change();
+        font.SelectionChanged+=(_,_)=>Change(true);
         var fields=new System.Windows.Controls.Primitives.UniformGrid{Columns=2};
         foreach(var field in new[]{BatchField("ثيم الواجهة",theme),BatchField("خط الواجهة",font),BatchField("حجم خط المحتوى",sizes),BatchField("شكل أرقام الواجهة",numbers)}){
             field.Margin=new Thickness(2,0,2,0);fields.Children.Add(field);

@@ -4,6 +4,7 @@
   <FontFamily x:Key="FluentRegular">pack://application:,,,/AnbarPayroll;component/Fonts/#FluentSystemIcons-Regular</FontFamily>
   <FontFamily x:Key="FluentFilled">pack://application:,,,/AnbarPayroll;component/Fonts/#FluentSystemIcons-Filled</FontFamily>
   <FontFamily x:Key="BundledInterfaceFont">pack://application:,,,/AnbarPayroll;component/Fonts/IBMPlexSansArabic/#IBM Plex Sans Arabic</FontFamily>
+  <FontFamily x:Key="NotoInterfaceFont">pack://application:,,,/AnbarPayroll;component/Fonts/NotoSansArabic/#Noto Sans Arabic</FontFamily>
   <StaticResourceExtension x:Key="InterfaceFontFamily" ResourceKey="BundledInterfaceFont"/>
   <local:DisplayNumberConverter x:Key="NumeralConverter"/>
   <DataTemplate x:Key="SavedBankPeriodItem">

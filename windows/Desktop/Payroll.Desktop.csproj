@@ -8,8 +8,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="AppIcon.ico" />
-    <Resource Include="Fonts/IBMPlexSansArabic/*.ttf"/>
-    <Content Include="Fonts/IBMPlexSansArabic/OFL.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
+    <Resource Include="Fonts/*/*.ttf"/>
+    <Content Include="Fonts/*/OFL.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
     <Resource Include="FluentSystemIcons-*.ttf" Link="Fonts/%(Filename)%(Extension)" />
     <Content Include="FluentSystemIcons-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <InternalsVisibleTo Include="DocumentChecks"/>

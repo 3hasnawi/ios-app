@@ -59,7 +59,7 @@ public partial class MainWindow
         if(theme is not ("system" or "dark" or "light"))theme="system";
         if(hasLegacy && !workPreferences.ContainsKey("appAppearance"))migration["appAppearance"]=theme;
         if(revision!=null && migration.Count>0) SavePreferences(revision,migration);
-        appearance = new(level,hindi,theme,legacyAppearance.UseSfArabic);
+        appearance = new(level,hindi,theme,legacyAppearance.InterfaceFont);
         appearance.Apply();
     }
 
@@ -89,7 +89,7 @@ public partial class MainWindow
     void SaveAppearance(Appearance next)
     {
         if(store.Active is not {} revision){next.Save(store.Root);return;}
-        if(next.UseSfArabic!=appearance.UseSfArabic)next.Save(store.Root);
+        if(next.InterfaceFont!=appearance.InterfaceFont)next.Save(store.Root);
         var changes=new Dictionary<string,string>();
         if(next.Theme!=appearance.Theme)changes["appAppearance"]=next.Theme;
         if(next.Hindi!=appearance.Hindi)changes["appNumerals"]=next.Hindi?"arabicIndic":"latin";
