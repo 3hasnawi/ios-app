@@ -4,13 +4,26 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Media;
 using A=SalaryDesktop.Core;
 
 namespace AnbarPayroll.Desktop;
 
-internal sealed record Appearance(int Level=0,bool Hindi=false,string Theme="system")
+internal sealed record Appearance(int Level=0,bool Hindi=false,string Theme="system", bool UseSfArabic=false)
 {
     const string FileName="appearance.json";
+
+    static readonly Lazy<FontFamily?> installedSfArabic = new(() => {
+        var families = Fonts.SystemFontFamilies;
+        foreach (string name in new[] { "SF Arabic", "SF Arabic Text", "SF Arabic Display" }) {
+            var match = families.FirstOrDefault(family =>
+                family.Source.Equals(name, StringComparison.OrdinalIgnoreCase) ||
+                family.FamilyNames.Values.Contains(name, StringComparer.OrdinalIgnoreCase));
+            if (match != null) return match;
+        }
+        return null;
+    });
+    internal static FontFamily? InstalledSfArabic => installedSfArabic.Value;
 
     public static Appearance Read(string root)
     {
@@ -34,6 +47,8 @@ internal sealed record Appearance(int Level=0,bool Hindi=false,string Theme="sys
         DeskPalette.Select(Theme);
         double scale=1+Level*.05;
         var resources=Application.Current.Resources;
+        var font = UseSfArabic ? InstalledSfArabic : null;
+        resources["InterfaceFontFamily"] = font ?? (FontFamily)resources["BundledInterfaceFont"];
         for(int half=20;half<=64;half++){
             double size=half*.5;
             resources[FontKey(size)]=size*scale;
@@ -91,9 +106,18 @@ public partial class MainWindow
         theme.SelectedIndex=Math.Max(0,Array.IndexOf(themes,appearance.Theme));
         var numbers=new ComboBox{ItemsSource=new[]{"إنجليزية (123)","هندية (١٢٣)"},SelectedIndex=appearance.Hindi?1:0,
             ItemTemplate=(DataTemplate)FindResource("NumeralExamples")};
+        bool sfAvailable = Appearance.InstalledSfArabic != null;
+        var font = new ComboBox();
+        font.Items.Add(new ComboBoxItem { Content="IBM Plex Sans Arabic" });
+        font.Items.Add(new ComboBoxItem {
+            Content=sfAvailable ? "SF Arabic" : "SF Arabic · غير مثبّت",
+            IsEnabled=sfAvailable
+        });
+        font.SelectedIndex = appearance.UseSfArabic && sfAvailable ? 1 : 0;
         var sample=Text("مثال　12,500 دينار",16,true);
         void Change(){
-            var next=new Appearance(sizes.SelectedIndex,numbers.SelectedIndex==1,themes[theme.SelectedIndex]);
+            var next=new Appearance(sizes.SelectedIndex,numbers.SelectedIndex==1,themes[theme.SelectedIndex],
+                sfAvailable ? font.SelectedIndex==1 : appearance.UseSfArabic);
             try{
                 bool numbersChanged=appearance.Hindi!=next.Hindi;
                 SaveAppearance(next);appearance=next;appearance.Apply();
@@ -110,16 +134,23 @@ public partial class MainWindow
             }catch(Exception ex){Error(ex);}
         }
         theme.SelectionChanged+=(_,_)=>Change();sizes.SelectionChanged+=(_,_)=>Change();numbers.SelectionChanged+=(_,_)=>Change();
-        var fields=new System.Windows.Controls.Primitives.UniformGrid{Columns=3,Rows=1};
-        foreach(var field in new[]{BatchField("ثيم الواجهة",theme),BatchField("حجم خط المحتوى",sizes),BatchField("شكل أرقام الواجهة",numbers)}){
+        font.SelectionChanged+=(_,_)=>Change();
+        var fields=new System.Windows.Controls.Primitives.UniformGrid{Columns=2};
+        foreach(var field in new[]{BatchField("ثيم الواجهة",theme),BatchField("خط الواجهة",font),BatchField("حجم خط المحتوى",sizes),BatchField("شكل أرقام الواجهة",numbers)}){
             field.Margin=new Thickness(2,0,2,0);fields.Children.Add(field);
         }
-        if(dialog!=null)fields.SizeChanged+=(_,_)=>{
-            bool narrow=fields.ActualWidth<400;
-            fields.Columns=narrow?1:3;fields.Rows=narrow?3:1;
+        fields.SizeChanged+=(_,_)=>{
+            fields.Columns=fields.ActualWidth<360?1:fields.ActualWidth>=780?4:2;
         };
         var example=new Border{Child=sample,Padding=new Thickness(8,3,8,3),Margin=new Thickness(2,6,2,0),CornerRadius=new CornerRadius(4)};
         example.SetResourceReference(Border.BackgroundProperty,"SystemFillColorSuccessBackgroundBrush");
-        return SettingsCard("المظهر والأرقام",FluentIcons.Color,fields,example);
+        if(sfAvailable)return SettingsCard("المظهر والأرقام",FluentIcons.Color,fields,example);
+        var install=ButtonFor("فتح إعدادات خطوط ويندوز",()=>{
+            try{
+                using var process=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:fonts"){UseShellExecute=true});
+            }catch(System.ComponentModel.Win32Exception ex){Error(ex);}
+        },FluentIcons.Settings);
+        install.ToolTip="ثبّت ملف الخط في ويندوز ثم أعد فتح محاسبي.";
+        return SettingsCard("المظهر والأرقام",FluentIcons.Color,fields,example,SettingsActions(install));
     }
 }

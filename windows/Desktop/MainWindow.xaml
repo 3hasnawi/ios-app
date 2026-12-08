@@ -1,5 +1,5 @@
 <Window x:Class="AnbarPayroll.Desktop.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:local="clr-namespace:AnbarPayroll.Desktop" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- FontFamily="{StaticResource InterfaceFontFamily}" FlowDirection="RightToLeft" NumberSubstitution.Substitution="European" Foreground="{DynamicResource DeskInk}" Title="محاسبي" Icon="AppIcon.ico" Width="1366" Height="840" MinWidth="540" MinHeight="360" Style="{StaticResource DeskBaseWindow}" WindowChrome.WindowChrome="{StaticResource DeskResizableChrome}" ResizeMode="CanResize" WindowStartupLocation="CenterScreen" Background="{DynamicResource DeskPaper}" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+ FontFamily="{DynamicResource InterfaceFontFamily}" FlowDirection="RightToLeft" NumberSubstitution.Substitution="European" Foreground="{DynamicResource DeskInk}" Title="محاسبي" Icon="AppIcon.ico" Width="1366" Height="840" MinWidth="540" MinHeight="360" Style="{StaticResource DeskBaseWindow}" WindowChrome.WindowChrome="{StaticResource DeskResizableChrome}" ResizeMode="CanResize" WindowStartupLocation="CenterScreen" Background="{DynamicResource DeskPaper}" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
 
 <Window.Template>
   <ControlTemplate TargetType="Window"><AdornerDecorator><ContentPresenter/></AdornerDecorator></ControlTemplate>
@@ -47,7 +47,7 @@
     <Setter Property="Margin" Value="0,0,0,3"/>
     <Setter Property="MinHeight" Value="43"/>
     <Setter Property="Cursor" Value="Hand"/>
-    <Setter Property="FontFamily" Value="{StaticResource InterfaceFontFamily}"/>
+    <Setter Property="FontFamily" Value="{DynamicResource InterfaceFontFamily}"/>
     <Setter Property="FontSize" Value="{DynamicResource UiFont16}"/>
     <Setter Property="Template">
       <Setter.Value>
@@ -125,7 +125,7 @@
         <Path x:Name="SyncArc" Stroke="{Binding Foreground, ElementName=SyncPercent}" StrokeThickness="2.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" RenderTransformOrigin=".5,.5">
           <Path.RenderTransform><RotateTransform x:Name="SyncTransferRotation"/></Path.RenderTransform>
         </Path>
-        <local:DisplayText x:Name="SyncPercent" FontFamily="{StaticResource InterfaceFontFamily}" FontSize="10.5" FontWeight="SemiBold"
+        <local:DisplayText x:Name="SyncPercent" FontFamily="{DynamicResource InterfaceFontFamily}" FontSize="10.5" FontWeight="SemiBold"
                            HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"/>
         <local:CenteredIcon x:Name="ActivityResultMark" FontFamily="{StaticResource FluentRegular}" FontSize="18"
                             Foreground="{Binding Foreground, ElementName=SyncPercent}" IsHitTestVisible="False"/>

@@ -794,7 +794,8 @@ public partial class MainWindow : Window
                     !Equals(search.FontFamily,family) || !Equals(ledgerHeading!.FontFamily,family))
                     throw new InvalidDataException("خط أدوات سجل الاستقطاعات لا يطابق خط الواجهة.");
                 foreach(var weight in new[]{FontWeights.Normal,FontWeights.SemiBold}){
-                    var face=new Typeface(family,FontStyles.Normal,weight,FontStretches.Normal);
+                    var bundled=(FontFamily)FindResource("BundledInterfaceFont");
+                    var face=new Typeface(bundled,FontStyles.Normal,weight,FontStretches.Normal);
                     if(!face.TryGetGlyphTypeface(out var glyphs) || glyphs.Weight!=weight ||
                        !glyphs.FontUri.ToString().Contains("IBMPlexSansArabic-",StringComparison.OrdinalIgnoreCase) ||
                        !"محاسبي0123456789".All(c=>glyphs.CharacterToGlyphMap.ContainsKey(c)))
@@ -1335,6 +1336,19 @@ public partial class MainWindow : Window
                 string statementMonth=months.Single(m=>m.Key==202610).Name;
                 var statement=WorkReports.Command(store.Snapshot(statementMonth),statementMonth);
                 var originalPreview=statement.Html();
+                var fontPicker=Setting("خط الواجهة");
+                if(fontPicker.Items[1] is not ComboBoxItem sfItem || sfItem.IsEnabled!=(Appearance.InstalledSfArabic!=null))
+                    throw new InvalidDataException("خيار خط الواجهة لا يطابق الخطوط المثبتة على الجهاز.");
+                try{
+                    (appearance with {UseSfArabic=true}).Apply();
+                    var expectedFont=Appearance.InstalledSfArabic??(FontFamily)FindResource("BundledInterfaceFont");
+                    if(!Equals(fontPicker.FontFamily,expectedFont) || !Equals(PageTitle.FontFamily,expectedFont))
+                        throw new InvalidDataException("تعذّر تطبيق الخط المحلي أو البديل.");
+                    var probe=new FontFamily("Segoe UI");
+                    Application.Current.Resources["InterfaceFontFamily"]=probe;
+                    if(!Equals(fontPicker.FontFamily,probe) || !Equals(PageTitle.FontFamily,probe))
+                        throw new InvalidDataException("تعذّر تحديث الخط في الواجهة المفتوحة.");
+                }finally{appearance.Apply();}
                 var themeAtStart=Setting("ثيم الواجهة").SelectedIndex;
                 Setting("ثيم الواجهة").SelectedIndex=2;
                 if(store.ReadWorkPreferences().GetValueOrDefault("appAppearance")!="dark")
