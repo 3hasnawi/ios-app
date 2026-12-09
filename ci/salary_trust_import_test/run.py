@@ -42,6 +42,13 @@ def prepare(work):
  center=(root/'SalaryApp/ImportCenter.swift').read_text()
  parts=[importer,month,arabic,block(models,'nonisolated struct PayrollColumnSnapshot'),block(center,'nonisolated enum ImportKind'),block(center,'struct ImportCandidate')]+[(root/f'SalaryApp/{name}.swift').read_text() for name in ['SalaryTrust','SalaryTrustImport','SalaryTrustSpreadsheet','LeaveRegister','LeaveWorkbook','CheckedArchive','BoundedFile']]
  parts+=[block((root/'SalaryApp/StaffModel.swift').read_text(),'nonisolated enum StaffInfo'),block((root/'SalaryApp/SalaryTrustView.swift').read_text(),'@MainActor enum SalaryTrustStore'),block(backup,'nonisolated enum BackupFormat'),'enum BackupReplacement {\n'+block(backup,'    nonisolated static func checkMissingData(')+'\n}',report,writer]
+ # The isolated manifest uses the same format constants as the full archive reader.
+ for typename,filename,constants in [
+  ('BackupLedgerPart','BackupLedgerParts',['version','indexName','prefix','chunk']),
+  ('RefundBackup','RefundBackup',['rowLimit'])]:
+  source=(root/f'SalaryApp/{filename}.swift').read_text()
+  declarations=[re.search(rf'(?m)^    static let {key} = .+$',source).group() for key in constants]
+  parts.append('enum '+typename+' {\n'+'\n'.join(declarations)+'\n}')
  production='import Foundation\nimport CoreFoundation\n#if canImport(FoundationXML)\nimport FoundationXML\n#endif\n'+'\n'.join(parts)
  (src/'Production.swift').write_text(production.replace('nonisolated ',''))
  (src/'AccountZeroForm.swift').write_text((root/'SalaryApp/AccountZeroForm.swift').read_text())
