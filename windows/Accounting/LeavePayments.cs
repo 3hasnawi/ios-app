@@ -27,7 +27,7 @@ public sealed record LeaveRegister(int Version,List<LeavePayment> Rows)
     public static LeaveRegister Read(byte[]? plist)
     {
         if(plist==null)return new(1,[]);
-        if(PropertyListParser.Parse(plist) is not NSData data)throw new InvalidDataException("تعذّرت قراءة كشف الإجازات المتراكمة.");
+        if(AccountingPlist.Parse(plist) is not NSData data)throw new InvalidDataException("تعذّرت قراءة كشف الإجازات المتراكمة.");
         var ledger=JsonSerializer.Deserialize<LeaveRegister>(data.Bytes,Json)??throw new InvalidDataException();
         ledger.Validate();
         return ledger;

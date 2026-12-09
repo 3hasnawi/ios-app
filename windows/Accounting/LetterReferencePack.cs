@@ -23,7 +23,7 @@ public static class LetterReferencePack
         if (!snapshot.SettingsPlists.TryGetValue("transferReferenceArchiveData", out var plist)) throw new InvalidDataException("مراجع الكتب غير موجودة في النسخة؛ استورد حزمة مراجع الكتب من الإعدادات.");
         try
         {
-            if (PropertyListParser.Parse(plist) is not NSData data || data.Bytes.Length is 0 or > 10_000_000) throw new InvalidDataException("حزمة مراجع الكتب غير صالحة.");
+            if (AccountingPlist.Parse(plist) is not NSData data || data.Bytes.Length is 0 or > 10_000_000) throw new InvalidDataException("حزمة مراجع الكتب غير صالحة.");
             return ReadArchive(data.Bytes);
         }
         catch (Exception ex) when (ex is JsonException or ArgumentException or IndexOutOfRangeException or OverflowException)

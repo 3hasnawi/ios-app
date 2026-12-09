@@ -17,7 +17,7 @@ public static class IndividualLetterLinks
         if (!snapshot.SettingsPlists.TryGetValue("transferLetterEntityLinks", out var plist)) return new(StringComparer.Ordinal);
         try
         {
-            if (PropertyListParser.Parse(plist) is not NSData data) throw new InvalidDataException("صيغة ربط الكتب غير صالحة.");
+            if (AccountingPlist.Parse(plist) is not NSData data) throw new InvalidDataException("صيغة ربط الكتب غير صالحة.");
             if (data.Bytes.Length == 0) return new(StringComparer.Ordinal);
             var result = JsonSerializer.Deserialize<Dictionary<string, IndividualLetterLink>>(data.Bytes, Options) ?? throw new JsonException();
             if (result.Count > 1000 || result.Any(p => p.Value is null || string.IsNullOrWhiteSpace(p.Value.Title) || p.Key.Length > 100 || p.Value.Title.Length > 1000)) throw new InvalidDataException("روابط الكتب غير صالحة.");

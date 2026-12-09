@@ -61,6 +61,20 @@ import CoreGraphics
             let editions = try ContractArchive.decode(try value(ContractArchive.key) as? Data)
             precondition(settled[contractMonth]?.actual == 85000 && settled[contractMonth]?.approvedRows?.first?.nominal == 500002)
             precondition(editions.approvals[contractMonth]?.first?.approvedRows?.first?.withheld == 25000)
+            // بيانات دفتر صحيحة مع حشو JSON لاختبار الانتقال عند حد الملف القديم.
+            var padded = try value(SalaryTrust.settingsKey) as! Data
+            padded.append(Data(repeating: 32, count: 64_000_001 - padded.count))
+            var grownSettings = settings
+            let largeTrust = try PropertyListSerialization.data(fromPropertyList: padded, format: .binary, options: 0)
+            grownSettings[SalaryTrust.settingsKey] = largeTrust
+            let (grownFile, grownManifest) = try await actor.export(settings: grownSettings, progress: nil)
+            defer { BackupFormat.removeExport(grownFile) }
+            let grownFolder = try await Restore.extractForRestore(grownFile)
+            defer { try? FileManager.default.removeItem(at: grownFolder) }
+            let grown = try await actor.restore(from: grownFolder, progress: nil, validateOnly: true)
+            let marker = try Data(contentsOf: grownFolder.appendingPathComponent(BackupFormat.trustFile))
+            precondition(grownManifest.version == 17 && marker.isEmpty && grown[SalaryTrust.settingsKey] == largeTrust)
+            print("PASS segmented salary trust restored byte-for-byte beyond 64 MB")
             var trust = try SalaryTrust.decode(try value(SalaryTrust.settingsKey) as! Data)
             precondition(trust.entries.count == 2 && trust.entries[0].amount == 3600 && trust.entries[0].importedPaymentDate == "2026/11/12")
             precondition(trust.entries[0].locallyManaged == true && trust.entries[0].paid == 1200 && trust.entries[0].remaining == 2400)

@@ -20,7 +20,7 @@ public static class ContractOverrides
         if (raw is null) return new JsonObject();
         try
         {
-            if (PropertyListParser.Parse(raw) is not NSData data || data.Bytes.Length == 0) throw new InvalidDataException("صيغة تعديل العقود غير صالحة.");
+            if (AccountingPlist.Parse(raw) is not NSData data || data.Bytes.Length == 0) throw new InvalidDataException("صيغة تعديل العقود غير صالحة.");
             return JsonNode.Parse(data.Bytes)?.AsObject() ?? throw new InvalidDataException("تعديلات العقود غير صالحة.");
         }
         catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException or IndexOutOfRangeException or OverflowException)

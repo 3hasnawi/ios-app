@@ -102,7 +102,7 @@ public static class BankStatementCalculator
     private static byte[]? ManualJson(BackupSnapshot snapshot)
     {
         if (!snapshot.SettingsPlists.TryGetValue(ManualSettingsKey, out var plist)) return null;
-        if (PropertyListParser.Parse(plist) is not NSData bytes) throw new InvalidDataException("المبالغ اليدوية ليست بالصيغة المتوقعة.");
+        if (AccountingPlist.Parse(plist) is not NSData bytes) throw new InvalidDataException("المبالغ اليدوية ليست بالصيغة المتوقعة.");
         return bytes.Bytes.Length == 0 ? null : bytes.Bytes;
     }
 

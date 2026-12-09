@@ -36,7 +36,7 @@ public sealed record ReportSheet(string Header, string Title, IReadOnlyList<Repo
     public static string HeaderFor(BackupSnapshot snapshot)
     {
         if (!snapshot.SettingsPlists.TryGetValue("reportHeader", out var data)) return DefaultHeader;
-        try { return PropertyListParser.Parse(data) is NSString text && !string.IsNullOrWhiteSpace(text.Content) ? text.Content.Trim() : DefaultHeader; }
+        try { return AccountingPlist.Parse(data) is NSString text && !string.IsNullOrWhiteSpace(text.Content) ? text.Content.Trim() : DefaultHeader; }
         catch (Exception ex) when (ex is not OutOfMemoryException) { return DefaultHeader; }
     }
 

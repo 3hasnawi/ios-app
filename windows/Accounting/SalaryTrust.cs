@@ -168,7 +168,7 @@ public static class SalaryTrust
         if (!snapshot.SettingsPlists.TryGetValue(SettingsKey, out var plist)) return Empty;
         try
         {
-            if (PropertyListParser.Parse(plist) is not NSData data) throw new InvalidDataException("صيغة دفتر الأمانات غير صالحة.");
+            if (AccountingPlist.Parse(plist) is not NSData data) throw new InvalidDataException("صيغة دفتر الأمانات غير صالحة.");
             var ledger = Decode(data.Bytes); ValidateBooks(ledger, snapshot.Books); return ledger;
         }
         catch (Exception ex) when (ex is not InvalidDataException) { throw new InvalidDataException("تعذّر قراءة دفتر الأمانات.", ex); }

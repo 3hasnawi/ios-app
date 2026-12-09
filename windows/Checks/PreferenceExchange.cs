@@ -57,6 +57,7 @@ internal static class PreferenceExchange
             const string appleId="ABC00000-0000-4000-8000-000000000002";
             var payee=new RefundPayee("اسم تجريبي","موظف","قسم تجريبي",month,AccountingTests.Iban("RSHD",1),"مصرف الرشيد","RSHDIQBA123",1500);
             if(mode=="--write-preference-archive"){
+                LedgerGrowthChecks.Run();
                 var details=System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string,string>{
                     ["IBAN"]=payee.Iban,["توطين المصرف"]=payee.Bank,["الرفرنس"]=payee.Bic});
                 A.Employee row=new(month,"اسم تجريبي","موظف","قسم تجريبي",15000,null,details,null);

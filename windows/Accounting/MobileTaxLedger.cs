@@ -29,7 +29,7 @@ public static class MobileTaxLedger
     {
         var result = new SortedDictionary<int,MobileTaxMonth>();
         if (plist == null) return result;
-        if (PropertyListParser.Parse(plist) is not NSData data) throw new InvalidDataException("بيانات كشف الأمانات الضريبية غير صالحة.");
+        if (AccountingPlist.Parse(plist) is not NSData data) throw new InvalidDataException("بيانات كشف الأمانات الضريبية غير صالحة.");
         if(data.Bytes.Length==0)return result;
         using var document=JsonDocument.Parse(data.Bytes);
         if(!document.RootElement.TryGetProperty(Field,out var field))return result;
@@ -56,7 +56,7 @@ public static class MobileTaxLedger
     public static byte[] WithRows(byte[]? existing, IEnumerable<MobileTaxMonth> rows)
     {
         var root = new System.Text.Json.Nodes.JsonObject { ["version"]=1, ["periods"]=new System.Text.Json.Nodes.JsonArray() };
-        if(existing!=null && PropertyListParser.Parse(existing) is NSData {Bytes.Length:>0} data)
+        if(existing!=null && AccountingPlist.Parse(existing) is NSData {Bytes.Length:>0} data)
             root = System.Text.Json.Nodes.JsonNode.Parse(data.Bytes)!.AsObject();
         root[Field]=Encode(rows);
         using var stream=new MemoryStream();

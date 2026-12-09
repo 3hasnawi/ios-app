@@ -110,7 +110,7 @@ public static class TransferPreparation
     private static object? ReadSetting(BackupSnapshot snapshot, string name)
     {
         if (!snapshot.SettingsPlists.TryGetValue(name, out var data)) return null;
-        try { return PropertyListParser.Parse(data); }
+        try { return AccountingPlist.Parse(data); }
         catch (Exception ex) { throw new InvalidDataException($"تعذرت قراءة إعداد {name} من النسخة.", ex); }
     }
     private static string SettingString(BackupSnapshot snapshot, string key) => ReadSetting(snapshot, key) switch

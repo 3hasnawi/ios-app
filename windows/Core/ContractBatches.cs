@@ -102,7 +102,7 @@ public sealed partial class Store
         var keys=accounts.Select(a=>A.PayrollAnalysis.Normalize(a.Entity)).ToHashSet();if(keys.Contains("")||keys.Count!=accounts.Count)throw new InvalidDataException("اسم حساب مكرر أو فارغ.");
         var settings=new Dictionary<string,byte[]>{{"bankStatementAccountName",PayerNameSetting(payer)},{"bankStatementIBAN",PayerIbanSetting(iban)}};
         if(addedLinks!=null){
-            var links=s.SettingsPlists.TryGetValue("transferPayrollAccountLinks",out var old)?JsonSerializer.Deserialize<Dictionary<string,string>>(((NSData)PropertyListParser.Parse(old)).Bytes)!:new();
+            var links=s.SettingsPlists.TryGetValue("transferPayrollAccountLinks",out var old)?JsonSerializer.Deserialize<Dictionary<string,string>>(((NSData)SalaryDesktop.Core.AccountingPlist.Parse(old)).Bytes)!:new();
             foreach(var (k,v) in addedLinks){if(!keys.Contains(v))throw new InvalidDataException("حساب الربط غير موجود.");links[k]=v;}
             settings["transferPayrollAccountLinks"]=Plist(new NSData(JsonSerializer.SerializeToUtf8Bytes(links)));
         }
@@ -110,18 +110,18 @@ public sealed partial class Store
     }
     static List<NSDictionary> ContractRecords(A.BackupSnapshot s){
         if(!s.SettingsPlists.TryGetValue(ContractKey,out var bytes))return [];
-        var root=(NSDictionary)PropertyListParser.Parse(((NSData)PropertyListParser.Parse(bytes)).Bytes);
+        var root=(NSDictionary)SalaryDesktop.Core.AccountingPlist.Parse(((NSData)SalaryDesktop.Core.AccountingPlist.Parse(bytes)).Bytes);
         return ((NSArray)root["records"]).Cast<NSDictionary>().ToList();
     }
     static void CheckRestoredTransfers(string before,string after){
         static byte[]? Ledger(string path){
             using var zip=ZipFile.OpenRead(path);
             var settings=ReadSettings(zip);
-            return settings?.GetValueOrDefault(ContractKey) is {} raw?((NSData)PropertyListParser.Parse(raw)).Bytes:null;
+            return settings?.GetValueOrDefault(ContractKey) is {} raw?((NSData)SalaryDesktop.Core.AccountingPlist.Parse(raw)).Bytes:null;
         }
         var old=Ledger(before);if(old==null)return;
         static Dictionary<string,(string Month,byte[] Payload)> Batches(byte[] ledger){
-            var root=(NSDictionary)PropertyListParser.Parse(ledger);
+            var root=(NSDictionary)SalaryDesktop.Core.AccountingPlist.Parse(ledger);
             return ((NSArray)root["records"]).Cast<NSDictionary>().ToDictionary(r=>r["id"].ToString()!,
                 r=>(r["month"].ToString()!,((NSData)r["compressed"]).Bytes),StringComparer.OrdinalIgnoreCase);
         }
@@ -212,7 +212,7 @@ public sealed partial class Store
         var food=new A.FoodContractReport.Split(bank.Breakdown["شركة عراق الجوال"]);
         var figures=JsonSerializer.SerializeToNode(new{month,foodFund=food.Fund,foodTax=food.Tax,foodCompany=food.Company,healthcare=bank.Breakdown["الرعاية الصحية"],policeFundDonations=bank.Breakdown["صندوق شهداء الشرطة"],sports=bank.Breakdown["النشاط الرياضي"],incomeTax=bank.Breakdown["الضريبة"],socialProtection=bank.Breakdown["الحماية الاجتماعية"],contractNominalShare=bank.MissingContractNominal==0?(decimal?)bank.ContractNominalShare:null,contractRetirement=bank.ContractRetirement,payrollCash=bank.Cash,contractOverrideTotal=bank.ManualContractOverride?.Total,contractOverrideSnapshot=bank.ManualContractOverride,contractOverrideStale=false,missingContractNominal=bank.MissingContractNominal,availableContractNominalShare=bank.ContractNominalShare,contractNominalReviewed=bank.MissingContractNominal>0&&bank.ManualContractOverride!=null},IosJson)!.AsObject();
         var b=new ContractBatch(Guid.NewGuid().ToString().ToUpperInvariant(),month,s.Months.Single(m=>m.Name==month).ImportedAt,NowIos,figures,t.Payer,t.PayerAccount,
-            s.SettingsPlists.TryGetValue("transferPayrollAccountLinks",out var links)?((NSData)PropertyListParser.Parse(links)).Bytes:[],parts.ToArray());
+            s.SettingsPlists.TryGetValue("transferPayrollAccountLinks",out var links)?((NSData)SalaryDesktop.Core.AccountingPlist.Parse(links)).Bytes:[],parts.ToArray());
         if(b.Held<=0)throw new InvalidDataException("لا توجد استقطاعات عقود للتأجيل.");return b;
     }
     public static DateTime? PreparedDate(A.BackupSnapshot s,string month,string key){
@@ -241,7 +241,7 @@ public sealed partial class Store
         foreach(var r in records){var id=r["id"].ToString();if(r.ContainsKey("cancelledAt"))markers.Add(id+"|cancelled");
             foreach(var k in ((NSDictionary)r["prepared"]).Keys)markers.Add(id+"|P|"+k);foreach(var k in ((NSDictionary)r["confirmed"]).Keys)markers.Add(id+"|C|"+k);}
         var ledger=Plist(data);
-        var dates=s.SettingsPlists.TryGetValue(ContractKey,out var original)?ContractDates.Values(((NSData)PropertyListParser.Parse(original)).Bytes):new();
+        var dates=s.SettingsPlists.TryGetValue(ContractKey,out var original)?ContractDates.Values(((NSData)SalaryDesktop.Core.AccountingPlist.Parse(original)).Bytes):new();
         if(insert!=null)dates[(insert.Id,"importedAt")]=BitConverter.DoubleToInt64Bits(insert.ImportedAt);
         ContractDates.Restore(ledger,dates);
         Rewrite(Path.GetDirectoryName(s.SourcePath),null,new Dictionary<string,byte[]>{{ContractKey,records.Count==0?[]:Plist(new NSData(ledger))}},m=>{

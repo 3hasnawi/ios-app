@@ -204,7 +204,7 @@ public static class BankReconciliation
         if (!snapshot.SettingsPlists.TryGetValue("bankReconciliations", out var plist)) return [];
         try
         {
-            if (PropertyListParser.Parse(plist) is not NSData data) throw Invalid("صيغة دفتر المطابقة غير صالحة.");
+            if (AccountingPlist.Parse(plist) is not NSData data) throw Invalid("صيغة دفتر المطابقة غير صالحة.");
             if (data.Bytes.Length == 0) return [];
             using var document = JsonDocument.Parse(data.Bytes);
             var root = document.RootElement;

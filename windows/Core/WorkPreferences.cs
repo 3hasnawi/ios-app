@@ -31,7 +31,7 @@ public sealed partial class Store
             }
             foreach(var key in PreferenceKeys){
                 if(!stored.TryGetValue(key,out var data))continue;
-                var value=PropertyListParser.Parse(data);
+                var value=SalaryDesktop.Core.AccountingPlist.Parse(data);
                 if(value is NSString text)result[key]=text.Content;
                 if(value is NSNumber number)result[key]=number.ToString();
             }

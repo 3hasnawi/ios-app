@@ -32,7 +32,7 @@ public static class GroupLetterSettingsReader
         if (!snapshot.SettingsPlists.TryGetValue("transferLetterCustomizations", out var plist)) return new("", "", "", "", "", "", null, null, 0, null);
         try
         {
-            if (PropertyListParser.Parse(plist) is not NSData data) throw new InvalidDataException("صيغة تخصيص الكتب غير صالحة.");
+            if (AccountingPlist.Parse(plist) is not NSData data) throw new InvalidDataException("صيغة تخصيص الكتب غير صالحة.");
             if (data.Bytes.Length == 0) return new("", "", "", "", "", "", null, null, 0, null);
             using var doc = JsonDocument.Parse(data.Bytes); var root = doc.RootElement;
             var common = root.GetProperty("common");
@@ -63,7 +63,7 @@ public static class GroupLetterSettingsReader
         if (!snapshot.SettingsPlists.TryGetValue("transferLetterCustomizations", out var plist)) return null;
         try
         {
-            if (PropertyListParser.Parse(plist) is not NSData data) throw new InvalidDataException("صيغة تخصيص الكتب غير صالحة.");
+            if (AccountingPlist.Parse(plist) is not NSData data) throw new InvalidDataException("صيغة تخصيص الكتب غير صالحة.");
             if (data.Bytes.Length == 0) return null;
             using var doc = JsonDocument.Parse(data.Bytes);
             var common = doc.RootElement.GetProperty("common");

@@ -9,7 +9,7 @@ public sealed partial class Store
     const string LibraryKey="customTransferTemplatesV1", BuiltinKey="transferLetterCustomizations";
     static JsonObject LetterData(A.BackupSnapshot s,string key){
         if(!s.SettingsPlists.TryGetValue(key,out var bytes))return new();
-        if(PropertyListParser.Parse(bytes) is not NSData data)throw new InvalidDataException("تعذرت قراءة إعدادات الكتب.");
+        if(SalaryDesktop.Core.AccountingPlist.Parse(bytes) is not NSData data)throw new InvalidDataException("تعذرت قراءة إعدادات الكتب.");
         return data.Bytes.Length==0?new():JsonNode.Parse(data.Bytes)?.AsObject()??throw new InvalidDataException("تعذرت قراءة قوالب الكتب.");
     }
     public sealed record BeneficiaryDefaults(string Attachments,string Copies);

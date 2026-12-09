@@ -12,7 +12,7 @@ public static class IndividualAccountCustomization
         if (!snapshot.SettingsPlists.TryGetValue("transferLetterCustomizations", out var plist)) return null;
         try
         {
-            if (PropertyListParser.Parse(plist) is not NSData data) throw new InvalidDataException("صيغة تخصيص الكتب غير صالحة.");
+            if (AccountingPlist.Parse(plist) is not NSData data) throw new InvalidDataException("صيغة تخصيص الكتب غير صالحة.");
             if (data.Bytes.Length == 0) return null;
             using var doc = JsonDocument.Parse(data.Bytes); var root = doc.RootElement;
             JsonElement? item = root.TryGetProperty("individual", out var all) && all.TryGetProperty(id, out var found) ? found : null;
