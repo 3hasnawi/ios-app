@@ -16,8 +16,8 @@ import CoreText
         let container = try ModelContainer(for: schema, configurations: [config])
         let context = ModelContext(container)
         let month = "شهر اختباري للضمان"
-        for rank in ["عقود", "عقود", "عقد"] {
-            context.insert(Employee(month: month, name: "اسم اختباري", rank: rank, workplace: "", netSalary: 0,
+        for (index,rank) in ["عقود", "عقود", "عقد"].enumerated() {
+            context.insert(Employee(month: month, name: "اسم اختباري", rank: rank, workplace: String(index), netSalary: 0,
                 details: ["الاسمي": "10001", "التوقيفات التقاعدية": "200"]))
         }
         context.insert(Employee(month: "ناقص", name: "اسم ثانٍ", rank: "عقود", workplace: "", netSalary: nil))
@@ -31,8 +31,15 @@ import CoreText
               sheet.workbookNumbers[5]?.last == -0.24 else { throw Failure(errorDescription: "contract roster or bank rounding") }
         let missing = try await engine.summary(month: "ناقص", includingContractPeople: true)
         guard missing.contractGuaranteeSheet(header: "").rows.last?.last == "—" else { throw Failure(errorDescription: "missing source matched") }
-        let pdf = try await ReportFiles.table(name: "ضمان تجريبي", format: .pdf) { sheet }
-        let excel = try await ReportFiles.table(name: "ضمان تجريبي", format: .excel) { sheet }
+        let personal = try ContractSettlement.edit(bank.contractPeople,previous:nil,actual:2800,person:bank.contractPeople[0],revised:1400)
+        let settled = try ContractSettlement.edit(bank.contractPeople,previous:personal,actual:2800,person:nil,revised:nil)
+        let read = try ContractSettlement.decode(JSONEncoder().encode([month:settled]))
+        let adjusted = bank.contractGuaranteeSheet(header:"قسم الحسابات",settlement:read[month])
+        guard settled.general == Decimal(string:"-0.12"), read[month] == settled, settled.net == 2800,
+              adjusted.workbookNumbers[7]?.last == 0, bank.contractContribution == 2800,
+              !settled.current(missing.contractPeople) else { throw Failure(errorDescription:"independent settlements") }
+        let pdf = try await ReportFiles.table(name: "ضمان تجريبي", format: .pdf) { adjusted }
+        let excel = try await ReportFiles.table(name: "ضمان تجريبي", format: .excel) { adjusted }
         guard let doc = PDFDocument(url: pdf), doc.pageCount == 1, let text = doc.page(at: 0)?.string,
               !text.isEmpty else { throw Failure(errorDescription: "contract PDF") }
         let archive = try Archive(url: excel, accessMode: .read)

@@ -130,7 +130,7 @@ public static class BankStatementCalculator
         catch (Exception ex) when (ex is not InvalidDataException) { throw new InvalidDataException("تعذّر قراءة المبالغ اليدوية؛ لم تُفترض صفراً.", ex); }
     }
     public static BankSummary Calculate(BackupSnapshot snapshot, string month) => Results.GetOrCreateValue(snapshot).GetOrAdd(month, m => Compute(snapshot, m));
-    public sealed record ContributionRow(string Rank, string Name, decimal? Nominal, decimal? Retirement)
+    public sealed record ContributionRow(string Rank, string Name, string Workplace, decimal? Nominal, decimal? Retirement)
     {
         public decimal? Share => Nominal * 0.12m;
         public decimal? Total => Share + Retirement;
@@ -206,7 +206,7 @@ public static class BankStatementCalculator
                 if (value is null) missingNominal++; else nominal += value.Value;
                 var withheld = FindAmount(details, items, ["توقيفات تقاعدية", "التوقيفات التقاعدية"]);
                 retirement += withheld ?? 0m;
-                contractPeople?.Add(new(employee.Rank, employee.Name, value, withheld));
+                contractPeople?.Add(new(employee.Rank, employee.Name, employee.Workplace, value, withheld));
             }
             foreach (var (keys, label) in Sources) breakdown[label] += FindAmount(details, items, keys) ?? 0m;
             foreach (var item in items)

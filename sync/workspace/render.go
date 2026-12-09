@@ -274,6 +274,9 @@ func render(i *index, path string) {
 		man["contentVersion"] = 13
 		man["csvBatchCount"] = len(array(decoded["bankCSVNamedBatchesV1"]["batches"]))
 	}
+	if _, hasSettlements := settings["contractGuaranteeSettlementsV1"]; hasSettlements {
+		man["contentVersion"] = 14
+	}
 	approvalCount, hasRegister := monthlyApprovalCount(settings)
 	if hasRegister {
 		man["approvalCount"] = approvalCount

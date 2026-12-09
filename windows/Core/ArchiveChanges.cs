@@ -266,6 +266,7 @@ public sealed partial class Store
                         (int)manifest["version"]! >= 15 && archive.GetEntry(BackupReader.TrustFile)!=null);
                 }
                 changeManifest?.Invoke(manifest);
+                if(source.SettingsPlists.ContainsKey(ContractSettlement.Key) || changes.ContainsKey(ContractSettlement.Key))manifest["contentVersion"]=14;
             }));
     }
     internal string Rewrite(string? expected,A.PayrollImportPreview? payroll,IReadOnlyDictionary<string,byte[]>? changes, Action<JsonObject>? changeManifest=null, IReadOnlyDictionary<string,byte[]?>? refunds=null,IReadOnlyCollection<A.ExecutionAccount>? accounts=null, IReadOnlyList<A.StaffMember>? staff=null, (A.ArchiveBook Book,byte[] Pdf)? book=null, (string From,string To)? rename=null, Func<JsonElement,JsonElement>? editDeduction=null)
@@ -416,6 +417,7 @@ public sealed partial class Store
                     manifest["taxDepositMonths"]=A.MobileTaxLedger.Read(bankData).Count;
                 if(settings.ContainsKey(A.LeaveRegister.Key))manifest["contentVersion"]=12;
                 if(settings.ContainsKey(BankCsvLibrary.Key))manifest["contentVersion"]=13;
+                if(settings.ContainsKey(ContractSettlement.Key))manifest["contentVersion"]=14;
                 Json("settings.json",settings);
                 manifest["createdAt"]=NowIos;manifest["months"]=JsonSerializer.SerializeToNode(months.Keys.OrderByDescending(Arabic.Period));
                 if(!copyDeductions)manifest["deductions"]=cutCounts.Values.Sum();

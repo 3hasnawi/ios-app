@@ -374,12 +374,12 @@ public partial class MainWindow
             if(requestGeneration!=generation||page!=key||revision!=store.Active||(SelectedMonth?.Name??"")!=month)return;
             var panel=new DockPanel();
             var preview=PrintPreviewShortcut.Enable(ButtonFor("معاينة الكشف",()=>new ReportWindow(report){Owner=this}.ShowDialog(),FluentIcons.Eye,true));
-            var reportBar=contracts ? Bar(preview) : Bar(Text(month,18,true),preview);
+            var reportBar=contracts ? Bar(ButtonFor("تسوية الضمان",()=>Guard(()=>EditContractSettlement(snapshot,month)),FluentIcons.Settings),preview) : Bar(Text(month,18,true),preview);
             DockPanel.SetDock(reportBar,Dock.Top);panel.Children.Add(reportBar);
             var tabs=new TabControl();
             foreach(var sheet in report.Sheets){
                 var columns=sheet.Columns.Select((name,i)=>(name,"["+i+"]",contracts ? sheet.CompactWidths![i] : i==1?2.1:1)).ToArray();
-                var table=GridViewWithAmounts(contracts ? [3,4,5] : [sheet.AmountColumn], columns);
+                var table=GridViewWithAmounts(contracts ? Enumerable.Range(3,sheet.Columns.Length-3).ToArray() : [sheet.AmountColumn], columns);
                 table.ItemsSource=sheet.Rows.Select(row=>row.Select(v=>v is decimal amount?Arabic.Money(amount):v?.ToString()??"").ToArray()).ToList();
                 if (contracts) {
                     table.CanUserSortColumns=false;

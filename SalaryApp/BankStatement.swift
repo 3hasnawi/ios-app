@@ -60,6 +60,11 @@ nonisolated struct ContractGuaranteeRow: Sendable {
     let rank: String
     let nominal: Double?
     let withheld: Double?
+    let workplace: String
+    var original: Decimal? {
+        guard let nominal, nominal >= 0, let withheld, withheld >= 0 else { return nil }
+        return Decimal(nominal) * 12 / 100 + Decimal(withheld)
+    }
 }
 
 /// مبالغ تُدخل يدوياً لكل شهر ولا تتأثر بإعادة استيراد ملف الرواتب.
@@ -157,7 +162,7 @@ actor BankStatementEngine {
         var result = BankStatementSummary(month: month)
         var payroll = FetchDescriptor<Employee>(predicate: #Predicate { $0.month == month })
         payroll.propertiesToFetch = [\.rank, \.netSalary, \.detailsData, \.itemsData]
-        if includingContractPeople { payroll.propertiesToFetch.append(\.name) }
+        if includingContractPeople { payroll.propertiesToFetch += [\.name, \.workplace] }
         var normalizedHeaders: [String: String] = [:]
         func headerKey(_ name: String) -> String {
             if let existing = normalizedHeaders[name] { return existing }
@@ -198,7 +203,7 @@ actor BankStatementEngine {
                 let withheld = amount(["توقيفات تقاعدية", "التوقيفات التقاعدية"])
                 result.contractRetirement += withheld ?? 0
                 if includingContractPeople {
-                    result.contractPeople.append(.init(name: employee.name, rank: employee.rank, nominal: nominal, withheld: withheld))
+                    result.contractPeople.append(.init(name: employee.name, rank: employee.rank, nominal: nominal, withheld: withheld, workplace: employee.workplace))
                 }
             }
             for (sources, label) in [(["صندوق الشهداء", "صندوق شهداء الشرطة"], "صندوق شهداء الشرطة"),

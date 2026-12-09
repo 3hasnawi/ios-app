@@ -37,6 +37,8 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - name: Verify independent contract settlements and portable restore
+        run: dotnet run --project windows/Checks/Payroll.Checks.csproj -- --contract-guarantee
       - run: dotnet run --project windows/DocumentChecks -- --flyouts
         env:
           FLYOUT_PREVIEWS: ${{ runner.temp }}/flyout-previews

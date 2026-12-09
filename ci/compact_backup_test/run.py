@@ -52,6 +52,7 @@ with tempfile.TemporaryDirectory(prefix="payroll-backup-test-") as folder:
         section(accounts, "@Model\nfinal class ExecutionAccount", "/// عدد الجهات"),
         section(accounts, "nonisolated struct SavedExecutionAccount", "    static func merge(") + "}\n",
         section(read("BankStatement"), "nonisolated struct BankStatementSummary", "/// القراءة نفسها"),
+        read("ContractSettlement"),
         section(read("BankStatement"), "nonisolated enum ContractNominalValue", "/// ملخصات مؤقتة"),
         section(read("BankStatement"), "@ModelActor", "struct BankStatementView"),
         section(read("ExcelImporter"), "nonisolated enum DeductionStatus", "nonisolated enum AnnualDeductionAmount"),

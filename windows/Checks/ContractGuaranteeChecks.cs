@@ -26,6 +26,32 @@ internal static class ContractGuaranteeChecks
             Check(sheet.Cell("D4").GetDouble()==1200.12 && sheet.Cell("E4").GetDouble()==200 &&
                   sheet.Cell("F4").GetDouble()==1400.12 && sheet.Cell("F9").GetDouble()==-.24);
         } finally { directory.Delete(true); }
+        var ledgerDir=Directory.CreateTempSubdirectory("contract-settlement-");
+        try {
+            var store=new Store(ledgerDir.FullName);
+            store.ApplyExcel(new(month,[person,person with {Name="اسم ثانٍ"}],[],[]),store.Active);
+            var before=store.Snapshot(month);
+            var (bank,group)=A.BankStatementCalculator.ContractList(before,month);
+            var adjusted=ContractSettlement.Edit(group,null,2800m,group[0],1400m);
+            store.SaveContractSettlement(before,month,adjusted);
+            var saved=store.Snapshot(month);
+            var firstReport=WorkReports.ContractGuarantee(saved,month).Sheets[0];
+            Check(Equals(firstReport.Rows[^1][7],-.12m));
+            var balanced=ContractSettlement.Edit(group,adjusted,2800m,null,null);
+            Check(balanced.General==-.12m && balanced.Entries.Count==1);
+            store.SaveContractSettlement(saved,month,balanced);
+            var path=Path.Combine(ledgerDir.FullName,"portable.zip");
+            store.ExportBackup(path);
+            var restored=new Store(Path.Combine(ledgerDir.FullName,"restored"));
+            restored.Import(path);
+            var recovered=restored.Snapshot(month);
+            Check(A.BankStatementCalculator.Calculate(recovered,month).ContractContribution==bank.ContractContribution);
+            var after=WorkReports.ContractGuarantee(recovered,month).Sheets[0];
+            Check(Equals(after.Rows[^1][7],0m) && Equals(after.Rows[^3][6],-.12m));
+            Check(after.Rows.Take(2).All(r=>Equals(r[5],1400.12m)));
+            restored.SaveContractSettlement(recovered,month,null);
+            Check(WorkReports.ContractGuarantee(restored.Snapshot(month),month).Sheets[0].Columns.Length==6);
+        } finally { ledgerDir.Delete(true); }
         var manual=A.ContractOverrides.Set(null,month,new(3000,20002,400,2,0));
         var changed=source with {SettingsPlists=new Dictionary<string,byte[]>{{A.ContractOverrides.SettingsKey,manual}}};
         rows=WorkReports.ContractGuarantee(changed,month).Sheets[0].Rows;
