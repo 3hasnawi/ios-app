@@ -47,7 +47,7 @@ internal static class ContractGuaranteeChecks
             var recovered=restored.Snapshot(month);
             Check(A.BankStatementCalculator.Calculate(recovered,month).ContractContribution==bank.ContractContribution);
             var after=WorkReports.ContractGuarantee(recovered,month).Sheets[0];
-            Check(Equals(after.Rows[^1][7],0m) && Equals(after.Rows[^3][6],-.12m));
+            Check(Equals(after.Rows[^1][7],-.12m) && Equals(after.Rows[^3][6],-.12m));
             Check(after.Rows.Take(2).All(r=>Equals(r[5],1400.12m)));
             bool Blocked(Action action){try{action();return false;}catch(InvalidDataException){return true;}}
             Check(Blocked(()=>WorkReports.ApprovedContractList(recovered,month)) && Blocked(()=>balanced.Approve(group)));
@@ -95,23 +95,27 @@ internal static class ContractGuaranteeChecks
                 string future=bankFirst?"تشرين الثاني ٢٠٢٦":"كانون الأول 2026";
                 var store=new Store(folder.FullName);
                 var row=person with {Month=future};
-                store.ApplyExcel(new(future,[row],[],[]),store.Active);
+                if(bankFirst)store.ApplyExcel(new(future,[row],[],[]),store.Active);
+                else store.ApplyExcel(new(month,[person],[],[]),store.Active);
                 var day=new DateOnly(2026,bankFirst?11:12,15);
-                var movement=new A.BankMovement(Guid.NewGuid(),day,"ضمان تجريبي",1400,A.MovementDirection.Debit,future+"|contracts",Matched:true);
-                var period=new A.BankPeriod(Guid.NewGuid(),future,day,day,2000,"","",null,null,[movement]);
+                var line=new ApprovalLine("contracts","ضمان العقود",1500,bankFirst?1400:0,bankFirst?0:1400,["ضمان العقود"],[]);
+                var approval=new MonthlyApproval(Guid.NewGuid(),A.MonthNames.SortKey(future),future,1,null,1500,[line],[],"","",[],null,[]);
                 A.BackupSnapshot Current()=>store.Snapshot(future);
-                if(bankFirst)store.ApproveContract(Current(),future,1400);
+                if(bankFirst)store.ApproveContract(Current(),future,1500);
                 Check(ContractBankMonth.Read(Current(),future).Transferred==null);
-                store.SaveBank(Current(),[period]);
+                store.ChangeApproval(Current(),approval,false);
+                if(!bankFirst){
+                    store.ApplyExcel(new(future,[row],[],[]),store.Active);
+                    store.ContractYearSnapshot(future);
+                    var revision=store.Active;
+                    store.ContractYearSnapshot(future);
+                    Check(revision==store.Active);
+                }
                 var link=ContractBankMonth.Read(Current(),future);
                 Check(link.Linked && link.Transferred==1400 && link.Record is {General:-.12m,ApprovedRows:null});
                 var people=A.BankStatementCalculator.ContractList(Current(),future).People;
                 var allocated=ContractSettlement.Edit(people,link.Record,1400,people[0],1400,true);
                 store.SaveContractSettlement(Current(),future,allocated);
-                if(!bankFirst){
-                    Check(ContractBankMonth.Read(Current(),future).Record?.ApprovedRows==null);
-                    store.ApproveContract(Current(),future,1400);
-                }
                 var archive=ContractSettlement.Read(Current().SettingsPlists[ContractSettlement.Key])[future];
                 Check(archive.BankManaged && archive.ApprovedRows?.Single().Amount==1400);
                 var portable=Path.Combine(folder.FullName,"linked.zip");
@@ -130,13 +134,17 @@ internal static class ContractGuaranteeChecks
                 var afterRetention=new Store(Path.Combine(folder.FullName,"after-retention"));
                 afterRetention.Import(portable);
                 Check(WorkReports.ApprovedContractList(afterRetention.Snapshot(future),future).Sheets.Single().Rows.Single()[3] is 1400m);
-                store.SaveBank(Current(),[period with {Movements=[movement with {Amount=1399}]}]);
-                Check(ContractBankMonth.Read(Current(),future) is {Transferred:1399,Record.ApprovedRows:null});
-                store.SaveBank(Current(),[period with {Movements=[movement with {Matched=false}]}]);
+                store.ChangeApproval(Current(),approval,true);
                 Check(ContractBankMonth.Read(Current(),future).Transferred==null);
-                var (bank,group)=A.BankStatementCalculator.ContractList(Current(),future);
-                Check(ContractBankMonth.Resolve(bank,group,[period,period],null).Transferred==null);
-                Check(ContractBankMonth.Resolve(bank,group,[period with {Movements=[movement with {SourceId="جهة مختلفة"}]}],null).Transferred==null);
+                var revised=approval with {Id=Guid.NewGuid(),Rows=[line with {Current=1399,Deferred=0}]};
+                store.ChangeApproval(Current(),revised,false);
+                Check(ContractBankMonth.Read(Current(),future) is {Transferred:1399,Record.ApprovedRows:null});
+                Check(ContractBankMonth.Resolve(future,people,[revised with {Rows=[line,line]}],null).Transferred==null);
+                Check(ContractBankMonth.Resolve(future,people,[revised with {Period=202610}],null).Transferred==null);
+                var incomplete=ContractSettlement.Settle(people,null,1400,null,null,false,true);
+                Check(incomplete.General==-.12m && incomplete.ApprovedRows==null);
+                Check(ContractSettlement.Settle(people,incomplete,1400,people[0],1400,false,true).ApprovedRows?.Single().Amount==1400);
+                Check(ContractSettlement.Settle(people,incomplete,1400,people[0],1400,true,true).ApprovedRows?.Single().Amount==1400);
             }finally{folder.Delete(true);}
         }
         var manual=A.ContractOverrides.Set(null,month,new(3000,20002,400,2,0));

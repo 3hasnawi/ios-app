@@ -89,6 +89,12 @@ nonisolated struct ContractSettlement: Codable, Equatable, Sendable {
         guard next.valid, next.net >= 0 else { throw Failure.invalid }
         return next
     }
+    static func settle(_ people:[ContractGuaranteeRow],previous:Self?,actual:Decimal,person:ContractGuaranteeRow?,
+                       revised:Decimal?,allocate:Bool,approveWhenMatched:Bool) throws -> Self {
+        var next=try edit(people,previous:previous,actual:actual,person:person,revised:revised,allocateGeneral:allocate)
+        if person != nil && !allocate { next=try edit(people,previous:next,actual:actual,person:nil,revised:nil) }
+        return approveWhenMatched && next.canApprove ? try next.approved(for:people) : next
+    }
     func approved(for people: [ContractGuaranteeRow]) throws -> Self {
         guard canApprove, current(people) else { throw Failure.stale }
         let edited = Dictionary(uniqueKeysWithValues: entries.map { ([$0.name,$0.workplace], $0.revised) })

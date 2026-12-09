@@ -22,7 +22,7 @@ public static class WorkReports
     {
         var (bank, people) = ContractArchive.List(snapshot, month);
         var saved=ContractSettlement.Read(snapshot.SettingsPlists.GetValueOrDefault(ContractSettlement.Key)).GetValueOrDefault(month);
-        link=people.Count==0 && !snapshot.Months.Any(m=>m.Name==month && m.EmployeeCount>0) && saved?.ApprovedRows!=null ? new(ContractBankMonth.UsesBank(month),saved.Actual,saved,"قائمة معتمدة محفوظة") : ContractBankMonth.Resolve(bank,people,ContractBankMonth.UsesBank(month)?A.BankReconciliation.ReadFromBackup(snapshot):[],saved);
+        link=people.Count==0 && !snapshot.Months.Any(m=>m.Name==month && m.EmployeeCount>0) && saved?.ApprovedRows!=null ? new(ContractBankMonth.UsesBank(month),saved.Actual,saved,"قائمة معتمدة محفوظة") : ContractBankMonth.Resolve(month,people,ContractBankMonth.UsesBank(month)?MonthlyApproval.Read(snapshot):[],saved);
         var settlement=link.Record;
         if(people.Count==0 && settlement?.ApprovedRows!=null)return ArchivedContractList(snapshot,month,settlement);
         var ordered = people.OrderBy(p => p.Name, StringComparer.Create(new System.Globalization.CultureInfo("ar-IQ"), false)).ToArray();
@@ -43,7 +43,7 @@ public static class WorkReports
             rows.Add([null, null, "فرق تقريب حصة 12٪", null, null, bank.ContractNominalShare - share]);
         if (bank.ApprovedContractTotal is {} approved && approved != bank.CalculatedContractContribution)
             rows.Add([null, null, "التعديل اليدوي في كشف البنك", null, null, approved - bank.CalculatedContractContribution]);
-        rows.Add([null, null, (imported?"فرق التقريب · ":"الفرق (البنك − القائمة) · ") + status, null, null, (object?)difference ?? "—"]);
+        rows.Add([null, null, (settlement!=null?"الفرق قبل التسوية · ":imported?"فرق التقريب · ":"الفرق (البنك − القائمة) · ") + status, null, null, (object?)difference ?? "—"]);
         string[] columns=["ت","الرتبة","الاسم الكامل","حصة 12٪","التوقيفات الفعلية","مبلغ 17٪"];
         double[] widths=[6,13,35,18,20,18];
         if(settlement!=null){
@@ -58,12 +58,12 @@ public static class WorkReports
                 }else rows[i]=[..rows[i],null,null];
             }
             void SettlementLine(string label,object? change,object? value)=>rows.Add([null,null,label,null,null,null,change,value]);
-            SettlementLine("المحوّل فعلياً",null,settlement.Actual);
+            SettlementLine(link.Linked?"مبلغ كتاب التحويل المعتمد":"المحوّل فعلياً",null,settlement.Actual);
             if(current){
                 var net=settlement.Basis+changes.Values.Sum()+settlement.General;
                 SettlementLine("تسوية عامة للشهر",settlement.General,null);
                 SettlementLine("الإجمالي بعد التسوية",null,net);
-                SettlementLine(settlement.General!=0?"فرق المحوّل عن صافي الشهر":settlement.Actual==net?"فرق المحوّل عن الأسماء · مطابق":"فرق المحوّل عن الأسماء",null,settlement.Actual-net);
+                SettlementLine(settlement.General!=0?"الفرق المتبقي للتوزيع على الأسماء":settlement.Actual==net?"فرق المحوّل عن الأسماء · مطابق":"فرق المحوّل عن الأسماء",null,settlement.Actual-settlement.NamesTotal);
             }else SettlementLine("تغيّر أساس التسوية · تحتاج مراجعة",null,"—");
         }
         var sheet = new Sheet(ContractGuaranteeTitle, ContractGuaranteeTitle + " · " + month,columns, rows, 5, 0, ShowTotal:false)

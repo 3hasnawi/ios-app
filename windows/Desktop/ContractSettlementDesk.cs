@@ -89,7 +89,7 @@ public partial class MainWindow
                 decimal? paid=link.Linked?link.Transferred:saved?.Actual;
                 string Money(decimal? value)=>value is {} n?Arabic.Money(n):"—";
                 var stats=new System.Windows.Controls.Primitives.UniformGrid{Columns=3,Margin=new Thickness(3,3,3,6)};
-                foreach(var (label,value) in new[]{("مجموع الأسماء",namesTotal),(link.Linked?"المحوّل · كشف المصرف":"المحوّل · إدخال يدوي",paid),("فرق المحوّل عن الأسماء",paid-namesTotal)}){
+                foreach(var (label,value) in new[]{("مجموع الأسماء",namesTotal),(link.Linked?"مبلغ كتاب التحويل المعتمد":"المحوّل · إدخال يدوي",paid),("فرق المحوّل عن الأسماء",paid-namesTotal)}){
                     var cell=Column(Text(label,13),Text(Money(value),16,true));
                     foreach(TextBlock t in cell.Children)t.TextAlignment=TextAlignment.Center;
                     stats.Children.Add(cell);
@@ -149,11 +149,13 @@ public partial class MainWindow
             if(saved?.General is {} general && general!=0)modes.Add(allocate);
             if(saved!=null)modes.Add(clear);
             var mode=Choices(modes);
-            var actual=new TextBox{Text=Arabic.Money(link.Transferred??saved?.Actual??bank.ContractContribution)};
+            if(modes.Contains(allocate))mode.SelectedItem=allocate;
+            var actual=new TextBox{Text=(link.Transferred??saved?.Actual) is decimal known ? Arabic.Money(known) : ""};
             var choices=people.GroupBy(p=>(p.Name,p.Workplace)).Where(g=>g.Count()==1 && g.First().Total!=null)
                 .Select(g=>g.First()).OrderBy(p=>p.Name).ToArray();
             var names=Choices(choices.Select(p=>p.Name+" · "+p.Workplace));
             names.IsTextSearchEnabled=true;
+            names.SelectedIndex=-1;
             var revised=new TextBox();
             var original=Text("",14);
             var revisedField=Labeled("مبلغ الاسم بعد التسوية",revised,340);
@@ -176,7 +178,7 @@ public partial class MainWindow
                 }
             }
             mode.SelectionChanged+=(_,_)=>Refresh();names.SelectionChanged+=(_,_)=>Refresh();Refresh();
-            if(!ConfirmForm("تسوية ضمان العقود","حفظ",Text(month+"　·　مجموع الأسماء "+Arabic.Money(people.Sum(p=>p.Total)??0)),Labeled("نوع التسوية",mode,340),actualField,personFields,Text("الفرق العام المتبقي　"+Arabic.Money(saved?.General??0))))return;
+            if(!ConfirmForm("تسوية ضمان العقود",link.Linked?"حفظ":"حفظ واعتماد عند المطابقة",Text(month+"　·　مجموع الأسماء "+Arabic.Money(people.Sum(p=>p.Total)??0)),Labeled("نوع التسوية",mode,340),actualField,personFields,Text("الفرق العام المتبقي　"+Arabic.Money(saved?.General??0))))return;
             ContractSettlement? next=null;
             if(!Equals(mode.SelectedItem,clear)){
                 var amount=A.PayrollSpreadsheet.ParseMoney(actual.Text)??throw new InvalidDataException("راجع المبلغ المحوّل.");
@@ -189,9 +191,9 @@ public partial class MainWindow
                     var prior=saved!.Entries.Find(e=>e.Name==p.Name && e.Workplace==p.Workplace)?.Revised??p.Total;
                     finalAmount=prior+Math.Sign(saved.General)*part;
                 }
-                next=ContractSettlement.Edit(people,saved,amount,p,finalAmount,allocating);
+                next=ContractSettlement.Settle(people,saved,amount,p,finalAmount,allocating,!link.Linked);
             }
-            await Working(()=>store.SaveContractSettlement(source,month,next),"حُفظ دفتر تسويات ضمان العقود.",()=>ShowPage(WorkReports.ContractGuaranteeTitle));
+            await Working(()=>store.SaveContractSettlement(source,month,next),next?.ApprovedRows!=null?"اعتُمدت قائمة الشهر.":next is {General:not 0}?"حُفظت التسوية. الفرق المتبقي "+Arabic.Money(next.General)+"؛ اختر الأسماء لتوزيعه.":"حُفظت تسوية الشهر.",()=>ShowPage(WorkReports.ContractGuaranteeTitle));
         }catch(Exception e){Error(e);}
     }
 }

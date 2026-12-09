@@ -115,7 +115,6 @@ public sealed partial class Store
         var key=A.ContractOverrides.SettingsKey;
         var data=A.ContractOverrides.Set(snapshot.SettingsPlists.GetValueOrDefault(key),month,value);
         var changes=new Dictionary<string,byte[]>{{key,data}};
-        UpdateContractRoster(snapshot,summary with {ManualContractOverride=value},people,A.BankReconciliation.ReadFromBackup(snapshot),changes);
         SaveUnindexedSettings(snapshot,changes,
             manifest=>{if((int?)manifest["contentVersion"]==5)manifest["contentVersion"]=6;});
     }
@@ -126,16 +125,19 @@ public sealed partial class Store
         if(archive.Remember(month,next) || changed)changes[ContractArchive.Key]=archive.Encode();
     }
     static void UpdateContractRoster(A.BackupSnapshot snapshot,A.BankSummary bank,
-        IReadOnlyList<A.BankStatementCalculator.ContributionRow> people,IReadOnlyList<A.BankPeriod> periods,Dictionary<string,byte[]> changes)
+        IReadOnlyList<A.BankStatementCalculator.ContributionRow> people,IReadOnlyList<MonthlyApproval> approvals,Dictionary<string,byte[]> changes)
     {
         if(!ContractBankMonth.UsesBank(bank.Month))return;
         var original=changes.GetValueOrDefault(ContractSettlement.Key)??snapshot.SettingsPlists.GetValueOrDefault(ContractSettlement.Key);
         var book=ContractSettlement.Read(original);
         var previous=book.GetValueOrDefault(bank.Month);
-        var link=ContractBankMonth.Resolve(bank,people,periods,previous);
+        var link=ContractBankMonth.Resolve(bank.Month,people,approvals,previous);
         if(!link.Linked)return;
         var next=link.Record ?? (previous?.BankManaged==true ? previous with {ApprovedRows=null} : null);
-        if(next==null)return;
+        if(next==null || previous!=null && next.Actual==previous.Actual && next.General==previous.General &&
+            next.Basis==previous.Basis && next.Count==previous.Count && next.BankManaged==previous.BankManaged &&
+            next.Entries.SequenceEqual(previous.Entries) && (next.ApprovedRows==null ? previous.ApprovedRows==null :
+            previous.ApprovedRows!=null && next.ApprovedRows.SequenceEqual(previous.ApprovedRows)))return;
         PreserveContractApproval(snapshot,bank.Month,previous,next,changes);
         book[bank.Month]=next;
         changes[ContractSettlement.Key]=Plist(new Claunia.PropertyList.NSData(ContractSettlement.Encode(book)));
@@ -162,17 +164,6 @@ public sealed partial class Store
             ledger.Add(key,row);
         }
         var changes=new Dictionary<string,byte[]>{{A.BankReconciliation.SettingsKey,A.BankReconciliation.LedgerPlist(periods,ledger.Values)}};
-        var afterById=periods.ToDictionary(p=>p.Id);
-        var unchanged=before.Where(p=>afterById.TryGetValue(p.Id,out var next) && A.BankReconciliation.Same(p,next)).Select(p=>p.Id).ToHashSet();
-        var changedMonths=before.Concat(periods).Where(p=>!unchanged.Contains(p.Id))
-            .SelectMany(p=>p.Movements).Select(m=>m.SourceId?.Split('|')).Where(parts=>parts is {Length:>=2} && parts[1]=="contracts")
-            .Select(parts=>parts![0]).Distinct();
-        foreach(var name in changedMonths){
-            if(!ContractBankMonth.UsesBank(name) || !snapshot.Months.Any(m=>m.Name==name))continue;
-            var source=snapshot.Employees.Any(p=>p.Month==name)?snapshot:ReadSnapshot([name],null,snapshot.SourcePath);
-            var (bank,people)=A.BankStatementCalculator.ContractList(source,name);
-            UpdateContractRoster(source,bank,people,periods,changes);
-        }
         Rewrite(Path.GetDirectoryName(snapshot.SourcePath),null,changes);
     }
     public void ImportMobileTax(string? revision,IReadOnlyList<A.MobileTaxMonth> rows)

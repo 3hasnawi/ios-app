@@ -44,7 +44,10 @@ nonisolated struct MonthlyTransferApproval: Codable, Identifiable {
         let pending = latest.values.filter { $0.cancelledAt != nil && $0.tax != nil }.sorted { $0.period > $1.period }.map(\.month)
         return ((retained + approved).sorted { $0.period < $1.period }, pending)
     }
-    @MainActor static func change(_ operation: (inout [Self]) throws -> Void) throws {
+    @MainActor static func change(month:String,_ operation: (inout [Self]) throws -> Void) async throws {
+        let revision=BankStatementCache.shared.revision(for:month)
+        let summary=ContractBankMonth.usesBank(month) ? try await ContractEditorRequest.summary(month) : nil
+        guard revision==BankStatementCache.shared.revision(for:month) else { throw TransferWordDraftGenerator.Failure.sourceChanged }
         guard !ContractBatchStore.busy else { throw TransferWordDraftGenerator.Failure.sourceChanged }
         let defaults = UserDefaults.standard
         var all = try read(defaults.data(forKey: key) ?? Data())
@@ -58,12 +61,30 @@ nonisolated struct MonthlyTransferApproval: Codable, Identifiable {
         bank.taxMonths = taxRegister(history: all, saved: bank.taxMonths ?? []).rows
         let bankData = try JSONEncoder().encode(bank)
         settings[bankKey] = try PropertyListSerialization.data(fromPropertyList: bankData, format: .binary, options: 0)
+        var contractChanges=[String:Data]()
+        if let summary {
+            let original=try ContractSettlement.stored()
+            var book=original
+            try ContractBankMonth.update(&book,bank:summary,amounts:ContractBankMonth.approvedAmounts(all))
+            if book != original {
+                var archive=try ContractArchive.stored()
+                archive.remember(original)
+                archive.remember(book)
+                contractChanges[ContractArchive.key]=try JSONEncoder().encode(archive)
+                contractChanges[ContractSettlement.key]=try JSONEncoder().encode(book)
+                for (key,bytes) in contractChanges {
+                    settings[key]=try PropertyListSerialization.data(fromPropertyList:bytes,format:.binary,options:0)
+                }
+            }
+        }
         guard try JSONEncoder().encode(settings).count <= 64_000_000 else { throw CheckedArchive.Failure.tooLarge }
         guard let domain = Bundle.main.bundleIdentifier else { throw CocoaError(.fileWriteUnknown) }
         var values = defaults.persistentDomain(forName: domain) ?? [:]
         values[key] = data
         values[bankKey] = bankData
+        for (key,bytes) in contractChanges { values[key]=bytes }
         defaults.setPersistentDomain(values, forName: domain)
+        for key in contractChanges.keys { BackupManager.shared.markSettingChanged(key) }
         BackupManager.shared.markSettingChanged(bankKey)
         BackupManager.shared.markSettingChanged(key)
     }

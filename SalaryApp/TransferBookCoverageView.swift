@@ -154,14 +154,16 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
     private func commit() {
         guard let saved = proposal, let source = proposalInputs else { return }
         defer { proposal = nil }
-        do {
-            try MonthlyTransferApproval.change { all in
-                guard let approvalMonth, try sourceMatches(source, approvalMonth),
-                      !all.contains(where: { $0.period == saved.period && $0.cancelledAt == nil })
-                else { throw TransferWordDraftGenerator.Failure.sourceChanged }
-                all.append(saved)
-            }
-        } catch { approvalError = error.localizedDescription }
+        Task {
+            do {
+                try await MonthlyTransferApproval.change(month:saved.month) { all in
+                    guard let approvalMonth, try sourceMatches(source, approvalMonth),
+                          !all.contains(where: { $0.period == saved.period && $0.cancelledAt == nil })
+                    else { throw TransferWordDraftGenerator.Failure.sourceChanged }
+                    all.append(saved)
+                }
+            } catch { approvalError = error.localizedDescription }
+        }
     }
 
     private func confirmButton(_ difference: TransferBookCoverage.Discrepancy) -> some View {

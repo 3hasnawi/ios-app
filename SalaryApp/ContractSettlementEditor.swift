@@ -22,8 +22,8 @@ struct ContractEditorRequest: Identifiable {
         let revision=BankStatementCache.shared.revision(for:month)
         let fresh=try await ContractEditorRequest.summary(month)
         var book=try ContractSettlement.stored()
-        let periods=try ContractBankMonth.periods()
-        let current=try ContractBankMonth.resolve(fresh,periods:periods,previous:book[month])
+        let amounts=try ContractBankMonth.amounts()
+        let current=try ContractBankMonth.resolve(fresh,amounts:amounts,previous:book[month])
         guard current.record==saved, current.transferred==link.transferred, current.linked==link.linked, revision==BankStatementCache.shared.revision(for:month),
               !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting, !BackupManager.shared.isWorking,
               fresh.contractNominal==bank.contractNominal, fresh.contractRetirement==bank.contractRetirement,
@@ -32,7 +32,7 @@ struct ContractEditorRequest: Identifiable {
                 Dictionary(grouping:bank.contractPeople,by:{ $0 }).mapValues(\.count) else { throw ContractSettlement.Failure.stale }
         let next=try transform(fresh)
         if link.linked, let next {
-            let updated=try ContractBankMonth.resolve(fresh,periods:periods,previous:next)
+            let updated=try ContractBankMonth.resolve(fresh,amounts:amounts,previous:next)
             guard updated.transferred==next.actual,updated.record != nil else { throw ContractSettlement.Failure.stale }
             book[month]=updated.record
         } else { book[month]=next }
@@ -94,12 +94,13 @@ struct ContractSettlementEditor: View {
             .navigationTitle("تسوية ضمان العقود")
             .toolbar {
                 ToolbarItem(placement:.cancellationAction) { Button("إلغاء") { dismiss() } }
-                ToolbarItem(placement:.confirmationAction) { Button("حفظ") { Task { await save() } }.disabled(working || (mode == 1 || mode == 3) && !choices.indices.contains(selected)) }
+                ToolbarItem(placement:.confirmationAction) { Button(request.link.linked || mode==2 ? "حفظ" : "حفظ واعتماد عند المطابقة") { Task { await save() } }.disabled(working || (mode == 1 || mode == 3) && !choices.indices.contains(selected)) }
             }
         }
         .task {
             portion=NSDecimalNumber(decimal:abs(request.saved?.general ?? 0)).stringValue
-            actual=NSDecimalNumber(decimal:request.link.transferred ?? request.saved?.actual ?? Decimal(request.bank.contractContribution)).stringValue
+            actual=(request.link.transferred ?? request.saved?.actual).map { NSDecimalNumber(decimal:$0).stringValue } ?? ""
+            if let saved=request.saved,saved.general != 0 { mode=3 }
             choices=Dictionary(grouping:request.bank.contractPeople) { [$0.name,$0.workplace] }.values
                 .compactMap { $0.count == 1 && $0[0].original != nil ? $0[0] : nil }.sorted { $0.name < $1.name }
         }
@@ -125,8 +126,8 @@ struct ContractSettlementEditor: View {
                     let prior=saved.entries.first { $0.name==person.name && $0.workplace==person.workplace }?.revised ?? original
                     finalAmount=prior+(saved.general<0 ? -part : part)
                 }
-                return try ContractSettlement.edit(fresh.contractPeople,previous:request.saved,actual:amount,
-                    person:person,revised:finalAmount,allocateGeneral:mode==3)
+                return try ContractSettlement.settle(fresh.contractPeople,previous:request.saved,actual:amount,
+                    person:person,revised:finalAmount,allocate:mode==3,approveWhenMatched:!request.link.linked)
             }
             didSave();dismiss()
         } catch { self.error=error.localizedDescription }

@@ -67,6 +67,13 @@ public sealed record ContractSettlement(decimal Actual,decimal General,decimal B
         if(!next.Valid() || basis+general+entries.Sum(e=>e.Revised-e.Original)<0)throw new InvalidDataException("صافي التسوية غير صالح.");
         return next;
     }
+    public static ContractSettlement Settle(IReadOnlyList<Person> people,ContractSettlement? previous,decimal actual,
+        Person? person,decimal? revised,bool allocate,bool approveWhenMatched)
+    {
+        var next=Edit(people,previous,actual,person,revised,allocate);
+        if(person!=null && !allocate)next=Edit(people,next,actual,null,null);
+        return approveWhenMatched && next.CanApprove ? next.Approve(people) : next;
+    }
     public ContractSettlement Approve(IReadOnlyList<Person> people)
     {
         if(!CanApprove || !Current(people))throw new InvalidDataException("وزّع الفرق على الأسماء وطابق مجموعها مع المحوّل قبل الاعتماد.");
@@ -92,7 +99,7 @@ public sealed partial class Store
             if(!value.Valid() || (!reopening && !value.Current(ContractArchive.List(source,month).People)))throw new InvalidDataException("تغيّرت بيانات العقود.");
             if(ContractBankMonth.UsesBank(month)){
                 var (bank,people)=A.BankStatementCalculator.ContractList(source,month);
-                var linked=ContractBankMonth.Resolve(bank,people,A.BankReconciliation.ReadFromBackup(source),value);
+                var linked=ContractBankMonth.Resolve(month,people,MonthlyApproval.Read(source),value);
                 if(linked.Transferred!=value.Actual || linked.Record==null)throw new InvalidDataException("تغيّر قيد ضمان العقود. أعد فتح الشهر.");
                 value=linked.Record;
             }

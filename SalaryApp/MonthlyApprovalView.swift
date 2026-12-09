@@ -76,13 +76,15 @@ struct MonthlyApprovalView: View {
         }
         .alert("إلغاء اعتماد الدفعة؟", isPresented: $cancelling) {
             Button("إلغاء الاعتماد", role: .destructive) {
-                do {
-                    try MonthlyTransferApproval.change { all in
-                        guard let i = all.firstIndex(where: { $0.id == record.id && $0.cancelledAt == nil }) else { throw TransferWordDraftGenerator.Failure.sourceChanged }
-                        all[i].files = []
-                        all[i].cancelledAt = Int64(Date.now.timeIntervalSince1970)
-                    }
-                } catch { self.error = error.localizedDescription }
+                Task {
+                    do {
+                        try await MonthlyTransferApproval.change(month:record.month) { all in
+                            guard let i = all.firstIndex(where: { $0.id == record.id && $0.cancelledAt == nil }) else { throw TransferWordDraftGenerator.Failure.sourceChanged }
+                            all[i].files = []
+                            all[i].cancelledAt = Int64(Date.now.timeIntervalSince1970)
+                        }
+                    } catch { self.error = error.localizedDescription }
+                }
             }
             Button("رجوع", role: .cancel) {}
         } message: { Text("تعود الدفعة للمراجعة ويُعلّق قيد الأمانات الضريبية المرتبط بها.") }

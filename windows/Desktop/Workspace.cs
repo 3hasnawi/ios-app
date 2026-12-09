@@ -359,7 +359,8 @@ public partial class MainWindow
                 TransferDesk(data.Source,month,held,data.Batch,held&&data.Batch!=null?data.Batch.Plan(true):data.Plan,proposal,issue,data.Cancelled);
                 return;
             }
-            var snapshot=await Task.Run(()=>key==TrustName?store.Snapshot():store.Snapshot(month));
+            var snapshot=await Task.Run(()=>key==TrustName?store.Snapshot():key==WorkReports.ContractGuaranteeTitle?store.ContractYearSnapshot(month):store.Snapshot(month));
+            if(key==WorkReports.ContractGuaranteeTitle)revision=Path.GetDirectoryName(snapshot.SourcePath);
             if(!CanvasArea.Children.Contains(loading)||page!=key||revision!=store.Active||CurrentMonth()!=month)return;
             if(key==FoodName){
                 var rows=await Task.Run(()=>A.FoodContractReport.RowsForMonth(snapshot,month));

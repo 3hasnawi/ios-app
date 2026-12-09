@@ -38,24 +38,23 @@ import CoreText
         let read = try ContractSettlement.decode(JSONEncoder().encode([month:settled]))
         let adjusted = bank.contractGuaranteeSheet(header:"قسم الحسابات",settlement:read[month])
         guard settled.general == Decimal(string:"-0.12"), read[month] == settled, settled.net == 2800,
-              adjusted.workbookNumbers[7]?.last == 0, bank.contractContribution == 2800,
+              adjusted.workbookNumbers[7]?.last == -0.12, bank.contractContribution == 2800,
               !settled.current(missing.contractPeople) else { throw Failure(errorDescription:"independent settlements") }
         guard !settled.canApprove else { throw Failure(errorDescription:"unallocated balance approved") }
         let allocated = try ContractSettlement.edit(bank.contractPeople,previous:settled,actual:2800,person:bank.contractPeople[1],revised:1400,allocateGeneral:true)
-        let day=Date()
-        var movement=BankReconciliation.Movement(date:day,description:"ضمان تجريبي",amount:2800,direction:.debit,sourceID:month+"|contracts",matched:true)
-        var period=BankReconciliation.Period(month:month,start:day,end:day)
-        period.movements=[movement]
-        let pending=try ContractBankMonth.resolve(bank,periods:[period],previous:allocated)
-        var approvedBank=bank
-        approvedBank.manualContractOverride=ContractOverride(total:2800,nominal:20002,retirement:400,count:2,missing:0)
-        let linked=try ContractBankMonth.resolve(approvedBank,periods:[period],previous:allocated)
-        movement.matched=false
-        period.movements=[movement]
-        let unverified=try ContractBankMonth.resolve(approvedBank,periods:[period],previous:linked.record)
-        guard pending.record?.approvedRows == nil, linked.record?.bankManaged == true, linked.record?.approvedRows?.count == 2,
-              unverified.transferred == nil, unverified.record == nil, !ContractBankMonth.usesBank("تشرين الأول ٢٠٢٦") else {
-            throw Failure(errorDescription:"bank approval and verified November payment")
+        let period=MonthName.sortKey(month)
+        let line=TransferBookCoverage.Line(id:"contracts",title:"ضمان العقود",expected:3000,deferred:2800,books:["ضمان العقود"])
+        var approval=MonthlyTransferApproval(id:UUID(),period:period,month:month,approvedAt:1,required:3000,
+            rows:[line],warnings:[],payer:"",payerAccount:"",entries:[],tax:nil,files:[])
+        let amounts=ContractBankMonth.approvedAmounts([approval])
+        let linked=try ContractBankMonth.resolve(bank,amounts:amounts,previous:allocated)
+        approval.cancelledAt=2
+        let cancelled=try ContractBankMonth.resolve(bank,amounts:ContractBankMonth.approvedAmounts([approval]),previous:linked.record)
+        let manual=try ContractSettlement.settle(bank.contractPeople,previous:settled,actual:2800,person:bank.contractPeople[1],
+            revised:1400,allocate:false,approveWhenMatched:true)
+        guard linked.record?.approvedRows?.count==2,linked.transferred==2800,cancelled.transferred==nil,
+              manual.approvedRows?.count==2,!ContractBankMonth.usesBank("تشرين الأول ٢٠٢٦") else {
+            throw Failure(errorDescription:"approved transfer letter and historical settlement")
         }
         let approved = try allocated.approved(for:bank.contractPeople)
         let restored = try ContractSettlement.decode(JSONEncoder().encode([month:approved]))

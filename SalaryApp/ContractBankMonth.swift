@@ -8,7 +8,7 @@ nonisolated struct ContractBankMonth {
 
     static func usesBank(_ month: String) -> Bool { MonthName.sortKey(month)>=202611 }
 
-    static func resolve(_ bank: BankStatementSummary, periods: [BankReconciliation.Period],
+    static func resolve(_ bank: BankStatementSummary, amounts: [Int:Decimal],
                         previous: ContractSettlement?) throws -> Self {
         guard usesBank(bank.month) else {
             return Self(linked:false,transferred:nil,record:previous,status:"")
@@ -16,23 +16,10 @@ nonisolated struct ContractBankMonth {
         if bank.payrollCount==0,bank.contractPeople.isEmpty,let previous,previous.approvedRows != nil {
             return Self(linked:true,transferred:previous.actual,record:previous,status:"قائمة معتمدة محفوظة")
         }
-        let source = bank.month + "|contracts"
-        let keys: Set<String> = [source, source+"|current", source+"|deferred"]
-        let movements = periods.flatMap(\.movements).filter { $0.sourceID.map(keys.contains) == true }
-        guard !movements.isEmpty, movements.allSatisfy({ $0.matched && $0.direction == .debit }) else {
-            return Self(linked:true,transferred:nil,record:nil,status:"بانتظار مطابقة حركة ضمان العقود في كشف المصرف")
+        guard let actual=amounts[MonthName.sortKey(bank.month)] else {
+            return Self(linked:true,transferred:nil,record:nil,status:"بانتظار كتاب تحويل معتمد يتضمن مبلغ ضمان العقود لهذا الشهر")
         }
-        guard Set(movements.compactMap(\.sourceID)).count == movements.count,
-              movements.count == 1 || !movements.contains(where:{ $0.sourceID == source }) else {
-            return Self(linked:true,transferred:nil,record:nil,status:"راجع تكرار حركة ضمان العقود في كشف المصرف")
-        }
-        let actual = movements.reduce(Decimal(0)) { $0 + Decimal($1.amount) }
-        let people = bank.contractPeople
-        if let previous, previous.bankManaged == true, previous.approvedRows != nil, previous.actual == actual,
-           (people.isEmpty ? ContractGuaranteeRow.decimal(bank.manualContractOverride?.total) == actual :
-            ContractGuaranteeRow.decimal(bank.approvedContractTotal) == actual && previous.current(people)) {
-            return Self(linked:true,transferred:actual,record:previous,status:"معتمد من كشف البنك")
-        }
+        let people=bank.contractPeople
         guard !people.isEmpty, people.allSatisfy({ $0.original != nil }) else {
             return Self(linked:true,transferred:actual,record:nil,status:"بيانات أسماء العقود غير مكتملة")
         }
@@ -48,18 +35,26 @@ nonisolated struct ContractBankMonth {
         }
         var next = try ContractSettlement.edit(people,previous:prior,actual:actual,person:nil,revised:nil)
         next.bankManaged=true
-        guard ContractGuaranteeRow.decimal(bank.approvedContractTotal) == actual else {
-            let status = bank.approvedContractTotal == nil ? "بانتظار اعتماد مبلغ العقود في كشف البنك" : "المحوّل في كشف المصرف يختلف عن المبلغ المعتمد في كشف البنك"
-            return Self(linked:true,transferred:actual,record:next,status:status)
-        }
         if next.canApprove {
-            return try Self(linked:true,transferred:actual,record:next.approved(for:people),status:"معتمد من كشف البنك")
+            return try Self(linked:true,transferred:actual,record:next.approved(for:people),status:"معتمد من كتاب التحويل")
         }
         return Self(linked:true,transferred:actual,record:next,status:"وزّع الفرق على الأسماء لإكمال المطابقة")
     }
 
-    @MainActor static func periods() throws -> [BankReconciliation.Period] {
-        try BankReconciliation.decode(UserDefaults.standard.data(forKey:BankReconciliation.settingsKey) ?? Data()).periods
+    static func approvedAmounts(_ history:[MonthlyTransferApproval]) -> [Int:Decimal] {
+        var amounts=[Int:Decimal]()
+        for approval in history where approval.cancelledAt==nil && approval.period>=202611 {
+            let lines=approval.rows.filter { $0.id=="contracts" }
+            guard lines.count==1,let line=lines.first,line.books.count==1,
+                  let current=ContractGuaranteeRow.decimal(line.current),current>=0,
+                  let deferred=ContractGuaranteeRow.decimal(line.deferred),deferred>=0 else { continue }
+            let amount=current+deferred
+            if amount>0,ContractSettlement.money(amount) { amounts[approval.period]=amount }
+        }
+        return amounts
+    }
+    @MainActor static func amounts() throws -> [Int:Decimal] {
+        approvedAmounts(try MonthlyTransferApproval.read(UserDefaults.standard.data(forKey:MonthlyTransferApproval.key) ?? Data()))
     }
     @MainActor static func save(_ book: [String:ContractSettlement]) throws {
         let encoded=try JSONEncoder().encode(book)
@@ -74,16 +69,14 @@ nonisolated struct ContractBankMonth {
         UserDefaults.standard.set(encoded,forKey:ContractSettlement.key)
         BackupManager.shared.markSettingChanged(ContractSettlement.key)
     }
-    @MainActor static func updatedBook(_ bank: BankStatementSummary, periods: [BankReconciliation.Period]) throws -> [String:ContractSettlement]? {
-        guard usesBank(bank.month) else { return nil }
-        var book = try ContractSettlement.stored()
+    static func update(_ book:inout [String:ContractSettlement],bank:BankStatementSummary,amounts:[Int:Decimal]) throws {
+        guard usesBank(bank.month) else { return }
         let old = book[bank.month]
-        let link = try resolve(bank,periods:periods,previous:old)
-        guard link.linked else { return nil }
+        let link = try resolve(bank,amounts:amounts,previous:old)
+        guard link.linked else { return }
         var next = link.record
         if next == nil, old?.bankManaged == true { next=old; next?.approvedRows=nil }
-        guard let next, next != old else { return nil }
+        guard let next, next != old else { return }
         book[bank.month]=next
-        return book
     }
 }
