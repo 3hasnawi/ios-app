@@ -43,16 +43,7 @@ func nativeBackup(r Request, g *drive, h head, s *checkpoint, stateFile string) 
 			}
 			check(validHash(idx.SHA) && idx.Size > 0 && idx.FileID != "", "Invalid backup index")
 			p.SHA, p.Size, p.Revision = idx.SHA, idx.Size, r.Revision
-			c, b := g.request("GET", "items/"+url.PathEscape(idx.FileID), nil, nil, 1<<20)
-			ok(c)
-			var metadata struct {
-				URL  string `json:"@microsoft.graph.downloadUrl"`
-				ID   string
-				Size int64
-			}
-			must(decode(b, &metadata))
-			check(metadata.ID == idx.FileID && metadata.Size == idx.Size, "تغيّر ملف النسخة المطلوبة.")
-			p.URL = metadata.URL
+			p.URL = g.backupDownloadURL(idx)
 		}
 		u, e := url.Parse(p.URL)
 		check(e == nil && u.Scheme == "https" && u.Host != "" && u.User == nil, "Invalid transfer endpoint")
@@ -85,4 +76,19 @@ func nativeBackup(r Request, g *drive, h head, s *checkpoint, stateFile string) 
 	s.Base, s.Generation, s.Stamp = revision, generation, r.Stamp
 	must(atomicFile(stateFile, encode(s)))
 	return Result{Status: "uploaded", Head: revision, Warning: g.pruneBackups(revision)}
+}
+
+func (g *drive) backupDownloadURL(idx fileIndex) string {
+	c, b := g.request("GET", "items/"+url.PathEscape(idx.FileID), nil, nil, 1<<20)
+	ok(c)
+	var metadata struct {
+		URL  string `json:"@microsoft.graph.downloadUrl"`
+		ID   string
+		Size int64
+	}
+	must(decode(b, &metadata))
+	check(metadata.ID == idx.FileID && metadata.Size == idx.Size, "تغيّر ملف النسخة المطلوبة.")
+	u, err := url.Parse(metadata.URL)
+	check(err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil, "عنوان تنزيل النسخة غير صالح.")
+	return metadata.URL
 }

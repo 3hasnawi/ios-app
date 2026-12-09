@@ -86,63 +86,127 @@ func (g *drive) uploadBackup(path, previous string) fileIndex {
 
 func (g *drive) downloadBackup(idx fileIndex, dest string) {
 	check(idx.Size > 0 && idx.Size < 1<<48 && idx.FileID != "" && validHash(idx.SHA), "فهرس النسخة غير صالح.")
+	dir := filepath.Dir(dest)
+	partial := filepath.Join(dir, ".onedrive-"+idx.SHA+".part")
+	// The workspace session lock excludes concurrent receivers. Keep only the selected backup.
+	entries, err := os.ReadDir(dir)
+	must(err)
+	for _, entry := range entries {
+		name := entry.Name()
+		hash, prefixed := strings.CutPrefix(name, ".onedrive-")
+		hash, suffixed := strings.CutSuffix(hash, ".part")
+		if prefixed && suffixed && validHash(hash) && name != filepath.Base(partial) {
+			must(os.Remove(filepath.Join(dir, name)))
+		}
+	}
+	_, err = os.Lstat(dest)
+	check(os.IsNotExist(err), "مسار استلام النسخة مستخدم.")
+	f, err := os.OpenFile(partial, os.O_RDWR|os.O_CREATE, 0600)
+	must(err)
+	defer f.Close()
+	done, err := f.Seek(0, io.SeekEnd)
+	must(err)
+	if done > idx.Size {
+		must(f.Truncate(0))
+		done, err = f.Seek(0, io.SeekStart)
+		must(err)
+	}
+	g.setTransferring(true)
+	defer g.setTransferring(false)
+	g.progress(Download, done, idx.Size)
+	for attempt := 0; done < idx.Size; attempt++ {
+		if attempt > 0 {
+			check(attempt < 4, "انقطع تنزيل النسخة من OneDrive. اختر النسخة نفسها لإكمال التنزيل من الجزء المحفوظ.")
+			time.Sleep(time.Second << (attempt - 1))
+		}
+		done = g.receiveBackupBytes(idx, f, done)
+	}
+	must(f.Sync())
+	_, err = f.Seek(0, io.SeekStart)
+	must(err)
+	digest := sha256.New()
+	length, err := io.Copy(digest, f)
+	must(err)
+	must(f.Close())
+	if length != idx.Size || hex.EncodeToString(digest.Sum(nil)) != idx.SHA {
+		must(os.Remove(partial))
+		panic("لم تتطابق بصمة النسخة المستلمة. أعد تنزيلها؛ بقيت بيانات الجهاز محفوظة.")
+	}
+	must(os.Rename(partial, dest))
+	g.progress(Download, done, idx.Size)
+}
+
+// A range must be sent to the signed download URL, not the Graph /content endpoint.
+func (g *drive) receiveBackupBytes(idx fileIndex, f *os.File, start int64) int64 {
+	endpoint := graph + "items/" + url.PathEscape(idx.FileID) + "/content"
+	if start != 0 {
+		endpoint = g.backupDownloadURL(idx)
+	}
 	client := *g.client
 	client.Timeout = 0
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	idle := time.AfterFunc(2*time.Minute, cancel)
 	defer idle.Stop()
-	req, err := http.NewRequestWithContext(ctx, "GET", graph+"items/"+url.PathEscape(idx.FileID)+"/content", nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
 	must(err)
-	req.Header.Set("Authorization", "Bearer "+g.token)
+	if start == 0 {
+		req.Header.Set("Authorization", "Bearer "+g.token)
+	} else {
+		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", start))
+	}
 	req.Header.Set("Accept-Encoding", "identity")
 	resp, err := client.Do(req)
-	check(err == nil, "تعذّر تنزيل النسخة من OneDrive.")
-	defer resp.Body.Close()
-	if resp.StatusCode == 429 || resp.StatusCode == 503 {
-		panic(retryAfter{retryDeadline(resp.Header.Get("Retry-After"), time.Now())})
+	if err != nil {
+		return start
 	}
-	check(resp.StatusCode == 200, "تعذّر استلام ملف النسخة من OneDrive.")
-	file, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	must(err)
-	complete := false
-	defer func() {
-		file.Close()
-		if !complete {
-			os.Remove(dest)
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case 429, 503:
+		panic(retryAfter{retryDeadline(resp.Header.Get("Retry-After"), time.Now())})
+	case 408, 500, 502, 504:
+		return start
+	case 401, 403:
+		// Refresh an expired signed URL on the next attempt.
+		if start != 0 {
+			return start
 		}
-	}()
-	h := sha256.New()
-	w := io.MultiWriter(file, h)
-	g.setTransferring(true)
-	defer g.setTransferring(false)
-	g.progress(Download, 0, idx.Size)
+		ok(resp.StatusCode)
+	case http.StatusPartialContent:
+		expected := fmt.Sprintf("bytes %d-%d/%d", start, idx.Size-1, idx.Size)
+		check(resp.Header.Get("Content-Range") == expected, "موضع استئناف النسخة الذي أعاده OneDrive غير مطابق.")
+	case http.StatusOK:
+		if start != 0 {
+			// Some servers ignore Range. A full response must never be appended to a prefix.
+			must(f.Truncate(0))
+			_, err = f.Seek(0, io.SeekStart)
+			must(err)
+			start = 0
+			g.progress(Download, 0, idx.Size)
+		}
+	default:
+		panic(fmt.Sprintf("تعذّر تنزيل النسخة من OneDrive (HTTP %d).", resp.StatusCode))
+	}
+	done := start
 	buf := make([]byte, 256<<10)
-	var done int64
 	last := time.Now()
 	for {
-		n, e := resp.Body.Read(buf)
+		n, readErr := resp.Body.Read(buf)
 		if n > 0 {
 			idle.Reset(2 * time.Minute)
-			done += int64(n)
-			check(done <= idx.Size, "تجاوز الملف حجم النسخة المتوقع.")
-			_, err = w.Write(buf[:n])
+			check(int64(n) <= idx.Size-done, "تجاوز الملف حجم النسخة المتوقع.")
+			_, err = f.Write(buf[:n])
 			must(err)
+			done += int64(n)
 			if time.Since(last) >= 150*time.Millisecond {
 				g.progress(Download, done, idx.Size)
 				last = time.Now()
 			}
 		}
-		if e == io.EOF {
-			break
+		if readErr != nil {
+			return done
 		}
-		check(e == nil, "انقطع استلام النسخة. أعد الاستيراد عند توفر الاتصال.")
 	}
-	check(done == idx.Size && hex.EncodeToString(h.Sum(nil)) == idx.SHA, "لم تتطابق بصمة النسخة المستلمة. بقيت بيانات الجهاز محفوظة.")
-	must(file.Sync())
-	must(file.Close())
-	complete = true
-	g.progress(Download, done, idx.Size)
 }
 
 type backupReceipt struct{ Transaction, Revision, Generation string }
