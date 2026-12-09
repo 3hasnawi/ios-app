@@ -4,7 +4,17 @@ import UniformTypeIdentifiers
 
 extension BankStatementSummary {
     func contractGuaranteeSheet(header: String, settlement: ContractSettlement? = nil, historicalPayroll:Bool = false) -> ReportSheet {
-        let people = contractPeople.sorted { $0.name.compare($1.name, locale: Locale(identifier: "ar_IQ")) == .orderedAscending }
+        let sortLocale=Locale(identifier:"ar_IQ")
+        let people = contractPeople.sorted { $0.name.compare($1.name, locale:sortLocale) == .orderedAscending }
+        let style=Decimal.FormatStyle.number.precision(.fractionLength(0...8)).locale(AppSettings.locale)
+        var labelsByAmount=[Decimal:String]()
+        func formatted(_ amount:Decimal?) -> String {
+            guard let amount else { return "—" }
+            if let label=labelsByAmount[amount] { return label }
+            let label=amount.formatted(style)
+            labelsByAmount[amount]=label
+            return label
+        }
         var rows: [[String]] = []
         var numeric: [Int: [Double?]] = [0: [], 3: [], 4: [], 5: []]
         func workbookNumber(_ amount: Decimal?) -> Double? {
@@ -12,9 +22,7 @@ extension BankStatementSummary {
         }
         func append(_ index: Int?, _ rank: String, _ name: String, _ share: Decimal?, _ withheld: Decimal?, _ total: Decimal?) {
             let values = [share, withheld, total].map(workbookNumber)
-            let labels = [share, withheld, total].map { amount in
-                amount?.formatted(.number.precision(.fractionLength(0...8)).locale(AppSettings.locale)) ?? "—"
-            }
+            let labels = [share, withheld, total].map(formatted)
             rows.append([index.map { String($0) } ?? "", rank, name] + labels)
             numeric[0]?.append(index.map { Double($0) })
             for (offset, value) in values.enumerated() { numeric[offset + 3]?.append(value) }
@@ -54,9 +62,6 @@ extension BankStatementSummary {
             widths += [16,18]
             let current = settlement.current(people)
             let changes = Dictionary(uniqueKeysWithValues: settlement.entries.map { ([$0.name,$0.workplace], $0.revised - $0.original) })
-            func formatted(_ amount: Decimal?) -> String {
-                amount?.formatted(.number.precision(.fractionLength(0...8)).locale(AppSettings.locale)) ?? "—"
-            }
             func addValues(_ index: Int, _ change: Decimal?, _ value: Decimal?) {
                 rows[index] += [formatted(change), formatted(value)]
                 numeric[6,default: []].append(workbookNumber(change))
@@ -181,16 +186,16 @@ struct ContractGuaranteeView: View {
     @State private var busy = false
 
     private var active: String { selected ?? month?.name ?? "" }
-    private struct RefreshKey: Equatable { let name: String; let bank: BankStatementCache.Key?; let edition: Int; let ledger: Data }
+    private struct RefreshKey: Equatable { let name: String; let bank: BankStatementCache.Key?; let edition: Int; let ledger: Data; let months:[String] }
     private var key: RefreshKey {
-        .init(name:active,bank:months.first(where: { $0.name == active }).map { BankStatementCache.shared.key(for:$0) },edition:edition,ledger:approvalLedger)
+        .init(name:active,bank:months.first(where: { $0.name == active }).map { BankStatementCache.shared.key(for:$0) },edition:edition,ledger:approvalLedger,months:months.map(\.name))
     }
 
-    private var historyMonths: [String] {
-        var seen=Set<Int>()
-        return (Array(ledger.keys)+Array(archive.approvals.keys)+months.map(\.name)+Array(archive.sources.keys))
-            .filter { seen.insert(MonthName.sortKey($0)).inserted }.sorted { MonthName.sortKey($0)>MonthName.sortKey($1) }
-    }
+    @State private var periods: [Int:String] = [:]
+    @State private var checkingYear=true
+    @State private var namesTotal:Decimal?
+    @State private var partial=false
+    @State private var canApprove=false
 
     private var year: Int { MonthName.sortKey(active)/100 }
     private var annualRecords: [(name:String,record:ContractSettlement)] {
@@ -201,7 +206,7 @@ struct ContractGuaranteeView: View {
     }
 
     private func name(for year:Int,number:Int) -> String {
-        historyMonths.first { MonthName.sortKey($0)==year*100+number } ?? (DeductionCalendar.months[number-1]+" "+String(year))
+        periods[year*100+number] ?? (DeductionCalendar.months[number-1]+" "+String(year))
     }
 
     private var monthPicker: some View {
@@ -210,7 +215,7 @@ struct ContractGuaranteeView: View {
                 let target=name(for:year,number:number)
                 let title=DeductionCalendar.months[number-1]
                 let record=loaded?.bank.month==target ? loaded?.saved : ledger[target]
-                let status = !historyMonths.contains(target) ? "بانتظار البيانات" : record?.approvedRows != nil ? "معتمد" : record != nil ? "قيد التسوية" : "بانتظار الاعتماد"
+                let status = periods[year*100+number]==nil ? "بانتظار البيانات" : record?.approvedRows != nil ? "معتمد" : record != nil ? "قيد التسوية" : "بانتظار الاعتماد"
                 Button { selected=target } label: {
                     if MonthName.sortKey(target)==MonthName.sortKey(active) {
                         Label(title+" · "+status,systemImage:"checkmark")
@@ -231,7 +236,7 @@ struct ContractGuaranteeView: View {
                 .disabled(loaded?.bank.month != active || loaded?.saved?.approvedRows == nil)
             Button((annualRecords.count==12 ? "السنة كاملة" : "الأشهر المعتمدة")+" · "+String(annualRecords.count)+" من 12") {
                 Task { await exportYear() }
-            }.disabled(annualRecords.isEmpty)
+            }.disabled(checkingYear || annualRecords.isEmpty)
         } label: { Label("معاينة وتصدير",systemImage:"square.and.arrow.up") }
     }
 
@@ -252,17 +257,6 @@ struct ContractGuaranteeView: View {
         } label: { Label("المزيد",systemImage:"ellipsis.circle") }
     }
 
-    private func namesTotal(for request: ContractEditorRequest) -> Decimal? {
-        let people=request.bank.contractPeople
-        if let saved=request.saved, (people.isEmpty && saved.approvedRows != nil) || saved.current(people) { return saved.namesTotal }
-        guard !people.isEmpty || request.bank.contractCount>0 else { return nil }
-        var total=Decimal.zero
-        for person in people {
-            total += person.original ?? 0
-        }
-        return total
-    }
-
     private var monthSummary: some View {
         Section {
             if year>0 {
@@ -272,7 +266,7 @@ struct ContractGuaranteeView: View {
                 }
                 .buttonStyle(.borderless)
             }
-            if let loaded, loaded.bank.month == active,historyMonths.contains(active) {
+            if let loaded, loaded.bank.month == active,periods[MonthName.sortKey(active)] != nil {
                 LabeledContent("حالة الشهر",value:loaded.link.linked ? loaded.link.status : (loaded.saved?.reviewStatus ?? "لم تبدأ التسوية"))
                 if ContractBankMonth.usesBank(active),!loaded.bank.contractPeople.isEmpty {
                     Menu("مصدر المبلغ") {
@@ -282,9 +276,7 @@ struct ContractGuaranteeView: View {
                         Button("إدخال المحوّل يدوياً") { manualAmount="";manualSource=loaded }.disabled(!loaded.link.linked)
                     }
                 }
-                let namesTotal = namesTotal(for: loaded)
                 let paid=loaded.link.linked ? loaded.link.transferred : loaded.saved?.actual
-                let partial=loaded.bank.contractPeople.contains { $0.original==nil }
                 LabeledContent(partial ? "مجموع الأسماء المقروءة" : "مجموع الأسماء",value:namesTotal?.formatted() ?? "—")
                 LabeledContent(loaded.link.linked ? "مبلغ كتاب التحويل المعتمد" : "المحوّل · إدخال يدوي",value:paid?.formatted() ?? "—")
                 LabeledContent(partial ? "الفرق الأولي" : "فرق المحوّل عن الأسماء",value:paid.flatMap { amount in namesTotal.map { (amount-$0).formatted() } } ?? "—")
@@ -293,7 +285,7 @@ struct ContractGuaranteeView: View {
                 } else {
                     Button("تسوية الضمان") { editor=loaded }.disabled(loaded.link.linked && loaded.saved == nil)
                     if !loaded.link.linked { Button("اعتماد القائمة") { confirm=true }
-                        .disabled(loaded.saved?.canApprove != true || loaded.saved?.current(loaded.bank.contractPeople) != true) }
+                        .disabled(!canApprove) }
                 }
             }
         }
@@ -340,7 +332,7 @@ struct ContractGuaranteeView: View {
     }
 
     @ViewBuilder private var contractRows: some View {
-        if !active.isEmpty && !historyMonths.contains(active) {
+        if !active.isEmpty && !checkingYear && periods[MonthName.sortKey(active)] == nil {
             Text("بانتظار بيانات العقود لهذا الشهر.").foregroundStyle(.secondary)
         } else if let loaded,loaded.bank.month==active,loaded.bank.contractPeople.isEmpty,let rows=loaded.saved?.approvedRows {
             Section("الأسماء المعتمدة") {
@@ -375,7 +367,7 @@ struct ContractGuaranteeView: View {
             if year>0 {
                 ToolbarItem(placement:.topBarTrailing) {
                     Menu {
-                        ForEach(Set(historyMonths.map { MonthName.sortKey($0)/100 }).sorted(by:>),id: \.self) { y in
+                        ForEach(Set(periods.keys.map { $0/100 }).sorted(by:>),id: \.self) { y in
                             Button(String(y)) { selected=name(for:y,number:max(1,MonthName.sortKey(active)%100)) }
                         }
                     } label: { Label(String(year),systemImage:"calendar") }
@@ -403,49 +395,93 @@ struct ContractGuaranteeView: View {
         .task(id:key) { await refreshMonth() }
     }
 
+    // Compare the original bytes before committing a calculation that yielded to another screen.
+    private struct Inputs: Equatable, Sendable {
+        var settlements:Data?
+        var archive:Data?
+        var letters:Data?
+        nonisolated init() throws {
+            func read(_ key:String) throws -> Data? {
+                guard let value=UserDefaults.standard.object(forKey:key) else { return nil }
+                guard let data=value as? Data else { throw ContractSettlement.Failure.invalid }
+                return data
+            }
+            settlements=try read(ContractSettlement.key)
+            archive=try read(ContractArchive.key)
+            letters=try read(MonthlyTransferApproval.key)
+        }
+    }
+
     private func refreshMonth() async {
-        loaded=nil; review=nil; error=nil; declinedSuggestion=false
-        let name=active
+        loaded=nil; review=nil; error=nil; declinedSuggestion=false; checkingYear=true
+        let name=active, selectionKey=key
         do {
-            archive=try ContractArchive.stored()
-            ledger=try ContractSettlement.stored()
-            if let savedName=ledger.keys.first(where:{ MonthName.sortKey($0)==MonthName.sortKey(name) }),savedName != name {
+            let initial=try Inputs()
+            let (history,book,amounts)=try await PDFWork.run {
+                (try ContractArchive.decode(initial.archive),try ContractSettlement.decode(initial.settlements),
+                 ContractBankMonth.approvedAmounts(try MonthlyTransferApproval.read(initial.letters ?? Data())))
+            }
+            try Task.checkCancellation()
+            guard selectionKey==key else { return }
+            let known=Array(book.keys)+Array(history.approvals.keys)+selectionKey.months+Array(history.sources.keys)
+            periods=Dictionary(known.map { (MonthName.sortKey($0),$0) },uniquingKeysWith:{ first,_ in first })
+            archive=history;ledger=book
+            if let savedName=book.keys.first(where:{ MonthName.sortKey($0)==MonthName.sortKey(name) }),savedName != name {
                 selected=savedName;return
             }
             if name.isEmpty {
-                selected=Set(ledger.keys).union(archive.sources.keys).union(archive.approvals.keys).max { MonthName.sortKey($0)<MonthName.sortKey($1) }
-                return
+                selected=periods.max { $0.key<$1.key }?.value
+                checkingYear=false;return
             }
             var revisions=[name:BankStatementCache.shared.revision(for:name)]
-            let bank: BankStatementSummary = try await ContractEditorRequest.summary(name)
-            let book=try ContractSettlement.stored()
-            let amounts=try ContractBankMonth.amounts()
-            var refreshed=book
-            for other in months.map(\.name) where other != name {
-                let period=MonthName.sortKey(other)
-                guard period>=202610,period/100==MonthName.sortKey(name)/100,
-                      amounts[period] != nil || book[other]?.bankManaged==true else { continue }
-                revisions[other]=BankStatementCache.shared.revision(for:other)
-                let summary=try await ContractEditorRequest.summary(other)
-                try ContractBankMonth.update(&refreshed,bank:summary,amounts:amounts)
+            var inputs=initial
+            func stillCurrent() throws -> Bool {
+                try Task.checkCancellation()
+                return try selectionKey==key && revisions.allSatisfy { BankStatementCache.shared.revision(for:$0.key)==$0.value } && Inputs()==inputs
             }
-            try ContractBankMonth.update(&refreshed,bank:bank,amounts:amounts)
-            let previous: ContractSettlement? = book[name]
-            let link: ContractBankMonth = try ContractBankMonth.resolve(bank,amounts:amounts,previous:previous)
-            let saved=link.record
-            let imported=archive.sources.keys.contains { MonthName.sortKey($0)==MonthName.sortKey(name) }
-            let sheet=try await PDFWork.run { bank.contractGuaranteeSheet(header:"",settlement:saved,historicalPayroll:imported) }
+            let bank=try await ContractEditorRequest.summary(name,archive:history,cachedKey:selectionKey.bank)
             try Task.checkCancellation()
-            let currentOverride=ContractBankMonth.usesBank(name) ? try ContractOverrides.read(month:name) : bank.manualContractOverride
-            guard revisions.allSatisfy({ BankStatementCache.shared.revision(for:$0.key)==$0.value }),
-                  try ContractSettlement.stored()==book, try ContractBankMonth.amounts()==amounts,
-                  currentOverride==bank.manualContractOverride else { edition += 1; return }
-            if refreshed != book {
-                try ContractBankMonth.save(refreshed)
-                archive=try ContractArchive.stored()
+            let period=MonthName.sortKey(name)
+            let imported=history.sources.keys.contains { MonthName.sortKey($0)==period }
+            let (link,sheet,offer,total,incomplete,approvable)=try await PDFWork.run {
+                let link=try ContractBankMonth.resolve(bank,amounts:amounts,previous:book[name])
+                let saved=link.record,people=bank.contractPeople
+                let current=saved?.current(people)==true
+                let total:Decimal? = current || (people.isEmpty && saved?.approvedRows != nil) ? saved?.namesTotal :
+                    (people.isEmpty && bank.contractCount==0 ? nil : people.reduce(Decimal.zero) { $0+($1.original ?? 0) })
+                return (link,bank.contractGuaranteeSheet(header:"",settlement:saved,historicalPayroll:imported),
+                        saved?.suggestion(month:name,people:people),total,people.contains { $0.original==nil },current && saved?.canApprove==true)
+            }
+            guard try stillCurrent(), try !ContractBankMonth.usesBank(name) || ContractOverrides.read(month:name)==bank.manualContractOverride else { edition += 1; return }
+            var refreshed=book
+            ContractBankMonth.apply(link,month:name,to:&refreshed)
+            if refreshed[name] != book[name] {
+                archive=try ContractBankMonth.save(refreshed)
+                inputs=try Inputs()
                 ledger=refreshed
-            } else { ledger=book }
-            review=sheet;loaded = .init(bank:bank,saved:saved,suggestion:saved?.suggestion(month:name,people:bank.contractPeople),letterAmount:amounts[MonthName.sortKey(name)],link:link)
+            }
+            namesTotal=total;partial=incomplete;canApprove=approvable
+            review=sheet
+            loaded = .init(bank:bank,saved:link.record,suggestion:offer,letterAmount:amounts[period],link:link)
+
+            // Show this month's roster before reconciling the other transfer letters for annual export.
+            var changed=false
+            for other in selectionKey.months where other != name {
+                let otherPeriod=MonthName.sortKey(other)
+                guard otherPeriod>=202610,otherPeriod/100==period/100,
+                      amounts[otherPeriod] != nil || refreshed[other]?.bankManaged==true else { continue }
+                try Task.checkCancellation()
+                revisions[other]=BankStatementCache.shared.revision(for:other)
+                let otherKey=months.first(where:{ $0.name==other }).map { BankStatementCache.shared.key(for:$0) }
+                let summary=try await ContractEditorRequest.summary(other,archive:history,cachedKey:otherKey)
+                let prior=refreshed[other]
+                let next=try await PDFWork.run { try ContractBankMonth.resolve(summary,amounts:amounts,previous:prior) }
+                ContractBankMonth.apply(next,month:other,to:&refreshed)
+                changed = changed || refreshed[other] != prior
+            }
+            guard try stillCurrent() else { edition += 1; return }
+            if changed { archive=try ContractBankMonth.save(refreshed);ledger=refreshed }
+            checkingYear=false
         } catch { if !Task.isCancelled { self.error=error.localizedDescription } }
     }
 

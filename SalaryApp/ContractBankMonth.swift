@@ -57,7 +57,7 @@ nonisolated struct ContractBankMonth {
     @MainActor static func amounts() throws -> [Int:Decimal] {
         approvedAmounts(try MonthlyTransferApproval.read(UserDefaults.standard.data(forKey:MonthlyTransferApproval.key) ?? Data()))
     }
-    @MainActor static func save(_ book: [String:ContractSettlement]) throws {
+    @discardableResult @MainActor static func save(_ book: [String:ContractSettlement]) throws -> ContractArchive {
         let encoded=try JSONEncoder().encode(book)
         let original=try ContractArchive.stored()
         var archive=original
@@ -69,15 +69,18 @@ nonisolated struct ContractBankMonth {
         }
         UserDefaults.standard.set(encoded,forKey:ContractSettlement.key)
         BackupManager.shared.markSettingChanged(ContractSettlement.key)
+        return archive
     }
     static func update(_ book:inout [String:ContractSettlement],bank:BankStatementSummary,amounts:[Int:Decimal]) throws {
         guard usesBank(bank.month) else { return }
-        let old = book[bank.month]
-        let link = try resolve(bank,amounts:amounts,previous:old)
+        apply(try resolve(bank,amounts:amounts,previous:book[bank.month]),month:bank.month,to:&book)
+    }
+    static func apply(_ link:Self,month:String,to book:inout [String:ContractSettlement]) {
+        let old=book[month]
         guard link.linked else { return }
         var next = link.record
         if next == nil, old?.bankManaged == true { next=old; next?.approvedRows=nil }
         guard let next, next != old else { return }
-        book[bank.month]=next
+        book[month]=next
     }
 }

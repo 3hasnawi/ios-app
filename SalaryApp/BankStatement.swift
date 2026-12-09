@@ -170,7 +170,7 @@ final class BankStatementCache {
 
 @ModelActor
 actor BankStatementEngine {
-    func summary(month: String, includingContractPeople: Bool = false) throws -> BankStatementSummary {
+    func summary(month: String, includingContractPeople: Bool = false, contractsOnly: Bool = false) throws -> BankStatementSummary {
         var result = BankStatementSummary(month: month)
         var payroll = FetchDescriptor<Employee>(predicate: #Predicate { $0.month == month })
         payroll.propertiesToFetch = [\.rank, \.netSalary, \.detailsData, \.itemsData]
@@ -187,6 +187,8 @@ actor BankStatementEngine {
         try modelContext.enumerate(payroll, batchSize: 256) { employee in
             try Task.checkCancellation()
             result.payrollCount += 1
+            let isContract = headerKey(employee.rank) == contractRank
+            if contractsOnly && !isContract { return }
             let details = employee.details
             let items = employee.items
             func amount(_ keys: [String]) -> Double? {
@@ -199,15 +201,8 @@ actor BankStatementEngine {
                 }
                 return nil
             }
-            if let net = employee.netSalary {
-                let payment = ArabicText.normalize(details["طريقة الدفع"] ?? "")
-                if payment.contains("بطاق") || payment.contains("كارت") || payment.contains("ماستر") { result.cardNet += net }
-                else if payment.contains("كاش") || payment.contains("نقد") { result.cashNet += net }
-                else { result.unclassifiedNet += net; result.unclassifiedCount += 1 }
-            } else { result.missingNet += 1 }
-            result.bankDeductions += amount(["مجموع استقطاعات المصارف"]) ?? 0
             // «عقد» غير مشمول؛ المعادلة تخص الرتبة المكتوبة «عقود» فقط.
-            if ArabicText.normalize(employee.rank) == contractRank {
+            if isContract {
                 result.contractCount += 1
                 let nominal = ContractNominalValue.read(details: details, items: items)
                 if let nominal { result.contractNominal += nominal }
@@ -215,7 +210,7 @@ actor BankStatementEngine {
                 let withheld = amount(["توقيفات تقاعدية", "التوقيفات التقاعدية"])
                 result.contractRetirement += withheld ?? 0
                 if includingContractPeople {
-                    let invalid = details.contains { label, value in
+                    let invalid = (nominal == nil || withheld == nil) && details.contains { label, value in
                         guard !value.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { return false }
                         let key=headerKey(label)
                         return (nominal==nil && key==headerKey("الاسمي")) ||
@@ -225,6 +220,14 @@ actor BankStatementEngine {
                     if row.hasAmount { result.contractPeople.append(row) }
                 }
             }
+            if contractsOnly { return }
+            if let net = employee.netSalary {
+                let payment = ArabicText.normalize(details["طريقة الدفع"] ?? "")
+                if payment.contains("بطاق") || payment.contains("كارت") || payment.contains("ماستر") { result.cardNet += net }
+                else if payment.contains("كاش") || payment.contains("نقد") { result.cashNet += net }
+                else { result.unclassifiedNet += net; result.unclassifiedCount += 1 }
+            } else { result.missingNet += 1 }
+            result.bankDeductions += amount(["مجموع استقطاعات المصارف"]) ?? 0
             for (sources, label) in [(["صندوق الشهداء", "صندوق شهداء الشرطة"], "صندوق شهداء الشرطة"),
                                      (["الرعاية الصحية", "رعاية صحية"], "الرعاية الصحية"),
                                      (["نشاط رياضي", "النشاط الرياضي"], "النشاط الرياضي"),
@@ -236,6 +239,8 @@ actor BankStatementEngine {
                 result.breakdown["شركة عراق الجوال", default: 0] += value
             }
         }
+        result.manualContractOverride = try ContractOverrides.read(month: month)
+        if contractsOnly { return result }
         var deductions = FetchDescriptor<Deduction>(predicate: #Predicate { $0.month == month })
         deductions.propertiesToFetch = [\.amount, \.note]
         try modelContext.enumerate(deductions, batchSize: 256) { item in
@@ -245,7 +250,6 @@ actor BankStatementEngine {
             else { result.missingExecutionAmount += 1 }
             result.executionCount += 1
         }
-        result.manualContractOverride = try ContractOverrides.read(month: month)
         return result
     }
 }

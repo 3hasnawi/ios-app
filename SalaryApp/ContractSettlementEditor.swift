@@ -8,16 +8,30 @@ struct ContractEditorRequest: Identifiable {
     let letterAmount:Decimal?
     let link: ContractBankMonth
     @MainActor static func summary(_ month: String) async throws -> BankStatementSummary {
-        if let rows=try ContractArchive.stored().sources.first(where:{ MonthName.sortKey($0.key)==MonthName.sortKey(month) })?.value {
-            var bank=BankStatementSummary(month:month)
-            bank.contractCount=rows.count
-            bank.contractNominal=NSDecimalNumber(decimal:rows.reduce(Decimal(0)) { $0+($1.nominal ?? 0) }).doubleValue
-            bank.contractRetirement=NSDecimalNumber(decimal:rows.reduce(Decimal(0)) { $0+($1.withheld ?? 0) }).doubleValue
-            bank.missingContractNominal=rows.filter { $0.nominal==nil }.count
-            bank.contractPeople=rows.map { ContractGuaranteeRow(name:$0.name,rank:$0.rank,nominal:$0.nominal.map { NSDecimalNumber(decimal:$0).doubleValue },withheld:$0.withheld.map { NSDecimalNumber(decimal:$0).doubleValue },workplace:$0.workplace,importedNominal:$0.nominal,importedWithheld:$0.withheld) }.filter(\.hasAmount)
-            return bank
+        let archive=try await PDFWork.run { try ContractArchive.stored() }
+        return try await summary(month,archive:archive,cachedKey:nil)
+    }
+    @MainActor static func summary(_ month:String,archive:ContractArchive,cachedKey:BankStatementCache.Key?) async throws -> BankStatementSummary {
+        let period=MonthName.sortKey(month)
+        if let rows=archive.sources.first(where:{ MonthName.sortKey($0.key)==period })?.value {
+            return try await PDFWork.run { importedSummary(month,rows:rows) }
         }
-        return try await BankStatementEngine(modelContainer:SharedModel.container).summary(month:month,includingContractPeople:true)
+        if let cachedKey,let ready=BankStatementCache.shared.readySummary(for:cachedKey),
+           ready.manualContractOverride == (try ContractOverrides.read(month:month)) { return ready }
+        let container=SharedModel.container
+        let work=Task.detached(priority:.userInitiated) {
+            try await BankStatementEngine(modelContainer:container).summary(month:month,includingContractPeople:true,contractsOnly:true)
+        }
+        return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+    }
+    nonisolated private static func importedSummary(_ month:String,rows:[ContractArchive.Row]) -> BankStatementSummary {
+        var bank=BankStatementSummary(month:month)
+        bank.contractCount=rows.count
+        bank.contractNominal=NSDecimalNumber(decimal:rows.reduce(Decimal(0)) { $0+($1.nominal ?? 0) }).doubleValue
+        bank.contractRetirement=NSDecimalNumber(decimal:rows.reduce(Decimal(0)) { $0+($1.withheld ?? 0) }).doubleValue
+        bank.missingContractNominal=rows.filter { $0.nominal==nil }.count
+        bank.contractPeople=rows.map { ContractGuaranteeRow(name:$0.name,rank:$0.rank,nominal:$0.nominal.map { NSDecimalNumber(decimal:$0).doubleValue },withheld:$0.withheld.map { NSDecimalNumber(decimal:$0).doubleValue },workplace:$0.workplace,importedNominal:$0.nominal,importedWithheld:$0.withheld) }.filter(\.hasAmount)
+        return bank
     }
     @MainActor func chooseSource(manual:Decimal?) async throws {
         let waiting=manual==nil && letterAmount==nil

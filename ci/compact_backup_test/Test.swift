@@ -347,7 +347,17 @@ import CoreGraphics
         defaults.set(restoredData, forKey: ContractOverrides.settingsKey)
         for database in [source, destination] {
             for month in months {
-                let statement = try await BankStatementEngine(modelContainer: database).summary(month: month)
+                let engine=BankStatementEngine(modelContainer:database)
+                let start=Date()
+                let statement=try await engine.summary(month:month,includingContractPeople:true)
+                let fullTime=Date().timeIntervalSince(start)
+                let contractStart=Date()
+                let contracts=try await engine.summary(month:month,includingContractPeople:true,contractsOnly:true)
+                let contractTime=Date().timeIntervalSince(contractStart)
+                precondition(contracts.contractPeople == statement.contractPeople && contracts.contractContribution == statement.contractContribution)
+                precondition(contracts.payrollCount == statement.payrollCount && contracts.contractCount == statement.contractCount &&
+                             contracts.missingContractNominal == statement.missingContractNominal && contracts.contractRetirement == statement.contractRetirement)
+                print("Contract roster test, payroll rows=\(contracts.payrollCount), contract rows=\(contracts.contractPeople.count), full=\(fullTime)s, contracts=\(contractTime)s")
                 let perMonth = Double(count / 2)
                 let expectedExecution = expectedDeduct.filter { $0.key.hasPrefix(month) }.values.reduce(0, +)
                 let expectedContribution = month == months[0] ? 22_000_000.0 : 21_571_760.0
