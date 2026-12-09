@@ -33,6 +33,25 @@ foreach ($mode in 'Display','Ideal') {
         $canvas.Measure($size); $canvas.Arrange([Windows.Rect]::new($size)); $canvas.UpdateLayout()
         $bmp=[Windows.Media.Imaging.RenderTargetBitmap]::new(450,$canvas.Height,96,96,[Windows.Media.PixelFormats]::Pbgra32)
         $bmp.Render($canvas)
+        if ($mode -eq 'Ideal') {
+            $stride = $bmp.PixelWidth * 4
+            $pixels = [byte[]]::new($stride * $bmp.PixelHeight)
+            $bmp.CopyPixels($pixels,$stride,0)
+            for ($i=0; $i -lt $words.Count; $i++) {
+                $inkCount = 0
+                for ($y=0; $y -lt 60; $y++) {
+                    $start = ($i * 60 + $y) * $stride
+                    for ($x=0; $x -lt $bmp.PixelWidth; $x++) {
+                        if ($pixels[$start + 4*$x] -ge 230) { continue }
+                        $inkCount++
+                        if ($y -lt 15 -or $y -gt 40 -or $x -gt 431) {
+                            throw "Detached ink at ($x,$y) in $weight $($words[$i])"
+                        }
+                    }
+                }
+                if ($inkCount -lt 25) { throw "Empty sample: $weight $($words[$i])" }
+            }
+        }
         $png=[Windows.Media.Imaging.PngBitmapEncoder]::new()
         $png.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bmp))
         $file=[IO.File]::Create((Join-Path $folder.FullName "$variant-$mode-$weight.png"))
