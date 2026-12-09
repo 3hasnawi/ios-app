@@ -77,7 +77,7 @@ nonisolated struct MonthlyTransferApproval: Codable, Identifiable {
                 }
             }
         }
-        guard try JSONEncoder().encode(settings).count <= 64_000_000 else { throw CheckedArchive.Failure.tooLarge }
+        _ = try BackupLedgerPart.split(&settings) { _,_ in }
         guard let domain = Bundle.main.bundleIdentifier else { throw CocoaError(.fileWriteUnknown) }
         var values = defaults.persistentDomain(forName: domain) ?? [:]
         values[key] = data

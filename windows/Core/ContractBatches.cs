@@ -116,7 +116,7 @@ public sealed partial class Store
     static void CheckRestoredTransfers(string before,string after){
         static byte[]? Ledger(string path){
             using var zip=ZipFile.OpenRead(path);
-            var settings=ReadJson<Dictionary<string,byte[]>>(zip,"settings.json");
+            var settings=ReadSettings(zip);
             return settings?.GetValueOrDefault(ContractKey) is {} raw?((NSData)PropertyListParser.Parse(raw)).Bytes:null;
         }
         var old=Ledger(before);if(old==null)return;

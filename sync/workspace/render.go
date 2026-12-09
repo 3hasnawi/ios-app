@@ -214,7 +214,6 @@ func render(i *index, path string) {
 		entry(trustFile, func(w io.Writer) { _, err := w.Write(raw); must(err) })
 		delete(settings, trustKey)
 	}
-	output("settings.json", settings)
 	for _, x := range []struct {
 		k string
 		v int
@@ -290,6 +289,8 @@ func render(i *index, path string) {
 		}
 	}
 	check(hasContracts || hasSettlements || hasForm || hasCSV || approvalCount+leaveCount+taxMonths+len(months)+len(books)+man["accounts"].(int)+man["staff"].(int)+man["refundBatchCount"].(int)+len(contracts)+len(array(decoded[trustKey]["entries"])) > 0 || man["hasRefundDraft"] == true, "Empty workspace requires explicit recovery")
+	writeLedgerParts(settings, man, func(name string, data []byte) { entry(name, func(w io.Writer) { _, err := w.Write(data); must(err) }) })
+	output("settings.json", settings)
 	delete(digests, "employees.jsonl")
 	h := sha256.New()
 	names := []string{}

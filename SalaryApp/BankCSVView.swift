@@ -246,7 +246,7 @@ struct BankCSVView: View {
                     var settings = try BackupFormat.captureSettings()
                     settings.removeValue(forKey: SalaryTrust.settingsKey)
                     settings[BankCSVLibrary.key] = try PropertyListSerialization.data(fromPropertyList: data, format: .binary, options: 0)
-                    guard try JSONEncoder().encode(settings).count <= 64_000_000 else { throw CheckedArchive.Failure.tooLarge }
+                    _ = try BackupLedgerPart.split(&settings) { _,_ in }
                     return data
                 }.value
                 guard !BackupManager.shared.isWorking, !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting,

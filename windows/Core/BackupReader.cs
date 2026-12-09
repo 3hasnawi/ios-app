@@ -16,7 +16,7 @@ internal static class BackupReader
     internal static byte[]? ReadTrust(ZipArchive archive,int version,byte[]? embedded)
     {
         var entry=archive.GetEntry(TrustFile);
-        if(version==ApprovalVersion && entry==null && embedded==null)return null;
+        if(version>=ApprovalVersion && entry==null && embedded==null)return null;
         if(version<15){
             if(entry!=null)throw Invalid();
             return embedded;
@@ -82,11 +82,12 @@ internal static class BackupReader
         var entries=zip.Entries.ToDictionary(e=>e.FullName,StringComparer.Ordinal);
         ZipArchiveEntry Entry(string name)=>entries.GetValueOrDefault(name)??throw Invalid();
         using var manifest=Read(Entry("manifest.json"),1_000_000);var m=manifest.RootElement;var version=Count(m,"version");
-        if(version>ApprovalVersion)throw new InvalidDataException("النسخة من إصدار أحدث من التطبيق. حدّث التطبيق ثم أعد المحاولة.");
+        if(version>BackupSettings.Version)throw new InvalidDataException("النسخة من إصدار أحدث من التطبيق. حدّث التطبيق ثم أعد المحاولة.");
         if(version is <1 or 7)throw new InvalidDataException("صيغة النسخة غير مدعومة في هذه النسخة.");
         if(version>=12 && Count(m,"contentVersion") is not (5 or 6 or 8 or 9 or 10 or 11 or 12 or 13 or 14 or 15))throw Invalid();
         if(version==ApprovalVersion && (Count(m,"approvalCount")<=0 ||
             m.TryGetProperty("salaryTrustEntries",out _)!=entries.ContainsKey(TrustFile)))throw Invalid();
+        if(version==BackupSettings.Version && m.TryGetProperty("salaryTrustEntries",out _)!=entries.ContainsKey(TrustFile))throw Invalid();
         RequireContents(m,localLedger && version>=15 && entries.ContainsKey(TrustFile));
         if(version>=3){
             using var books=Read(Entry("books/index.json"),10_000_000);
@@ -178,23 +179,23 @@ internal static class BackupReader
                 using var payload=JsonDocument.Parse(r.GetProperty("contents").GetBytesFromBase64());payload.RootElement.GetProperty("batchID");},token);
             if(ids.Count!=m.GetProperty("refundBatchCount").GetInt32()||draft!=m.GetProperty("hasRefundDraft").GetBoolean())throw Invalid();
         }
-        using var settings=Read(Entry("settings.json"),64_000_000);
+        var settings=BackupSettings.Read(zip,m);
         using var meta=Command("INSERT INTO meta VALUES($key,$value)","$key","$value");
         Insert(meta,"format",version.ToString());Insert(meta,"refunds",Count(m,"refundBatchCount").ToString());
-        if(MonthlyApproval.FromPlist(Data(settings.RootElement,MonthlyApproval.Key)).Count!=Count(m,"approvalCount"))throw Invalid();
-        bool hasForm=settings.RootElement.TryGetProperty(AccountZeroForm.Key,out _);
+        if(MonthlyApproval.FromPlist(settings.GetValueOrDefault(MonthlyApproval.Key)).Count!=Count(m,"approvalCount"))throw Invalid();
+        bool hasForm=settings.TryGetValue(AccountZeroForm.Key,out _);
         if(hasForm!=(m.TryGetProperty("hasAccountZeroForm",out var form) && form.ValueKind==JsonValueKind.True))throw Invalid();
-        if(hasForm)AccountZeroForm.Read(Data(settings.RootElement,AccountZeroForm.Key)!);
-        bool hasCsv=settings.RootElement.TryGetProperty(BankCsvLibrary.Key,out _);
-        bool hasSettlements=settings.RootElement.TryGetProperty(ContractSettlement.Key,out var settlementData);
-        bool hasArchive=settings.RootElement.TryGetProperty(ContractArchive.Key,out var archive);
+        if(hasForm)AccountZeroForm.Read(settings.GetValueOrDefault(AccountZeroForm.Key)!);
+        bool hasCsv=settings.TryGetValue(BankCsvLibrary.Key,out _);
+        bool hasSettlements=settings.TryGetValue(ContractSettlement.Key,out var settlementData);
+        bool hasArchive=settings.TryGetValue(ContractArchive.Key,out var archive);
         if(hasArchive!=(Count(m,"contentVersion")==15) || !hasArchive && hasSettlements!=(Count(m,"contentVersion")==14))throw Invalid();
-        if(hasArchive)ContractArchive.Read(archive.GetBytesFromBase64());
-        if(hasSettlements)ContractSettlement.Read(settlementData.GetBytesFromBase64());
+        if(hasArchive)ContractArchive.Read(archive);
+        if(hasSettlements)ContractSettlement.Read(settlementData);
         if((!hasArchive && !hasSettlements && hasCsv!=(Count(m,"contentVersion")==13)) || hasCsv!=m.TryGetProperty("csvBatchCount",out _))throw Invalid();
-        if(hasCsv && BankCsvLibrary.Read(Data(settings.RootElement,BankCsvLibrary.Key)).Batches.Count!=Count(m,"csvBatchCount"))throw Invalid();
-        var leave=SalaryDesktop.Core.LeaveRegister.Read(Data(settings.RootElement,SalaryDesktop.Core.LeaveRegister.Key));
-        if((Count(m,"contentVersion")<13 && settings.RootElement.TryGetProperty(SalaryDesktop.Core.LeaveRegister.Key,out _) != (Count(m,"contentVersion")==12)) || leave.Rows.Count!=Count(m,"leavePayments"))throw Invalid();
+        if(hasCsv && BankCsvLibrary.Read(settings.GetValueOrDefault(BankCsvLibrary.Key)).Batches.Count!=Count(m,"csvBatchCount"))throw Invalid();
+        var leave=SalaryDesktop.Core.LeaveRegister.Read(settings.GetValueOrDefault(SalaryDesktop.Core.LeaveRegister.Key));
+        if((Count(m,"contentVersion")<13 && settings.TryGetValue(SalaryDesktop.Core.LeaveRegister.Key,out _) != (Count(m,"contentVersion")==12)) || leave.Rows.Count!=Count(m,"leavePayments"))throw Invalid();
         if(retained?.Leave!=true){
             foreach(var row in leave.Rows){
                 profiles.Leave(row);
@@ -202,13 +203,13 @@ internal static class BackupReader
             }
         }
         int taxMonths=0;
-        if(settings.RootElement.TryGetProperty("bankReconciliations",out var wrapped)){
-            taxMonths=SalaryDesktop.Core.MobileTaxLedger.Read(wrapped.GetBytesFromBase64()).Count;
-            byte[] bank=PlistData.Unwrap(wrapped.GetBytesFromBase64());
+        if(settings.TryGetValue("bankReconciliations",out var wrapped)){
+            taxMonths=SalaryDesktop.Core.MobileTaxLedger.Read(wrapped).Count;
+            byte[] bank=PlistData.Unwrap(wrapped);
             if(bank.Length>0){using var ledger=JsonDocument.Parse(bank);if(Count(ledger.RootElement,"version")!=1)throw Invalid();Insert(meta,"bank",Encoding.UTF8.GetString(bank));}
         }
         if(m.TryGetProperty("taxDepositMonths",out var expectedTax) && expectedTax.GetInt32()!=taxMonths)throw Invalid();
-        var trust=ReadTrust(zip,version,Data(settings.RootElement,SalaryDesktop.Core.SalaryTrust.SettingsKey));
+        var trust=ReadTrust(zip,version,settings.GetValueOrDefault(SalaryDesktop.Core.SalaryTrust.SettingsKey));
         if(trust!=null){
             var data=PlistData.Unwrap(trust);
             var ledger=data.Length==0 ? SalaryDesktop.Core.SalaryTrust.Empty : SalaryDesktop.Core.SalaryTrust.Decode(data);
@@ -225,7 +226,7 @@ internal static class BackupReader
                     Person("أمانات",item.Name,SalaryDesktop.Core.SalaryTrust.MonthLabel(item.Year,item.Month),Arabic.Money(item.Amount)+" · "+item.ImportedStatus+" · "+item.ImportedPaymentDate);
             }
         }
-        if(settings.RootElement.TryGetProperty("reportHeader",out var head))Insert(meta,"header",PlistData.String(head.GetBytesFromBase64()));
+        if(settings.TryGetValue("reportHeader",out var head))Insert(meta,"header",PlistData.String(head));
         using var finish=Command("CREATE INDEX IF NOT EXISTS pay_name ON payidentity(personkey,period); CREATE INDEX IF NOT EXISTS d_name ON deductions(person_key(person)); CREATE INDEX IF NOT EXISTS d_month ON deductions(month); CREATE INDEX IF NOT EXISTS d_person ON deductions(person,agency,casekey); CREATE INDEX IF NOT EXISTS d_agency ON deductions(agency,period); UPDATE months SET actual=(SELECT count(*) FROM deductions WHERE month=months.name)");
         finish.ExecuteNonQuery();profiles.Finish();token.ThrowIfCancellationRequested();tx.Commit();
     }

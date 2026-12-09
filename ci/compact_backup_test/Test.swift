@@ -55,6 +55,11 @@ import CoreGraphics
             let separateTrust = try Data(contentsOf: folder.appendingPathComponent(BackupFormat.trustFile))
             let onDisk = try JSONDecoder().decode([String: Data].self, from: Data(contentsOf: folder.appendingPathComponent("settings.json")))
             precondition(onDisk[SalaryTrust.settingsKey] == nil && separateTrust == settings[SalaryTrust.settingsKey])
+            let contractMonth = "تشرين الثاني 2026"
+            let settled = try ContractSettlement.decode(try value(ContractSettlement.key) as? Data)
+            let editions = try ContractArchive.decode(try value(ContractArchive.key) as? Data)
+            precondition(settled[contractMonth]?.actual == 85000 && settled[contractMonth]?.approvedRows?.first?.nominal == 500002)
+            precondition(editions.approvals[contractMonth]?.first?.approvedRows?.first?.withheld == 25000)
             var trust = try SalaryTrust.decode(try value(SalaryTrust.settingsKey) as! Data)
             precondition(trust.entries.count == 2 && trust.entries[0].amount == 3600 && trust.entries[0].importedPaymentDate == "2026/11/12")
             precondition(trust.entries[0].locallyManaged == true && trust.entries[0].paid == 1200 && trust.entries[0].remaining == 2400)

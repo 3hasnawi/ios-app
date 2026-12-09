@@ -13,7 +13,7 @@ nonisolated enum BackupFormat {
     static let version = 12
     static let approvalVersion = 16
     /// الإصدار ٧ صيغة رواتب تجريبية مختلفة ولم يُفعّل استرجاعها.
-    static func supports(_ version: Int) -> Bool { (1...6).contains(version) || (8...approvalVersion).contains(version) }
+    static func supports(_ version: Int) -> Bool { (1...6).contains(version) || (8...BackupLedgerPart.version).contains(version) }
     static func exportVersion(for settings: [String: Data]) -> Int {
         if settings[ContractArchive.key] != nil { return 15 }
         if settings["contractGuaranteeSettlementsV1"] != nil { return 14 }
@@ -78,6 +78,8 @@ nonisolated enum BackupFormat {
 
         func entryLimit(_ path: String) -> UInt64 {
             switch path {
+            case let name where name.hasPrefix(BackupLedgerPart.prefix): return UInt64(BackupLedgerPart.chunk)
+            case BackupLedgerPart.indexName: return 32_000_000
             case "manifest.json": return 1_000_000
             case "refunds.jsonl": return 512 * 1024 * 1024
             case "settings.json", BackupFormat.trustFile: return 64_000_000
@@ -88,7 +90,7 @@ nonisolated enum BackupFormat {
             }
         }
         var dataVersion: Int { version >= 12 ? contentVersion ?? -1 : version }
-        var hasSeparateTrust: Bool { version == 15 || (version == BackupFormat.approvalVersion && salaryTrustEntries != nil) }
+        var hasSeparateTrust: Bool { version == 15 || (version >= BackupFormat.approvalVersion && salaryTrustEntries != nil) }
         func validateFormat() throws {
             guard BackupFormat.supports(version) else { throw BackupError.newerVersion }
             if version == BackupFormat.approvalVersion, (approvalCount ?? 0) <= 0 { throw BackupError.notBackup }
@@ -296,6 +298,8 @@ actor BackupActor {
             guard trust.count <= 64_000_000 else { throw CheckedArchive.Failure.tooLarge }
             try trust.write(to: dir.appendingPathComponent(BackupFormat.trustFile))
         }
+        let parts = try BackupLedgerPart.split(&archiveSettings) { name,data in try data.write(to:dir.appendingPathComponent(name)) }
+        if !parts.isEmpty { try JSONEncoder().encode(parts).write(to:dir.appendingPathComponent(BackupLedgerPart.indexName)) }
         let settingsFile = try JSONEncoder().encode(archiveSettings)
         guard settingsFile.count <= 64_000_000 else { throw CheckedArchive.Failure.tooLarge }
         try settingsFile.write(to: dir.appendingPathComponent("settings.json"))
@@ -303,10 +307,10 @@ actor BackupActor {
         let refunds = try RefundBackup.write(from: RefundStorage.local.root, to: dir.appendingPathComponent(RefundBackup.file))
         let includesRefunds = refunds.present
         let baseVersion = settings[ContractTransferArchive.key] == nil ? BackupFormat.version : 13
-        let supporting = BackupArchiveVerification.supportingPaths(bookIDs: books.map(\.id), refunds: includesRefunds, trust: trustCount != nil)
+        let supporting = BackupArchiveVerification.supportingPaths(bookIDs: books.map(\.id), refunds: includesRefunds, trust: trustCount != nil) + (parts.isEmpty ? [] : [BackupLedgerPart.indexName]) + (try BackupLedgerPart.paths(parts))
         let approvalCount = try BackupFormat.archivedApprovalCount(settings)
         let ordinaryVersion = trustCount != nil ? 15 : (includesRefunds ? 14 : baseVersion)
-        let manifest = BackupFormat.Manifest(version: (approvalCount ?? 0) > 0 ? BackupFormat.approvalVersion : ordinaryVersion, createdAt: .now,
+        let manifest = BackupFormat.Manifest(version: parts.isEmpty ? ((approvalCount ?? 0) > 0 ? BackupFormat.approvalVersion : ordinaryVersion) : BackupLedgerPart.version, createdAt: .now,
                                              months: months.sorted { $0.sortKey > $1.sortKey }.map(\.name),
                                              employees: employeeCount, deductions: deductionCount, staff: staffCount,
                                              accounts: accounts.count, books: books.count, approvalCount: approvalCount, taxDepositMonths: try BankBackupContents(settings: settings).taxMonths, hasAccountZeroForm: settings[AccountZeroForm.key].map { _ in true }, csvBatchCount: try BankCSVLibrary.backupCount(settings), leavePayments: try LeaveRegister.backupCount(settings), salaryTrustEntries: trustCount,
@@ -376,7 +380,7 @@ actor BackupActor {
         }
         if manifest.version >= 12 {
             let archivedBooks = try OfficialBookFiles.read(in: folder.appendingPathComponent("books"))
-            let paths = BackupArchiveVerification.supportingPaths(bookIDs: archivedBooks.map(\.id), refunds: manifest.refundBatchCount != nil, trust: manifest.hasSeparateTrust)
+            let paths = BackupArchiveVerification.supportingPaths(bookIDs: archivedBooks.map(\.id), refunds: manifest.refundBatchCount != nil, trust: manifest.hasSeparateTrust) + (manifest.version == BackupLedgerPart.version ? [BackupLedgerPart.indexName] : []) + (try BackupLedgerPart.paths(BackupLedgerPart.index(in:folder,version:manifest.version) ?? []))
             guard try BackupArchiveVerification.supportingDigest(in: folder, paths: paths) == manifest.supportingDigest else {
                 throw BackupError.notBackup
             }
@@ -395,7 +399,7 @@ actor BackupActor {
               deductions.count == manifest.deductions,
               staff.count == manifest.staff, manifest.version < 2 || manifest.accounts != nil,
               accounts.count == (manifest.accounts ?? 0) else { throw BackupError.notBackup }
-        var settings = try decoder.decode([String: Data].self, from: Data(contentsOf: folder.appendingPathComponent("settings.json")))
+        var settings = try BackupLedgerPart.read(from:folder,version:manifest.version)
         if manifest.version >= 15, settings[SalaryTrust.settingsKey] != nil { throw BackupError.notBackup }
         if manifest.hasSeparateTrust {
             settings[SalaryTrust.settingsKey] = try Data(contentsOf: folder.appendingPathComponent(BackupFormat.trustFile))
@@ -1151,6 +1155,14 @@ final class BackupManager {
             else if entries[RefundBackup.file] != nil { throw BackupError.notBackup }
             if manifest.version >= 12 { required.append(CompactPayrollBackup.schemaFile) }
             if manifest.version >= 2 || entries["accounts.jsonl"] != nil { required.append("accounts.jsonl") }
+            let index = entries[BackupLedgerPart.indexName]
+            guard (index != nil) == (manifest.version == BackupLedgerPart.version) else { throw BackupError.notBackup }
+            if let index {
+                try CheckedArchive.write(index,from:archive,to:dir.appendingPathComponent(BackupLedgerPart.indexName),limit:manifest.entryLimit(BackupLedgerPart.indexName))
+            }
+            let pieces = try BackupLedgerPart.paths(BackupLedgerPart.index(in:dir,version:manifest.version) ?? [])
+            guard Set(pieces) == Set(entries.entries.map(\.path).filter { $0.hasPrefix(BackupLedgerPart.prefix) }) else { throw BackupError.notBackup }
+            required += pieces
             for name in required {
                 guard let entry = entries[name] else { throw BackupError.notBackup }
                 try CheckedArchive.write(entry, from: archive, to: dir.appendingPathComponent(name),
@@ -1192,8 +1204,8 @@ final class BackupManager {
             var handedOff = false
             defer { if !handedOff { try? FileManager.default.removeItem(at: folder) } }
             let bank = try await Task.detached(priority: .userInitiated) {
-                let json = try Data(contentsOf: folder.appendingPathComponent("settings.json"))
-                return try BankBackupContents(settings: JSONDecoder().decode([String: Data].self, from: json))
+                let manifest = try JSONDecoder().decode(BackupFormat.Manifest.self, from: Data(contentsOf:folder.appendingPathComponent("manifest.json")))
+                return try BankBackupContents(settings:BackupLedgerPart.read(from:folder,version:manifest.version))
             }.value
             let manifest = try JSONDecoder().decode(BackupFormat.Manifest.self, from: Data(contentsOf: folder.appendingPathComponent("manifest.json")))
             try manifest.validateFormat()

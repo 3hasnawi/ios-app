@@ -135,8 +135,9 @@ func needsContractMerge(base, candidate string) bool {
 		z, e := zip.OpenReader(path)
 		must(e)
 		defer z.Close()
-		var settings map[string][]byte
-		must(decode(readEntry(&z.Reader, "settings.json", 64_000_000), &settings))
+		var manifest Object
+		must(decode(readEntry(&z.Reader, "manifest.json", 1_000_000), &manifest))
+		settings := readLedgerSettings(&z.Reader, manifest)
 		return settings[contractKey]
 	}
 	before := read(base)

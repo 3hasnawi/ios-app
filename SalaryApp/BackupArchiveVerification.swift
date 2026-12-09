@@ -114,9 +114,10 @@ nonisolated struct BackupSizes: Codable, Equatable {
                 let data = try CheckedArchive.data(entry, from: archive, limit: 1_000_000)
                 result.createdAt = try JSONDecoder().decode(Header.self, from: data).createdAt
             case "settings.json":
-                result.settings = size
+                result.settings = (result.settings ?? 0) + size
                 let data = try CheckedArchive.data(entry, from: archive, limit: 64_000_000)
                 result.trustBeforeCompression = Int64(try JSONDecoder().decode(TrustSetting.self, from: data).salaryTrustLedgerV1?.count ?? 0)
+            case let path where path.hasPrefix(BackupLedgerPart.prefix) || path == BackupLedgerPart.indexName: result.settings = (result.settings ?? 0) + size
             case "staff.jsonl": result.staff += size
             case let path where path.hasPrefix("books/"): result.books += size
             default: break

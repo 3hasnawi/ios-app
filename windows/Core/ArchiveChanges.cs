@@ -19,9 +19,10 @@ public sealed partial class Store
         var entry=archive?.GetEntry(name);if(entry==null)return default;
         using var stream=entry.Open();return JsonSerializer.Deserialize<T>(stream,IosJson);
     }
+    static Dictionary<string,byte[]> ReadSettings(ZipArchive zip)=>BackupSettings.Read(zip,ReadJson<JsonElement>(zip,"manifest.json"));
     static Dictionary<string,byte[]> ReadLedgerSettings(ZipArchive? source,int version)
     {
-        var settings=ReadJson<Dictionary<string,byte[]>>(source,"settings.json")??[];
+        var settings=source==null?new Dictionary<string,byte[]>():ReadSettings(source);
         if(source!=null && BackupReader.ReadTrust(source,version,settings.GetValueOrDefault(A.SalaryTrust.SettingsKey)) is {} trust)
             settings[A.SalaryTrust.SettingsKey]=trust;
         return settings;
@@ -199,14 +200,26 @@ public sealed partial class Store
     {
         const string manifestName="manifest.json";
         var updates=new Dictionary<string,byte[]>(StringComparer.Ordinal);
+        var removed=new List<string>();
         using(var source=ZipFile.OpenRead(path)){
             var manifest=ReadJson<JsonObject>(source,manifestName)??throw new InvalidDataException("بيانات النسخة مفقودة.");
+            bool segmented=(int?)manifest["version"]==BackupSettings.Version;
             prepare(source,manifest,updates);
-            if((int?)manifest["approvalCount"]>0)manifest["version"]=BackupReader.ApprovalVersion;
+            if(segmented)manifest["version"]=BackupSettings.Version;
+            if(updates.ContainsKey("settings.json")){
+                foreach(var e in source.Entries.Where(e=>e.FullName.StartsWith(BackupSettings.Prefix,StringComparison.Ordinal)))
+                    if(!updates.ContainsKey(e.FullName))removed.Add(e.FullName);
+            }
+            if((int?)manifest["version"]!=BackupSettings.Version && (int?)manifest["approvalCount"]>0)manifest["version"]=BackupReader.ApprovalVersion;
             if((int)manifest["version"]!>=12){
                 var hashes=SupportingHashes(path,source,manifest);
 
-                foreach(var (name,bytes) in updates)hashes[name]=SHA256.HashData(bytes);
+                foreach(var name in removed)hashes.Remove(name);
+                foreach(var (name,bytes) in updates.ToArray()){
+                    var hash=SHA256.HashData(bytes);
+                    if(name.StartsWith(BackupSettings.Prefix,StringComparison.Ordinal) && hashes.TryGetValue(name,out var prior) && hash.SequenceEqual(prior))updates.Remove(name);
+                    hashes[name]=hash;
+                }
                 manifest["supportingDigest"]=SupportingDigest(hashes);
                 SaveSupportingHashes(path,hashes);
             }
@@ -216,6 +229,7 @@ public sealed partial class Store
             updates.Add(manifestName,manifestBytes);
         }
         using var updated=ZipFile.Open(path,ZipArchiveMode.Update);
+        foreach(var name in removed)updated.GetEntry(name)?.Delete();
         foreach(var (name,bytes) in updates){
             updated.GetEntry(name)?.Delete();
             using var output=updated.CreateEntry(name,CompressionLevel.Fastest).Open();
@@ -269,12 +283,13 @@ public sealed partial class Store
         return Install(source.SourcePath,null,default,true,revision,changeSupportingFiles:path=>
             PatchSupportingEntries(path,(archive,manifest,updates)=>{
                 if(changes.Count>0 || source.SettingsPlists.Keys.Any(DeviceKeys.Contains)){
-                    var settings=ReadJson<Dictionary<string,byte[]>>(archive,"settings.json")!;
+                    var settings=ReadSettings(archive);
                     foreach(var key in DeviceKeys)settings.Remove(key);
                     foreach(var (key,value) in changes){
                         if(value.Length==0)settings.Remove(key);
                         else settings[key]=value;
                     }
+                    BackupSettings.Write(settings,manifest,updates.Add);
                     var bytes=JsonSerializer.SerializeToUtf8Bytes(settings,IosJson);
                     if(bytes.Length>64_000_000)throw new InvalidDataException("تجاوزت إعدادات النسخة الحجم المدعوم.");
                     updates.Add("settings.json",bytes);
@@ -353,11 +368,11 @@ public sealed partial class Store
                 }
                 void Json(string name,object value,bool supporting=true)=>Entry(name,s=>JsonSerializer.Serialize(s,value,IosJson),supporting);
                 void Line(Stream stream,JsonElement row){using(var writer=new Utf8JsonWriter(stream))row.WriteTo(writer);stream.WriteByte(10);}
-                var replaced=new HashSet<string>{BackupReader.TrustFile,"settings.json","employees.jsonl","payroll-headers.json","months.jsonl","deductions.jsonl","manifest.json"};
+                var replaced=new HashSet<string>{BackupSettings.Index,BackupReader.TrustFile,"settings.json","employees.jsonl","payroll-headers.json","months.jsonl","deductions.jsonl","manifest.json"};
                 if(staff!=null)replaced.Add("staff.jsonl");
                 if(book!=null)replaced.Add("books/index.json");
                 foreach(var entry in source?.Entries.AsEnumerable()??Enumerable.Empty<ZipArchiveEntry>()){
-                    if(replaced.Contains(entry.FullName)||refunds!=null&&entry.FullName=="refunds.jsonl"||accounts!=null&&entry.FullName=="accounts.jsonl")continue;
+                    if(entry.FullName.StartsWith(BackupSettings.Prefix,StringComparison.Ordinal)||replaced.Contains(entry.FullName)||refunds!=null&&entry.FullName=="refunds.jsonl"||accounts!=null&&entry.FullName=="accounts.jsonl")continue;
                     Entry(entry.FullName,d=>{using var s=entry.Open();s.CopyTo(d);});
                 }
                 if(accounts!=null){Entry("accounts.jsonl",s=>{foreach(var account in accounts)Line(s,JsonSerializer.SerializeToElement(account,IosJson));});manifest["accounts"]=accounts.Count;}
@@ -447,6 +462,7 @@ public sealed partial class Store
                 if(settings.ContainsKey(BankCsvLibrary.Key))manifest["contentVersion"]=13;
                 if(settings.ContainsKey(ContractSettlement.Key))manifest["contentVersion"]=14;
                 if(settings.ContainsKey(ContractArchive.Key))manifest["contentVersion"]=15;
+                BackupSettings.Write(settings,manifest,(name,data)=>Entry(name,s=>s.Write(data)));
                 Json("settings.json",settings);
                 manifest["createdAt"]=NowIos;manifest["months"]=JsonSerializer.SerializeToNode(months.Keys.OrderByDescending(Arabic.Period));
                 if(!copyDeductions)manifest["deductions"]=cutCounts.Values.Sum();

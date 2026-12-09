@@ -1,0 +1,106 @@
+using System.IO.Compression;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Claunia.PropertyList;
+
+namespace AnbarPayroll;
+
+// File indexes are local to one archive. User-controlled names never become paths.
+internal static class BackupSettings
+{
+    internal const int Version=17, Chunk=8_000_000;
+    internal const string Prefix="ledger-part-", Index="ledger-parts.json";
+    internal sealed record Part(string Kind,string Key,int Size);
+    static readonly JsonSerializerOptions Json=new(JsonSerializerDefaults.Web){RespectRequiredConstructorParameters=true};
+    static string Name(int i,int j)=>FormattableString.Invariant($"{Prefix}{i}-{j}.bin");
+    static int Chunks(int bytes)=>1+(bytes-1)/Chunk;
+    static byte[] Wrap<T>(T value)=>Store.Plist(new NSData(JsonSerializer.SerializeToUtf8Bytes(value,Json)));
+    static InvalidDataException Invalid()=>new("فهرس ملفات الدفاتر أو أحد أجزائه غير صالح.");
+
+    internal static void Write(Dictionary<string,byte[]> settings,JsonObject manifest,Action<string,byte[]> write)
+    {
+        var parts=new List<Part>();
+        void Add(string kind,string key,byte[] data){
+            int i=parts.Count;
+            parts.Add(new(kind,key,data.Length));
+            for(int offset=0,j=0;offset<data.Length;j++){
+                int count=Math.Min(Chunk,data.Length-offset);
+                write(Name(i,j),offset==0 && count==data.Length?data:data.AsSpan(offset,count).ToArray());
+                offset+=count;
+            }
+        }
+        if(settings.TryGetValue(ContractSettlement.Key,out var settlements)){
+            var book=ContractSettlement.Read(settlements);
+            foreach(var (month,row) in book.OrderBy(p=>p.Key,StringComparer.Ordinal))
+                Add("settlement",month,JsonSerializer.SerializeToUtf8Bytes(row,Json));
+            settings[ContractSettlement.Key]=Wrap(new Dictionary<string,ContractSettlement>());
+        }
+        if(settings.TryGetValue(ContractArchive.Key,out var archive)){
+            var book=ContractArchive.Read(archive);
+            foreach(var (month,rows) in book.Sources.OrderBy(p=>p.Key,StringComparer.Ordinal))
+                Add("payroll",month,JsonSerializer.SerializeToUtf8Bytes(rows,Json));
+            foreach(var (month,rows) in book.Approvals.OrderBy(p=>p.Key,StringComparer.Ordinal))
+                Add("history",month,JsonSerializer.SerializeToUtf8Bytes(rows,Json));
+            settings[ContractArchive.Key]=new ContractArchive().Encode();
+        }
+        long remaining=settings.Values.Sum(b=>(long)b.Length);
+        foreach(var pair in settings.OrderByDescending(p=>p.Value.Length).ThenBy(p=>p.Key,StringComparer.Ordinal).ToList()){
+            if(remaining<=40_000_000)break;
+            if(pair.Key is ContractArchive.Key or ContractSettlement.Key)continue;
+            Add("setting",pair.Key,pair.Value);
+            remaining-=pair.Value.Length;
+            settings.Remove(pair.Key);
+        }
+        if(parts.Count>0 || (int?)manifest["version"]==Version){
+            write(Index,JsonSerializer.SerializeToUtf8Bytes(parts,Json));
+            manifest["version"]=Version;
+        }
+    }
+
+    internal static Dictionary<string,byte[]> Read(ZipArchive zip,JsonElement manifest){
+        var entry=zip.GetEntry("settings.json")??throw Invalid();
+        if(entry.Length>64_000_000)throw Invalid();
+        using var stream=entry.Open();
+        var settings=JsonSerializer.Deserialize<Dictionary<string,byte[]>>(stream)??throw Invalid();
+        bool indexed=manifest.GetProperty("version").GetInt32()==Version;
+        var index=zip.GetEntry(Index);
+        if(indexed!=(index!=null))throw Invalid();
+        var members=zip.Entries.Where(e=>e.FullName.StartsWith(Prefix,StringComparison.Ordinal)).ToDictionary(e=>e.FullName,StringComparer.Ordinal);
+        if(!indexed){if(members.Count!=0)throw Invalid();return settings;}
+        if(index!.Length>32_000_000)throw Invalid();
+        using var indexStream=index.Open();
+        var parts=JsonSerializer.Deserialize<List<Part>>(indexStream,Json)??throw Invalid();
+        var settlements=new Dictionary<string,ContractSettlement>();
+        var archive=new ContractArchive();
+        bool hasSettlements=settings.TryGetValue(ContractSettlement.Key,out var ledger);
+        bool hasArchive=settings.TryGetValue(ContractArchive.Key,out var raw);
+        if(hasSettlements && ContractSettlement.Read(ledger).Count!=0)throw Invalid();
+        if(hasArchive && ContractArchive.Read(raw) is var embedded && (embedded.Sources.Count!=0 || embedded.Approvals.Count!=0))throw Invalid();
+        for(int i=0;i<parts.Count;i++){
+            var p=parts[i];
+            if(p.Size<=0 || string.IsNullOrEmpty(p.Key) || Chunks(p.Size)>members.Count)throw Invalid();
+            using var data=new MemoryStream();
+            for(int j=0;j<Chunks(p.Size);j++){
+                if(!members.Remove(Name(i,j),out var member) || member.Length!=Math.Min(Chunk,p.Size-j*Chunk))throw Invalid();
+                using var input=member.Open();
+                var buffer=new byte[(int)member.Length];
+                input.ReadExactly(buffer);
+                if(input.ReadByte()!=-1)throw Invalid();
+                data.Write(buffer);
+            }
+            data.Position=0;
+            bool accepted=p.Kind switch {
+                "setting" when p.Key is not (ContractSettlement.Key or ContractArchive.Key)=>settings.TryAdd(p.Key,data.ToArray()),
+                "settlement" when hasSettlements=>settlements.TryAdd(p.Key,JsonSerializer.Deserialize<ContractSettlement>(data,Json)??throw Invalid()),
+                "payroll" when hasArchive=>archive.Sources.TryAdd(p.Key,JsonSerializer.Deserialize<List<ContractPayrollRow>>(data,Json)??throw Invalid()),
+                "history" when hasArchive=>archive.Approvals.TryAdd(p.Key,JsonSerializer.Deserialize<List<ContractSettlement>>(data,Json)??throw Invalid()),
+                _=>false
+            };
+            if(!accepted)throw Invalid();
+        }
+        if(members.Count!=0)throw Invalid();
+        if(hasSettlements)settings[ContractSettlement.Key]=Wrap(settlements);
+        if(hasArchive)settings[ContractArchive.Key]=archive.Encode();
+        return settings;
+    }
+}

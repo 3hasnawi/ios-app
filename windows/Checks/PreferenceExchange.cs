@@ -61,7 +61,13 @@ internal static class PreferenceExchange
                     ["IBAN"]=payee.Iban,["توطين المصرف"]=payee.Bank,["الرفرنس"]=payee.Bic});
                 A.Employee row=new(month,"اسم تجريبي","موظف","قسم تجريبي",15000,null,details,null);
                 A.Deduction deduction=new(month,row.Name,"جهة تجريبية",250,"١ / ٢٠٢٦",row.Rank);
-                store.ApplyExcel(new(month,[row],[deduction],[]),null);
+                var items=System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string,int>{{"الاسمي",500002},{"توقيفات تقاعدية",25000}});
+                var contract=new A.Employee(month,"عقد تجريبي للنسخ","عقود","اختبار",null,items,null,null);
+                store.ApplyExcel(new(month,[row,contract],[deduction],[]),null);
+                var rosterSource=store.Snapshot(month);
+                var people=ContractArchive.List(rosterSource,month).People;
+                var approved=ContractSettlement.Edit(people,null,85000,people.Single(),85000).Approve(people);
+                store.SaveContractSettlement(rosterSource,month,approved);
                 var trust=new A.SalaryTrustEntry(Guid.NewGuid().ToString(),"منتسب أمانة تجريبي","موظف","قسم",2026,11,3600,"","ملاحظة","غير مصروف",false,false,[],null,"2026/11/12");
                 var october=trust with {Id=Guid.NewGuid().ToString(),Month=10,Amount=800,ImportedPaymentDate=null};
                 var key=A.PersonProfiles.Key(trust.Name);
@@ -105,6 +111,11 @@ internal static class PreferenceExchange
                 if(store.ReadWorkPreferences().Count!=0)throw new InvalidDataException("Fresh device inherited preferences.");
                 store.SaveWorkPreferences(store.Active!,new(){["homePinnedWorkItems"]="bankStatement|salaryTrust",["appAppearance"]="light"});
                 store.Import(file);
+                var back=store.Snapshot(month);
+                var restoredMonth=ContractSettlement.Read(back.SettingsPlists[ContractSettlement.Key])[month];
+                if(restoredMonth.Actual!=85000 || restoredMonth.ApprovedRows?.Single().Nominal!=500002 ||
+                    ContractArchive.Read(back.SettingsPlists[ContractArchive.Key]).Approvals[month].Single().ApprovedRows?.Single().Withheld!=25000)
+                    throw new InvalidDataException("Monthly contract history changed during Apple exchange.");
                 var csvBack=BankCsvLibrary.Read(store.Snapshot().SettingsPlists[BankCsvLibrary.Key]).Batches.Single();
                 if(csvBack.Name!="دفعة معدلة على الآيفون" || csvBack.Rows.Single().Amount!=2200 || csvBack.Account!=AccountingTests.Iban("RAFB",9))
                     throw new InvalidDataException("CSV batch edits did not survive the iPhone backup.");

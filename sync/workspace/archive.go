@@ -155,7 +155,7 @@ func archiveIndex(i *index, path string) {
 	var manifest Object
 	must(decode(readEntry(&z.Reader, "manifest.json", 1000000), &manifest))
 	ver := number(manifest["version"])
-	check(ver >= 1 && (ver <= approvalVersion && ver != 7), "Unsupported payroll archive")
+	check(ver >= 1 && (ver <= ledgerVersion && ver != 7), "Unsupported payroll archive")
 	w := &batchWriter{index: i}
 	defer w.stop()
 	headers := []string{}
@@ -284,11 +284,10 @@ func archiveIndex(i *index, path string) {
 			w.put(recKey("refund", archiveID), encode(batch))
 		})
 	}
-	var settings map[string][]byte
-	must(decode(readEntry(&z.Reader, "settings.json", 64_000_000), &settings))
-	if ver == approvalVersion {
+	settings := readLedgerSettings(&z.Reader, manifest)
+	if ver >= approvalVersion {
 		count, _ := monthlyApprovalCount(settings)
-		check(count > 0 && manifest["approvalCount"] != nil && number(manifest["approvalCount"]) == count, "Invalid monthly approval count")
+		check((ver != approvalVersion || count > 0) && ((manifest["approvalCount"] == nil && count == 0) || (manifest["approvalCount"] != nil && number(manifest["approvalCount"]) == count)), "Invalid monthly approval count")
 		_, embedded := settings[trustKey]
 		check(!embedded, "Unexpected embedded salary trust ledger")
 		hasTrust := false
@@ -300,7 +299,7 @@ func archiveIndex(i *index, path string) {
 		}
 		check(hasTrust == (manifest["salaryTrustEntries"] != nil), "Invalid salary trust inventory")
 	}
-	if ver == 15 || (ver == approvalVersion && manifest["salaryTrustEntries"] != nil) {
+	if ver == 15 || (ver >= approvalVersion && manifest["salaryTrustEntries"] != nil) {
 		_, duplicate := settings[trustKey]
 		check(!duplicate, "Duplicate salary trust ledger")
 		settings[trustKey] = readEntry(&z.Reader, trustFile, 64_000_000)

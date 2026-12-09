@@ -18,7 +18,7 @@ public sealed record BackupDetails(long Total, DateTimeOffset? Created, DateTime
         long payroll = Size("employees.jsonl") + Size("payroll-headers.json");
         long deductions = Size("deductions.jsonl"), staff = Size("staff.jsonl"), months = Size("months.jsonl");
         long books = zip.Entries.Where(e => e.FullName.StartsWith("books/", StringComparison.Ordinal)).Sum(e => e.CompressedLength);
-        long accounts = Size("accounts.jsonl"), refunds = Size("refunds.jsonl"), settings = Size("settings.json");
+        long accounts = Size("accounts.jsonl"), refunds = Size("refunds.jsonl"), settings = Size("settings.json") + Size(BackupSettings.Index) + zip.Entries.Where(e=>e.FullName.StartsWith(BackupSettings.Prefix,StringComparison.Ordinal)).Sum(e=>e.CompressedLength);
         long? storedTrust = zip.GetEntry(BackupReader.TrustFile)?.CompressedLength;
         long trust = 0;
         using (var stream = zip.GetEntry("settings.json")!.Open())

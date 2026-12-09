@@ -22,7 +22,7 @@ public sealed partial class Store
         var result=new Dictionary<string,string>();
         if(Active is {} revision){
             using var zip=ZipFile.OpenRead(Path.Combine(revision,BackupName));
-            var stored=ReadJson<Dictionary<string,byte[]>>(zip,"settings.json") ?? new();
+            var stored=ReadSettings(zip);
             string path=Path.Combine(revision,"portable-settings.json");
             if(File.Exists(path)){
                 var changes=JsonSerializer.Deserialize<Dictionary<string,byte[]>>(File.ReadAllBytes(path))
@@ -117,7 +117,7 @@ public sealed partial class Store
         using(var archive=ZipFile.OpenRead(Path.Combine(revision,BackupName))){
             var manifest=ReadJson<System.Text.Json.Nodes.JsonObject>(archive,"manifest.json")!;
             migrateApprovals=(int)manifest["version"]!<BackupReader.ApprovalVersion && (int?)manifest["approvalCount"]>0;
-            var settings=ReadJson<Dictionary<string,byte[]>>(archive,"settings.json")!;
+            var settings=ReadSettings(archive);
             migrateTrust=archive.GetEntry(BackupReader.TrustFile)==null && settings.ContainsKey(SalaryDesktop.Core.SalaryTrust.SettingsKey);
             containsPreferences=settings.Keys.Any(DeviceKeys.Contains);
         }
