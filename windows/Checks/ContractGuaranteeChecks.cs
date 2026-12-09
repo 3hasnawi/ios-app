@@ -18,7 +18,7 @@ internal static class ContractGuaranteeChecks
         var salaryDraft=ContractSettlement.Edit([salaryCase],null,85000m,null,null);
         var salaryApproval=salaryDraft.Accept(month,[salaryCase],salaryDraft.Suggest(month,[salaryCase])!);
         var priorVersion=salaryApproval with {ApprovedRows=salaryApproval.ApprovedRows!.Select(p=>p with {Nominal=null}).ToList()};
-        Check(WorkReports.ArchivedContractList(source,month,priorVersion).Sheets.Single().Rows.Single()[3] is 500002m);
+        Check(WorkReports.ArchivedContractList(source,month,priorVersion).Sheets.Single().Rows[0][3] is 500002m);
         const string historical="أيلول ٢٠٢٦";
         var high=new A.BankStatementCalculator.ContributionRow("عقود","ب","س",1000,100);
         var low=high with {Name="أ",Retirement=50};
@@ -91,15 +91,18 @@ internal static class ContractGuaranteeChecks
             var second=new Store(Path.Combine(ledgerDir.FullName,"approved-restored"));
             second.Import(newCopy);
             var final=WorkReports.ApprovedContractList(second.Snapshot(month),month);
-            Check(final.Sheets.Single().Rows.Count==2 && final.Sheets[0].Columns.Length==7);
+            Check(final.Sheets.Single().Rows.Count==3 && final.Sheets[0].Columns.Length==7);
             var xlsx=Path.Combine(ledgerDir.FullName,"approved.xlsx");
             final.Excel(xlsx);
             using(var checkedFile=new ClosedXML.Excel.XLWorkbook(xlsx)){
                 var ws=checkedFile.Worksheets.Single();
-                Check(ws.LastRowUsed()!.RowNumber()==5 && ws.LastColumnUsed()!.ColumnNumber()==7 &&
+                Check(ws.LastRowUsed()!.RowNumber()==6 && ws.LastColumnUsed()!.ColumnNumber()==7 &&
                     ws.Cell("D3").GetString()=="الراتب الاسمي" && ws.Cell("D4").GetValue<decimal>()==10001 &&
                     ws.Cell("E4").GetValue<decimal>()==1200 && ws.Cell("F4").GetValue<decimal>()==200 &&
-                    ws.Cell("G4").GetValue<decimal>()+ws.Cell("G5").GetValue<decimal>()==2800);
+                    ws.Cell("G4").GetValue<decimal>()+ws.Cell("G5").GetValue<decimal>()==2800 &&
+                    ws.Cell("C6").GetString()=="المجموع الكلي" && ws.Cell("A6").GetString()=="" &&
+                    ws.Cell("D6").GetValue<decimal>()==20002 && ws.Cell("E6").GetValue<decimal>()==2400 &&
+                    ws.Cell("F6").GetValue<decimal>()==400 && ws.Cell("G6").GetValue<decimal>()==2800);
             }
             Check(Blocked(()=>WorkReports.ApprovedContractList(second.Snapshot(month),"آب 2026")));
             const string otherMonth="أيلول 2026";
@@ -120,7 +123,7 @@ internal static class ContractGuaranteeChecks
             Check(suggested is {Adjustment:-.12m,Remaining:0} && pendingRevision==second.Active);
             Check(Blocked(()=>WorkReports.ApprovedContractList(pendingSource,otherMonth)));
             second.SaveContractSettlement(pendingSource,otherMonth,pendingLink.Record!.Accept(otherMonth,otherPeople,suggested!));
-            Check(WorkReports.ApprovedContractList(second.Snapshot(otherMonth),otherMonth).Sheets.Single().Rows.Single()[6] is 1400m);
+            Check(WorkReports.ApprovedContractList(second.Snapshot(otherMonth),otherMonth).Sheets.Single().Rows[0][6] is 1400m);
 
             recovered=restored.Snapshot(month);
             restored.SaveContractSettlement(recovered,month,null);
@@ -196,7 +199,7 @@ internal static class ContractGuaranteeChecks
                 var restored=new Store(Path.Combine(folder.FullName,"restored"));
                 restored.Import(portable);
                 Check(ContractBankMonth.Read(restored.Snapshot(future),future).Record?.ApprovedRows?.Single().Amount==1400);
-                Check(WorkReports.ApprovedContractList(Current(),future).Sheets.Single().Rows.Count==1);
+                Check(WorkReports.ApprovedContractList(Current(),future).Sheets.Single().Rows.Count==2);
                 for(int i=1;i<=13;i++){
                     var next=day.AddMonths(i);
                     var name=Arabic.Months[next.Month-1]+" "+next.Year;
@@ -206,7 +209,7 @@ internal static class ContractGuaranteeChecks
                 restored.ExportBackup(portable);
                 var afterRetention=new Store(Path.Combine(folder.FullName,"after-retention"));
                 afterRetention.Import(portable);
-                Check(WorkReports.ApprovedContractList(afterRetention.Snapshot(future),future).Sheets.Single().Rows.Single()[6] is 1400m);
+                Check(WorkReports.ApprovedContractList(afterRetention.Snapshot(future),future).Sheets.Single().Rows[0][6] is 1400m);
                 store.ChangeApproval(Current(),approval,true);
                 Check(ContractBankMonth.Read(Current(),future).Transferred==null);
                 var revised=approval with {Id=Guid.NewGuid(),Rows=[line with {Current=1399,Deferred=0}]};
@@ -263,7 +266,7 @@ internal static class ContractGuaranteeChecks
                     sourceLink.Record.ApprovedRows==null && proposed?.Adjustment==-.12m);
                 store.SaveContractSettlement(reopened,period,sourceLink.Record!.Accept(period,roster,proposed!));
                 var final=WorkReports.ApprovedContractList(store.ContractYearSnapshot(period),period);
-                Check(final.Sheets.Single().Rows.Count==3 && final.Sheets.Single().Rows.Sum(r=>(decimal)r[6]!)==entered);
+                Check(final.Sheets.Single().Rows.Count==4 && Equals(final.Sheets.Single().Rows[^1][6],entered));
             }finally{folder.Delete(true);}
         }
         Console.WriteLine("PASS per-contract contributions, duplicates, filters, bank rounding, override, incomplete and zero");
@@ -301,14 +304,14 @@ internal static class ContractGuaranteeChecks
             var approved=ContractSettlement.Edit(group,null,171m,null,null).Approve(group);
             store.SaveContractSettlement(snapshot,first,approved);
             var legacy=approved with {ApprovedRows=approved.ApprovedRows!.Select(p=>p with {Withheld=null,Nominal=null}).ToList()};
-            var recoveredSplit=WorkReports.ArchivedContractList(snapshot,first,legacy).Sheets.Single().Rows.Single();
+            var recoveredSplit=WorkReports.ArchivedContractList(snapshot,first,legacy).Sheets.Single().Rows[0];
             if(recoveredSplit[3] is not 1000m || recoveredSplit[4] is not 120m || recoveredSplit[5] is not 51m || recoveredSplit[6] is not 171m)
                 throw new Exception("Legacy payroll breakdown did not match historical withholding");
-            var unknown=WorkReports.ArchivedContractList(snapshot,"نيسان 2026",legacy).Sheets.Single().Rows.Single();
+            var unknown=WorkReports.ArchivedContractList(snapshot,"نيسان 2026",legacy).Sheets.Single().Rows[0];
             if(!Equals(unknown[3],"—") || !Equals(unknown[4],"—") || !Equals(unknown[5],"—") || unknown[6] is not 171m)
                 throw new Exception("Missing legacy amounts were inferred");
             var partial=store.ApprovedContractYear(store.Snapshot(),2024);
-            if(partial.Sheets.Count!=1 || partial.Sheets[0].Rows.Single()[6] is not 171m)throw new Exception("Wrong partial year");
+            if(partial.Sheets.Count!=1 || partial.Sheets[0].Rows[0][6] is not 171m)throw new Exception("Wrong partial year");
             for(int number=12;number>=1;number--){
                 var month=Arabic.Months[number-1]+" 2025";
                 var fresh=store.Snapshot(month);
@@ -342,7 +345,7 @@ internal static class ContractGuaranteeChecks
             if(!full.Sheets.Select(s=>s.Name).SequenceEqual(Arabic.Months))throw new Exception("Full year incomplete");
             full.Excel(export);
             using(var check=new ClosedXML.Excel.XLWorkbook(export)){
-                if(check.Worksheets.Count!=12 || check.Worksheet(2).LastRowUsed()!.RowNumber()!=5)throw new Exception("Full year worksheet lost a row");
+                if(check.Worksheets.Count!=12 || check.Worksheet(2).LastRowUsed()!.RowNumber()!=6)throw new Exception("Full year worksheet lost a row");
             }
             store.ImportContractYear(store.Active,path,2024);
             var original=store.Active;
@@ -359,7 +362,7 @@ internal static class ContractGuaranteeChecks
             snapshot=recovered.Snapshot(first);
             var archive=ContractArchive.Read(snapshot.SettingsPlists[ContractArchive.Key]);
             if(archive.Sources.Count!=24 || archive.Approvals[first].Count!=1 ||
-                WorkReports.ArchivedContractList(snapshot,first,archive.Approvals[first][0]).Sheets.Single().Rows.Single()[6] is not 171m)
+                WorkReports.ArchivedContractList(snapshot,first,archive.Approvals[first][0]).Sheets.Single().Rows[0][6] is not 171m)
                 throw new Exception("Independent contract history missing after restore");
         } finally { folder.Delete(true); }
     }

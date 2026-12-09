@@ -367,7 +367,7 @@ nonisolated enum XLSXWriter {
                 let ref = "\(letter(c))\(r)"
                 if compactGrid {
                     let striped = !i.isMultiple(of: 2)
-                    if column.kind == .serial || (summary && c == 2) {
+                    if (column.kind == .serial && !(sheet.contractRoster && lastTotal)) || (summary && c == 2) {
                         let count = column.kind == .serial ? i + 1 : Int(values[c])
                         if let count {
                             cells += "<c r=\"\(ref)\" s=\"\((striped ? ExecutionStyle.integerStripe : .integer).rawValue)\"><v>\(count)</v></c>"

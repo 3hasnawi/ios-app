@@ -131,6 +131,10 @@ public static class WorkReports
             }).ToList();
         }
         var rows=people.Select((p,i)=>new object?[]{i+1,p.Rank,p.Name,(object?)p.Nominal??"—",(object?)(p.Amount-p.Withheld)??"—",(object?)p.Withheld??"—",p.Amount}).ToList();
+        object?[] totals=["","","المجموع الكلي",null,null,null,null];
+        for(int c=3;c<totals.Length;c++)
+            totals[c]=rows.All(row=>row[c] is decimal)?rows.Sum(row=>(decimal)row[c]!):"—";
+        rows.Add(totals);
         int serialDigits=people.Count.ToString(System.Globalization.CultureInfo.InvariantCulture).Length;
         double[] widths=[Math.Max(6,serialDigits+3),8,34,13,11,11,11];
         foreach(var row in rows)
@@ -139,7 +143,7 @@ public static class WorkReports
                     widths[c]=Math.Max(widths[c],Math.Ceiling(Arabic.Money(amount).Length*1.15+2));
         var sheet=new Sheet(ContractGuaranteeTitle,ContractGuaranteeTitle+" · "+month,
             ["ت","الرتبة","الاسم الكامل","الراتب الاسمي","مبلغ ١٢٪","مبلغ ٥٪","مبلغ ١٧٪"],rows,6,saved.Actual,ShowTotal:false)
-            {CompactWidths=widths,ContractRoster=true};
+            {CompactWidths=widths,ContractRoster=true,HighlightLastRow=true};
         return new(A.ReportSheet.HeaderFor(source),[sheet]);
     }
 

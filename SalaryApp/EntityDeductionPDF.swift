@@ -345,7 +345,7 @@ nonisolated enum EntityDeductionPDF {
                 else if index % 2 == 1 { zebra.setFill(); cg.fill(rect) }
                 line.setStroke(); cg.stroke(rect, width: borderWidth)
                 switch sheet.columns[c].kind {
-                case .serial: text(String(index + 1), rect, dataFont(sheet.columns[c], sheet: sheet))
+                case .serial: text(sheet.contractRoster ? sheet.rows[index][c] : String(index + 1), rect, dataFont(sheet.columns[c], sheet: sheet))
                 case .amount: text(money(sheet.amounts[index]), rect, dataFont(sheet.columns[c], sheet: sheet))
                 case .text:
                     let value = sheet.rows[index][c]

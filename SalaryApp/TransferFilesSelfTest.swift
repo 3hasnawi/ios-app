@@ -97,8 +97,8 @@ import CoreText
         let restored = try ContractSettlement.decode(JSONEncoder().encode([month:approved]))
         guard let record=restored[month], record.approvedRows?.count==2 else { throw Failure(errorDescription:"approved archive") }
         let final = try record.approvedSheet(header:"قسم الحسابات",month:month)
-        guard final.columns.count==7,final.columns[3].title=="الراتب الاسمي", final.rows.count==2, final.workbookNumbers[3]==[10001,10001],final.workbookNumbers[4]==[1200,1200],
-              final.workbookNumbers[5]==[200,200],final.workbookNumbers[6]==[1400,1400] else {
+        guard final.columns.count==7,final.columns[3].title=="الراتب الاسمي", final.rows.count==3, final.rows.last?[2]=="المجموع الكلي", final.workbookNumbers[3]==[10001,10001,20002],final.workbookNumbers[4]==[1200,1200,2400],
+              final.workbookNumbers[5]==[200,200,400],final.workbookNumbers[6]==[1400,1400,2800] else {
             throw Failure(errorDescription:"approved names-only list")
         }
         var previousEdition=record

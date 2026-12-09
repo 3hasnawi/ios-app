@@ -140,8 +140,8 @@ extension ContractSettlement {
         let labels=["ت","الرتبة","الاسم الكامل","الراتب الاسمي","مبلغ ١٢٪","مبلغ ٥٪","مبلغ ١٧٪"]
         var widths: [Double]=[Double(max(6,String(people.count).count+3)),8,34,13,11,11,11]
         var numeric=[Int:[Double?]]()
-        let rows=people.enumerated().map { index,person in
-            let amounts:[Decimal?]=[person.nominal,person.withheld.map { person.amount-$0 },person.withheld,person.amount]
+        var totals:[Decimal?]=Array(repeating:0,count:4)
+        func reportRow(_ identity:[String],_ amounts:[Decimal?]) -> [String] {
             for (offset,value) in amounts.enumerated() {
                 numeric[offset+3,default:[]].append(value.flatMap { Double(NSDecimalNumber(decimal:$0).stringValue) })
             }
@@ -151,11 +151,20 @@ extension ContractSettlement {
             for (offset,text) in formatted.enumerated() {
                 widths[offset+3]=max(widths[offset+3],ceil(Double(text.count)*1.15+2))
             }
-            return [String(index+1),person.rank,person.name]+formatted
+            return identity+formatted
         }
+        var rows=people.enumerated().map { index,person in
+            let amounts:[Decimal?]=[person.nominal,person.withheld.map { person.amount-$0 },person.withheld,person.amount]
+            for (c,value) in amounts.enumerated() {
+                if let subtotal=totals[c],let value { totals[c]=subtotal+value }
+                else { totals[c]=nil }
+            }
+            return reportRow([String(index+1),person.rank,person.name],amounts)
+        }
+        rows.append(reportRow(["","","المجموع الكلي"],totals))
         return ReportSheet(header:header,title:"ضمان العقود 17٪ · "+month,
             columns:labels.indices.map { .init(title:labels[$0],width:widths[$0],kind:$0==0 ? .serial : .text) },
-            rows:rows,amounts:Array(repeating:0,count:rows.count),showTotal:false,auditLayout:true,deductionList:true,workbookNumbers:numeric,contractRoster:true)
+            rows:rows,amounts:Array(repeating:0,count:rows.count),showTotal:false,auditLayout:true,deductionList:true,highlightLastRow:true,workbookNumbers:numeric,contractRoster:true)
     }
     var reviewStatus: String {
         if approvedRows != nil { return "معتمد" }
