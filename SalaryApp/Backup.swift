@@ -298,10 +298,8 @@ actor BackupActor {
             guard trust.count <= 64_000_000 else { throw CheckedArchive.Failure.tooLarge }
             try trust.write(to: dir.appendingPathComponent(BackupFormat.trustFile))
         }
-        let parts = try BackupLedgerPart.split(&archiveSettings) { name,data in try data.write(to:dir.appendingPathComponent(name)) }
+        let (parts,settingsFile) = try BackupLedgerPart.split(&archiveSettings) { name,data in try data.write(to:dir.appendingPathComponent(name)) }
         if !parts.isEmpty { try JSONEncoder().encode(parts).write(to:dir.appendingPathComponent(BackupLedgerPart.indexName)) }
-        let settingsFile = try JSONEncoder().encode(archiveSettings)
-        guard settingsFile.count <= 64_000_000 else { throw CheckedArchive.Failure.tooLarge }
         try settingsFile.write(to: dir.appendingPathComponent("settings.json"))
         guard books.count <= 10_000 else { throw CheckedArchive.Failure.tooLarge }
         let refunds = try RefundBackup.write(from: RefundStorage.local.root, to: dir.appendingPathComponent(RefundBackup.file))

@@ -292,6 +292,16 @@ func render(i *index, path string) {
 	writeLedgerParts(settings, man, func(name string, data []byte) { entry(name, func(w io.Writer) { _, err := w.Write(data); must(err) }) })
 	output("settings.json", settings)
 	delete(digests, "employees.jsonl")
+	man["supportingDigest"] = supportingHash(digests)
+	output("manifest.json", man)
+	must(z.Close())
+	must(f.Sync())
+	must(f.Close())
+}
+
+var errRace = errors.New("تغيرت البيانات أثناء المزامنة. أعد المحاولة.")
+
+func supportingHash(digests map[string][]byte) []byte {
 	h := sha256.New()
 	names := []string{}
 	for k := range digests {
@@ -303,11 +313,5 @@ func render(i *index, path string) {
 		h.Write([]byte{0})
 		h.Write(digests[k])
 	}
-	man["supportingDigest"] = h.Sum(nil)
-	output("manifest.json", man)
-	must(z.Close())
-	must(f.Sync())
-	must(f.Close())
+	return h.Sum(nil)
 }
-
-var errRace = errors.New("تغيرت البيانات أثناء المزامنة. أعد المحاولة.")

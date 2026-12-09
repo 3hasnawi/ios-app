@@ -17,7 +17,7 @@ internal static class BackupSettings
     static byte[] Wrap<T>(T value)=>Store.Plist(new NSData(JsonSerializer.SerializeToUtf8Bytes(value,Json)));
     static InvalidDataException Invalid()=>new("فهرس ملفات الدفاتر أو أحد أجزائه غير صالح.");
 
-    internal static void Write(Dictionary<string,byte[]> settings,JsonObject manifest,Action<string,byte[]> write)
+    internal static byte[] Write(Dictionary<string,byte[]> settings,JsonObject manifest,Action<string,byte[]> write)
     {
         var parts=new List<Part>();
         void Add(string kind,string key,byte[] data){
@@ -51,10 +51,22 @@ internal static class BackupSettings
             remaining-=pair.Value.Length;
             settings.Remove(pair.Key);
         }
+        var inline=JsonSerializer.SerializeToUtf8Bytes(settings,Json);
+        if(inline.Length>64_000_000){
+            foreach(var (key,data) in settings.ToArray()){
+                if(key is ContractArchive.Key or ContractSettlement.Key)continue;
+                Add("setting",key,data);
+                settings.Remove(key);
+            }
+            inline=JsonSerializer.SerializeToUtf8Bytes(settings,Json);
+        }
         if(parts.Count>0 || (int?)manifest["version"]==Version){
-            write(Index,JsonSerializer.SerializeToUtf8Bytes(parts,Json));
+            var index=JsonSerializer.SerializeToUtf8Bytes(parts,Json);
+            if(index.Length>32_000_000)throw Invalid();
+            write(Index,index);
             manifest["version"]=Version;
         }
+        return inline;
     }
 
     internal static Dictionary<string,byte[]> Read(ZipArchive zip,JsonElement manifest){
@@ -75,7 +87,10 @@ internal static class BackupSettings
         bool hasSettlements=settings.TryGetValue(ContractSettlement.Key,out var ledger);
         bool hasArchive=settings.TryGetValue(ContractArchive.Key,out var raw);
         if(hasSettlements && ContractSettlement.Read(ledger).Count!=0)throw Invalid();
-        if(hasArchive && ContractArchive.Read(raw) is var embedded && (embedded.Sources.Count!=0 || embedded.Approvals.Count!=0))throw Invalid();
+        if(hasArchive){
+            var embedded=ContractArchive.Read(raw);
+            if(embedded.Sources.Count!=0 || embedded.Approvals.Count!=0)throw Invalid();
+        }
         for(int i=0;i<parts.Count;i++){
             var p=parts[i];
             if(p.Size<=0 || string.IsNullOrEmpty(p.Key) || Chunks(p.Size)>members.Count)throw Invalid();

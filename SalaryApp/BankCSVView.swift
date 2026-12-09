@@ -242,12 +242,7 @@ struct BankCSVView: View {
                 let value = updated
                 let data = try await Task.detached {
                     if removed == nil { try batch.validate() }
-                    let data = try JSONEncoder().encode(value)
-                    var settings = try BackupFormat.captureSettings()
-                    settings.removeValue(forKey: SalaryTrust.settingsKey)
-                    settings[BankCSVLibrary.key] = try PropertyListSerialization.data(fromPropertyList: data, format: .binary, options: 0)
-                    _ = try BackupLedgerPart.split(&settings) { _,_ in }
-                    return data
+                    return try JSONEncoder().encode(value)
                 }.value
                 guard !BackupManager.shared.isWorking, !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting,
                       UserDefaults.standard.data(forKey: BankCSVLibrary.key) == input else {

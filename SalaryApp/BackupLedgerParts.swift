@@ -28,7 +28,7 @@ nonisolated struct BackupLedgerPart: Codable, Sendable {
     private static func wrap<T: Encodable>(_ value: T) throws -> Data {
         try PropertyListSerialization.data(fromPropertyList: JSONEncoder().encode(value), format: .binary, options: 0)
     }
-    static func split(_ settings: inout [String:Data], write: (String,Data) throws -> Void) throws -> [Self] {
+    static func split(_ settings: inout [String:Data], write: (String,Data) throws -> Void) throws -> (parts:[Self], inline:Data) {
         var parts = [Self]()
         func add(_ kind: String, _ key: String, _ data: Data) throws {
             let part = Self(kind:kind,key:key,size:data.count)
@@ -58,7 +58,17 @@ nonisolated struct BackupLedgerPart: Codable, Sendable {
             settings.removeValue(forKey:key)
             remaining -= data.count
         }
-        return parts
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        var inline = try encoder.encode(settings)
+        if inline.count > 64_000_000 {
+            for (key,data) in settings where key != ContractArchive.key && key != ContractSettlement.key {
+                try add("setting",key,data)
+                settings.removeValue(forKey:key)
+            }
+            inline = try encoder.encode(settings)
+        }
+        return (parts,inline)
     }
 
     static func index(in folder: URL, version: Int) throws -> [Self]? {

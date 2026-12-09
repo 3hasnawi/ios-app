@@ -26,13 +26,42 @@ func copyWorkspaceExport(src, dest string) {
 	for key := range deviceSettings {
 		delete(settings, key)
 	}
-	if len(settings) == originalCount {
+	var manifest Object
+	must(decode(readEntry(&z.Reader, "manifest.json", 1_000_000), &manifest))
+	renamed := map[string]string{}
+	changed := map[string][]byte{}
+	if number(manifest["version"]) == ledgerVersion {
+		var index []ledgerPart
+		must(decode(readEntry(&z.Reader, ledgerIndex, 32_000_000), &index))
+		kept := []ledgerPart{}
+		for i, p := range index {
+			check(p.Size > 0 && (p.Size-1)/ledgerChunk+1 <= len(z.File), "Invalid ledger part")
+			remove := p.Kind == "setting" && deviceSettings[p.Key]
+			if remove || i != len(kept) {
+				for j := 0; j < 1+(p.Size-1)/ledgerChunk; j++ {
+					name := ledgerName(i, j)
+					if remove {
+						renamed[name] = ""
+					} else {
+						renamed[name] = ledgerName(len(kept), j)
+					}
+				}
+			}
+			if !remove {
+				kept = append(kept, p)
+			}
+		}
+		if len(kept) != len(index) {
+			changed[ledgerIndex] = encode(kept)
+		}
+	}
+	if len(settings) == originalCount && len(changed) == 0 {
 		copyFile(src, dest)
 		return
 	}
-	changed := map[string][]byte{"settings.json": encode(settings)}
-	var manifest Object
-	must(decode(readEntry(&z.Reader, "manifest.json", 1_000_000), &manifest))
+	if len(settings) != originalCount {
+		changed["settings.json"] = encode(settings)
+	}
 	if number(manifest["version"]) >= 12 {
 		// نتحقق من البصمة الأصلية قبل تحديث بصمة الإعدادات حتى لا نخفي تلف ملف آخر.
 		var members []*zip.File
@@ -42,7 +71,8 @@ func copyWorkspaceExport(src, dest string) {
 			}
 		}
 		sort.Slice(members, func(i, j int) bool { return members[i].Name < members[j].Name })
-		before, after := sha256.New(), sha256.New()
+		before := sha256.New()
+		next := map[string][]byte{}
 		for _, f := range members {
 			r, err := f.Open()
 			must(err)
@@ -52,18 +82,24 @@ func copyWorkspaceExport(src, dest string) {
 			must(err)
 			prefix := []byte(f.Name + "\x00")
 			before.Write(prefix)
-			after.Write(prefix)
 			original := digest.Sum(nil)
 			before.Write(original)
-			if f.Name == "settings.json" {
-				replacement := sha256.Sum256(changed[f.Name])
-				after.Write(replacement[:])
+			name := f.Name
+			if target, ok := renamed[name]; ok {
+				if target == "" {
+					continue
+				}
+				name = target
+			}
+			if data, ok := changed[f.Name]; ok {
+				digest := sha256.Sum256(data)
+				next[name] = digest[:]
 			} else {
-				after.Write(original)
+				next[name] = original
 			}
 		}
 		check(bytes.Equal(un64(str(manifest, "supportingDigest")), before.Sum(nil)), "فشل التحقق من سلامة أرشيف المزامنة.")
-		manifest["supportingDigest"] = after.Sum(nil)
+		manifest["supportingDigest"] = supportingHash(next)
 		changed["manifest.json"] = encode(manifest)
 	}
 	out, err := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
@@ -77,6 +113,12 @@ func copyWorkspaceExport(src, dest string) {
 			must(err)
 			_, err = w.Write(data)
 			must(err)
+		} else if name, ok := renamed[f.Name]; ok {
+			if name != "" {
+				renamedFile := *f
+				renamedFile.Name = name
+				must(writer.Copy(&renamedFile))
+			}
 		} else {
 			must(writer.Copy(f))
 		}

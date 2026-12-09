@@ -205,7 +205,7 @@ public sealed partial class Store
             var manifest=ReadJson<JsonObject>(source,manifestName)??throw new InvalidDataException("بيانات النسخة مفقودة.");
             bool segmented=(int?)manifest["version"]==BackupSettings.Version;
             prepare(source,manifest,updates);
-            if(segmented)manifest["version"]=BackupSettings.Version;
+            if(segmented || updates.ContainsKey(BackupSettings.Index))manifest["version"]=BackupSettings.Version;
             if(updates.ContainsKey("settings.json")){
                 foreach(var e in source.Entries.Where(e=>e.FullName.StartsWith(BackupSettings.Prefix,StringComparison.Ordinal)))
                     if(!updates.ContainsKey(e.FullName))removed.Add(e.FullName);
@@ -227,6 +227,8 @@ public sealed partial class Store
             var manifestBytes=JsonSerializer.SerializeToUtf8Bytes(manifest,IosJson);
             if(manifestBytes.Length>1_000_000)throw new InvalidDataException("تجاوزت بيانات النسخة الحجم المدعوم.");
             updates.Add(manifestName,manifestBytes);
+            if(source.Entries.Count-removed.Count+updates.Keys.Count(n=>source.GetEntry(n)==null)>65_536)
+                throw new InvalidDataException("يتجاوز عدد أجزاء الأرشيف ما يدعمه قارئ ZIP في التطبيق.");
         }
         using var updated=ZipFile.Open(path,ZipArchiveMode.Update);
         foreach(var name in removed)updated.GetEntry(name)?.Delete();
@@ -289,10 +291,8 @@ public sealed partial class Store
                         if(value.Length==0)settings.Remove(key);
                         else settings[key]=value;
                     }
-                    BackupSettings.Write(settings,manifest,updates.Add);
-                    var bytes=JsonSerializer.SerializeToUtf8Bytes(settings,IosJson);
-                    if(bytes.Length>64_000_000)throw new InvalidDataException("تجاوزت إعدادات النسخة الحجم المدعوم.");
-                    updates.Add("settings.json",bytes);
+                    var inline=BackupSettings.Write(settings,manifest,updates.Add);
+                    updates.Add("settings.json",inline);
                 }
                 if(accounts!=null){
                     using var lines=new MemoryStream();
@@ -462,8 +462,8 @@ public sealed partial class Store
                 if(settings.ContainsKey(BankCsvLibrary.Key))manifest["contentVersion"]=13;
                 if(settings.ContainsKey(ContractSettlement.Key))manifest["contentVersion"]=14;
                 if(settings.ContainsKey(ContractArchive.Key))manifest["contentVersion"]=15;
-                BackupSettings.Write(settings,manifest,(name,data)=>Entry(name,s=>s.Write(data)));
-                Json("settings.json",settings);
+                var inline=BackupSettings.Write(settings,manifest,(name,data)=>Entry(name,s=>s.Write(data)));
+                Entry("settings.json",s=>s.Write(inline));
                 manifest["createdAt"]=NowIos;manifest["months"]=JsonSerializer.SerializeToNode(months.Keys.OrderByDescending(Arabic.Period));
                 if(!copyDeductions)manifest["deductions"]=cutCounts.Values.Sum();
                 manifest["accounts"]??=0;manifest["books"]??=0;

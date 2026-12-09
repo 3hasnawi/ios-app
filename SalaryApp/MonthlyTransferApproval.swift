@@ -53,14 +53,10 @@ nonisolated struct MonthlyTransferApproval: Codable, Identifiable {
         var all = try read(defaults.data(forKey: key) ?? Data())
         try operation(&all)
         let data = try JSONEncoder().encode(all)
-        var settings = try BackupFormat.captureSettings()
-        settings.removeValue(forKey: SalaryTrust.settingsKey)
-        settings[key] = try PropertyListSerialization.data(fromPropertyList: data, format: .binary, options: 0)
         let bankKey = BankReconciliation.settingsKey
         var bank = try BankReconciliation.decode(defaults.data(forKey: bankKey) ?? Data())
         bank.taxMonths = taxRegister(history: all, saved: bank.taxMonths ?? []).rows
         let bankData = try JSONEncoder().encode(bank)
-        settings[bankKey] = try PropertyListSerialization.data(fromPropertyList: bankData, format: .binary, options: 0)
         var contractChanges=[String:Data]()
         if let summary {
             let original=try ContractSettlement.stored()
@@ -72,12 +68,8 @@ nonisolated struct MonthlyTransferApproval: Codable, Identifiable {
                 archive.remember(book)
                 contractChanges[ContractArchive.key]=try JSONEncoder().encode(archive)
                 contractChanges[ContractSettlement.key]=try JSONEncoder().encode(book)
-                for (key,bytes) in contractChanges {
-                    settings[key]=try PropertyListSerialization.data(fromPropertyList:bytes,format:.binary,options:0)
-                }
             }
         }
-        _ = try BackupLedgerPart.split(&settings) { _,_ in }
         guard let domain = Bundle.main.bundleIdentifier else { throw CocoaError(.fileWriteUnknown) }
         var values = defaults.persistentDomain(forName: domain) ?? [:]
         values[key] = data
