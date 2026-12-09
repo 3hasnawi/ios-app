@@ -398,11 +398,26 @@ public partial class MainWindow
             }
             var tabs=new TabControl();
             foreach(var sheet in report.Sheets){
-                var columns=sheet.Columns.Select((name,i)=>(name,"["+i+"]",contracts ? sheet.CompactWidths![i] : i==1?2.1:1)).ToArray();
-                var table=GridViewWithAmounts(contracts ? Enumerable.Range(3,sheet.Columns.Length-3).ToArray() : [sheet.AmountColumn], columns);
-                table.ItemsSource=sheet.Rows.Select(row=>row.Select(v=>v is decimal amount?Arabic.Money(amount):v?.ToString()??"").ToArray()).ToList();
+                var visible=contracts && link?.Record?.Entries.Count is not >0 ? sheet.Columns.Take(6) : sheet.Columns;
+                var columns=visible.Select((name,i)=>(name,"["+i+"]",contracts ? sheet.CompactWidths![i] : i==1?2.1:1)).ToArray();
+                var table=GridViewWithAmounts(contracts ? Enumerable.Range(3,columns.Length-3).ToArray() : [sheet.AmountColumn], columns);
+                var rows=sheet.Rows.AsEnumerable();
+                if(contracts)rows=rows.Where(row=>row[0]!=null);
+                table.ItemsSource=rows.Select(row=>row.Select(v=>v is decimal amount?Arabic.Money(amount):v?.ToString()??"").ToArray()).ToList();
                 if (contracts) {
                     table.CanUserSortColumns=false;
+                    var details=sheet.Rows.Where(row=>row[0]==null).ToArray();
+                    if(details.Length>0){
+                        var list=Column();
+                        foreach(var row in details){
+                            var amounts=string.Join("　·　",row.Skip(3).Select((v,i)=>(v,i)).Where(pair=>pair.v!=null)
+                                .Select(pair=>sheet.Columns[pair.i+3]+" "+(pair.v is decimal n?Arabic.Money(n):pair.v)));
+                            list.Children.Add(Bar(Text(row[2]?.ToString()??"",14,true),Text("　"+amounts,14)));
+                        }
+                        var drawer=new Expander{Header="تفاصيل المطابقة والتسويات",Content=new ScrollViewer{
+                            MaxHeight=145,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Content=list}};
+                        DockPanel.SetDock(drawer,Dock.Bottom);panel.Children.Add(drawer);
+                    }
                     panel.Children.Add(SectionDivider.Above(table));
                 } else {
                     tabs.Items.Add(new TabItem{Header=sheet.Name,Content=SectionDivider.Above(table)});

@@ -148,60 +148,63 @@ struct ContractGuaranteeView: View {
         historyMonths.first { MonthName.sortKey($0)==year*100+number } ?? (DeductionCalendar.months[number-1]+" "+String(year))
     }
 
-    private var calendar: some View {
-        let known=Set(historyMonths.map { MonthName.sortKey($0) })
-        let columns=[GridItem(.adaptive(minimum:90),spacing:6)]
-        return VStack(alignment:.leading,spacing:8) {
-            HStack {
-                VStack(alignment:.leading) {
-                    Text("سجل الأشهر").font(.headline)
-                    Text(String(annualRecords.count)+" من 12 شهراً معتمداً").font(.caption)
-                }
-                Spacer()
-                Menu {
-                    Button("الشهر · "+active) { if let loaded { Task { await openList(loaded) } } }
-                        .disabled(loaded?.bank.month != active || loaded?.saved?.approvedRows == nil)
-                    Button((annualRecords.count==12 ? "السنة كاملة" : "الأشهر المعتمدة")+" · "+String(annualRecords.count)+" من 12") {
-                        Task { await exportYear() }
-                    }.disabled(annualRecords.isEmpty)
-                } label: { Label("معاينة وتصدير",systemImage:"square.and.arrow.up") }
-            }
-            LazyVGrid(columns:columns,spacing:6) {
-                ForEach(1...12,id: \.self) { number in
-                    let period=year*100+number
-                    let label=name(for:year,number:number)
-                    let chosen=MonthName.sortKey(active)==period
-                    let record=loaded?.bank.month==label ? loaded?.saved : ledger[label]
-                    let state = !known.contains(period) ? "بانتظار البيانات" : record?.approvedRows != nil ? "✓ معتمد" : record != nil ? "قيد التسوية" : "بانتظار الاعتماد"
-                    Button { selected=label } label: {
-                        VStack(spacing:2) {
-                            Text(DeductionCalendar.months[number-1]).font(.subheadline.weight(.semibold))
-                            Text(state).font(.caption2)
-                        }
-                        .frame(maxWidth:.infinity,minHeight:46)
-                        .foregroundStyle(chosen ? Color.white : Color.primary)
-                        .background(chosen ? Color(red:0.08,green:0.29,blue:0.32) : Color.secondary.opacity(0.10),in:RoundedRectangle(cornerRadius:9))
-                    }.buttonStyle(.plain).accessibilityAddTraits(chosen ? .isSelected : [])
+    private var monthPicker: some View {
+        Menu {
+            ForEach(1...12,id: \.self) { number in
+                let target=name(for:year,number:number)
+                let title=DeductionCalendar.months[number-1]
+                let record=loaded?.bank.month==target ? loaded?.saved : ledger[target]
+                let status = !historyMonths.contains(target) ? "بانتظار البيانات" : record?.approvedRows != nil ? "معتمد" : record != nil ? "قيد التسوية" : "بانتظار الاعتماد"
+                Button { selected=target } label: {
+                    if MonthName.sortKey(target)==MonthName.sortKey(active) {
+                        Label(title+" · "+status,systemImage:"checkmark")
+                    } else { Text(title+" · "+status) }
                 }
             }
+        } label: {
+            let number=MonthName.sortKey(active)%100
+            Label((1...12).contains(number) ? DeductionCalendar.months[number-1] : "اختيار الشهر",systemImage:"chevron.up.chevron.down")
+                .font(.headline)
         }
+        .accessibilityLabel("اختيار الشهر، "+active)
+    }
+
+    private var exportMenu: some View {
+        Menu {
+            Button("الشهر · "+active) { if let loaded { Task { await openList(loaded) } } }
+                .disabled(loaded?.bank.month != active || loaded?.saved?.approvedRows == nil)
+            Button((annualRecords.count==12 ? "السنة كاملة" : "الأشهر المعتمدة")+" · "+String(annualRecords.count)+" من 12") {
+                Task { await exportYear() }
+            }.disabled(annualRecords.isEmpty)
+        } label: { Label("معاينة وتصدير",systemImage:"square.and.arrow.up") }
+    }
+
+    private var moreMenu: some View {
+        Menu {
+            Menu("استيراد رواتب العقود") {
+                ForEach([2025,2024],id: \.self) { year in Button(String(year)) { importYear=year; importing=true } }
+            }
+            if let editions=archive.approvals[active],!editions.isEmpty {
+                Menu("الاعتمادات المحفوظة") {
+                    ForEach(editions.indices.reversed(),id: \.self) { index in
+                        Button("اعتماد "+String(index+1)+" · "+editions[index].actual.formatted()) {
+                            Task { do { try await showApproved(editions[index],month:active) } catch { self.error=error.localizedDescription } }
+                        }
+                    }
+                }
+            }
+        } label: { Label("المزيد",systemImage:"ellipsis.circle") }
     }
 
     var body: some View {
         List {
             Section {
-                if year>0 { calendar }
-                Menu("استيراد رواتب العقود") {
-                    ForEach([2025,2024],id: \.self) { year in Button(String(year)) { importYear=year; importing=true } }
-                }
-                if let editions=archive.approvals[active],!editions.isEmpty {
-                    Menu("الاعتمادات المحفوظة") {
-                        ForEach(editions.indices.reversed(),id: \.self) { index in
-                            Button("اعتماد "+String(index+1)+" · "+editions[index].actual.formatted()) {
-                                Task { do { try await showApproved(editions[index],month:active) } catch { self.error=error.localizedDescription } }
-                            }
-                        }
+                if year>0 {
+                    ViewThatFits(in:.horizontal) {
+                        HStack { monthPicker; Spacer(); exportMenu }
+                        VStack(alignment:.leading,spacing:8) { monthPicker; exportMenu }
                     }
+                    .buttonStyle(.borderless)
                 }
                 if let loaded, loaded.bank.month == active,historyMonths.contains(active) {
                     LabeledContent("حالة الشهر",value:loaded.link.linked ? loaded.link.status : (loaded.saved?.reviewStatus ?? "لم تبدأ التسوية"))
@@ -226,10 +229,7 @@ struct ContractGuaranteeView: View {
                     ForEach(rows.indices,id: \.self) { i in LabeledContent(rows[i].name,value:rows[i].amount.formatted()) }
                 }
             } else if let loaded, loaded.bank.month == active, let review {
-                Section("المطابقة والتسويات") {
-                    if let saved=loaded.saved {
-                        LabeledContent("فرق المحوّل عن الأسماء",value:(saved.actual-saved.namesTotal).formatted())
-                    }
+                DisclosureGroup("تفاصيل المطابقة والتسويات") {
                     ForEach(loaded.bank.contractPeople.count..<review.rows.count,id: \.self) { i in
                         let row=review.rows[i]
                         let amount=row.dropFirst(3).last(where: { !$0.isEmpty && $0 != "—" }) ?? "—"
@@ -261,6 +261,7 @@ struct ContractGuaranteeView: View {
         .sheet(item:$preview) { StatementPreview(file:$0) }
         .sheet(item:$editor) { request in ContractSettlementEditor(request:request) { edition += 1 } }
         .toolbar {
+            ToolbarItem(placement:.topBarTrailing) { moreMenu }
             if year>0 {
                 ToolbarItem(placement:.topBarTrailing) {
                     Menu {
