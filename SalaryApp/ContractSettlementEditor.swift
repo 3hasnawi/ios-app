@@ -27,15 +27,21 @@ struct ContractSettlementEditor: View {
                         Text("تعديل مبلغ اسم").tag(1)
                         if request.saved != nil { Text("إلغاء تسويات الشهر").tag(2) }
                     }
-                    if mode != 2 { TextField("المبلغ المحوّل فعلياً",text: $actual).keyboardType(.decimalPad) }
+                    if mode != 2 {
+                        LabeledContent("المبلغ المحوّل فعلياً") {
+                            TextField("0", text: $actual).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                        }
+                    }
                     if mode == 1 {
                         Picker("الاسم ومحل العمل",selection: $selected) {
                             Text("اختر اسماً").tag(-1)
                             ForEach(choices.indices,id: \.self) { i in Text(choices[i].name+" · "+choices[i].workplace).tag(i) }
                         }
                         if choices.indices.contains(selected), let value=choices[selected].original {
-                            LabeledContent("مبلغ الاسم الأصلي", value: Money.format(NSDecimalNumber(decimal:value).doubleValue))
-                            TextField("مبلغ الاسم بعد التسوية",text: $revised).keyboardType(.decimalPad)
+                            LabeledContent("مبلغ الاسم الأصلي", value: value.formatted(.number.precision(.fractionLength(0...8)).locale(AppSettings.locale)))
+                            LabeledContent("مبلغ الاسم بعد التسوية") {
+                                TextField("0", text: $revised).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                            }
                         }
                     }
                     if let error { Text(error).foregroundStyle(.red) }
@@ -87,7 +93,8 @@ struct ContractSettlementEditor: View {
             if let d=c.wholeNumberValue { return String(d) }
             return c=="٫" ? "." : String(c)
         }.joined()
-        guard normalized.range(of:#"^[0-9]+(\.[0-9]{1,3})?$"#,options:.regularExpression) != nil else { return nil }
-        return Decimal(string:normalized,locale:Locale(identifier:"en_US_POSIX"))
+        guard normalized.range(of:#"^(?:[0-9]+|[0-9]{1,3}(?:[,٬][0-9]{3})+)(?:\.[0-9]{1,3})?$"#,options:.regularExpression) != nil else { return nil }
+        let digits = normalized.replacingOccurrences(of: ",", with: "").replacingOccurrences(of: "٬", with: "")
+        return Decimal(string: digits, locale: Locale(identifier: "en_US_POSIX"))
     }
 }

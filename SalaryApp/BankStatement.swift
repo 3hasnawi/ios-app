@@ -61,9 +61,16 @@ nonisolated struct ContractGuaranteeRow: Sendable {
     let nominal: Double?
     let withheld: Double?
     let workplace: String
+    static func decimal(_ value: Double?) -> Decimal? {
+        guard let value, value.isFinite else { return nil }
+        return Decimal(string: String(value), locale: Locale(identifier: "en_US_POSIX"))
+    }
+
+    var share: Decimal? { Self.decimal(nominal).map { $0 * 12 / 100 } }
+    var retirement: Decimal? { Self.decimal(withheld) }
     var original: Decimal? {
-        guard let nominal, nominal >= 0, let withheld, withheld >= 0 else { return nil }
-        return Decimal(nominal) * 12 / 100 + Decimal(withheld)
+        guard let share, share >= 0, let retirement, retirement >= 0 else { return nil }
+        return share + retirement
     }
 }
 

@@ -28,9 +28,11 @@ import CoreText
         guard bank.contractPeople.count == 2, sheet.workbookNumbers[3]?[0] == 1200.12,
               sheet.workbookNumbers[4]?[0] == 200, sheet.workbookNumbers[5]?[0] == 1400.12,
               sheet.workbookNumbers[5]?[2] == 2800.24, sheet.workbookNumbers[5]?[3] == 2800,
-              sheet.workbookNumbers[5]?.last == -0.24 else { throw Failure(errorDescription: "contract roster or bank rounding") }
+              sheet.workbookNumbers[5]?.last == -0.24 else { throw Failure(errorDescription: "contract roster or bank rounding: people=\(bank.contractPeople.count) numbers=\(sheet.workbookNumbers)") }
         let missing = try await engine.summary(month: "ناقص", includingContractPeople: true)
         guard missing.contractGuaranteeSheet(header: "").rows.last?.last == "—" else { throw Failure(errorDescription: "missing source matched") }
+        guard ContractSettlementEditor.value("١٥١٬٠٠٠٫٢٤") == Decimal(string: "151000.24"),
+              ContractSettlementEditor.value("151,00.24") == nil else { throw Failure(errorDescription: "settlement amount input") }
         let personal = try ContractSettlement.edit(bank.contractPeople,previous:nil,actual:2800,person:bank.contractPeople[0],revised:1400)
         let settled = try ContractSettlement.edit(bank.contractPeople,previous:personal,actual:2800,person:nil,revised:nil)
         let read = try ContractSettlement.decode(JSONEncoder().encode([month:settled]))

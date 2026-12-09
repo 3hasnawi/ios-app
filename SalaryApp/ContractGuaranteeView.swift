@@ -5,9 +5,15 @@ extension BankStatementSummary {
         let people = contractPeople.sorted { $0.name.compare($1.name, locale: Locale(identifier: "ar_IQ")) == .orderedAscending }
         var rows: [[String]] = []
         var numeric: [Int: [Double?]] = [0: [], 3: [], 4: [], 5: []]
+        func workbookNumber(_ amount: Decimal?) -> Double? {
+            amount.flatMap { Double(NSDecimalNumber(decimal: $0).stringValue) }
+        }
         func append(_ index: Int?, _ rank: String, _ name: String, _ share: Decimal?, _ withheld: Decimal?, _ total: Decimal?) {
-            let values = [share, withheld, total].map { $0.map { NSDecimalNumber(decimal: $0).doubleValue } }
-            rows.append([index.map { String($0) } ?? "", rank, name] + values.map(Money.format))
+            let values = [share, withheld, total].map(workbookNumber)
+            let labels = [share, withheld, total].map { amount in
+                amount?.formatted(.number.precision(.fractionLength(0...8)).locale(AppSettings.locale)) ?? "—"
+            }
+            rows.append([index.map { String($0) } ?? "", rank, name] + labels)
             numeric[0]?.append(index.map { Double($0) })
             for (offset, value) in values.enumerated() { numeric[offset + 3]?.append(value) }
         }
@@ -15,8 +21,8 @@ extension BankStatementSummary {
         var withheld: Decimal = 0
         var complete = !people.isEmpty
         for (i, person) in people.enumerated() {
-            let share = person.nominal.map { Decimal($0) * 12 / 100 }
-            let retirement = person.withheld.map { Decimal($0) }
+            let share = person.share
+            let retirement = person.retirement
             let total = share.flatMap { s in retirement.map { s + $0 } }
             shares += share ?? 0
             withheld += retirement ?? 0
@@ -24,11 +30,12 @@ extension BankStatementSummary {
             append(i + 1, person.rank, person.name, share, retirement, total)
         }
         let total = complete ? shares + withheld : nil
-        let difference = contractOverrideStale ? nil : total.map { Decimal(contractContribution) - $0 }
+        let bankAmount = ContractGuaranteeRow.decimal(contractContribution)
+        let difference = contractOverrideStale ? nil : bankAmount.flatMap { bank in total.map { bank - $0 } }
         let status = people.isEmpty ? "لا توجد عقود لهذا الشهر" : !complete ? "بيانات العقود غير مكتملة" :
             contractOverrideStale ? "اعتماد البنك يحتاج مراجعة" : difference == 0 ? "مطابق" : "يوجد فرق"
         append(nil, "", complete ? "مجموع الأسماء" : "مجموع القيم المتاحة", shares, withheld, total)
-        append(nil, "", "ضمان العقود في كشف البنك", nil, nil, Decimal(contractContribution))
+        append(nil, "", "ضمان العقود في كشف البنك", nil, nil, bankAmount)
         let rounding = Decimal(contractNominalShare) - shares
         if complete && rounding != 0 { append(nil, "", "فرق تقريب حصة 12٪", nil, nil, rounding) }
         if let approvedContractTotal, approvedContractTotal != calculatedContractContribution {
@@ -47,8 +54,8 @@ extension BankStatementSummary {
             }
             func addValues(_ index: Int, _ change: Decimal?, _ value: Decimal?) {
                 rows[index] += [formatted(change), formatted(value)]
-                numeric[6,default: []].append(change.map { NSDecimalNumber(decimal:$0).doubleValue })
-                numeric[7,default: []].append(value.map { NSDecimalNumber(decimal:$0).doubleValue })
+                numeric[6,default: []].append(workbookNumber(change))
+                numeric[7,default: []].append(workbookNumber(value))
             }
             for i in rows.indices {
                 if current && i < people.count, let original=people[i].original {
