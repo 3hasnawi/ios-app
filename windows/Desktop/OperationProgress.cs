@@ -9,7 +9,7 @@ namespace AnbarPayroll.Desktop;
 
 public partial class MainWindow
 {
-    internal enum ActivityKind { Save, Import, Upload, Download, Sync, Execute }
+    internal enum ActivityKind { Save, Import, Upload, Download, UpdateDownload, Sync, Execute }
 
     internal sealed class DeskActivity(MainWindow host,ActivityKind kind,string label):IDisposable
     {
@@ -17,7 +17,7 @@ public partial class MainWindow
         public string Label {get;private set;}=label;
         public double? Fraction {get;private set;}
         public int? Percent => Fraction is double f ? (f>=1 ? 100 : Math.Min(99,(int)(100*(decimal)f))) : null;
-        public bool ShowsInTray => Kind is ActivityKind.Upload or ActivityKind.Download or ActivityKind.Sync;
+        public bool ShowsInTray => Kind is ActivityKind.Upload or ActivityKind.Download or ActivityKind.UpdateDownload or ActivityKind.Sync;
 
         public void Report(string label,double? fraction=null)
         {
@@ -40,7 +40,7 @@ public partial class MainWindow
     readonly List<DeskActivity> activities=[];
     internal (ActivityKind Kind,int? Percent)? TrayActivity {
         get {
-            var activity=activities.LastOrDefault(a=>a.Kind is ActivityKind.Upload or ActivityKind.Download)
+            var activity=activities.LastOrDefault(a=>a.Kind is ActivityKind.Upload or ActivityKind.Download or ActivityKind.UpdateDownload)
                 ?? activities.LastOrDefault(a=>a.Kind==ActivityKind.Sync);
             return activity==null ? null : (activity.Kind,activity.Percent);
         }
@@ -98,7 +98,7 @@ public partial class MainWindow
         bool visible=kind.HasValue;
         string operation=kind switch{
             ActivityKind.Save=>"حفظ", ActivityKind.Import=>"استيراد", ActivityKind.Upload=>"رفع نسخة",
-            ActivityKind.Download=>"تنزيل نسخة", ActivityKind.Sync=>"مزامنة", ActivityKind.Execute=>"تنفيذ", _=>""
+            ActivityKind.Download=>"تنزيل نسخة", ActivityKind.UpdateDownload=>"تحديث", ActivityKind.Sync=>"مزامنة", ActivityKind.Execute=>"تنفيذ", _=>""
         };
         string label=current?.Label??(result is {} finished?operation+(finished.Succeeded?" · اكتملت العملية":" · تعذّرت العملية"):"لا توجد عملية جارية");
         SyncTransferIndicator.Visibility=visible?Visibility.Visible:Visibility.Collapsed;
@@ -128,7 +128,7 @@ public partial class MainWindow
         if(percent==0){SyncArc.Data=null;return;}
         if(percent==100){SyncArc.Data=new EllipseGeometry(new Point(center,center),radius,radius);return;}
         double fraction=(percent??28)/100d;
-        bool reverse=current.Kind==ActivityKind.Download;
+        bool reverse=current.Kind is ActivityKind.Download or ActivityKind.UpdateDownload;
         double angle=2*Math.PI*fraction*(reverse?-1:1);
         var arc=new StreamGeometry();
         using(var path=arc.Open()){

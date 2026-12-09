@@ -5,6 +5,10 @@ using AnbarPayroll;
 
 internal static class WindowsUpdateChecks
 {
+    sealed class ProgressLog : IProgress<int>{
+        public readonly List<int> Values=[];
+        public void Report(int value)=>Values.Add(value);
+    }
     sealed class Handler(Func<HttpRequestMessage,HttpResponseMessage> reply):HttpMessageHandler{
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)=>Task.FromResult(reply(request));
     }
@@ -32,10 +36,25 @@ internal static class WindowsUpdateChecks
         check(update?.Version==new Version(1,0,0)&&update.Notes=="تعديل تجريبي","newest published Windows release by numeric version; beta, tags without releases and iPhone tags ignored");
         check(await api.LatestAfter(new(1,0,0),default)==null,"no update for the installed version");
         var folder=Path.Combine(dir,"updates");
-        string saved=await api.Download(update!,folder,null,default);
+        var progress=new ProgressLog();
+        string saved=await api.Download(update!,folder,progress,default);
+        check(progress.Values.Count>1 && progress.Values[^1]==100 && progress.Values[..^1].All(p=>p<100),"progress reaches 100 only after verification");
         check(File.ReadAllBytes(saved).SequenceEqual(original),"verified installer downloads from the release asset");
+        using(var verified=await WindowsUpdates.OpenVerifiedInstaller(update!,saved,default))
+            check(verified.Length==original.Length,"staged installer verified again before installation");
+        await File.WriteAllBytesAsync(saved,original.Reverse().ToArray());
+        try{using var bad=await WindowsUpdates.OpenVerifiedInstaller(update!,saved,default);throw new Exception("changed installer launched");}
+        catch(InvalidDataException){check(true,"changed installer rejected before launch");}
+        await File.WriteAllBytesAsync(saved,original);
+        using(var cancel=new CancellationTokenSource()){
+            cancel.Cancel();
+            try{await api.Download(update!,folder,null,cancel.Token);throw new Exception("cancelled download continued");}
+            catch(OperationCanceledException){check(true,"download cancellation honoured");}
+        }
         responseBytes=original.Reverse().ToArray();
-        try{await api.Download(update!,folder,null,default);throw new Exception("tampered installer accepted");}catch(InvalidDataException){}
+        progress.Values.Clear();
+        try{await api.Download(update!,folder,progress,default);throw new Exception("tampered installer accepted");}catch(InvalidDataException){}
+        check(!progress.Values.Contains(100),"tampered download never reports completion");
         responseBytes=original[..^1];
         try{await api.Download(update!,folder,null,default);throw new Exception("partial installer accepted");}catch(InvalidDataException){}
         check(File.ReadAllBytes(saved).SequenceEqual(original)&&!Directory.EnumerateFiles(folder,"*.part").Any(),"failed downloads preserve the verified file and discard partial contents");

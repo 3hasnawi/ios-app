@@ -153,6 +153,7 @@ public partial class MainWindow : Window
             ActivityCaption.SetResourceReference(TextBlock.ForegroundProperty,"DeskDim");
         }
         Closing+=(_,e)=>{
+            if((reportOwner??this).exitingForUpdate)return;
             if((Application.Current as App)?.Tray?.HideOnClose(this)==true){e.Cancel=true;return;}
             if(!windowBusy && !windowSyncing && (reportOwner==null || activities.Count==0))return;
             e.Cancel=true;

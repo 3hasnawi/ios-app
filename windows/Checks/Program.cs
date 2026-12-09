@@ -2,6 +2,11 @@ using System.Security.Cryptography;
 using AnbarPayroll;
 using ClosedXML.Excel;
 
+if(args is ["--windows-update"]){
+    var folder=Directory.CreateTempSubdirectory();
+    try{await WindowsUpdateChecks.Run(folder.FullName,Check);}finally{folder.Delete(true);}
+    return;
+}
 if(args is ["--ledger-growth"]){LedgerGrowthChecks.Run();return;}
 if(args is ["--contract-guarantee"]){ContractGuaranteeChecks.Run();return;}
 if(args is ["--mobile-tax",var taxDir]){MobileTaxChecks.Run(taxDir);return;}

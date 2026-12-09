@@ -47,7 +47,7 @@ internal sealed class NotificationArea : IDisposable
     internal string Tip => data.Tip;
     internal nint CurrentIcon => shownKind switch {
         ActivityKind.Upload when uploadIcon != 0 => uploadIcon,
-        ActivityKind.Download when downloadIcon != 0 => downloadIcon,
+        ActivityKind.Download or ActivityKind.UpdateDownload when downloadIcon != 0 => downloadIcon,
         ActivityKind.Sync when syncIcon != 0 => syncIcon,
         _ => appIcon
     };
@@ -56,13 +56,14 @@ internal sealed class NotificationArea : IDisposable
     {
         var activity=window.TrayActivity;
         foreach(var other in Application.Current.Windows.OfType<MainWindow>()){
-            if(activity?.Kind is ActivityKind.Upload or ActivityKind.Download)break;
+            if(activity?.Kind is ActivityKind.Upload or ActivityKind.Download or ActivityKind.UpdateDownload)break;
             if(other!=window && other.TrayActivity is {} candidate &&
                 (activity==null || candidate.Kind!=ActivityKind.Sync))activity=candidate;
         }
         string tip = activity?.Kind switch {
             ActivityKind.Upload => "محاسبي · رفع نسخة احتياطية",
             ActivityKind.Download => "محاسبي · تنزيل نسخة احتياطية",
+            ActivityKind.UpdateDownload => "محاسبي · تنزيل تحديث التطبيق",
             ActivityKind.Sync => "محاسبي · المزامنة جارية",
             _ => "محاسبي"
         };

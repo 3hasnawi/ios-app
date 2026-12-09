@@ -70,13 +70,25 @@ public sealed class WindowsUpdates(HttpClient client)
                 while((count=await stream.ReadAsync(buffer,token).ConfigureAwait(false))!=0){
                     written+=count;if(written>release.Bytes)throw new InvalidDataException("تجاوز التنزيل حجم المثبّت المعلن.");
                     hash.AppendData(buffer,0,count);await output.WriteAsync(buffer.AsMemory(0,count),token).ConfigureAwait(false);
-                    int percent=(int)(written*100/release.Bytes);
+                    int percent=(int)Math.Min(99,written*100/release.Bytes);
                     if(percent!=last){last=percent;progress?.Report(percent);}
                 }
             }
             if(written!=release.Bytes||!Convert.ToHexString(hash.GetHashAndReset()).Equals(release.Sha256,StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("فشل التحقق من سلامة ملف التحديث. أعد تنزيله.");
-            token.ThrowIfCancellationRequested();File.Move(partial,destination,true);return destination;
+            token.ThrowIfCancellationRequested();File.Move(partial,destination,true);
+            progress?.Report(100);return destination;
         }finally{File.Delete(partial);}
+    }
+
+    public static async Task<FileStream> OpenVerifiedInstaller(WindowsRelease release,string path,CancellationToken token)
+    {
+        var file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,81920,true);
+        try{
+            if(file.Length!=release.Bytes || !Convert.ToHexString(await SHA256.HashDataAsync(file,token).ConfigureAwait(false))
+                .Equals(release.Sha256,StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("تغيّر ملف التحديث المحفوظ. أعد تنزيله.");
+            return file;
+        }catch{file.Dispose();throw;}
     }
 }

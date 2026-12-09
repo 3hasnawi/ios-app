@@ -148,6 +148,32 @@ jobs:
             Select-String -LiteralPath $log -Pattern 'WebView2 already present|WebView2 missing'
             if ($pass -eq 2 -and !(Select-String -Quiet -LiteralPath $log -SimpleMatch 'WebView2 already present; skipping bootstrapper.')) { throw "Repeat installation did not skip the download" }
           }
+      - name: Verify in-app installer handoff and relaunch
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP 'installer\AnbarPayroll-Setup.exe'
+          $app = Join-Path $env:RUNNER_TEMP 'installed\AnbarPayroll.exe'
+          function InstalledApp { Get-Process AnbarPayroll -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $app } }
+          if (InstalledApp) { throw 'Standalone setup unexpectedly started the application' }
+          $session = [Guid]::NewGuid().ToString('N')
+          $ready = [Threading.EventWaitHandle]::new($false, 'ManualReset', "Local\Mahasibi.Update.$session")
+          $parent = Start-Process powershell.exe -ArgumentList '-NoProfile -Command Start-Sleep -Seconds 180' -WindowStyle Hidden -PassThru
+          try {
+            $argsList = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /NORESTARTAPPLICATIONS /UPDATEPID=$($parent.Id) /UPDATESESSION=$session /DIR=`"$env:RUNNER_TEMP\installed`""
+            $installer = Start-Process $setup -ArgumentList $argsList -PassThru
+            if (!$ready.WaitOne(60000)) { throw 'Setup did not request permission to replace running files' }
+            if ($installer.HasExited -or (InstalledApp)) { throw 'Setup did not wait for application shutdown' }
+            $parent.Kill()
+            $parent.WaitForExit()
+            if (!$installer.WaitForExit(90000) -or $installer.ExitCode -ne 0) { throw 'Update failed after handoff' }
+            $deadline = [DateTime]::UtcNow.AddSeconds(20)
+            while (!(InstalledApp) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 200 }
+            if (!(InstalledApp)) { throw 'Updated application was not relaunched' }
+          } finally {
+            if (!$parent.HasExited) { $parent.Kill() }
+            $parent.Dispose()
+            $ready.Dispose()
+            InstalledApp | Stop-Process -Force
+          }
       - name: Exercise installed application and capture screens
         run: |
           New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\screens" | Out-Null
