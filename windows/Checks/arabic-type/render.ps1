@@ -1,5 +1,6 @@
 param([Parameter(Mandatory)][string]$Root)
 $ErrorActionPreference = 'Stop'
+$Root = [IO.Path]::GetFullPath($Root)
 Add-Type -AssemblyName PresentationCore,PresentationFramework,WindowsBase
 $paper = [Windows.Media.Brushes]::White
 $ink = [Windows.Media.Brushes]::Black
@@ -17,7 +18,7 @@ foreach ($variant in 'variable','static') {
             $fw = [Windows.FontWeightConverter]::new().ConvertFromString($weight)
             $typeface=[Windows.Media.Typeface]::new($family,[Windows.FontStyles]::Normal,$fw,[Windows.FontStretches]::Normal)
             $glyphs=$null
-            if (!$typeface.TryGetGlyphTypeface([ref]$glyphs) -or !$glyphs.FontUri.LocalPath.StartsWith($Root,[StringComparison]::OrdinalIgnoreCase)) { throw "Missing $variant $weight face" }
+            if (!$typeface.TryGetGlyphTypeface([ref]$glyphs) -or !$glyphs.FontUri.LocalPath.StartsWith($Root,[StringComparison]::OrdinalIgnoreCase)) { throw "Missing $variant $weight face ($($glyphs.FontUri) in $Root)" }
             Write-Output "$variant $mode $weight : $($glyphs.FontUri) $($glyphs.Weight)"
             for ($i=0; $i -lt $words.Count; $i++) {
                 $label=[Windows.Controls.TextBlock]::new()
