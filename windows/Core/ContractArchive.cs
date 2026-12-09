@@ -40,7 +40,7 @@ public sealed class ContractArchive
         var archive=Read(snapshot.SettingsPlists.GetValueOrDefault(Key));
         var rows=archive.Sources.FirstOrDefault(p=>Arabic.Period(p.Key)==Arabic.Period(month)).Value;
         if(rows==null && snapshot.Months.Any(m=>m.Name==month))return A.BankStatementCalculator.ContractList(snapshot,month);
-        var people=rows?.Select(r=>new Person(r.Rank,r.Name,r.Workplace,r.Nominal,r.Withheld)).ToList()??[];
+        var people=rows?.Select(r=>new Person(r.Rank,r.Name,r.Workplace,r.Nominal,r.Withheld)).Where(p=>p.HasAmount).ToList()??[];
         var bank=new A.BankSummary(month,0,0,0,0,0,0,0,0,0,people.Sum(r=>r.Nominal)??0,
             people.Sum(r=>r.Retirement)??0,people.Count,people.Count(r=>r.Nominal==null),new Dictionary<string,decimal>(),new(0,0,0),[],[]);
         return(bank,people);

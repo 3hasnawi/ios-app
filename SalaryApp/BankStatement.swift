@@ -71,9 +71,11 @@ nonisolated struct ContractGuaranteeRow: Sendable, Hashable {
     var nominalSalary: Decimal? { importedNominal ?? Self.decimal(nominal) }
     var share: Decimal? { nominalSalary.map { $0 * 12 / 100 } }
     var retirement: Decimal? { importedWithheld ?? Self.decimal(withheld) }
+    var invalidAmount = false
+    var hasAmount: Bool { invalidAmount || (nominalSalary ?? 0) != 0 || (retirement ?? 0) != 0 }
     var original: Decimal? {
-        guard let share, share >= 0, let retirement, retirement >= 0 else { return nil }
-        return share + retirement
+        guard hasAmount, !invalidAmount, (nominalSalary ?? 0)>=0, (retirement ?? 0)>=0 else { return nil }
+        return (share ?? 0) + (retirement ?? 0)
     }
 }
 
@@ -213,7 +215,14 @@ actor BankStatementEngine {
                 let withheld = amount(["توقيفات تقاعدية", "التوقيفات التقاعدية"])
                 result.contractRetirement += withheld ?? 0
                 if includingContractPeople {
-                    result.contractPeople.append(.init(name: employee.name, rank: employee.rank, nominal: nominal, withheld: withheld, workplace: employee.workplace))
+                    let invalid = details.contains { label, value in
+                        guard !value.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { return false }
+                        let key=headerKey(label)
+                        return (nominal==nil && key==headerKey("الاسمي")) ||
+                            (withheld==nil && (key==headerKey("توقيفات تقاعدية") || key==headerKey("التوقيفات التقاعدية")))
+                    }
+                    let row=ContractGuaranteeRow(name:employee.name,rank:employee.rank,nominal:nominal,withheld:withheld,workplace:employee.workplace,invalidAmount:invalid)
+                    if row.hasAmount { result.contractPeople.append(row) }
                 }
             }
             for (sources, label) in [(["صندوق الشهداء", "صندوق شهداء الشرطة"], "صندوق شهداء الشرطة"),

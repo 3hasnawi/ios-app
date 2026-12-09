@@ -133,7 +133,9 @@ public static class BankStatementCalculator
     public sealed record ContributionRow(string Rank, string Name, string Workplace, decimal? Nominal, decimal? Retirement)
     {
         public decimal? Share => Nominal * 0.12m;
-        public decimal? Total => Share + Retirement;
+        public bool InvalidAmount { get; init; }
+        public bool HasAmount => InvalidAmount || (Nominal ?? 0)!=0 || (Retirement ?? 0)!=0;
+        public decimal? Total => !HasAmount || InvalidAmount || Nominal is <0 || Retirement is <0 ? null : (Share ?? 0)+(Retirement ?? 0);
     }
 
     public static (BankSummary Bank, List<ContributionRow> People) ContractList(BackupSnapshot snapshot, string month)
@@ -206,7 +208,13 @@ public static class BankStatementCalculator
                 if (value is null) missingNominal++; else nominal += value.Value;
                 var withheld = FindAmount(details, items, ["توقيفات تقاعدية", "التوقيفات التقاعدية"]);
                 retirement += withheld ?? 0m;
-                contractPeople?.Add(new(employee.Rank, employee.Name, employee.Workplace, value, withheld));
+                if(contractPeople!=null){
+                    bool invalidAmount=details.Any(p=>!string.IsNullOrWhiteSpace(p.Value) &&
+                        ((value==null && Key(p.Key)==NominalKey) ||
+                         (withheld==null && (Key(p.Key)==RetirementKey || Key(p.Key)==RetirementAltKey))));
+                    var row=new ContributionRow(employee.Rank,employee.Name,employee.Workplace,value,withheld){InvalidAmount=invalidAmount};
+                    if(row.HasAmount)contractPeople.Add(row);
+                }
             }
             foreach (var (keys, label) in Sources) breakdown[label] += FindAmount(details, items, keys) ?? 0m;
             foreach (var item in items)

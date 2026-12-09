@@ -20,7 +20,8 @@ nonisolated struct ContractBankMonth {
             return Self(linked:true,transferred:nil,record:nil,status:"بانتظار كتاب تحويل معتمد يتضمن مبلغ ضمان العقود لهذا الشهر")
         }
         let people=bank.contractPeople
-        guard !people.isEmpty, people.allSatisfy({ $0.original != nil }) else {
+        guard !people.isEmpty else { return Self(linked:true,transferred:actual,record:nil,status:"لا توجد مبالغ عقود لهذا الشهر") }
+        guard people.allSatisfy({ $0.original != nil }) else {
             return Self(linked:true,transferred:actual,record:nil,status:"بيانات أسماء العقود غير مكتملة")
         }
         var prior = previous

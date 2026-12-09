@@ -21,14 +21,14 @@ extension BankStatementSummary {
         }
         var shares: Decimal = 0
         var withheld: Decimal = 0
-        var complete = !people.isEmpty
+        var complete = !people.isEmpty || contractCount>0
         for (i, person) in people.enumerated() {
             let share = person.share
             let retirement = person.retirement
-            let total = share.flatMap { s in retirement.map { s + $0 } }
+            let total = person.original
             shares += share ?? 0
             withheld += retirement ?? 0
-            if (share ?? -1) < 0 || (retirement ?? -1) < 0 { complete = false }
+            if total==nil { complete = false }
             append(i + 1, person.rank, person.name, share, retirement, total)
         }
         let total = complete ? shares + withheld : nil
@@ -38,7 +38,7 @@ extension BankStatementSummary {
             contractOverrideStale ? "اعتماد البنك يحتاج مراجعة" : difference == 0 ? "مطابق" : "يوجد فرق"
         append(nil, "", complete ? "مجموع الأسماء" : "مجموع القيم المتاحة", shares, withheld, total)
         if !complete && !people.isEmpty {
-            append(nil,"","أسماء تحتاج إكمال الاسمي أو التوقيفات",nil,nil,Decimal(people.filter { $0.original==nil }.count))
+            append(nil,"","أسماء تحتاج مراجعة قيمة غير صالحة",nil,nil,Decimal(people.filter { $0.original==nil }.count))
         }
         append(nil, "", historicalPayroll ? "ضمان العقود المحتسب" : "ضمان العقود في كشف البنك", nil, nil, bankAmount)
         let rounding = Decimal(contractNominalShare) - shares
@@ -250,13 +250,12 @@ struct ContractGuaranteeView: View {
     }
 
     private func namesTotal(for request: ContractEditorRequest) -> Decimal? {
-        if let saved=request.saved { return saved.namesTotal }
         let people=request.bank.contractPeople
-        guard !people.isEmpty else { return nil }
+        if let saved=request.saved, (people.isEmpty && saved.approvedRows != nil) || saved.current(people) { return saved.namesTotal }
+        guard !people.isEmpty || request.bank.contractCount>0 else { return nil }
         var total=Decimal.zero
         for person in people {
-            guard let amount=person.original else { return nil }
-            total += amount
+            total += person.original ?? 0
         }
         return total
     }
@@ -282,9 +281,10 @@ struct ContractGuaranteeView: View {
                 }
                 let namesTotal = namesTotal(for: loaded)
                 let paid=loaded.link.linked ? loaded.link.transferred : loaded.saved?.actual
-                LabeledContent("مجموع الأسماء",value:namesTotal?.formatted() ?? "—")
+                let partial=loaded.bank.contractPeople.contains { $0.original==nil }
+                LabeledContent(partial ? "مجموع الأسماء المقروءة" : "مجموع الأسماء",value:namesTotal?.formatted() ?? "—")
                 LabeledContent(loaded.link.linked ? "مبلغ كتاب التحويل المعتمد" : "المحوّل · إدخال يدوي",value:paid?.formatted() ?? "—")
-                LabeledContent("فرق المحوّل عن الأسماء",value:paid.flatMap { amount in namesTotal.map { (amount-$0).formatted() } } ?? "—")
+                LabeledContent(partial ? "الفرق الأولي" : "فرق المحوّل عن الأسماء",value:paid.flatMap { amount in namesTotal.map { (amount-$0).formatted() } } ?? "—")
                 if loaded.saved?.approvedRows != nil {
                     if !loaded.link.linked { Button("إلغاء الاعتماد",role:.destructive) { confirm = true } }
                 } else {
@@ -300,7 +300,7 @@ struct ContractGuaranteeView: View {
         if let request=loaded, request.bank.month==active, let offer=request.suggestion,!declinedSuggestion {
             Section("اقتراح تسوية الفرق") {
                 Text([offer.person.name,offer.person.workplace].filter { !$0.isEmpty }.joined(separator:" · ")).font(.headline)
-                Text("أعلى مبلغ مؤهّل للتسوية").font(.caption).foregroundStyle(.secondary)
+                Text("أقرب مبلغ لمعالجة الفرق").font(.caption).foregroundStyle(.secondary)
                 LabeledContent(offer.adjustment>0 ? "إضافة" : "خفض",value:abs(offer.adjustment).formatted(.number.precision(.fractionLength(0...38)).locale(AppSettings.locale)))
                 LabeledContent("قبل التسوية",value:offer.before.formatted(.number.precision(.fractionLength(0...38)).locale(AppSettings.locale)))
                 LabeledContent("بعد التسوية",value:offer.after.formatted(.number.precision(.fractionLength(0...38)).locale(AppSettings.locale)))

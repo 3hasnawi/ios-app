@@ -14,7 +14,7 @@ struct ContractEditorRequest: Identifiable {
             bank.contractNominal=NSDecimalNumber(decimal:rows.reduce(Decimal(0)) { $0+($1.nominal ?? 0) }).doubleValue
             bank.contractRetirement=NSDecimalNumber(decimal:rows.reduce(Decimal(0)) { $0+($1.withheld ?? 0) }).doubleValue
             bank.missingContractNominal=rows.filter { $0.nominal==nil }.count
-            bank.contractPeople=rows.map { .init(name:$0.name,rank:$0.rank,nominal:$0.nominal.map { NSDecimalNumber(decimal:$0).doubleValue },withheld:$0.withheld.map { NSDecimalNumber(decimal:$0).doubleValue },workplace:$0.workplace,importedNominal:$0.nominal,importedWithheld:$0.withheld) }
+            bank.contractPeople=rows.map { ContractGuaranteeRow(name:$0.name,rank:$0.rank,nominal:$0.nominal.map { NSDecimalNumber(decimal:$0).doubleValue },withheld:$0.withheld.map { NSDecimalNumber(decimal:$0).doubleValue },workplace:$0.workplace,importedNominal:$0.nominal,importedWithheld:$0.withheld) }.filter(\.hasAmount)
             return bank
         }
         return try await BankStatementEngine(modelContainer:SharedModel.container).summary(month:month,includingContractPeople:true)

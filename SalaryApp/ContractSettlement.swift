@@ -73,7 +73,7 @@ nonisolated struct ContractSettlement: Codable, Equatable, Sendable {
         var entries = previous?.entries ?? []
         var general = previous?.general ?? 0
         if let person {
-            guard let value = revised, money(value), let original = person.original,
+            guard let value = revised, money(value), value >= (person.retirement ?? 0), let original = person.original,
                   people.filter({ $0.name == person.name && $0.workplace == person.workplace }).count == 1,
                   people.contains(where: { $0.name == person.name && $0.workplace == person.workplace && $0.original == original }) else { throw Failure.invalid }
             if allocateGeneral {
@@ -101,24 +101,28 @@ nonisolated struct ContractSettlement: Codable, Equatable, Sendable {
     func suggestion(month:String,people:[ContractGuaranteeRow]) -> Suggestion? {
         let period=MonthName.sortKey(month)
         let difference=actual-namesTotal
-        guard period>0, bankManaged != true, approvedRows==nil, difference != 0, current(people) else { return nil }
+        guard period>0, approvedRows==nil, difference != 0, current(people) else { return nil }
         let revised=Dictionary(uniqueKeysWithValues:entries.map { ([$0.name,$0.workplace],$0.revised) })
-        var candidates=[(person:ContractGuaranteeRow,before:Decimal)]()
+        var offers=[Suggestion]()
         for (key,group) in Dictionary(grouping:people,by:{ [$0.name,$0.workplace] }) {
             guard group.count==1,let person=group.first,!person.name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
-                  let amount=revised[key] ?? person.original,amount>0 else { continue }
-            candidates.append((person,amount))
+                  let before=revised[key] ?? person.original,before>0 else { continue }
+            let after=max(person.retirement ?? 0,before+difference)
+            let change=after-before
+            if change != 0, (change>0)==(difference>0), abs(change)<=abs(difference), Self.money(after) {
+                offers.append(.init(person:person,before:before,after:after,remaining:difference-(after-before)))
+            }
         }
-        candidates.sort {
-            if $0.before != $1.before { return $0.before > $1.before }
+        func distance(_ offer:Suggestion) -> Decimal {
+            let available=difference<0 ? offer.before-(offer.person.retirement ?? 0) : offer.before
+            return abs(available-abs(difference))
+        }
+        return offers.min {
+            if abs($0.remaining) != abs($1.remaining) { return abs($0.remaining)<abs($1.remaining) }
+            if distance($0) != distance($1) { return distance($0)<distance($1) }
             if $0.person.name != $1.person.name { return $0.person.name.utf16.lexicographicallyPrecedes($1.person.name.utf16) }
             return $0.person.workplace.utf16.lexicographicallyPrecedes($1.person.workplace.utf16)
         }
-        for (person,before) in candidates {
-            let after=max(0,before+difference)
-            if Self.money(after) { return .init(person:person,before:before,after:after,remaining:difference-(after-before)) }
-        }
-        return nil
     }
     func accepting(_ offer:Suggestion,month:String,people:[ContractGuaranteeRow]) throws -> Self {
         guard suggestion(month:month,people:people)==offer else { throw Failure.stale }
@@ -147,7 +151,7 @@ nonisolated struct ContractSettlement: Codable, Equatable, Sendable {
         var next = self
         next.approvedRows = try sorted.map { person in
             guard let amount = edited[[person.name,person.workplace]] ?? person.original else { throw Failure.invalid }
-            return ApprovedRow(name: person.name, rank: person.rank, amount: amount, withheld:person.retirement, nominal:person.nominalSalary)
+            return ApprovedRow(name: person.name, rank: person.rank, amount: amount, withheld:person.retirement ?? 0, nominal:person.nominalSalary)
         }
         guard next.valid else { throw Failure.invalid }
         return next

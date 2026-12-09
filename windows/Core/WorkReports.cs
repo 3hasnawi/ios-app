@@ -38,13 +38,13 @@ public static class WorkReports
             (object?)p.Share ?? "—", (object?)p.Retirement ?? "—", (object?)p.Total ?? "—" }).ToList();
         decimal share = people.Sum(p => p.Share) ?? 0m;
         decimal withheld = people.Sum(p => p.Retirement) ?? 0m;
-        bool complete = people.Count > 0 && people.All(p => p.Nominal is >= 0 && p.Retirement is >= 0);
-        decimal? total = complete ? share + withheld : null;
-        decimal? difference = bank.ContractOverrideStale ? null : bank.ContractContribution - total;
+        bool complete = (people.Count > 0 || bank.ContractCount > 0) && people.All(p => p.Total != null);
+        decimal? total = people.Count>0 || bank.ContractCount>0 ? people.Sum(p=>p.Total) : null;
+        decimal? difference = bank.ContractOverrideStale || !complete ? null : bank.ContractContribution - total;
         string status = people.Count == 0 ? "لا توجد عقود لهذا الشهر" : !complete ? "بيانات العقود غير مكتملة" :
             bank.ContractOverrideStale ? "اعتماد البنك يحتاج مراجعة" : difference == 0 ? "مطابق" : "يوجد فرق";
         rows.Add([null, null, complete ? "مجموع الأسماء" : "مجموع القيم المتاحة", share, withheld, (object?)total ?? "—"]);
-        if(!complete && people.Count>0)rows.Add([null,null,"أسماء تحتاج إكمال الاسمي أو التوقيفات",null,null,people.Count(p=>p.Total==null)]);
+        if(!complete && people.Count>0)rows.Add([null,null,"أسماء تحتاج مراجعة قيمة غير صالحة",null,null,people.Count(p=>p.Total==null)]);
         bool imported=ContractArchive.Read(snapshot.SettingsPlists.GetValueOrDefault(ContractArchive.Key)).Sources.Keys.Any(k=>Arabic.Period(k)==Arabic.Period(month));
         rows.Add([null, null, imported?"ضمان العقود المحتسب":"ضمان العقود في كشف البنك", null, null, bank.ContractContribution]);
         if (complete && bank.ContractNominalShare != share)

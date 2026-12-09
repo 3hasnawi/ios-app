@@ -26,7 +26,8 @@ public sealed record ContractBankMonth(bool Linked, decimal? Transferred, Contra
         if(previous is {BankManaged:false})return new(false,null,previous,""){AvailableLetter=letter};
         if(letter is not {} actual)
             return new(true,null,null,"بانتظار كتاب تحويل معتمد يتضمن مبلغ ضمان العقود لهذا الشهر");
-        if(people.Count==0 || people.Any(p=>p.Nominal is null or <0 || p.Retirement is null or <0))
+        if(people.Count==0)return new(true,actual,null,"لا توجد مبالغ عقود لهذا الشهر");
+        if(people.Any(p=>p.Total==null))
             return new(true,actual,null,"بيانات أسماء العقود غير مكتملة");
         var draft=previous is null ? null : previous with {ApprovedRows=null,BankManaged=true};
         if(draft!=null && !draft.Current(people)){

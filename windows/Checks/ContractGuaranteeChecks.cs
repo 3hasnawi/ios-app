@@ -23,10 +23,10 @@ internal static class ContractGuaranteeChecks
         var high=new A.BankStatementCalculator.ContributionRow("عقود","ب","س",1000,100);
         var low=high with {Name="أ",Retirement=50};
         var pair=new[]{low,high};
-        foreach(var delta in new[]{-.24m,.24m,-250m}){
+        foreach(var delta in new[]{-.24m,.24m,-200m}){
             var draft=ContractSettlement.Edit(pair,null,390+delta,null,null);
             var offer=draft.Suggest(historical,pair)!;
-            Check(offer.Person==high && offer.Before==220 && offer.After==Math.Max(0m,220+delta));
+            Check(offer.Person==low && offer.Before==170 && offer.After==Math.Max(50m,170+delta));
             Check(draft.Suggest("تشرين الأول ٢٠٢٦",pair)==offer && draft.Suggest("تشرين الثاني ٢٠٢٦",pair)==offer);
             Check(draft.Entries.Count==0 && draft.ApprovedRows==null);
             var result=draft.Accept(historical,pair,offer);
@@ -34,8 +34,8 @@ internal static class ContractGuaranteeChecks
             if(offer.Remaining==0)Check(result.ApprovedRows?.Sum(r=>r.Amount)==draft.Actual);
             else {
                 var second=result.Suggest(historical,pair)!;
-                Check(second.Person==low && second.Adjustment==-30 && result.ApprovedRows==null);
-                Check(result.Accept(historical,pair,second).ApprovedRows?.Sum(r=>r.Amount)==140);
+                Check(second.Person==high && second.Adjustment==-80 && result.ApprovedRows==null);
+                Check(result.Accept(historical,pair,second).ApprovedRows?.Sum(r=>r.Amount)==190);
             }
             Check(draft.Suggest(historical,[high,high])==null);
             try{draft.Accept(historical,pair,offer with {After=0,Before=0});throw new Exception("Accepted stale suggestion");} catch(InvalidDataException){}
@@ -227,12 +227,22 @@ internal static class ContractGuaranteeChecks
         rows=WorkReports.ContractGuarantee(changed with {Employees=[person]},month).Sheets[0].Rows;
         Check(Equals(rows[^1][5],"—"));
         rows=WorkReports.ContractGuarantee(source with {Employees=[person with {Items=null}]},month).Sheets[0].Rows;
-        Check(Equals(rows[0][5],"—") && Equals(rows[^1][5],"—"));
+        Check(rows.Count==3 && Equals(rows[0][5],0m));
         rows=WorkReports.ContractGuarantee(source with {Employees=[]},month).Sheets[0].Rows;
         Check(rows.Count==3 && Equals(rows[^1][5],"—"));
         var zero=JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string,int>{{"الاسمي",0},{"التوقيفات التقاعدية",0}});
         rows=WorkReports.ContractGuarantee(source with {Employees=[person with {Items=zero}]},month).Sheets[0].Rows;
-        Check(Equals(rows[^1][5],0m) && rows[^1][2]!.ToString()!.EndsWith("مطابق"));
+        Check(rows.Count==3 && Equals(rows[0][5],0m));
+        var nominalOnly=person with {Name="اسمي فقط",Items=JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string,int>{{"الاسمي",10000}})};
+        var withholdingOnly=person with {Name="توقيف فقط",Items=JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string,int>{{"التوقيفات التقاعدية",300}})};
+        var mixed=source with {Employees=[person,nominalOnly,withholdingOnly,person with {Items=null},person with {Items=zero}]};
+        var eligible=ContractArchive.List(mixed,month).People;
+        Check(eligible.Count==3 && eligible.Sum(p=>p.Total)==2900.12m);
+        var transfer=new MonthlyApproval(Guid.NewGuid(),202610,month,1,null,2900,[new ApprovalLine("contracts","ضمان",2900,2900,0,["كتاب"],[])],[],"","",[],null,[]);
+        var linked=ContractBankMonth.Resolve(month,eligible,[transfer],null).Record!;
+        var proposal=linked.Suggest(month,eligible)!;
+        Check(proposal.Person.Name==nominalOnly.Name && proposal.Adjustment==-.12m && proposal.Remaining==0);
+        Check(linked.Accept(month,eligible,proposal).ApprovedRows!.Sum(r=>r.Amount)==2900m);
         Console.WriteLine("PASS per-contract contributions, duplicates, filters, bank rounding, override, incomplete and zero");
     }
 
@@ -280,8 +290,11 @@ internal static class ContractGuaranteeChecks
                 var month=Arabic.Months[number-1]+" 2025";
                 var fresh=store.Snapshot(month);
                 var people=ContractArchive.List(fresh,month).People;
-                // February's source intentionally contains an incomplete entry.
-                if(people.Any(p=>p.Total==null))continue;
+                // Leave February unapproved to exercise partial-year export.
+                if(number==2){
+                    if(people.Last().Total!=10m)throw new Exception("Withholding-only contract was lost");
+                    continue;
+                }
                 var ready=ContractSettlement.Edit(people,null,people.Sum(p=>p.Total)!.Value,null,null).Approve(people);
                 store.SaveContractSettlement(fresh,month,ready);
             }

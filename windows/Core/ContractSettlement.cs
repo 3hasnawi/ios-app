@@ -35,14 +35,14 @@ public sealed record ContractSettlement(decimal Actual,decimal General,decimal B
     public static byte[] Encode(Dictionary<string,ContractSettlement> book) => JsonSerializer.SerializeToUtf8Bytes(book,Json);
     public bool Current(IReadOnlyList<Person> people)
     {
-        if(people.Count!=Count || people.Any(p=>p.Nominal is null or <0 || p.Retirement is null or <0) || people.Sum(p=>p.Total)!=Basis)return false;
+        if(people.Count!=Count || people.Any(p=>p.Total==null) || people.Sum(p=>p.Total)!=Basis)return false;
         var groups=people.ToLookup(p=>(p.Name,p.Workplace));
         return Entries.All(e=>groups[(e.Name,e.Workplace)].Count()==1 && groups[(e.Name,e.Workplace)].First().Total==e.Original);
     }
     public static ContractSettlement Edit(IReadOnlyList<Person> people,ContractSettlement? previous,decimal actual,Person? person,decimal? revised,bool allocateGeneral=false)
     {
         if(previous?.ApprovedRows!=null)throw new InvalidDataException("ألغِ اعتماد القائمة قبل التعديل.");
-        if(people.Count==0 || people.Any(p=>p.Nominal is null or <0 || p.Retirement is null or <0) || !Money(actual))
+        if(people.Count==0 || people.Any(p=>p.Total==null) || !Money(actual))
             throw new InvalidDataException("راجع بيانات العقود والمبلغ المحوّل.");
         if(previous!=null && !previous.Current(people))throw new InvalidDataException("تغيّر أساس التسوية. ألغِ التسوية السابقة بعد مراجعتها.");
         var basis=people.Sum(p=>p.Total)??0;
@@ -50,7 +50,7 @@ public sealed record ContractSettlement(decimal Actual,decimal General,decimal B
         decimal general=previous?.General??0;
         if(person==null)general=actual-basis-entries.Sum(e=>e.Revised-e.Original);
         else {
-            if(person.Total is not {} original || revised is not {} amount || !Money(amount) ||
+            if(person.Total is not {} original || revised is not {} amount || !Money(amount) || amount<(person.Retirement??0) ||
                 people.Count(p=>p.Name==person.Name && p.Workplace==person.Workplace)!=1 || !people.Contains(person))
                 throw new InvalidDataException("اختر اسماً مميزاً ومبلغاً صالحاً بعد التسوية.");
             if(allocateGeneral){
@@ -76,16 +76,20 @@ public sealed record ContractSettlement(decimal Actual,decimal General,decimal B
     {
         int period=A.MonthNames.SortKey(month);
         decimal difference=Actual-NamesTotal;
-        if(period<=0 || BankManaged || ApprovedRows!=null || difference==0 || !Current(people))return null;
+        if(period<=0 || ApprovedRows!=null || difference==0 || !Current(people))return null;
         var revised=Entries.ToDictionary(e=>(e.Name,e.Workplace),e=>e.Revised);
-        var candidates=people.GroupBy(p=>(p.Name,p.Workplace)).Where(g=>g.Count()==1 && !string.IsNullOrWhiteSpace(g.Key.Name))
-            .Select(g=>(Person:g.First(),Before:revised.GetValueOrDefault(g.Key,g.First().Total!.Value)))
-            .OrderByDescending(p=>p.Before).ThenBy(p=>p.Person.Name,StringComparer.Ordinal).ThenBy(p=>p.Person.Workplace,StringComparer.Ordinal);
-        foreach(var (person,before) in candidates){
-            decimal after=Math.Max(0,before+difference);
-            if(before>0 && Money(after))return new(person,before,after,difference-(after-before));
+        var offers=new List<Suggestion>();
+        foreach(var group in people.GroupBy(p=>(p.Name,p.Workplace))){
+            if(group.Count()!=1 || string.IsNullOrWhiteSpace(group.Key.Name))continue;
+            var person=group.First();
+            decimal before=revised.GetValueOrDefault(group.Key,person.Total!.Value);
+            decimal after=Math.Max(person.Retirement??0,before+difference);
+            if(before>0 && Math.Sign(after-before)==Math.Sign(difference) && Math.Abs(after-before)<=Math.Abs(difference) && Money(after))
+                offers.Add(new(person,before,after,difference-(after-before)));
         }
-        return null;
+        return offers.OrderBy(o=>Math.Abs(o.Remaining))
+            .ThenBy(o=>Math.Abs((difference<0?o.Before-(o.Person.Retirement??0):o.Before)-Math.Abs(difference)))
+            .ThenBy(o=>o.Person.Name,StringComparer.Ordinal).ThenBy(o=>o.Person.Workplace,StringComparer.Ordinal).FirstOrDefault();
     }
 
     public ContractSettlement Accept(string month,IReadOnlyList<Person> people,Suggestion suggestion)
@@ -113,7 +117,7 @@ public sealed record ContractSettlement(decimal Actual,decimal General,decimal B
         if(!CanApprove || !Current(people))throw new InvalidDataException("وزّع الفرق على الأسماء وطابق مجموعها مع المحوّل قبل الاعتماد.");
         var edited=Entries.ToDictionary(e=>(e.Name,e.Workplace),e=>e.Revised);
         var rows=people.OrderBy(p=>p.Name,StringComparer.Create(new System.Globalization.CultureInfo("ar-IQ"),false))
-            .Select(p=>new ApprovedContractRow(p.Name,p.Rank,edited.GetValueOrDefault((p.Name,p.Workplace),p.Total!.Value),p.Retirement,p.Nominal)).ToList();
+            .Select(p=>new ApprovedContractRow(p.Name,p.Rank,edited.GetValueOrDefault((p.Name,p.Workplace),p.Total!.Value),p.Retirement??0m,p.Nominal)).ToList();
         var result=this with {ApprovedRows=rows};
         if(!result.Valid())throw new InvalidDataException("راجع مبالغ القائمة قبل الاعتماد.");
         return result;

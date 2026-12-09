@@ -135,12 +135,13 @@ public partial class MainWindow
             var body=Column(header);
             if(names.ContainsKey(active)){
                 decimal? namesTotal=saved?.NamesTotal;
-                var totalRow=review.Rows.FirstOrDefault(r=>r.Length>=6 && Equals(r[2],"مجموع الأسماء"));
-                if(namesTotal==null && totalRow?[5] is decimal raw)namesTotal=raw;
+                var totalRow=review.Rows.FirstOrDefault(r=>r.Length>=6 && r[0]==null && (Equals(r[2],"مجموع الأسماء") || Equals(r[2],"مجموع القيم المتاحة")));
+                bool partial=Equals(totalRow?[2],"مجموع القيم المتاحة") && totalRow?[5] is decimal;
+                if(totalRow?[5] is decimal raw && (namesTotal==null || review.Rows.Any(r=>Equals(r[2],"تغيّر أساس التسوية · تحتاج مراجعة"))))namesTotal=raw;
                 decimal? paid=link.Linked?link.Transferred:saved?.Actual;
                 string Money(decimal? value)=>value is {} n?Arabic.Money(n):"—";
-                var metrics=BatchMetrics(2,true,("مجموع الأسماء",Money(namesTotal)),
-                    (link.Linked?"مبلغ كتاب التحويل المعتمد":"المحوّل يدوياً",Money(paid)),("الفرق",Money(paid-namesTotal)));
+                var metrics=BatchMetrics(2,true,(partial?"مجموع الأسماء المقروءة":"مجموع الأسماء",Money(namesTotal)),
+                    (link.Linked?"مبلغ كتاب التحويل المعتمد":"المحوّل يدوياً",Money(paid)),(partial?"الفرق الأولي":"الفرق",Money(paid-namesTotal)));
                 var strip=new Border{Child=metrics,Padding=new Thickness(4,6,4,6),Margin=new Thickness(0,5,0,5),CornerRadius=new CornerRadius(8)};
                 strip.SetResourceReference(BackgroundProperty,"DeskMonthFill");
                 body.Children.Add(strip);
@@ -148,7 +149,7 @@ public partial class MainWindow
             if(suggestion is {} offer && saved!=null){
                 string name=offer.Person.Name+(offer.Person.Workplace.Length==0?"":" · "+offer.Person.Workplace);
                 string change=(offer.Adjustment>0?"إضافة ":"خفض ")+Arabic.Money(Math.Abs(offer.Adjustment));
-                var proposal=Column(Text("اقتراح تسوية الفرق",15,true),Bar(Text(name,15,true),Text("　·　أعلى مبلغ مؤهّل للتسوية",13)),
+                var proposal=Column(Text("اقتراح تسوية الفرق",15,true),Bar(Text(name,15,true),Text("　·　أقرب مبلغ لمعالجة الفرق",13)),
                     Text(change+"　·　قبل "+Arabic.Money(offer.Before)+"　·　بعد "+Arabic.Money(offer.After)+"　·　المتبقي "+Arabic.Money(offer.Remaining),14));
                 var card=Box(proposal);
                 string accept=offer.Remaining==0?"قبول الاقتراح واعتماد الشهر":"قبول التسوية الجزئية";

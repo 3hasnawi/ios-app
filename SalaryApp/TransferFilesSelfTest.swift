@@ -15,18 +15,18 @@ import CoreText
         let high=ContractGuaranteeRow(name:"ب",rank:"عقود",nominal:1000,withheld:100,workplace:"س")
         let low=ContractGuaranteeRow(name:"أ",rank:"عقود",nominal:1000,withheld:50,workplace:"س")
         let people=[low,high]
-        for delta:Decimal in [-0.24,0.24,-250] {
+        for delta:Decimal in [-0.24,0.24,-200] {
             let draft=try ContractSettlement.edit(people,previous:nil,actual:390+delta,person:nil,revised:nil)
-            guard let offer=draft.suggestion(month:month,people:people),offer.person==high,offer.before==220,
-                  offer.after==max(0,220+delta),draft.entries.isEmpty,draft.approvedRows==nil,
+            guard let offer=draft.suggestion(month:month,people:people),offer.person==low,offer.before==170,
+                  offer.after==max(50,170+delta),draft.entries.isEmpty,draft.approvedRows==nil,
                   draft.suggestion(month:"تشرين الأول ٢٠٢٦",people:people)==offer else { throw Failure(errorDescription:"historical proposal") }
             let next=try draft.accepting(offer,month:month,people:people)
             guard next.actual-next.namesTotal==offer.remaining else { throw Failure(errorDescription:"proposal remainder") }
             if offer.remaining==0 {
                 guard next.approvedRows != nil else { throw Failure(errorDescription:"proposal approval") }
             } else {
-                guard next.approvedRows==nil,let second=next.suggestion(month:month,people:people),second.person==low,
-                      second.adjustment == -30,try next.accepting(second,month:month,people:people).approvedRows != nil
+                guard next.approvedRows==nil,let second=next.suggestion(month:month,people:people),second.person==high,
+                      second.adjustment == -80,try next.accepting(second,month:month,people:people).approvedRows != nil
                 else { throw Failure(errorDescription:"partial proposal") }
             }
         }
@@ -65,7 +65,7 @@ import CoreText
               sheet.workbookNumbers[5]?[2] == 2800.24, sheet.workbookNumbers[5]?[3] == 2800,
               sheet.workbookNumbers[5]?.last == -0.24 else { throw Failure(errorDescription: "contract roster or bank rounding: people=\(bank.contractPeople.count) numbers=\(sheet.workbookNumbers)") }
         let missing = try await engine.summary(month: "ناقص", includingContractPeople: true)
-        guard missing.contractGuaranteeSheet(header: "").rows.last?.last == "—" else { throw Failure(errorDescription: "missing source matched") }
+        guard missing.contractPeople.isEmpty,missing.contractGuaranteeSheet(header: "").workbookNumbers[5]?.first == 0 else { throw Failure(errorDescription: "missing source matched") }
         guard ContractSettlementEditor.value("١٥١٬٠٠٠٫٢٤") == Decimal(string: "151000.24"),
               ContractSettlementEditor.value("151,00.24") == nil else { throw Failure(errorDescription: "settlement amount input") }
         let personal = try ContractSettlement.edit(bank.contractPeople,previous:nil,actual:2800,person:bank.contractPeople[0],revised:1400)
