@@ -121,6 +121,7 @@ struct ContractGuaranteeView: View {
     @State private var loaded: ContractEditorRequest?
     @State private var review: ReportSheet?
     @State private var edition = 0
+    @State private var declinedSuggestion=false
     @State private var confirm = false
     @State private var busy = false
 
@@ -222,6 +223,20 @@ struct ContractGuaranteeView: View {
                     }
                 }
             }
+            if let request=loaded, request.bank.month==active, let offer=request.suggestion,!declinedSuggestion {
+                Section("اقتراح تسوية الفرق") {
+                    Text([offer.person.name,offer.person.workplace].filter { !$0.isEmpty }.joined(separator:" · ")).font(.headline)
+                    Text("أعلى مبلغ مؤهّل للتسوية").font(.caption).foregroundStyle(.secondary)
+                    LabeledContent(offer.adjustment>0 ? "إضافة" : "خفض",value:abs(offer.adjustment).formatted(.number.precision(.fractionLength(0...38)).locale(AppSettings.locale)))
+                    LabeledContent("قبل التسوية",value:offer.before.formatted(.number.precision(.fractionLength(0...38)).locale(AppSettings.locale)))
+                    LabeledContent("بعد التسوية",value:offer.after.formatted(.number.precision(.fractionLength(0...38)).locale(AppSettings.locale)))
+                    LabeledContent("الفرق المتبقي",value:offer.remaining.formatted(.number.precision(.fractionLength(0...38)).locale(AppSettings.locale)))
+                    Button(offer.remaining==0 ? "قبول الاقتراح واعتماد الشهر" : "قبول التسوية الجزئية") {
+                        Task { await accept(offer,request:request) }
+                    }
+                    Button("رفض الاقتراح") { declinedSuggestion=true }
+                }
+            }
             if !active.isEmpty && !historyMonths.contains(active) {
                 Text("بانتظار بيانات العقود لهذا الشهر.").foregroundStyle(.secondary)
             } else if let loaded,loaded.bank.month==active,loaded.bank.contractPeople.isEmpty,let rows=loaded.saved?.approvedRows {
@@ -279,7 +294,7 @@ struct ContractGuaranteeView: View {
             }
         }
         .task(id:key) {
-            loaded=nil; review=nil; error=nil
+            loaded=nil; review=nil; error=nil; declinedSuggestion=false
             let name=active
             do {
                 archive=try ContractArchive.stored()
@@ -319,7 +334,7 @@ struct ContractGuaranteeView: View {
                     archive=try ContractArchive.stored()
                     ledger=refreshed
                 } else { ledger=book }
-                review=sheet;loaded = .init(bank:bank,saved:saved,link:link)
+                review=sheet;loaded = .init(bank:bank,saved:saved,suggestion:saved?.suggestion(month:name,people:bank.contractPeople),link:link)
             } catch { if !Task.isCancelled { self.error=error.localizedDescription } }
         }
     }
@@ -343,6 +358,17 @@ struct ContractGuaranteeView: View {
             let title="ضمان العقود · "+(sheets.count==12 ? "سنة " : "الأشهر المعتمدة من ")+String(chosenYear)
             let url=try await ContractYearFiles.file(sheets,title:title,format:.pdf)
             preview=StatementPDF(url:url,excel:{ try await ContractYearFiles.file(sheets,title:title,format:.excel) })
+        } catch { self.error=error.localizedDescription }
+    }
+
+    private func accept(_ offer:ContractSettlement.Suggestion,request:ContractEditorRequest) async {
+        guard !busy,let saved=request.saved else { return }
+        busy=true;defer { busy=false }
+        do {
+            try await request.replace { bank in
+                try saved.accepting(offer,month:bank.month,people:bank.contractPeople)
+            }
+            edition += 1
         } catch { self.error=error.localizedDescription }
     }
 

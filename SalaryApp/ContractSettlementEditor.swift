@@ -4,6 +4,7 @@ struct ContractEditorRequest: Identifiable {
     let id = UUID()
     let bank: BankStatementSummary
     let saved: ContractSettlement?
+    let suggestion: ContractSettlement.Suggestion?
     let link: ContractBankMonth
     @MainActor static func summary(_ month: String) async throws -> BankStatementSummary {
         if let rows=try ContractArchive.stored().sources.first(where:{ MonthName.sortKey($0.key)==MonthName.sortKey(month) })?.value {

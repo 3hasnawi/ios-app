@@ -22,7 +22,7 @@ public partial class MainWindow
         },kind:ActivityKind.Import);
     }
 
-    FrameworkElement ContractActions(A.BackupSnapshot source,string month,ContractBankMonth link,Sheet review)
+    FrameworkElement ContractActions(A.BackupSnapshot source,string month,ContractBankMonth link,Sheet review,ContractSettlement.Suggestion? suggestion)
     {
         var ledger=ContractSettlement.Read(source.SettingsPlists.GetValueOrDefault(ContractSettlement.Key));
         var saved=link.Record;
@@ -108,6 +108,20 @@ public partial class MainWindow
                 var strip=new Border{Child=metrics,Padding=new Thickness(4,6,4,6),Margin=new Thickness(0,5,0,5),CornerRadius=new CornerRadius(8)};
                 strip.SetResourceReference(BackgroundProperty,"DeskMonthFill");
                 body.Children.Add(strip);
+            }
+            if(suggestion is {} offer && saved!=null){
+                string name=offer.Person.Name+(offer.Person.Workplace.Length==0?"":" · "+offer.Person.Workplace);
+                string change=(offer.Adjustment>0?"إضافة ":"خفض ")+Arabic.Money(Math.Abs(offer.Adjustment));
+                var proposal=Column(Text("اقتراح تسوية الفرق",15,true),Bar(Text(name,15,true),Text("　·　أعلى مبلغ مؤهّل للتسوية",13)),
+                    Text(change+"　·　قبل "+Arabic.Money(offer.Before)+"　·　بعد "+Arabic.Money(offer.After)+"　·　المتبقي "+Arabic.Money(offer.Remaining),14));
+                var card=Box(proposal);
+                string accept=offer.Remaining==0?"قبول الاقتراح واعتماد الشهر":"قبول التسوية الجزئية";
+                proposal.Children.Add(Bar(ButtonFor(accept,async ()=>await Working(()=>{
+                    var people=ContractArchive.List(source,month).People;
+                    store.SaveContractSettlement(source,month,saved.Accept(month,people,offer));
+                },offer.Remaining==0?"اعتُمد الشهر.":"حُفظت التسوية الجزئية.",()=>ShowPage(WorkReports.ContractGuaranteeTitle)),FluentIcons.Checkmark,true),
+                    ButtonFor("رفض الاقتراح",()=>card.Visibility=Visibility.Collapsed)));
+                body.Children.Add(card);
             }
             return body;
         }

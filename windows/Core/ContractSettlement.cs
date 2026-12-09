@@ -67,6 +67,33 @@ public sealed record ContractSettlement(decimal Actual,decimal General,decimal B
         if(!next.Valid() || basis+general+entries.Sum(e=>e.Revised-e.Original)<0)throw new InvalidDataException("صافي التسوية غير صالح.");
         return next;
     }
+    public sealed record Suggestion(Person Person,decimal Before,decimal After,decimal Remaining)
+    {
+        public decimal Adjustment=>After-Before;
+    }
+
+    public Suggestion? Suggest(string month,IReadOnlyList<Person> people)
+    {
+        int period=A.MonthNames.SortKey(month);
+        decimal difference=Actual-NamesTotal;
+        if(period is <=0 or >=202610 || BankManaged || ApprovedRows!=null || difference==0 || !Current(people))return null;
+        var revised=Entries.ToDictionary(e=>(e.Name,e.Workplace),e=>e.Revised);
+        var candidates=people.GroupBy(p=>(p.Name,p.Workplace)).Where(g=>g.Count()==1 && !string.IsNullOrWhiteSpace(g.Key.Name))
+            .Select(g=>(Person:g.First(),Before:revised.GetValueOrDefault(g.Key,g.First().Total!.Value)))
+            .OrderByDescending(p=>p.Before).ThenBy(p=>p.Person.Name,StringComparer.Ordinal).ThenBy(p=>p.Person.Workplace,StringComparer.Ordinal);
+        foreach(var (person,before) in candidates){
+            decimal after=Math.Max(0,before+difference);
+            if(before>0 && Money(after))return new(person,before,after,difference-(after-before));
+        }
+        return null;
+    }
+
+    public ContractSettlement Accept(string month,IReadOnlyList<Person> people,Suggestion suggestion)
+    {
+        if(Suggest(month,people)!=suggestion)throw new InvalidDataException("تغيّرت بيانات الاقتراح. أعد فتح الشهر.");
+        var draft=Edit(people,this,Actual,null,null);
+        return Settle(people,draft,Actual,suggestion.Person,suggestion.After,true,true);
+    }
     public static ContractSettlement Settle(IReadOnlyList<Person> people,ContractSettlement? previous,decimal actual,
         Person? person,decimal? revised,bool allocate,bool approveWhenMatched)
     {

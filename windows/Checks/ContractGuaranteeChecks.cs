@@ -14,6 +14,29 @@ internal static class ContractGuaranteeChecks
         var report=WorkReports.ContractGuarantee(source,month);
         var rows=report.Sheets.Single().Rows;
         void Check(bool passed){if(!passed)throw new InvalidDataException("Contract guarantee reconciliation failed");}
+        const string historical="أيلول ٢٠٢٦";
+        var high=new A.BankStatementCalculator.ContributionRow("عقود","ب","س",1000,100);
+        var low=high with {Name="أ",Retirement=50};
+        var pair=new[]{low,high};
+        foreach(var delta in new[]{-.24m,.24m,-250m}){
+            var draft=ContractSettlement.Edit(pair,null,390+delta,null,null);
+            var offer=draft.Suggest(historical,pair)!;
+            Check(offer.Person==high && offer.Before==220 && offer.After==Math.Max(0m,220+delta));
+            Check(draft.Suggest("تشرين الأول ٢٠٢٦",pair)==null && draft.Suggest("تشرين الثاني ٢٠٢٦",pair)==null);
+            Check(draft.Entries.Count==0 && draft.ApprovedRows==null);
+            var result=draft.Accept(historical,pair,offer);
+            Check(result.Actual-result.NamesTotal==offer.Remaining);
+            if(offer.Remaining==0)Check(result.ApprovedRows?.Sum(r=>r.Amount)==draft.Actual);
+            else {
+                var second=result.Suggest(historical,pair)!;
+                Check(second.Person==low && second.Adjustment==-30 && result.ApprovedRows==null);
+                Check(result.Accept(historical,pair,second).ApprovedRows?.Sum(r=>r.Amount)==140);
+            }
+            Check(draft.Suggest(historical,[high,high])==null);
+            try{draft.Accept(historical,pair,offer with {After=0,Before=0});throw new Exception("Accepted stale suggestion");} catch(InvalidDataException){}
+        }
+        var duplicates=new[]{high,high};
+        Check(ContractSettlement.Edit(duplicates,null,441,null,null).Suggest(historical,duplicates)==null);
         Check(rows.Count==6 && Equals(rows[0][3],1200.12m) && Equals(rows[0][4],200m) && Equals(rows[0][5],1400.12m));
         Check(Equals(rows[1][0],2) && Equals(rows[2][5],2800.24m) && Equals(rows[3][5],2800m) && Equals(rows[^1][5],-.24m));
         Check(report.Html().Contains("1,400.12"));
@@ -84,6 +107,14 @@ internal static class ContractGuaranteeChecks
             second.SaveContractSettlement(firstSnapshot,month,records[month] with {ApprovedRows=null});
             var reopened=ContractSettlement.Read(second.Snapshot(otherMonth).SettingsPlists[ContractSettlement.Key]);
             Check(reopened[month].ApprovedRows==null && reopened[otherMonth].General==-.12m);
+            var pendingSource=second.Snapshot(otherMonth);
+            var pendingRevision=second.Active;
+            WorkReports.ContractGuarantee(pendingSource,otherMonth,out var pendingLink,out var suggested);
+            Check(suggested is {Adjustment:-.12m,Remaining:0} && pendingRevision==second.Active);
+            Check(Blocked(()=>WorkReports.ApprovedContractList(pendingSource,otherMonth)));
+            second.SaveContractSettlement(pendingSource,otherMonth,pendingLink.Record!.Accept(otherMonth,otherPeople,suggested!));
+            Check(WorkReports.ApprovedContractList(second.Snapshot(otherMonth),otherMonth).Sheets.Single().Rows.Single()[3] is 1400m);
+
             recovered=restored.Snapshot(month);
             restored.SaveContractSettlement(recovered,month,null);
             Check(WorkReports.ContractGuarantee(restored.Snapshot(month),month).Sheets[0].Columns.Length==6);

@@ -16,14 +16,18 @@ public static class WorkReports
     }
 
     public const string ContractGuaranteeTitle = "ضمان العقود 17٪";
-    public static Statement ContractGuarantee(A.BackupSnapshot snapshot, string month)=>ContractGuarantee(snapshot,month,out _);
+    public static Statement ContractGuarantee(A.BackupSnapshot snapshot, string month)=>ContractGuarantee(snapshot,month,out _,out _);
 
-    public static Statement ContractGuarantee(A.BackupSnapshot snapshot, string month,out ContractBankMonth link)
+    public static Statement ContractGuarantee(A.BackupSnapshot snapshot,string month,out ContractBankMonth link)
+        =>ContractGuarantee(snapshot,month,out link,out _);
+
+    public static Statement ContractGuarantee(A.BackupSnapshot snapshot, string month,out ContractBankMonth link,out ContractSettlement.Suggestion? suggestion)
     {
         var (bank, people) = ContractArchive.List(snapshot, month);
         var saved=ContractSettlement.Read(snapshot.SettingsPlists.GetValueOrDefault(ContractSettlement.Key)).GetValueOrDefault(month);
         link=people.Count==0 && !snapshot.Months.Any(m=>m.Name==month && m.EmployeeCount>0) && saved?.ApprovedRows!=null ? new(ContractBankMonth.UsesBank(month),saved.Actual,saved,"قائمة معتمدة محفوظة") : ContractBankMonth.Resolve(month,people,ContractBankMonth.UsesBank(month)?MonthlyApproval.Read(snapshot):[],saved);
         var settlement=link.Record;
+        suggestion=settlement?.Suggest(month,people);
         if(people.Count==0 && settlement?.ApprovedRows!=null)return ArchivedContractList(snapshot,month,settlement);
         var ordered = people.OrderBy(p => p.Name, StringComparer.Create(new System.Globalization.CultureInfo("ar-IQ"), false)).ToArray();
         var rows = ordered.Select((p, i) => new object?[] { i + 1, p.Rank, p.Name,

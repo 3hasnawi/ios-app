@@ -386,10 +386,11 @@ public partial class MainWindow
                 contractMonth=month;
             }
             ContractBankMonth? link=null;
-            var report=await Task.Run(()=>contracts ? WorkReports.ContractGuarantee(snapshot,month,out link) : WorkReports.Command(snapshot,month));
+            ContractSettlement.Suggestion? suggestion=null;
+            var report=await Task.Run(()=>contracts ? WorkReports.ContractGuarantee(snapshot,month,out link,out suggestion) : WorkReports.Command(snapshot,month));
             if(requestGeneration!=generation||page!=key||revision!=store.Active||CurrentMonth()!=month)return;
             var panel=new DockPanel();
-            var reportBar=contracts ? ContractActions(snapshot,month,link!,report.Sheets[0]) : Bar(Text(month,18,true),
+            var reportBar=contracts ? ContractActions(snapshot,month,link!,report.Sheets[0],suggestion) : Bar(Text(month,18,true),
                 PrintPreviewShortcut.Enable(ButtonFor("معاينة الكشف",()=>new ReportWindow(report){Owner=this}.ShowDialog(),FluentIcons.Eye,true)));
             DockPanel.SetDock(reportBar,Dock.Top);panel.Children.Add(reportBar);
             if(contracts && !contractPeriodNames.ContainsKey(Arabic.Period(month))){

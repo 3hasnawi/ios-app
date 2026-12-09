@@ -10,6 +10,29 @@ import CoreText
 /// يتحقق من صيغة الملف وقواعد التصنيف باستخدام حسابات وهمية فقط.
 @MainActor enum TransferFilesSelfTest {
     struct Failure: LocalizedError { let errorDescription: String? }
+    static func historicalContractSuggestions() throws {
+        let month="أيلول ٢٠٢٦"
+        let high=ContractGuaranteeRow(name:"ب",rank:"عقود",nominal:1000,withheld:100,workplace:"س")
+        let low=ContractGuaranteeRow(name:"أ",rank:"عقود",nominal:1000,withheld:50,workplace:"س")
+        let people=[low,high]
+        for delta:Decimal in [-0.24,0.24,-250] {
+            let draft=try ContractSettlement.edit(people,previous:nil,actual:390+delta,person:nil,revised:nil)
+            guard let offer=draft.suggestion(month:month,people:people),offer.person==high,offer.before==220,
+                  offer.after==max(0,220+delta),draft.entries.isEmpty,draft.approvedRows==nil,
+                  draft.suggestion(month:"تشرين الأول ٢٠٢٦",people:people)==nil else { throw Failure(errorDescription:"historical proposal") }
+            let next=try draft.accepting(offer,month:month,people:people)
+            guard next.actual-next.namesTotal==offer.remaining else { throw Failure(errorDescription:"proposal remainder") }
+            if offer.remaining==0 {
+                guard next.approvedRows != nil else { throw Failure(errorDescription:"proposal approval") }
+            } else {
+                guard next.approvedRows==nil,let second=next.suggestion(month:month,people:people),second.person==low,
+                      second.adjustment == -30,try next.accepting(second,month:month,people:people).approvedRows != nil
+                else { throw Failure(errorDescription:"partial proposal") }
+            }
+        }
+        let duplicate=try ContractSettlement.edit([high,high],previous:nil,actual:441,person:nil,revised:nil)
+        guard duplicate.suggestion(month:month,people:[high,high])==nil else { throw Failure(errorDescription:"ambiguous proposal") }
+    }
     static func contractGuarantee() async throws -> String {
         let schema = Schema([PayrollMonth.self, Employee.self, Deduction.self, StaffMember.self, ExecutionAccount.self])
         let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
@@ -41,6 +64,7 @@ import CoreText
               adjusted.workbookNumbers[7]?.last == -0.12, bank.contractContribution == 2800,
               !settled.current(missing.contractPeople) else { throw Failure(errorDescription:"independent settlements") }
         guard !settled.canApprove else { throw Failure(errorDescription:"unallocated balance approved") }
+        try historicalContractSuggestions()
         let allocated = try ContractSettlement.edit(bank.contractPeople,previous:settled,actual:2800,person:bank.contractPeople[1],revised:1400,allocateGeneral:true)
         let period=MonthName.sortKey(month)
         let line=TransferBookCoverage.Line(id:"contracts",title:"ضمان العقود",expected:3000,deferred:2800,books:["ضمان العقود"])

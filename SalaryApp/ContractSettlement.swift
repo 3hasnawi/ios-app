@@ -89,6 +89,40 @@ nonisolated struct ContractSettlement: Codable, Equatable, Sendable {
         guard next.valid, next.net >= 0 else { throw Failure.invalid }
         return next
     }
+    struct Suggestion: Equatable, Sendable {
+        let person:ContractGuaranteeRow
+        let before:Decimal
+        let after:Decimal
+        let remaining:Decimal
+        var adjustment:Decimal { after-before }
+    }
+    func suggestion(month:String,people:[ContractGuaranteeRow]) -> Suggestion? {
+        let period=MonthName.sortKey(month)
+        let difference=actual-namesTotal
+        guard (1..<202610).contains(period), bankManaged != true, approvedRows==nil, difference != 0, current(people) else { return nil }
+        let revised=Dictionary(uniqueKeysWithValues:entries.map { ([$0.name,$0.workplace],$0.revised) })
+        var candidates=[(person:ContractGuaranteeRow,before:Decimal)]()
+        for (key,group) in Dictionary(grouping:people,by:{ [$0.name,$0.workplace] }) {
+            guard group.count==1,let person=group.first,!person.name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
+                  let amount=revised[key] ?? person.original,amount>0 else { continue }
+            candidates.append((person,amount))
+        }
+        candidates.sort {
+            if $0.before != $1.before { return $0.before > $1.before }
+            if $0.person.name != $1.person.name { return $0.person.name.utf16.lexicographicallyPrecedes($1.person.name.utf16) }
+            return $0.person.workplace.utf16.lexicographicallyPrecedes($1.person.workplace.utf16)
+        }
+        for (person,before) in candidates {
+            let after=max(0,before+difference)
+            if Self.money(after) { return .init(person:person,before:before,after:after,remaining:difference-(after-before)) }
+        }
+        return nil
+    }
+    func accepting(_ offer:Suggestion,month:String,people:[ContractGuaranteeRow]) throws -> Self {
+        guard suggestion(month:month,people:people)==offer else { throw Failure.stale }
+        let draft=try Self.edit(people,previous:self,actual:actual,person:nil,revised:nil)
+        return try Self.settle(people,previous:draft,actual:actual,person:offer.person,revised:offer.after,allocate:true,approveWhenMatched:true)
+    }
     static func settle(_ people:[ContractGuaranteeRow],previous:Self?,actual:Decimal,person:ContractGuaranteeRow?,
                        revised:Decimal?,allocate:Bool,approveWhenMatched:Bool) throws -> Self {
         var next=try edit(people,previous:previous,actual:actual,person:person,revised:revised,allocateGeneral:allocate)
