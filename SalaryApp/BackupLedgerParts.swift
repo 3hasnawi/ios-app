@@ -11,11 +11,11 @@ nonisolated struct BackupLedgerPart: Codable, Sendable {
     var count: Int { size > 0 ? 1 + (size - 1) / Self.chunk : 0 }
     func name(_ index: Int, _ piece: Int) -> String { "\(Self.prefix)\(index)-\(piece).bin" }
 
-    static func paths(_ parts: [Self]) throws -> [String] {
+    static func paths(_ parts: [Self], available: Int) throws -> [String] {
         var paths = [String]()
         for (index, part) in parts.enumerated() {
             guard !part.key.isEmpty, ["setting","payroll","history","settlement"].contains(part.kind),
-                  part.size > 0, part.count <= 65_536 - paths.count else { throw BackupError.notBackup }
+                  part.size > 0, part.count <= available - paths.count else { throw BackupError.notBackup }
             paths += (0..<part.count).map { part.name(index, $0) }
         }
         return paths
@@ -80,7 +80,8 @@ nonisolated struct BackupLedgerPart: Codable, Sendable {
         let decoder = JSONDecoder()
         var settings = try decoder.decode([String:Data].self,from:Data(contentsOf:folder.appendingPathComponent("settings.json")))
         guard let parts else { return settings }
-        _ = try paths(parts)
+        guard settings[SalaryTrust.settingsKey] == nil else { throw BackupError.notBackup }
+        _ = try paths(parts, available: FileManager.default.contentsOfDirectory(atPath: folder.path).count)
         let hasSettlements = settings[ContractSettlement.key] != nil
         let hasArchive = settings[ContractArchive.key] != nil
         var ledger = try ContractSettlement.decode(settings[ContractSettlement.key].map(unwrap))

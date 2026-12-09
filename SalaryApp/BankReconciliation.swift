@@ -204,7 +204,7 @@ nonisolated enum BankReconciliation {
         let ledger: Ledger
         do { ledger = try JSONDecoder().decode(Ledger.self, from: data) }
         catch { throw Failure.incompatibleVersion }
-        guard ledger.version == 1, ledger.periods.count <= 5_000,
+        guard ledger.version == 1,
               Set(ledger.periods.map(\.id)).count == ledger.periods.count else { throw Failure.incompatibleVersion }
         try MobileTaxMonth.validate(ledger.taxMonths ?? [])
         for period in ledger.periods { _ = try calculate(period) }

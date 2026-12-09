@@ -183,14 +183,14 @@ public sealed partial class Store
             if(newPdf is {} addition){
                 string pdfName="books/"+addition.Id.ToString().ToUpperInvariant()+".pdf";
                 bool exists=source.GetEntry(pdfName)!=null;
-                if(exists!=replacePdf || !exists && source.Entries.Count>=65536)
+                if(exists!=replacePdf)
                     throw new InvalidDataException("تعذّر حفظ ملف الكتاب في الأرشيف.");
                 updates.Add(pdfName,addition.Bytes);
             }
             var index=ReadJson<JsonArray>(source,indexName)??throw new InvalidDataException("فهرس الكتب مفقود.");
             change(index);
             var indexBytes=JsonSerializer.SerializeToUtf8Bytes(index,IosJson);
-            if(indexBytes.Length>10_000_000)throw new InvalidDataException("تجاوز فهرس الكتب الحجم المدعوم.");
+            if((indexBytes.Length>=10_000_000 || index.Count>10_000) && source.GetEntry(BackupSettings.Index)==null)updates[BackupSettings.Index]="[]"u8.ToArray();
             updates.Add(indexName,indexBytes);
             manifest["books"]=index.Count;
         });
@@ -205,6 +205,8 @@ public sealed partial class Store
             var manifest=ReadJson<JsonObject>(source,manifestName)??throw new InvalidDataException("بيانات النسخة مفقودة.");
             bool segmented=(int?)manifest["version"]==BackupSettings.Version;
             prepare(source,manifest,updates);
+            if(!segmented && !updates.ContainsKey(BackupSettings.Index) && JsonSerializer.SerializeToUtf8Bytes(manifest,IosJson).Length>=990_000)
+                updates[BackupSettings.Index]="[]"u8.ToArray();
             if(segmented || updates.ContainsKey(BackupSettings.Index))manifest["version"]=BackupSettings.Version;
             if(updates.ContainsKey("settings.json")){
                 foreach(var e in source.Entries.Where(e=>e.FullName.StartsWith(BackupSettings.Prefix,StringComparison.Ordinal)))
@@ -225,10 +227,8 @@ public sealed partial class Store
             }
             manifest["createdAt"]=NowIos;
             var manifestBytes=JsonSerializer.SerializeToUtf8Bytes(manifest,IosJson);
-            if(manifestBytes.Length>1_000_000)throw new InvalidDataException("تجاوزت بيانات النسخة الحجم المدعوم.");
+
             updates.Add(manifestName,manifestBytes);
-            if(source.Entries.Count-removed.Count+updates.Keys.Count(n=>source.GetEntry(n)==null)>65_536)
-                throw new InvalidDataException("يتجاوز عدد أجزاء الأرشيف ما يدعمه قارئ ZIP في التطبيق.");
         }
         using var updated=ZipFile.Open(path,ZipArchiveMode.Update);
         foreach(var name in removed)updated.GetEntry(name)?.Delete();
@@ -335,6 +335,8 @@ public sealed partial class Store
                 }
                 var content=(int?)manifest["contentVersion"]??Math.Max(5,version);
                 if(version<12){manifest["contentVersion"]=content;manifest["version"]=12;}
+                bool expandedArchive=version==BackupSettings.Version || source?.GetEntry("refunds.jsonl")?.Length>512L*1024*1024 ||
+                    source?.GetEntry("books/index.json")?.Length>=10_000_000;
                 bool copyPayroll=source!=null&&version>=12&&!(payroll?.Employees.Count>0);
                 bool copyDeductions=source!=null && !(payroll?.Deductions.Count>0) && rename==null && editDeduction==null;
                 if(copyPayroll){
@@ -344,6 +346,7 @@ public sealed partial class Store
                         throw new InvalidDataException("تغيّرت بيانات النسخة أثناء الحفظ.");
                     retainedIndex=new(copyDeductions,staff==null,changes?.ContainsKey(A.SalaryTrust.SettingsKey)!=true,changes?.ContainsKey(A.LeaveRegister.Key)!=true);
                 }
+                int schemaBytes=0;
                 var outputSchemas=new List<byte[]>();var schemaIndex=new Dictionary<string,int>();
                 var months=new Dictionary<string,JsonObject>();
                 Records(source,"months.jsonl",r=>months.Add(r.GetProperty("name").GetString()!,r.Deserialize<JsonObject>()!));
@@ -367,7 +370,7 @@ public sealed partial class Store
                     write(stream);stream.FlushFinalBlock();digests.Add(name,hash.Hash!);
                 }
                 void Json(string name,object value,bool supporting=true)=>Entry(name,s=>JsonSerializer.Serialize(s,value,IosJson),supporting);
-                void Line(Stream stream,JsonElement row){using(var writer=new Utf8JsonWriter(stream))row.WriteTo(writer);stream.WriteByte(10);}
+                long Line(Stream stream,JsonElement row){using var writer=new Utf8JsonWriter(stream);row.WriteTo(writer);writer.Flush();stream.WriteByte(10);return writer.BytesCommitted+1;}
                 var replaced=new HashSet<string>{BackupSettings.Index,BackupReader.TrustFile,"settings.json","employees.jsonl","payroll-headers.json","months.jsonl","deductions.jsonl","manifest.json"};
                 if(staff!=null)replaced.Add("staff.jsonl");
                 if(book!=null)replaced.Add("books/index.json");
@@ -382,7 +385,9 @@ public sealed partial class Store
                 if(book is {} addition){
                     var index=ReadJson<JsonArray>(source,"books/index.json")??new JsonArray();
                     index.Add(JsonSerializer.SerializeToNode(addition.Book,IosJson));
-                    Json("books/index.json",index);Entry("books/"+addition.Book.Id.ToString().ToUpperInvariant()+".pdf",s=>s.Write(addition.Pdf));
+                    var indexBytes=JsonSerializer.SerializeToUtf8Bytes(index,IosJson);
+                    expandedArchive|=indexBytes.Length>=10_000_000;
+                    Entry("books/index.json",s=>s.Write(indexBytes));Entry("books/"+addition.Book.Id.ToString().ToUpperInvariant()+".pdf",s=>s.Write(addition.Pdf));
                     manifest["books"]=index.Count;
                 }
                 foreach(var name in new[]{"accounts.jsonl","staff.jsonl","books/index.json"})if(!digests.ContainsKey(name))Entry(name,s=>{if(name.EndsWith(".json"))s.Write("[]"u8);});
@@ -401,8 +406,8 @@ public sealed partial class Store
                             var node=row.Deserialize<JsonObject>()!;node.Remove("headerIndex");node.Remove("headerOffset");
                             if(person.RawColumns!=null){
                                 var parts=A.SharedPayrollColumns.Split(person.RawColumns);
-                                if(parts!=null&&parts.Prefix.Length>=32){
-                                    if(!schemaIndex.TryGetValue(parts.SchemaId,out int index)){index=outputSchemas.Count;outputSchemas.Add(parts.Prefix);schemaIndex.Add(parts.SchemaId,index);}
+                                if(parts!=null && parts.Prefix.Length>=32 && (schemaIndex.ContainsKey(parts.SchemaId) || (outputSchemas.Count<100_000 && parts.Prefix.Length<=32*1024*1024-schemaBytes))){
+                                    if(!schemaIndex.TryGetValue(parts.SchemaId,out int index)){index=outputSchemas.Count;outputSchemas.Add(parts.Prefix);schemaBytes+=parts.Prefix.Length;schemaIndex.Add(parts.SchemaId,index);}
                                     node["headerIndex"]=index;node["headerOffset"]=parts.Before.Length;node["rawColumns"]=Convert.ToBase64String([..parts.Before,..parts.Tail]);
                                 }else node["rawColumns"]=Convert.ToBase64String(person.RawColumns);
                             }
@@ -431,15 +436,16 @@ public sealed partial class Store
                     if(name==replacing&&payroll?.Deductions.Count>0)record["deductionCount"]=cutCounts.GetValueOrDefault(name);
                     Line(s,JsonSerializer.SerializeToElement(record));}});
                 if(refunds!=null){
-                    int history=0;bool draft=false;
+                    int history=0;long refundBytes=0;bool draft=false;
                     Entry("refunds.jsonl",s=>{
                         void WriteRefund(JsonElement row){
                             if(row.GetProperty("id").GetString()=="draft")draft=true;else history++;
-                            Line(s,row);
+                            refundBytes+=Line(s,row);
                         }
                         Records(source,"refunds.jsonl",row=>{if(!refunds.ContainsKey(row.GetProperty("id").GetString()!))WriteRefund(row);});
                         foreach(var (id,bytes) in refunds)if(bytes!=null)WriteRefund(JsonSerializer.SerializeToElement(new{id,contents=bytes}));
                     });
+                    expandedArchive|=history>10_000 || refundBytes>512L*1024*1024;
                     manifest["version"]=14;manifest["refundBatchCount"]=history;manifest["hasRefundDraft"]=draft;
                 }
                 changeManifest?.Invoke(manifest);
@@ -449,7 +455,10 @@ public sealed partial class Store
                     manifest["version"]=15;
                     manifest["salaryTrustEntries"]=ledger.Entries.Count;
                     if(ledger.Version==2)manifest["contentVersion"]=11;
-                    Entry(BackupReader.TrustFile,s=>s.Write(trust));
+                    if(trust.Length>64_000_000){
+                        settings[A.SalaryTrust.SettingsKey]=trust;
+                        Entry(BackupReader.TrustFile,_=>{});
+                    }else Entry(BackupReader.TrustFile,s=>s.Write(trust));
                 }
                 if(settings.TryGetValue(MonthlyApproval.Key,out var approvals)){
                     int count=MonthlyApproval.FromPlist(approvals).Count;
@@ -462,9 +471,12 @@ public sealed partial class Store
                 if(settings.ContainsKey(BankCsvLibrary.Key))manifest["contentVersion"]=13;
                 if(settings.ContainsKey(ContractSettlement.Key))manifest["contentVersion"]=14;
                 if(settings.ContainsKey(ContractArchive.Key))manifest["contentVersion"]=15;
+                manifest["months"]=JsonSerializer.SerializeToNode(months.Keys.OrderByDescending(Arabic.Period));
+                if(JsonSerializer.SerializeToUtf8Bytes(manifest,IosJson).Length>=990_000)expandedArchive=true;
+                if(expandedArchive || (int?)manifest["books"]>10_000)manifest["version"]=BackupSettings.Version;
                 var inline=BackupSettings.Write(settings,manifest,(name,data)=>Entry(name,s=>s.Write(data)));
                 Entry("settings.json",s=>s.Write(inline));
-                manifest["createdAt"]=NowIos;manifest["months"]=JsonSerializer.SerializeToNode(months.Keys.OrderByDescending(Arabic.Period));
+                manifest["createdAt"]=NowIos;
                 if(!copyDeductions)manifest["deductions"]=cutCounts.Values.Sum();
                 manifest["accounts"]??=0;manifest["books"]??=0;
                 manifest["supportingDigest"]=SupportingDigest(digests);

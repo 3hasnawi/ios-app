@@ -11,6 +11,7 @@ import (
 	bolt "go.etcd.io/bbolt"
 	"howett.net/plist"
 	"io"
+	"math"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -34,6 +35,19 @@ func check(ok bool, msg string) {
 	}
 }
 func un64(s string) []byte { b, e := b64.DecodeString(s); must(e); return b }
+
+// Inventory grows with the records that supply the month names and execution markers.
+func manifestBudget(z *zip.Reader) int64 {
+	limit := int64(1_000_000)
+	for _, f := range z.File {
+		if f.Name == "months.jsonl" || f.Name == "settings.json" || strings.HasPrefix(f.Name, "ledger-part-") {
+			limit += int64(min(f.UncompressedSize64, uint64((math.MaxInt64-1-limit)/64))) * 64
+		}
+	}
+	return limit
+}
+func ledgerIndexBudget(z *zip.Reader) int64 { return max(32_000_000, int64(len(z.File))*8192) }
+
 func readEntry(z *zip.Reader, name string, limit int64) []byte {
 	f, e := z.Open(name)
 	must(e)
@@ -153,7 +167,7 @@ func archiveIndex(i *index, path string) {
 	must(e)
 	defer z.Close()
 	var manifest Object
-	must(decode(readEntry(&z.Reader, "manifest.json", 1000000), &manifest))
+	must(decode(readEntry(&z.Reader, "manifest.json", manifestBudget(&z.Reader)), &manifest))
 	ver := number(manifest["version"])
 	check(ver >= 1 && (ver <= ledgerVersion && ver != 7), "Unsupported payroll archive")
 	w := &batchWriter{index: i}
@@ -235,7 +249,14 @@ func archiveIndex(i *index, path string) {
 			names[file.Name] = true
 		}
 		var books []Object
-		must(decode(readEntry(&z.Reader, "books/index.json", 10000000), &books))
+		count := number(manifest["books"])
+		check(count >= 0 && count <= len(z.File), "Invalid book count")
+		budget := int64(10_000_000)
+		if ver == ledgerVersion {
+			budget *= int64(max(1, count))
+		}
+		must(decode(readEntry(&z.Reader, "books/index.json", budget), &books))
+		check(len(books) == count, "Invalid book inventory")
 		for _, book := range books {
 			id := str(book, "id")
 			check(validID(id), "Invalid PDF id")
@@ -289,7 +310,7 @@ func archiveIndex(i *index, path string) {
 		count, _ := monthlyApprovalCount(settings)
 		check((ver != approvalVersion || count > 0) && ((manifest["approvalCount"] == nil && count == 0) || (manifest["approvalCount"] != nil && number(manifest["approvalCount"]) == count)), "Invalid monthly approval count")
 		_, embedded := settings[trustKey]
-		check(!embedded, "Unexpected embedded salary trust ledger")
+		check(!embedded || (ver == ledgerVersion && manifest["salaryTrustEntries"] != nil), "Unexpected embedded salary trust ledger")
 		hasTrust := false
 		for _, file := range z.File {
 			if file.Name == trustFile {
@@ -301,8 +322,13 @@ func archiveIndex(i *index, path string) {
 	}
 	if ver == 15 || (ver >= approvalVersion && manifest["salaryTrustEntries"] != nil) {
 		_, duplicate := settings[trustKey]
-		check(!duplicate, "Duplicate salary trust ledger")
-		settings[trustKey] = readEntry(&z.Reader, trustFile, 64_000_000)
+		data := readEntry(&z.Reader, trustFile, 64_000_000)
+		if duplicate {
+			check(ver == ledgerVersion && len(data) == 0, "Duplicate salary trust ledger")
+		} else {
+			check(len(data) > 0, "Missing salary trust ledger")
+			settings[trustKey] = data
+		}
 	}
 	for k, raw := range settings {
 		if deviceSettings[k] {

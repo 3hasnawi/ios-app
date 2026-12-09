@@ -25,6 +25,22 @@ public sealed record BackupDetails(long Total, DateTimeOffset? Created, DateTime
         using (var json = JsonDocument.Parse(stream))
             if (json.RootElement.TryGetProperty(SalaryTrust.SettingsKey, out var value))
                 trust = value.GetBytesFromBase64().LongLength;
+        if(zip.GetEntry(BackupReader.TrustFile)?.Length==0 && zip.GetEntry(BackupSettings.Index) is {} index){
+            using var partsStream=index.Open();
+            var parts=JsonSerializer.Deserialize<List<BackupSettings.Part>>(partsStream,new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+            for(int i=0;i<parts.Count;i++){
+                var part=parts[i];
+                if(part.Kind!="setting" || part.Key!=SalaryTrust.SettingsKey)continue;
+                trust=part.Size;
+                int chunks=1+(part.Size-1)/BackupSettings.Chunk;
+                if(part.Size<=0 || chunks>zip.Entries.Count)throw new InvalidDataException();
+                for(int j=0;j<chunks;j++){
+                    var member=zip.GetEntry(BackupSettings.Name(i,j))??throw new InvalidDataException();
+                    settings-=member.CompressedLength;
+                    storedTrust+=member.CompressedLength;
+                }
+            }
+        }
         using var manifestStream = zip.GetEntry("manifest.json")!.Open();
         using var manifest = JsonDocument.Parse(manifestStream);
         var created = manifest.RootElement.TryGetProperty("createdAt", out var date) && date.TryGetDouble(out var seconds)

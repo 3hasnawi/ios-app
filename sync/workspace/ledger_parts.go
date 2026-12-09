@@ -99,7 +99,15 @@ func writeLedgerParts(settings map[string][]byte, manifest Object, write func(st
 		remaining -= int64(len(settings[key]))
 		delete(settings, key)
 	}
-	if len(parts) > 0 {
+	if len(encode(settings)) > 64_000_000 {
+		for _, key := range keys {
+			if raw, ok := settings[key]; ok {
+				add("setting", key, raw)
+				delete(settings, key)
+			}
+		}
+	}
+	if len(parts) > 0 || number(manifest["version"]) == ledgerVersion {
 		manifest["version"] = ledgerVersion
 		write(ledgerIndex, encode(parts))
 	}
@@ -127,8 +135,10 @@ func readLedgerSettings(z *zip.Reader, manifest Object) map[string][]byte {
 		check(len(members) == 0, "Unexpected ledger file")
 		return settings
 	}
+	_, inlineTrust := settings[trustKey]
+	check(!inlineTrust, "Unexpected inline salary trust")
 	var parts []ledgerPart
-	must(decode(readEntry(z, ledgerIndex, 32_000_000), &parts))
+	must(decode(readEntry(z, ledgerIndex, ledgerIndexBudget(z)), &parts))
 	check(parts != nil, "Missing ledger index")
 	var settlements contractMonthMap
 	if raw, ok := settings[settlementKey]; ok {

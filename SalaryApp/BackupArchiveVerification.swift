@@ -50,12 +50,12 @@ nonisolated enum BackupArchiveVerification {
     /// نعيد فتح الناتج ونقارن محتوى كل جزء بالمصدر المستقل، بما فيه ملفات PDF وحركات البنك.
     static func verify(_ url: URL, source: URL, files: [String], manifest: BackupFormat.Manifest) throws {
         let archive = try Archive(url: url, accessMode: .read)
-        let entries = try CheckedArchive.Index(archive)
+        let entries = try CheckedArchive.Index(archive, backupURL: url)
         guard Set(entries.entries.map(\.path)) == Set(files) else { throw BackupError.notBackup }
         func archiveDigest(_ name: String) throws -> Data {
             guard let entry = entries[name] else { throw BackupError.notBackup }
             var hash = SHA256()
-            try CheckedArchive.consume(entry, from: archive, limit: manifest.entryLimit(name)) { hash.update(data: $0) }
+            try CheckedArchive.consume(entry, from: archive, limit: manifest.entryLimit(name, index: entries)) { hash.update(data: $0) }
             return Data(hash.finalize())
         }
         let separate = ["manifest.json", "employees.jsonl"]
@@ -99,7 +99,8 @@ nonisolated struct BackupSizes: Codable, Equatable {
         result.refunds = 0
         result.trustBeforeCompression = 0
         var remaining = UInt64(bytes)
-        for entry in try CheckedArchive.Index(archive).entries {
+        let index = try CheckedArchive.Index(archive, backupURL: file)
+        for entry in index.entries {
             guard entry.compressedSize <= remaining else { throw BackupError.notBackup }
             remaining -= entry.compressedSize
             let size = Int64(entry.compressedSize)
@@ -111,7 +112,7 @@ nonisolated struct BackupSizes: Codable, Equatable {
             case "accounts.jsonl": result.accounts = size
             case RefundBackup.file: result.refunds = size
             case "manifest.json":
-                let data = try CheckedArchive.data(entry, from: archive, limit: 1_000_000)
+                let data = try CheckedArchive.data(entry, from: archive, limit: index.manifestLimit)
                 result.createdAt = try JSONDecoder().decode(Header.self, from: data).createdAt
             case "settings.json":
                 result.settings = (result.settings ?? 0) + size
@@ -121,6 +122,21 @@ nonisolated struct BackupSizes: Codable, Equatable {
             case "staff.jsonl": result.staff += size
             case let path where path.hasPrefix("books/"): result.books += size
             default: break
+            }
+        }
+        if let marker = index[BackupFormat.trustFile], marker.uncompressedSize == 0, let entry = index[BackupLedgerPart.indexName] {
+            let data = try CheckedArchive.data(entry, from: archive, limit: index.ledgerIndexLimit)
+            let parts = try JSONDecoder().decode([BackupLedgerPart].self, from: data)
+            _ = try BackupLedgerPart.paths(parts, available: index.entries.count)
+            for (i, part) in parts.enumerated() where part.kind == "setting" && part.key == SalaryTrust.settingsKey {
+                var compressed: Int64 = 0
+                for j in 0..<part.count {
+                    guard let piece = index[part.name(i,j)] else { throw BackupError.notBackup }
+                    compressed += Int64(piece.compressedSize)
+                }
+                result.trust = (result.trust ?? 0) + compressed
+                result.settings = (result.settings ?? 0) - compressed
+                result.trustBeforeCompression = Int64(part.size)
             }
         }
         return result

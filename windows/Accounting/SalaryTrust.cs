@@ -22,7 +22,7 @@ public static class SalaryTrust
 
     public static void Validate(SalaryTrustLedger ledger)
     {
-        if (ledger.Version is not (1 or 2) || ledger.Entries is null || ledger.Entries.Count > 100_000) throw new InvalidDataException("دفتر الأمانات غير صالح أو من إصدار أحدث.");
+        if (ledger.Version is not (1 or 2) || ledger.Entries is null) throw new InvalidDataException("دفتر الأمانات غير صالح أو من إصدار أحدث.");
         var ids = new HashSet<Guid>(); var payments = new HashSet<Guid>(); var keys = new HashSet<string>(StringComparer.Ordinal);
         long total = 0;
         foreach (var e in ledger.Entries)

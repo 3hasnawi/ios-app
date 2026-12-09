@@ -41,6 +41,7 @@ import CoreGraphics
         func database() throws -> ModelContainer {
             try ModelContainer(for: schema, configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
         }
+        try verifyGrowingRefundHistory(at: root)
         if let input = ProcessInfo.processInfo.environment["PREFERENCES_FROM_WINDOWS"],
            let output = ProcessInfo.processInfo.environment["PREFERENCES_FOR_WINDOWS"] {
             let folder = try await Restore.extractForRestore(URL(fileURLWithPath: input))
@@ -511,6 +512,29 @@ import CoreGraphics
         precondition(retained == batchData)
         print("Refund draft and batch ZIP round-trip, repeat restore, legacy preservation and corruption rejection passed.")
         try stressHeaders(root: root)
+    }
+
+    static func verifyGrowingRefundHistory(at root: URL) throws {
+        let fm = FileManager.default
+        let temp = root.appendingPathComponent("growing-history")
+        defer { try? fm.removeItem(at: temp) }
+        let history = temp.appendingPathComponent("history")
+        try fm.createDirectory(at: history, withIntermediateDirectories: true)
+        let data = try JSONEncoder().encode(RefundSnapshot(source: "دفعة اختبار"))
+        let ids = (0..<10_001).map { _ in UUID().uuidString }
+        for id in ids { try data.write(to: history.appendingPathComponent(id + ".json")) }
+        let lines = temp.appendingPathComponent("records.jsonl")
+        let inventory = try RefundBackup.write(from: temp, to: lines)
+        precondition(inventory.count == ids.count && !inventory.draft)
+        let staged = try RefundBackup.prepare(from: lines, beside: history, count: ids.count, draft: false)
+        let restored = staged.appendingPathComponent("history")
+        let filenames = try fm.contentsOfDirectory(atPath: restored.path)
+        precondition(Set(filenames) == Set(ids.map { $0 + ".json" }))
+        for filename in filenames {
+            let contents = try Data(contentsOf: restored.appendingPathComponent(filename))
+            precondition(contents == data)
+        }
+        print("PASS 10,001 refund batches restored with all original identifiers and contents")
     }
 
     static func stressHeaders(root: URL) throws {

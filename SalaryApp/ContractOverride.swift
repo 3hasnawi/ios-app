@@ -25,7 +25,7 @@ nonisolated enum ContractOverrides {
     }
     static func decode(_ data: Data?) throws -> [String: ContractOverride] {
         guard let data else { return [:] }
-        guard !data.isEmpty, data.count <= 80_000,
+        guard !data.isEmpty,
               let entries = try? JSONDecoder().decode([String: ContractOverride].self, from: data),
               entries.allSatisfy({ !$0.key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.key.count <= 200 && $0.value.isValid }) else { throw Failure.invalid }
         return entries

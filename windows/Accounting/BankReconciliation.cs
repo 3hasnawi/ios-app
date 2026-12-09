@@ -164,7 +164,7 @@ public static class BankReconciliation
     public static byte[] LedgerPlist(IReadOnlyList<BankPeriod> periods, IEnumerable<MobileTaxMonth>? taxMonths=null)
     {
         foreach (var period in periods) _ = Calculate(period);
-        if (periods.Count > 5000 || periods.Select(p => p.Id).Distinct().Count() != periods.Count) throw Invalid("فترات المطابقة غير صالحة.");
+        if (periods.Select(p => p.Id).Distinct().Count() != periods.Count) throw Invalid("فترات المطابقة غير صالحة.");
         static JsonObject Base(string? extra) => extra is null ? new JsonObject() : JsonNode.Parse(extra)!.AsObject();
         var list = new JsonArray();
         foreach (var p in periods)
@@ -226,7 +226,6 @@ public static class BankReconciliation
                     Optional(item, "acceptedContractMissing")?.GetInt32(), Optional(item, "acceptedContractAmount")?.GetInt64(), movements,
                     Committee(item), Optional(item, "confirmedAt")?.GetDouble(), Unknown(item, PeriodKeys));
                 _ = Calculate(period); periods.Add(period);
-                if (periods.Count > 5000) throw Invalid("عدد فترات المطابقة يتجاوز الحد المدعوم.");
             }
             if (periods.Select(p => p.Id).Distinct().Count() != periods.Count) throw Invalid("تتكرر فترة في دفتر المطابقة.");
             return periods;

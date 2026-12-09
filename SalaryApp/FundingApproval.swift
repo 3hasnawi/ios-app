@@ -21,9 +21,9 @@ nonisolated enum FundingApproval {
     }
     static func decode(_ data: Data?) throws -> Ledger {
         guard let data else { return Ledger() }
-        guard !data.isEmpty, data.count <= 16_000_000,
+        guard !data.isEmpty,
               let ledger = try? JSONDecoder().decode(Ledger.self, from: data), ledger.version == 1,
-              ledger.records.count <= 5_000, Set(ledger.records.map(\.id)).count == ledger.records.count else { throw Failure.invalid }
+              Set(ledger.records.map(\.id)).count == ledger.records.count else { throw Failure.invalid }
         for record in ledger.records {
             let report = record.snapshot
             let numbers = report.rows.map(\.amount) + [report.bankTotal, report.total]

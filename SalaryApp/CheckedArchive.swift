@@ -17,14 +17,22 @@ nonisolated enum CheckedArchive {
     struct Index {
         private(set) var entries: [Entry] = []
         private var byPath: [String: Int] = [:]
-        init(_ archive: Archive) throws {
+        var manifestLimit: UInt64 = 1_000_000
+        var ledgerIndexLimit: UInt64 { max(32_000_000, UInt64(entries.count) * 8192) }
+        init(_ archive: Archive, backupURL: URL? = nil) throws {
+            let archiveBytes = try backupURL?.resourceValues(forKeys: [.fileSizeKey]).fileSize
+            let nameLimit = archiveBytes ?? 8 * 1024 * 1024
+            let countLimit = archiveBytes.map { $0 / 46 + 1 } ?? 65_536
             var pathBytes = 0
             for entry in archive {
                 try Task.checkCancellation()
                 let path = entry.path
                 let bytes = path.utf8.count
-                guard entries.count < 65_536, bytes <= 4096, pathBytes + bytes <= 8 * 1024 * 1024 else { throw Failure.tooLarge }
+                guard entries.count < countLimit, bytes <= 4096, bytes <= nameLimit - pathBytes else { throw Failure.tooLarge }
                 pathBytes += bytes
+                if path == "months.jsonl" || path == "settings.json" || path.hasPrefix("ledger-part-") {
+                    manifestLimit += min(entry.uncompressedSize, (UInt64.max - manifestLimit) / 64) * 64
+                }
                 guard byPath.updateValue(entries.count, forKey: path) == nil else { throw Failure.invalid }
                 entries.append(entry)
             }

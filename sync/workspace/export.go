@@ -27,12 +27,12 @@ func copyWorkspaceExport(src, dest string) {
 		delete(settings, key)
 	}
 	var manifest Object
-	must(decode(readEntry(&z.Reader, "manifest.json", 1_000_000), &manifest))
+	must(decode(readEntry(&z.Reader, "manifest.json", manifestBudget(&z.Reader)), &manifest))
 	renamed := map[string]string{}
 	changed := map[string][]byte{}
 	if number(manifest["version"]) == ledgerVersion {
 		var index []ledgerPart
-		must(decode(readEntry(&z.Reader, ledgerIndex, 32_000_000), &index))
+		must(decode(readEntry(&z.Reader, ledgerIndex, ledgerIndexBudget(&z.Reader)), &index))
 		kept := []ledgerPart{}
 		for i, p := range index {
 			check(p.Size > 0 && (p.Size-1)/ledgerChunk+1 <= len(z.File), "Invalid ledger part")

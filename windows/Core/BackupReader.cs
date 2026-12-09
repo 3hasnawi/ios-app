@@ -21,6 +21,7 @@ internal static class BackupReader
             if(entry!=null)throw Invalid();
             return embedded;
         }
+        if(version==BackupSettings.Version && entry?.Length==0 && embedded!=null)return embedded;
         if(embedded!=null || entry==null || entry.Length is <=0 or >64_000_000)throw Invalid();
         var bytes=new byte[checked((int)entry.Length)];
         using var stream=entry.Open();
@@ -44,7 +45,7 @@ internal static class BackupReader
     }
     private static byte[]? Data(JsonElement r,string key)=>r.TryGetProperty(key,out var v)&&v.ValueKind!=JsonValueKind.Null?v.GetBytesFromBase64():null;
     private static int Count(JsonElement r,string key)=>r.TryGetProperty(key,out var v)&&v.ValueKind!=JsonValueKind.Null?v.GetInt32():0;
-    private static JsonDocument Read(ZipArchiveEntry entry,int limit)
+    private static JsonDocument Read(ZipArchiveEntry entry,long limit)
     {
         if(entry.Length>limit)throw Invalid();
         using var stream=entry.Open();return JsonDocument.Parse(stream);
@@ -78,10 +79,12 @@ internal static class BackupReader
     internal static void Index(string path,SqliteConnection db,IProgress<string>? progress,CancellationToken token,bool localLedger=false,RetainedIndex? retained=null)
     {
         using var zip=ZipFile.OpenRead(path);
-        if(zip.Entries.Count>65536)throw Invalid();
         var entries=zip.Entries.ToDictionary(e=>e.FullName,StringComparer.Ordinal);
         ZipArchiveEntry Entry(string name)=>entries.GetValueOrDefault(name)??throw Invalid();
-        using var manifest=Read(Entry("manifest.json"),1_000_000);var m=manifest.RootElement;var version=Count(m,"version");
+        long manifestLimit=1_000_000;
+        foreach(var e in entries.Values.Where(e=>e.FullName is "months.jsonl" or "settings.json" || e.FullName.StartsWith(BackupSettings.Prefix,StringComparison.Ordinal)))
+            manifestLimit+=Math.Min(e.Length,(long.MaxValue-manifestLimit)/64)*64;
+        using var manifest=Read(Entry("manifest.json"),manifestLimit);var m=manifest.RootElement;var version=Count(m,"version");
         if(version>BackupSettings.Version)throw new InvalidDataException("النسخة من إصدار أحدث من التطبيق. حدّث التطبيق ثم أعد المحاولة.");
         if(version is <1 or 7)throw new InvalidDataException("صيغة النسخة غير مدعومة في هذه النسخة.");
         if(version>=12 && Count(m,"contentVersion") is not (5 or 6 or 8 or 9 or 10 or 11 or 12 or 13 or 14 or 15))throw Invalid();
@@ -89,8 +92,11 @@ internal static class BackupReader
             m.TryGetProperty("salaryTrustEntries",out _)!=entries.ContainsKey(TrustFile)))throw Invalid();
         if(version==BackupSettings.Version && m.TryGetProperty("salaryTrustEntries",out _)!=entries.ContainsKey(TrustFile))throw Invalid();
         RequireContents(m,localLedger && version>=15 && entries.ContainsKey(TrustFile));
+        int bookCount=Count(m,"books");
+        if(bookCount<0 || bookCount>entries.Count)throw Invalid();
+        long bookLimit=version>=BackupSettings.Version?Math.Max(1,bookCount)*10_000_000L:10_000_000;
         if(version>=3){
-            using var books=Read(Entry("books/index.json"),10_000_000);
+            using var books=Read(Entry("books/index.json"),bookLimit);
             if(books.RootElement.GetArrayLength()!=Count(m,"books"))throw Invalid();
             foreach(var book in books.RootElement.EnumerateArray())Entry("books/"+Guid.Parse(Text(book,"id")).ToString().ToUpperInvariant()+".pdf");
         }
@@ -216,7 +222,7 @@ internal static class BackupReader
             if(version>=15){
                 if(m.GetProperty("salaryTrustEntries").GetInt32()!=ledger.Entries.Count ||
                     (Count(m,"contentVersion")<12 && (ledger.Version==2)!=(Count(m,"contentVersion")==11)))throw Invalid();
-                using var bookIndex=Read(Entry("books/index.json"),10_000_000);
+                using var bookIndex=Read(Entry("books/index.json"),bookLimit);
                 var books=bookIndex.RootElement.Deserialize<List<SalaryDesktop.Core.ArchiveBook>>(new JsonSerializerOptions{PropertyNameCaseInsensitive=true})!;
                 SalaryDesktop.Core.SalaryTrust.ValidateBooks(ledger,books);
             }

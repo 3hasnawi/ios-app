@@ -53,7 +53,7 @@ nonisolated struct LeaveRegister: Codable, Sendable {
         return try decode(bytes).rows.count
     }
     func validate() throws {
-        guard version == 1, rows.count <= 100_000, Set(rows.map(\.id)).count == rows.count else { throw Failure.invalid }
+        guard version == 1, Set(rows.map(\.id)).count == rows.count else { throw Failure.invalid }
         for row in rows { try row.validate() }
     }
 }

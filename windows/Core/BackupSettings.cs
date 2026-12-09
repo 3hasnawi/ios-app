@@ -12,7 +12,7 @@ internal static class BackupSettings
     internal const string Prefix="ledger-part-", Index="ledger-parts.json";
     internal sealed record Part(string Kind,string Key,int Size);
     static readonly JsonSerializerOptions Json=new(JsonSerializerDefaults.Web){RespectRequiredConstructorParameters=true};
-    static string Name(int i,int j)=>FormattableString.Invariant($"{Prefix}{i}-{j}.bin");
+    internal static string Name(int i,int j)=>FormattableString.Invariant($"{Prefix}{i}-{j}.bin");
     static int Chunks(int bytes)=>1+(bytes-1)/Chunk;
     static byte[] Wrap<T>(T value)=>Store.Plist(new NSData(JsonSerializer.SerializeToUtf8Bytes(value,Json)));
     static InvalidDataException Invalid()=>new("فهرس ملفات الدفاتر أو أحد أجزائه غير صالح.");
@@ -62,7 +62,6 @@ internal static class BackupSettings
         }
         if(parts.Count>0 || (int?)manifest["version"]==Version){
             var index=JsonSerializer.SerializeToUtf8Bytes(parts,Json);
-            if(index.Length>32_000_000)throw Invalid();
             write(Index,index);
             manifest["version"]=Version;
         }
@@ -79,7 +78,8 @@ internal static class BackupSettings
         if(indexed!=(index!=null))throw Invalid();
         var members=zip.Entries.Where(e=>e.FullName.StartsWith(Prefix,StringComparison.Ordinal)).ToDictionary(e=>e.FullName,StringComparer.Ordinal);
         if(!indexed){if(members.Count!=0)throw Invalid();return settings;}
-        if(index!.Length>32_000_000)throw Invalid();
+        if(settings.ContainsKey(SalaryDesktop.Core.SalaryTrust.SettingsKey))throw Invalid();
+        if(index!.Length>32_000_000 && index.Length>Math.Max(1L,members.Count)*8192L)throw Invalid();
         using var indexStream=index.Open();
         var parts=JsonSerializer.Deserialize<List<Part>>(indexStream,Json)??throw Invalid();
         var settlements=new Dictionary<string,ContractSettlement>();

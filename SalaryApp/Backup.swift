@@ -76,14 +76,20 @@ nonisolated enum BackupFormat {
         var payrollDigest: Data? = nil
         var supportingDigest: Data? = nil
 
-        func entryLimit(_ path: String) -> UInt64 {
+        func entryLimit(_ path: String, index: CheckedArchive.Index) -> UInt64 {
+            func budget(_ count: UInt64, _ unit: UInt64) -> UInt64 {
+                let (size, overflow) = count.multipliedReportingOverflow(by: unit)
+                return overflow ? .max : size
+            }
             switch path {
             case let name where name.hasPrefix(BackupLedgerPart.prefix): return UInt64(BackupLedgerPart.chunk)
-            case BackupLedgerPart.indexName: return 32_000_000
-            case "manifest.json": return 1_000_000
-            case "refunds.jsonl": return 512 * 1024 * 1024
+            case BackupLedgerPart.indexName: return index.ledgerIndexLimit
+            case "manifest.json": return index.manifestLimit
+            case "refunds.jsonl":
+                if version >= BackupLedgerPart.version { return budget(UInt64(clamping: refundBatchCount ?? 0) + 1, UInt64(RefundBackup.rowLimit + 1)) }
+                return 512 * 1024 * 1024
             case "settings.json", BackupFormat.trustFile: return 64_000_000
-            case "books/index.json": return 9_999_999
+            case "books/index.json": return version >= BackupLedgerPart.version ? max(10_000_000, budget(UInt64(clamping: books ?? 0), 10_000_000)) : 10_000_000
             case "payroll-headers.json": return 48 * 1024 * 1024
             case let name where name.hasPrefix("books/"): return 60_000_000
             default: return .max
@@ -96,7 +102,7 @@ nonisolated enum BackupFormat {
             if version == BackupFormat.approvalVersion, (approvalCount ?? 0) <= 0 { throw BackupError.notBackup }
             if hasSeparateTrust, salaryTrustEntries == nil || (salaryTrustEntries ?? -1) < 0 { throw BackupError.notBackup }
             if version == 14 || (version >= 15 && refundBatchCount != nil) {
-                guard let refundBatchCount, (0...10_000).contains(refundBatchCount), hasRefundDraft != nil else { throw BackupError.notBackup }
+                guard let refundBatchCount, refundBatchCount >= 0, version >= BackupLedgerPart.version || refundBatchCount <= 10_000, hasRefundDraft != nil else { throw BackupError.notBackup }
             } else if refundBatchCount != nil || hasRefundDraft != nil { throw BackupError.notBackup }
             if version >= 12 {
                 guard [5, 6, 8, 9, 10, 11, 12, 13, 14, 15].contains(dataVersion), payrollDigest?.count == 32, supportingDigest?.count == 32 else { throw BackupError.notBackup }
@@ -291,24 +297,31 @@ actor BackupActor {
             _ = try ContractSettlement.decode(bytes)
         }
         let formatVersion = BackupFormat.exportVersion(for: settings)
-        try JSONEncoder().encode(payroll.headers).write(to: dir.appendingPathComponent(CompactPayrollBackup.schemaFile))
+        let headerEncoder = JSONEncoder()
+        headerEncoder.outputFormatting = [.withoutEscapingSlashes]
+        try headerEncoder.encode(payroll.headers).write(to: dir.appendingPathComponent(CompactPayrollBackup.schemaFile))
         let batchArchive = try ContractTransferArchive.fromSettings(settings)
         var archiveSettings = settings
-        if let trust = archiveSettings.removeValue(forKey: SalaryTrust.settingsKey) {
-            guard trust.count <= 64_000_000 else { throw CheckedArchive.Failure.tooLarge }
-            try trust.write(to: dir.appendingPathComponent(BackupFormat.trustFile))
+        if let trust = archiveSettings[SalaryTrust.settingsKey] {
+            // A zero-length marker means the verified ledger pieces hold the exact plist.
+            let separate = trust.count <= 64_000_000
+            if separate { archiveSettings.removeValue(forKey: SalaryTrust.settingsKey) }
+            try (separate ? trust : Data()).write(to: dir.appendingPathComponent(BackupFormat.trustFile))
         }
         let (parts,settingsFile) = try BackupLedgerPart.split(&archiveSettings) { name,data in try data.write(to:dir.appendingPathComponent(name)) }
-        if !parts.isEmpty { try JSONEncoder().encode(parts).write(to:dir.appendingPathComponent(BackupLedgerPart.indexName)) }
         try settingsFile.write(to: dir.appendingPathComponent("settings.json"))
-        guard books.count <= 10_000 else { throw CheckedArchive.Failure.tooLarge }
         let refunds = try RefundBackup.write(from: RefundStorage.local.root, to: dir.appendingPathComponent(RefundBackup.file))
         let includesRefunds = refunds.present
         let baseVersion = settings[ContractTransferArchive.key] == nil ? BackupFormat.version : 13
-        let supporting = BackupArchiveVerification.supportingPaths(bookIDs: books.map(\.id), refunds: includesRefunds, trust: trustCount != nil) + (parts.isEmpty ? [] : [BackupLedgerPart.indexName]) + (try BackupLedgerPart.paths(parts))
+        let bookBytes = try dir.appendingPathComponent("books/index.json").resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0
+        let refundBytes = try dir.appendingPathComponent(RefundBackup.file).resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0
+        let inventoryBytes = try JSONEncoder().encode([months.map(\.name), batchArchive.executionMarkers]).count
+        let expanded = inventoryBytes >= 990_000 || !parts.isEmpty || books.count > 10_000 || bookBytes >= 10_000_000 || refunds.count > 10_000 || refundBytes > 512 * 1024 * 1024
+        if expanded { try JSONEncoder().encode(parts).write(to:dir.appendingPathComponent(BackupLedgerPart.indexName)) }
+        let supporting = BackupArchiveVerification.supportingPaths(bookIDs: books.map(\.id), refunds: includesRefunds, trust: trustCount != nil) + (expanded ? [BackupLedgerPart.indexName] : []) + (try BackupLedgerPart.paths(parts, available: fm.contentsOfDirectory(atPath: dir.path).count))
         let approvalCount = try BackupFormat.archivedApprovalCount(settings)
         let ordinaryVersion = trustCount != nil ? 15 : (includesRefunds ? 14 : baseVersion)
-        let manifest = BackupFormat.Manifest(version: parts.isEmpty ? ((approvalCount ?? 0) > 0 ? BackupFormat.approvalVersion : ordinaryVersion) : BackupLedgerPart.version, createdAt: .now,
+        let manifest = BackupFormat.Manifest(version: expanded ? BackupLedgerPart.version : ((approvalCount ?? 0) > 0 ? BackupFormat.approvalVersion : ordinaryVersion), createdAt: .now,
                                              months: months.sorted { $0.sortKey > $1.sortKey }.map(\.name),
                                              employees: employeeCount, deductions: deductionCount, staff: staffCount,
                                              accounts: accounts.count, books: books.count, approvalCount: approvalCount, taxDepositMonths: try BankBackupContents(settings: settings).taxMonths, hasAccountZeroForm: settings[AccountZeroForm.key].map { _ in true }, csvBatchCount: try BankCSVLibrary.backupCount(settings), leavePayments: try LeaveRegister.backupCount(settings), salaryTrustEntries: trustCount,
@@ -378,7 +391,7 @@ actor BackupActor {
         }
         if manifest.version >= 12 {
             let archivedBooks = try OfficialBookFiles.read(in: folder.appendingPathComponent("books"))
-            let paths = BackupArchiveVerification.supportingPaths(bookIDs: archivedBooks.map(\.id), refunds: manifest.refundBatchCount != nil, trust: manifest.hasSeparateTrust) + (manifest.version == BackupLedgerPart.version ? [BackupLedgerPart.indexName] : []) + (try BackupLedgerPart.paths(BackupLedgerPart.index(in:folder,version:manifest.version) ?? []))
+            let paths = BackupArchiveVerification.supportingPaths(bookIDs: archivedBooks.map(\.id), refunds: manifest.refundBatchCount != nil, trust: manifest.hasSeparateTrust) + (manifest.version == BackupLedgerPart.version ? [BackupLedgerPart.indexName] : []) + (try BackupLedgerPart.paths(BackupLedgerPart.index(in:folder,version:manifest.version) ?? [], available: FileManager.default.contentsOfDirectory(atPath: folder.path).count))
             guard try BackupArchiveVerification.supportingDigest(in: folder, paths: paths) == manifest.supportingDigest else {
                 throw BackupError.notBackup
             }
@@ -398,10 +411,15 @@ actor BackupActor {
               staff.count == manifest.staff, manifest.version < 2 || manifest.accounts != nil,
               accounts.count == (manifest.accounts ?? 0) else { throw BackupError.notBackup }
         var settings = try BackupLedgerPart.read(from:folder,version:manifest.version)
-        if manifest.version >= 15, settings[SalaryTrust.settingsKey] != nil { throw BackupError.notBackup }
         if manifest.hasSeparateTrust {
-            settings[SalaryTrust.settingsKey] = try Data(contentsOf: folder.appendingPathComponent(BackupFormat.trustFile))
-        }
+            let trust = try Data(contentsOf:folder.appendingPathComponent(BackupFormat.trustFile))
+            if manifest.version >= BackupLedgerPart.version && trust.isEmpty {
+                guard settings[SalaryTrust.settingsKey] != nil else { throw BackupError.notBackup }
+            } else {
+                guard settings[SalaryTrust.settingsKey] == nil else { throw BackupError.notBackup }
+                settings[SalaryTrust.settingsKey] = trust
+            }
+        } else if manifest.version >= 15, settings[SalaryTrust.settingsKey] != nil { throw BackupError.notBackup }
         if let encoded = settings[ContractArchive.key] {
             guard let bytes = try PropertyListSerialization.propertyList(from:encoded,format:nil) as? Data else { throw BackupError.notBackup }
             _ = try ContractArchive.decode(bytes)
@@ -882,9 +900,9 @@ final class BackupManager {
         // حجم iCloud قد يكون صفراً لملف لم يُنزّل؛ لا نعتبر ذلك إذناً بمحو النسخة.
         if (attributes[.size] as? NSNumber)?.intValue == 0 { throw BackupError.unavailableArchive }
         let archive = try Archive(url: file, accessMode: .read)
-        let entries = try CheckedArchive.Index(archive)
+        let entries = try CheckedArchive.Index(archive, backupURL: file)
         guard let entry = entries["manifest.json"] else { throw BackupError.notBackup }
-        let data = try CheckedArchive.data(entry, from: archive, limit: 1_000_000)
+        let data = try CheckedArchive.data(entry, from: archive, limit: entries.manifestLimit)
         let previous = try JSONDecoder().decode(BackupFormat.Manifest.self, from: data)
         try previous.validateFormat()
         try checkMissingData(current, previous: previous)
@@ -1139,9 +1157,9 @@ final class BackupManager {
             var extracted = false
             defer { if !extracted { try? FileManager.default.removeItem(at: dir) } }
             guard let archive = try? Archive(url: url, accessMode: .read) else { throw BackupError.notBackup }
-            let entries = try CheckedArchive.Index(archive)
+            let entries = try CheckedArchive.Index(archive, backupURL: url)
             guard let metadata = entries["manifest.json"] else { throw BackupError.notBackup }
-            let data = try CheckedArchive.data(metadata, from: archive, limit: 1_000_000)
+            let data = try CheckedArchive.data(metadata, from: archive, limit: entries.manifestLimit)
             let manifest = try JSONDecoder().decode(BackupFormat.Manifest.self, from: data)
             try manifest.validateFormat()
             guard manifest.hasData else { throw BackupError.emptyRestore }
@@ -1156,23 +1174,23 @@ final class BackupManager {
             let index = entries[BackupLedgerPart.indexName]
             guard (index != nil) == (manifest.version == BackupLedgerPart.version) else { throw BackupError.notBackup }
             if let index {
-                try CheckedArchive.write(index,from:archive,to:dir.appendingPathComponent(BackupLedgerPart.indexName),limit:manifest.entryLimit(BackupLedgerPart.indexName))
+                try CheckedArchive.write(index,from:archive,to:dir.appendingPathComponent(BackupLedgerPart.indexName),limit:manifest.entryLimit(BackupLedgerPart.indexName, index: entries))
             }
-            let pieces = try BackupLedgerPart.paths(BackupLedgerPart.index(in:dir,version:manifest.version) ?? [])
+            let pieces = try BackupLedgerPart.paths(BackupLedgerPart.index(in:dir,version:manifest.version) ?? [], available: entries.entries.count)
             guard Set(pieces) == Set(entries.entries.map(\.path).filter { $0.hasPrefix(BackupLedgerPart.prefix) }) else { throw BackupError.notBackup }
             required += pieces
             for name in required {
                 guard let entry = entries[name] else { throw BackupError.notBackup }
                 try CheckedArchive.write(entry, from: archive, to: dir.appendingPathComponent(name),
-                                         limit: manifest.entryLimit(name))
+                                         limit: manifest.entryLimit(name, index: entries))
             }
             if manifest.version >= 3 {
-                guard let expected = manifest.books, expected >= 0 && expected <= 10_000,
+                guard let expected = manifest.books, expected >= 0 && expected <= entries.entries.count, manifest.version >= BackupLedgerPart.version || expected <= 10_000,
                       let index = entries["books/index.json"], index.type == .file,
-                      index.uncompressedSize < 10_000_000 else { throw BackupError.notBackup }
+                      index.uncompressedSize <= manifest.entryLimit("books/index.json", index: entries) else { throw BackupError.notBackup }
                 let booksDir = dir.appendingPathComponent("books", isDirectory: true)
                 try FileManager.default.createDirectory(at: booksDir, withIntermediateDirectories: true)
-                try CheckedArchive.write(index, from: archive, to: booksDir.appendingPathComponent("index.json"), limit: 10_000_000)
+                try CheckedArchive.write(index, from: archive, to: booksDir.appendingPathComponent("index.json"), limit: manifest.entryLimit("books/index.json", index: entries))
                 let books = try OfficialBookFiles.read(in: booksDir)
                 guard books.count == expected, Set(books.map(\.id)).count == expected else { throw BackupError.notBackup }
                 for book in books {

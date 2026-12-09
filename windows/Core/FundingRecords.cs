@@ -52,9 +52,9 @@ public sealed partial class Store
     const string FundingKey="fundingExpenseApprovalsV1";
     static JsonObject FundingLedger(A.BackupSnapshot s){
         if(!s.SettingsPlists.TryGetValue(FundingKey,out var bytes))return new(){["version"]=1,["records"]=new JsonArray()};
-        var raw=PlistData.Unwrap(bytes);if(raw.Length>16000000)throw new InvalidDataException("سجل الاعتمادات أكبر من الحد المدعوم.");
+        var raw=PlistData.Unwrap(bytes);
         var root=JsonNode.Parse(raw)!.AsObject();
-        if((int?)root["version"]!=1||root["records"] is not JsonArray rows||rows.Count>5000)throw new InvalidDataException("سجل الاعتمادات غير صالح.");
+        if((int?)root["version"]!=1||root["records"] is not JsonArray rows)throw new InvalidDataException("سجل الاعتمادات غير صالح.");
         var records=rows.Deserialize<List<FundingRecord>>(IosJson)!;
         if(records.Select(r=>r.Id).Distinct().Count()!=records.Count)throw new InvalidDataException("تكرار معرّف اعتماد المصروفات.");
         foreach(var r in records){
@@ -88,12 +88,11 @@ public sealed partial class Store
             current["revokedAt"]=NowIos;
         }else{
             var snap=WorkReports.FundingData(s,month);var revision=FundingRevision(s,month);
-            if(records.Count>=5000)throw new InvalidDataException("بلغ سجل الاعتمادات الحد المدعوم.");
             var record=new FundingRecord(Guid.NewGuid(),NowIos,snap,revision,A.ReportSheet.HeaderFor(s));
             if(current!=null&&current["revokedAt"]==null&&JsonNode.DeepEquals(current["snapshot"],JsonSerializer.SerializeToNode(snap,IosJson))&&(string?)current["sourceRevision"]==revision&&(string?)current["header"]==record.Header)throw new InvalidDataException("الكشف الحالي معتمد بالفعل.");
             records.Add(JsonSerializer.SerializeToNode(record,IosJson));
         }
-        var data=JsonSerializer.SerializeToUtf8Bytes(ledger);if(data.Length>16000000)throw new InvalidDataException("سجل الاعتمادات أكبر من الحد المدعوم.");
+        var data=JsonSerializer.SerializeToUtf8Bytes(ledger);
         SaveUnindexedSettings(s,new Dictionary<string,byte[]>{{FundingKey,Plist(new NSData(data))}},m=>m["contentVersion"]=Math.Max(8,(int?)m["contentVersion"]??5));
     }
 }

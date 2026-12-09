@@ -136,7 +136,7 @@ func needsContractMerge(base, candidate string) bool {
 		must(e)
 		defer z.Close()
 		var manifest Object
-		must(decode(readEntry(&z.Reader, "manifest.json", 1_000_000), &manifest))
+		must(decode(readEntry(&z.Reader, "manifest.json", manifestBudget(&z.Reader)), &manifest))
 		settings := readLedgerSettings(&z.Reader, manifest)
 		return settings[contractKey]
 	}

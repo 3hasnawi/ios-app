@@ -136,7 +136,7 @@ nonisolated enum SalaryTrust {
         return actual.year == y && actual.month == m && actual.day == d
     }
     static func validate(_ ledger: Ledger) throws {
-        guard (1...2).contains(ledger.version), ledger.entries.count <= 100_000 else { throw invalid(tr("دفتر الأمانات غير صالح أو من إصدار أحدث.", "The trust ledger is invalid or from a newer version.")) }
+        guard (1...2).contains(ledger.version) else { throw invalid(tr("دفتر الأمانات غير صالح أو من إصدار أحدث.", "The trust ledger is invalid or from a newer version.")) }
         var ids = Set<String>(), keys = Set<String>(), payments = Set<String>()
         var total: Int64 = 0
         for e in ledger.entries {

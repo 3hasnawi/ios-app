@@ -34,7 +34,7 @@ public sealed record LeaveRegister(int Version,List<LeavePayment> Rows)
     }
     public void Validate()
     {
-        if(Version!=1 || Rows==null || Rows.Count>100000 || Rows.Any(r=>r==null || string.IsNullOrWhiteSpace(r.Id) ||
+        if(Version!=1 || Rows==null || Rows.Any(r=>r==null || string.IsNullOrWhiteSpace(r.Id) ||
             string.IsNullOrWhiteSpace(r.Name) || string.IsNullOrWhiteSpace(r.Month) || r.Note==null || r.Rank==null ||
             r.Year is <1900 or >2200 || r.Amount is <=0 or >999999999999999) || Rows.DistinctBy(r=>r.Id).Count()!=Rows.Count)
             throw new InvalidDataException("كشف الإجازات المتراكمة غير صالح.");

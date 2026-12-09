@@ -57,10 +57,11 @@ func render(i *index, path string) {
 		digests[name] = h.Sum(nil)
 	}
 	output := func(name string, v any) { entry(name, func(w io.Writer) { _, e := w.Write(encode(v)); must(e) }) }
-	line := func(w io.Writer, v any) { _, e := w.Write(append(encode(v), '\n')); must(e) }
+	line := func(w io.Writer, v any) int { n, e := w.Write(append(encode(v), '\n')); must(e); return n }
 	man := Object{"version": 14, "contentVersion": 5, "createdAt": float64(time.Now().UnixMilli())/1000 - 978307200, "hasRefundDraft": false, "refundBatchCount": 0}
 	schemas := []string{}
 	schemaIds := map[string]int{}
+	schemaBytes := 0
 	pay := sha256.New()
 	counts := map[string]map[string]int{"employees": {}, "deductions": {}}
 	type stat struct {
@@ -116,16 +117,27 @@ func render(i *index, path string) {
 								check(schema != nil, "Missing payroll schema")
 								header := string(schema)
 								idx, ok := schemaIds[header]
-								if !ok {
+								h := un64(header)
+								if !ok && len(schemas) < 100_000 && len(h) <= 32*1024*1024-schemaBytes {
+									ok = true
+									schemaBytes += len(h)
 									idx = len(schemas)
 									schemaIds[header] = idx
 									schemas = append(schemas, header)
 								}
-								m["headerIndex"] = idx
 								delete(m, "syncHeader")
 								offset := number(m["headerOffset"])
 								check(offset >= 0 && offset <= len(data), "Invalid payroll offset")
-								h := un64(header)
+								if ok {
+									m["headerIndex"] = idx
+								} else {
+									full := make([]byte, 0, len(data)+len(h))
+									full = append(full, data[:offset]...)
+									full = append(full, h...)
+									full = append(full, data[offset:]...)
+									m["rawColumns"] = full
+									delete(m, "headerOffset")
+								}
 								integer(pay, uint64(len(data)+len(h)))
 								pay.Write(data[:offset])
 								pay.Write(h)
@@ -179,10 +191,12 @@ func render(i *index, path string) {
 		entry("books/"+p[1]+".pdf", func(w io.Writer) { _, e := w.Write(pdf); must(e) })
 	})
 	man["books"] = len(books)
-	output("books/index.json", books)
+	bookData := encode(books)
+	entry("books/index.json", func(w io.Writer) { _, e := w.Write(bookData); must(e) })
+	var refundBytes int64
 	entry("refunds.jsonl", func(w io.Writer) {
 		iterate(tx, "refund", func(p []string, b []byte) {
-			line(w, Object{"id": p[1], "contents": b})
+			refundBytes += int64(line(w, Object{"id": p[1], "contents": b}))
 			if p[1] == "draft" {
 				man["hasRefundDraft"] = true
 			} else {
@@ -211,8 +225,12 @@ func render(i *index, path string) {
 	if raw, present := settings[trustKey]; present {
 		man["version"] = 15
 		man["salaryTrustEntries"] = 0
-		entry(trustFile, func(w io.Writer) { _, err := w.Write(raw); must(err) })
-		delete(settings, trustKey)
+		if len(raw) > 64_000_000 {
+			entry(trustFile, func(io.Writer) {})
+		} else {
+			entry(trustFile, func(w io.Writer) { _, err := w.Write(raw); must(err) })
+			delete(settings, trustKey)
+		}
 	}
 	for _, x := range []struct {
 		k string
@@ -289,6 +307,9 @@ func render(i *index, path string) {
 		}
 	}
 	check(hasContracts || hasSettlements || hasForm || hasCSV || approvalCount+leaveCount+taxMonths+len(months)+len(books)+man["accounts"].(int)+man["staff"].(int)+man["refundBatchCount"].(int)+len(contracts)+len(array(decoded[trustKey]["entries"])) > 0 || man["hasRefundDraft"] == true, "Empty workspace requires explicit recovery")
+	if len(books) > 10_000 || len(bookData) >= 10_000_000 || man["refundBatchCount"].(int) > 10_000 || refundBytes > 512<<20 || len(encode(man)) >= 990_000 {
+		man["version"] = ledgerVersion
+	}
 	writeLedgerParts(settings, man, func(name string, data []byte) { entry(name, func(w io.Writer) { _, err := w.Write(data); must(err) }) })
 	output("settings.json", settings)
 	delete(digests, "employees.jsonl")

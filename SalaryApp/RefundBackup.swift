@@ -5,8 +5,6 @@ nonisolated enum RefundBackup {
     static let file = "refunds.jsonl"
     static let lock = NSLock()
     static let rowLimit = 32 * 1024 * 1024
-    static let totalLimit = 512 * 1024 * 1024
-    static let historyLimit = 10_000
     private struct Record: Codable { let id: String; let contents: Data }
 
     private static func validID(_ id: String) -> Bool {
@@ -18,7 +16,6 @@ nonisolated enum RefundBackup {
         let history = root.appendingPathComponent("history")
         do {
             let files = try FileManager.default.contentsOfDirectory(at: history, includingPropertiesForKeys: nil).filter { $0.pathExtension == "json" }
-            guard files.count <= historyLimit else { throw CocoaError(.fileReadTooLarge) }
             return files
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile { return [] }
     }
@@ -41,15 +38,12 @@ nonisolated enum RefundBackup {
             defer { try? handle.close() }
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.withoutEscapingSlashes]
-            var bytes = 0
             func append(_ id: String, contents: Data) throws {
                 _ = try JSONDecoder().decode(RefundSnapshot.self, from: contents)
                 var line = try encoder.encode(Record(id: id, contents: contents))
                 guard line.count <= rowLimit else { throw CocoaError(.fileReadTooLarge) }
                 line.append(10)
-                guard line.count <= totalLimit - bytes else { throw CocoaError(.fileReadTooLarge) }
                 try handle.write(contentsOf: line)
-                bytes += line.count
             }
             let draft: Data?
             do { draft = try BoundedFile.read(root.appendingPathComponent("draft.json"), limit: rowLimit) }
