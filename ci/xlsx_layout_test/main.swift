@@ -150,3 +150,22 @@ try XLSXWriter.validate(stoppedSheet)
 precondition(stoppedSheet.workbookNumbers[4] == [400] && stoppedSheet.workbookNumbers[5] == [0])
 precondition(stoppedSheet.rows[0][3] == "001" && stoppedSheet.amounts == [-400])
 precondition(XLSXWriter.worksheet(stoppedSheet).contains("s=\"28\"><v>400</v>"))
+
+// The roster uses independent Excel widths per month; only wrapped text should grow a row.
+let rosterHeadings = ["ت","الرتبة","الاسم الكامل","الراتب الاسمي","مبلغ ١٢٪","مبلغ ٥٪","مبلغ ١٧٪"]
+let rosterColumns = rosterHeadings.enumerated().map { ReportSheet.Column(title:$0.element,width:14,kind:$0.offset == 0 ? .serial : .text) }
+let rosterRows = [["1","عقود","اسم تجريبي","500,000","60,000","25,000","85,000"],
+                  ["2","عقود",String(repeating:"اسم طويل تجريبي ",count:12),"10,500,000.75","1,260,000.09","525,000","1,785,000.09"]]
+let roster = ReportSheet(header:"تجربة",title:"ضمان العقود",columns:rosterColumns,rows:rosterRows,amounts:[0,0],
+                         showTotal:false,auditLayout:true,deductionList:true,workbookNumbers:[6:[85000,1785000.09]],contractRoster:true)
+try XLSXWriter.validate(roster)
+let rosterXML = try XMLDocument(xmlString:XLSXWriter.worksheet(roster),options:[])
+func metric(_ xpath:String) throws -> Double {
+    let matches=try rosterXML.nodes(forXPath:xpath)
+    return Double(matches.first?.stringValue ?? "") ?? -1
+}
+let shortRow=try metric("//*[local-name()='row'][@r='4']/@ht")
+let longRow=try metric("//*[local-name()='row'][@r='5']/@ht")
+let nameWidth=try metric("//*[local-name()='col'][@min='3']/@width")
+let rankWidth=try metric("//*[local-name()='col'][@min='2']/@width")
+precondition(shortRow >= 16 && longRow > shortRow && nameWidth == 48 && rankWidth < nameWidth)

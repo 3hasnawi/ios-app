@@ -35,6 +35,7 @@ nonisolated struct ReportSheet: Sendable {
     /// Numeric source for additional currency columns displayed as formatted text in a PDF.
     var workbookNumbers: [Int: [Double?]] = [:]
     var wholeDinarWorkbookNumbers = false
+    var contractRoster = false
     var total: Double { amounts.reduce(0, +) }
     var amountColumn: Int { columns.firstIndex { $0.kind == .amount } ?? 0 }
     /// A4 بالعرض إذا كان مجموع عرض الأعمدة أكبر مما تتسعه الصفحة بالطول.
@@ -64,7 +65,7 @@ nonisolated struct ReportSheet: Sendable {
             let width = min(48, max(Double(column.title.count) + 2, Double(longest) * factor + padding, column.kind == .serial ? 5 : 8))
             return Column(title: column.title, width: width.rounded(deductionList ? .up : .toNearestOrAwayFromZero), kind: column.kind)
         }
-        return ReportSheet(header: header, title: title, columns: fittedColumns, rows: rows, amounts: amounts, showTotal: showTotal, entityDeduction: entityDeduction, fitMonthlyTrustRows: fitMonthlyTrustRows, auditLayout: auditLayout, deductionList: deductionList, highlightLastRow: highlightLastRow, executionHeading: executionHeading, workbookNumbers: workbookNumbers, wholeDinarWorkbookNumbers: wholeDinarWorkbookNumbers)
+        return ReportSheet(header: header, title: title, columns: fittedColumns, rows: rows, amounts: amounts, showTotal: showTotal, entityDeduction: entityDeduction, fitMonthlyTrustRows: fitMonthlyTrustRows, auditLayout: auditLayout, deductionList: deductionList, highlightLastRow: highlightLastRow, executionHeading: executionHeading, workbookNumbers: workbookNumbers, wholeDinarWorkbookNumbers: wholeDinarWorkbookNumbers, contractRoster: contractRoster)
     }
 
     /// "ايلول 2026" ← "ايلول ٢٠٢٦" كما في النموذج.
@@ -151,6 +152,9 @@ nonisolated enum XLSXWriter {
     /// لا ننشئ مصنفاً مبتوراً أو أرقاماً لا يمكن لـ Excel تمثيلها بالدقة المعتادة.
     static func validate(_ sheet: ReportSheet) throws {
         let limit = 999_999_999_999_999.0
+        guard !sheet.contractRoster || (sheet.columns.count == 7 && sheet.rows.allSatisfy({ $0.count == 7 })) else {
+            throw NSError(domain:"XLSXWriter",code:1,userInfo:[NSLocalizedDescriptionKey:tr("أعمدة كشف العقود غير مكتملة.","Incomplete contract roster columns.")])
+        }
         let outputColumns = workbookColumns(sheet)
         let validExtraColumns = sheet.workbookNumbers.allSatisfy { column, values in
             sheet.columns.indices.contains(column) && values.count == sheet.rows.count &&
@@ -162,7 +166,7 @@ nonisolated enum XLSXWriter {
               sheet.columns.allSatisfy({ $0.width.isFinite && $0.width > 0 }),
               sheet.amounts.allSatisfy({ $0.isFinite && abs($0) <= limit }),
               (!sheet.showTotal && !sheet.workbookNumbers.isEmpty) || (sheet.total.isFinite && abs(sheet.total) <= limit && sheet.amounts.reduce(0, { $0 + abs($1) }) <= limit),
-              sheet.rows.allSatisfy({ row in row.allSatisfy({ $0.utf16.count <= 32_767 }) && rowHeight(row, columns: outputColumns, compact: sheet.deductionList, executionList: sheet.executionHeading != nil) <= 409 }) else {
+              sheet.rows.allSatisfy({ row in row.allSatisfy({ $0.utf16.count <= 32_767 }) && rowHeight(row, columns: outputColumns, compact: sheet.deductionList, executionList: sheet.executionHeading != nil, contractRoster: sheet.contractRoster) <= 409 }) else {
             throw NSError(domain: "XLSXWriter", code: 1, userInfo: [NSLocalizedDescriptionKey: tr("تعذّر إنشاء Excel كاملاً: راجع المبالغ أو طول أحد الصفوف قبل التصدير.", "Could not create a complete Excel report. Check amounts and row lengths before exporting.")])
         }
     }
@@ -277,7 +281,16 @@ nonisolated enum XLSXWriter {
         return String(value)
     }
 
-    static func rowHeight(_ row: [String], columns: [ReportSheet.Column], compact: Bool = false, executionList: Bool = false) -> Int {
+    static func rowHeight(_ row: [String], columns: [ReportSheet.Column], compact: Bool = false, executionList: Bool = false, contractRoster: Bool = false) -> Int {
+        if contractRoster {
+            let font=ReportFont.bold(11.5)
+            let height=(1...2).map { c in
+                let width=max(1,(columns[c].width-1)*5.25)
+                return (row[c] as NSString).boundingRect(with: CGSize(width:width,height:CGFloat.greatestFiniteMagnitude),
+                    options:[.usesLineFragmentOrigin,.usesFontLeading],attributes:[.font:font],context:nil).height
+            }.max() ?? 0
+            return max(18,Int(ceil(height))+4)
+        }
         let lineCount = columns.enumerated().filter { $0.element.kind == .text }.map { index, column in
             let width = max(1, column.width - (executionList ? 2 : 5))
             return row[index].split(separator: "\n", omittingEmptySubsequences: false).reduce(0) { count, part in
@@ -289,6 +302,22 @@ nonisolated enum XLSXWriter {
     }
 
     private static func workbookColumns(_ sheet: ReportSheet) -> [ReportSheet.Column] {
+        if sheet.contractRoster {
+            let attributes: [NSAttributedString.Key:Any] = [.font:ReportFont.bold(11.5)]
+            var measured=[String:Double]()
+            func width(_ value:String) -> Double {
+                if let cached=measured[value] { return cached }
+                let points=(value as NSString).size(withAttributes:attributes).width
+                let units=ceil(points/5.25)+2
+                measured[value]=units
+                return units
+            }
+            return sheet.columns.enumerated().map { c,column in
+                let needed=sheet.rows.reduce(width(column.title)) { max($0,width($1[c])) }
+                let limit = c == 2 ? 48.0 : c == 1 ? 22.0 : 255.0
+                return .init(title:column.title,width:min(needed,limit),kind:column.kind)
+            }
+        }
         guard sheet.executionHeading != nil else { return sheet.columns }
         var widths: [Double]
         switch sheet.columns.count {
@@ -381,7 +410,7 @@ nonisolated enum XLSXWriter {
                     cells += textCell(ref, values[c], style: style)
                 }
             }
-            let height = rowHeight(values, columns: columns, compact: sheet.deductionList, executionList: execution != nil)
+            let height = rowHeight(values, columns: columns, compact: sheet.deductionList, executionList: execution != nil, contractRoster: sheet.contractRoster)
             rows += "<row r=\"\(r)\" ht=\"\(height)\" customHeight=\"1\">\(cells)</row>"
         }
         // سطر المجموع: "المجموع" في الأعمدة قبل المبلغ، والمبلغ بمعادلة SUM.

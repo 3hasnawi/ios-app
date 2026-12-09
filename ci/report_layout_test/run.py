@@ -51,6 +51,7 @@ struct ReportSheet {
     var executionHeading: (title: String, month: String, count: Int)?
     var workbookNumbers: [Int: [Double?]] = [:]
     var wholeDinarWorkbookNumbers = false
+    var contractRoster = false
     var total: Double { amounts.reduce(0, +) }
     var amountColumn: Int { columns.firstIndex { $0.kind == .amount } ?? 0 }
     var landscape: Bool { !entityDeduction && columns.reduce(0) { $0 + $1.width } > 96 }

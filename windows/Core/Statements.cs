@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Text;
 using ClosedXML.Excel;
+using SixLabors.Fonts;
 
 namespace AnbarPayroll;
 
@@ -213,6 +214,41 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
         }
         return b.Append("</html>").ToString();
     }
+    // Measure in points. At 96 DPI one standard Excel column unit is about 5.25 pt.
+    static void FitContractWorkbook(IXLWorksheet sheet,Sheet roster,int headingRow)
+    {
+        if(!SystemFonts.TryGet("Arial",out var family) && !SystemFonts.TryGet("DejaVu Sans",out family))
+            family=SystemFonts.Families.First();
+        const double unit=5.25;
+        var heading=new TextOptions(family.CreateFont(11.5f,FontStyle.Bold)){Dpi=72};
+        var data=new TextOptions(family.CreateFont(10.5f,FontStyle.Bold)){Dpi=72};
+        var widths=roster.Columns.Select(title=>(double)TextMeasurer.MeasureAdvance(title,heading).Width).ToArray();
+        var measured=new Dictionary<string,float>(StringComparer.Ordinal);
+        foreach(var values in roster.Rows){
+            for(int c=0;c<widths.Length;c++){
+                string text=values[c] is decimal amount?Arabic.Money(amount):Convert.ToString(values[c],CultureInfo.InvariantCulture)??"";
+                if(!measured.TryGetValue(text,out var width)){
+                    width=TextMeasurer.MeasureAdvance(text,data).Width;
+                    measured.Add(text,width);
+                }
+                widths[c]=Math.Max(widths[c],width);
+            }
+        }
+        for(int c=0;c<widths.Length;c++){
+            double units=Math.Ceiling(widths[c]/unit)+2;
+            sheet.Column(c+1).Width=c switch {1=>Math.Min(22,units),2=>Math.Min(48,units),_=>units};
+        }
+        var rank=new TextOptions(data){WrappingLength=(float)((sheet.Column(2).Width-1)*unit),WordBreaking=WordBreaking.BreakWord};
+        var name=new TextOptions(data){WrappingLength=(float)((sheet.Column(3).Width-1)*unit),WordBreaking=WordBreaking.BreakWord};
+        for(int i=0;i<roster.Rows.Count;i++){
+            var values=roster.Rows[i];
+            int lines=Math.Max(TextMeasurer.CountLines(values[1]?.ToString()??"",rank),TextMeasurer.CountLines(values[2]?.ToString()??"",name));
+            int height=Math.Max(1,lines)*15+3;
+            if(height>409)throw new InvalidDataException("اسم أو رتبة أطول من ارتفاع الصف المسموح به في Excel.");
+            sheet.Row(headingRow+1+i).Height=height;
+        }
+    }
+
     public void Excel(string file)
     {
         const decimal maxExcel=999_999_999_999_999m;
@@ -334,16 +370,22 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
                     var serials=w.Range(head+1,1,row,1);
                     serials.Style.Alignment.WrapText=false;
                     serials.Style.Alignment.Horizontal=XLAlignmentHorizontalValues.Center;
+                    var amounts=w.Range(head+1,4,row,width);
+                    amounts.Style.Alignment.WrapText=false;
+                    amounts.Style.Alignment.Horizontal=XLAlignmentHorizontalValues.Center;
                 }
                 for(int r=head+1;r<=row;r++){
                     if((r-head)%2==0)w.Range(r,1,r,width).Style.Fill.BackgroundColor=XLColor.FromHtml("#F6F8F7");
                     var values=s.Rows[r-head-1];
-                    int lines=values.Select((v,c)=>v is string text?text.Split('\n').Sum(t=>Math.Max(1,(int)Math.Ceiling(t.Length*1.15/(compactWidths[c]-2)))):1).Max();
-                    w.Row(r).Height=Math.Max(19,lines*16+3);
+                    if(!s.ContractRoster){
+                        int lines=values.Select((v,c)=>v is string text?text.Split('\n').Sum(t=>Math.Max(1,(int)Math.Ceiling(t.Length*1.15/(compactWidths[c]-2)))):1).Max();
+                        w.Row(r).Height=Math.Max(19,lines*16+3);
+                    }
                     for(int c=0;c<width;c++)if(values[c] is decimal d)
                         w.Cell(r,c+1).Style.NumberFormat.Format=d==decimal.Truncate(d)?"#,##0":"#,##0.############";
                 }
             }
+            if(s.ContractRoster)FitContractWorkbook(w,s,head);
             if(s.HighlightLastRow && s.Rows.Count>0)
                 w.Range(row,1,row,width).Style.Fill.BackgroundColor=XLColor.FromHtml("#DFEAE4");
             if(WholeDinarAmounts)w.Range(head+1,3,row,width).Style.NumberFormat.Format="#,##0";

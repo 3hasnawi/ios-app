@@ -150,7 +150,7 @@ extension ContractSettlement {
         }
         return ReportSheet(header:header,title:"ضمان العقود 17٪ · "+month,
             columns:labels.indices.map { .init(title:labels[$0],width:widths[$0],kind:$0==0 ? .serial : .text) },
-            rows:rows,amounts:Array(repeating:0,count:rows.count),showTotal:false,auditLayout:true,deductionList:true,workbookNumbers:numeric)
+            rows:rows,amounts:Array(repeating:0,count:rows.count),showTotal:false,auditLayout:true,deductionList:true,workbookNumbers:numeric,contractRoster:true)
     }
     var reviewStatus: String {
         if approvedRows != nil { return "معتمد" }

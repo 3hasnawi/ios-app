@@ -10,7 +10,7 @@ validation_start = source.index("    static func validate(_ sheet:")
 validation_end = source.index("    /// ملف بعدة أوراق", validation_start)
 methods_start = source.index("    static func letter(_ index:")
 methods_end = source.index("    private static let contentTypes", methods_start)
-production = "import Foundation\nenum XLSXWriter {\n" + source[validation_start:validation_end] + source[methods_start:methods_end] + "\n}\n"
+production = "import AppKit\nenum ReportFont { static func bold(_ size: CGFloat) -> NSFont { NSFont(name: \"Arial-BoldMT\", size: size) ?? NSFont.boldSystemFont(ofSize: size) } }\nenum XLSXWriter {\n" + source[validation_start:validation_end] + source[methods_start:methods_end] + "\n}\n"
 fitted_start = source.index("    func fitted() -> ReportSheet")
 fitted_end = source.index('    /// "ايلول 2026"', fitted_start)
 fitted = source[fitted_start:fitted_end]
@@ -33,6 +33,7 @@ struct ReportSheet {
     var executionHeading: (title: String, month: String, count: Int)?
     var workbookNumbers: [Int: [Double?]] = [:]
     var wholeDinarWorkbookNumbers = false
+    var contractRoster = false
     var total: Double { amounts.reduce(0, +) }
     var amountColumn: Int { columns.firstIndex { $0.kind == .amount } ?? 0 }
     var landscape: Bool { !entityDeduction && columns.reduce(0) { $0 + $1.width } > 96 }
