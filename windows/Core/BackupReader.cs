@@ -66,7 +66,7 @@ internal static class BackupReader
     internal static void RequireContents(JsonElement manifest,bool localTrust)
     {
         if(manifest.TryGetProperty("hasAccountZeroForm",out var form) && form.ValueKind==JsonValueKind.True)return;
-        if(localTrust || (Count(manifest,"contentVersion")>=13 && manifest.TryGetProperty("csvBatchCount",out _)) || manifest.GetProperty("months").GetArrayLength()>0)return;
+        if(Count(manifest,"contentVersion") is 14 or 15 || localTrust || (Count(manifest,"contentVersion")>=13 && manifest.TryGetProperty("csvBatchCount",out _)) || manifest.GetProperty("months").GetArrayLength()>0)return;
         string[] counts=["employees","deductions","staff","accounts","books","leavePayments","approvalCount","taxDepositMonths","salaryTrustEntries","contractBatchCount","refundBatchCount"];
         if(counts.Any(key=>Count(manifest,key)>0))return;
         if(manifest.TryGetProperty("hasRefundDraft",out var draft) && draft.ValueKind==JsonValueKind.True)return;
@@ -84,7 +84,7 @@ internal static class BackupReader
         using var manifest=Read(Entry("manifest.json"),1_000_000);var m=manifest.RootElement;var version=Count(m,"version");
         if(version>ApprovalVersion)throw new InvalidDataException("النسخة من إصدار أحدث من التطبيق. حدّث التطبيق ثم أعد المحاولة.");
         if(version is <1 or 7)throw new InvalidDataException("صيغة النسخة غير مدعومة في هذه النسخة.");
-        if(version>=12 && Count(m,"contentVersion") is not (5 or 6 or 8 or 9 or 10 or 11 or 12 or 13 or 14))throw Invalid();
+        if(version>=12 && Count(m,"contentVersion") is not (5 or 6 or 8 or 9 or 10 or 11 or 12 or 13 or 14 or 15))throw Invalid();
         if(version==ApprovalVersion && (Count(m,"approvalCount")<=0 ||
             m.TryGetProperty("salaryTrustEntries",out _)!=entries.ContainsKey(TrustFile)))throw Invalid();
         RequireContents(m,localLedger && version>=15 && entries.ContainsKey(TrustFile));
@@ -187,9 +187,11 @@ internal static class BackupReader
         if(hasForm)AccountZeroForm.Read(Data(settings.RootElement,AccountZeroForm.Key)!);
         bool hasCsv=settings.RootElement.TryGetProperty(BankCsvLibrary.Key,out _);
         bool hasSettlements=settings.RootElement.TryGetProperty(ContractSettlement.Key,out var settlementData);
-        if(hasSettlements!=(Count(m,"contentVersion")==14))throw Invalid();
+        bool hasArchive=settings.RootElement.TryGetProperty(ContractArchive.Key,out var archive);
+        if(hasArchive!=(Count(m,"contentVersion")==15) || !hasArchive && hasSettlements!=(Count(m,"contentVersion")==14))throw Invalid();
+        if(hasArchive)ContractArchive.Read(archive.GetBytesFromBase64());
         if(hasSettlements)ContractSettlement.Read(settlementData.GetBytesFromBase64());
-        if((!hasSettlements && hasCsv!=(Count(m,"contentVersion")==13)) || hasCsv!=m.TryGetProperty("csvBatchCount",out _))throw Invalid();
+        if((!hasArchive && !hasSettlements && hasCsv!=(Count(m,"contentVersion")==13)) || hasCsv!=m.TryGetProperty("csvBatchCount",out _))throw Invalid();
         if(hasCsv && BankCsvLibrary.Read(Data(settings.RootElement,BankCsvLibrary.Key)).Batches.Count!=Count(m,"csvBatchCount"))throw Invalid();
         var leave=SalaryDesktop.Core.LeaveRegister.Read(Data(settings.RootElement,SalaryDesktop.Core.LeaveRegister.Key));
         if((Count(m,"contentVersion")<13 && settings.RootElement.TryGetProperty(SalaryDesktop.Core.LeaveRegister.Key,out _) != (Count(m,"contentVersion")==12)) || leave.Rows.Count!=Count(m,"leavePayments"))throw Invalid();

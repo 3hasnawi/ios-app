@@ -16,7 +16,7 @@ public sealed record ContractSettlement(decimal Actual,decimal General,decimal B
     [JsonIgnore] public bool CanApprove => ApprovedRows==null && General==0 && NamesTotal==Actual;
     public const string Key="contractGuaranteeSettlementsV1";
     static readonly JsonSerializerOptions Json=new(JsonSerializerDefaults.Web){RespectRequiredConstructorParameters=true};
-    static bool SourceAmount(decimal n)=>n>=0 && n<=9_007_199_254_740_991m;
+    internal static bool SourceAmount(decimal n)=>n>=0 && n<=9_007_199_254_740_991m;
     internal static bool Money(decimal n)=>SourceAmount(n) && decimal.Round(n,3)==n;
     public static Dictionary<string,ContractSettlement> Read(byte[]? plist)
     {
@@ -84,11 +84,12 @@ public sealed partial class Store
     public void SaveContractSettlement(A.BackupSnapshot source,string month,ContractSettlement? value)
     {
         var book=ContractSettlement.Read(source.SettingsPlists.GetValueOrDefault(ContractSettlement.Key));
+        var previous=book.GetValueOrDefault(month);
         if(value==null)book.Remove(month);
         else {
             var reopening=book.TryGetValue(month,out var saved) && saved.ApprovedRows!=null && value.ApprovedRows==null &&
                 value.Actual==saved.Actual && value.General==saved.General && value.Basis==saved.Basis && value.Count==saved.Count && value.Entries.SequenceEqual(saved.Entries);
-            if(!value.Valid() || (!reopening && !value.Current(A.BankStatementCalculator.ContractList(source,month).People)))throw new InvalidDataException("تغيّرت بيانات العقود.");
+            if(!value.Valid() || (!reopening && !value.Current(ContractArchive.List(source,month).People)))throw new InvalidDataException("تغيّرت بيانات العقود.");
             if(ContractBankMonth.UsesBank(month)){
                 var (bank,people)=A.BankStatementCalculator.ContractList(source,month);
                 var linked=ContractBankMonth.Resolve(bank,people,A.BankReconciliation.ReadFromBackup(source),value);
@@ -98,7 +99,9 @@ public sealed partial class Store
             book[month]=value;
         }
         // يحفظ المصدر المفتوح تحت قفل النسخة؛ الكتابة في دفتر التسويات وحده.
-        SaveUnindexedSettings(source,new Dictionary<string,byte[]>{
-            [ContractSettlement.Key]=Plist(new NSData(ContractSettlement.Encode(book)))},m=>m["contentVersion"]=14);
+        var changes=new Dictionary<string,byte[]>{
+            [ContractSettlement.Key]=Plist(new NSData(ContractSettlement.Encode(book)))};
+        PreserveContractApproval(source,month,previous,value,changes);
+        SaveUnindexedSettings(source,changes,m=>m["contentVersion"]=14);
     }
 }

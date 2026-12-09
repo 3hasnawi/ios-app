@@ -300,7 +300,7 @@ struct HomeDashboard: View {
             case .transferGroupAgencies:
                 if let current { GroupedExecutionsView(initialMonth: current.name) }
             case .contractGuarantee:
-                if let current { ContractGuaranteeView(month: current) }
+                ContractGuaranteeView(month: current)
             case .commandDeductions:
                 if let current { CommandDeductionReportView(month: current) }
             case .mobileTax: MobileTaxView(referenceMonth: current?.name, hasSource: current.flatMap { PayrollItems.decodeSummary($0.itemSummaryData) }?.keys.contains(where: FoodContractReport.applies(to:)))
@@ -400,7 +400,7 @@ struct HomeDashboard: View {
                         }
                     } label: { shortcutLabel(report.title, icon: report.icon) }
                     .accessibilityIdentifier(report == .reports ? "homeReportsEntry" : "pinned-" + report.rawValue)
-                    .disabled((month == nil && ![WorkReport.salaryTrust, .reports, .refunds, .mobileTax, .archive, .leavePayments, .bankCSV, .accountZero].contains(report)) || [WorkReport.food, .fund, .health].contains(report) && group == nil)
+                    .disabled((month == nil && ![WorkReport.salaryTrust, .contractGuarantee, .reports, .refunds, .mobileTax, .archive, .leavePayments, .bankCSV, .accountZero].contains(report)) || [WorkReport.food, .fund, .health].contains(report) && group == nil)
                 }
                 ForEach(PinnedEntities.read(pinnedData), id: \.self) { title in
                     Button {

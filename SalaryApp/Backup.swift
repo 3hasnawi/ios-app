@@ -15,6 +15,7 @@ nonisolated enum BackupFormat {
     /// الإصدار ٧ صيغة رواتب تجريبية مختلفة ولم يُفعّل استرجاعها.
     static func supports(_ version: Int) -> Bool { (1...6).contains(version) || (8...approvalVersion).contains(version) }
     static func exportVersion(for settings: [String: Data]) -> Int {
+        if settings[ContractArchive.key] != nil { return 15 }
         if settings["contractGuaranteeSettlementsV1"] != nil { return 14 }
         if settings[BankCSVLibrary.key] != nil { return 13 }
         if settings[LeaveRegister.key] != nil { return 12 }
@@ -96,11 +97,11 @@ nonisolated enum BackupFormat {
                 guard let refundBatchCount, (0...10_000).contains(refundBatchCount), hasRefundDraft != nil else { throw BackupError.notBackup }
             } else if refundBatchCount != nil || hasRefundDraft != nil { throw BackupError.notBackup }
             if version >= 12 {
-                guard [5, 6, 8, 9, 10, 11, 12, 13, 14].contains(dataVersion), payrollDigest?.count == 32, supportingDigest?.count == 32 else { throw BackupError.notBackup }
+                guard [5, 6, 8, 9, 10, 11, 12, 13, 14, 15].contains(dataVersion), payrollDigest?.count == 32, supportingDigest?.count == 32 else { throw BackupError.notBackup }
             }
         }
         var hasData: Bool {
-            hasAccountZeroForm == true || (approvalCount ?? 0) > 0 || csvBatchCount != nil || !months.isEmpty || employees > 0 || deductions > 0 || staff > 0 ||
+            dataVersion == 14 || dataVersion == 15 || hasAccountZeroForm == true || (approvalCount ?? 0) > 0 || csvBatchCount != nil || !months.isEmpty || employees > 0 || deductions > 0 || staff > 0 ||
             (accounts ?? 0) > 0 || (books ?? 0) > 0 || (taxDepositMonths ?? 0) > 0 || (leavePayments ?? 0) > 0 || (salaryTrustEntries ?? 0) > 0 || (contractBatchCount ?? 0) > 0 ||
             (refundBatchCount ?? 0) > 0 || hasRefundDraft == true
         }
@@ -113,7 +114,7 @@ nonisolated enum BackupFormat {
     struct AccountRecord: Codable { var entity: String; var iban: String; var branch: String; var swift: String; var localAccount: String? = nil }
 
     /// مفاتيح البيانات المحاسبية ومحتوى المستندات المشتركة بين الجهازين.
-    static let settingsKeys = [approvalKey, AccountZeroForm.key, "foodContractNotesV1", "contractGuaranteeSettlementsV1", BankCSVLibrary.key, LeaveRegister.key, ContractTransferArchive.key,
+    static let settingsKeys = [approvalKey, AccountZeroForm.key, "foodContractNotesV1", "contractGuaranteeSettlementsV1", ContractArchive.key, BankCSVLibrary.key, LeaveRegister.key, ContractTransferArchive.key,
                                "staffCount", "staffImportedAt", "staffFileName", "staffStatuses", StaffInfo.sourceSizeKey,
                                SalaryTrust.settingsKey, FundingApproval.settingsKey, CustomTransferTemplate.settingsKey,
                                "bankStatementAccountName", "bankStatementIBAN", "bankStatementBranch", "bankStatementLocalAccount", "bankStatementManualAmounts",
@@ -279,6 +280,10 @@ actor BackupActor {
             guard let data = try PropertyListSerialization.propertyList(from: serialized, format: nil) as? Data else { throw BackupError.notBackup }
             if !data.isEmpty { try JSONDecoder().decode(TransferLetterCustomizationStore.self, from: data).validateUnifiedTemplates() }
         }
+        if let encoded = settings[ContractArchive.key] {
+            guard let bytes = try PropertyListSerialization.propertyList(from:encoded,format:nil) as? Data else { throw BackupError.notBackup }
+            _ = try ContractArchive.decode(bytes)
+        }
         if let encoded = settings["contractGuaranteeSettlementsV1"] {
             guard let bytes = try PropertyListSerialization.propertyList(from: encoded, format: nil) as? Data else { throw BackupError.notBackup }
             _ = try ContractSettlement.decode(bytes)
@@ -395,6 +400,10 @@ actor BackupActor {
         if manifest.hasSeparateTrust {
             settings[SalaryTrust.settingsKey] = try Data(contentsOf: folder.appendingPathComponent(BackupFormat.trustFile))
         }
+        if let encoded = settings[ContractArchive.key] {
+            guard let bytes = try PropertyListSerialization.propertyList(from:encoded,format:nil) as? Data else { throw BackupError.notBackup }
+            _ = try ContractArchive.decode(bytes)
+        }
         if let encoded = settings["contractGuaranteeSettlementsV1"] {
             guard let bytes = try PropertyListSerialization.propertyList(from: encoded, format: nil) as? Data else { throw BackupError.notBackup }
             _ = try ContractSettlement.decode(bytes)
@@ -408,11 +417,11 @@ actor BackupActor {
         try batches.checkRestore(over: existing)
 
         if let serialized = settings[FundingApproval.settingsKey] {
-            guard (8...14).contains(manifest.dataVersion), let data = try PropertyListSerialization.propertyList(from: serialized, format: nil) as? Data else { throw BackupError.notBackup }
+            guard (8...15).contains(manifest.dataVersion), let data = try PropertyListSerialization.propertyList(from: serialized, format: nil) as? Data else { throw BackupError.notBackup }
             _ = try FundingApproval.decode(data)
         } else if manifest.dataVersion == 8 { throw BackupError.notBackup }
         if let serialized = settings[CustomTransferTemplate.settingsKey] {
-            guard (9...14).contains(manifest.dataVersion), let data = try PropertyListSerialization.propertyList(from: serialized, format: nil) as? Data else { throw BackupError.notBackup }
+            guard (9...15).contains(manifest.dataVersion), let data = try PropertyListSerialization.propertyList(from: serialized, format: nil) as? Data else { throw BackupError.notBackup }
             _ = try CustomTransferTemplate.decode(data)
         } else if manifest.dataVersion == 9 { throw BackupError.notBackup }
         if let serialized = settings[TransferLetterCustomizationStore.settingsKey] {
@@ -446,7 +455,7 @@ actor BackupActor {
             guard let bytes = try PropertyListSerialization.propertyList(from: plist, format: nil) as? Data else { throw BackupError.notBackup }
             _ = try AccountZeroForm.decode(bytes)
         }
-        guard try BankCSVLibrary.backupCount(settings) == manifest.csvBatchCount, (manifest.dataVersion == 14 || (manifest.dataVersion == 13) == (manifest.csvBatchCount != nil)) else { throw BackupError.notBackup }
+        guard try BankCSVLibrary.backupCount(settings) == manifest.csvBatchCount, (manifest.dataVersion >= 14 || (manifest.dataVersion == 13) == (manifest.csvBatchCount != nil)) else { throw BackupError.notBackup }
         guard (try LeaveRegister.backupCount(settings) ?? 0) == (manifest.leavePayments ?? 0) else { throw BackupError.notBackup }
         guard try BackupFormat.archivedApprovalCount(settings) == manifest.approvalCount else { throw BackupError.notBackup }
         let bankContents = try BankBackupContents(settings: settings)
@@ -1362,7 +1371,7 @@ final class BackupManager {
                 if syncCompletion != nil {
                     for key in BackupFormat.settingsKeys where settings[key] == nil { UserDefaults.standard.removeObject(forKey: key) }
                 }
-                for key in [BackupFormat.approvalKey, AccountZeroForm.key, "foodContractNotesV1", "contractGuaranteeSettlementsV1", BankCSVLibrary.key, LeaveRegister.key, SalaryTrust.settingsKey, "pendingTrustPayrollMonths", "pendingTrustPayrollStarted", ContractTransferArchive.key] where settings[key] == nil {
+                for key in [BackupFormat.approvalKey, AccountZeroForm.key, "foodContractNotesV1", "contractGuaranteeSettlementsV1", ContractArchive.key, BankCSVLibrary.key, LeaveRegister.key, SalaryTrust.settingsKey, "pendingTrustPayrollMonths", "pendingTrustPayrollStarted", ContractTransferArchive.key] where settings[key] == nil {
                     UserDefaults.standard.removeObject(forKey: key)
                 }
                 try BackupFormat.installSettings(settings)

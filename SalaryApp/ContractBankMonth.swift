@@ -13,6 +13,9 @@ nonisolated struct ContractBankMonth {
         guard usesBank(bank.month) else {
             return Self(linked:false,transferred:nil,record:previous,status:"")
         }
+        if bank.payrollCount==0,bank.contractPeople.isEmpty,let previous,previous.approvedRows != nil {
+            return Self(linked:true,transferred:previous.actual,record:previous,status:"قائمة معتمدة محفوظة")
+        }
         let source = bank.month + "|contracts"
         let keys: Set<String> = [source, source+"|current", source+"|deferred"]
         let movements = periods.flatMap(\.movements).filter { $0.sourceID.map(keys.contains) == true }
@@ -59,7 +62,16 @@ nonisolated struct ContractBankMonth {
         try BankReconciliation.decode(UserDefaults.standard.data(forKey:BankReconciliation.settingsKey) ?? Data()).periods
     }
     @MainActor static func save(_ book: [String:ContractSettlement]) throws {
-        UserDefaults.standard.set(try JSONEncoder().encode(book),forKey:ContractSettlement.key)
+        let encoded=try JSONEncoder().encode(book)
+        let original=try ContractArchive.stored()
+        var archive=original
+        archive.remember(try ContractSettlement.stored())
+        archive.remember(book)
+        if archive != original {
+            UserDefaults.standard.set(try JSONEncoder().encode(archive),forKey:ContractArchive.key)
+            BackupManager.shared.markSettingChanged(ContractArchive.key)
+        }
+        UserDefaults.standard.set(encoded,forKey:ContractSettlement.key)
         BackupManager.shared.markSettingChanged(ContractSettlement.key)
     }
     @MainActor static func updatedBook(_ bank: BankStatementSummary, periods: [BankReconciliation.Period]) throws -> [String:ContractSettlement]? {

@@ -7,12 +7,27 @@ namespace AnbarPayroll.Desktop;
 
 public partial class MainWindow
 {
+    string? contractMonth;
+    string ContractPeriod=>contractMonth??SelectedMonth?.Name??"";
+    Button ContractImportButton()=>ButtonFor("استيراد رواتب العقود",async ()=>{
+        var year=Choices(["2025","2024"]);
+        if(!ConfirmForm("استيراد رواتب العقود","اختيار ملف Excel",Labeled("السنة",year,260),Text("ملف واحد للسنة، بأوراق مرقّمة من 1 إلى 12.")))return;
+        int selected=year.SelectedIndex==1?2024:2025;
+        var file=new Microsoft.Win32.OpenFileDialog{Filter="Excel (*.xlsx)|*.xlsx"};
+        if(file.ShowDialog(this)!=true)return;
+        var revision=store.Active;
+        await Working(()=>store.ImportContractYear(revision,file.FileName,selected),"حُفظت رواتب العقود للسنة.",()=>{
+            contractMonth=Arabic.Months[0]+" "+selected;ShowPage(WorkReports.ContractGuaranteeTitle);
+        },kind:ActivityKind.Import);
+    },FluentIcons.ArrowUpload);
+
     WrapPanel ContractActions(A.BackupSnapshot source,string month,ContractBankMonth link)
     {
         var ledger=ContractSettlement.Read(source.SettingsPlists.GetValueOrDefault(ContractSettlement.Key));
         var saved=link.Record;
+        var archive=ContractArchive.Read(source.SettingsPlists.GetValueOrDefault(ContractArchive.Key));
         var history=OptionsButton(menu=>{
-            foreach(var name in months.Select(m=>m.Name).Union(ledger.Keys).OrderByDescending(Arabic.Period)){
+            foreach(var name in ledger.Keys.Union(months.Select(m=>m.Name)).Union(archive.Sources.Keys).Union(archive.Approvals.Keys).DistinctBy(Arabic.Period).OrderByDescending(Arabic.Period)){
                 var record=ledger.GetValueOrDefault(name);
                 string state=record?.ApprovedRows!=null?"معتمد":record==null?"لم تبدأ التسوية":record.CanApprove?"جاهز للاعتماد":"قيد التسوية";
                 if(ContractBankMonth.UsesBank(name))
@@ -20,13 +35,26 @@ public partial class MainWindow
                 if(record!=null && record.ApprovedRows==null && record.Actual!=record.NamesTotal)
                     state+=" · فرق الأسماء "+Arabic.Money(record.Actual-record.NamesTotal);
                 MenuAction(menu,name+" · "+state,()=>{
-                    if(months.FirstOrDefault(m=>m.Name==name) is {} period){Period.SelectedItem=period;return;}
-                    if(record?.ApprovedRows!=null)new ReportWindow(WorkReports.ApprovedContractList(store.Snapshot(name),name),name,true){Owner=this}.ShowDialog();
-                    else if(record!=null)DeskMessage.Show(this,"المحوّل　"+Arabic.Money(record.Actual)+"　·　فرق الأسماء　"+Arabic.Money(record.Actual-record.NamesTotal),name);
+                    contractMonth=name;ShowPage(WorkReports.ContractGuaranteeTitle);
                 });
             }
         },FluentIcons.Clock);
         history.Content=ButtonFor("سجل الأشهر",()=>{},FluentIcons.Clock).Content;
+        WrapPanel Toolbar(params UIElement[] buttons){
+            var result=Bar(history,Text(month,15,true),ContractImportButton());
+            foreach(var button in buttons)result.Children.Add(button);
+            if(archive.Approvals.TryGetValue(month,out var editions) && editions.Count>0){
+                var archived=OptionsButton(menu=>{
+                    foreach(var (record,index) in editions.Select((v,i)=>(v,i)).Reverse())
+                        MenuAction(menu,$"اعتماد {index+1} · {Arabic.Money(record.Actual)}",()=>Guard(()=>{
+                            new ReportWindow(WorkReports.ArchivedContractList(source,month,record),month,true){Owner=this}.ShowDialog();
+                        }));
+                },FluentIcons.Clock);
+                archived.Content=ButtonFor("الاعتمادات المحفوظة",()=>{},FluentIcons.Clock).Content;
+                result.Children.Add(archived);
+            }
+            return result;
+        }
         async void SetApproval(bool approve)
         {
             if(saved==null)return;
@@ -34,13 +62,13 @@ public partial class MainWindow
                 var title=approve?"اعتماد قائمة العقود":"إلغاء اعتماد القائمة";
                 if(!ConfirmForm(title,title,Text(month+"　·　"+Arabic.Money(saved.Actual))))return;
                 await Working(()=>{
-                    var next=approve?saved.Approve(A.BankStatementCalculator.ContractList(source,month).People):saved with {ApprovedRows=null};
+                    var next=approve?saved.Approve(ContractArchive.List(source,month).People):saved with {ApprovedRows=null};
                     store.SaveContractSettlement(source,month,next);
                 },approve?"اعتُمدت القائمة.":"أعيد فتح القائمة للتعديل.",()=>ShowPage(WorkReports.ContractGuaranteeTitle));
             } catch(Exception ex){Error(ex);}
         }
         if(link.Linked){
-            var linkedBar=Bar(history,Text(link.Status,15,true));
+            var linkedBar=Toolbar(Text(link.Status,15,true));
             if(link.Transferred is {} paid)linkedBar.Children.Add(Text("المحوّل من كشف المصرف　"+Arabic.Money(paid)));
             if(saved?.ApprovedRows!=null)linkedBar.Children.Add(PrintPreviewShortcut.Enable(ButtonFor("معاينة القائمة",()=>Guard(()=>{
                 var fresh=store.Snapshot(month);
@@ -50,13 +78,13 @@ public partial class MainWindow
             return linkedBar;
         }
         if(saved?.ApprovedRows!=null)
-            return Bar(history,Text("قائمة معتمدة",16,true),PrintPreviewShortcut.Enable(ButtonFor("معاينة القائمة",()=>Guard(()=>{
+            return Toolbar(Text("قائمة معتمدة",16,true),PrintPreviewShortcut.Enable(ButtonFor("معاينة القائمة",()=>Guard(()=>{
                 if(store.Active!=Path.GetDirectoryName(source.SourcePath))throw new InvalidDataException("تغيّرت البيانات. أعد فتح القسم.");
                 new ReportWindow(WorkReports.ApprovedContractList(source,month),WorkReports.ContractGuaranteeTitle+" · "+month,true){Owner=this}.ShowDialog();
             }),FluentIcons.Eye,true)),ButtonFor("إلغاء الاعتماد",()=>SetApproval(false),FluentIcons.Edit));
         var approve=ButtonFor("اعتماد القائمة",()=>SetApproval(true),FluentIcons.Checkmark,true);
         approve.IsEnabled=saved?.CanApprove==true;
-        var bar=Bar(history,ButtonFor("تسوية الضمان",()=>EditContractSettlement(source,month,link),FluentIcons.Settings),approve);
+        var bar=Toolbar(ButtonFor("تسوية الضمان",()=>EditContractSettlement(source,month,link),FluentIcons.Settings),approve);
         if(saved!=null)bar.Children.Add(Text("فرق المحوّل عن الأسماء　"+Arabic.Money(saved.Actual-saved.NamesTotal),14,true));
         return bar;
     }
@@ -64,8 +92,8 @@ public partial class MainWindow
     async void EditContractSettlement(A.BackupSnapshot source,string month,ContractBankMonth link)
     {
         try {
-            var (bank,people)=await Task.Run(()=>A.BankStatementCalculator.ContractList(source,month));
-            if(page!=WorkReports.ContractGuaranteeTitle || SelectedMonth?.Name!=month || store.Active!=Path.GetDirectoryName(source.SourcePath))return;
+            var (bank,people)=await Task.Run(()=>ContractArchive.List(source,month));
+            if(page!=WorkReports.ContractGuaranteeTitle || ContractPeriod!=month || store.Active!=Path.GetDirectoryName(source.SourcePath))return;
             var saved=link.Record;
             if(link.Linked && (link.Transferred==null || saved?.ApprovedRows!=null))return;
             var modes=new List<string>{"تسوية عامة للشهر","تعديل مبلغ اسم"};

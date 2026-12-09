@@ -119,6 +119,12 @@ public sealed partial class Store
         SaveUnindexedSettings(snapshot,changes,
             manifest=>{if((int?)manifest["contentVersion"]==5)manifest["contentVersion"]=6;});
     }
+    static void PreserveContractApproval(A.BackupSnapshot snapshot,string month,ContractSettlement? previous,ContractSettlement? next,Dictionary<string,byte[]> changes)
+    {
+        var archive=ContractArchive.Read(changes.GetValueOrDefault(ContractArchive.Key)??snapshot.SettingsPlists.GetValueOrDefault(ContractArchive.Key));
+        bool changed=archive.Remember(month,previous);
+        if(archive.Remember(month,next) || changed)changes[ContractArchive.Key]=archive.Encode();
+    }
     static void UpdateContractRoster(A.BackupSnapshot snapshot,A.BankSummary bank,
         IReadOnlyList<A.BankStatementCalculator.ContributionRow> people,IReadOnlyList<A.BankPeriod> periods,Dictionary<string,byte[]> changes)
     {
@@ -130,6 +136,7 @@ public sealed partial class Store
         if(!link.Linked)return;
         var next=link.Record ?? (previous?.BankManaged==true ? previous with {ApprovedRows=null} : null);
         if(next==null)return;
+        PreserveContractApproval(snapshot,bank.Month,previous,next,changes);
         book[bank.Month]=next;
         changes[ContractSettlement.Key]=Plist(new Claunia.PropertyList.NSData(ContractSettlement.Encode(book)));
     }
@@ -296,6 +303,7 @@ public sealed partial class Store
                 }
                 changeManifest?.Invoke(manifest);
                 if(source.SettingsPlists.ContainsKey(ContractSettlement.Key) || changes.ContainsKey(ContractSettlement.Key))manifest["contentVersion"]=14;
+                if(source.SettingsPlists.ContainsKey(ContractArchive.Key) || changes.ContainsKey(ContractArchive.Key))manifest["contentVersion"]=15;
             }));
     }
     internal string Rewrite(string? expected,A.PayrollImportPreview? payroll,IReadOnlyDictionary<string,byte[]>? changes, Action<JsonObject>? changeManifest=null, IReadOnlyDictionary<string,byte[]?>? refunds=null,IReadOnlyCollection<A.ExecutionAccount>? accounts=null, IReadOnlyList<A.StaffMember>? staff=null, (A.ArchiveBook Book,byte[] Pdf)? book=null, (string From,string To)? rename=null, Func<JsonElement,JsonElement>? editDeduction=null)
@@ -447,6 +455,7 @@ public sealed partial class Store
                 if(settings.ContainsKey(A.LeaveRegister.Key))manifest["contentVersion"]=12;
                 if(settings.ContainsKey(BankCsvLibrary.Key))manifest["contentVersion"]=13;
                 if(settings.ContainsKey(ContractSettlement.Key))manifest["contentVersion"]=14;
+                if(settings.ContainsKey(ContractArchive.Key))manifest["contentVersion"]=15;
                 Json("settings.json",settings);
                 manifest["createdAt"]=NowIos;manifest["months"]=JsonSerializer.SerializeToNode(months.Keys.OrderByDescending(Arabic.Period));
                 if(!copyDeductions)manifest["deductions"]=cutCounts.Values.Sum();

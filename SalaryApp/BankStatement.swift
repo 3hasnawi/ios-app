@@ -66,8 +66,10 @@ nonisolated struct ContractGuaranteeRow: Sendable, Hashable {
         return Decimal(string: String(value), locale: Locale(identifier: "en_US_POSIX"))
     }
 
-    var share: Decimal? { Self.decimal(nominal).map { $0 * 12 / 100 } }
-    var retirement: Decimal? { Self.decimal(withheld) }
+    var importedNominal: Decimal? = nil
+    var importedWithheld: Decimal? = nil
+    var share: Decimal? { (importedNominal ?? Self.decimal(nominal)).map { $0 * 12 / 100 } }
+    var retirement: Decimal? { importedWithheld ?? Self.decimal(withheld) }
     var original: Decimal? {
         guard let share, share >= 0, let retirement, retirement >= 0 else { return nil }
         return share + retirement

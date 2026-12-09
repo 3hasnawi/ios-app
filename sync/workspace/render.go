@@ -274,8 +274,13 @@ func render(i *index, path string) {
 		man["contentVersion"] = 13
 		man["csvBatchCount"] = len(array(decoded["bankCSVNamedBatchesV1"]["batches"]))
 	}
-	if _, hasSettlements := settings["contractGuaranteeSettlementsV1"]; hasSettlements {
+	_, hasSettlements := settings["contractGuaranteeSettlementsV1"]
+	if hasSettlements {
 		man["contentVersion"] = 14
+	}
+	_, hasContracts := settings["contractPayrollArchiveV1"]
+	if hasContracts {
+		man["contentVersion"] = 15
 	}
 	approvalCount, hasRegister := monthlyApprovalCount(settings)
 	if hasRegister {
@@ -284,7 +289,7 @@ func render(i *index, path string) {
 			man["version"] = approvalVersion
 		}
 	}
-	check(hasForm || hasCSV || approvalCount+leaveCount+taxMonths+len(months)+len(books)+man["accounts"].(int)+man["staff"].(int)+man["refundBatchCount"].(int)+len(contracts)+len(array(decoded[trustKey]["entries"])) > 0 || man["hasRefundDraft"] == true, "Empty workspace requires explicit recovery")
+	check(hasContracts || hasSettlements || hasForm || hasCSV || approvalCount+leaveCount+taxMonths+len(months)+len(books)+man["accounts"].(int)+man["staff"].(int)+man["refundBatchCount"].(int)+len(contracts)+len(array(decoded[trustKey]["entries"])) > 0 || man["hasRefundDraft"] == true, "Empty workspace requires explicit recovery")
 	delete(digests, "employees.jsonl")
 	h := sha256.New()
 	names := []string{}

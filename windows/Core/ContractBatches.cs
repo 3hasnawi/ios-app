@@ -68,7 +68,7 @@ public sealed partial class Store
         if(count!=(nuint)length||!SHA256.HashData(outbuf.AsSpan(0,length)).AsSpan().SequenceEqual(bytes.AsSpan(4,32)))throw new InvalidDataException("بصمة دفعة العقود غير مطابقة.");
         return outbuf[..length];
     }
-    static byte[] Plist(NSObject value){using var stream=new MemoryStream();PropertyListParser.SaveAsBinary(value,stream);return stream.ToArray();}
+    internal static byte[] Plist(NSObject value){using var stream=new MemoryStream();PropertyListParser.SaveAsBinary(value,stream);return stream.ToArray();}
     static byte[] PayerNameSetting(string payer){
         if(string.IsNullOrWhiteSpace(payer)||payer.IndexOfAny(['|','\n','\r','"'])>=0)
             throw new InvalidDataException("راجع اسم الجهة الدافعة.");

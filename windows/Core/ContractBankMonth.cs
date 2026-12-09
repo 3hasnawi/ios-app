@@ -11,6 +11,8 @@ public sealed record ContractBankMonth(bool Linked, decimal? Transferred, Contra
     {
         var previous=ContractSettlement.Read(source.SettingsPlists.GetValueOrDefault(ContractSettlement.Key)).GetValueOrDefault(month);
         if(!UsesBank(month))return new(false,null,previous,"");
+        if(previous?.ApprovedRows!=null && !source.Employees.Any(p=>p.Month==month) && !source.Months.Any(m=>m.Name==month && m.EmployeeCount>0))
+            return new(true,previous.Actual,previous,"قائمة معتمدة محفوظة");
         var periods=A.BankReconciliation.ReadFromBackup(source);
         if(!source.Months.Any(m=>m.Name==month))
             return Resolve(month,null,A.ContractOverrides.Read(source,month)?.Total,[],periods,previous);

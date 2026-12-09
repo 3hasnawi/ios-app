@@ -288,12 +288,14 @@ public partial class MainWindow
         if(key==BankCsvName){await BankCsvDesk();return;}
         if(key==LeaveName){await LeaveDesk();return;}
         if(key==TaxName){await MobileTaxDesk();return;}
+        if(key==WorkReports.ContractGuaranteeTitle && store.Active==null){CanvasArea.Children.Add(ContractImportButton());return;}
         if(store.Active==null){CanvasArea.Children.Add(Text("استورد نسخة احتياطية أو ملف Excel من الإعدادات."));return;}
-        var requestGeneration=generation;var month=SelectedMonth?.Name??"";var revision=store.Active;var loading=Text("جارٍ إعداد البيانات…",16);CanvasArea.Children.Add(loading);
+        var requestGeneration=generation;string CurrentMonth()=>key==WorkReports.ContractGuaranteeTitle?ContractPeriod:(SelectedMonth?.Name??"");
+        var month=CurrentMonth();var revision=store.Active;var loading=Text("جارٍ إعداد البيانات…",16);CanvasArea.Children.Add(loading);
         try{
             if(key==AuditName){
                 string? initial=auditFilter;auditFilter=null;var result=await Audit(month);
-                if(requestGeneration!=generation||page!=key||revision!=store.Active||(SelectedMonth?.Name??"")!=month)return;
+                if(requestGeneration!=generation||page!=key||revision!=store.Active||CurrentMonth()!=month)return;
                 CanvasArea.Children.Remove(loading);
                 ShowAuditLedger(result,initial);
                 return;
@@ -352,13 +354,13 @@ public partial class MainWindow
                     try{proposal=await data.Proposal.Value;}
                     catch(System.IO.InvalidDataException error){issue=error.Message;}
                 }
-                if(!CanvasArea.Children.Contains(loading)||page!=key||revision!=store.Active||(SelectedMonth?.Name??"")!=month)return;
+                if(!CanvasArea.Children.Contains(loading)||page!=key||revision!=store.Active||CurrentMonth()!=month)return;
                 CanvasArea.Children.Remove(loading);
                 TransferDesk(data.Source,month,held,data.Batch,held&&data.Batch!=null?data.Batch.Plan(true):data.Plan,proposal,issue,data.Cancelled);
                 return;
             }
             var snapshot=await Task.Run(()=>key==TrustName?store.Snapshot():store.Snapshot(month));
-            if(!CanvasArea.Children.Contains(loading)||page!=key||revision!=store.Active||(SelectedMonth?.Name??"")!=month)return;
+            if(!CanvasArea.Children.Contains(loading)||page!=key||revision!=store.Active||CurrentMonth()!=month)return;
             if(key==FoodName){
                 var rows=await Task.Run(()=>A.FoodContractReport.RowsForMonth(snapshot,month));
                 if(!CanvasArea.Children.Contains(loading)||page!=key||revision!=store.Active||SelectedMonth?.Name!=month)return;
@@ -370,9 +372,21 @@ public partial class MainWindow
             if(key==TrustName){TrustDesk(snapshot);return;}
             if(key==HealthName||key==FundName){SpecialDesk(snapshot,month,key==HealthName);return;}
             var contracts = key == WorkReports.ContractGuaranteeTitle;
+            if(contracts && month.Length>0){
+                var existing=ContractSettlement.Read(snapshot.SettingsPlists.GetValueOrDefault(ContractSettlement.Key)).Keys
+                    .FirstOrDefault(name=>Arabic.Period(name)==Arabic.Period(month));
+                if(existing!=null && existing!=month){contractMonth=existing;ShowPage(key);return;}
+            }
+            if(contracts && month.Length==0){
+                var archive=ContractArchive.Read(snapshot.SettingsPlists.GetValueOrDefault(ContractArchive.Key));
+                var ledger=ContractSettlement.Read(snapshot.SettingsPlists.GetValueOrDefault(ContractSettlement.Key));
+                month=ledger.Keys.Union(archive.Sources.Keys).Union(archive.Approvals.Keys).OrderByDescending(Arabic.Period).FirstOrDefault()??"";
+                if(month.Length==0){CanvasArea.Children.Add(ContractImportButton());return;}
+                contractMonth=month;
+            }
             ContractBankMonth? link=null;
             var report=await Task.Run(()=>contracts ? WorkReports.ContractGuarantee(snapshot,month,out link) : WorkReports.Command(snapshot,month));
-            if(requestGeneration!=generation||page!=key||revision!=store.Active||(SelectedMonth?.Name??"")!=month)return;
+            if(requestGeneration!=generation||page!=key||revision!=store.Active||CurrentMonth()!=month)return;
             var panel=new DockPanel();
             var reportBar=contracts ? ContractActions(snapshot,month,link!) : Bar(Text(month,18,true),
                 PrintPreviewShortcut.Enable(ButtonFor("معاينة الكشف",()=>new ReportWindow(report){Owner=this}.ShowDialog(),FluentIcons.Eye,true)));

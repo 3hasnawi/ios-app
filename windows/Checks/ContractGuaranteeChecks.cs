@@ -88,6 +88,7 @@ internal static class ContractGuaranteeChecks
             restored.SaveContractSettlement(recovered,month,null);
             Check(WorkReports.ContractGuarantee(restored.Snapshot(month),month).Sheets[0].Columns.Length==6);
         } finally { ledgerDir.Delete(true); }
+        CheckAnnualFiles();
         foreach(bool bankFirst in new[]{true,false}){
             var folder=Directory.CreateTempSubdirectory("contract-bank-link-");
             try{
@@ -119,6 +120,16 @@ internal static class ContractGuaranteeChecks
                 restored.Import(portable);
                 Check(ContractBankMonth.Read(restored.Snapshot(future),future).Record?.ApprovedRows?.Single().Amount==1400);
                 Check(WorkReports.ApprovedContractList(Current(),future).Sheets.Single().Rows.Count==1);
+                for(int i=1;i<=13;i++){
+                    var next=day.AddMonths(i);
+                    var name=Arabic.Months[next.Month-1]+" "+next.Year;
+                    restored.ApplyExcel(new(name,[person with {Month=name}],[],[]),restored.Active);
+                }
+                Check(restored.Snapshot(future).Employees.Count==0);
+                restored.ExportBackup(portable);
+                var afterRetention=new Store(Path.Combine(folder.FullName,"after-retention"));
+                afterRetention.Import(portable);
+                Check(WorkReports.ApprovedContractList(afterRetention.Snapshot(future),future).Sheets.Single().Rows.Single()[3] is 1400m);
                 store.SaveBank(Current(),[period with {Movements=[movement with {Amount=1399}]}]);
                 Check(ContractBankMonth.Read(Current(),future) is {Transferred:1399,Record.ApprovedRows:null});
                 store.SaveBank(Current(),[period with {Movements=[movement with {Matched=false}]}]);
@@ -142,5 +153,55 @@ internal static class ContractGuaranteeChecks
         rows=WorkReports.ContractGuarantee(source with {Employees=[person with {Items=zero}]},month).Sheets[0].Rows;
         Check(Equals(rows[^1][5],0m) && rows[^1][2]!.ToString()!.EndsWith("مطابق"));
         Console.WriteLine("PASS per-contract contributions, duplicates, filters, bank rounding, override, incomplete and zero");
+    }
+
+    static void CheckAnnualFiles()
+    {
+        var folder=Directory.CreateTempSubdirectory("contracts-annual-");
+        try {
+            var path=Path.Combine(folder.FullName,"year.xlsx");
+            using var workbook=new ClosedXML.Excel.XLWorkbook();
+            for(int i=12;i>=1;i--){
+                var sheet=workbook.AddWorksheet(i%2==0?Arabic.Eastern(i.ToString()):i.ToString());
+                sheet.Cell("A1").Value="الاسم الكامل";
+                sheet.Cell("B1").Value="الراتب الاسمي";
+                sheet.Cell("C1").Value="تقاعد 5 % ";
+                sheet.Cell("A2").Value="اسم تجريبي "+i;
+                sheet.Cell("B2").Value=1000*i;
+                sheet.Cell("C2").Value=51;
+                sheet.Cell("A3").Value="اسم بلا مبالغ";
+                sheet.Cell("A4").Value="اسمي فارغ وتوقيف صفر";sheet.Cell("C4").Value=0;
+                sheet.Cell("A5").Value="صفران";sheet.Cell("B5").Value=0;sheet.Cell("C5").Value=0;
+                if(i==2){sheet.Cell("A6").Value="توقيف فقط";sheet.Cell("C6").Value=10;}
+                if(i==3){sheet.Cell("A6").Value="اسمي وتوقيف صفري";sheet.Cell("B6").Value=100;sheet.Cell("C6").Value=0;}
+            }
+            workbook.SaveAs(path);
+            var store=new Store(Path.Combine(folder.FullName,"app"));
+            foreach(var year in new[]{2024,2025})store.ImportContractYear(store.Active,path,year);
+            const string first="كانون الثاني 2024";
+            var snapshot=store.Snapshot(first);
+            var group=ContractArchive.List(snapshot,first).People;
+            if(snapshot.Months.Count!=0 || group.Single().Total!=171m)throw new Exception("Annual import affected payroll or mapped sheets incorrectly");
+            if(ContractArchive.List(snapshot,"شباط 2024").People.Last().Nominal!=null ||
+                ContractArchive.List(snapshot,"آذار 2024").People.Last().Total!=12)throw new Exception("Partial source lost");
+            var approved=ContractSettlement.Edit(group,null,171m,null,null).Approve(group);
+            store.SaveContractSettlement(snapshot,first,approved);
+            store.ImportContractYear(store.Active,path,2024);
+            var original=store.Active;
+            workbook.Worksheet("1").Cell("C2").Value=40;
+            workbook.Save();
+            try {store.ImportContractYear(store.Active,path,2024);throw new Exception("Approved source overwritten");} catch(InvalidDataException){}
+            workbook.Worksheet("1").Delete();workbook.Save();
+            try {store.ImportContractYear(store.Active,path,2024);throw new Exception("Incomplete year accepted");} catch(InvalidDataException){}
+            if(store.Active!=original)throw new Exception("Partial import persisted");
+            store.SaveContractSettlement(store.Snapshot(first),first,approved with {ApprovedRows=null});
+            var zip=Path.Combine(folder.FullName,"backup.zip");store.ExportBackup(zip);
+            var recovered=new Store(Path.Combine(folder.FullName,"restore"));recovered.Import(zip);
+            snapshot=recovered.Snapshot(first);
+            var archive=ContractArchive.Read(snapshot.SettingsPlists[ContractArchive.Key]);
+            if(archive.Sources.Count!=24 || archive.Approvals[first].Count!=1 ||
+                WorkReports.ArchivedContractList(snapshot,first,archive.Approvals[first][0]).Sheets.Single().Rows.Single()[3] is not 171m)
+                throw new Exception("Independent contract history missing after restore");
+        } finally { folder.Delete(true); }
     }
 }

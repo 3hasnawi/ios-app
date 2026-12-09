@@ -294,6 +294,7 @@ public partial class MainWindow : Window
     void PeriodChanged(object s,SelectionChangedEventArgs e)
     {
         if(initializing)return;
+        contractMonth=null;
         bankPeriodId=null;
         if(page!=DirectoryName)ShowPage(page);
     }

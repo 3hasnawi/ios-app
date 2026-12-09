@@ -5,10 +5,22 @@ struct ContractEditorRequest: Identifiable {
     let bank: BankStatementSummary
     let saved: ContractSettlement?
     let link: ContractBankMonth
+    @MainActor static func summary(_ month: String) async throws -> BankStatementSummary {
+        if let rows=try ContractArchive.stored().sources.first(where:{ MonthName.sortKey($0.key)==MonthName.sortKey(month) })?.value {
+            var bank=BankStatementSummary(month:month)
+            bank.contractCount=rows.count
+            bank.contractNominal=NSDecimalNumber(decimal:rows.reduce(Decimal(0)) { $0+($1.nominal ?? 0) }).doubleValue
+            bank.contractRetirement=NSDecimalNumber(decimal:rows.reduce(Decimal(0)) { $0+($1.withheld ?? 0) }).doubleValue
+            bank.missingContractNominal=rows.filter { $0.nominal==nil }.count
+            bank.contractPeople=rows.map { .init(name:$0.name,rank:$0.rank,nominal:$0.nominal.map { NSDecimalNumber(decimal:$0).doubleValue },withheld:$0.withheld.map { NSDecimalNumber(decimal:$0).doubleValue },workplace:$0.workplace,importedNominal:$0.nominal,importedWithheld:$0.withheld) }
+            return bank
+        }
+        return try await BankStatementEngine(modelContainer:SharedModel.container).summary(month:month,includingContractPeople:true)
+    }
     @MainActor func replace(_ transform: (BankStatementSummary) throws -> ContractSettlement?) async throws {
         let month=bank.month
         let revision=BankStatementCache.shared.revision(for:month)
-        let fresh=try await BankStatementEngine(modelContainer:SharedModel.container).summary(month:month,includingContractPeople:true)
+        let fresh=try await ContractEditorRequest.summary(month)
         var book=try ContractSettlement.stored()
         let periods=try ContractBankMonth.periods()
         let current=try ContractBankMonth.resolve(fresh,periods:periods,previous:book[month])
@@ -24,8 +36,7 @@ struct ContractEditorRequest: Identifiable {
             guard updated.transferred==next.actual,updated.record != nil else { throw ContractSettlement.Failure.stale }
             book[month]=updated.record
         } else { book[month]=next }
-        UserDefaults.standard.set(try JSONEncoder().encode(book), forKey:ContractSettlement.key)
-        BackupManager.shared.markSettingChanged(ContractSettlement.key)
+        try ContractBankMonth.save(book)
     }
 
 }
