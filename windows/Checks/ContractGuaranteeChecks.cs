@@ -243,6 +243,29 @@ internal static class ContractGuaranteeChecks
         var proposal=linked.Suggest(month,eligible)!;
         Check(proposal.Person.Name==nominalOnly.Name && proposal.Adjustment==-.12m && proposal.Remaining==0);
         Check(linked.Accept(month,eligible,proposal).ApprovedRows!.Sum(r=>r.Amount)==2900m);
+        // Enter a manual transfer using the same parser, store and reload path as the Windows dialog.
+        foreach(var period in new[]{"أيلول 2026","تشرين الأول 2026"}){
+            var folder=Directory.CreateTempSubdirectory("manual-contract-month-");
+            try{
+                var store=new Store(folder.FullName);
+                var payroll=mixed.Employees.Select((p,i)=>p with {Month=period,Name="تجريبي "+i}).ToList();
+                store.ApplyExcel(new(period,payroll,[],[]),store.Active);
+                var initial=store.ContractYearSnapshot(period);
+                var roster=ContractArchive.List(initial,period).People;
+                var entered=A.PayrollSpreadsheet.ParseMoney("٢٬٩٠٠")!.Value;
+                var draft=ContractBankMonth.UsesBank(period)
+                    ? ContractSettlement.ChooseSource(roster,null,entered,false)
+                    : ContractSettlement.Settle(roster,null,entered,null,null,false,true);
+                store.SaveContractSettlement(initial,period,draft);
+                var reopened=store.ContractYearSnapshot(period);
+                WorkReports.ContractGuarantee(reopened,period,out var sourceLink,out var proposed);
+                Check(!sourceLink.Linked && sourceLink.Record?.Actual==2900m && sourceLink.Record.NamesTotal==2900.12m &&
+                    sourceLink.Record.ApprovedRows==null && proposed?.Adjustment==-.12m);
+                store.SaveContractSettlement(reopened,period,sourceLink.Record!.Accept(period,roster,proposed!));
+                var final=WorkReports.ApprovedContractList(store.ContractYearSnapshot(period),period);
+                Check(final.Sheets.Single().Rows.Count==3 && final.Sheets.Single().Rows.Sum(r=>(decimal)r[6]!)==entered);
+            }finally{folder.Delete(true);}
+        }
         Console.WriteLine("PASS per-contract contributions, duplicates, filters, bank rounding, override, incomplete and zero");
     }
 
