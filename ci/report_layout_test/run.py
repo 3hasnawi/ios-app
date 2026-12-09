@@ -21,7 +21,9 @@ pdf_text = (root / "SalaryApp/PDFText.swift").read_text()
 start = pdf_text.index("    static let rtl:")
 end = pdf_text.index("    /// يرسم", start)
 rtl = pdf_text[start:end]
-fitted = report[report.index("    func fitted() -> ReportSheet"):report.index('    /// "ايلول 2026"')]
+sheet = report[report.index("struct ReportSheet:"):report.index('    /// "ايلول 2026"')]
+# Layout fixtures replace individual cells to exercise unusually long content.
+sheet = sheet.replace("let rows: [[String]]", "var rows: [[String]]")
 digits = report[report.index("    static func easternDigits("):report.index("    static var defaultHeader")]
 stubs = '''import AppKit
 import CoreText
@@ -33,29 +35,7 @@ enum ReportFont {
     static func regular(_ size: CGFloat) -> NSFont { NSFont(name: "ArialMT", size: size) ?? NSFont.systemFont(ofSize: size) }
     static func bold(_ size: CGFloat) -> NSFont { NSFont(name: "Arial-BoldMT", size: size) ?? NSFont.boldSystemFont(ofSize: size) }
 }
-struct ReportSheet {
-    enum Kind { case serial, text, amount }
-    struct Column { let title: String; let width: Double; let kind: Kind }
-    let header: String
-    let title: String
-    let columns: [Column]
-    var rows: [[String]]
-    let amounts: [Double]
-    var showTotal = true
-    var accountZeroLayout = false
-    var entityDeduction = false
-    var fitMonthlyTrustRows = false
-    var auditLayout = false
-    var deductionList = false
-    var highlightLastRow = false
-    var executionHeading: (title: String, month: String, count: Int)?
-    var workbookNumbers: [Int: [Double?]] = [:]
-    var wholeDinarWorkbookNumbers = false
-    var contractRoster = false
-    var total: Double { amounts.reduce(0, +) }
-    var amountColumn: Int { columns.firstIndex { $0.kind == .amount } ?? 0 }
-    var landscape: Bool { !entityDeduction && columns.reduce(0) { $0 + $1.width } > 96 }
-''' + fitted + digits + "}\n"
+''' + sheet + digits + "}\n"
 if options.preview_dir:
     stubs += pdf_text[:pdf_text.index("/// تجهيز ملفات التصدير")].replace("import UIKit", "import AppKit").replace("nonisolated ", "")
 else:
