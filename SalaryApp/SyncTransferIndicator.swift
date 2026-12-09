@@ -16,23 +16,23 @@ struct SyncTransferIndicator: UIViewRepresentable {
     final class Anchor: UIView {
         fileprivate let button = UIButton(type: .system)
         private var open: (() -> Void)?
-        private var constraints: [NSLayoutConstraint] = []
+        private var buttonConstraints: [NSLayoutConstraint] = []
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            NSLayoutConstraint.deactivate(constraints)
+            NSLayoutConstraint.deactivate(buttonConstraints)
             button.removeFromSuperview()
             guard let window else { return }
             button.translatesAutoresizingMaskIntoConstraints = false
             window.addSubview(button)
             button.addTarget(self, action: #selector(tapped), for: .touchUpInside)
-            constraints = [
+            buttonConstraints = [
                 button.trailingAnchor.constraint(equalTo: window.safeAreaLayoutGuide.trailingAnchor, constant: -12),
                 button.bottomAnchor.constraint(equalTo: window.safeAreaLayoutGuide.bottomAnchor, constant: -62),
                 button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
                 button.widthAnchor.constraint(greaterThanOrEqualToConstant: 44)
             ]
-            NSLayoutConstraint.activate(constraints)
+            NSLayoutConstraint.activate(buttonConstraints)
         }
 
         @objc private func tapped() { open?() }
