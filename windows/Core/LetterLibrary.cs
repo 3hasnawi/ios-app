@@ -27,7 +27,7 @@ public sealed partial class Store
     public static List<A.LetterTemplate> LetterLibrary(A.BackupSnapshot s){
         var data=LetterData(s,LibraryKey);
         if(data.Count==0)return [];
-        if((int?)data["version"]!=1||data["templates"] is not JsonArray array||array.Count>250)throw new InvalidDataException("إصدار مكتبة الكتب غير مدعوم.");
+        if((int?)data["version"]!=1||data["templates"] is not JsonArray array)throw new InvalidDataException("إصدار مكتبة الكتب غير مدعوم.");
         var result=array.Deserialize<List<A.LetterTemplate>>(A.LetterTemplate.Json)??throw new InvalidDataException();
         foreach(var t in result)t.Validate(false);
         if(result.Select(t=>t.Id).Distinct().Count()!=result.Count)throw new InvalidDataException("معرّف قالب مكرر.");
@@ -49,7 +49,7 @@ public sealed partial class Store
                     root["beneficiaryDefaults"]??=new JsonObject();
                     root["beneficiaryDefaults"]![ProfileKey(linked.Entity,t.Account)]=JsonSerializer.SerializeToNode(new BeneficiaryDefaults(t.Attachments??"",t.Footer),A.LetterTemplate.Json);
                 }
-                if(index<0){if(list.Count>=250)throw new InvalidDataException("بلغ عدد القوالب ٢٥٠.");list.Add(node);}
+                if(index<0)list.Add(node);
                 else MergeTemplate(list[index]!.AsObject(),node);
             }
         }else{
@@ -68,7 +68,6 @@ public sealed partial class Store
             }
         }
         byte[] payload=JsonSerializer.SerializeToUtf8Bytes(root);
-        if(payload.Length>2_000_000)throw new InvalidDataException("حجم قوالب الكتب يتجاوز الحد المدعوم.");
         var plist=Plist(new NSData(payload));
         var revision=SaveUnindexedSettings(s,new Dictionary<string,byte[]>{{key,plist}},m=>m["contentVersion"]=Math.Max((int?)m["contentVersion"]??5,book==null?9:10));
         // تعديل القالب لا يغير صفوف الشهر التي قرأها العارض مسبقاً.

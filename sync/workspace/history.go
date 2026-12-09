@@ -3,6 +3,7 @@ package workspace
 import (
 	"archive/zip"
 	"encoding/json"
+	"math"
 	"math/big"
 	"net/url"
 	"os"
@@ -32,11 +33,23 @@ func (g *drive) indexFor(id string) fileIndex {
 }
 func (g *drive) readIndex(id string) (fileIndex, bool) {
 	check(validHash(id), "Invalid revision")
-	code, b := g.request("GET", g.root+indexPrefix+id+":/content", nil, nil, 4<<20)
+	path := g.root + indexPrefix + id
+	const previewBytes = 4 << 20
+	code, b := g.requestPrefix("GET", path+":/content", nil, nil, previewBytes+1)
 	if code == 404 {
 		return fileIndex{}, false
 	}
 	ok(code)
+	if len(b) > previewBytes {
+		code, raw := g.request("GET", path+"?$select=size", nil, nil, 1<<20)
+		ok(code)
+		var meta item
+		must(decode(raw, &meta))
+		check(meta.Size > previewBytes && meta.Size < math.MaxInt64, "Invalid OneDrive index size")
+		code, b = g.request("GET", path+":/content", nil, nil, meta.Size)
+		ok(code)
+		check(int64(len(b)) == meta.Size, "Incomplete OneDrive index")
+	}
 	check(sum(b) == id, "فشل التحقق من بصمة فهرس النسخة.")
 	var idx fileIndex
 	must(decode(b, &idx))
@@ -108,7 +121,7 @@ func (g *drive) preview(h head, r Request) Result {
 	must(e)
 	defer z.Close()
 	var manifest Object
-	must(decode(readEntry(&z.Reader, "manifest.json", 1<<20), &manifest))
+	must(decode(readEntry(&z.Reader, "manifest.json", manifestBudget(&z.Reader)), &manifest))
 	var p historyPreview
 	if v := manifest["refundBatchCount"]; v != nil {
 		p.Refunds = number(v)

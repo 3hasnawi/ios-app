@@ -41,6 +41,11 @@ internal static class LedgerGrowthChecks
             throw new InvalidDataException("Funding approval history was cut short");
         var leave=new A.LeaveRegister(1,Enumerable.Range(0,100001).Select(i=>new A.LeavePayment(i.ToString(),"اسم","رتبة",125,"تموز",2025,"")).ToList());
         leave.Validate();
+        var templates=Enumerable.Range(0,251).Select(i=>new A.LetterTemplate{Title="كتاب "+i,Body=new string('س',1800),Source="payroll",SourceName="تضمين"}).ToList();
+        var library=JsonSerializer.SerializeToUtf8Bytes(new {version=1,templates},A.LetterTemplate.Json);
+        if(library.Length<=2_000_000)throw new InvalidDataException("Insufficient library stress data");
+        settings["customTransferTemplatesV1"]=Plist(new NSData(library));
+        if(Store.LetterLibrary(snap).Count!=251)throw new InvalidDataException("Custom letter library was cut short");
         Console.WriteLine("PASS nested large plists, 5,001 bank periods, 5,001 funding approvals and 100,001 leave entries");
     }
 }

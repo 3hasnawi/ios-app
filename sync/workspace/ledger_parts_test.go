@@ -101,3 +101,22 @@ func TestRemoveDeviceSettingFromSplitExport(t *testing.T) {
 		t.Fatal("Invalid portable digest")
 	}
 }
+
+func TestGrowingOneDriveIndex(t *testing.T) {
+	blocks := make([]string, 65536)
+	digest := sum([]byte("block"))
+	for i := range blocks {
+		blocks[i] = digest
+	}
+	data := encode(fileIndex{Format: 1, Size: int64(len(blocks)) << 20, SHA: digest, Blocks: blocks})
+	if len(data) <= 4<<20 {
+		t.Fatal("Index fixture too small")
+	}
+	revision := sum(data)
+	server := &mockDrive{blobs: map[string][]byte{indexPrefix + revision: data}}
+	cloud := server.open("test")
+	result := cloud.indexFor(revision)
+	if len(result.Blocks) != len(blocks) || result.Blocks[len(blocks)-1] != digest {
+		t.Fatal("Incomplete OneDrive index")
+	}
+}

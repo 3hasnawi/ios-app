@@ -99,7 +99,6 @@ nonisolated struct CustomTransferTemplate: Codable, Identifiable, Equatable, Sen
     }
     static func decode(_ data: Data) throws -> [Self] {
         if data.isEmpty { return [] }
-        guard data.count <= 2_000_000 else { throw invalid() }
         // لا نكتب فوق حقول أضافها إصدار أحدث لا يفهمه هذا الإصدار.
         let known: Set<String> = ["id", "title", "header", "number", "recipient", "subject", "body", "footer", "firstSigner", "secondSigner", "thirdSigner", "source", "sourceName", "account", "bodyAlignment", "bodyKashida", "fontSizes", "bodySpacing", "bodyBold", "signatureVerticalOffset", "signatureHorizontalOffset", "attachments", "foodContractReference", "bodyMonth", "outgoingMonth", "outgoingDate", "committeeDate", "openingText", "closingText", "treasuryItems", "transferLink"]
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -107,7 +106,7 @@ nonisolated struct CustomTransferTemplate: Codable, Identifiable, Equatable, Sen
               let records = root["templates"] as? [[String: Any]],
               records.allSatisfy({ Set($0.keys).isSubset(of: known) }) else { throw invalid() }
         let archive = try JSONDecoder().decode(Archive.self, from: data)
-        guard archive.version == 1, archive.templates.count <= 250,
+        guard archive.version == 1,
               Set(archive.templates.map(\.id)).count == archive.templates.count else { throw invalid() }
         for template in archive.templates { try template.validate() }
         return archive.templates
