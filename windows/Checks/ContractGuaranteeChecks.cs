@@ -22,7 +22,7 @@ internal static class ContractGuaranteeChecks
             var draft=ContractSettlement.Edit(pair,null,390+delta,null,null);
             var offer=draft.Suggest(historical,pair)!;
             Check(offer.Person==high && offer.Before==220 && offer.After==Math.Max(0m,220+delta));
-            Check(draft.Suggest("تشرين الأول ٢٠٢٦",pair)==null && draft.Suggest("تشرين الثاني ٢٠٢٦",pair)==null);
+            Check(draft.Suggest("تشرين الأول ٢٠٢٦",pair)==offer && draft.Suggest("تشرين الثاني ٢٠٢٦",pair)==offer);
             Check(draft.Entries.Count==0 && draft.ApprovedRows==null);
             var result=draft.Accept(historical,pair,offer);
             Check(result.Actual-result.NamesTotal==offer.Remaining);
@@ -119,6 +119,41 @@ internal static class ContractGuaranteeChecks
             restored.SaveContractSettlement(recovered,month,null);
             Check(WorkReports.ContractGuarantee(restored.Snapshot(month),month).Sheets[0].Columns.Length==6);
         } finally { ledgerDir.Delete(true); }
+        var choiceFolder=Directory.CreateTempSubdirectory("contract-source-choice-");
+        try {
+            var store=new Store(choiceFolder.FullName);
+            store.ApplyExcel(new(month,[person],[],[]),store.Active);
+            A.BackupSnapshot Snapshot()=>store.Snapshot(month);
+            var people=A.BankStatementCalculator.ContractList(Snapshot(),month).People;
+            Check(ContractBankMonth.Read(Snapshot(),month) is {Linked:true,Transferred:null});
+            var selected=ContractSettlement.ChooseSource(people,null,1400,false);
+            store.SaveContractSettlement(Snapshot(),month,selected);
+            var offer=selected.Suggest(month,people)!;
+            store.SaveContractSettlement(Snapshot(),month,selected.Accept(month,people,offer));
+            var line=new ApprovalLine("contracts","ضمان",1500,1500,0,["ضمان"],[]);
+            var approval=new MonthlyApproval(Guid.NewGuid(),202610,month,1,null,1500,[line],[],"","",[],null,[]);
+            store.ChangeApproval(Snapshot(),approval,false);
+            var manualLink=ContractBankMonth.Read(store.ContractYearSnapshot(month),month);
+            Check(!manualLink.Linked && manualLink.Record?.ApprovedRows?.Single().Amount==1400);
+            var zip=Path.Combine(choiceFolder.FullName,"manual.zip");
+            store.ExportBackup(zip);
+            var restored=new Store(Path.Combine(choiceFolder.FullName,"restored"));
+            restored.Import(zip);
+            Check(ContractBankMonth.Read(restored.ContractYearSnapshot(month),month) is {Linked:false,Record.Actual:1400});
+            var switchToBook=ContractSettlement.ChooseSource(people,manualLink.Record,1500,true);
+            store.SaveContractSettlement(Snapshot(),month,switchToBook);
+            Check(ContractBankMonth.Read(Snapshot(),month) is {Linked:true,Transferred:1500,Record.ApprovedRows:null});
+            Check(ContractArchive.Read(Snapshot().SettingsPlists[ContractArchive.Key]).Approvals[month].Any(r=>r.Actual==1400));
+            var back=ContractSettlement.ChooseSource(people,switchToBook,1400,false);
+            store.SaveContractSettlement(Snapshot(),month,back);
+            store.ChangeApproval(Snapshot(),approval,true);
+            Check(ContractBankMonth.Read(Snapshot(),month) is {Linked:false,Record.Actual:1400});
+            store.WaitForContractLetter(Snapshot(),month);
+            Check(ContractBankMonth.Read(Snapshot(),month) is {Linked:true,Transferred:null,Record:null});
+            var reissued=approval with {Id=Guid.NewGuid()};
+            store.ChangeApproval(Snapshot(),reissued,false);
+            Check(ContractBankMonth.Read(Snapshot(),month) is {Linked:true,Transferred:1500});
+        } finally {choiceFolder.Delete(true);}
         CheckAnnualFiles();
         foreach(bool bankFirst in new[]{true,false}){
             var folder=Directory.CreateTempSubdirectory("contract-bank-link-");

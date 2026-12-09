@@ -5,6 +5,7 @@ struct ContractEditorRequest: Identifiable {
     let bank: BankStatementSummary
     let saved: ContractSettlement?
     let suggestion: ContractSettlement.Suggestion?
+    let letterAmount:Decimal?
     let link: ContractBankMonth
     @MainActor static func summary(_ month: String) async throws -> BankStatementSummary {
         if let rows=try ContractArchive.stored().sources.first(where:{ MonthName.sortKey($0.key)==MonthName.sortKey(month) })?.value {
@@ -18,7 +19,25 @@ struct ContractEditorRequest: Identifiable {
         }
         return try await BankStatementEngine(modelContainer:SharedModel.container).summary(month:month,includingContractPeople:true)
     }
-    @MainActor func replace(_ transform: (BankStatementSummary) throws -> ContractSettlement?) async throws {
+    @MainActor func chooseSource(manual:Decimal?) async throws {
+        let waiting=manual==nil && letterAmount==nil
+        try await replace(waitForLetter:waiting) { fresh in
+            let period=MonthName.sortKey(fresh.month)
+            let amount=manual ?? letterAmount
+            let available=try ContractBankMonth.amounts()[period]
+            if waiting {
+                guard period>=202610,available==nil,var draft=saved,draft.bankManaged != true else { throw ContractSettlement.Failure.stale }
+                draft.bankManaged=true
+                draft.approvedRows=nil
+                return draft
+            }
+            guard period>=202610,let amount,manual != nil || available==amount else {
+                throw ContractSettlement.Failure.stale
+            }
+            return try ContractSettlement.chooseSource(fresh.contractPeople,previous:ContractSettlement.stored()[fresh.month],amount:amount,fromLetter:manual==nil)
+        }
+    }
+    @MainActor func replace(waitForLetter:Bool=false,_ transform: (BankStatementSummary) throws -> ContractSettlement?) async throws {
         let month=bank.month
         let revision=BankStatementCache.shared.revision(for:month)
         let fresh=try await ContractEditorRequest.summary(month)
@@ -32,7 +51,7 @@ struct ContractEditorRequest: Identifiable {
               Dictionary(grouping:fresh.contractPeople,by:{ $0 }).mapValues(\.count) ==
                 Dictionary(grouping:bank.contractPeople,by:{ $0 }).mapValues(\.count) else { throw ContractSettlement.Failure.stale }
         let next=try transform(fresh)
-        if link.linked, let next {
+        if let next,next.bankManaged == true && !waitForLetter {
             let updated=try ContractBankMonth.resolve(fresh,amounts:amounts,previous:next)
             guard updated.transferred==next.actual,updated.record != nil else { throw ContractSettlement.Failure.stale }
             book[month]=updated.record
@@ -63,7 +82,7 @@ struct ContractSettlementEditor: View {
                         Text("تسوية عامة للشهر").tag(0)
                         Text("تعديل مبلغ اسم").tag(1)
                         if let saved=request.saved, saved.general != 0 { Text("توزيع الفرق العام على اسم").tag(3) }
-                        if request.saved != nil { Text("إلغاء تسويات الشهر").tag(2) }
+                        if request.saved != nil { Text(!request.link.linked && ContractBankMonth.usesBank(request.bank.month) ? "مسح تعديلات الأسماء" : "إلغاء تسويات الشهر").tag(2) }
                     }
                     if mode != 2 {
                         LabeledContent("المبلغ المحوّل فعلياً") {
@@ -117,7 +136,12 @@ struct ContractSettlementEditor: View {
         working=true; defer {working=false}
         do {
             try await request.replace { fresh in
-                if mode == 2 { return nil }
+                if mode == 2 {
+                    if !request.link.linked,ContractBankMonth.usesBank(fresh.month),let saved=request.saved {
+                        return try ContractSettlement.edit(fresh.contractPeople,previous:nil,actual:saved.actual,person:nil,revised:nil)
+                    }
+                    return nil
+                }
                 guard let amount = request.link.transferred ?? (mode == 3 ? request.saved?.actual : Self.value(actual)) else { throw ContractSettlement.Failure.invalid }
                 let individual = mode == 1 || mode == 3
                 let person=individual ? choices[selected] : nil

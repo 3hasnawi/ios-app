@@ -19,7 +19,7 @@ import CoreText
             let draft=try ContractSettlement.edit(people,previous:nil,actual:390+delta,person:nil,revised:nil)
             guard let offer=draft.suggestion(month:month,people:people),offer.person==high,offer.before==220,
                   offer.after==max(0,220+delta),draft.entries.isEmpty,draft.approvedRows==nil,
-                  draft.suggestion(month:"تشرين الأول ٢٠٢٦",people:people)==nil else { throw Failure(errorDescription:"historical proposal") }
+                  draft.suggestion(month:"تشرين الأول ٢٠٢٦",people:people)==offer else { throw Failure(errorDescription:"historical proposal") }
             let next=try draft.accepting(offer,month:month,people:people)
             guard next.actual-next.namesTotal==offer.remaining else { throw Failure(errorDescription:"proposal remainder") }
             if offer.remaining==0 {
@@ -30,6 +30,18 @@ import CoreText
                 else { throw Failure(errorDescription:"partial proposal") }
             }
         }
+        var october=BankStatementSummary(month:"تشرين الأول ٢٠٢٦")
+        october.payrollCount=2;october.contractPeople=people
+        let manual=try ContractSettlement.chooseSource(people,previous:nil,amount:389.76,fromLetter:false)
+        guard let offer=manual.suggestion(month:october.month,people:people) else { throw Failure(errorDescription:"manual October suggestion") }
+        let accepted=try manual.accepting(offer,month:october.month,people:people)
+        var book=[october.month:accepted]
+        try ContractBankMonth.update(&book,bank:october,amounts:[202610:400])
+        guard book[october.month]==accepted else { throw Failure(errorDescription:"manual source overwritten") }
+        let letter=try ContractSettlement.chooseSource(people,previous:accepted,amount:400,fromLetter:true)
+        let switched=try ContractBankMonth.resolve(october,amounts:[202610:400],previous:letter)
+        guard switched.linked,switched.transferred==400,switched.record?.approvedRows==nil,
+              try ContractBankMonth.resolve(october,amounts:[:],previous:accepted).linked==false else { throw Failure(errorDescription:"source selection") }
         let duplicate=try ContractSettlement.edit([high,high],previous:nil,actual:441,person:nil,revised:nil)
         guard duplicate.suggestion(month:month,people:[high,high])==nil else { throw Failure(errorDescription:"ambiguous proposal") }
     }
@@ -71,13 +83,14 @@ import CoreText
         var approval=MonthlyTransferApproval(id:UUID(),period:period,month:month,approvedAt:1,required:3000,
             rows:[line],warnings:[],payer:"",payerAccount:"",entries:[],tax:nil,files:[])
         let amounts=ContractBankMonth.approvedAmounts([approval])
-        let linked=try ContractBankMonth.resolve(bank,amounts:amounts,previous:allocated)
+        let useBook=try ContractSettlement.chooseSource(bank.contractPeople,previous:allocated,amount:2800,fromLetter:true)
+        let linked=try ContractBankMonth.resolve(bank,amounts:amounts,previous:useBook)
         approval.cancelledAt=2
         let cancelled=try ContractBankMonth.resolve(bank,amounts:ContractBankMonth.approvedAmounts([approval]),previous:linked.record)
         let manual=try ContractSettlement.settle(bank.contractPeople,previous:settled,actual:2800,person:bank.contractPeople[1],
             revised:1400,allocate:false,approveWhenMatched:true)
         guard linked.record?.approvedRows?.count==2,linked.transferred==2800,cancelled.transferred==nil,
-              manual.approvedRows?.count==2,!ContractBankMonth.usesBank("تشرين الأول ٢٠٢٦") else {
+              manual.approvedRows?.count==2,ContractBankMonth.usesBank("تشرين الأول ٢٠٢٦") else {
             throw Failure(errorDescription:"approved transfer letter and historical settlement")
         }
         let approved = try allocated.approved(for:bank.contractPeople)

@@ -72,7 +72,7 @@ extension BankStatementSummary {
                 append(nil,"",name,nil,nil,nil)
                 addValues(rows.count-1,change,value)
             }
-            line(ContractBankMonth.usesBank(month) ? "مبلغ كتاب التحويل المعتمد" : "المحوّل فعلياً",nil,settlement.actual)
+            line(settlement.bankManaged == true ? "مبلغ كتاب التحويل المعتمد" : "المحوّل فعلياً",nil,settlement.actual)
             if current {
                 line("تسوية عامة للشهر",settlement.general,nil)
                 line("الإجمالي بعد التسوية",nil,settlement.net)
@@ -121,6 +121,9 @@ struct ContractGuaranteeView: View {
     @State private var loaded: ContractEditorRequest?
     @State private var review: ReportSheet?
     @State private var edition = 0
+    @State private var manualSource:ContractEditorRequest?
+    @State private var letterSource:ContractEditorRequest?
+    @State private var manualAmount=""
     @State private var declinedSuggestion=false
     @State private var confirm = false
     @State private var busy = false
@@ -209,6 +212,14 @@ struct ContractGuaranteeView: View {
                 }
                 if let loaded, loaded.bank.month == active,historyMonths.contains(active) {
                     LabeledContent("حالة الشهر",value:loaded.link.linked ? loaded.link.status : (loaded.saved?.reviewStatus ?? "لم تبدأ التسوية"))
+                    if ContractBankMonth.usesBank(active),!loaded.bank.contractPeople.isEmpty {
+                        Menu("مصدر المبلغ") {
+                            Button(loaded.letterAmount.map { "كتاب التحويل · "+$0.formatted() } ?? "كتاب التحويل · بانتظار الاعتماد") {
+                                letterSource=loaded
+                            }.disabled(loaded.link.linked)
+                            Button("إدخال المحوّل يدوياً") { manualAmount="";manualSource=loaded }.disabled(!loaded.link.linked)
+                        }
+                    }
                     let namesTotal=loaded.saved?.namesTotal ?? (loaded.bank.contractPeople.isEmpty || loaded.bank.contractPeople.contains(where:{ $0.original==nil }) ? nil : loaded.bank.contractPeople.reduce(Decimal(0)){ $0+($1.original ?? 0) })
                     let paid=loaded.link.linked ? loaded.link.transferred : loaded.saved?.actual
                     LabeledContent("مجموع الأسماء",value:namesTotal?.formatted() ?? "—")
@@ -288,6 +299,18 @@ struct ContractGuaranteeView: View {
                 }
             }
         }
+        .alert("المبلغ المحوّل يدوياً",isPresented:Binding(get:{ manualSource != nil },set:{ if !$0 { manualSource=nil } }),presenting:manualSource) { request in
+            TextField("المبلغ المحوّل فعلياً",text:$manualAmount).keyboardType(.decimalPad)
+            Button("حفظ واعتماد عند المطابقة") {
+                if let amount=ContractSettlementEditor.value(manualAmount) { Task { await changeSource(request,manual:amount) } }
+                else { error="أدخل المبلغ المحوّل فعلياً." }
+            }
+            Button("إلغاء",role:.cancel) {}
+        } message: { request in Text(request.bank.month+" · يبقى هذا المبلغ مصدر الشهر حتى تختار كتاب التحويل.") }
+        .confirmationDialog("استخدام كتاب التحويل",isPresented:Binding(get:{ letterSource != nil },set:{ if !$0 { letterSource=nil } }),titleVisibility:.visible,presenting:letterSource) { request in
+            Button("اعتماد المصدر") { Task { await changeSource(request,manual:nil) } }
+            Button("إلغاء",role:.cancel) {}
+        } message: { request in Text(request.bank.month+" · "+(request.letterAmount.map { "مبلغ الكتاب "+$0.formatted()+" · تُعتمد القائمة عند المطابقة." } ?? "ستنتظر القائمة مبلغ الكتاب. تبقى الاعتمادات السابقة في السجل.")) }
         .confirmationDialog(loaded?.saved?.approvedRows == nil ? "اعتماد قائمة هذا الشهر؟" : "إعادة فتح هذا الشهر للتعديل؟",isPresented:$confirm,titleVisibility:.visible) {
             Button(loaded?.saved?.approvedRows == nil ? "اعتماد القائمة" : "إلغاء الاعتماد") {
                 if let loaded { Task { await changeApproval(loaded) } }
@@ -313,7 +336,7 @@ struct ContractGuaranteeView: View {
                 var refreshed=book
                 for other in months.map(\.name) where other != name {
                     let period=MonthName.sortKey(other)
-                    guard period>=202611,period/100==MonthName.sortKey(name)/100,
+                    guard period>=202610,period/100==MonthName.sortKey(name)/100,
                           amounts[period] != nil || book[other]?.bankManaged==true else { continue }
                     revisions[other]=BankStatementCache.shared.revision(for:other)
                     let summary=try await ContractEditorRequest.summary(other)
@@ -334,7 +357,7 @@ struct ContractGuaranteeView: View {
                     archive=try ContractArchive.stored()
                     ledger=refreshed
                 } else { ledger=book }
-                review=sheet;loaded = .init(bank:bank,saved:saved,suggestion:saved?.suggestion(month:name,people:bank.contractPeople),link:link)
+                review=sheet;loaded = .init(bank:bank,saved:saved,suggestion:saved?.suggestion(month:name,people:bank.contractPeople),letterAmount:amounts[MonthName.sortKey(name)],link:link)
             } catch { if !Task.isCancelled { self.error=error.localizedDescription } }
         }
     }
@@ -358,6 +381,15 @@ struct ContractGuaranteeView: View {
             let title="ضمان العقود · "+(sheets.count==12 ? "سنة " : "الأشهر المعتمدة من ")+String(chosenYear)
             let url=try await ContractYearFiles.file(sheets,title:title,format:.pdf)
             preview=StatementPDF(url:url,excel:{ try await ContractYearFiles.file(sheets,title:title,format:.excel) })
+        } catch { self.error=error.localizedDescription }
+    }
+
+    private func changeSource(_ request:ContractEditorRequest,manual:Decimal?) async {
+        guard !busy,active==request.bank.month else { return }
+        busy=true;defer { busy=false }
+        do {
+            try await request.chooseSource(manual:manual)
+            edition += 1
         } catch { self.error=error.localizedDescription }
     }
 

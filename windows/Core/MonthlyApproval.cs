@@ -57,7 +57,7 @@ public sealed partial class Store
         var relevant=approvals.Select(a=>a.Period).Concat(ledger.Where(p=>p.Value.BankManaged).Select(p=>A.MonthNames.SortKey(p.Key))).ToHashSet();
         foreach(var month in source.Months.Where(m=>m.EmployeeCount>0)){
             int period=A.MonthNames.SortKey(month.Name);
-            if(period<202611 || period<first || period>last || !relevant.Contains(period))continue;
+            if(period<202610 || period<first || period>last || !relevant.Contains(period))continue;
             var snapshot=source.Employees.Any(e=>e.Month==month.Name)?source:ReadSnapshot([month.Name],null,source.SourcePath);
             var (bank,people)=A.BankStatementCalculator.ContractList(snapshot,month.Name);
             UpdateContractRoster(snapshot,bank,people,approvals,changes);

@@ -25,7 +25,7 @@ public static class WorkReports
     {
         var (bank, people) = ContractArchive.List(snapshot, month);
         var saved=ContractSettlement.Read(snapshot.SettingsPlists.GetValueOrDefault(ContractSettlement.Key)).GetValueOrDefault(month);
-        link=people.Count==0 && !snapshot.Months.Any(m=>m.Name==month && m.EmployeeCount>0) && saved?.ApprovedRows!=null ? new(ContractBankMonth.UsesBank(month),saved.Actual,saved,"قائمة معتمدة محفوظة") : ContractBankMonth.Resolve(month,people,ContractBankMonth.UsesBank(month)?MonthlyApproval.Read(snapshot):[],saved);
+        link=people.Count==0 && !snapshot.Months.Any(m=>m.Name==month && m.EmployeeCount>0) && saved?.ApprovedRows!=null ? new(saved.BankManaged,saved.Actual,saved,"قائمة معتمدة محفوظة") : ContractBankMonth.Resolve(month,people,ContractBankMonth.UsesBank(month)?MonthlyApproval.Read(snapshot):[],saved);
         var settlement=link.Record;
         suggestion=settlement?.Suggest(month,people);
         if(people.Count==0 && settlement?.ApprovedRows!=null)return ArchivedContractList(snapshot,month,settlement);

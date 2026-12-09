@@ -76,7 +76,7 @@ public sealed record ContractSettlement(decimal Actual,decimal General,decimal B
     {
         int period=A.MonthNames.SortKey(month);
         decimal difference=Actual-NamesTotal;
-        if(period is <=0 or >=202610 || BankManaged || ApprovedRows!=null || difference==0 || !Current(people))return null;
+        if(period<=0 || BankManaged || ApprovedRows!=null || difference==0 || !Current(people))return null;
         var revised=Entries.ToDictionary(e=>(e.Name,e.Workplace),e=>e.Revised);
         var candidates=people.GroupBy(p=>(p.Name,p.Workplace)).Where(g=>g.Count()==1 && !string.IsNullOrWhiteSpace(g.Key.Name))
             .Select(g=>(Person:g.First(),Before:revised.GetValueOrDefault(g.Key,g.First().Total!.Value)))
@@ -93,6 +93,13 @@ public sealed record ContractSettlement(decimal Actual,decimal General,decimal B
         if(Suggest(month,people)!=suggestion)throw new InvalidDataException("تغيّرت بيانات الاقتراح. أعد فتح الشهر.");
         var draft=Edit(people,this,Actual,null,null);
         return Settle(people,draft,Actual,suggestion.Person,suggestion.After,true,true);
+    }
+    public static ContractSettlement ChooseSource(IReadOnlyList<Person> people,ContractSettlement? previous,decimal amount,bool fromLetter)
+    {
+        var draft=previous is null ? null : previous with {ApprovedRows=null,BankManaged=fromLetter};
+        if(draft?.Entries.Count==0)draft=null;
+        var next=Edit(people,draft,amount,null,null) with {BankManaged=fromLetter};
+        return next.CanApprove ? next.Approve(people) : next;
     }
     public static ContractSettlement Settle(IReadOnlyList<Person> people,ContractSettlement? previous,decimal actual,
         Person? person,decimal? revised,bool allocate,bool approveWhenMatched)
@@ -115,6 +122,18 @@ public sealed record ContractSettlement(decimal Actual,decimal General,decimal B
 
 public sealed partial class Store
 {
+    public void WaitForContractLetter(A.BackupSnapshot source,string month)
+    {
+        var book=ContractSettlement.Read(source.SettingsPlists.GetValueOrDefault(ContractSettlement.Key));
+        if(!ContractBankMonth.UsesBank(month) || book.GetValueOrDefault(month) is not {BankManaged:false} manual ||
+            ContractBankMonth.LetterAmount(month,MonthlyApproval.Read(source))!=null)
+            throw new InvalidDataException("تغيّر مصدر مبلغ الشهر. أعد فتح القسم.");
+        book[month]=manual with {ApprovedRows=null,BankManaged=true};
+        var changes=new Dictionary<string,byte[]>{{ContractSettlement.Key,Plist(new NSData(ContractSettlement.Encode(book)))}};
+        PreserveContractApproval(source,month,manual,null,changes);
+        SaveUnindexedSettings(source,changes);
+    }
+
     public void SaveContractSettlement(A.BackupSnapshot source,string month,ContractSettlement? value)
     {
         var book=ContractSettlement.Read(source.SettingsPlists.GetValueOrDefault(ContractSettlement.Key));
@@ -124,7 +143,7 @@ public sealed partial class Store
             var reopening=book.TryGetValue(month,out var saved) && saved.ApprovedRows!=null && value.ApprovedRows==null &&
                 value.Actual==saved.Actual && value.General==saved.General && value.Basis==saved.Basis && value.Count==saved.Count && value.Entries.SequenceEqual(saved.Entries);
             if(!value.Valid() || (!reopening && !value.Current(ContractArchive.List(source,month).People)))throw new InvalidDataException("تغيّرت بيانات العقود.");
-            if(ContractBankMonth.UsesBank(month)){
+            if(value.BankManaged && ContractBankMonth.UsesBank(month)){
                 var (bank,people)=A.BankStatementCalculator.ContractList(source,month);
                 var linked=ContractBankMonth.Resolve(month,people,MonthlyApproval.Read(source),value);
                 if(linked.Transferred!=value.Actual || linked.Record==null)throw new InvalidDataException("تغيّر قيد ضمان العقود. أعد فتح الشهر.");

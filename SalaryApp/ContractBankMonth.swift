@@ -6,11 +6,11 @@ nonisolated struct ContractBankMonth {
     let record: ContractSettlement?
     let status: String
 
-    static func usesBank(_ month: String) -> Bool { MonthName.sortKey(month)>=202611 }
+    static func usesBank(_ month: String) -> Bool { MonthName.sortKey(month)>=202610 }
 
     static func resolve(_ bank: BankStatementSummary, amounts: [Int:Decimal],
                         previous: ContractSettlement?) throws -> Self {
-        guard usesBank(bank.month) else {
+        guard usesBank(bank.month), previous == nil || previous?.bankManaged == true else {
             return Self(linked:false,transferred:nil,record:previous,status:"")
         }
         if bank.payrollCount==0,bank.contractPeople.isEmpty,let previous,previous.approvedRows != nil {
@@ -43,7 +43,7 @@ nonisolated struct ContractBankMonth {
 
     static func approvedAmounts(_ history:[MonthlyTransferApproval]) -> [Int:Decimal] {
         var amounts=[Int:Decimal]()
-        for approval in history where approval.cancelledAt==nil && approval.period>=202611 {
+        for approval in history where approval.cancelledAt==nil && approval.period>=202610 {
             let lines=approval.rows.filter { $0.id=="contracts" }
             guard lines.count==1,let line=lines.first,line.books.count==1,
                   let current=ContractGuaranteeRow.decimal(line.current),current>=0,

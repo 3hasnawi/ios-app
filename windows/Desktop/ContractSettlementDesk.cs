@@ -84,10 +84,46 @@ public partial class MainWindow
         more.Content=ButtonFor("المزيد",()=>{},FluentIcons.ChevronDown).Content;
         System.Windows.Automation.AutomationProperties.SetName(more,"المزيد من خيارات العقود");
 
+        async void ChooseSource(bool fromLetter,decimal? letter){
+            try{
+                if(fromLetter && letter==null){
+                    if(!ConfirmForm("انتظار كتاب التحويل","استخدام الكتاب عند اعتماده",Text(month+" · ستنتظر القائمة مبلغ الكتاب. تبقى الاعتمادات السابقة في السجل.")))return;
+                    await Working(()=>store.WaitForContractLetter(source,month),"بانتظار اعتماد كتاب التحويل.",()=>ShowPage(WorkReports.ContractGuaranteeTitle));
+                    return;
+                }
+                decimal amount;
+                if(fromLetter){
+                    if(letter is not {} value || !ConfirmForm("استخدام كتاب التحويل", "اعتماد المصدر",
+                        Text(month+" · مبلغ الكتاب "+Arabic.Money(value)),Text("ستُراجع قائمة الأسماء على مبلغ الكتاب، وتُعتمد عند المطابقة.")))return;
+                    amount=value;
+                }else{
+                    var input=new TextBox();
+                    if(!ConfirmForm("تسوية يدوية · "+month,"حفظ واعتماد عند المطابقة",
+                        Labeled("المبلغ المحوّل فعلياً",input,285),Text("يبقى هذا المبلغ مصدر الشهر حتى تختار كتاب التحويل.")))return;
+                    amount=A.PayrollSpreadsheet.ParseMoney(input.Text)??throw new InvalidDataException("أدخل المبلغ المحوّل فعلياً.");
+                }
+                await Working(()=>{
+                    var people=ContractArchive.List(source,month).People;
+                    var next=ContractSettlement.ChooseSource(people,ledger.GetValueOrDefault(month),amount,fromLetter);
+                    store.SaveContractSettlement(source,month,next);
+                },"حُفظ مصدر مبلغ الشهر.",()=>ShowPage(WorkReports.ContractGuaranteeTitle));
+            }catch(Exception ex){Error(ex);}
+        }
         FrameworkElement Toolbar(string status,params Button[] actions){
             var caption=Text(status,14);
             caption.Margin=new Thickness(8,0,8,0);
             var controls=Bar(monthPicker,caption);
+            if(ContractBankMonth.UsesBank(month) && source.Months.Any(m=>m.Name==month && m.EmployeeCount>0)){
+                var sourcePicker=OptionsButton(menu=>{
+                    var letter=link.Linked?link.Transferred:link.AvailableLetter;
+                    MenuAction(menu,letter is {} amount?"كتاب التحويل · "+Arabic.Money(amount):"كتاب التحويل · بانتظار الاعتماد",
+                        ()=>ChooseSource(true,letter),!link.Linked);
+                    MenuAction(menu,"إدخال المحوّل يدوياً",()=>ChooseSource(false,null),link.Linked);
+                });
+                sourcePicker.Content=ButtonFor("مصدر المبلغ",()=>{},FluentIcons.ChevronDown).Content;
+                System.Windows.Automation.AutomationProperties.SetName(sourcePicker,"مصدر مبلغ الشهر");
+                controls.Children.Add(sourcePicker);
+            }
             foreach(var action in actions)controls.Children.Add(action);
             var tools=Bar(PrintPreviewShortcut.Enable(export),more);
             var header=new Grid();
@@ -169,7 +205,8 @@ public partial class MainWindow
             if(link.Linked && (link.Transferred==null || saved?.ApprovedRows!=null))return;
             var modes=new List<string>{"تسوية عامة للشهر","تعديل مبلغ اسم"};
             const string allocate="توزيع الفرق العام على اسم";
-            const string clear="إلغاء تسويات الشهر";
+            bool keepManual=!link.Linked && ContractBankMonth.UsesBank(month);
+            string clear=keepManual?"مسح تعديلات الأسماء":"إلغاء تسويات الشهر";
             if(saved?.General is {} general && general!=0)modes.Add(allocate);
             if(saved!=null)modes.Add(clear);
             var mode=Choices(modes);
@@ -204,6 +241,7 @@ public partial class MainWindow
             mode.SelectionChanged+=(_,_)=>Refresh();names.SelectionChanged+=(_,_)=>Refresh();Refresh();
             if(!ConfirmForm("تسوية ضمان العقود",link.Linked?"حفظ":"حفظ واعتماد عند المطابقة",Text(month+"　·　مجموع الأسماء "+Arabic.Money(people.Sum(p=>p.Total)??0)),Labeled("نوع التسوية",mode,340),actualField,personFields,Text("الفرق العام المتبقي　"+Arabic.Money(saved?.General??0))))return;
             ContractSettlement? next=null;
+            if(Equals(mode.SelectedItem,clear) && keepManual && saved!=null)next=ContractSettlement.Edit(people,null,saved.Actual,null,null);
             if(!Equals(mode.SelectedItem,clear)){
                 var amount=A.PayrollSpreadsheet.ParseMoney(actual.Text)??throw new InvalidDataException("راجع المبلغ المحوّل.");
                 bool allocating=Equals(mode.SelectedItem,allocate);

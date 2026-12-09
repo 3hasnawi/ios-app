@@ -99,7 +99,7 @@ nonisolated struct ContractSettlement: Codable, Equatable, Sendable {
     func suggestion(month:String,people:[ContractGuaranteeRow]) -> Suggestion? {
         let period=MonthName.sortKey(month)
         let difference=actual-namesTotal
-        guard (1..<202610).contains(period), bankManaged != true, approvedRows==nil, difference != 0, current(people) else { return nil }
+        guard period>0, bankManaged != true, approvedRows==nil, difference != 0, current(people) else { return nil }
         let revised=Dictionary(uniqueKeysWithValues:entries.map { ([$0.name,$0.workplace],$0.revised) })
         var candidates=[(person:ContractGuaranteeRow,before:Decimal)]()
         for (key,group) in Dictionary(grouping:people,by:{ [$0.name,$0.workplace] }) {
@@ -122,6 +122,15 @@ nonisolated struct ContractSettlement: Codable, Equatable, Sendable {
         guard suggestion(month:month,people:people)==offer else { throw Failure.stale }
         let draft=try Self.edit(people,previous:self,actual:actual,person:nil,revised:nil)
         return try Self.settle(people,previous:draft,actual:actual,person:offer.person,revised:offer.after,allocate:true,approveWhenMatched:true)
+    }
+    static func chooseSource(_ people:[ContractGuaranteeRow],previous:Self?,amount:Decimal,fromLetter:Bool) throws -> Self {
+        var draft=previous
+        draft?.approvedRows=nil
+        draft?.bankManaged=fromLetter
+        if draft?.entries.isEmpty==true { draft=nil }
+        var next=try edit(people,previous:draft,actual:amount,person:nil,revised:nil)
+        next.bankManaged=fromLetter
+        return next.canApprove ? try next.approved(for:people) : next
     }
     static func settle(_ people:[ContractGuaranteeRow],previous:Self?,actual:Decimal,person:ContractGuaranteeRow?,
                        revised:Decimal?,allocate:Bool,approveWhenMatched:Bool) throws -> Self {
