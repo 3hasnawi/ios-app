@@ -8,7 +8,6 @@ public sealed class InterfaceTypography : INotifyPropertyChanged
     public static InterfaceTypography Current { get; } = new();
     internal FontFamily Plex { get; } = Bundled("IBMPlexSansArabic", Appearance.Plex);
     internal FontFamily Noto { get; } = Bundled("NotoSansArabic", Appearance.Noto);
-    readonly FontFamily segoe = new(Appearance.Segoe);
 
     private InterfaceTypography() => Family = Plex;
 
@@ -22,7 +21,7 @@ public sealed class InterfaceTypography : INotifyPropertyChanged
     internal void Select(string name)
     {
         var selected = name switch {
-            Appearance.Segoe => segoe,
+            Appearance.Segoe or Appearance.Tahoma or Appearance.Arial => new FontFamily(name),
             Appearance.Noto => Noto,
             Appearance.Sf => Appearance.InstalledSfArabic ?? Plex,
             _ => Plex

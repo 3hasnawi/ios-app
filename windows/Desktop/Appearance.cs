@@ -13,8 +13,8 @@ internal sealed record Appearance(int Level=0,bool Hindi=false,string Theme="sys
 {
     const string FileName="appearance.json";
 
-    internal const string Plex="IBM Plex Sans Arabic", Segoe="Segoe UI", Noto="Noto Sans Arabic", Sf="SF Arabic";
-    internal static readonly string[] FontChoices=[Plex,Segoe,Noto,Sf];
+    internal const string Plex="IBM Plex Sans Arabic", Segoe="Segoe UI", Tahoma="Tahoma", Arial="Arial", Noto="Noto Sans Arabic", Sf="SF Arabic";
+    internal static readonly string[] FontChoices=[Plex,Segoe,Tahoma,Arial,Noto,Sf];
     static readonly Lazy<FontFamily?> installedSfArabic = new(() => {
         var families = Fonts.SystemFontFamilies;
         foreach (string name in new[] { "SF Arabic", "SF Arabic Text", "SF Arabic Display" }) {

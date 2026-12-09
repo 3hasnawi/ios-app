@@ -39,14 +39,16 @@ internal static class FlyoutChecks
         var input=new TextBox{Text="قيد تجريبي"};
         owner.Content=input;
         owner.Show();Drain();
-        foreach(string name in new[]{Appearance.Noto,Appearance.Segoe,Appearance.Plex}){
+        foreach(string name in new[]{Appearance.Noto,Appearance.Segoe,Appearance.Tahoma,Appearance.Arial,Appearance.Plex}){
             InterfaceTypography.Current.Select(name);Drain();
             var family=InterfaceTypography.Current.Family;
             Check(Equals(input.FontFamily,family),"Input did not adopt "+family.Source);
             foreach(var weight in new[]{FontWeights.Normal,FontWeights.SemiBold}){
                 var typeface=new Typeface(family,FontStyles.Normal,weight,FontStretches.Normal);
                 Check(typeface.TryGetGlyphTypeface(out var glyphs),"Missing physical face for "+family.Source);
-                Check(glyphs.Weight==weight && glyphs.FamilyNames.Values.Contains(name,StringComparer.OrdinalIgnoreCase),
+                var effectiveWeight = weight==FontWeights.SemiBold && (name is Appearance.Tahoma or Appearance.Arial)
+                    ? FontWeights.Bold : weight;
+                Check(glyphs.Weight==effectiveWeight && glyphs.FamilyNames.Values.Contains(name,StringComparer.OrdinalIgnoreCase),
                     $"Expected {name} {weight}, got {glyphs.FontUri} {glyphs.Weight} ({string.Join(", ",glyphs.FamilyNames.Values)})");
             }
         }
@@ -88,6 +90,16 @@ internal static class FlyoutChecks
         var modeless=Make(owner,320,170);modeless.ResizeMode=ResizeMode.NoResize;modeless.Show();Drain();CheckOutline(modeless);Outside();Check(!modeless.IsVisible,"Modeless flyout remained open");
         owner.Close();
         var folder=System.IO.Directory.CreateTempSubdirectory("mahasibi-flyout");
+        foreach (var name in new[] { Appearance.Tahoma, Appearance.Arial }) {
+            new Appearance(Theme:"light", InterfaceFont:name).Save(folder.FullName);
+            InterfaceTypography.Current.Select(Appearance.Plex);
+            var reopened = new MainWindow(new AnbarPayroll.Store(folder.FullName));
+            try {
+                Check(reopened.PageTitle.FontFamily.Source==name && reopened.Period.FontFamily.Source==name,
+                    "Window did not restore " + name);
+            } finally { reopened.Close(); }
+        }
+        new Appearance(Theme:"light").Save(folder.FullName);
         var main=new MainWindow(new AnbarPayroll.Store(folder.FullName));
         try{
             main.Show();Drain();

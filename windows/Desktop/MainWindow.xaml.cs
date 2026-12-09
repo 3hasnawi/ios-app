@@ -1352,7 +1352,7 @@ public partial class MainWindow : Window
                         throw new InvalidDataException("تعذّر تطبيق الخط المحلي أو البديل.");
                 }finally{appearance.Apply();}
                 int initialFont=fontPicker.SelectedIndex;
-                foreach(string nameOfFont in new[]{Appearance.Noto,Appearance.Segoe,Appearance.Plex}){
+                foreach(string nameOfFont in new[]{Appearance.Noto,Appearance.Segoe,Appearance.Tahoma,Appearance.Arial,Appearance.Plex}){
                     var currentPicker=Setting("خط الواجهة");
                     currentPicker.SelectedIndex=Array.IndexOf(Appearance.FontChoices,nameOfFont);
                     await Dispatcher.InvokeAsync(UpdateLayout,DispatcherPriority.ApplicationIdle);
