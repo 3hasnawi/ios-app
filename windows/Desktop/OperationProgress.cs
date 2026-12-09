@@ -9,19 +9,22 @@ namespace AnbarPayroll.Desktop;
 
 public partial class MainWindow
 {
-    enum ActivityKind { Save, Import, Upload, Download, Sync, Execute }
+    internal enum ActivityKind { Save, Import, Upload, Download, Sync, Execute }
 
-    sealed class DeskActivity(MainWindow host,ActivityKind kind,string label):IDisposable
+    internal sealed class DeskActivity(MainWindow host,ActivityKind kind,string label):IDisposable
     {
         public ActivityKind Kind {get;}=kind;
         public string Label {get;private set;}=label;
         public double? Fraction {get;private set;}
+        public int? Percent => Fraction is double f ? (f>=1 ? 100 : Math.Min(99,(int)(100*(decimal)f))) : null;
+        public bool IsTransfer => Kind is ActivityKind.Upload or ActivityKind.Download;
 
         public void Report(string label,double? fraction=null)
         {
             Label=label;
             Fraction=fraction.HasValue?Math.Clamp(fraction.Value,0,1):null;
             if(host.activities.LastOrDefault()==this)host.DrawActivity();
+            if(IsTransfer)NotifyBackupChanged();
         }
 
         // An exception leaving the scope must never display a success mark.
@@ -31,7 +34,13 @@ public partial class MainWindow
         public void Dispose()=>host.EndActivity(this);
     }
 
+    internal static event Action? TrayBackupChanged;
+    static void NotifyBackupChanged() => TrayBackupChanged?.Invoke();
+
     readonly List<DeskActivity> activities=[];
+    internal (bool Upload,int? Percent)? TrayBackup =>
+        activities.LastOrDefault(a=>a.IsTransfer) is {} transfer
+            ? (transfer.Kind==ActivityKind.Upload,transfer.Percent) : null;
     (ActivityKind? Kind,int? Percent,bool? Succeeded)? ringState;
     (ActivityKind Kind,bool Succeeded)? activityResult;
     readonly DispatcherTimer activityResultTimer=new(){Interval=TimeSpan.FromSeconds(3)};
@@ -46,13 +55,14 @@ public partial class MainWindow
     void EndActivity(DeskActivity activity)
     {
         if(!activities.Remove(activity))return;
+        if(activity.IsTransfer)NotifyBackupChanged();
         if(activity.Succeeded==false || (activities.Count==0 && activityResult==null && activity.Succeeded==true))
             activityResult=(activity.Kind,activity.Succeeded.Value);
         if(activities.Count==0 && activityResult!=null)activityResultTimer.Start();
         DrawActivity();
     }
 
-    DeskActivity BeginActivity(ActivityKind kind,string label)
+    internal DeskActivity BeginActivity(ActivityKind kind,string label)
     {
         var activity=new DeskActivity(this,kind,label);
         if(activities.Count==0){
@@ -60,6 +70,7 @@ public partial class MainWindow
             activityResult=null;
         }
         activities.Add(activity);
+        if(activity.IsTransfer)NotifyBackupChanged();
         DrawActivity();
         return activity;
     }
@@ -88,8 +99,7 @@ public partial class MainWindow
         string label=current?.Label??(result is {} finished?operation+(finished.Succeeded?" · اكتملت العملية":" · تعذّرت العملية"):"لا توجد عملية جارية");
         SyncTransferIndicator.Visibility=visible?Visibility.Visible:Visibility.Collapsed;
         StatusBand.Visibility=visible?Visibility.Collapsed:Visibility.Visible;
-        int? percent=null;
-        if(current?.Fraction is double f)percent=f>=1?100:Math.Min(99,(int)(100*(decimal)f));
+        int? percent=current?.Percent;
         SyncPercent.Text=active ? (percent.HasValue?$"{percent}%":"…") : "";
         string description=percent.HasValue?label+" · "+SyncPercent.Text:label;
         SyncTransferIndicator.ToolTip=description;

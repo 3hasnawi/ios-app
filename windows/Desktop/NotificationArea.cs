@@ -1,3 +1,4 @@
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
@@ -13,6 +14,9 @@ internal sealed class NotificationArea : IDisposable
     readonly MainWindow window;
     readonly HwndSource source;
     readonly uint taskbarCreated = RegisterWindowMessage("TaskbarCreated");
+    readonly nint uploadIcon, downloadIcon;
+    nint appIcon;
+    bool? uploading;
     NotifyIconData data;
     DispatcherOperation? pendingHide;
     bool registered, version4, signingOut, inTray;
@@ -26,15 +30,47 @@ internal sealed class NotificationArea : IDisposable
             Size = (uint)Marshal.SizeOf<NotifyIconData>(), Window = handle, Id = 1,
             Flags = 1 | 2 | 4 | 0x80, Callback = TrayMessage, Tip = "محاسبي"
         };
+        uploadIcon = LoadTransferIcon("upload");
+        downloadIcon = LoadTransferIcon("download");
         source.AddHook(OnMessage);
         Register();
+        MainWindow.TrayBackupChanged += RefreshBackup;
+        RefreshBackup();
+    }
+
+    static nint LoadTransferIcon(string name) => LoadImage(0,
+        Path.Combine(AppContext.BaseDirectory,"Tray",name+".ico"),1,
+        GetSystemMetrics(49),GetSystemMetrics(50),0x10); // IMAGE_ICON, SM_CX/CYSMICON, LR_LOADFROMFILE
+
+    internal string Tip => data.Tip;
+    internal nint CurrentIcon => uploading switch {
+        true when uploadIcon != 0 => uploadIcon,
+        false when downloadIcon != 0 => downloadIcon,
+        _ => appIcon
+    };
+
+    void RefreshBackup()
+    {
+        var transfer = window.TrayBackup ?? Application.Current.Windows.OfType<MainWindow>()
+            .Where(w => w != window).Select(w => w.TrayBackup).FirstOrDefault(t => t.HasValue);
+        string tip = "محاسبي";
+        if (transfer is {} active) {
+            tip += active.Upload ? " · رفع نسخة احتياطية" : " · تنزيل نسخة احتياطية";
+            if (active.Percent is int percent) tip += " · "+DisplayNumerals.Format($"{percent}٪");
+        }
+        if (data.Tip == tip && uploading == transfer?.Upload) return;
+        uploading = transfer?.Upload;
+        data.Tip = tip;
+        data.Icon = CurrentIcon;
+        if (!registered || !Shell_NotifyIcon(1,ref data)) Register();
     }
 
     void Register()
     {
         // WPF owns the icon. Fetch the current handle when Explorer recreates the tray.
-        data.Icon = SendMessage(data.Window, 0x007F, 0, 0); // WM_GETICON / ICON_SMALL
-        if (data.Icon == 0) data.Icon = SendMessage(data.Window, 0x007F, 1, 0);
+        appIcon = SendMessage(data.Window, 0x007F, 0, 0); // WM_GETICON / ICON_SMALL
+        if (appIcon == 0) appIcon = SendMessage(data.Window, 0x007F, 1, 0);
+        data.Icon = CurrentIcon;
         registered = Shell_NotifyIcon(0, ref data) || Shell_NotifyIcon(1, ref data); // add or refresh
         if (!registered) return;
         data.Version = 4;
@@ -120,8 +156,11 @@ internal sealed class NotificationArea : IDisposable
     public void Dispose()
     {
         pendingHide?.Abort();
+        MainWindow.TrayBackupChanged -= RefreshBackup;
         Shell_NotifyIcon(2, ref data); // NIM_DELETE
         if (!source.IsDisposed) source.RemoveHook(OnMessage);
+        if (uploadIcon != 0) DestroyIcon(uploadIcon);
+        if (downloadIcon != 0) DestroyIcon(downloadIcon);
         registered = false;
     }
 
@@ -145,6 +184,9 @@ internal sealed class NotificationArea : IDisposable
         public nint BalloonIcon;
     }
 
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern nint LoadImage(nint instance,string path,uint type,int width,int height,uint flags);
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
+    [DllImport("user32.dll")] static extern bool DestroyIcon(nint icon);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern bool Shell_NotifyIcon(uint message, ref NotifyIconData data);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint RegisterWindowMessage(string name);
     [DllImport("user32.dll")] static extern nint SendMessage(nint window, uint message, nint wParam, nint lParam);

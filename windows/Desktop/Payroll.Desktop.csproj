@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="AppIcon.ico" />
+    <Content Include="Tray/*.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Resource Include="Fonts/*/*.ttf"/>
     <Content Include="Fonts/*/OFL.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
     <Resource Include="FluentSystemIcons-*.ttf" Link="Fonts/%(Filename)%(Extension)" />

@@ -30,6 +30,37 @@ internal static class FlyoutChecks
         Dispatcher.CurrentDispatcher.InvokeAsync(()=>frame.Continue=false,DispatcherPriority.ApplicationIdle);
         Dispatcher.PushFrame(frame);
     }
+    static void CheckTrayTransfer(MainWindow main) {
+        using var tray=new NotificationArea(main);
+        var idle=tray.CurrentIcon;
+        Check(tray.HideOnClose(main),"Windows did not register the notification icon");
+        Drain();
+        Check(!main.IsVisible,"Window did not hide to the tray");
+        nint uploadIcon;
+        using(var upload=main.BeginActivity(MainWindow.ActivityKind.Upload,"اختبار الرفع")){
+            upload.Report("اختبار",0.42);
+            uploadIcon=tray.CurrentIcon;
+            Check(uploadIcon!=0 && uploadIcon!=idle && tray.Tip.Contains("رفع") &&
+                tray.Tip.Contains(DisplayNumerals.Format("42٪")),"Hidden upload icon or percentage missing");
+            upload.Complete();
+        }
+        Check(tray.CurrentIcon==idle && tray.Tip=="محاسبي","Upload did not restore the idle icon");
+        using(var download=main.BeginActivity(MainWindow.ActivityKind.Download,"اختبار التنزيل")){
+            var downloadIcon=tray.CurrentIcon;
+            Check(downloadIcon!=0 && downloadIcon!=uploadIcon && downloadIcon!=idle &&
+                tray.Tip.Contains("تنزيل") && !tray.Tip.Contains('٪'),"Incorrect indeterminate download");
+            using(var import=main.BeginActivity(MainWindow.ActivityKind.Import,"اختبار التحقق")){
+                download.Report("اختبار",0.75);
+                Check(tray.CurrentIcon==downloadIcon && tray.Tip.Contains(DisplayNumerals.Format("75٪")),"Nested import hid download progress");
+                import.Complete();
+            }
+            download.Cancel();
+        }
+        Check(tray.CurrentIcon==idle && tray.Tip=="محاسبي","Cancelled transfer left a badge");
+        tray.Open();Drain();
+        Check(main.IsVisible,"Could not reopen after a hidden transfer");
+    }
+
     public static void Run() {
         var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
         app.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("/AnbarPayroll;component/DeskTheme.xaml",UriKind.Relative)});
@@ -103,6 +134,7 @@ internal static class FlyoutChecks
         var main=new MainWindow(new AnbarPayroll.Store(folder.FullName));
         try{
             main.Show();Drain();
+            CheckTrayTransfer(main);
             var account=new SalaryDesktop.Core.ExecutionAccount("جهة تجريبية","IQ00TEST000000000000000","فرع تجريبي","TESTIQ00","");
             void VerifyDialog(Action open,string title,SizeToContent sizing,string filename)
             {
