@@ -249,84 +249,116 @@ struct ContractGuaranteeView: View {
         } label: { Label("المزيد",systemImage:"ellipsis.circle") }
     }
 
-    var body: some View {
+    private func namesTotal(for request: ContractEditorRequest) -> Decimal? {
+        if let saved=request.saved { return saved.namesTotal }
+        let people=request.bank.contractPeople
+        guard !people.isEmpty else { return nil }
+        var total=Decimal.zero
+        for person in people {
+            guard let amount=person.original else { return nil }
+            total += amount
+        }
+        return total
+    }
+
+    private var monthSummary: some View {
+        Section {
+            if year>0 {
+                ViewThatFits(in:.horizontal) {
+                    HStack { monthPicker; Spacer(); exportMenu }
+                    VStack(alignment:.leading,spacing:8) { monthPicker; exportMenu }
+                }
+                .buttonStyle(.borderless)
+            }
+            if let loaded, loaded.bank.month == active,historyMonths.contains(active) {
+                LabeledContent("حالة الشهر",value:loaded.link.linked ? loaded.link.status : (loaded.saved?.reviewStatus ?? "لم تبدأ التسوية"))
+                if ContractBankMonth.usesBank(active),!loaded.bank.contractPeople.isEmpty {
+                    Menu("مصدر المبلغ") {
+                        Button(loaded.letterAmount.map { "كتاب التحويل · "+$0.formatted() } ?? "كتاب التحويل · بانتظار الاعتماد") {
+                            letterSource=loaded
+                        }.disabled(loaded.link.linked)
+                        Button("إدخال المحوّل يدوياً") { manualAmount="";manualSource=loaded }.disabled(!loaded.link.linked)
+                    }
+                }
+                let namesTotal = namesTotal(for: loaded)
+                let paid=loaded.link.linked ? loaded.link.transferred : loaded.saved?.actual
+                LabeledContent("مجموع الأسماء",value:namesTotal?.formatted() ?? "—")
+                LabeledContent(loaded.link.linked ? "مبلغ كتاب التحويل المعتمد" : "المحوّل · إدخال يدوي",value:paid?.formatted() ?? "—")
+                LabeledContent("فرق المحوّل عن الأسماء",value:paid.flatMap { amount in namesTotal.map { (amount-$0).formatted() } } ?? "—")
+                if loaded.saved?.approvedRows != nil {
+                    if !loaded.link.linked { Button("إلغاء الاعتماد",role:.destructive) { confirm = true } }
+                } else {
+                    Button("تسوية الضمان") { editor=loaded }.disabled(loaded.link.linked && loaded.saved == nil)
+                    if !loaded.link.linked { Button("اعتماد القائمة") { confirm=true }
+                        .disabled(loaded.saved?.canApprove != true || loaded.saved?.current(loaded.bank.contractPeople) != true) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var settlementSuggestion: some View {
+        if let request=loaded, request.bank.month==active, let offer=request.suggestion,!declinedSuggestion {
+            Section("اقتراح تسوية الفرق") {
+                Text([offer.person.name,offer.person.workplace].filter { !$0.isEmpty }.joined(separator:" · ")).font(.headline)
+                Text("أعلى مبلغ مؤهّل للتسوية").font(.caption).foregroundStyle(.secondary)
+                LabeledContent(offer.adjustment>0 ? "إضافة" : "خفض",value:abs(offer.adjustment).formatted(.number.precision(.fractionLength(0...38)).locale(AppSettings.locale)))
+                LabeledContent("قبل التسوية",value:offer.before.formatted(.number.precision(.fractionLength(0...38)).locale(AppSettings.locale)))
+                LabeledContent("بعد التسوية",value:offer.after.formatted(.number.precision(.fractionLength(0...38)).locale(AppSettings.locale)))
+                LabeledContent("الفرق المتبقي",value:offer.remaining.formatted(.number.precision(.fractionLength(0...38)).locale(AppSettings.locale)))
+                Button(offer.remaining==0 ? "قبول الاقتراح واعتماد الشهر" : "قبول التسوية الجزئية") {
+                    Task { await accept(offer,request:request) }
+                }
+                Button("رفض الاقتراح") { declinedSuggestion=true }
+            }
+        }
+    }
+
+    @ViewBuilder private func reviewedRows(_ loaded:ContractEditorRequest, sheet:ReportSheet) -> some View {
+        DisclosureGroup("تفاصيل المطابقة والتسويات") {
+            ForEach(loaded.bank.contractPeople.count..<sheet.rows.count,id: \.self) { i in
+                let row=sheet.rows[i]
+                let amount=row.dropFirst(3).last(where: { !$0.isEmpty && $0 != "—" }) ?? "—"
+                LabeledContent(row[2],value:amount)
+            }
+        }
+        Section("الأسماء") {
+            ForEach(0..<loaded.bank.contractPeople.count,id: \.self) { i in
+                let row=sheet.rows[i]
+                VStack(alignment:.leading,spacing:4) {
+                    Text(row[2]).font(.headline)
+                    Text("حصة 12٪  "+row[3]+"   ·   التوقيفات  "+row[4]).font(.footnote)
+                    LabeledContent("المبلغ",value:row.count>7 && row[7] != "—" ? row[7] : row[5])
+                    if row.count>6, let change=sheet.workbookNumbers[6]?[i], change != 0 {
+                        LabeledContent("تسوية الاسم",value:row[6]).font(.footnote)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var contractRows: some View {
+        if !active.isEmpty && !historyMonths.contains(active) {
+            Text("بانتظار بيانات العقود لهذا الشهر.").foregroundStyle(.secondary)
+        } else if let loaded,loaded.bank.month==active,loaded.bank.contractPeople.isEmpty,let rows=loaded.saved?.approvedRows {
+            Section("الأسماء المعتمدة") {
+                ForEach(rows.indices,id: \.self) { i in LabeledContent(rows[i].name,value:rows[i].amount.formatted()) }
+            }
+        } else if let loaded, loaded.bank.month == active, let review {
+            reviewedRows(loaded, sheet:review)
+        } else if error == nil && !active.isEmpty { ProgressView() }
+    }
+
+    private var monthList: some View {
         List {
-            Section {
-                if year>0 {
-                    ViewThatFits(in:.horizontal) {
-                        HStack { monthPicker; Spacer(); exportMenu }
-                        VStack(alignment:.leading,spacing:8) { monthPicker; exportMenu }
-                    }
-                    .buttonStyle(.borderless)
-                }
-                if let loaded, loaded.bank.month == active,historyMonths.contains(active) {
-                    LabeledContent("حالة الشهر",value:loaded.link.linked ? loaded.link.status : (loaded.saved?.reviewStatus ?? "لم تبدأ التسوية"))
-                    if ContractBankMonth.usesBank(active),!loaded.bank.contractPeople.isEmpty {
-                        Menu("مصدر المبلغ") {
-                            Button(loaded.letterAmount.map { "كتاب التحويل · "+$0.formatted() } ?? "كتاب التحويل · بانتظار الاعتماد") {
-                                letterSource=loaded
-                            }.disabled(loaded.link.linked)
-                            Button("إدخال المحوّل يدوياً") { manualAmount="";manualSource=loaded }.disabled(!loaded.link.linked)
-                        }
-                    }
-                    let namesTotal=loaded.saved?.namesTotal ?? (loaded.bank.contractPeople.isEmpty || loaded.bank.contractPeople.contains(where:{ $0.original==nil }) ? nil : loaded.bank.contractPeople.reduce(Decimal(0)){ $0+($1.original ?? 0) })
-                    let paid=loaded.link.linked ? loaded.link.transferred : loaded.saved?.actual
-                    LabeledContent("مجموع الأسماء",value:namesTotal?.formatted() ?? "—")
-                    LabeledContent(loaded.link.linked ? "مبلغ كتاب التحويل المعتمد" : "المحوّل · إدخال يدوي",value:paid?.formatted() ?? "—")
-                    LabeledContent("فرق المحوّل عن الأسماء",value:paid.flatMap { amount in namesTotal.map { (amount-$0).formatted() } } ?? "—")
-                    if loaded.saved?.approvedRows != nil {
-                        if !loaded.link.linked { Button("إلغاء الاعتماد",role:.destructive) { confirm = true } }
-                    } else {
-                        Button("تسوية الضمان") { editor=loaded }.disabled(loaded.link.linked && loaded.saved == nil)
-                        if !loaded.link.linked { Button("اعتماد القائمة") { confirm=true }
-                            .disabled(loaded.saved?.canApprove != true || loaded.saved?.current(loaded.bank.contractPeople) != true) }
-                    }
-                }
-            }
-            if let request=loaded, request.bank.month==active, let offer=request.suggestion,!declinedSuggestion {
-                Section("اقتراح تسوية الفرق") {
-                    Text([offer.person.name,offer.person.workplace].filter { !$0.isEmpty }.joined(separator:" · ")).font(.headline)
-                    Text("أعلى مبلغ مؤهّل للتسوية").font(.caption).foregroundStyle(.secondary)
-                    LabeledContent(offer.adjustment>0 ? "إضافة" : "خفض",value:abs(offer.adjustment).formatted(.number.precision(.fractionLength(0...38)).locale(AppSettings.locale)))
-                    LabeledContent("قبل التسوية",value:offer.before.formatted(.number.precision(.fractionLength(0...38)).locale(AppSettings.locale)))
-                    LabeledContent("بعد التسوية",value:offer.after.formatted(.number.precision(.fractionLength(0...38)).locale(AppSettings.locale)))
-                    LabeledContent("الفرق المتبقي",value:offer.remaining.formatted(.number.precision(.fractionLength(0...38)).locale(AppSettings.locale)))
-                    Button(offer.remaining==0 ? "قبول الاقتراح واعتماد الشهر" : "قبول التسوية الجزئية") {
-                        Task { await accept(offer,request:request) }
-                    }
-                    Button("رفض الاقتراح") { declinedSuggestion=true }
-                }
-            }
-            if !active.isEmpty && !historyMonths.contains(active) {
-                Text("بانتظار بيانات العقود لهذا الشهر.").foregroundStyle(.secondary)
-            } else if let loaded,loaded.bank.month==active,loaded.bank.contractPeople.isEmpty,let rows=loaded.saved?.approvedRows {
-                Section("الأسماء المعتمدة") {
-                    ForEach(rows.indices,id: \.self) { i in LabeledContent(rows[i].name,value:rows[i].amount.formatted()) }
-                }
-            } else if let loaded, loaded.bank.month == active, let review {
-                DisclosureGroup("تفاصيل المطابقة والتسويات") {
-                    ForEach(loaded.bank.contractPeople.count..<review.rows.count,id: \.self) { i in
-                        let row=review.rows[i]
-                        let amount=row.dropFirst(3).last(where: { !$0.isEmpty && $0 != "—" }) ?? "—"
-                        LabeledContent(row[2],value:amount)
-                    }
-                }
-                Section("الأسماء") {
-                    ForEach(0..<loaded.bank.contractPeople.count,id: \.self) { i in
-                        let row=review.rows[i]
-                        VStack(alignment:.leading,spacing:4) {
-                            Text(row[2]).font(.headline)
-                            Text("حصة 12٪  "+row[3]+"   ·   التوقيفات  "+row[4]).font(.footnote)
-                            LabeledContent("المبلغ",value:row.count>6 && row[7] != "—" ? row[7] : row[5])
-                            if row.count>6, let change=review.workbookNumbers[6]?[i], change != 0 {
-                                LabeledContent("تسوية الاسم",value:row[6]).font(.footnote)
-                            }
-                        }
-                    }
-                }
-            } else if error == nil && !active.isEmpty { ProgressView() }
+            monthSummary
+            settlementSuggestion
+            contractRows
             if let error { Text(error).foregroundStyle(.red) }
         }
+    }
+
+    var body: some View {
+        monthList
         .navigationTitle(WorkReport.contractGuarantee.title)
         .navigationBarTitleDisplayMode(.inline)
         .disabled(busy)
