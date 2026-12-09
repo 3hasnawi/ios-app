@@ -11,33 +11,10 @@ validation_end = source.index("    /// ملف بعدة أوراق", validation_s
 methods_start = source.index("    static func letter(_ index:")
 methods_end = source.index("    private static let contentTypes", methods_start)
 production = "import AppKit\nenum ReportFont { static func bold(_ size: CGFloat) -> NSFont { NSFont(name: \"Arial-BoldMT\", size: size) ?? NSFont.boldSystemFont(ofSize: size) } }\nenum XLSXWriter {\n" + source[validation_start:validation_end] + source[methods_start:methods_end] + "\n}\n"
-fitted_start = source.index("    func fitted() -> ReportSheet")
-fitted_end = source.index('    /// "ايلول 2026"', fitted_start)
-fitted = source[fitted_start:fitted_end]
-stubs = '''import Foundation
-func tr(_ ar: String, _ en: String) -> String { ar }
-struct ReportSheet {
-    enum Kind { case serial, text, amount }
-    struct Column { let title: String; let width: Double; let kind: Kind }
-    let header: String
-    let title: String
-    let columns: [Column]
-    var rows: [[String]]
-    var amounts: [Double]
-    var showTotal = true
-    var entityDeduction = false
-    var fitMonthlyTrustRows = false
-    var auditLayout = false
-    var deductionList = false
-    var highlightLastRow = false
-    var executionHeading: (title: String, month: String, count: Int)?
-    var workbookNumbers: [Int: [Double?]] = [:]
-    var wholeDinarWorkbookNumbers = false
-    var contractRoster = false
-    var total: Double { amounts.reduce(0, +) }
-    var amountColumn: Int { columns.firstIndex { $0.kind == .amount } ?? 0 }
-    var landscape: Bool { !entityDeduction && columns.reduce(0) { $0 + $1.width } > 96 }
-''' + fitted + "}\n"
+sheet = source[source.index("struct ReportSheet:"):source.index('    /// "ايلول 2026"')]
+# Fixtures inject invalid amounts and long cells to exercise validation.
+sheet = sheet.replace("let rows: [[String]]", "var rows: [[String]]").replace("let amounts: [Double]", "var amounts: [Double]")
+stubs = 'import Foundation\nfunc tr(_ ar: String, _ en: String) -> String { ar }\n' + sheet + "}\n"
 with tempfile.TemporaryDirectory(prefix="salary-xlsx-layout-") as temp:
     directory = Path(temp)
     (directory / "Production.swift").write_text(production)
