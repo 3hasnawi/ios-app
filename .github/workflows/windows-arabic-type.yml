@@ -1,0 +1,36 @@
+name: Windows Arabic typography
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare local font fixtures
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP arabic-type
+          New-Item -ItemType Directory -Force "$root/variable" | Out-Null
+          Set-Location $root
+          curl.exe -fsSL --retry 3 https://devimages-cdn.apple.com/design/resources/download/SF-Arabic.dmg -o font.dmg
+          if ((Get-FileHash font.dmg).Hash -ne '2760C62D502B77012C49517C2EA392EC2D4C647FE060985C927DF48D105197B9') { throw 'Unexpected reference font package' }
+          7z e -y font.dmg 'SFArabicFonts/SF Arabic Fonts.pkg' | Out-Null
+          7z x -txar -y 'SF Arabic Fonts.pkg' | Out-Null
+          python -c "import gzip,pathlib; pathlib.Path('font.cpio').write_bytes(gzip.decompress(pathlib.Path('SFArabicFonts.pkg/Payload').read_bytes()))"
+          7z e -y font.cpio -ovariable -r SF-Arabic.ttf | Out-Null
+          python -m pip install fonttools==4.59.2
+          python "$env:GITHUB_WORKSPACE/windows/Checks/arabic-type/font_reference.py" "$root"
+      - name: Render Arabic headings and table rows with WPF
+        shell: pwsh
+        run: |
+          $script = Get-Content windows/Checks/arabic-type/render.ps1 -Raw -Encoding utf8
+          $file = Join-Path $env:RUNNER_TEMP render-arabic.ps1
+          [IO.File]::WriteAllText($file,$script,[Text.UTF8Encoding]::new($true))
+          powershell.exe -NoProfile -STA -File $file -Root "$env:RUNNER_TEMP/arabic-type"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arabic-type-samples
+          path: ${{ runner.temp }}/arabic-type/samples/*.png
+          if-no-files-found: error
