@@ -23,6 +23,7 @@ extension WorkReport {
         case .mobileTax: tr("أمانات ضريبية", "Tax deposits")
         case .food: tr("شركة عراق الجوال", "Iraq Mobile")
         case .fund: tr("صندوق الشهداء", "Martyrs fund")
+        case .contractGuarantee: tr("ضمان العقود 17٪", "Contract social security 17%")
         case .health: tr("الرعاية الصحية", "Health care")
         }
     }
@@ -48,6 +49,7 @@ extension WorkReport {
         case .mobileTax: "doc.text"
         case .food: "iphone"
         case .fund: "star"
+        case .contractGuarantee: "person.text.rectangle"
         case .health: "cross.case"
         }
     }

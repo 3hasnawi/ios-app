@@ -179,6 +179,7 @@ static class AccountingTests
     }
 
     public static void Run(string dir, Action<bool,string> check){
+        ContractGuaranteeChecks.Run();
         AccountZeroChecks.Run(dir,check);
         {
             var path=Path.Combine(dir,"sample-transfers.xlsx");

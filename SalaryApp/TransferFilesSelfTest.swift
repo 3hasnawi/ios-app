@@ -1017,6 +1017,14 @@ import CoreText
         context.insert(Employee(month: group.month, name: "موظف بطاقة وهمي", rank: "موظف", workplace: "قسم وهمي", netSalary: 250,
                                 details: ["طريقة الدفع": "بطاقة"]))
         try context.save()
+        let guaranteeEngine = BankStatementEngine(modelContainer: container)
+        let guarantee = try await guaranteeEngine.summary(month: group.month, includingContractPeople: true)
+        let guaranteeSheet = guarantee.contractGuaranteeSheet(header: "قسم الحسابات")
+        try check(guarantee.contractPeople.count == 1 && guaranteeSheet.workbookNumbers[3]?.first == 1200.12 &&
+                  guaranteeSheet.workbookNumbers[4]?.first == 200 && guaranteeSheet.workbookNumbers[5]?.first == 1400.12 &&
+                  guaranteeSheet.workbookNumbers[5]?.last == -0.12, "per-contract actual withholding and bank rounding")
+        let missingGuarantee = try await guaranteeEngine.summary(month: reviewMonth, includingContractPeople: true)
+        try check(missingGuarantee.contractGuaranteeSheet(header: "").rows.last?.last == "—", "incomplete contributions cannot reconcile")
         let engine = TransferLetterFigureEngine(modelContainer: container)
         let actual = try await engine.figures(month: group.month)
         let individualItems = TransferIssuance.payrollLines(actual)

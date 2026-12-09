@@ -15,6 +15,33 @@ public static class WorkReports
         return new(header,[sheet]);
     }
 
+    public const string ContractGuaranteeTitle = "ضمان العقود 17٪";
+    public static Statement ContractGuarantee(A.BackupSnapshot snapshot, string month)
+    {
+        var (bank, people) = A.BankStatementCalculator.ContractList(snapshot, month);
+        var ordered = people.OrderBy(p => p.Name, StringComparer.Create(new System.Globalization.CultureInfo("ar-IQ"), false));
+        var rows = ordered.Select((p, i) => new object?[] { i + 1, p.Rank, p.Name,
+            (object?)p.Share ?? "—", (object?)p.Retirement ?? "—", (object?)p.Total ?? "—" }).ToList();
+        decimal share = people.Sum(p => p.Share) ?? 0m;
+        decimal withheld = people.Sum(p => p.Retirement) ?? 0m;
+        bool complete = people.Count > 0 && people.All(p => p.Nominal is >= 0 && p.Retirement is >= 0);
+        decimal? total = complete ? share + withheld : null;
+        decimal? difference = bank.ContractOverrideStale ? null : bank.ContractContribution - total;
+        string status = people.Count == 0 ? "لا توجد عقود لهذا الشهر" : !complete ? "بيانات العقود غير مكتملة" :
+            bank.ContractOverrideStale ? "اعتماد البنك يحتاج مراجعة" : difference == 0 ? "مطابق" : "يوجد فرق";
+        rows.Add([null, null, complete ? "مجموع الأسماء" : "مجموع القيم المتاحة", share, withheld, (object?)total ?? "—"]);
+        rows.Add([null, null, "ضمان العقود في كشف البنك", null, null, bank.ContractContribution]);
+        if (complete && bank.ContractNominalShare != share)
+            rows.Add([null, null, "فرق تقريب حصة 12٪", null, null, bank.ContractNominalShare - share]);
+        if (bank.ApprovedContractTotal is {} approved && approved != bank.CalculatedContractContribution)
+            rows.Add([null, null, "التعديل اليدوي في كشف البنك", null, null, approved - bank.CalculatedContractContribution]);
+        rows.Add([null, null, "الفرق (البنك − القائمة) · " + status, null, null, (object?)difference ?? "—"]);
+        var sheet = new Sheet(ContractGuaranteeTitle, ContractGuaranteeTitle + " · " + month,
+            ["ت","الرتبة","الاسم الكامل","حصة 12٪","التوقيفات الفعلية","مبلغ 17٪"], rows, 5, 0, ShowTotal:false)
+            { CompactWidths = [6,13,35,18,20,18], HighlightLastRow = true };
+        return new(A.ReportSheet.HeaderFor(snapshot), [sheet]);
+    }
+
     public static Statement Expenses(A.BackupSnapshot snapshot,string month)
     {
         var source=ExpenseSource(snapshot,month);

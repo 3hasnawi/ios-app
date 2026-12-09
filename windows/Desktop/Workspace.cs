@@ -13,7 +13,7 @@ public partial class MainWindow
     const string FundingName="المصروفات", CommandName="استقطاعات القيادة", TrustName="أمانات الرواتب", HealthName="الرعاية الصحية", FundName="صندوق الشهداء", AuditName="تدقيق الرواتب", SearchName="البحث الشامل", TransfersName="تحويلات مالية";
     const string TaxName="أمانات ضريبية";
     const string FoodName="شركة عراق الجوال";
-    static readonly string[] WorkPages=[GroupAgencyName,CommandName,TrustName,HealthName,FundName,FoodName,TaxName,LeaveName,BankCsvName,AuditName,SearchName,TransfersName];
+    static readonly string[] WorkPages=[GroupAgencyName,CommandName,WorkReports.ContractGuaranteeTitle,TrustName,HealthName,FundName,FoodName,TaxName,LeaveName,BankCsvName,AuditName,SearchName,TransfersName];
     const string VarianceName="فروقات المصروفات";
     void OpenExpenseVariance()
     {
@@ -369,15 +369,16 @@ public partial class MainWindow
             CanvasArea.Children.Remove(loading);
             if(key==TrustName){TrustDesk(snapshot);return;}
             if(key==HealthName||key==FundName){SpecialDesk(snapshot,month,key==HealthName);return;}
-            var report=await Task.Run(()=>WorkReports.Command(snapshot,month));
+            var contracts = key == WorkReports.ContractGuaranteeTitle;
+            var report=await Task.Run(()=>contracts ? WorkReports.ContractGuarantee(snapshot,month) : WorkReports.Command(snapshot,month));
             if(page!=key||revision!=store.Active||(SelectedMonth?.Name??"")!=month)return;
             var panel=new DockPanel();
             var reportBar=Bar(Text(month,18,true),PrintPreviewShortcut.Enable(ButtonFor("معاينة الكشف",()=>new ReportWindow(report){Owner=this}.ShowDialog(),FluentIcons.Eye,true)));
             DockPanel.SetDock(reportBar,Dock.Top);panel.Children.Add(reportBar);
             var tabs=new TabControl();
             foreach(var sheet in report.Sheets){
-                var columns=sheet.Columns.Select((name,i)=>(name,"["+i+"]",i==1?2.1:1)).ToArray();
-                var table=GridViewWithAmounts([sheet.AmountColumn], columns);
+                var columns=sheet.Columns.Select((name,i)=>(name,"["+i+"]",contracts ? sheet.CompactWidths![i] : i==1?2.1:1)).ToArray();
+                var table=GridViewWithAmounts(contracts ? [3,4,5] : [sheet.AmountColumn], columns);
                 table.ItemsSource=sheet.Rows.Select(row=>row.Select(v=>v is decimal amount?Arabic.Money(amount):v?.ToString()??"").ToArray()).ToList();
                 tabs.Items.Add(new TabItem{Header=sheet.Name,Content=SectionDivider.Above(table)});
             }

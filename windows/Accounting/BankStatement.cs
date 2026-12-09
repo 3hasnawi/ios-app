@@ -130,7 +130,20 @@ public static class BankStatementCalculator
         catch (Exception ex) when (ex is not InvalidDataException) { throw new InvalidDataException("تعذّر قراءة المبالغ اليدوية؛ لم تُفترض صفراً.", ex); }
     }
     public static BankSummary Calculate(BackupSnapshot snapshot, string month) => Results.GetOrCreateValue(snapshot).GetOrAdd(month, m => Compute(snapshot, m));
-    private static BankSummary Compute(BackupSnapshot snapshot, string month)
+    public sealed record ContributionRow(string Rank, string Name, decimal? Nominal, decimal? Retirement)
+    {
+        public decimal? Share => Nominal * 0.12m;
+        public decimal? Total => Share + Retirement;
+    }
+
+    public static (BankSummary Bank, List<ContributionRow> People) ContractList(BackupSnapshot snapshot, string month)
+    {
+        var people = new List<ContributionRow>();
+        var bank = Compute(snapshot, month, people);
+        return (bank, people);
+    }
+
+    private static BankSummary Compute(BackupSnapshot snapshot, string month, List<ContributionRow>? contractPeople = null)
     {
         if (!snapshot.Months.Any(m => m.Name == month)) throw new InvalidDataException("الشهر غير موجود في النسخة.");
         var breakdown = Labels.ToDictionary(x => x, _ => 0m, StringComparer.Ordinal);
@@ -191,7 +204,9 @@ public static class BankStatementCalculator
                 contractCount++;
                 var value = FindAmount(details, items, ["الاسمي"]);
                 if (value is null) missingNominal++; else nominal += value.Value;
-                retirement += FindAmount(details, items, ["توقيفات تقاعدية", "التوقيفات التقاعدية"]) ?? 0m;
+                var withheld = FindAmount(details, items, ["توقيفات تقاعدية", "التوقيفات التقاعدية"]);
+                retirement += withheld ?? 0m;
+                contractPeople?.Add(new(employee.Rank, employee.Name, value, withheld));
             }
             foreach (var (keys, label) in Sources) breakdown[label] += FindAmount(details, items, keys) ?? 0m;
             foreach (var item in items)

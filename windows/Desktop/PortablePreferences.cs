@@ -9,7 +9,7 @@ public partial class MainWindow
         [AgencyPage]="entities", [EmployeePage]="employeeDeductions", [HistoryPage]="deductionSearch",
         ["كشف البنك"]="bankStatement", [TransfersName]="transferFiles", [AuditName]="salaryAudit",
         [TrustName]="salaryTrust", [FundingName]="fundingExpenses", [VarianceName]="expenseVariance", [CommandName]="commandDeductions",
-        [GroupAgencyName]="transferGroupAgencies", [HealthName]="health", [FundName]="fund", [FoodName]="food", [TaxName]="mobileTax", [LeaveName]="leavePayments", [BankCsvName]="bankCSV", [AccountZeroForm.Name]="accountZero"
+        [WorkReports.ContractGuaranteeTitle]="contractGuarantee", [GroupAgencyName]="transferGroupAgencies", [HealthName]="health", [FundName]="fund", [FoodName]="food", [TaxName]="mobileTax", [LeaveName]="leavePayments", [BankCsvName]="bankCSV", [AccountZeroForm.Name]="accountZero"
     };
 
     // الأحجام من «عادي» فما فوق. نحتفظ بدرجة ويندوز الدقيقة عندما تتقابل درجتان مع حجم واحد على الآيفون.
@@ -22,11 +22,11 @@ public partial class MainWindow
         workPreferences = store.ReadWorkPreferences();
         var migration = new Dictionary<string,string>();
         var oldPins = Path.Combine(store.Root,"pins.json");
-        var defaults = Cards.Take(4).Select(c=>c.Name).Append(LeaveName).Append(BankCsvName).Append(AccountZeroForm.Name).ToList();
+        var defaults = Cards.Take(4).Select(c=>c.Name).Append(LeaveName).Append(BankCsvName).Append(AccountZeroForm.Name).Append(WorkReports.ContractGuaranteeTitle).Distinct().ToList();
         if(workPreferences.TryGetValue("homePinnedWorkItems",out var saved)){
             pins = Names(saved);
         }else if(workPreferences.TryGetValue("homeHiddenWorkReports",out var hidden)){
-            var visible = new[]{"entities","food","fund","health","commandDeductions"}.Except(hidden.Split('|'));
+            var visible = new[]{"entities","food","fund","health","commandDeductions","contractGuarantee"}.Except(hidden.Split('|'));
             pins = Names(string.Join("|",visible));
         }else{
             pins = defaults;

@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using AnbarPayroll;
 using ClosedXML.Excel;
 
+if(args is ["--contract-guarantee"]){ContractGuaranteeChecks.Run();return;}
 if(args is ["--mobile-tax",var taxDir]){MobileTaxChecks.Run(taxDir);return;}
 if(args is ["--read-contract-history",var mergedHistory,var missingHistory]){
     var root=Directory.CreateTempSubdirectory();

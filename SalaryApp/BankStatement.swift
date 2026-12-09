@@ -12,6 +12,7 @@ nonisolated struct BankStatementSummary: Sendable {
     var bankDeductions = 0.0
     var contractNominal = 0.0
     var contractRetirement = 0.0
+    var contractPeople: [ContractGuaranteeRow] = []
     var contractCount = 0
     var missingContractNominal = 0
     var executionDeductions = 0.0
@@ -52,6 +53,13 @@ nonisolated struct BankStatementSummary: Sendable {
     var executionDifference: Double { bankDeductions - executionDeductions }
     var executionMatched: Bool { executionCount > 0 && missingExecutionAmount == 0 && abs(executionDifference) < 1 }
     var bankTotal: Double { netSalary + bankDeductions + breakdown.values.reduce(0, +) + contractContribution }
+}
+
+nonisolated struct ContractGuaranteeRow: Sendable {
+    let name: String
+    let rank: String
+    let nominal: Double?
+    let withheld: Double?
 }
 
 /// مبالغ تُدخل يدوياً لكل شهر ولا تتأثر بإعادة استيراد ملف الرواتب.
@@ -145,10 +153,11 @@ final class BankStatementCache {
 
 @ModelActor
 actor BankStatementEngine {
-    func summary(month: String) throws -> BankStatementSummary {
+    func summary(month: String, includingContractPeople: Bool = false) throws -> BankStatementSummary {
         var result = BankStatementSummary(month: month)
         var payroll = FetchDescriptor<Employee>(predicate: #Predicate { $0.month == month })
         payroll.propertiesToFetch = [\.rank, \.netSalary, \.detailsData, \.itemsData]
+        if includingContractPeople { payroll.propertiesToFetch.append(\.name) }
         var normalizedHeaders: [String: String] = [:]
         func headerKey(_ name: String) -> String {
             if let existing = normalizedHeaders[name] { return existing }
@@ -183,9 +192,14 @@ actor BankStatementEngine {
             // «عقد» غير مشمول؛ المعادلة تخص الرتبة المكتوبة «عقود» فقط.
             if ArabicText.normalize(employee.rank) == contractRank {
                 result.contractCount += 1
-                if let nominal = ContractNominalValue.read(details: details, items: items) { result.contractNominal += nominal }
+                let nominal = ContractNominalValue.read(details: details, items: items)
+                if let nominal { result.contractNominal += nominal }
                 else { result.missingContractNominal += 1 }
-                result.contractRetirement += amount(["توقيفات تقاعدية", "التوقيفات التقاعدية"]) ?? 0
+                let withheld = amount(["توقيفات تقاعدية", "التوقيفات التقاعدية"])
+                result.contractRetirement += withheld ?? 0
+                if includingContractPeople {
+                    result.contractPeople.append(.init(name: employee.name, rank: employee.rank, nominal: nominal, withheld: withheld))
+                }
             }
             for (sources, label) in [(["صندوق الشهداء", "صندوق شهداء الشرطة"], "صندوق شهداء الشرطة"),
                                      (["الرعاية الصحية", "رعاية صحية"], "الرعاية الصحية"),

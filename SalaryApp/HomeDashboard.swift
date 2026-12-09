@@ -191,7 +191,7 @@ enum HomeCard: String, CaseIterable, Identifiable {
 enum HomeRoute: Hashable, Identifiable {
     case audit, salary, deductions, backup, reports, transferFiles, payrollBreakdown
     case salaryTrust, fundingExpenses, expenseVariance, employeeDeductions, payrollItems, refunds(String), refundDraft(String)
-    case commandDeductions, transferGroupAgencies, mobileTax, archive, leavePayments, bankCSV, accountZero
+    case contractGuarantee, commandDeductions, transferGroupAgencies, mobileTax, archive, leavePayments, bankCSV, accountZero
     case entityAlert(DeductionEntityAlertKind)
     case salaryChange(SalaryChangeKind), deductionChange(DeductionGroupKind)
     case salaryCheck(String), deductionCheck(String)
@@ -299,6 +299,8 @@ struct HomeDashboard: View {
             case .transferFiles: TransferFilesView()
             case .transferGroupAgencies:
                 if let current { GroupedExecutionsView(initialMonth: current.name) }
+            case .contractGuarantee:
+                if let current { ContractGuaranteeView(month: current) }
             case .commandDeductions:
                 if let current { CommandDeductionReportView(month: current) }
             case .mobileTax: MobileTaxView(referenceMonth: current?.name, hasSource: current.flatMap { PayrollItems.decodeSummary($0.itemSummaryData) }?.keys.contains(where: FoodContractReport.applies(to:)))
@@ -376,6 +378,7 @@ struct HomeDashboard: View {
                         case .leavePayments: open(.leavePayments)
                         case .archive: open(.archive)
                         case .transferGroupAgencies: open(.transferGroupAgencies)
+                        case .contractGuarantee: open(.contractGuarantee)
                         case .commandDeductions: open(.commandDeductions)
                         case .mobileTax: open(.mobileTax)
                         case .salaryTrust: open(.salaryTrust)

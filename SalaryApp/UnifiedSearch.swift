@@ -133,6 +133,8 @@ struct UnifiedSearchView: View {
                     NavigationLink { GroupedExecutionsView(initialMonth: month.name) } label: {
                         Label(report.title + " · " + month.name, systemImage: report.icon)
                     }
+                } else if report == .contractGuarantee {
+                    NavigationLink { ContractGuaranteeView(month: month) } label: { Label(report.title, systemImage: report.icon) }
                 } else if report == .commandDeductions {
                     NavigationLink {
                         CommandDeductionReportView(month: month)

@@ -1,0 +1,35 @@
+using System.Text.Json;
+using AnbarPayroll;
+using A=SalaryDesktop.Core;
+
+internal static class ContractGuaranteeChecks
+{
+    public static void Run()
+    {
+        const string month="تشرين الثاني 2026";
+        var items=JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string,int>{{"الاسمي",10001},{"توقيفات تقاعدية",200}});
+        var person=new A.Employee(month,"اسم اختباري","عقود","",null,items,null,null);
+        var source=new A.BackupSnapshot("","",1,[new(month,4,0)],
+            [person,person,person with {Rank="عقد"},person with {Month="آب 2026"}],[],0,[],[],new Dictionary<string,byte[]>());
+        var report=WorkReports.ContractGuarantee(source,month);
+        var rows=report.Sheets.Single().Rows;
+        void Check(bool passed){if(!passed)throw new InvalidDataException("Contract guarantee reconciliation failed");}
+        Check(rows.Count==6 && Equals(rows[0][3],1200.12m) && Equals(rows[0][4],200m) && Equals(rows[0][5],1400.12m));
+        Check(Equals(rows[1][0],2) && Equals(rows[2][5],2800.24m) && Equals(rows[3][5],2800m) && Equals(rows[^1][5],-.24m));
+        Check(report.Html().Contains("1,400.12"));
+        var manual=A.ContractOverrides.Set(null,month,new(3000,20002,400,2,0));
+        var changed=source with {SettingsPlists=new Dictionary<string,byte[]>{{A.ContractOverrides.SettingsKey,manual}}};
+        rows=WorkReports.ContractGuarantee(changed,month).Sheets[0].Rows;
+        Check(Equals(rows[^2][5],200m) && Equals(rows[^1][5],199.76m) && Equals(rows[0][5],1400.12m));
+        rows=WorkReports.ContractGuarantee(changed with {Employees=[person]},month).Sheets[0].Rows;
+        Check(Equals(rows[^1][5],"—"));
+        rows=WorkReports.ContractGuarantee(source with {Employees=[person with {Items=null}]},month).Sheets[0].Rows;
+        Check(Equals(rows[0][5],"—") && Equals(rows[^1][5],"—"));
+        rows=WorkReports.ContractGuarantee(source with {Employees=[]},month).Sheets[0].Rows;
+        Check(rows.Count==3 && Equals(rows[^1][5],"—"));
+        var zero=JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string,int>{{"الاسمي",0},{"التوقيفات التقاعدية",0}});
+        rows=WorkReports.ContractGuarantee(source with {Employees=[person with {Items=zero}]},month).Sheets[0].Rows;
+        Check(Equals(rows[^1][5],0m) && rows[^1][2]!.ToString()!.EndsWith("مطابق"));
+        Console.WriteLine("PASS per-contract contributions, duplicates, filters, bank rounding, override, incomplete and zero");
+    }
+}
