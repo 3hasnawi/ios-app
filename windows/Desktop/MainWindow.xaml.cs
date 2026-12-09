@@ -318,7 +318,8 @@ public partial class MainWindow : Window
         if(name is TransfersName or "التحويلات" or "ملفات التحويل")name=CurrentTransfers;
         if(name is DeductionsName or EmployeePage or HistoryPage)name=AgencyPage;
         LedgerPeriodHeader.Visibility=name==AgencyPage?Visibility.Visible:Visibility.Collapsed;
-        Period.Visibility=name==AgencyPage?Visibility.Collapsed:Visibility.Visible;
+        ContractYearHeader.Visibility=name==WorkReports.ContractGuaranteeTitle?Visibility.Visible:Visibility.Collapsed;
+        Period.Visibility=name==AgencyPage || name==WorkReports.ContractGuaranteeTitle?Visibility.Collapsed:Visibility.Visible;
         CloseKeyboardSearch(navigating:true);
         if(name=="الرئيسية")pageHistory.Clear();
         else if(page!=name && !goingBack)pageHistory.Push(page);

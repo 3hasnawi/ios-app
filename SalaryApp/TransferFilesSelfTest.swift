@@ -90,6 +90,15 @@ import CoreText
         let restoredHistory=try ContractArchive.decode(JSONEncoder().encode(history))
         guard restoredHistory.sources.count==24,restoredHistory.sources.values.allSatisfy({ $0.count==1 }),restoredHistory.sources["كانون الثاني 2024"]?.first?.nominal==1000,
               restoredHistory.approvals[month]?.first?.approvedRows==approved.approvedRows else { throw Failure(errorDescription:"annual contract archive") }
+        let calendar=(1...12).reversed().map { number in (name:DeductionCalendar.months[number-1]+" 2025",record:approved) }
+        let annualSheets=try ContractYearFiles.sheets(calendar,header:"قسم الحسابات")
+        guard annualSheets.map(\.name)==DeductionCalendar.months,annualSheets.allSatisfy({ $0.sheet.columns.count==4 }) else {
+            throw Failure(errorDescription:"annual contract month sequence")
+        }
+        let yearPDF=try await ContractYearFiles.file(annualSheets,title:"سنة تجريبية",format:.pdf)
+        let yearExcel=try await ContractYearFiles.file(annualSheets,title:"سنة تجريبية",format:.excel)
+        guard PDFDocument(url:yearPDF)?.pageCount==12,
+              try Archive(url:yearExcel,accessMode:.read)["xl/worksheets/sheet12.xml"] != nil else { throw Failure(errorDescription:"annual contract files") }
         return "contractGuarantee=ok people=2 share=2400.24 withholding=400 bank=2800 difference=-0.24 pdf=ok excel=ok"
     }
 

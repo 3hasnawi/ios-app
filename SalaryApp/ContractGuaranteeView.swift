@@ -121,7 +121,6 @@ struct ContractGuaranteeView: View {
     @State private var loaded: ContractEditorRequest?
     @State private var review: ReportSheet?
     @State private var edition = 0
-    @State private var history = false
     @State private var confirm = false
     @State private var busy = false
 
@@ -137,10 +136,61 @@ struct ContractGuaranteeView: View {
             .filter { seen.insert(MonthName.sortKey($0)).inserted }.sorted { MonthName.sortKey($0)>MonthName.sortKey($1) }
     }
 
+    private var year: Int { MonthName.sortKey(active)/100 }
+    private var annualRecords: [(name:String,record:ContractSettlement)] {
+        ledger.compactMap { name,record in
+            guard MonthName.sortKey(name)/100==year,record.approvedRows != nil else { return nil }
+            return (name:name,record:record)
+        }.sorted { MonthName.sortKey($0.name)<MonthName.sortKey($1.name) }
+    }
+
+    private func name(for year:Int,number:Int) -> String {
+        historyMonths.first { MonthName.sortKey($0)==year*100+number } ?? (DeductionCalendar.months[number-1]+" "+String(year))
+    }
+
+    private var calendar: some View {
+        let known=Set(historyMonths.map { MonthName.sortKey($0) })
+        let columns=[GridItem(.adaptive(minimum:90),spacing:6)]
+        return VStack(alignment:.leading,spacing:8) {
+            HStack {
+                VStack(alignment:.leading) {
+                    Text("سجل الأشهر").font(.headline)
+                    Text(String(annualRecords.count)+" من 12 شهراً معتمداً").font(.caption)
+                }
+                Spacer()
+                Menu {
+                    Button("الشهر · "+active) { if let loaded { Task { await openList(loaded) } } }
+                        .disabled(loaded?.bank.month != active || loaded?.saved?.approvedRows == nil)
+                    Button((annualRecords.count==12 ? "السنة كاملة" : "الأشهر المعتمدة")+" · "+String(annualRecords.count)+" من 12") {
+                        Task { await exportYear() }
+                    }.disabled(annualRecords.isEmpty)
+                } label: { Label("معاينة وتصدير",systemImage:"square.and.arrow.up") }
+            }
+            LazyVGrid(columns:columns,spacing:6) {
+                ForEach(1...12,id: \.self) { number in
+                    let period=year*100+number
+                    let label=name(for:year,number:number)
+                    let chosen=MonthName.sortKey(active)==period
+                    let record=loaded?.bank.month==label ? loaded?.saved : ledger[label]
+                    let state = !known.contains(period) ? "بانتظار البيانات" : record?.approvedRows != nil ? "✓ معتمد" : record != nil ? "قيد التسوية" : "بانتظار الاعتماد"
+                    Button { selected=label } label: {
+                        VStack(spacing:2) {
+                            Text(DeductionCalendar.months[number-1]).font(.subheadline.weight(.semibold))
+                            Text(state).font(.caption2)
+                        }
+                        .frame(maxWidth:.infinity,minHeight:46)
+                        .foregroundStyle(chosen ? Color.white : Color.primary)
+                        .background(chosen ? Color(red:0.08,green:0.29,blue:0.32) : Color.secondary.opacity(0.10),in:RoundedRectangle(cornerRadius:9))
+                    }.buttonStyle(.plain).accessibilityAddTraits(chosen ? .isSelected : [])
+                }
+            }
+        }
+    }
+
     var body: some View {
         List {
             Section {
-                Button { history = true } label: { LabeledContent("سجل الأشهر",value:active) }
+                if year>0 { calendar }
                 Menu("استيراد رواتب العقود") {
                     ForEach([2025,2024],id: \.self) { year in Button(String(year)) { importYear=year; importing=true } }
                 }
@@ -153,11 +203,14 @@ struct ContractGuaranteeView: View {
                         }
                     }
                 }
-                if let loaded, loaded.bank.month == active {
+                if let loaded, loaded.bank.month == active,historyMonths.contains(active) {
                     LabeledContent("حالة الشهر",value:loaded.link.linked ? loaded.link.status : (loaded.saved?.reviewStatus ?? "لم تبدأ التسوية"))
-                    if let paid=loaded.link.transferred { LabeledContent("المحوّل من كشف المصرف",value:paid.formatted()) }
+                    let namesTotal=loaded.saved?.namesTotal ?? (loaded.bank.contractPeople.isEmpty || loaded.bank.contractPeople.contains(where:{ $0.original==nil }) ? nil : loaded.bank.contractPeople.reduce(Decimal(0)){ $0+($1.original ?? 0) })
+                    let paid=loaded.link.linked ? loaded.link.transferred : loaded.saved?.actual
+                    LabeledContent("مجموع الأسماء",value:namesTotal?.formatted() ?? "—")
+                    LabeledContent(loaded.link.linked ? "المحوّل · كشف المصرف" : "المحوّل · إدخال يدوي",value:paid?.formatted() ?? "—")
+                    LabeledContent("فرق المحوّل عن الأسماء",value:paid.flatMap { amount in namesTotal.map { (amount-$0).formatted() } } ?? "—")
                     if loaded.saved?.approvedRows != nil {
-                        Button("معاينة القائمة المعتمدة") { Task { await openList(loaded) } }
                         if !loaded.link.linked { Button("إلغاء الاعتماد",role:.destructive) { confirm = true } }
                     } else {
                         Button("تسوية الضمان") { editor=loaded }.disabled(loaded.link.linked && loaded.saved == nil)
@@ -166,7 +219,9 @@ struct ContractGuaranteeView: View {
                     }
                 }
             }
-            if let loaded,loaded.bank.month==active,loaded.bank.contractPeople.isEmpty,let rows=loaded.saved?.approvedRows {
+            if !active.isEmpty && !historyMonths.contains(active) {
+                Text("بانتظار بيانات العقود لهذا الشهر.").foregroundStyle(.secondary)
+            } else if let loaded,loaded.bank.month==active,loaded.bank.contractPeople.isEmpty,let rows=loaded.saved?.approvedRows {
                 Section("الأسماء المعتمدة") {
                     ForEach(rows.indices,id: \.self) { i in LabeledContent(rows[i].name,value:rows[i].amount.formatted()) }
                 }
@@ -205,18 +260,16 @@ struct ContractGuaranteeView: View {
         }
         .sheet(item:$preview) { StatementPreview(file:$0) }
         .sheet(item:$editor) { request in ContractSettlementEditor(request:request) { edition += 1 } }
-        .sheet(isPresented:$history) {
-            NavigationStack {
-                List(historyMonths,id: \.self) { name in
-                    Button { selected=name;history=false } label: {
-                        VStack(alignment:.leading) {
-                            LabeledContent(name,value:monthStatus(name))
-                            if let record=ledger[name], record.approvedRows == nil, record.actual != record.namesTotal {
-                                LabeledContent("فرق الأسماء",value:(record.actual-record.namesTotal).formatted()).font(.footnote)
-                            }
+        .toolbar {
+            if year>0 {
+                ToolbarItem(placement:.topBarTrailing) {
+                    Menu {
+                        ForEach(Set(historyMonths.map { MonthName.sortKey($0)/100 }).sorted(by:>),id: \.self) { y in
+                            Button(String(y)) { selected=name(for:y,number:max(1,MonthName.sortKey(active)%100)) }
                         }
-                    }
-                }.navigationTitle("سجل الأشهر")
+                    } label: { Label(String(year),systemImage:"calendar") }
+                    .accessibilityLabel("السنة "+String(year))
+                }
             }
         }
         .confirmationDialog(loaded?.saved?.approvedRows == nil ? "اعتماد قائمة هذا الشهر؟" : "إعادة فتح هذا الشهر للتعديل؟",isPresented:$confirm,titleVisibility:.visible) {
@@ -258,11 +311,26 @@ struct ContractGuaranteeView: View {
         }
     }
 
-    private func monthStatus(_ name: String) -> String {
-        guard ContractBankMonth.usesBank(name) else { return ledger[name]?.reviewStatus ?? "لم تبدأ التسوية" }
-        if let loaded, loaded.bank.month==name { return loaded.link.status }
-        if let record=ledger[name], record.bankManaged==true, record.approvedRows != nil { return "معتمد من كشف البنك" }
-        return "قيد المطابقة المصرفية"
+    private func exportYear() async {
+        guard !busy else { return }
+        busy=true;defer { busy=false }
+        do {
+            let chosenYear=year,records=annualRecords
+            let periods=try ContractBankMonth.periods()
+            let book=try ContractSettlement.stored()
+            guard book==ledger,!records.isEmpty else { throw ContractSettlement.Failure.stale }
+            for (name,record) in records where ContractBankMonth.usesBank(name) {
+                let bank=try await ContractEditorRequest.summary(name)
+                let link=try ContractBankMonth.resolve(bank,periods:periods,previous:record)
+                guard link.record?.approvedRows==record.approvedRows else { throw ContractSettlement.Failure.stale }
+            }
+            guard try ContractSettlement.stored()==book,try ContractBankMonth.periods()==periods,year==chosenYear else { throw ContractSettlement.Failure.stale }
+            let header=UserDefaults.standard.string(forKey:ReportSheet.headerKey) ?? ReportSheet.defaultHeader
+            let sheets=try await PDFWork.run { try ContractYearFiles.sheets(records,header:header) }
+            let title="ضمان العقود · "+(sheets.count==12 ? "سنة " : "الأشهر المعتمدة من ")+String(chosenYear)
+            let url=try await ContractYearFiles.file(sheets,title:title,format:.pdf)
+            preview=StatementPDF(url:url,excel:{ try await ContractYearFiles.file(sheets,title:title,format:.excel) })
+        } catch { self.error=error.localizedDescription }
     }
 
     private func changeApproval(_ request: ContractEditorRequest) async {
@@ -309,5 +377,27 @@ struct ContractGuaranteeView: View {
             let sheet=try saved.approvedSheet(header:header,month:month)
             let url=try await ReportFiles.table(name:sheet.title,format:.pdf) { sheet }
             preview=StatementPDF(url:url,excel:{ try await ReportFiles.table(name:sheet.title,format:.excel) { sheet } })
+    }
+}
+
+
+nonisolated enum ContractYearFiles {
+    static func sheets(_ records:[(name:String,record:ContractSettlement)],header:String) throws -> [(name:String,sheet:ReportSheet)] {
+        let sorted=records.sorted { MonthName.sortKey($0.name)<MonthName.sortKey($1.name) }
+        let periods=sorted.map { MonthName.sortKey($0.name) }
+        guard !periods.isEmpty,Set(periods).count==periods.count,Set(periods.map { $0/100 }).count==1,
+              periods.allSatisfy({ (1...12).contains($0%100) }) else { throw ContractSettlement.Failure.invalid }
+        return try sorted.map { month,record in
+            (DeductionCalendar.months[MonthName.sortKey(month)%100-1],try record.approvedSheet(header:header,month:month))
+        }
+    }
+
+    static func file(_ sheets:[(name:String,sheet:ReportSheet)],title:String,format:ExportFormat) async throws -> URL {
+        try await PDFWork.run {
+            try ReportFiles.output(name:title,format:format) { url in
+                if format == .excel { try XLSXWriter.writeWorkbook(sheets,to:url) }
+                else { try PDFReportWriter.write(sheets.map(\.sheet),to:url);try PDFDecor.apply(to:url) }
+            }
+        }
     }
 }

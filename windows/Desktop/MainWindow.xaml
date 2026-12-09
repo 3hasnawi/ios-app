@@ -147,6 +147,7 @@
              IsVisibleChanged="SectionTitleVisibilityChanged"/>
 </Grid>
 <StackPanel x:Name="PeriodTools" Grid.Column="2" HorizontalAlignment="Right" Orientation="Horizontal" VerticalAlignment="Center"><Grid Width="188">
+  <ComboBox x:Name="ContractYearHeader" Style="{StaticResource HeaderMonthPicker}" Visibility="Collapsed" ToolTip="سنة ضمان العقود" AutomationProperties.Name="سنة ضمان العقود"/>
   <ComboBox x:Name="LedgerPeriodHeader" Style="{StaticResource HeaderMonthPicker}" Visibility="Collapsed"
             ToolTip="فترة الاستقطاعات" AutomationProperties.Name="فترة الاستقطاعات" SelectionChanged="LedgerPeriodChanged"/>
   <ComboBox x:Name="Period" Style="{StaticResource HeaderMonthPicker}"

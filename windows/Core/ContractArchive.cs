@@ -93,6 +93,29 @@ public sealed class ContractArchive
 
 public sealed partial class Store
 {
+    public Statement ApprovedContractYear(A.BackupSnapshot snapshot,int year)
+    {
+        var ledger=ContractSettlement.Read(snapshot.SettingsPlists.GetValueOrDefault(ContractSettlement.Key));
+        var months=ledger.Where(pair=>Arabic.Period(pair.Key)/100==year && pair.Value.ApprovedRows!=null)
+            .OrderBy(pair=>Arabic.Period(pair.Key)).ToArray();
+        var sheets=new List<Sheet>();
+        foreach(var (name,record) in months){
+            int number=Arabic.Period(name)%100;
+            var label=Arabic.Months[number-1];
+            if(sheets.Any(s=>s.Name==label))throw new InvalidDataException("يوجد اعتمادان للشهر نفسه. راجع سجل الأشهر.");
+            if(ContractBankMonth.UsesBank(name)){
+                var source=ReadSnapshot([name],null,snapshot.SourcePath);
+                var current=ContractBankMonth.Read(source,name).Record?.ApprovedRows;
+                if(current==null || !current.SequenceEqual(record.ApprovedRows!))
+                    throw new InvalidDataException("تغيّرت مطابقة شهر "+name+"، راجع اعتماده قبل التصدير.");
+            }
+            var sheet=WorkReports.ArchivedContractList(snapshot,name,record).Sheets.Single();
+            sheets.Add(sheet with {Name=label});
+        }
+        if(sheets.Count==0)throw new InvalidDataException("لا توجد أشهر معتمدة في هذه السنة.");
+        return new(A.ReportSheet.HeaderFor(snapshot),sheets);
+    }
+
     public void ImportContractYear(string? revision,string path,int year)
     {
         var incoming=ContractArchive.Workbook(path,year);

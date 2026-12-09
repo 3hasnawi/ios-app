@@ -388,9 +388,13 @@ public partial class MainWindow
             var report=await Task.Run(()=>contracts ? WorkReports.ContractGuarantee(snapshot,month,out link) : WorkReports.Command(snapshot,month));
             if(requestGeneration!=generation||page!=key||revision!=store.Active||CurrentMonth()!=month)return;
             var panel=new DockPanel();
-            var reportBar=contracts ? ContractActions(snapshot,month,link!) : Bar(Text(month,18,true),
+            var reportBar=contracts ? ContractActions(snapshot,month,link!,report.Sheets[0]) : Bar(Text(month,18,true),
                 PrintPreviewShortcut.Enable(ButtonFor("معاينة الكشف",()=>new ReportWindow(report){Owner=this}.ShowDialog(),FluentIcons.Eye,true)));
             DockPanel.SetDock(reportBar,Dock.Top);panel.Children.Add(reportBar);
+            if(contracts && !contractPeriodNames.ContainsKey(Arabic.Period(month))){
+                CanvasArea.Children.Add(panel);
+                return;
+            }
             var tabs=new TabControl();
             foreach(var sheet in report.Sheets){
                 var columns=sheet.Columns.Select((name,i)=>(name,"["+i+"]",contracts ? sheet.CompactWidths![i] : i==1?2.1:1)).ToArray();

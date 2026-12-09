@@ -186,6 +186,40 @@ internal static class ContractGuaranteeChecks
                 ContractArchive.List(snapshot,"آذار 2024").People.Last().Total!=12)throw new Exception("Partial source lost");
             var approved=ContractSettlement.Edit(group,null,171m,null,null).Approve(group);
             store.SaveContractSettlement(snapshot,first,approved);
+            var partial=store.ApprovedContractYear(store.Snapshot(),2024);
+            if(partial.Sheets.Count!=1 || partial.Sheets[0].Rows.Single()[3] is not 171m)throw new Exception("Wrong partial year");
+            for(int number=12;number>=1;number--){
+                var month=Arabic.Months[number-1]+" 2025";
+                var fresh=store.Snapshot(month);
+                var people=ContractArchive.List(fresh,month).People;
+                // February's source intentionally contains an incomplete entry.
+                if(people.Any(p=>p.Total==null))continue;
+                var ready=ContractSettlement.Edit(people,null,people.Sum(p=>p.Total)!.Value,null,null).Approve(people);
+                store.SaveContractSettlement(fresh,month,ready);
+            }
+            var report=store.ApprovedContractYear(store.Snapshot(),2025);
+            var expected=Arabic.Months.Where((_,i)=>i!=1).ToArray();
+            if(!report.Sheets.Select(s=>s.Name).SequenceEqual(expected))throw new Exception("Year order or missing month incorrect");
+            var export=Path.Combine(folder.FullName,"partial-year.xlsx");
+            report.Excel(export);
+            using(var check=new ClosedXML.Excel.XLWorkbook(export)){
+                if(!check.Worksheets.Select(s=>s.Name).SequenceEqual(expected) || check.Worksheets.Any(w=>w.LastColumnUsed()!.ColumnNumber()!=4))
+                    throw new Exception("Annual Excel layout incorrect");
+            }
+            workbook.Worksheet(Arabic.Eastern("2")).Cell("B6").Value=100;
+            workbook.Save();
+            store.ImportContractYear(store.Active,path,2025);
+            var feb=Arabic.Months[1]+" 2025";
+            var febSource=store.Snapshot(feb);
+            var febPeople=ContractArchive.List(febSource,feb).People;
+            var febRecord=ContractSettlement.Edit(febPeople,null,febPeople.Sum(p=>p.Total)!.Value,null,null).Approve(febPeople);
+            store.SaveContractSettlement(febSource,feb,febRecord);
+            var full=store.ApprovedContractYear(store.Snapshot(),2025);
+            if(!full.Sheets.Select(s=>s.Name).SequenceEqual(Arabic.Months))throw new Exception("Full year incomplete");
+            full.Excel(export);
+            using(var check=new ClosedXML.Excel.XLWorkbook(export)){
+                if(check.Worksheets.Count!=12 || check.Worksheet(2).LastRowUsed()!.RowNumber()!=5)throw new Exception("Full year worksheet lost a row");
+            }
             store.ImportContractYear(store.Active,path,2024);
             var original=store.Active;
             workbook.Worksheet("1").Cell("C2").Value=40;
@@ -195,6 +229,7 @@ internal static class ContractGuaranteeChecks
             try {store.ImportContractYear(store.Active,path,2024);throw new Exception("Incomplete year accepted");} catch(InvalidDataException){}
             if(store.Active!=original)throw new Exception("Partial import persisted");
             store.SaveContractSettlement(store.Snapshot(first),first,approved with {ApprovedRows=null});
+            try {store.ApprovedContractYear(store.Snapshot(),2024);throw new Exception("Reopened month exported");} catch(InvalidDataException){}
             var zip=Path.Combine(folder.FullName,"backup.zip");store.ExportBackup(zip);
             var recovered=new Store(Path.Combine(folder.FullName,"restore"));recovered.Import(zip);
             snapshot=recovered.Snapshot(first);
