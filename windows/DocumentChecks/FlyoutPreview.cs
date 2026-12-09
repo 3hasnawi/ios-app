@@ -87,6 +87,8 @@ internal static class FlyoutPreview
     {
         Present(window);
         var edge=(FlyoutSurface)window.Template.FindName("FlyoutEdge",window);
+        if (!ReferenceEquals(edge.BorderBrush, window.FindResource("DeskFlyoutRim")) || edge.BorderThickness != new Thickness(1))
+            throw new InvalidOperationException("Unexpected flyout rim");
         var hwnd=new WindowInteropHelper(window).Handle;
         if(!GetWindowRect(hwnd,out var r))throw new InvalidOperationException("Missing window bounds");
         var edgeBounds=new Rect(edge.PointToScreen(new Point()),edge.PointToScreen(new Point(edge.ActualWidth,edge.ActualHeight)));

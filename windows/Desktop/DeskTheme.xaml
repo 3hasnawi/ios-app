@@ -76,7 +76,7 @@
   <ControlTemplate x:Key="DeskFlyoutTemplate" TargetType="Window">
     <AdornerDecorator>
       <local:FlyoutSurface x:Name="FlyoutEdge" CornerRadius="{StaticResource DeskWindowRadius}"
-                           Background="{DynamicResource DeskPaper}" BorderBrush="{DynamicResource DeskLine}" BorderThickness="1">
+                           Background="{DynamicResource DeskPaper}" BorderBrush="{DynamicResource DeskFlyoutRim}" BorderThickness="1">
         <DockPanel>
           <TextBlock x:Name="FlyoutCaption" DockPanel.Dock="Top" Text="{TemplateBinding Title}" Height="32" Padding="14,3,14,0"
                      FontSize="{DynamicResource UiFont14}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
