@@ -255,13 +255,20 @@ struct ContractGuaranteeView: View {
             Button((annualRecords.count==12 ? "السنة كاملة" : "الأشهر المعتمدة")+" · "+String(annualRecords.count)+" من 12") {
                 Task { await exportYear() }
             }.disabled(checkingYear || annualRecords.isEmpty)
-            Menu("إحصائية تسديد العقود") {
+        } label: { Label("معاينة وتصدير",systemImage:"square.and.arrow.up") }
+    }
+
+    private var reportActions: some View {
+        HStack(spacing:12) {
+            exportMenu
+            Menu {
                 ForEach(statisticsYears,id: \.self) { selectedYear in
                     Button(String(selectedYear)) { Task { await exportYear(statistics:true,selectedYear:selectedYear) } }
                 }
                 Button("كل السنوات") { Task { await exportYear(statistics:true) } }
-            }.disabled(checkingYear || statisticsYears.isEmpty)
-        } label: { Label("معاينة وتصدير",systemImage:"square.and.arrow.up") }
+            } label: { Label("احصائيات",systemImage:"chart.bar") }
+            .disabled(checkingYear || statisticsYears.isEmpty)
+        }
     }
 
     private var moreMenu: some View {
@@ -285,8 +292,8 @@ struct ContractGuaranteeView: View {
         Section {
             if year>0 {
                 ViewThatFits(in:.horizontal) {
-                    HStack { monthPicker; Spacer(); exportMenu }
-                    VStack(alignment:.leading,spacing:8) { monthPicker; exportMenu }
+                    HStack { monthPicker; Spacer(); reportActions }
+                    VStack(alignment:.leading,spacing:8) { monthPicker; reportActions }
                 }
                 .buttonStyle(.borderless)
             }

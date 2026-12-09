@@ -66,25 +66,26 @@ public partial class MainWindow
         var export=OptionsButton(menu=>{
             MenuAction(menu,"الشهر · "+month,()=>Export(false),saved?.ApprovedRows!=null);
             MenuAction(menu,(approved.Length==12?"السنة كاملة":"الأشهر المعتمدة")+" · "+approved.Length+" من 12",()=>Export(true),approved.Length>0);
-            var periods=ledger.Where(p=>p.Value.ApprovedRows!=null).Select(p=>Arabic.Period(p.Key)/100).Distinct().OrderDescending().ToArray();
-            var statistics=new MenuItem{Header="إحصائية تسديد العقود",IsEnabled=periods.Length>0};
-            void AddPeriod(string label,int? selected){
-                var item=new MenuItem{Header=label};
-                item.Click+=async (_,_)=>{
-                    try{
-                        var report=await Task.Run(()=>store.ContractStatistics(source,selected));
-                        if(page==WorkReports.ContractGuaranteeTitle && ContractPeriod==month && store.Active==Path.GetDirectoryName(source.SourcePath))
-                            new ReportWindow(report,report.Sheets[0].Title,true){Owner=this}.ShowDialog();
-                    }catch(Exception error){Error(error);}
-                };
-                statistics.Items.Add(item);
-            }
-            foreach(int y in periods)AddPeriod(y.ToString(),y);
-            AddPeriod("كل السنوات",null);
-            menu.Items.Add(statistics);
         },FluentIcons.Eye);
         System.Windows.Automation.AutomationProperties.SetName(export,"معاينة وتصدير");
         export.Content=ButtonFor("معاينة وتصدير",()=>{},FluentIcons.Eye).Content;
+
+        var statisticsYears=ledger.Where(p=>p.Value.ApprovedRows!=null)
+            .Select(p=>Arabic.Period(p.Key)/100).Distinct().OrderDescending().ToArray();
+        async void ShowStatistics(int? selectedYear){
+            try{
+                var report=await Task.Run(()=>store.ContractStatistics(source,selectedYear));
+                if(page==WorkReports.ContractGuaranteeTitle && ContractPeriod==month && store.Active==Path.GetDirectoryName(source.SourcePath))
+                    new ReportWindow(report,report.Sheets[0].Title,true){Owner=this}.ShowDialog();
+            }catch(Exception error){Error(error);}
+        }
+        var statistics=OptionsButton(menu=>{
+            foreach(int y in statisticsYears)MenuAction(menu,y.ToString(),()=>ShowStatistics(y));
+            MenuAction(menu,"كل السنوات",()=>ShowStatistics(null));
+        },FluentIcons.DataPie);
+        statistics.Content=ButtonFor("احصائيات",()=>{},FluentIcons.DataPie).Content;
+        statistics.IsEnabled=statisticsYears.Length>0;
+        System.Windows.Automation.AutomationProperties.SetName(statistics,"احصائيات");
         var more=OptionsButton(menu=>{
             MenuAction(menu,"استيراد رواتب العقود",ImportContractPayroll);
             if(archive.Approvals.TryGetValue(month,out var editions) && editions.Count>0){
@@ -141,7 +142,7 @@ public partial class MainWindow
                 controls.Children.Add(sourcePicker);
             }
             foreach(var action in actions)controls.Children.Add(action);
-            var tools=Bar(PrintPreviewShortcut.Enable(export),more);
+            var tools=Bar(PrintPreviewShortcut.Enable(export),statistics,more);
             var header=new Grid();
             header.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
             header.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
