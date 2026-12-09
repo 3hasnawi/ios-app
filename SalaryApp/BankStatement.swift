@@ -126,7 +126,7 @@ final class BankStatementCache {
         guard revision(for: key.name) == key.revision else { throw CancellationError() }
         let container = SharedModel.container
         return try await summaries.value(for: key) {
-            try await BankStatementEngine(modelContainer: container).summary(month: key.name)
+            try await BankStatementEngine(modelContainer: container).summary(month: key.name, includingContractPeople:true)
         }
     }
     func figures(for key: Key) async throws -> TransferLetterFigures {

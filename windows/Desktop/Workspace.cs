@@ -370,10 +370,11 @@ public partial class MainWindow
             if(key==TrustName){TrustDesk(snapshot);return;}
             if(key==HealthName||key==FundName){SpecialDesk(snapshot,month,key==HealthName);return;}
             var contracts = key == WorkReports.ContractGuaranteeTitle;
-            var report=await Task.Run(()=>contracts ? WorkReports.ContractGuarantee(snapshot,month) : WorkReports.Command(snapshot,month));
+            ContractBankMonth? link=null;
+            var report=await Task.Run(()=>contracts ? WorkReports.ContractGuarantee(snapshot,month,out link) : WorkReports.Command(snapshot,month));
             if(requestGeneration!=generation||page!=key||revision!=store.Active||(SelectedMonth?.Name??"")!=month)return;
             var panel=new DockPanel();
-            var reportBar=contracts ? ContractActions(snapshot,month) : Bar(Text(month,18,true),
+            var reportBar=contracts ? ContractActions(snapshot,month,link!) : Bar(Text(month,18,true),
                 PrintPreviewShortcut.Enable(ButtonFor("معاينة الكشف",()=>new ReportWindow(report){Owner=this}.ShowDialog(),FluentIcons.Eye,true)));
             DockPanel.SetDock(reportBar,Dock.Top);panel.Children.Add(reportBar);
             var tabs=new TabControl();

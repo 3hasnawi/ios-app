@@ -69,7 +69,7 @@ import SwiftUI
         do {
             let revision = BankStatementCache.shared.revision(for: summary.month)
             let container = SharedModel.container
-            let fresh = try await BankStatementEngine(modelContainer: container).summary(month: summary.month)
+            var fresh = try await BankStatementEngine(modelContainer: container).summary(month: summary.month,includingContractPeople:true)
             guard fresh.contractNominal == summary.contractNominal, fresh.contractRetirement == summary.contractRetirement,
                   fresh.contractCount == summary.contractCount, fresh.missingContractNominal == summary.missingContractNominal else {
                 throw NSError(domain: "ContractOverride", code: 1, userInfo: [NSLocalizedDescriptionKey: tr("تغيّر أساس العقود؛ أعد فتح النافذة وراجع المبلغ.", "The contract basis changed; reopen the editor and review the amount.")])
@@ -85,6 +85,9 @@ import SwiftUI
             }
             let entry = amount.map { ContractOverride(total: $0, nominal: fresh.contractNominal, retirement: fresh.contractRetirement, count: fresh.contractCount, missing: fresh.missingContractNominal) }
             let encoded = try ContractOverrides.setting(stored, month: summary.month, value: entry)
+            fresh.manualContractOverride=entry
+            let roster=try ContractBankMonth.updatedBook(fresh,periods:ContractBankMonth.periods())
+            if let roster { try ContractBankMonth.save(roster) }
             UserDefaults.standard.set(encoded, forKey: ContractOverrides.settingsKey)
             BackupManager.shared.markSettingChanged(ContractOverrides.settingsKey)
             BankStatementCache.shared.invalidate()

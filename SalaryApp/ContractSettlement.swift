@@ -19,6 +19,7 @@ nonisolated struct ContractSettlement: Codable, Equatable, Sendable {
         let rank: String
         let amount: Decimal
     }
+    var bankManaged: Bool? = nil
     var approvedRows: [ApprovedRow]? = nil
     var namesTotal: Decimal { basis + entries.reduce(Decimal(0)) { $0 + ($1.revised - $1.original) } }
     var canApprove: Bool { approvedRows == nil && general == 0 && actual == namesTotal }
@@ -84,7 +85,7 @@ nonisolated struct ContractSettlement: Codable, Equatable, Sendable {
         } else {
             general = actual - basis - entries.reduce(Decimal(0)) { $0 + ($1.revised - $1.original) }
         }
-        let next = Self(actual: actual, general: general, basis: basis, count: people.count, entries: entries)
+        let next = Self(actual: actual, general: general, basis: basis, count: people.count, entries: entries, bankManaged:previous?.bankManaged)
         guard next.valid, next.net >= 0 else { throw Failure.invalid }
         return next
     }

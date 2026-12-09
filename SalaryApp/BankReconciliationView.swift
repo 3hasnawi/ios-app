@@ -448,7 +448,17 @@ struct BankReconciliationView: View {
                 try MobileTaxMonth.validate([snapshot])
                 ledger.taxMonths = (ledger.taxMonths ?? []) + [snapshot]
             }
-            stored = try JSONEncoder().encode(ledger); period = value
+            let data = try JSONEncoder().encode(ledger)
+            let tag = month+"|contracts"
+            let ids: Set<String> = [tag,tag+"|current",tag+"|deferred"]
+            let changedContract = (before.first { $0.id == value.id }?.movements ?? []).filter { $0.sourceID.map(ids.contains) == true }
+                != value.movements.filter { $0.sourceID.map(ids.contains) == true }
+            if changedContract {
+                var bank = summary
+                bank.manualContractOverride = try ContractOverrides.read(month:month)
+                if let book = try ContractBankMonth.updatedBook(bank,periods:ledger.periods) { try ContractBankMonth.save(book) }
+            }
+            stored = data; period = value
             BackupManager.shared.markChanged(); return true
         } catch { self.error = error.localizedDescription; return false }
     }

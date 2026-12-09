@@ -7,19 +7,21 @@ namespace AnbarPayroll.Desktop;
 
 public partial class MainWindow
 {
-    WrapPanel ContractActions(A.BackupSnapshot source,string month)
+    WrapPanel ContractActions(A.BackupSnapshot source,string month,ContractBankMonth link)
     {
         var ledger=ContractSettlement.Read(source.SettingsPlists.GetValueOrDefault(ContractSettlement.Key));
-        var saved=ledger.GetValueOrDefault(month);
+        var saved=link.Record;
         var history=OptionsButton(menu=>{
             foreach(var name in months.Select(m=>m.Name).Union(ledger.Keys).OrderByDescending(Arabic.Period)){
                 var record=ledger.GetValueOrDefault(name);
                 string state=record?.ApprovedRows!=null?"معتمد":record==null?"لم تبدأ التسوية":record.CanApprove?"جاهز للاعتماد":"قيد التسوية";
+                if(ContractBankMonth.UsesBank(name))
+                    state=name==month?link.Status:record is {BankManaged:true,ApprovedRows:not null}?"معتمد من كشف البنك":"قيد المطابقة المصرفية";
                 if(record!=null && record.ApprovedRows==null && record.Actual!=record.NamesTotal)
                     state+=" · فرق الأسماء "+Arabic.Money(record.Actual-record.NamesTotal);
                 MenuAction(menu,name+" · "+state,()=>{
                     if(months.FirstOrDefault(m=>m.Name==name) is {} period){Period.SelectedItem=period;return;}
-                    if(record?.ApprovedRows!=null)new ReportWindow(WorkReports.ApprovedContractList(source,name),name,true){Owner=this}.ShowDialog();
+                    if(record?.ApprovedRows!=null)new ReportWindow(WorkReports.ApprovedContractList(store.Snapshot(name),name),name,true){Owner=this}.ShowDialog();
                     else if(record!=null)DeskMessage.Show(this,"المحوّل　"+Arabic.Money(record.Actual)+"　·　فرق الأسماء　"+Arabic.Money(record.Actual-record.NamesTotal),name);
                 });
             }
@@ -37,6 +39,16 @@ public partial class MainWindow
                 },approve?"اعتُمدت القائمة.":"أعيد فتح القائمة للتعديل.",()=>ShowPage(WorkReports.ContractGuaranteeTitle));
             } catch(Exception ex){Error(ex);}
         }
+        if(link.Linked){
+            var linkedBar=Bar(history,Text(link.Status,15,true));
+            if(link.Transferred is {} paid)linkedBar.Children.Add(Text("المحوّل من كشف المصرف　"+Arabic.Money(paid)));
+            if(saved?.ApprovedRows!=null)linkedBar.Children.Add(PrintPreviewShortcut.Enable(ButtonFor("معاينة القائمة",()=>Guard(()=>{
+                var fresh=store.Snapshot(month);
+                new ReportWindow(WorkReports.ApprovedContractList(fresh,month),WorkReports.ContractGuaranteeTitle+" · "+month,true){Owner=this}.ShowDialog();
+            }),FluentIcons.Eye,true)));
+            else if(saved!=null)linkedBar.Children.Add(ButtonFor("تسوية الضمان",()=>EditContractSettlement(source,month,link),FluentIcons.Settings));
+            return linkedBar;
+        }
         if(saved?.ApprovedRows!=null)
             return Bar(history,Text("قائمة معتمدة",16,true),PrintPreviewShortcut.Enable(ButtonFor("معاينة القائمة",()=>Guard(()=>{
                 if(store.Active!=Path.GetDirectoryName(source.SourcePath))throw new InvalidDataException("تغيّرت البيانات. أعد فتح القسم.");
@@ -44,24 +56,25 @@ public partial class MainWindow
             }),FluentIcons.Eye,true)),ButtonFor("إلغاء الاعتماد",()=>SetApproval(false),FluentIcons.Edit));
         var approve=ButtonFor("اعتماد القائمة",()=>SetApproval(true),FluentIcons.Checkmark,true);
         approve.IsEnabled=saved?.CanApprove==true;
-        var bar=Bar(history,ButtonFor("تسوية الضمان",()=>EditContractSettlement(source,month),FluentIcons.Settings),approve);
+        var bar=Bar(history,ButtonFor("تسوية الضمان",()=>EditContractSettlement(source,month,link),FluentIcons.Settings),approve);
         if(saved!=null)bar.Children.Add(Text("فرق المحوّل عن الأسماء　"+Arabic.Money(saved.Actual-saved.NamesTotal),14,true));
         return bar;
     }
 
-    async void EditContractSettlement(A.BackupSnapshot source,string month)
+    async void EditContractSettlement(A.BackupSnapshot source,string month,ContractBankMonth link)
     {
         try {
             var (bank,people)=await Task.Run(()=>A.BankStatementCalculator.ContractList(source,month));
             if(page!=WorkReports.ContractGuaranteeTitle || SelectedMonth?.Name!=month || store.Active!=Path.GetDirectoryName(source.SourcePath))return;
-            var saved=ContractSettlement.Read(source.SettingsPlists.GetValueOrDefault(ContractSettlement.Key)).GetValueOrDefault(month);
+            var saved=link.Record;
+            if(link.Linked && (link.Transferred==null || saved?.ApprovedRows!=null))return;
             var modes=new List<string>{"تسوية عامة للشهر","تعديل مبلغ اسم"};
             const string allocate="توزيع الفرق العام على اسم";
             const string clear="إلغاء تسويات الشهر";
             if(saved?.General is {} general && general!=0)modes.Add(allocate);
             if(saved!=null)modes.Add(clear);
             var mode=Choices(modes);
-            var actual=new TextBox{Text=Arabic.Money(saved?.Actual??bank.ContractContribution)};
+            var actual=new TextBox{Text=Arabic.Money(link.Transferred??saved?.Actual??bank.ContractContribution)};
             var choices=people.GroupBy(p=>(p.Name,p.Workplace)).Where(g=>g.Count()==1 && g.First().Total!=null)
                 .Select(g=>g.First()).OrderBy(p=>p.Name).ToArray();
             var names=Choices(choices.Select(p=>p.Name+" · "+p.Workplace));
@@ -76,10 +89,10 @@ public partial class MainWindow
             void Refresh(){
                 bool personMode=mode.SelectedIndex==1 || Equals(mode.SelectedItem,allocate);
                 personFields.Visibility=personMode?Visibility.Visible:Visibility.Collapsed;
-                actual.IsReadOnly=Equals(mode.SelectedItem,allocate);
-                revisedField.Visibility=actual.IsReadOnly?Visibility.Collapsed:Visibility.Visible;
-                portionField.Visibility=actual.IsReadOnly?Visibility.Visible:Visibility.Collapsed;
-                if(actual.IsReadOnly)actual.Text=Arabic.Money(saved!.Actual);
+                actual.IsReadOnly=link.Linked || Equals(mode.SelectedItem,allocate);
+                revisedField.Visibility=Equals(mode.SelectedItem,allocate)?Visibility.Collapsed:Visibility.Visible;
+                portionField.Visibility=Equals(mode.SelectedItem,allocate)?Visibility.Visible:Visibility.Collapsed;
+                if(actual.IsReadOnly)actual.Text=Arabic.Money(link.Transferred??saved!.Actual);
                 actualField.Visibility=Equals(mode.SelectedItem,clear)?Visibility.Collapsed:Visibility.Visible;
                 if(names.SelectedIndex is var i && i>=0 && i<choices.Length){
                     var p=choices[i];var changed=saved?.Entries.Find(e=>e.Name==p.Name && e.Workplace==p.Workplace);

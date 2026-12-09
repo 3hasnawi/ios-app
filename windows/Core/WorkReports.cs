@@ -16,10 +16,14 @@ public static class WorkReports
     }
 
     public const string ContractGuaranteeTitle = "ضمان العقود 17٪";
-    public static Statement ContractGuarantee(A.BackupSnapshot snapshot, string month)
+    public static Statement ContractGuarantee(A.BackupSnapshot snapshot, string month)=>ContractGuarantee(snapshot,month,out _);
+
+    public static Statement ContractGuarantee(A.BackupSnapshot snapshot, string month,out ContractBankMonth link)
     {
         var (bank, people) = A.BankStatementCalculator.ContractList(snapshot, month);
-        var settlement=ContractSettlement.Read(snapshot.SettingsPlists.GetValueOrDefault(ContractSettlement.Key)).GetValueOrDefault(month);
+        var saved=ContractSettlement.Read(snapshot.SettingsPlists.GetValueOrDefault(ContractSettlement.Key)).GetValueOrDefault(month);
+        link=ContractBankMonth.Resolve(bank,people,ContractBankMonth.UsesBank(month)?A.BankReconciliation.ReadFromBackup(snapshot):[],saved);
+        var settlement=link.Record;
         var ordered = people.OrderBy(p => p.Name, StringComparer.Create(new System.Globalization.CultureInfo("ar-IQ"), false)).ToArray();
         var rows = ordered.Select((p, i) => new object?[] { i + 1, p.Rank, p.Name,
             (object?)p.Share ?? "—", (object?)p.Retirement ?? "—", (object?)p.Total ?? "—" }).ToList();
@@ -66,7 +70,7 @@ public static class WorkReports
 
     public static Statement ApprovedContractList(A.BackupSnapshot source,string month)
     {
-        var saved=ContractSettlement.Read(source.SettingsPlists.GetValueOrDefault(ContractSettlement.Key)).GetValueOrDefault(month);
+        var saved=ContractBankMonth.Read(source,month).Record;
         if(saved?.ApprovedRows is not {} people)throw new InvalidDataException("اعتمد القائمة أولاً.");
         var rows=people.Select((p,i)=>new object?[]{i+1,p.Rank,p.Name,p.Amount}).ToList();
         var sheet=new Sheet(ContractGuaranteeTitle,ContractGuaranteeTitle+" · "+month,

@@ -10,6 +10,7 @@ public sealed record PersonSettlement(string Name,string Workplace,decimal Origi
 public sealed record ApprovedContractRow(string Name,string Rank,decimal Amount);
 public sealed record ContractSettlement(decimal Actual,decimal General,decimal Basis,int Count,List<PersonSettlement> Entries)
 {
+    public bool BankManaged { get; init; }
     public List<ApprovedContractRow>? ApprovedRows { get; init; }
     [JsonIgnore] public decimal NamesTotal => Basis + Entries.Sum(e=>e.Revised-e.Original);
     [JsonIgnore] public bool CanApprove => ApprovedRows==null && General==0 && NamesTotal==Actual;
@@ -62,7 +63,7 @@ public sealed record ContractSettlement(decimal Actual,decimal General,decimal B
             entries.RemoveAll(e=>e.Name==person.Name && e.Workplace==person.Workplace);
             if(amount!=original)entries.Add(new(person.Name,person.Workplace,original,amount));
         }
-        var next=new ContractSettlement(actual,general,basis,people.Count,entries);
+        var next=new ContractSettlement(actual,general,basis,people.Count,entries){BankManaged=previous?.BankManaged==true};
         if(!next.Valid() || basis+general+entries.Sum(e=>e.Revised-e.Original)<0)throw new InvalidDataException("صافي التسوية غير صالح.");
         return next;
     }
@@ -88,6 +89,12 @@ public sealed partial class Store
             var reopening=book.TryGetValue(month,out var saved) && saved.ApprovedRows!=null && value.ApprovedRows==null &&
                 value.Actual==saved.Actual && value.General==saved.General && value.Basis==saved.Basis && value.Count==saved.Count && value.Entries.SequenceEqual(saved.Entries);
             if(!value.Valid() || (!reopening && !value.Current(A.BankStatementCalculator.ContractList(source,month).People)))throw new InvalidDataException("تغيّرت بيانات العقود.");
+            if(ContractBankMonth.UsesBank(month)){
+                var (bank,people)=A.BankStatementCalculator.ContractList(source,month);
+                var linked=ContractBankMonth.Resolve(bank,people,A.BankReconciliation.ReadFromBackup(source),value);
+                if(linked.Transferred!=value.Actual || linked.Record==null)throw new InvalidDataException("تغيّر قيد ضمان العقود. أعد فتح الشهر.");
+                value=linked.Record;
+            }
             book[month]=value;
         }
         // يحفظ المصدر المفتوح تحت قفل النسخة؛ الكتابة في دفتر التسويات وحده.

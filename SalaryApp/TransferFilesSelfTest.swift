@@ -15,7 +15,7 @@ import CoreText
         let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
         let container = try ModelContainer(for: schema, configurations: [config])
         let context = ModelContext(container)
-        let month = "شهر اختباري للضمان"
+        let month = "تشرين الثاني ٢٠٢٦ · ضمان تجريبي"
         for (index,rank) in ["عقود", "عقود", "عقد"].enumerated() {
             context.insert(Employee(month: month, name: "اسم اختباري", rank: rank, workplace: String(index), netSalary: 0,
                 details: ["الاسمي": "10001", "التوقيفات التقاعدية": "200"]))
@@ -42,6 +42,21 @@ import CoreText
               !settled.current(missing.contractPeople) else { throw Failure(errorDescription:"independent settlements") }
         guard !settled.canApprove else { throw Failure(errorDescription:"unallocated balance approved") }
         let allocated = try ContractSettlement.edit(bank.contractPeople,previous:settled,actual:2800,person:bank.contractPeople[1],revised:1400,allocateGeneral:true)
+        let day=Date()
+        var movement=BankReconciliation.Movement(date:day,description:"ضمان تجريبي",amount:2800,direction:.debit,sourceID:month+"|contracts",matched:true)
+        var period=BankReconciliation.Period(month:month,start:day,end:day)
+        period.movements=[movement]
+        let pending=try ContractBankMonth.resolve(bank,periods:[period],previous:allocated)
+        var approvedBank=bank
+        approvedBank.manualContractOverride=ContractOverride(total:2800,nominal:20002,retirement:400,count:2,missing:0)
+        let linked=try ContractBankMonth.resolve(approvedBank,periods:[period],previous:allocated)
+        movement.matched=false
+        period.movements=[movement]
+        let unverified=try ContractBankMonth.resolve(approvedBank,periods:[period],previous:linked.record)
+        guard pending.record?.approvedRows == nil, linked.record?.bankManaged == true, linked.record?.approvedRows?.count == 2,
+              unverified.transferred == nil, unverified.record == nil, !ContractBankMonth.usesBank("تشرين الأول ٢٠٢٦") else {
+            throw Failure(errorDescription:"bank approval and verified November payment")
+        }
         let approved = try allocated.approved(for:bank.contractPeople)
         let restored = try ContractSettlement.decode(JSONEncoder().encode([month:approved]))
         guard let record=restored[month], record.approvedRows?.count==2 else { throw Failure(errorDescription:"approved archive") }
