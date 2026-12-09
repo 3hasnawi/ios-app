@@ -365,50 +365,53 @@ struct ContractGuaranteeView: View {
                 if let loaded { Task { await changeApproval(loaded) } }
             }
         }
-        .task(id:key) {
-            loaded=nil; review=nil; error=nil; declinedSuggestion=false
-            let name=active
-            do {
+        .task(id:key) { await refreshMonth() }
+    }
+
+    private func refreshMonth() async {
+        loaded=nil; review=nil; error=nil; declinedSuggestion=false
+        let name=active
+        do {
+            archive=try ContractArchive.stored()
+            ledger=try ContractSettlement.stored()
+            if let savedName=ledger.keys.first(where:{ MonthName.sortKey($0)==MonthName.sortKey(name) }),savedName != name {
+                selected=savedName;return
+            }
+            if name.isEmpty {
+                selected=Set(ledger.keys).union(archive.sources.keys).union(archive.approvals.keys).max { MonthName.sortKey($0)<MonthName.sortKey($1) }
+                return
+            }
+            var revisions=[name:BankStatementCache.shared.revision(for:name)]
+            let bank: BankStatementSummary = try await ContractEditorRequest.summary(name)
+            let book=try ContractSettlement.stored()
+            let amounts=try ContractBankMonth.amounts()
+            var refreshed=book
+            for other in months.map(\.name) where other != name {
+                let period=MonthName.sortKey(other)
+                guard period>=202610,period/100==MonthName.sortKey(name)/100,
+                      amounts[period] != nil || book[other]?.bankManaged==true else { continue }
+                revisions[other]=BankStatementCache.shared.revision(for:other)
+                let summary=try await ContractEditorRequest.summary(other)
+                try ContractBankMonth.update(&refreshed,bank:summary,amounts:amounts)
+            }
+            try ContractBankMonth.update(&refreshed,bank:bank,amounts:amounts)
+            let previous: ContractSettlement? = book[name]
+            let link: ContractBankMonth = try ContractBankMonth.resolve(bank,amounts:amounts,previous:previous)
+            let saved=link.record
+            let imported=archive.sources.keys.contains { MonthName.sortKey($0)==MonthName.sortKey(name) }
+            let sheet=try await PDFWork.run { bank.contractGuaranteeSheet(header:"",settlement:saved,historicalPayroll:imported) }
+            try Task.checkCancellation()
+            let currentOverride=ContractBankMonth.usesBank(name) ? try ContractOverrides.read(month:name) : bank.manualContractOverride
+            guard revisions.allSatisfy({ BankStatementCache.shared.revision(for:$0.key)==$0.value }),
+                  try ContractSettlement.stored()==book, try ContractBankMonth.amounts()==amounts,
+                  currentOverride==bank.manualContractOverride else { edition += 1; return }
+            if refreshed != book {
+                try ContractBankMonth.save(refreshed)
                 archive=try ContractArchive.stored()
-                ledger=try ContractSettlement.stored()
-                if let savedName=ledger.keys.first(where:{ MonthName.sortKey($0)==MonthName.sortKey(name) }),savedName != name {
-                    selected=savedName;return
-                }
-                if name.isEmpty {
-                    selected=Set(ledger.keys).union(archive.sources.keys).union(archive.approvals.keys).max { MonthName.sortKey($0)<MonthName.sortKey($1) }
-                    return
-                }
-                var revisions=[name:BankStatementCache.shared.revision(for:name)]
-                let bank=try await ContractEditorRequest.summary(name)
-                let book=try ContractSettlement.stored()
-                let amounts=try ContractBankMonth.amounts()
-                var refreshed=book
-                for other in months.map(\.name) where other != name {
-                    let period=MonthName.sortKey(other)
-                    guard period>=202610,period/100==MonthName.sortKey(name)/100,
-                          amounts[period] != nil || book[other]?.bankManaged==true else { continue }
-                    revisions[other]=BankStatementCache.shared.revision(for:other)
-                    let summary=try await ContractEditorRequest.summary(other)
-                    try ContractBankMonth.update(&refreshed,bank:summary,amounts:amounts)
-                }
-                try ContractBankMonth.update(&refreshed,bank:bank,amounts:amounts)
-                let link=try ContractBankMonth.resolve(bank,amounts:amounts,previous:book[name])
-                let saved=link.record
-                let imported=archive.sources.keys.contains { MonthName.sortKey($0)==MonthName.sortKey(name) }
-                let sheet=try await PDFWork.run { bank.contractGuaranteeSheet(header:"",settlement:saved,historicalPayroll:imported) }
-                try Task.checkCancellation()
-                let currentOverride=ContractBankMonth.usesBank(name) ? try ContractOverrides.read(month:name) : bank.manualContractOverride
-                guard revisions.allSatisfy({ BankStatementCache.shared.revision(for:$0.key)==$0.value }),
-                      try ContractSettlement.stored()==book, try ContractBankMonth.amounts()==amounts,
-                      currentOverride==bank.manualContractOverride else { edition += 1; return }
-                if refreshed != book {
-                    try ContractBankMonth.save(refreshed)
-                    archive=try ContractArchive.stored()
-                    ledger=refreshed
-                } else { ledger=book }
-                review=sheet;loaded = .init(bank:bank,saved:saved,suggestion:saved?.suggestion(month:name,people:bank.contractPeople),letterAmount:amounts[MonthName.sortKey(name)],link:link)
-            } catch { if !Task.isCancelled { self.error=error.localizedDescription } }
-        }
+                ledger=refreshed
+            } else { ledger=book }
+            review=sheet;loaded = .init(bank:bank,saved:saved,suggestion:saved?.suggestion(month:name,people:bank.contractPeople),letterAmount:amounts[MonthName.sortKey(name)],link:link)
+        } catch { if !Task.isCancelled { self.error=error.localizedDescription } }
     }
 
     private func exportYear() async {
