@@ -36,18 +36,34 @@ internal static class FlyoutChecks
         Check(tray.HideOnClose(main),"Windows did not register the notification icon");
         Drain();
         Check(!main.IsVisible,"Window did not hide to the tray");
+        nint syncIcon;
+        using(var sync=main.BeginActivity(MainWindow.ActivityKind.Sync,"اختبار المزامنة")){
+            syncIcon=tray.CurrentIcon;
+            Check(syncIcon!=0 && syncIcon!=idle && tray.Tip.Contains("المزامنة") && !tray.Tip.Contains('٪'),"Missing hidden sync state");
+            sync.Report("مزامنة",0.63);
+            using(var transfer=main.BeginActivity(MainWindow.ActivityKind.Upload,"رفع")){
+                using(var note=main.BeginActivity(MainWindow.ActivityKind.Sync,"تحديث السجل")){
+                    Check(tray.Tip.Contains("رفع"),"Sync note obscured the active upload");
+                    note.Complete();
+                }
+                transfer.Complete();
+            }
+            Check(tray.CurrentIcon==syncIcon && tray.Tip.Contains(DisplayNumerals.Format("63٪")),"Sync progress not restored");
+            sync.Complete();
+        }
+        Check(tray.CurrentIcon==idle && tray.Tip=="محاسبي","Sync did not restore idle state");
         nint uploadIcon;
         using(var upload=main.BeginActivity(MainWindow.ActivityKind.Upload,"اختبار الرفع")){
             upload.Report("اختبار",0.42);
             uploadIcon=tray.CurrentIcon;
-            Check(uploadIcon!=0 && uploadIcon!=idle && tray.Tip.Contains("رفع") &&
+            Check(uploadIcon!=0 && uploadIcon!=syncIcon && uploadIcon!=idle && tray.Tip.Contains("رفع") &&
                 tray.Tip.Contains(DisplayNumerals.Format("42٪")),"Hidden upload icon or percentage missing");
             upload.Complete();
         }
         Check(tray.CurrentIcon==idle && tray.Tip=="محاسبي","Upload did not restore the idle icon");
         using(var download=main.BeginActivity(MainWindow.ActivityKind.Download,"اختبار التنزيل")){
             var downloadIcon=tray.CurrentIcon;
-            Check(downloadIcon!=0 && downloadIcon!=uploadIcon && downloadIcon!=idle &&
+            Check(downloadIcon!=0 && downloadIcon!=uploadIcon && downloadIcon!=syncIcon && downloadIcon!=idle &&
                 tray.Tip.Contains("تنزيل") && !tray.Tip.Contains('٪'),"Incorrect indeterminate download");
             using(var import=main.BeginActivity(MainWindow.ActivityKind.Import,"اختبار التحقق")){
                 download.Report("اختبار",0.75);

@@ -17,14 +17,14 @@ public partial class MainWindow
         public string Label {get;private set;}=label;
         public double? Fraction {get;private set;}
         public int? Percent => Fraction is double f ? (f>=1 ? 100 : Math.Min(99,(int)(100*(decimal)f))) : null;
-        public bool IsTransfer => Kind is ActivityKind.Upload or ActivityKind.Download;
+        public bool ShowsInTray => Kind is ActivityKind.Upload or ActivityKind.Download or ActivityKind.Sync;
 
         public void Report(string label,double? fraction=null)
         {
             Label=label;
             Fraction=fraction.HasValue?Math.Clamp(fraction.Value,0,1):null;
             if(host.activities.LastOrDefault()==this)host.DrawActivity();
-            if(IsTransfer)NotifyBackupChanged();
+            if(ShowsInTray)NotifyTrayChanged();
         }
 
         // An exception leaving the scope must never display a success mark.
@@ -34,13 +34,17 @@ public partial class MainWindow
         public void Dispose()=>host.EndActivity(this);
     }
 
-    internal static event Action? TrayBackupChanged;
-    static void NotifyBackupChanged() => TrayBackupChanged?.Invoke();
+    internal static event Action? TrayActivityChanged;
+    static void NotifyTrayChanged() => TrayActivityChanged?.Invoke();
 
     readonly List<DeskActivity> activities=[];
-    internal (bool Upload,int? Percent)? TrayBackup =>
-        activities.LastOrDefault(a=>a.IsTransfer) is {} transfer
-            ? (transfer.Kind==ActivityKind.Upload,transfer.Percent) : null;
+    internal (ActivityKind Kind,int? Percent)? TrayActivity {
+        get {
+            var activity=activities.LastOrDefault(a=>a.Kind is ActivityKind.Upload or ActivityKind.Download)
+                ?? activities.LastOrDefault(a=>a.Kind==ActivityKind.Sync);
+            return activity==null ? null : (activity.Kind,activity.Percent);
+        }
+    }
     (ActivityKind? Kind,int? Percent,bool? Succeeded)? ringState;
     (ActivityKind Kind,bool Succeeded)? activityResult;
     readonly DispatcherTimer activityResultTimer=new(){Interval=TimeSpan.FromSeconds(3)};
@@ -55,7 +59,7 @@ public partial class MainWindow
     void EndActivity(DeskActivity activity)
     {
         if(!activities.Remove(activity))return;
-        if(activity.IsTransfer)NotifyBackupChanged();
+        if(activity.ShowsInTray)NotifyTrayChanged();
         if(activity.Succeeded==false || (activities.Count==0 && activityResult==null && activity.Succeeded==true))
             activityResult=(activity.Kind,activity.Succeeded.Value);
         if(activities.Count==0 && activityResult!=null)activityResultTimer.Start();
@@ -70,7 +74,7 @@ public partial class MainWindow
             activityResult=null;
         }
         activities.Add(activity);
-        if(activity.IsTransfer)NotifyBackupChanged();
+        if(activity.ShowsInTray)NotifyTrayChanged();
         DrawActivity();
         return activity;
     }

@@ -1,4 +1,5 @@
 using System.IO;
+using ActivityKind = AnbarPayroll.Desktop.MainWindow.ActivityKind;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
@@ -14,9 +15,9 @@ internal sealed class NotificationArea : IDisposable
     readonly MainWindow window;
     readonly HwndSource source;
     readonly uint taskbarCreated = RegisterWindowMessage("TaskbarCreated");
-    readonly nint uploadIcon, downloadIcon;
+    readonly nint uploadIcon, downloadIcon, syncIcon;
     nint appIcon;
-    bool? uploading;
+    ActivityKind? shownKind;
     NotifyIconData data;
     DispatcherOperation? pendingHide;
     bool registered, version4, signingOut, inTray;
@@ -32,10 +33,11 @@ internal sealed class NotificationArea : IDisposable
         };
         uploadIcon = LoadTransferIcon("upload");
         downloadIcon = LoadTransferIcon("download");
+        syncIcon = LoadTransferIcon("sync");
         source.AddHook(OnMessage);
         Register();
-        MainWindow.TrayBackupChanged += RefreshBackup;
-        RefreshBackup();
+        MainWindow.TrayActivityChanged += RefreshActivity;
+        RefreshActivity();
     }
 
     static nint LoadTransferIcon(string name) => LoadImage(0,
@@ -43,23 +45,30 @@ internal sealed class NotificationArea : IDisposable
         GetSystemMetrics(49),GetSystemMetrics(50),0x10); // IMAGE_ICON, SM_CX/CYSMICON, LR_LOADFROMFILE
 
     internal string Tip => data.Tip;
-    internal nint CurrentIcon => uploading switch {
-        true when uploadIcon != 0 => uploadIcon,
-        false when downloadIcon != 0 => downloadIcon,
+    internal nint CurrentIcon => shownKind switch {
+        ActivityKind.Upload when uploadIcon != 0 => uploadIcon,
+        ActivityKind.Download when downloadIcon != 0 => downloadIcon,
+        ActivityKind.Sync when syncIcon != 0 => syncIcon,
         _ => appIcon
     };
 
-    void RefreshBackup()
+    void RefreshActivity()
     {
-        var transfer = window.TrayBackup ?? Application.Current.Windows.OfType<MainWindow>()
-            .Where(w => w != window).Select(w => w.TrayBackup).FirstOrDefault(t => t.HasValue);
-        string tip = "محاسبي";
-        if (transfer is {} active) {
-            tip += active.Upload ? " · رفع نسخة احتياطية" : " · تنزيل نسخة احتياطية";
-            if (active.Percent is int percent) tip += " · "+DisplayNumerals.Format($"{percent}٪");
+        var activity=window.TrayActivity;
+        foreach(var other in Application.Current.Windows.OfType<MainWindow>()){
+            if(activity?.Kind is ActivityKind.Upload or ActivityKind.Download)break;
+            if(other!=window && other.TrayActivity is {} candidate &&
+                (activity==null || candidate.Kind!=ActivityKind.Sync))activity=candidate;
         }
-        if (data.Tip == tip && uploading == transfer?.Upload) return;
-        uploading = transfer?.Upload;
+        string tip = activity?.Kind switch {
+            ActivityKind.Upload => "محاسبي · رفع نسخة احتياطية",
+            ActivityKind.Download => "محاسبي · تنزيل نسخة احتياطية",
+            ActivityKind.Sync => "محاسبي · المزامنة جارية",
+            _ => "محاسبي"
+        };
+        if(activity?.Percent is int percent)tip += " · "+DisplayNumerals.Format($"{percent}٪");
+        if(data.Tip==tip && shownKind==activity?.Kind)return;
+        shownKind=activity?.Kind;
         data.Tip = tip;
         data.Icon = CurrentIcon;
         if (!registered || !Shell_NotifyIcon(1,ref data)) Register();
@@ -156,11 +165,12 @@ internal sealed class NotificationArea : IDisposable
     public void Dispose()
     {
         pendingHide?.Abort();
-        MainWindow.TrayBackupChanged -= RefreshBackup;
+        MainWindow.TrayActivityChanged -= RefreshActivity;
         Shell_NotifyIcon(2, ref data); // NIM_DELETE
         if (!source.IsDisposed) source.RemoveHook(OnMessage);
         if (uploadIcon != 0) DestroyIcon(uploadIcon);
         if (downloadIcon != 0) DestroyIcon(downloadIcon);
+        if (syncIcon != 0) DestroyIcon(syncIcon);
         registered = false;
     }
 
