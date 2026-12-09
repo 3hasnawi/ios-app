@@ -69,7 +69,7 @@ struct ContractGuaranteeView: View {
                     .summary(month: month.name, includingContractPeople: true)
                 try Task.checkCancellation()
                 let header = UserDefaults.standard.string(forKey: ReportSheet.headerKey) ?? ReportSheet.defaultHeader
-                let sheet = data.contractGuaranteeSheet(header: header)
+                let sheet = try await PDFWork.run { data.contractGuaranteeSheet(header: header) }
                 let url = try await ReportFiles.table(name: sheet.title, format: .pdf) { sheet }
                 try Task.checkCancellation()
                 preview = StatementPDF(url: url, excel: {

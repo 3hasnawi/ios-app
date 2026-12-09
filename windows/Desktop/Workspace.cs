@@ -371,18 +371,25 @@ public partial class MainWindow
             if(key==HealthName||key==FundName){SpecialDesk(snapshot,month,key==HealthName);return;}
             var contracts = key == WorkReports.ContractGuaranteeTitle;
             var report=await Task.Run(()=>contracts ? WorkReports.ContractGuarantee(snapshot,month) : WorkReports.Command(snapshot,month));
-            if(page!=key||revision!=store.Active||(SelectedMonth?.Name??"")!=month)return;
+            if(requestGeneration!=generation||page!=key||revision!=store.Active||(SelectedMonth?.Name??"")!=month)return;
             var panel=new DockPanel();
-            var reportBar=Bar(Text(month,18,true),PrintPreviewShortcut.Enable(ButtonFor("معاينة الكشف",()=>new ReportWindow(report){Owner=this}.ShowDialog(),FluentIcons.Eye,true)));
+            var preview=PrintPreviewShortcut.Enable(ButtonFor("معاينة الكشف",()=>new ReportWindow(report){Owner=this}.ShowDialog(),FluentIcons.Eye,true));
+            var reportBar=contracts ? Bar(preview) : Bar(Text(month,18,true),preview);
             DockPanel.SetDock(reportBar,Dock.Top);panel.Children.Add(reportBar);
             var tabs=new TabControl();
             foreach(var sheet in report.Sheets){
                 var columns=sheet.Columns.Select((name,i)=>(name,"["+i+"]",contracts ? sheet.CompactWidths![i] : i==1?2.1:1)).ToArray();
                 var table=GridViewWithAmounts(contracts ? [3,4,5] : [sheet.AmountColumn], columns);
                 table.ItemsSource=sheet.Rows.Select(row=>row.Select(v=>v is decimal amount?Arabic.Money(amount):v?.ToString()??"").ToArray()).ToList();
-                tabs.Items.Add(new TabItem{Header=sheet.Name,Content=SectionDivider.Above(table)});
+                if (contracts) {
+                    table.CanUserSortColumns=false;
+                    panel.Children.Add(SectionDivider.Above(table));
+                } else {
+                    tabs.Items.Add(new TabItem{Header=sheet.Name,Content=SectionDivider.Above(table)});
+                }
             }
-            panel.Children.Add(tabs);CanvasArea.Children.Add(panel);
+            if(!contracts)panel.Children.Add(tabs);
+            CanvasArea.Children.Add(panel);
         }catch(Exception e){if(generation==requestGeneration && page==key && revision==store.Active){CanvasArea.Children.Clear();CanvasArea.Children.Add(Text(e.Message,16));}}
     }
     void FoodDesk(A.BackupSnapshot snapshot,string month,IReadOnlyList<A.FoodContractReport.Row> rows)

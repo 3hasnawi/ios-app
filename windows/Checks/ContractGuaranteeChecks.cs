@@ -17,6 +17,15 @@ internal static class ContractGuaranteeChecks
         Check(rows.Count==6 && Equals(rows[0][3],1200.12m) && Equals(rows[0][4],200m) && Equals(rows[0][5],1400.12m));
         Check(Equals(rows[1][0],2) && Equals(rows[2][5],2800.24m) && Equals(rows[3][5],2800m) && Equals(rows[^1][5],-.24m));
         Check(report.Html().Contains("1,400.12"));
+        var directory=Directory.CreateTempSubdirectory("contract-guarantee-");
+        try {
+            var file=Path.Combine(directory.FullName,"contract-guarantee.xlsx");
+            report.Excel(file);
+            using var workbook=new ClosedXML.Excel.XLWorkbook(file);
+            var sheet=workbook.Worksheets.Single();
+            Check(sheet.Cell("D4").GetDouble()==1200.12 && sheet.Cell("E4").GetDouble()==200 &&
+                  sheet.Cell("F4").GetDouble()==1400.12 && sheet.Cell("F9").GetDouble()==-.24);
+        } finally { directory.Delete(true); }
         var manual=A.ContractOverrides.Set(null,month,new(3000,20002,400,2,0));
         var changed=source with {SettingsPlists=new Dictionary<string,byte[]>{{A.ContractOverrides.SettingsKey,manual}}};
         rows=WorkReports.ContractGuarantee(changed,month).Sheets[0].Rows;
