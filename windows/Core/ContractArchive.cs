@@ -93,17 +93,17 @@ public sealed class ContractArchive
 
 public sealed partial class Store
 {
-    public Statement ApprovedContractYear(A.BackupSnapshot snapshot,int year)
+    IEnumerable<(int Period,string Name,ContractSettlement Record)> ApprovedContractMonths(A.BackupSnapshot snapshot,int? year)
     {
         var ledger=ContractSettlement.Read(snapshot.SettingsPlists.GetValueOrDefault(ContractSettlement.Key));
-        var months=ledger.Where(pair=>Arabic.Period(pair.Key)/100==year && pair.Value.ApprovedRows!=null)
+        var months=ledger.Where(pair=>(year==null || Arabic.Period(pair.Key)/100==year) && pair.Value.ApprovedRows!=null)
             .OrderBy(pair=>Arabic.Period(pair.Key)).ToArray();
-        var sheets=new List<Sheet>();
+        var seen=new HashSet<int>();
         foreach(var (name,record) in months){
-            int number=Arabic.Period(name)%100;
-            var label=Arabic.Months[number-1];
-            if(sheets.Any(s=>s.Name==label))throw new InvalidDataException("يوجد اعتمادان للشهر نفسه. راجع سجل الأشهر.");
-            if(ContractBankMonth.UsesBank(name)){
+            int period=Arabic.Period(name);
+            if(period<=0 || period%100 is <1 or >12)throw new InvalidDataException("فترة اعتماد العقود غير صالحة.");
+            if(!seen.Add(period))throw new InvalidDataException("يوجد اعتمادان للشهر نفسه. راجع سجل الأشهر.");
+            if(ContractBankMonth.UsesBank(name) && record.BankManaged!=false){
                 var source=ReadSnapshot([name],null,snapshot.SourcePath);
                 var current=ContractBankMonth.Read(source,name).Record?.ApprovedRows;
                 var stored=record.ApprovedRows!;
@@ -113,6 +113,15 @@ public sealed partial class Store
                     (pair.First.Nominal==null || pair.First.Nominal==pair.Second.Nominal)))
                     throw new InvalidDataException("تغيّرت مطابقة شهر "+name+"، راجع اعتماده قبل التصدير.");
             }
+            yield return (period,name,record);
+        }
+    }
+
+    public Statement ApprovedContractYear(A.BackupSnapshot snapshot,int year)
+    {
+        var sheets=new List<Sheet>();
+        foreach(var (period,name,record) in ApprovedContractMonths(snapshot,year)){
+            var label=Arabic.Months[period%100-1];
             var sheet=WorkReports.ArchivedContractList(snapshot,name,record).Sheets.Single();
             sheets.Add(sheet with {Name=label});
         }

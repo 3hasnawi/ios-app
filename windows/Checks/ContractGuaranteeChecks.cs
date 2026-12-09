@@ -325,6 +325,26 @@ internal static class ContractGuaranteeChecks
                 store.SaveContractSettlement(fresh,month,ready);
             }
             var report=store.ApprovedContractYear(store.Snapshot(),2025);
+            var annualStats=store.ContractStatistics(store.Snapshot(),2025);
+            var annualRows=annualStats.Sheets.Single().Rows;
+            if(!annualStats.Landscape || annualRows.Count!=13 || annualRows[0][1] is not 1 ||
+                annualRows[0][2] is not 120m || annualRows[0][3] is not 51m || annualRows[0][4] is not 171m ||
+                !Equals(annualRows[1][4],"—") || annualRows[^1][1] is not 12 ||
+                !Equals(annualRows[^1][4],report.Sheets.Sum(s=>s.Total)))throw new Exception("Incorrect approved monthly statistics");
+            var comparison=store.ContractStatistics(store.Snapshot(),null);
+            var comparisonSheet=comparison.Sheets.Single();
+            if(!comparisonSheet.ComparisonYears.SequenceEqual(new[]{2024,2025}) || comparisonSheet.Rows[0][2] is not 171m ||
+                comparisonSheet.Rows[0][4] is not 171m || !Equals(comparisonSheet.Rows[^1][4],annualRows[^1][4]))
+                throw new Exception("Incorrect year comparison");
+            var statisticsPath=Path.Combine(folder.FullName,"statistics.xlsx");
+            comparison.Excel(statisticsPath);
+            using(var file=new ClosedXML.Excel.XLWorkbook(statisticsPath)){
+                var w=file.Worksheets.Single();
+                if(w.Cell("B3").GetValue<int>()!=2024 || w.Cell("D3").GetValue<int>()!=2025 ||
+                    w.Cell("C5").GetValue<decimal>()!=171 || w.PageSetup.PagesTall!=1 ||
+                    w.PageSetup.PageOrientation!=ClosedXML.Excel.XLPageOrientation.Landscape)
+                    throw new Exception("Year comparison Excel layout");
+            }
             var expected=Arabic.Months.Where((_,i)=>i!=1).ToArray();
             if(!report.Sheets.Select(s=>s.Name).SequenceEqual(expected))throw new Exception("Year order or missing month incorrect");
             var export=Path.Combine(folder.FullName,"partial-year.xlsx");

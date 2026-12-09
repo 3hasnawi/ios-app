@@ -36,10 +36,12 @@ nonisolated struct ReportSheet: Sendable {
     var workbookNumbers: [Int: [Double?]] = [:]
     var wholeDinarWorkbookNumbers = false
     var contractRoster = false
+    var contractStatistics = false
+    var comparisonYears:[Int] = []
     var total: Double { amounts.reduce(0, +) }
     var amountColumn: Int { columns.firstIndex { $0.kind == .amount } ?? 0 }
     /// A4 بالعرض إذا كان مجموع عرض الأعمدة أكبر مما تتسعه الصفحة بالطول.
-    var landscape: Bool { !entityDeduction && columns.reduce(0) { $0 + $1.width } > 96 }
+    var landscape: Bool { contractStatistics || (!entityDeduction && columns.reduce(0) { $0 + $1.width } > 96) }
 
     /// عرض كل عمود بحسب أطول قيمة فيه (مع حد أدنى وأعلى).
     func fitted() -> ReportSheet {
@@ -65,7 +67,7 @@ nonisolated struct ReportSheet: Sendable {
             let width = min(48, max(Double(column.title.count) + 2, Double(longest) * factor + padding, column.kind == .serial ? 5 : 8))
             return Column(title: column.title, width: width.rounded(deductionList ? .up : .toNearestOrAwayFromZero), kind: column.kind)
         }
-        return ReportSheet(header: header, title: title, columns: fittedColumns, rows: rows, amounts: amounts, showTotal: showTotal, entityDeduction: entityDeduction, fitMonthlyTrustRows: fitMonthlyTrustRows, auditLayout: auditLayout, deductionList: deductionList, highlightLastRow: highlightLastRow, executionHeading: executionHeading, workbookNumbers: workbookNumbers, wholeDinarWorkbookNumbers: wholeDinarWorkbookNumbers, contractRoster: contractRoster)
+        return ReportSheet(header: header, title: title, columns: fittedColumns, rows: rows, amounts: amounts, showTotal: showTotal, entityDeduction: entityDeduction, fitMonthlyTrustRows: fitMonthlyTrustRows, auditLayout: auditLayout, deductionList: deductionList, highlightLastRow: highlightLastRow, executionHeading: executionHeading, workbookNumbers: workbookNumbers, wholeDinarWorkbookNumbers: wholeDinarWorkbookNumbers, contractRoster: contractRoster, contractStatistics: contractStatistics, comparisonYears: comparisonYears)
     }
 
     /// "ايلول 2026" ← "ايلول ٢٠٢٦" كما في النموذج.
@@ -355,12 +357,24 @@ nonisolated enum XLSXWriter {
                 + (1..<columns.count).map { "<c r=\"\(letter($0))2\" s=\"\(titleStyle)\"/>" }.joined() + "</row>"
             merges.append("A2:\(last)2")
         }
-        rows += "<row r=\"3\" ht=\"\(execution == nil ? 22 : 24)\" customHeight=\"1\">" + columns.enumerated().map { c, column in
-            let title = summary && column.kind == .amount ? column.title + " (د.ع)" : column.title
-            return textCell("\(letter(c))3", title, style: !compactGrid ? 3 : ExecutionStyle.heading.rawValue)
+        let headingsRow=sheet.comparisonYears.isEmpty ? 3 : 4
+        if !sheet.comparisonYears.isEmpty {
+            var bands=textCell("A3","الشهر",style:ExecutionStyle.heading.rawValue)
+            merges.append("A3:A4")
+            for (i,year) in sheet.comparisonYears.enumerated() {
+                let start=letter(1+i*2),end=letter(2+i*2)
+                bands += textCell("\(start)3",String(year),style:ExecutionStyle.heading.rawValue)
+                merges.append("\(start)3:\(end)3")
+            }
+            rows += "<row r=\"3\" ht=\"22\" customHeight=\"1\">"+bands+"</row>"
+        }
+        rows += "<row r=\"\(headingsRow)\" ht=\"\(execution == nil ? 22 : 24)\" customHeight=\"1\">" + columns.enumerated().map { c, column in
+            if !sheet.comparisonYears.isEmpty && c==0 { return "" }
+            let title = sheet.comparisonYears.isEmpty ? (summary && column.kind == .amount ? column.title + " (د.ع)" : column.title) : (c.isMultiple(of:2) ? "المسدّد ١٧٪" : "عدد العقود")
+            return textCell("\(letter(c))\(headingsRow)", title, style: !compactGrid ? 3 : ExecutionStyle.heading.rawValue)
         }.joined() + "</row>"
         for (i, values) in sheet.rows.enumerated() {
-            let r = i + 4
+            let r = i + headingsRow + 1
             let lastTotal = sheet.highlightLastRow && i == sheet.rows.count - 1
             var cells = ""
             for (c, column) in sheet.columns.enumerated() {
@@ -447,14 +461,14 @@ nonisolated enum XLSXWriter {
         <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
         <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
         <sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>
-        <sheetViews><sheetView rightToLeft="true" \(!compactGrid ? "" : "showGridLines=\"0\"") workbookViewId="0"><pane ySplit="3" topLeftCell="A4" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A4" sqref="A4"/></sheetView></sheetViews>
+        <sheetViews><sheetView rightToLeft="true" \(!compactGrid ? "" : "showGridLines=\"0\"") workbookViewId="0"><pane ySplit="\(headingsRow)" topLeftCell="A\(headingsRow+1)" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A\(headingsRow+1)" sqref="A\(headingsRow+1)"/></sheetView></sheetViews>
         <sheetFormatPr defaultRowHeight="20"/>
         <cols>\(cols)</cols>
         <sheetData>\(rows)</sheetData>
         <mergeCells count="\(merges.count)">\(merges.map { "<mergeCell ref=\"\($0)\"/>" }.joined())</mergeCells>
         <printOptions horizontalCentered="1"/>
         <pageMargins left="\(execution == nil ? 0.4 : 13/25.4)" right="\(execution == nil ? 0.4 : 13/25.4)" top="\(execution == nil ? 0.5 : 12/25.4)" bottom="0.5" header="0.3" footer="0.3"/>
-        <pageSetup paperSize="9" orientation="\(sheet.landscape ? "landscape" : "portrait")" fitToWidth="1" fitToHeight="0"/>
+        <pageSetup paperSize="9" orientation="\(sheet.landscape ? "landscape" : "portrait")" fitToWidth="1" fitToHeight="\(sheet.contractStatistics ? 1 : 0)"/>
         </worksheet>
         """
     }

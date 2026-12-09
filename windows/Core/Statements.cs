@@ -10,6 +10,8 @@ public record Sheet(string Name,string Title,string[] Columns,List<object?[]> Ro
 {
     public double[]? CompactWidths {get;init;}
     public bool ContractRoster {get;init;}
+    public bool ContractStatistics {get;init;}
+    public int[] ComparisonYears {get;init;}=[];
     public bool HighlightLastRow {get;init;}
     public string? ExecutionMonth { get; init; }
 }
@@ -127,6 +129,11 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
             """);
         if(GroupBookTitle!=null)b.Append("section{break-after:auto;margin-bottom:8pt}.agency tbody tr:nth-last-child(2){break-after:avoid}");
         if(FitDeductionRows)b.Append("@media print{.compact-deductions .agency tbody tr:not(.sum) td{height:18pt;padding-block:1pt}}");
+        if(Sheets.Count==1 && Sheets[0].ContractStatistics){
+            double scale=Math.Min(1,7d/Sheets[0].Columns.Length);
+            b.Append(".execution th,.execution td{height:19pt;line-height:14pt;padding:1pt 3pt;font-size:10.5pt}.execution thead th.title{height:29pt;line-height:19pt;font-size:15pt}.execution .num{text-align:center}section p{font:10pt/14pt Arial;margin:5pt 0 0}");
+            b.Append(FormattableString.Invariant($"@media print{{section{{zoom:{scale:0.######}}}}}"));
+        }
         if(Sheets.Any(s=>s.Name==AccountZeroForm.Name))
             b.Append(".account-zero{table-layout:fixed}.account-zero td,.account-zero th:not(.title):not(.org){font-size:8.5pt;padding:2pt 1pt}.account-zero td{font-weight:normal}.account-zero td:is(:nth-child(5),:nth-child(7),:nth-child(8),:nth-child(n+14)){direction:ltr}");
         b.Append("</style>");
@@ -173,9 +180,21 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
                 string title=summary?"خلاصة استقطاعات جهات التنفيذ":"قائمة استقطاعات "+s.Name;
                 b.Append($"<tr><th class='org' colspan='{s.Columns.Length}'>{Display(Header)}</th></tr><tr><th class='title' colspan='{s.Columns.Length}'><div class='heading'><span>{Display(title)}</span><span class='period'>{Display(s.ExecutionMonth)}</span></div></th></tr>");
             }else if(entity)b.Append($"<tr><th class='org' colspan='{s.Columns.Length}'>{Display(Header)}{(GroupBookTitle==null?"":" · "+Display(GroupBookTitle))}</th></tr><tr><th class='title' colspan='{s.Columns.Length}'>{Display(s.Title)}</th></tr>");
-            b.Append("<tr>");foreach(var c in s.Columns)b.Append("<th>"+Display(summary && c==s.Columns[s.AmountColumn]?c+" (د.ع)":c)+"</th>");b.Append("</tr></thead><tbody>");
+            if(s.ComparisonYears.Length>0){
+                b.Append("<tr><th rowspan='2'>الشهر</th>");
+                foreach(var year in s.ComparisonYears)b.Append($"<th colspan='2'>{year}</th>");
+                b.Append("</tr><tr>");
+                foreach(var year in s.ComparisonYears)b.Append("<th>عدد العقود</th><th>المسدّد ١٧٪</th>");
+                b.Append("</tr></thead><tbody>");
+            }else{
+                b.Append("<tr>");foreach(var c in s.Columns)b.Append("<th>"+Display(summary && c==s.Columns[s.AmountColumn]?c+" (د.ع)":c)+"</th>");b.Append("</tr></thead><tbody>");
+            }
             foreach(var row in s.Rows){b.Append((variance || s.HighlightLastRow) && ReferenceEquals(row,s.Rows[^1])?"<tr class='sum'>":"<tr>");foreach(var value in row)b.Append((value is decimal?"<td class=num>":"<td>")+Display(value)+"</td>");b.Append("</tr>");}
-            if(!s.ShowTotal){b.Append("</tbody></table>");return;}
+            if(!s.ShowTotal){
+                b.Append("</tbody></table>");
+                if(s.ContractStatistics)b.Append("<p>من القوائم المعتمدة بعد التسوية · العدد مجموع الاشتراكات الشهرية · الشرطة تعني أن البيانات غير متاحة</p>");
+                return;
+            }
             if(summary){
                 var count=s.Rows.Sum(row=>(int)row[2]!);
                 b.Append($"<tr class='sum'><td colspan='2'>المجموع الكلي</td><td>{count}</td><td class='num'>{Display(s.Total)}</td></tr></tbody></table>");
@@ -396,7 +415,18 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
             }
             w.PageSetup.Footer.Center.AddText("صفحة ");w.PageSetup.Footer.Center.AddText(XLHFPredefinedText.PageNumber);w.PageSetup.Footer.Center.AddText(" من ");w.PageSetup.Footer.Center.AddText(XLHFPredefinedText.NumberOfPages);
             w.PageSetup.Footer.Right.AddText("قيادة شرطة محافظة الانبار / قسم الحسابات");
-            w.SheetView.FreezeRows(head);w.PageSetup.PaperSize=XLPaperSize.A4Paper;w.PageSetup.PageOrientation=WideTable||s.Annual||s.Command?XLPageOrientation.Landscape:XLPageOrientation.Portrait;w.PageSetup.FitToPages(1,0);w.PageSetup.SetRowsToRepeatAtTop(1,head);
+            if(s.ComparisonYears.Length>0){
+                w.Row(head).InsertRowsAbove(1);
+                w.Range(head,1,head+1,1).Merge().FirstCell().SetValue("الشهر");
+                for(int i=0;i<s.ComparisonYears.Length;i++){
+                    int col=2+i*2;
+                    w.Range(head,col,head,col+1).Merge().FirstCell().SetValue(s.ComparisonYears[i]);
+                    w.Cell(head+1,col).SetValue("عدد العقود");w.Cell(head+1,col+1).SetValue("المسدّد ١٧٪");
+                }
+                w.Range(head,1,head,width).Style.Fill.BackgroundColor=XLColor.FromHtml("#E4EEE9");
+                head++;
+            }
+            w.SheetView.FreezeRows(head);w.PageSetup.PaperSize=XLPaperSize.A4Paper;w.PageSetup.PageOrientation=WideTable||s.Annual||s.Command?XLPageOrientation.Landscape:XLPageOrientation.Portrait;w.PageSetup.FitToPages(1,s.ContractStatistics?1:0);w.PageSetup.SetRowsToRepeatAtTop(1,head);
         }
         book.SaveAs(file);
     }

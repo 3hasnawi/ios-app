@@ -144,7 +144,20 @@ import CoreText
         let yearExcel=try await ContractYearFiles.file(annualSheets,title:"سنة تجريبية",format:.excel)
         guard PDFDocument(url:yearPDF)?.pageCount==12,
               try Archive(url:yearExcel,accessMode:.read)["xl/worksheets/sheet12.xml"] != nil else { throw Failure(errorDescription:"annual contract files") }
-        return "contractGuarantee=ok people=2 share=2400.24 withholding=400 bank=2800 difference=-0.24 pdf=ok excel=ok"
+        let records=calendar+[(name:"كانون الثاني 2024",record:approved)]
+        for year:Int? in [2025,nil] {
+            let sheet=try ContractStatistics.sheet(records,year:year,header:"قسم الحسابات",sources:[:])
+            guard sheet.landscape,sheet.rows.count==13,sheet.workbookNumbers[4]?[12]==33600,
+                  year==nil ? (sheet.comparisonYears==[2024,2025] && sheet.rows[1][1]=="—") :
+                    (sheet.workbookNumbers[2]?[0]==2400 && sheet.workbookNumbers[3]?[0]==400)
+            else { throw Failure(errorDescription:"contract statistics amounts") }
+            let url=try await ReportFiles.table(name:"إحصائية تجريبية",format:.pdf) { sheet }
+            guard let pdf=PDFDocument(url:url),pdf.pageCount==1,let bounds=pdf.page(at:0)?.bounds(for:.mediaBox),
+                  bounds.width>bounds.height else { throw Failure(errorDescription:"contract statistics landscape") }
+            let excel=try await ReportFiles.table(name:"إحصائية تجريبية",format:.excel) { sheet }
+            guard try Archive(url:excel,accessMode:.read)["xl/worksheets/sheet1.xml"] != nil else { throw Failure(errorDescription:"contract statistics Excel") }
+        }
+        return "contractGuarantee=ok people=2 share=2400.24 withholding=400 bank=2800 difference=-0.24 pdf=ok excel=ok statistics=ok"
     }
 
     static func run() async throws -> String {

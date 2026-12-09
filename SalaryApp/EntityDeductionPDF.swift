@@ -127,7 +127,8 @@ nonisolated enum EntityDeductionPDF {
               !sheet.showTotal || sheet.amountColumn > 0 else {
             throw invalid("بيانات الكشف غير مكتملة.")
         }
-        let page = sheet.landscape ? CGRect(x: 0, y: 0, width: 842, height: 595) : CGRect(x: 0, y: 0, width: 595, height: 842)
+        let scale:CGFloat = sheet.contractStatistics ? max(1,CGFloat(sheet.columns.count)/7) : 1
+        let page = sheet.landscape ? CGRect(x: 0, y: 0, width: 842*scale, height: 595*scale) : CGRect(x: 0, y: 0, width: 595, height: 842)
         let bottom = page.height - margin - 18
         let compact = sheet.executionHeading != nil || sheet.auditLayout
         let side: CGFloat = compact ? 13 * 72 / 25.4 : margin
@@ -158,7 +159,7 @@ nonisolated enum EntityDeductionPDF {
         }
         let headingFont = sheet.accountZeroLayout ? ReportFont.bold(8.5) : Self.headingFont
         let columnsLines = try sheet.columns.indices.map { try lines(columnTitle(sheet.columns[$0], in: sheet), width: widths[$0] - 8, font: headingFont) }.max() ?? 1
-        let columnsHeight = max(24, ceil(CGFloat(columnsLines) * headingFont.lineHeight + 6))
+        let columnsHeight = sheet.comparisonYears.isEmpty ? max(24, ceil(CGFloat(columnsLines) * headingFont.lineHeight + 6)) : 48
         let tableTop = top + headerHeight + titleHeight + columnsHeight
         let room = bottom - tableTop
         guard room > 48 else { throw invalid("عنوان الكشف طويل جداً لصفحة A4.") }
@@ -190,6 +191,10 @@ nonisolated enum EntityDeductionPDF {
         }
         var layout = Layout(page: page, topMargin: top, widths: widths, positions: positions, headerHeight: headerHeight, titleHeight: titleHeight,
                       columnsHeight: columnsHeight, rowHeights: rowHeights, pages: [])
+        if sheet.contractStatistics {
+            layout.pages=[0..<sheet.rows.count]
+            return layout
+        }
         layout.pages = try pageRanges(rowHeights, room: room, totalHeight: totalHeight)
         if sheet.deductionList && !forContinuousBook && layout.pages.count > 1 {
             let compact = try compactDeductionLayout(layout, totalHeight: totalHeight)
@@ -276,7 +281,14 @@ nonisolated enum EntityDeductionPDF {
 
     static func render(_ sheet: ReportSheet, layout: Layout, in context: UIGraphicsPDFRendererContext) {
         for range in layout.pages { autoreleasepool {
-            context.beginPage(withBounds: layout.page, pageInfo: [:])
+            let bounds=sheet.contractStatistics ? CGRect(x:0,y:0,width:842,height:595) : layout.page
+            context.beginPage(withBounds: bounds, pageInfo: [:])
+            if sheet.contractStatistics {
+                let height=layout.topMargin+layout.headerHeight+layout.titleHeight+layout.columnsHeight+layout.rowHeights.reduce(0,+)+48
+                let scale=min(bounds.width/layout.page.width,bounds.height/height)
+                context.cgContext.translateBy(x:(bounds.width-layout.page.width*scale)/2,y:0)
+                context.cgContext.scaleBy(x:scale,y:scale)
+            }
             renderBlock(sheet, layout: layout, range: range, top: layout.topMargin, in: context)
         } }
     }
@@ -332,9 +344,21 @@ nonisolated enum EntityDeductionPDF {
             dark.setFill(); cg.fill(title); text(sheet.title, title, ReportFont.bold(14), .white, wrap: true)
         }
         let columnsY = title.maxY
+        func heading(_ rect:CGRect,_ label:String) {
+            light.setFill();cg.fill(rect);line.setStroke();cg.stroke(rect,width:borderWidth)
+            text(label,rect,sheet.accountZeroLayout ? ReportFont.bold(8.5) : headingFont,wrap:true)
+        }
         for c in sheet.columns.indices {
-            let rect = cell(c, columnsY, layout.columnsHeight); light.setFill(); cg.fill(rect); line.setStroke(); cg.stroke(rect, width: borderWidth)
-            text(columnTitle(sheet.columns[c], in: sheet), rect, sheet.accountZeroLayout ? ReportFont.bold(8.5) : headingFont, wrap: true)
+            if sheet.comparisonYears.isEmpty || c==0 {
+                heading(cell(c,columnsY,layout.columnsHeight),columnTitle(sheet.columns[c],in:sheet))
+            }else{
+                let half=layout.columnsHeight/2
+                if !c.isMultiple(of:2) {
+                    let band=cell(c,columnsY,half).union(cell(c+1,columnsY,half))
+                    heading(band,String(sheet.comparisonYears[(c-1)/2]))
+                }
+                heading(cell(c,columnsY+half,half),c.isMultiple(of:2) ? "المسدّد ١٧٪" : "عدد العقود")
+            }
         }
         var y = columnsY + layout.columnsHeight
         for index in range {
@@ -358,6 +382,10 @@ nonisolated enum EntityDeductionPDF {
                 }
             }
             y += height
+        }
+        if sheet.contractStatistics {
+            text("من القوائم المعتمدة بعد التسوية · العدد مجموع الاشتراكات الشهرية · الشرطة تعني أن البيانات غير متاحة",
+                 CGRect(x:side,y:y+5,width:tableWidth,height:22),ReportFont.regular(9),.black,.right)
         }
         if range.upperBound == sheet.rows.count, sheet.showTotal, sheet.amountColumn > 0 {
             let amount = sheet.amountColumn

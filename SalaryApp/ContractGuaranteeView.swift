@@ -93,7 +93,7 @@ extension BankStatementSummary {
 }
 
 extension ContractSettlement {
-    func approvedSheet(header:String,month:String,payroll:[ContractArchive.Row]?=nil) throws -> ReportSheet {
+    func approvedPeople(payroll:[ContractArchive.Row]?) throws -> [ApprovedRow] {
         guard valid,var people=approvedRows else { throw Failure.invalid }
         if people.contains(where:{ $0.withheld==nil || $0.nominal==nil }),let payroll {
             let roster=payroll.map { ContractGuaranteeRow(name:$0.name,rank:$0.rank,nominal:nil,withheld:nil,
@@ -120,6 +120,11 @@ extension ContractSettlement {
                 }
             }
         }
+        return people
+    }
+
+    func approvedSheet(header:String,month:String,payroll:[ContractArchive.Row]?=nil) throws -> ReportSheet {
+        var people=try approvedPeople(payroll:payroll)
         // Earlier approvals stored withholding and the original total for every edited name.
         if people.contains(where:{ $0.nominal==nil && $0.withheld != nil }) {
             let counts=Dictionary(grouping:people,by:\.name).mapValues(\.count)
@@ -239,6 +244,10 @@ struct ContractGuaranteeView: View {
         .accessibilityLabel("اختيار الشهر، "+active)
     }
 
+    private var statisticsYears: [Int] {
+        Set(ledger.compactMap { name,record in record.approvedRows == nil ? nil : MonthName.sortKey(name)/100 }).sorted(by: >)
+    }
+
     private var exportMenu: some View {
         Menu {
             Button("الشهر · "+active) { if let loaded { Task { await openList(loaded) } } }
@@ -246,6 +255,12 @@ struct ContractGuaranteeView: View {
             Button((annualRecords.count==12 ? "السنة كاملة" : "الأشهر المعتمدة")+" · "+String(annualRecords.count)+" من 12") {
                 Task { await exportYear() }
             }.disabled(checkingYear || annualRecords.isEmpty)
+            Menu("إحصائية تسديد العقود") {
+                ForEach(statisticsYears,id: \.self) { selectedYear in
+                    Button(String(selectedYear)) { Task { await exportYear(statistics:true,selectedYear:selectedYear) } }
+                }
+                Button("كل السنوات") { Task { await exportYear(statistics:true) } }
+            }.disabled(checkingYear || statisticsYears.isEmpty)
         } label: { Label("معاينة وتصدير",systemImage:"square.and.arrow.up") }
     }
 
@@ -494,16 +509,22 @@ struct ContractGuaranteeView: View {
         } catch { if !Task.isCancelled { self.error=error.localizedDescription } }
     }
 
-    private func exportYear() async {
+    private func exportYear(statistics:Bool=false,selectedYear:Int?=nil) async {
         guard !busy else { return }
         busy=true;defer { busy=false }
         do {
-            let chosenYear=year,records=annualRecords
+            let chosenYear=year
+            let scope=statistics ? selectedYear : chosenYear
+            let records=ledger.compactMap { name,record -> (name:String,record:ContractSettlement)? in
+                guard record.approvedRows != nil,scope==nil || MonthName.sortKey(name)/100==scope else { return nil }
+                return (name,record)
+            }
             let amounts=try ContractBankMonth.amounts()
             let book=try ContractSettlement.stored()
             guard book==ledger,!records.isEmpty else { throw ContractSettlement.Failure.stale }
-            for (name,record) in records where ContractBankMonth.usesBank(name) {
-                let bank=try await ContractEditorRequest.summary(name)
+            for (name,record) in records where ContractBankMonth.usesBank(name) && record.bankManaged==true {
+                let cacheKey=months.first(where:{ $0.name==name }).map { BankStatementCache.shared.key(for:$0) }
+                let bank=try await ContractEditorRequest.summary(name,archive:archive,cachedKey:cacheKey)
                 let link=try ContractBankMonth.resolve(bank,amounts:amounts,previous:record)
                 guard let current=link.record?.approvedRows,let stored=record.approvedRows,current.count==stored.count,
                       zip(stored,current).allSatisfy({ saved,fresh in
@@ -514,6 +535,12 @@ struct ContractGuaranteeView: View {
             guard try ContractSettlement.stored()==book,try ContractBankMonth.amounts()==amounts,year==chosenYear else { throw ContractSettlement.Failure.stale }
             let header=UserDefaults.standard.string(forKey:ReportSheet.headerKey) ?? ReportSheet.defaultHeader
             let sources=archive.sources
+            if statistics {
+                let sheet=try await PDFWork.run { try ContractStatistics.sheet(records,year:scope,header:header,sources:sources) }
+                let url=try await ReportFiles.table(name:"إحصائية تسديد العقود",format:.pdf) { sheet }
+                preview=StatementPDF(url:url,excel:{ try await ReportFiles.table(name:"إحصائية تسديد العقود",format:.excel) { sheet } })
+                return
+            }
             let sheets=try await PDFWork.run { try ContractYearFiles.sheets(records,header:header,sources:sources) }
             let title="ضمان العقود · "+(sheets.count==12 ? "سنة " : "الأشهر المعتمدة من ")+String(chosenYear)
             let url=try await ContractYearFiles.file(sheets,title:title,format:.pdf)

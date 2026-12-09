@@ -87,6 +87,43 @@ public static class WorkReports
 
     public static Statement ArchivedContractList(A.BackupSnapshot source,string month,ContractSettlement? saved)
     {
+        var people=ApprovedContractPeople(source,month,saved);
+        // Earlier approvals stored withholding and the original total for every edited name.
+        if(people.Any(p=>p.Nominal==null && p.Withheld!=null)){
+            var counts=people.GroupBy(p=>p.Name).ToDictionary(g=>g.Key,g=>g.Count());
+            var edits=saved!.Entries.ToLookup(e=>e.Name);
+            people=people.Select(row=>{
+                if(row.Nominal!=null || row.Withheld is not {} withheld)return row;
+                var original=row.Amount;
+                if(edits.Contains(row.Name)){
+                    var changes=edits[row.Name];
+                    if(counts[row.Name]!=1 || changes.Count()!=1 || changes.First().Revised!=row.Amount)return row;
+                    original=changes.First().Original;
+                }
+                var share=original-withheld;
+                var nominal=share*100/12;
+                return ContractSettlement.SourceAmount(nominal) && nominal*0.12m==share ? row with {Nominal=nominal} : row;
+            }).ToList();
+        }
+        var rows=people.Select((p,i)=>new object?[]{i+1,p.Rank,p.Name,(object?)p.Nominal??"—",(object?)(p.Amount-p.Withheld)??"—",(object?)p.Withheld??"—",p.Amount}).ToList();
+        object?[] totals=["","","المجموع الكلي",null,null,null,null];
+        for(int c=3;c<totals.Length;c++)
+            totals[c]=rows.All(row=>row[c] is decimal)?rows.Sum(row=>(decimal)row[c]!):"—";
+        rows.Add(totals);
+        int serialDigits=people.Count.ToString(System.Globalization.CultureInfo.InvariantCulture).Length;
+        double[] widths=[Math.Max(6,serialDigits+3),8,34,13,11,11,11];
+        foreach(var row in rows)
+            for(int c=3;c<widths.Length;c++)
+                if(row[c] is decimal amount)
+                    widths[c]=Math.Max(widths[c],Math.Ceiling(Arabic.Money(amount).Length*1.15+2));
+        var sheet=new Sheet(ContractGuaranteeTitle,ContractGuaranteeTitle+" · "+month,
+            ["ت","الرتبة","الاسم الكامل","الراتب الاسمي","مبلغ ١٢٪","مبلغ ٥٪","مبلغ ١٧٪"],rows,6,saved!.Actual,ShowTotal:false)
+            {CompactWidths=widths,ContractRoster=true,HighlightLastRow=true};
+        return new(A.ReportSheet.HeaderFor(source),[sheet]);
+    }
+
+    internal static List<ApprovedContractRow> ApprovedContractPeople(A.BackupSnapshot source,string month,ContractSettlement? saved)
+    {
         if(saved?.ApprovedRows is not {} people)throw new InvalidDataException("اعتمد القائمة أولاً.");
         if(people.Any(r=>r.Withheld==null || r.Nominal==null) && Arabic.Period(month)/100 is 2024 or 2025){
             var archive=ContractArchive.Read(source.SettingsPlists.GetValueOrDefault(ContractArchive.Key));
@@ -113,38 +150,7 @@ public static class WorkReports
                 }
             }
         }
-        // Earlier approvals stored withholding and the original total for every edited name.
-        if(people.Any(p=>p.Nominal==null && p.Withheld!=null)){
-            var counts=people.GroupBy(p=>p.Name).ToDictionary(g=>g.Key,g=>g.Count());
-            var edits=saved.Entries.ToLookup(e=>e.Name);
-            people=people.Select(row=>{
-                if(row.Nominal!=null || row.Withheld is not {} withheld)return row;
-                var original=row.Amount;
-                if(edits.Contains(row.Name)){
-                    var changes=edits[row.Name];
-                    if(counts[row.Name]!=1 || changes.Count()!=1 || changes.First().Revised!=row.Amount)return row;
-                    original=changes.First().Original;
-                }
-                var share=original-withheld;
-                var nominal=share*100/12;
-                return ContractSettlement.SourceAmount(nominal) && nominal*0.12m==share ? row with {Nominal=nominal} : row;
-            }).ToList();
-        }
-        var rows=people.Select((p,i)=>new object?[]{i+1,p.Rank,p.Name,(object?)p.Nominal??"—",(object?)(p.Amount-p.Withheld)??"—",(object?)p.Withheld??"—",p.Amount}).ToList();
-        object?[] totals=["","","المجموع الكلي",null,null,null,null];
-        for(int c=3;c<totals.Length;c++)
-            totals[c]=rows.All(row=>row[c] is decimal)?rows.Sum(row=>(decimal)row[c]!):"—";
-        rows.Add(totals);
-        int serialDigits=people.Count.ToString(System.Globalization.CultureInfo.InvariantCulture).Length;
-        double[] widths=[Math.Max(6,serialDigits+3),8,34,13,11,11,11];
-        foreach(var row in rows)
-            for(int c=3;c<widths.Length;c++)
-                if(row[c] is decimal amount)
-                    widths[c]=Math.Max(widths[c],Math.Ceiling(Arabic.Money(amount).Length*1.15+2));
-        var sheet=new Sheet(ContractGuaranteeTitle,ContractGuaranteeTitle+" · "+month,
-            ["ت","الرتبة","الاسم الكامل","الراتب الاسمي","مبلغ ١٢٪","مبلغ ٥٪","مبلغ ١٧٪"],rows,6,saved.Actual,ShowTotal:false)
-            {CompactWidths=widths,ContractRoster=true,HighlightLastRow=true};
-        return new(A.ReportSheet.HeaderFor(source),[sheet]);
+        return people;
     }
 
     public static Statement Expenses(A.BackupSnapshot snapshot,string month)
