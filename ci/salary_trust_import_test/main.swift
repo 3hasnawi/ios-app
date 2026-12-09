@@ -19,6 +19,7 @@ let leaveWrapped = try PropertyListSerialization.data(fromPropertyList: leaveDat
 let leaveSettings = [LeaveRegister.key: leaveWrapped]
 let leaveCount = try LeaveRegister.backupCount(leaveSettings)
 precondition(leaveCount == 2 && BackupFormat.exportVersion(for: leaveSettings) == 12)
+precondition(BackupFormat.exportVersion(for: ["contractPayrollArchiveV1": Data()]) == 15)
 let csv = root.appendingPathComponent("payroll.csv")
 let content = "\u{FEFF}Name_m;net\r\n\"مثال; اسم\";1234\r\n\"اسم \"\"ثان\"\"\";5678"
 try Data(content.utf8).write(to: csv)
