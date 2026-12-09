@@ -7,7 +7,7 @@ using Person=SalaryDesktop.Core.BankStatementCalculator.ContributionRow;
 namespace AnbarPayroll;
 
 public sealed record PersonSettlement(string Name,string Workplace,decimal Original,decimal Revised);
-public sealed record ApprovedContractRow(string Name,string Rank,decimal Amount,decimal? Withheld=null);
+public sealed record ApprovedContractRow(string Name,string Rank,decimal Amount,decimal? Withheld=null,decimal? Nominal=null);
 public sealed record ContractSettlement(decimal Actual,decimal General,decimal Basis,int Count,List<PersonSettlement> Entries)
 {
     public bool BankManaged { get; init; }
@@ -30,7 +30,7 @@ public sealed record ContractSettlement(decimal Actual,decimal General,decimal B
         Entries!=null && Entries.All(e=>e!=null && !string.IsNullOrWhiteSpace(e.Name) && e.Workplace!=null && SourceAmount(e.Original) && Money(e.Revised)) &&
         Entries.Select(e=>(e.Name,e.Workplace)).Distinct().Count()==Entries.Count &&
         (ApprovedRows==null || (General==0 && NamesTotal==Actual && ApprovedRows.Count==Count &&
-         ApprovedRows.All(p=>p!=null && !string.IsNullOrWhiteSpace(p.Name) && p.Rank!=null && SourceAmount(p.Amount) && (p.Withheld==null || SourceAmount(p.Withheld.Value))) &&
+         ApprovedRows.All(p=>p!=null && !string.IsNullOrWhiteSpace(p.Name) && p.Rank!=null && SourceAmount(p.Amount) && (p.Withheld==null || SourceAmount(p.Withheld.Value)) && (p.Nominal==null || SourceAmount(p.Nominal.Value))) &&
          ApprovedRows.Sum(p=>p.Amount)==Actual));
     public static byte[] Encode(Dictionary<string,ContractSettlement> book) => JsonSerializer.SerializeToUtf8Bytes(book,Json);
     public bool Current(IReadOnlyList<Person> people)
@@ -113,7 +113,7 @@ public sealed record ContractSettlement(decimal Actual,decimal General,decimal B
         if(!CanApprove || !Current(people))throw new InvalidDataException("وزّع الفرق على الأسماء وطابق مجموعها مع المحوّل قبل الاعتماد.");
         var edited=Entries.ToDictionary(e=>(e.Name,e.Workplace),e=>e.Revised);
         var rows=people.OrderBy(p=>p.Name,StringComparer.Create(new System.Globalization.CultureInfo("ar-IQ"),false))
-            .Select(p=>new ApprovedContractRow(p.Name,p.Rank,edited.GetValueOrDefault((p.Name,p.Workplace),p.Total!.Value),p.Retirement)).ToList();
+            .Select(p=>new ApprovedContractRow(p.Name,p.Rank,edited.GetValueOrDefault((p.Name,p.Workplace),p.Total!.Value),p.Retirement,p.Nominal)).ToList();
         var result=this with {ApprovedRows=rows};
         if(!result.Valid())throw new InvalidDataException("راجع مبالغ القائمة قبل الاعتماد.");
         return result;

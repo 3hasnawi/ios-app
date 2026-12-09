@@ -88,7 +88,7 @@ public static class WorkReports
     public static Statement ArchivedContractList(A.BackupSnapshot source,string month,ContractSettlement? saved)
     {
         if(saved?.ApprovedRows is not {} people)throw new InvalidDataException("اعتمد القائمة أولاً.");
-        if(people.Any(r=>r.Withheld==null) && Arabic.Period(month)/100 is 2024 or 2025){
+        if(people.Any(r=>r.Withheld==null || r.Nominal==null) && Arabic.Period(month)/100 is 2024 or 2025){
             var archive=ContractArchive.Read(source.SettingsPlists.GetValueOrDefault(ContractArchive.Key));
             var payroll=archive.Sources.FirstOrDefault(p=>Arabic.Period(p.Key)==Arabic.Period(month)).Value;
             if(payroll!=null){
@@ -98,16 +98,42 @@ public static class WorkReports
                     var rebuilt=draft.Approve(roster).ApprovedRows!.ToLookup(r=>(r.Name,r.Rank,r.Amount));
                     var groups=people.GroupBy(r=>(r.Name,r.Rank,r.Amount));
                     if(groups.All(g=>rebuilt[g.Key].Count()==g.Count())){
-                        var known=rebuilt.ToDictionary(g=>g.Key,g=>g.All(v=>v.Withheld==g.First().Withheld)?g.First().Withheld:null);
-                        people=people.Select(r=>r.Withheld!=null?r:r with {Withheld=known[(r.Name,r.Rank,r.Amount)]}).ToList();
+                        people=people.Select(row=>{
+                            if(row.Withheld!=null && row.Nominal!=null)return row;
+                            var matches=rebuilt[(row.Name,row.Rank,row.Amount)].Where(r=>
+                                (row.Withheld==null || row.Withheld==r.Withheld) && (row.Nominal==null || row.Nominal==r.Nominal)).ToList();
+                            if(matches.Count==0)return row;
+                            var first=matches[0];
+                            return row with {
+                                Withheld=matches.All(r=>r.Withheld==first.Withheld)?first.Withheld:row.Withheld,
+                                Nominal=matches.All(r=>r.Nominal==first.Nominal)?first.Nominal:row.Nominal
+                            };
+                        }).ToList();
                     }
                 }
             }
         }
-        var rows=people.Select((p,i)=>new object?[]{i+1,p.Rank,p.Name,(object?)(p.Amount-p.Withheld)??"—",(object?)p.Withheld??"—",p.Amount}).ToList();
+        // Earlier approvals stored withholding and the original total for every edited name.
+        if(people.Any(p=>p.Nominal==null && p.Withheld!=null)){
+            var counts=people.GroupBy(p=>p.Name).ToDictionary(g=>g.Key,g=>g.Count());
+            var edits=saved.Entries.ToLookup(e=>e.Name);
+            people=people.Select(row=>{
+                if(row.Nominal!=null || row.Withheld is not {} withheld)return row;
+                var original=row.Amount;
+                if(edits.Contains(row.Name)){
+                    var changes=edits[row.Name];
+                    if(counts[row.Name]!=1 || changes.Count()!=1 || changes.First().Revised!=row.Amount)return row;
+                    original=changes.First().Original;
+                }
+                var share=original-withheld;
+                var nominal=share*100/12;
+                return ContractSettlement.SourceAmount(nominal) && nominal*0.12m==share ? row with {Nominal=nominal} : row;
+            }).ToList();
+        }
+        var rows=people.Select((p,i)=>new object?[]{i+1,p.Rank,p.Name,(object?)p.Nominal??"—",(object?)(p.Amount-p.Withheld)??"—",(object?)p.Withheld??"—",p.Amount}).ToList();
         var sheet=new Sheet(ContractGuaranteeTitle,ContractGuaranteeTitle+" · "+month,
-            ["ت","الرتبة","الاسم الكامل","مبلغ ١٢٪","مبلغ ٥٪","مبلغ ١٧٪"],rows,5,saved.Actual,ShowTotal:false)
-            {CompactWidths=[6,11,30,16,16,17]};
+            ["ت","الرتبة","الاسم الكامل","الراتب الاسمي","مبلغ ١٢٪","مبلغ ٥٪","مبلغ ١٧٪"],rows,6,saved.Actual,ShowTotal:false)
+            {CompactWidths=[4,9,27,14,14,14,14]};
         return new(A.ReportSheet.HeaderFor(source),[sheet]);
     }
 

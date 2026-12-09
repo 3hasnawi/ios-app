@@ -90,7 +90,7 @@ extension BankStatementSummary {
 extension ContractSettlement {
     func approvedSheet(header:String,month:String,payroll:[ContractArchive.Row]?=nil) throws -> ReportSheet {
         guard valid,var people=approvedRows else { throw Failure.invalid }
-        if people.contains(where:{ $0.withheld==nil }),let payroll {
+        if people.contains(where:{ $0.withheld==nil || $0.nominal==nil }),let payroll {
             let roster=payroll.map { ContractGuaranteeRow(name:$0.name,rank:$0.rank,nominal:nil,withheld:nil,
                 workplace:$0.workplace,importedNominal:$0.nominal,importedWithheld:$0.withheld) }
             var draft=self
@@ -101,23 +101,42 @@ extension ContractSettlement {
                 let candidates=Dictionary(grouping:rebuilt,by:key)
                 let groups=Dictionary(grouping:people,by:key)
                 if groups.allSatisfy({ candidates[$0.key]?.count==$0.value.count }) {
-                    let known=candidates.compactMapValues { matches -> Decimal? in
-                        let amounts=Set(matches.compactMap(\.withheld))
-                        return amounts.count==1 ? amounts.first : nil
-                    }
                     people=people.map { row in
+                        guard row.withheld==nil || row.nominal==nil else { return row }
+                        let matches=(candidates[key(row)] ?? []).filter {
+                            (row.withheld==nil || row.withheld==$0.withheld) && (row.nominal==nil || row.nominal==$0.nominal)
+                        }
+                        guard let first=matches.first else { return row }
                         var result=row
-                        result.withheld=row.withheld ?? known[key(row)]
+                        if matches.allSatisfy({ $0.withheld==first.withheld }) { result.withheld=first.withheld }
+                        if matches.allSatisfy({ $0.nominal==first.nominal }) { result.nominal=first.nominal }
                         return result
                     }
                 }
             }
         }
-        let labels=["ت","الرتبة","الاسم الكامل","مبلغ ١٢٪","مبلغ ٥٪","مبلغ ١٧٪"]
-        let widths=[6.0,11,30,16,16,17]
+        // Earlier approvals stored withholding and the original total for every edited name.
+        if people.contains(where:{ $0.nominal==nil && $0.withheld != nil }) {
+            let counts=Dictionary(grouping:people,by:\.name).mapValues(\.count)
+            let edits=Dictionary(grouping:entries,by:\.name)
+            for i in people.indices where people[i].nominal==nil {
+                let row=people[i]
+                guard let withheld=row.withheld else { continue }
+                var original=row.amount
+                if let changes=edits[row.name] {
+                    guard counts[row.name]==1,changes.count==1,let entry=changes.first,entry.revised==row.amount else { continue }
+                    original=entry.original
+                }
+                let share=original-withheld
+                let nominal=share*100/12
+                if Self.sourceAmount(nominal),nominal*12/100==share { people[i].nominal=nominal }
+            }
+        }
+        let labels=["ت","الرتبة","الاسم الكامل","الراتب الاسمي","مبلغ ١٢٪","مبلغ ٥٪","مبلغ ١٧٪"]
+        let widths=[4.0,9,27,14,14,14,14]
         var numeric=[Int:[Double?]]()
         let rows=people.enumerated().map { index,person in
-            let amounts:[Decimal?]=[person.withheld.map { person.amount-$0 },person.withheld,person.amount]
+            let amounts:[Decimal?]=[person.nominal,person.withheld.map { person.amount-$0 },person.withheld,person.amount]
             numeric[0,default:[]].append(Double(index+1))
             for (offset,value) in amounts.enumerated() {
                 numeric[offset+3,default:[]].append(value.flatMap { Double(NSDecimalNumber(decimal:$0).stringValue) })
@@ -406,7 +425,7 @@ struct ContractGuaranteeView: View {
                 guard let current=link.record?.approvedRows,let stored=record.approvedRows,current.count==stored.count,
                       zip(stored,current).allSatisfy({ saved,fresh in
                           saved.name==fresh.name && saved.rank==fresh.rank && saved.amount==fresh.amount &&
-                          (saved.withheld==nil || saved.withheld==fresh.withheld)
+                          (saved.withheld==nil || saved.withheld==fresh.withheld) && (saved.nominal==nil || saved.nominal==fresh.nominal)
                       }) else { throw ContractSettlement.Failure.stale }
             }
             guard try ContractSettlement.stored()==book,try ContractBankMonth.amounts()==amounts,year==chosenYear else { throw ContractSettlement.Failure.stale }

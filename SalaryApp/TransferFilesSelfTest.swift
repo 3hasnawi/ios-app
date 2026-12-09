@@ -97,14 +97,18 @@ import CoreText
         let restored = try ContractSettlement.decode(JSONEncoder().encode([month:approved]))
         guard let record=restored[month], record.approvedRows?.count==2 else { throw Failure(errorDescription:"approved archive") }
         let final = try record.approvedSheet(header:"قسم الحسابات",month:month)
-        guard final.columns.count==6, final.rows.count==2, final.workbookNumbers[3]==[1200,1200],
-              final.workbookNumbers[4]==[200,200],final.workbookNumbers[5]==[1400,1400] else {
+        guard final.columns.count==7,final.columns[3].title=="الراتب الاسمي", final.rows.count==2, final.workbookNumbers[3]==[10001,10001],final.workbookNumbers[4]==[1200,1200],
+              final.workbookNumbers[5]==[200,200],final.workbookNumbers[6]==[1400,1400] else {
             throw Failure(errorDescription:"approved names-only list")
         }
+        var previousEdition=record
+        previousEdition.approvedRows=record.approvedRows?.map { .init(name:$0.name,rank:$0.rank,amount:$0.amount,withheld:$0.withheld) }
+        let ambiguous=try previousEdition.approvedSheet(header:"",month:month)
+        guard ambiguous.rows.allSatisfy({ $0[3]=="—" }) else { throw Failure(errorDescription:"ambiguous archived salary") }
         var legacy=record
         legacy.approvedRows=record.approvedRows?.map { .init(name:$0.name,rank:$0.rank,amount:$0.amount) }
         let unknown=try legacy.approvedSheet(header:"",month:month)
-        guard unknown.rows.allSatisfy({ $0[3]=="—" && $0[4]=="—" && $0[5] != "—" }) else { throw Failure(errorDescription:"legacy frozen total") }
+        guard unknown.rows.allSatisfy({ $0[3]=="—" && $0[4]=="—" && $0[5]=="—" && $0[6] != "—" }) else { throw Failure(errorDescription:"legacy frozen total") }
         let pdf = try await ReportFiles.table(name: "ضمان تجريبي", format: .pdf) { final }
         let excel = try await ReportFiles.table(name: "ضمان تجريبي", format: .excel) { final }
         guard let doc = PDFDocument(url: pdf), doc.pageCount == 1, let text = doc.page(at: 0)?.string,
@@ -133,7 +137,7 @@ import CoreText
               restoredHistory.approvals[month]?.first?.approvedRows==approved.approvedRows else { throw Failure(errorDescription:"annual contract archive") }
         let calendar=(1...12).reversed().map { number in (name:DeductionCalendar.months[number-1]+" 2025",record:approved) }
         let annualSheets=try ContractYearFiles.sheets(calendar,header:"قسم الحسابات")
-        guard annualSheets.map(\.name)==DeductionCalendar.months,annualSheets.allSatisfy({ $0.sheet.columns.count==6 }) else {
+        guard annualSheets.map(\.name)==DeductionCalendar.months,annualSheets.allSatisfy({ $0.sheet.columns.count==7 }) else {
             throw Failure(errorDescription:"annual contract month sequence")
         }
         let yearPDF=try await ContractYearFiles.file(annualSheets,title:"سنة تجريبية",format:.pdf)
