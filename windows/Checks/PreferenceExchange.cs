@@ -136,7 +136,7 @@ internal static class PreferenceExchange
                     throw new InvalidDataException("لم تنتقل الدفعتان بمبالغهما وحساباتهما.");
                 var prefs=store.ReadWorkPreferences();
                 if(prefs.Count!=2 || prefs["appAppearance"]!="light" || prefs["homePinnedWorkItems"]!="bankStatement|salaryTrust"
-                    || store.Summary(new()).Total!=250 || store.Snapshot(month).Employees.Single().Net!=15000)
+                    || store.Summary(new()).Total!=250 || back.Employees.Count!=2 || back.Employees.Single(e=>e.Name==payee.Name).Net!=15000)
                     throw new InvalidDataException("تعذّر استرجاع تعديلات الآيفون أو تغيرت المبالغ.");
             }
             Console.WriteLine("PASS "+mode);
