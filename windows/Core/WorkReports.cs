@@ -56,7 +56,7 @@ public static class WorkReports
                 var net=settlement.Basis+changes.Values.Sum()+settlement.General;
                 SettlementLine("تسوية عامة للشهر",settlement.General,null);
                 SettlementLine("الإجمالي بعد التسوية",null,net);
-                SettlementLine(settlement.Actual==net?"فرق المحوّل · مطابق":"فرق المحوّل · يوجد فرق",null,settlement.Actual-net);
+                SettlementLine(settlement.General!=0?"فرق المحوّل عن صافي الشهر":settlement.Actual==net?"فرق المحوّل عن الأسماء · مطابق":"فرق المحوّل عن الأسماء",null,settlement.Actual-net);
             }else SettlementLine("تغيّر أساس التسوية · تحتاج مراجعة",null,"—");
         }
         var sheet = new Sheet(ContractGuaranteeTitle, ContractGuaranteeTitle + " · " + month,columns, rows, 5, 0, ShowTotal:false)

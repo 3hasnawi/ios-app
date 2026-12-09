@@ -72,7 +72,8 @@ extension BankStatementSummary {
             if current {
                 line("تسوية عامة للشهر",settlement.general,nil)
                 line("الإجمالي بعد التسوية",nil,settlement.net)
-                line(settlement.actual == settlement.net ? "فرق المحوّل · مطابق" : "فرق المحوّل · يوجد فرق",nil,settlement.actual-settlement.net)
+                let label = settlement.general != 0 ? "فرق المحوّل عن صافي الشهر" : settlement.actual == settlement.net ? "فرق المحوّل عن الأسماء · مطابق" : "فرق المحوّل عن الأسماء"
+                line(label,nil,settlement.actual-settlement.net)
             } else { line("تغيّر أساس التسوية · تحتاج مراجعة",nil,nil) }
         }
         return ReportSheet(header: header, title: "ضمان العقود 17٪ · " + month,
