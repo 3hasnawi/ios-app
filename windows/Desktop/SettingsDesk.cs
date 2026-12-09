@@ -232,24 +232,93 @@ public partial class MainWindow
         Arrange();CanvasArea.Children.Add(layout);
     }
 
+    static Grid StorageRing(long total, List<(long Bytes, Brush Color)> slices)
+    {
+        const double diameter=158, radius=70, center=diameter/2;
+        var ring=new Grid{Width=diameter,Height=diameter,VerticalAlignment=VerticalAlignment.Center};
+        Point Position(double share)=>new(center+radius*Math.Sin(share*Math.Tau),center-radius*Math.Cos(share*Math.Tau));
+        var drawing=new DrawingGroup();
+        using(var dc=drawing.Open()){
+            long consumed=0;
+            foreach(var slice in slices){
+                if(slice.Bytes<=0 || total<=0)continue;
+                var pen=new Pen(slice.Color,diameter-2*radius);
+                if(slice.Bytes==total){
+                    dc.DrawEllipse(null,pen,new Point(center,center),radius,radius);
+                    break;
+                }
+                var start=Position((double)consumed/total);
+                consumed+=slice.Bytes;
+                var arc=new StreamGeometry();
+                using(var context=arc.Open()){
+                    context.BeginFigure(start,false,false);
+                    context.ArcTo(Position((double)consumed/total),new Size(radius,radius),0,
+                        slice.Bytes>total/2,SweepDirection.Clockwise,true,false);
+                }
+                dc.DrawGeometry(null,pen,arc);
+            }
+        }
+        drawing.Freeze();
+        ring.Children.Add(new Image{Source=new DrawingImage(drawing),FlowDirection=FlowDirection.LeftToRight});
+        var label=Text("حجم النسخة",13);
+        var size=Text(BackupSize(total),21,true);
+        label.TextAlignment=size.TextAlignment=TextAlignment.Center;
+        var caption=Column(label,new Viewbox{StretchDirection=StretchDirection.DownOnly,Child=size});
+        caption.Width=116;caption.VerticalAlignment=VerticalAlignment.Center;
+        ring.Children.Add(caption);
+        return ring;
+    }
+
     void ShowStorageBreakdown(BackupDetails details,Window owner)
     {
-        var rows=new UniformGrid{Columns=2};
-        void Add(string title,long value){
-            var row=StorageRow(title,BackupSize(value));row.Margin=new Thickness(6,4,6,4);rows.Children.Add(row);
+        var items=new List<(string Name,long Bytes)>{
+            ("الأرشيف (الكتب والمرفقات)",details.Books),("الرواتب",details.Payroll),("الملاك",details.Staff),
+            ("الإعدادات والدفاتر",details.Settings),("الاستقطاعات",details.Deductions),("حسابات الجهات",details.Accounts),
+            ("دفعات إعادة المبالغ",details.Refunds),("بيانات الأشهر",details.Months),("فهرس النسخة وبنية ZIP",details.Other)
+        };
+        if(details.Trust is {} trust)items.Add(("أمانات الرواتب",trust));
+        var sorted=items.OrderByDescending(item=>item.Bytes).ToList();
+        string[] colors=DeskPalette.Dark
+            ? ["#72B6B1","#9FC7BD","#90A9C5","#D1AD89","#A1AAAE","#66777A"]
+            : ["#195660","#478A8A","#7998B1","#B39676","#98A6A8","#C1C8C9"];
+        var legend=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
+        var slices=new List<(long Bytes,Brush Color)>();
+        void AddSlice(string name,long bytes){
+            var brush=BrushOf(colors[slices.Count]);
+            slices.Add((bytes,brush));
+            var row=new DockPanel{Margin=new Thickness(0,3,0,3)};
+            row.Children.Add(new Border{Width=9,Height=9,CornerRadius=new CornerRadius(3),
+                Background=brush,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,7,0)});
+            row.Children.Add(StorageRow(name,BackupSize(bytes)));
+            legend.Children.Add(row);
         }
-        Add("الرواتب",details.Payroll);Add("الاستقطاعات",details.Deductions);Add("الملاك",details.Staff);
-        Add("الكتب والمرفقات",details.Books);Add("حسابات الجهات",details.Accounts);Add("دفعات إعادة المبالغ",details.Refunds);
-        Add("بيانات الأشهر",details.Months);Add("الإعدادات والدفاتر",details.Settings);Add("فهرس النسخة وبنية ZIP",details.Other);
-        if(details.Trust is {} trust)Add("أمانات الرواتب",trust);
-        var content=Column(SettingsHeading("تفصيل المساحة",FluentIcons.DataPie),StorageRow("حجم النسخة الحالية",BackupSize(details.Total)),rows);
+        foreach(var item in sorted.Take(5))AddSlice(item.Name,item.Bytes);
+        var remaining=sorted.Skip(5).ToList();
+        AddSlice("بنود أخرى",remaining.Sum(item=>item.Bytes));
+        var ring=StorageRing(details.Total,slices);
+        var chart=new DockPanel();
+        chart.Children.Add(ring);chart.Children.Add(legend);
+        void Arrange(double width){
+            bool compact=width<445;
+            DockPanel.SetDock(ring,compact?Dock.Top:Dock.Right);
+            ring.Margin=compact?new Thickness(0,0,0,12):new Thickness(18,0,0,0);
+        }
+        double width=Math.Min(580,Math.Min(owner.ActualWidth-24,SystemParameters.WorkArea.Width));
+        Arrange(width-36);
+        chart.SizeChanged+=(_,e)=>Arrange(e.NewSize.Width);
+        var extraRows=new StackPanel();
+        foreach(var item in remaining)extraRows.Children.Add(StorageRow(item.Name,BackupSize(item.Bytes)));
         if(details.Trust==null && details.TrustBeforeCompression>0)
-            content.Children.Add(Text("من الإعدادات · أمانات الرواتب قبل الضغط   "+BackupSize(details.TrustBeforeCompression),13));
+            extraRows.Children.Add(Text("من الإعدادات · أمانات الرواتب قبل الضغط   "+BackupSize(details.TrustBeforeCompression),13));
+        var more=new Expander{Header="تفاصيل البنود الأخرى",Content=extraRows,Margin=new Thickness(0,10,0,8)};
+        var content=Column(chart,more);
+        content.Margin=new Thickness(16,10,16,12);
         content.Children.Add(Text("يُنقل ملف النسخة عند الحفظ. يُنشأ فهرس البحث محلياً عند فتح النسخة.",13));
         var dialog=new ActionWindow{Title="تفصيل المساحة",Owner=owner,FlowDirection=FlowDirection.RightToLeft,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,SizeToContent=SizeToContent.Height,
-            Width=Math.Min(580,Math.Min(ActualWidth-24,SystemParameters.WorkArea.Width)),MinWidth=300,MinHeight=180};
+            Width=Math.Max(300,width),MinWidth=300,MaxHeight=SystemParameters.WorkArea.Height*.9};
         var close=ButtonFor("إغلاق",()=>dialog.Close(),FluentIcons.Dismiss);close.IsCancel=true;
-        content.Children.Add(SettingsActions(close));dialog.Content=new ScrollViewer{Content=Box(content),VerticalScrollBarVisibility=ScrollBarVisibility.Auto};dialog.ShowDialog();
+        close.HorizontalAlignment=HorizontalAlignment.Left;close.Margin=new Thickness(0,8,0,0);
+        content.Children.Add(close);dialog.Content=new ScrollViewer{Content=content,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};dialog.ShowDialog();
     }
 }
