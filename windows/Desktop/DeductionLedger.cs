@@ -329,6 +329,12 @@ public partial class MainWindow
         }
         PrintPreviewShortcut.Enable(dialog,"معاينة كشف استقطاعات المنتسب",()=>Guard(Preview),
             ()=>start.SelectedItem is MonthInfo && end.SelectedItem is MonthInfo);
+        AutomationProperties.SetAcceleratorKey(dialog,"Ctrl+P, Enter");
+        dialog.PreviewKeyDown+=(_,e)=>{
+            if(e.Key!=Key.Enter || Keyboard.Modifiers!=ModifierKeys.None || !dialog.IsActive)return;
+            if(entities.IsDropDownOpen || refs.IsDropDownOpen || start.IsDropDownOpen || end.IsDropDownOpen)return;
+            e.Handled=PrintPreviewShortcut.TryOpen(dialog,e.IsRepeat);
+        };
         string Reference()=>refs.SelectedIndex>0?(string)refs.SelectedItem:"";
         void SetPeriods(){
             var keys=Statement.EmployeeRows(records,row.Name,entities.SelectedItem as string??"",Reference())
@@ -382,7 +388,7 @@ public partial class MainWindow
         agencyField.Margin=referenceField.Margin=new Thickness(0,0,0,8);
 
         var footer=new DockPanel();
-        var shortcut=Text("معاينة الكشف  Ctrl+P",12);
+        var shortcut=Text("معاينة الكشف  Enter أو Ctrl+P",12);
         shortcut.Margin=new Thickness(5,0,0,0);
         DockPanel.SetDock(shortcut,Dock.Right);
         footer.Children.Add(shortcut);footer.Children.Add(coverage);

@@ -889,7 +889,17 @@ public partial class MainWindow : Window
                                 !to.Items.Cast<MonthInfo>().Select(m=>m.Key).SequenceEqual(expected) ||
                                 (from.SelectedItem as MonthInfo)?.Key!=expected.First() || (to.SelectedItem as MonthInfo)?.Key!=expected.Last())
                                 throw new InvalidDataException("أشهر كشف المنتسب لا تطابق قيود الجهة والإضبارة.");
-                            if(!PrintPreviewShortcut.TryOpen(dialog) || !dialog.IsVisible)throw new InvalidDataException("لم تعد المعاينة إلى خيارات المنتسب.");
+                            KeyEventArgs Enter()=>new(Keyboard.PrimaryDevice,PresentationSource.FromVisual(dialog)!,Environment.TickCount,Key.Enter){
+                                RoutedEvent=Keyboard.PreviewKeyDownEvent};
+                            from.IsDropDownOpen=true;
+                            var choosing=Enter();
+                            dialog.RaiseEvent(choosing);
+                            if(choosing.Handled)throw new InvalidDataException("فُتحت المعاينة أثناء اختيار الشهر.");
+                            from.IsDropDownOpen=false;
+                            from.Focus();
+                            var previewKey=Enter();
+                            from.RaiseEvent(previewKey);
+                            if(!previewKey.Handled || !dialog.IsVisible)throw new InvalidDataException("لم تعد معاينة Enter إلى خيارات المنتسب.");
                             dialog.Close();
                         }catch(Exception ex){dialogError=ex;dialog.Close();}
                     }));
