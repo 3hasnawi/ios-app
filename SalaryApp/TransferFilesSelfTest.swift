@@ -10,6 +10,40 @@ import CoreText
 /// يتحقق من صيغة الملف وقواعد التصنيف باستخدام حسابات وهمية فقط.
 @MainActor enum TransferFilesSelfTest {
     struct Failure: LocalizedError { let errorDescription: String? }
+    static func contractGuarantee() async throws -> String {
+        let schema = Schema([PayrollMonth.self, Employee.self, Deduction.self, StaffMember.self, ExecutionAccount.self])
+        let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
+        let container = try ModelContainer(for: schema, configurations: [config])
+        let context = ModelContext(container)
+        let month = "شهر اختباري للضمان"
+        for rank in ["عقود", "عقود", "عقد"] {
+            context.insert(Employee(month: month, name: "اسم اختباري", rank: rank, workplace: "", netSalary: 0,
+                details: ["الاسمي": "10001", "التوقيفات التقاعدية": "200"]))
+        }
+        context.insert(Employee(month: "ناقص", name: "اسم ثانٍ", rank: "عقود", workplace: "", netSalary: nil))
+        try context.save()
+        let engine = BankStatementEngine(modelContainer: container)
+        let bank = try await engine.summary(month: month, includingContractPeople: true)
+        let sheet = bank.contractGuaranteeSheet(header: "قسم الحسابات")
+        guard bank.contractPeople.count == 2, sheet.workbookNumbers[3]?[0] == 1200.12,
+              sheet.workbookNumbers[4]?[0] == 200, sheet.workbookNumbers[5]?[0] == 1400.12,
+              sheet.workbookNumbers[5]?[2] == 2800.24, sheet.workbookNumbers[5]?[3] == 2800,
+              sheet.workbookNumbers[5]?.last == -0.24 else { throw Failure(errorDescription: "contract roster or bank rounding") }
+        let missing = try await engine.summary(month: "ناقص", includingContractPeople: true)
+        guard missing.contractGuaranteeSheet(header: "").rows.last?.last == "—" else { throw Failure(errorDescription: "missing source matched") }
+        let pdf = try await ReportFiles.table(name: "ضمان تجريبي", format: .pdf) { sheet }
+        let excel = try await ReportFiles.table(name: "ضمان تجريبي", format: .excel) { sheet }
+        guard let doc = PDFDocument(url: pdf), doc.pageCount == 1, let text = doc.page(at: 0)?.string,
+              !text.isEmpty else { throw Failure(errorDescription: "contract PDF") }
+        let archive = try Archive(url: excel, accessMode: .read)
+        guard let entry = archive["xl/worksheets/sheet1.xml"] else { throw Failure(errorDescription: "contract workbook") }
+        var bytes = Data()
+        _ = try archive.extract(entry) { bytes.append($0) }
+        let xml = String(decoding: bytes, as: UTF8.self)
+        guard xml.contains("<v>1400.12</v>"), xml.contains("<v>-0.24</v>") else { throw Failure(errorDescription: "contract Excel numeric cells") }
+        return "contractGuarantee=ok people=2 share=2400.24 withholding=400 bank=2800 difference=-0.24 pdf=ok excel=ok"
+    }
+
     static func run() async throws -> String {
         func check(_ value: Bool, _ message: String) throws { if !value { throw Failure(errorDescription: message) } }
         do {
@@ -1017,14 +1051,6 @@ import CoreText
         context.insert(Employee(month: group.month, name: "موظف بطاقة وهمي", rank: "موظف", workplace: "قسم وهمي", netSalary: 250,
                                 details: ["طريقة الدفع": "بطاقة"]))
         try context.save()
-        let guaranteeEngine = BankStatementEngine(modelContainer: container)
-        let guarantee = try await guaranteeEngine.summary(month: group.month, includingContractPeople: true)
-        let guaranteeSheet = guarantee.contractGuaranteeSheet(header: "قسم الحسابات")
-        try check(guarantee.contractPeople.count == 1 && guaranteeSheet.workbookNumbers[3]?.first == 1200.12 &&
-                  guaranteeSheet.workbookNumbers[4]?.first == 200 && guaranteeSheet.workbookNumbers[5]?.first == 1400.12 &&
-                  guaranteeSheet.workbookNumbers[5]?.last == -0.12, "per-contract actual withholding and bank rounding")
-        let missingGuarantee = try await guaranteeEngine.summary(month: reviewMonth, includingContractPeople: true)
-        try check(missingGuarantee.contractGuaranteeSheet(header: "").rows.last?.last == "—", "incomplete contributions cannot reconcile")
         let engine = TransferLetterFigureEngine(modelContainer: container)
         let actual = try await engine.figures(month: group.month)
         let individualItems = TransferIssuance.payrollLines(actual)

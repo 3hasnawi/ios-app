@@ -2,6 +2,10 @@ name: Reconciliation simulator check
 on:
   workflow_dispatch:
     inputs:
+      contract_guarantee_only:
+        description: Check the contract roster and its PDF and Excel exports
+        type: boolean
+        default: false
       ui_only:
         description: Run only the reports interface test
         type: boolean
@@ -39,13 +43,16 @@ jobs:
           DATA=$(xcrun simctl get_app_container "$UDID" com.example.SalaryApp data)
           mkdir -p "$DATA/Documents"
           rm -f "$DATA/Documents/import-report.txt"
-          xcrun simctl launch "$UDID" com.example.SalaryApp -tab reports -transferFilesTest YES
+          key=transferFiles
+          if [ "${{ inputs.contract_guarantee_only }}" = "true" ]; then key=contractGuarantee; fi
+          xcrun simctl launch "$UDID" com.example.SalaryApp -tab reports "-${key}Test" YES
           for i in $(seq 1 120); do
             [ -f "$DATA/Documents/import-report.txt" ] && break
             sleep 1
           done
           cat "$DATA/Documents/import-report.txt"
-          grep -q '^transferFiles=ok ' "$DATA/Documents/import-report.txt"
+          grep -q "^${key}=ok " "$DATA/Documents/import-report.txt"
       - name: Test reports back gestures
+        if: ${{ !inputs.contract_guarantee_only }}
         run: |
           xcodebuild -project SalaryApp.xcodeproj -scheme SalaryApp -configuration Debug -sdk iphonesimulator -destination "id=$UDID" -derivedDataPath build CODE_SIGNING_ALLOWED=NO -only-testing:SalaryAppUITests/NavigationTests/testReportsBackGestures test > /tmp/reports-ui-test.log 2>&1 || { tail -350 /tmp/reports-ui-test.log; exit 1; }

@@ -176,6 +176,10 @@ struct ReportsView: View {
                     do { LaunchOptions.writeReport(try TransferWordSelfTest.run()) }
                     catch { LaunchOptions.writeReport("wordTransfers=failed stage=\(TransferWordSelfTest.phase) \(error.localizedDescription)") }
                 }
+                if UserDefaults.standard.bool(forKey: "contractGuaranteeTest") {
+                    do { LaunchOptions.writeReport(try await TransferFilesSelfTest.contractGuarantee()) }
+                    catch { LaunchOptions.writeReport("contractGuarantee=failed " + error.localizedDescription) }
+                }
                 if UserDefaults.standard.bool(forKey: "transferFilesTest") {
                     do { LaunchOptions.writeReport(try await TransferFilesSelfTest.run()) }
                     catch { LaunchOptions.writeReport("transferFiles=failed \(error.localizedDescription)") }

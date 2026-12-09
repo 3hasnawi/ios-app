@@ -230,6 +230,18 @@ jobs:
           xcrun simctl terminate "$UDID" "$BUNDLE"
           rm -f "$DATA/Documents/import-report.txt" "$DATA/Documents/word-preview-fixture.docx"
 
+      - name: Verify contract guarantee roster and exports
+        run: |
+          rm -f "$DATA/Documents/import-report.txt"
+          xcrun simctl terminate "$UDID" "$BUNDLE" || true
+          xcrun simctl launch "$UDID" "$BUNDLE" -tab reports -contractGuaranteeTest YES
+          for i in $(seq 1 90); do
+            [ -f "$DATA/Documents/import-report.txt" ] && break
+            sleep 1
+          done
+          grep '^contractGuarantee=ok ' "$DATA/Documents/import-report.txt"
+          xcrun simctl terminate "$UDID" "$BUNDLE"
+
       - name: Verify transfer files
         run: |
           rm -f "$DATA/Documents/import-report.txt"
