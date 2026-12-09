@@ -61,11 +61,21 @@ internal sealed class ReportWindow : Window
         finally{refreshing=false;actions.IsEnabled=true;}
     }
 
-    public ReportWindow(Statement report,string? documentTitle=null)
+    public ReportWindow(Statement report,string? documentTitle=null,bool offerPdf=false)
         :this(documentTitle==null?"معاينة الكشف":"معاينة "+documentTitle,documentTitle??report.GroupBookTitle??(report.Person==""?(report.Sheets.FirstOrDefault()?.Name??"الكشف"):"كشف استقطاعات "+report.Person))
     {
         AddWorkbook(report.Excel);
-        Loaded+=async (_,_)=>await LoadPreview(report,null);
+        Button? savePdf=null;
+        if(offerPdf){
+            savePdf=AddAction("حفظ PDF",FluentIcons.Save,()=>{
+                var dialog=new SaveFileDialog{FileName=fileName,Filter="PDF|*.pdf",DefaultExt=".pdf"};
+                if(dialog.ShowDialog(this)!=true)return;
+                try { File.Copy(PdfPath,dialog.FileName,true); }
+                catch(Exception ex){DeskMessage.Show(this,ex.Message,Title);}
+            });
+            savePdf.IsEnabled=false;
+        }
+        Loaded+=async (_,_)=>{var loaded=await LoadPreview(report,null);if(savePdf!=null)savePdf.IsEnabled=loaded;};
     }
 
     public ReportWindow(byte[] pdf,string? title=null,bool exportLetter=false,Func<byte[]>? excel=null,bool editable=false,int? initialPage=null,bool archiveCopy=false,string editCaption="تعديل الكتاب")

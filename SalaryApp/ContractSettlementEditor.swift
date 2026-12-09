@@ -4,6 +4,22 @@ struct ContractEditorRequest: Identifiable {
     let id = UUID()
     let bank: BankStatementSummary
     let saved: ContractSettlement?
+    @MainActor func replace(_ transform: (BankStatementSummary) throws -> ContractSettlement?) async throws {
+        let month=bank.month
+        let revision=BankStatementCache.shared.revision(for:month)
+        let fresh=try await BankStatementEngine(modelContainer:SharedModel.container).summary(month:month,includingContractPeople:true)
+        var book=try ContractSettlement.stored()
+        guard book[month]==saved, revision==BankStatementCache.shared.revision(for:month),
+              !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting, !BackupManager.shared.isWorking,
+              fresh.contractNominal==bank.contractNominal, fresh.contractRetirement==bank.contractRetirement,
+              fresh.contractCount==bank.contractCount,
+              Dictionary(grouping:fresh.contractPeople,by:{ $0 }).mapValues(\.count) ==
+                Dictionary(grouping:bank.contractPeople,by:{ $0 }).mapValues(\.count) else { throw ContractSettlement.Failure.stale }
+        book[month] = try transform(fresh)
+        UserDefaults.standard.set(try JSONEncoder().encode(book), forKey:ContractSettlement.key)
+        BackupManager.shared.markSettingChanged(ContractSettlement.key)
+    }
+
 }
 
 struct ContractSettlementEditor: View {
@@ -13,6 +29,7 @@ struct ContractSettlementEditor: View {
     @State private var mode = 0
     @State private var actual = ""
     @State private var revised = ""
+    @State private var portion = ""
     @State private var selected = -1
     @State private var error: String?
     @State private var working = false
@@ -25,35 +42,44 @@ struct ContractSettlementEditor: View {
                     Picker("نوع التسوية",selection: $mode) {
                         Text("تسوية عامة للشهر").tag(0)
                         Text("تعديل مبلغ اسم").tag(1)
+                        if let saved=request.saved, saved.general != 0 { Text("توزيع الفرق العام على اسم").tag(3) }
                         if request.saved != nil { Text("إلغاء تسويات الشهر").tag(2) }
                     }
                     if mode != 2 {
                         LabeledContent("المبلغ المحوّل فعلياً") {
-                            TextField("0", text: $actual).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                            TextField("0", text: $actual).disabled(mode == 3).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
                         }
                     }
-                    if mode == 1 {
+                    if mode == 1 || mode == 3 {
                         Picker("الاسم ومحل العمل",selection: $selected) {
                             Text("اختر اسماً").tag(-1)
                             ForEach(choices.indices,id: \.self) { i in Text(choices[i].name+" · "+choices[i].workplace).tag(i) }
                         }
                         if choices.indices.contains(selected), let value=choices[selected].original {
                             LabeledContent("مبلغ الاسم الأصلي", value: value.formatted(.number.precision(.fractionLength(0...8)).locale(AppSettings.locale)))
+                            if mode == 3 {
+                                LabeledContent("حصة الاسم من الفرق") {
+                                    TextField("0",text:$portion).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                                }
+                            } else {
                             LabeledContent("مبلغ الاسم بعد التسوية") {
                                 TextField("0", text: $revised).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
                             }
+                            }
                         }
                     }
+                    if let saved=request.saved, saved.general != 0 { LabeledContent("الفرق العام المتبقي",value:saved.general.formatted()) }
                     if let error { Text(error).foregroundStyle(.red) }
                 }
             }
             .navigationTitle("تسوية ضمان العقود")
             .toolbar {
                 ToolbarItem(placement:.cancellationAction) { Button("إلغاء") { dismiss() } }
-                ToolbarItem(placement:.confirmationAction) { Button("حفظ") { Task { await save() } }.disabled(working || mode == 1 && !choices.indices.contains(selected)) }
+                ToolbarItem(placement:.confirmationAction) { Button("حفظ") { Task { await save() } }.disabled(working || (mode == 1 || mode == 3) && !choices.indices.contains(selected)) }
             }
         }
         .task {
+            portion=NSDecimalNumber(decimal:abs(request.saved?.general ?? 0)).stringValue
             actual=NSDecimalNumber(decimal:request.saved?.actual ?? Decimal(request.bank.contractContribution)).stringValue
             choices=Dictionary(grouping:request.bank.contractPeople) { [$0.name,$0.workplace] }.values
                 .compactMap { $0.count == 1 && $0[0].original != nil ? $0[0] : nil }.sorted { $0.name < $1.name }
@@ -69,22 +95,20 @@ struct ContractSettlementEditor: View {
         guard !working else { return }
         working=true; defer {working=false}
         do {
-            let month=request.bank.month
-            let revision=BankStatementCache.shared.revision(for:month)
-            let fresh=try await BankStatementEngine(modelContainer:SharedModel.container).summary(month:month,includingContractPeople:true)
-            var book=try ContractSettlement.stored()
-            guard book[month]==request.saved, revision==BankStatementCache.shared.revision(for:month),
-                  !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting, !BackupManager.shared.isWorking,
-                  fresh.contractNominal==request.bank.contractNominal, fresh.contractRetirement==request.bank.contractRetirement,
-                  fresh.contractCount==request.bank.contractCount else { throw ContractSettlement.Failure.stale }
-            if mode == 2 { book.removeValue(forKey:month) }
-            else {
-                guard let amount=Self.value(actual) else { throw ContractSettlement.Failure.invalid }
-                book[month]=try ContractSettlement.edit(fresh.contractPeople,previous:request.saved,actual:amount,
-                    person:mode==1 ? choices[selected] : nil,revised:mode==1 ? Self.value(revised) : nil)
+            try await request.replace { fresh in
+                if mode == 2 { return nil }
+                guard let amount = mode == 3 ? request.saved?.actual : Self.value(actual) else { throw ContractSettlement.Failure.invalid }
+                let individual = mode == 1 || mode == 3
+                let person=individual ? choices[selected] : nil
+                var finalAmount=Self.value(revised)
+                if mode==3, let saved=request.saved, let person {
+                    guard let part=Self.value(portion), let original=person.original else { throw ContractSettlement.Failure.invalid }
+                    let prior=saved.entries.first { $0.name==person.name && $0.workplace==person.workplace }?.revised ?? original
+                    finalAmount=prior+(saved.general<0 ? -part : part)
+                }
+                return try ContractSettlement.edit(fresh.contractPeople,previous:request.saved,actual:amount,
+                    person:person,revised:finalAmount,allocateGeneral:mode==3)
             }
-            UserDefaults.standard.set(try JSONEncoder().encode(book), forKey:ContractSettlement.key)
-            BackupManager.shared.markSettingChanged(ContractSettlement.key)
             didSave();dismiss()
         } catch { self.error=error.localizedDescription }
     }

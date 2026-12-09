@@ -7,11 +7,16 @@ using Person=SalaryDesktop.Core.BankStatementCalculator.ContributionRow;
 namespace AnbarPayroll;
 
 public sealed record PersonSettlement(string Name,string Workplace,decimal Original,decimal Revised);
+public sealed record ApprovedContractRow(string Name,string Rank,decimal Amount);
 public sealed record ContractSettlement(decimal Actual,decimal General,decimal Basis,int Count,List<PersonSettlement> Entries)
 {
+    public List<ApprovedContractRow>? ApprovedRows { get; init; }
+    [JsonIgnore] public decimal NamesTotal => Basis + Entries.Sum(e=>e.Revised-e.Original);
+    [JsonIgnore] public bool CanApprove => ApprovedRows==null && General==0 && NamesTotal==Actual;
     public const string Key="contractGuaranteeSettlementsV1";
     static readonly JsonSerializerOptions Json=new(JsonSerializerDefaults.Web){RespectRequiredConstructorParameters=true};
-    internal static bool Money(decimal n)=>n>=0 && n<=9_007_199_254_740_991m && decimal.Round(n,3)==n;
+    static bool SourceAmount(decimal n)=>n>=0 && n<=9_007_199_254_740_991m;
+    internal static bool Money(decimal n)=>SourceAmount(n) && decimal.Round(n,3)==n;
     public static Dictionary<string,ContractSettlement> Read(byte[]? plist)
     {
         if(plist==null)return new();
@@ -20,9 +25,12 @@ public sealed record ContractSettlement(decimal Actual,decimal General,decimal B
             throw new InvalidDataException("تعذّرت قراءة تسويات ضمان العقود.");
         return ledger;
     }
-    public bool Valid()=>Money(Actual) && Money(Basis) && Money(Math.Abs(General)) && Count>0 &&
-        Entries!=null && Entries.All(e=>e!=null && !string.IsNullOrWhiteSpace(e.Name) && e.Workplace!=null && Money(e.Original) && Money(e.Revised)) &&
-        Entries.Select(e=>(e.Name,e.Workplace)).Distinct().Count()==Entries.Count;
+    public bool Valid()=>Money(Actual) && SourceAmount(Basis) && SourceAmount(Math.Abs(General)) && Count>0 &&
+        Entries!=null && Entries.All(e=>e!=null && !string.IsNullOrWhiteSpace(e.Name) && e.Workplace!=null && SourceAmount(e.Original) && Money(e.Revised)) &&
+        Entries.Select(e=>(e.Name,e.Workplace)).Distinct().Count()==Entries.Count &&
+        (ApprovedRows==null || (General==0 && NamesTotal==Actual && ApprovedRows.Count==Count &&
+         ApprovedRows.All(p=>p!=null && !string.IsNullOrWhiteSpace(p.Name) && p.Rank!=null && SourceAmount(p.Amount)) &&
+         ApprovedRows.Sum(p=>p.Amount)==Actual));
     public static byte[] Encode(Dictionary<string,ContractSettlement> book) => JsonSerializer.SerializeToUtf8Bytes(book,Json);
     public bool Current(IReadOnlyList<Person> people)
     {
@@ -30,8 +38,9 @@ public sealed record ContractSettlement(decimal Actual,decimal General,decimal B
         var groups=people.ToLookup(p=>(p.Name,p.Workplace));
         return Entries.All(e=>groups[(e.Name,e.Workplace)].Count()==1 && groups[(e.Name,e.Workplace)].First().Total==e.Original);
     }
-    public static ContractSettlement Edit(IReadOnlyList<Person> people,ContractSettlement? previous,decimal actual,Person? person,decimal? revised)
+    public static ContractSettlement Edit(IReadOnlyList<Person> people,ContractSettlement? previous,decimal actual,Person? person,decimal? revised,bool allocateGeneral=false)
     {
+        if(previous?.ApprovedRows!=null)throw new InvalidDataException("ألغِ اعتماد القائمة قبل التعديل.");
         if(people.Count==0 || people.Any(p=>p.Nominal is null or <0 || p.Retirement is null or <0) || !Money(actual))
             throw new InvalidDataException("راجع بيانات العقود والمبلغ المحوّل.");
         if(previous!=null && !previous.Current(people))throw new InvalidDataException("تغيّر أساس التسوية. ألغِ التسوية السابقة بعد مراجعتها.");
@@ -43,12 +52,29 @@ public sealed record ContractSettlement(decimal Actual,decimal General,decimal B
             if(person.Total is not {} original || revised is not {} amount || !Money(amount) ||
                 people.Count(p=>p.Name==person.Name && p.Workplace==person.Workplace)!=1 || !people.Contains(person))
                 throw new InvalidDataException("اختر اسماً مميزاً ومبلغاً صالحاً بعد التسوية.");
+            if(allocateGeneral){
+                var prior=entries.Find(e=>e.Name==person.Name && e.Workplace==person.Workplace)?.Revised??original;
+                var assigned=amount-prior;
+                if(assigned==0 || Math.Sign(assigned)!=Math.Sign(general) || Math.Abs(assigned)>Math.Abs(general))
+                    throw new InvalidDataException("تجاوز مبلغ الاسم الفرق العام المتبقي أو عاكس اتجاهه.");
+                general-=assigned;
+            }
             entries.RemoveAll(e=>e.Name==person.Name && e.Workplace==person.Workplace);
             if(amount!=original)entries.Add(new(person.Name,person.Workplace,original,amount));
         }
         var next=new ContractSettlement(actual,general,basis,people.Count,entries);
         if(!next.Valid() || basis+general+entries.Sum(e=>e.Revised-e.Original)<0)throw new InvalidDataException("صافي التسوية غير صالح.");
         return next;
+    }
+    public ContractSettlement Approve(IReadOnlyList<Person> people)
+    {
+        if(!CanApprove || !Current(people))throw new InvalidDataException("وزّع الفرق على الأسماء وطابق مجموعها مع المحوّل قبل الاعتماد.");
+        var edited=Entries.ToDictionary(e=>(e.Name,e.Workplace),e=>e.Revised);
+        var rows=people.OrderBy(p=>p.Name,StringComparer.Create(new System.Globalization.CultureInfo("ar-IQ"),false))
+            .Select(p=>new ApprovedContractRow(p.Name,p.Rank,edited.GetValueOrDefault((p.Name,p.Workplace),p.Total!.Value))).ToList();
+        var result=this with {ApprovedRows=rows};
+        if(!result.Valid())throw new InvalidDataException("راجع مبالغ القائمة قبل الاعتماد.");
+        return result;
     }
 }
 
@@ -59,7 +85,9 @@ public sealed partial class Store
         var book=ContractSettlement.Read(source.SettingsPlists.GetValueOrDefault(ContractSettlement.Key));
         if(value==null)book.Remove(month);
         else {
-            if(!value.Valid() || !value.Current(A.BankStatementCalculator.ContractList(source,month).People))throw new InvalidDataException("تغيّرت بيانات العقود.");
+            var reopening=book.TryGetValue(month,out var saved) && saved.ApprovedRows!=null && value.ApprovedRows==null &&
+                value.Actual==saved.Actual && value.General==saved.General && value.Basis==saved.Basis && value.Count==saved.Count && value.Entries.SequenceEqual(saved.Entries);
+            if(!value.Valid() || (!reopening && !value.Current(A.BankStatementCalculator.ContractList(source,month).People)))throw new InvalidDataException("تغيّرت بيانات العقود.");
             book[month]=value;
         }
         // يحفظ المصدر المفتوح تحت قفل النسخة؛ الكتابة في دفتر التسويات وحده.

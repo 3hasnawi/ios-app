@@ -40,8 +40,17 @@ import CoreText
         guard settled.general == Decimal(string:"-0.12"), read[month] == settled, settled.net == 2800,
               adjusted.workbookNumbers[7]?.last == 0, bank.contractContribution == 2800,
               !settled.current(missing.contractPeople) else { throw Failure(errorDescription:"independent settlements") }
-        let pdf = try await ReportFiles.table(name: "ضمان تجريبي", format: .pdf) { adjusted }
-        let excel = try await ReportFiles.table(name: "ضمان تجريبي", format: .excel) { adjusted }
+        guard !settled.canApprove else { throw Failure(errorDescription:"unallocated balance approved") }
+        let allocated = try ContractSettlement.edit(bank.contractPeople,previous:settled,actual:2800,person:bank.contractPeople[1],revised:1400,allocateGeneral:true)
+        let approved = try allocated.approved(for:bank.contractPeople)
+        let restored = try ContractSettlement.decode(JSONEncoder().encode([month:approved]))
+        guard let record=restored[month], record.approvedRows?.count==2 else { throw Failure(errorDescription:"approved archive") }
+        let final = try record.approvedSheet(header:"قسم الحسابات",month:month)
+        guard final.columns.count==4, final.rows.count==2, final.workbookNumbers[3]?.compactMap({$0}).reduce(0,+)==2800 else {
+            throw Failure(errorDescription:"approved names-only list")
+        }
+        let pdf = try await ReportFiles.table(name: "ضمان تجريبي", format: .pdf) { final }
+        let excel = try await ReportFiles.table(name: "ضمان تجريبي", format: .excel) { final }
         guard let doc = PDFDocument(url: pdf), doc.pageCount == 1, let text = doc.page(at: 0)?.string,
               !text.isEmpty else { throw Failure(errorDescription: "contract PDF") }
         let archive = try Archive(url: excel, accessMode: .read)
@@ -49,7 +58,7 @@ import CoreText
         var bytes = Data()
         _ = try archive.extract(entry) { bytes.append($0) }
         let xml = String(decoding: bytes, as: UTF8.self)
-        guard xml.contains("<v>1400.12</v>"), xml.contains("<v>-0.24</v>") else { throw Failure(errorDescription: "contract Excel numeric cells") }
+        guard xml.contains("<v>1400</v>"), !xml.contains("التسوية"), !xml.contains("الفرق"), !xml.contains("<v>-0.24</v>") else { throw Failure(errorDescription: "contract Excel numeric cells") }
         return "contractGuarantee=ok people=2 share=2400.24 withholding=400 bank=2800 difference=-0.24 pdf=ok excel=ok"
     }
 

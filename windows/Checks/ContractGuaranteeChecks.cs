@@ -49,6 +49,42 @@ internal static class ContractGuaranteeChecks
             var after=WorkReports.ContractGuarantee(recovered,month).Sheets[0];
             Check(Equals(after.Rows[^1][7],0m) && Equals(after.Rows[^3][6],-.12m));
             Check(after.Rows.Take(2).All(r=>Equals(r[5],1400.12m)));
+            bool Blocked(Action action){try{action();return false;}catch(InvalidDataException){return true;}}
+            Check(Blocked(()=>WorkReports.ApprovedContractList(recovered,month)) && Blocked(()=>balanced.Approve(group)));
+            var other=group.Single(p=>p!=group[0]);
+            Check(Blocked(()=>ContractSettlement.Edit(group,balanced,2800,other,1399,true)));
+            var allocated=ContractSettlement.Edit(group,balanced,2800,other,1400,true);
+            var approved=allocated.Approve(group);
+            Check(approved.ApprovedRows!.Count==2 && approved.NamesTotal==2800 && approved.General==0);
+            Check(Blocked(()=>ContractSettlement.Edit(group,approved,2800,other,1400)));
+            restored.SaveContractSettlement(recovered,month,approved);
+            var newCopy=Path.Combine(ledgerDir.FullName,"approved.zip");
+            restored.ExportBackup(newCopy);
+            var second=new Store(Path.Combine(ledgerDir.FullName,"approved-restored"));
+            second.Import(newCopy);
+            var final=WorkReports.ApprovedContractList(second.Snapshot(month),month);
+            Check(final.Sheets.Single().Rows.Count==2 && final.Sheets[0].Columns.Length==4);
+            var xlsx=Path.Combine(ledgerDir.FullName,"approved.xlsx");
+            final.Excel(xlsx);
+            using(var checkedFile=new ClosedXML.Excel.XLWorkbook(xlsx)){
+                var ws=checkedFile.Worksheets.Single();
+                Check(ws.LastRowUsed()!.RowNumber()==5 && ws.LastColumnUsed()!.ColumnNumber()==4 &&
+                    ws.Cell("D4").GetValue<decimal>()+ws.Cell("D5").GetValue<decimal>()==2800);
+            }
+            Check(Blocked(()=>WorkReports.ApprovedContractList(second.Snapshot(month),"آب 2026")));
+            const string otherMonth="كانون الأول 2026";
+            var newPerson=person with {Month=otherMonth};
+            second.ApplyExcel(new(otherMonth,[newPerson],[],[]),second.Active);
+            var otherSnapshot=second.Snapshot(otherMonth);
+            var otherPeople=A.BankStatementCalculator.ContractList(otherSnapshot,otherMonth).People;
+            second.SaveContractSettlement(otherSnapshot,otherMonth,ContractSettlement.Edit(otherPeople,null,1400m,null,null));
+            var firstSnapshot=second.Snapshot(month);
+            var records=ContractSettlement.Read(firstSnapshot.SettingsPlists[ContractSettlement.Key]);
+            Check(records[month].ApprovedRows?.Count==2 && records[otherMonth].General==-.12m && records[otherMonth].ApprovedRows==null);
+            second.SaveContractSettlement(firstSnapshot,month,records[month] with {ApprovedRows=null});
+            var reopened=ContractSettlement.Read(second.Snapshot(otherMonth).SettingsPlists[ContractSettlement.Key]);
+            Check(reopened[month].ApprovedRows==null && reopened[otherMonth].General==-.12m);
+            recovered=restored.Snapshot(month);
             restored.SaveContractSettlement(recovered,month,null);
             Check(WorkReports.ContractGuarantee(restored.Snapshot(month),month).Sheets[0].Columns.Length==6);
         } finally { ledgerDir.Delete(true); }

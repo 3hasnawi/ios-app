@@ -55,7 +55,7 @@ nonisolated struct BankStatementSummary: Sendable {
     var bankTotal: Double { netSalary + bankDeductions + breakdown.values.reduce(0, +) + contractContribution }
 }
 
-nonisolated struct ContractGuaranteeRow: Sendable {
+nonisolated struct ContractGuaranteeRow: Sendable, Hashable {
     let name: String
     let rank: String
     let nominal: Double?

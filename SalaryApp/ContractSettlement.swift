@@ -14,18 +14,33 @@ nonisolated struct ContractSettlement: Codable, Equatable, Sendable {
     let count: Int
     let entries: [Entry]
 
+    struct ApprovedRow: Codable, Equatable, Sendable {
+        let name: String
+        let rank: String
+        let amount: Decimal
+    }
+    var approvedRows: [ApprovedRow]? = nil
+    var namesTotal: Decimal { basis + entries.reduce(Decimal(0)) { $0 + ($1.revised - $1.original) } }
+    var canApprove: Bool { approvedRows == nil && general == 0 && actual == namesTotal }
+
     enum Failure: LocalizedError {
         case invalid, stale
         var errorDescription: String? { self == .invalid ? "راجع المبلغ وبيانات الأسماء في تسوية الضمان." : "تغيّر أساس التسوية. راجع التسوية المحفوظة قبل إلغائها واستبدالها." }
     }
+    static func sourceAmount(_ n: Decimal) -> Bool { n >= 0 && n <= 9_007_199_254_740_991 }
     static func money(_ n: Decimal) -> Bool {
         var number=n, rounded=Decimal()
         NSDecimalRound(&rounded,&number,3,.plain)
-        return n >= 0 && n <= 9_007_199_254_740_991 && n == rounded
+        return sourceAmount(n) && n == rounded
     }
     var valid: Bool {
-        Self.money(actual) && Self.money(abs(general)) && Self.money(basis) && count > 0 &&
-        entries.allSatisfy { !$0.name.isEmpty && Self.money($0.original) && Self.money($0.revised) } &&
+        if let approvedRows {
+            guard general == 0, namesTotal == actual, approvedRows.count == count,
+                  approvedRows.allSatisfy({ !$0.name.isEmpty && Self.sourceAmount($0.amount) }),
+                  approvedRows.reduce(Decimal(0), { $0 + $1.amount }) == actual else { return false }
+        }
+        return Self.money(actual) && Self.sourceAmount(abs(general)) && Self.sourceAmount(basis) && count > 0 &&
+        entries.allSatisfy { !$0.name.isEmpty && Self.sourceAmount($0.original) && Self.money($0.revised) } &&
         Set(entries.map { [$0.name,$0.workplace] }).count == entries.count
     }
     static func decode(_ data: Data?) throws -> [String: Self] {
@@ -48,8 +63,8 @@ nonisolated struct ContractSettlement: Codable, Equatable, Sendable {
             return group?.count == 1 && group?.first?.original == e.original
         }
     }
-    static func edit(_ people: [ContractGuaranteeRow], previous: Self?, actual: Decimal, person: ContractGuaranteeRow?, revised: Decimal?) throws -> Self {
-        guard money(actual), !people.isEmpty, people.allSatisfy({ $0.original != nil }) else { throw Failure.invalid }
+    static func edit(_ people: [ContractGuaranteeRow], previous: Self?, actual: Decimal, person: ContractGuaranteeRow?, revised: Decimal?, allocateGeneral: Bool = false) throws -> Self {
+        guard previous?.approvedRows == nil, money(actual), !people.isEmpty, people.allSatisfy({ $0.original != nil }) else { throw Failure.invalid }
         if let previous, !previous.current(people) { throw Failure.stale }
         let basis = people.reduce(Decimal(0)) { $0 + ($1.original ?? 0) }
         var entries = previous?.entries ?? []
@@ -58,6 +73,12 @@ nonisolated struct ContractSettlement: Codable, Equatable, Sendable {
             guard let value = revised, money(value), let original = person.original,
                   people.filter({ $0.name == person.name && $0.workplace == person.workplace }).count == 1,
                   people.contains(where: { $0.name == person.name && $0.workplace == person.workplace && $0.original == original }) else { throw Failure.invalid }
+            if allocateGeneral {
+                let prior = entries.first { $0.name == person.name && $0.workplace == person.workplace }?.revised ?? original
+                let assigned = value - prior
+                guard assigned != 0, (assigned > 0) == (general > 0), abs(assigned) <= abs(general) else { throw Failure.invalid }
+                general -= assigned
+            }
             entries.removeAll { $0.name == person.name && $0.workplace == person.workplace }
             if value != original { entries.append(.init(name: person.name, workplace: person.workplace, original: original, revised: value)) }
         } else {
@@ -67,5 +88,17 @@ nonisolated struct ContractSettlement: Codable, Equatable, Sendable {
         guard next.valid, next.net >= 0 else { throw Failure.invalid }
         return next
     }
-    var net: Decimal { basis + general + entries.reduce(Decimal(0)) { $0 + ($1.revised - $1.original) } }
+    func approved(for people: [ContractGuaranteeRow]) throws -> Self {
+        guard canApprove, current(people) else { throw Failure.stale }
+        let edited = Dictionary(uniqueKeysWithValues: entries.map { ([$0.name,$0.workplace], $0.revised) })
+        let sorted = people.sorted { $0.name.compare($1.name, locale: Locale(identifier: "ar_IQ")) == .orderedAscending }
+        var next = self
+        next.approvedRows = try sorted.map { person in
+            guard let amount = edited[[person.name,person.workplace]] ?? person.original else { throw Failure.invalid }
+            return ApprovedRow(name: person.name, rank: person.rank, amount: amount)
+        }
+        guard next.valid else { throw Failure.invalid }
+        return next
+    }
+    var net: Decimal { namesTotal + general }
 }

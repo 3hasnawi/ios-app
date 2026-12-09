@@ -64,6 +64,17 @@ public static class WorkReports
         return new(A.ReportSheet.HeaderFor(snapshot), [sheet]);
     }
 
+    public static Statement ApprovedContractList(A.BackupSnapshot source,string month)
+    {
+        var saved=ContractSettlement.Read(source.SettingsPlists.GetValueOrDefault(ContractSettlement.Key)).GetValueOrDefault(month);
+        if(saved?.ApprovedRows is not {} people)throw new InvalidDataException("اعتمد القائمة أولاً.");
+        var rows=people.Select((p,i)=>new object?[]{i+1,p.Rank,p.Name,p.Amount}).ToList();
+        var sheet=new Sheet(ContractGuaranteeTitle,ContractGuaranteeTitle+" · "+month,
+            ["ت","الرتبة","الاسم الكامل","مبلغ 17٪"],rows,3,saved.Actual,ShowTotal:false)
+            {CompactWidths=[6,14,46,21]};
+        return new(A.ReportSheet.HeaderFor(source),[sheet]);
+    }
+
     public static Statement Expenses(A.BackupSnapshot snapshot,string month)
     {
         var source=ExpenseSource(snapshot,month);
