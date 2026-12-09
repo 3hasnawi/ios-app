@@ -133,20 +133,23 @@ extension ContractSettlement {
             }
         }
         let labels=["ت","الرتبة","الاسم الكامل","الراتب الاسمي","مبلغ ١٢٪","مبلغ ٥٪","مبلغ ١٧٪"]
-        let widths=[4.0,9,27,14,14,14,14]
+        var widths: [Double]=[Double(max(6,String(people.count).count+3)),8,34,13,11,11,11]
         var numeric=[Int:[Double?]]()
         let rows=people.enumerated().map { index,person in
             let amounts:[Decimal?]=[person.nominal,person.withheld.map { person.amount-$0 },person.withheld,person.amount]
-            numeric[0,default:[]].append(Double(index+1))
             for (offset,value) in amounts.enumerated() {
                 numeric[offset+3,default:[]].append(value.flatMap { Double(NSDecimalNumber(decimal:$0).stringValue) })
             }
-            return [String(index+1),person.rank,person.name]+amounts.map { value in
+            let formatted=amounts.map { value in
                 value?.formatted(.number.precision(.fractionLength(0...38)).locale(AppSettings.locale)) ?? "—"
             }
+            for (offset,text) in formatted.enumerated() {
+                widths[offset+3]=max(widths[offset+3],ceil(Double(text.count)*1.15+2))
+            }
+            return [String(index+1),person.rank,person.name]+formatted
         }
         return ReportSheet(header:header,title:"ضمان العقود 17٪ · "+month,
-            columns:zip(labels,widths).map { .init(title:$0.0,width:$0.1,kind:.text) },
+            columns:labels.indices.map { .init(title:labels[$0],width:widths[$0],kind:$0==0 ? .serial : .text) },
             rows:rows,amounts:Array(repeating:0,count:rows.count),showTotal:false,auditLayout:true,deductionList:true,workbookNumbers:numeric)
     }
     var reviewStatus: String {

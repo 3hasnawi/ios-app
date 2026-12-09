@@ -8,6 +8,7 @@ namespace AnbarPayroll;
 public record Sheet(string Name,string Title,string[] Columns,List<object?[]> Rows,int AmountColumn,decimal Total,bool Annual=false,bool ShowTotal=true,bool Command=false)
 {
     public double[]? CompactWidths {get;init;}
+    public bool ContractRoster {get;init;}
     public bool HighlightLastRow {get;init;}
     public string? ExecutionMonth { get; init; }
 }
@@ -118,6 +119,11 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
             .execution tbody tr:nth-last-child(2){break-after:avoid}
             .execution tbody td:nth-child(2),.execution tbody td:nth-child(3):not(.num){text-align:right}
             """);
+        if(Sheets.Any(s=>s.ContractRoster))b.Append("""
+            .contract-roster{table-layout:auto}
+            .contract-roster tbody td{font-size:10.5pt;padding:1pt 2pt}
+            .contract-roster tbody td:first-child{white-space:nowrap;direction:ltr}
+            """);
         if(GroupBookTitle!=null)b.Append("section{break-after:auto;margin-bottom:8pt}.agency tbody tr:nth-last-child(2){break-after:avoid}");
         if(FitDeductionRows)b.Append("@media print{.compact-deductions .agency tbody tr:not(.sum) td{height:18pt;padding-block:1pt}}");
         if(Sheets.Any(s=>s.Name==AccountZeroForm.Name))
@@ -137,7 +143,7 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
                 foreach(var width in widths)b.Append(FormattableString.Invariant($"<col style='width:{width:0.###}%'>"));
                 b.Append("</colgroup>");
             }else if(s.CompactWidths is {} compactWidths){
-                b.Append("<table class='execution'><colgroup>");
+                b.Append(s.ContractRoster?"<table class='execution contract-roster'><colgroup>":"<table class='execution'><colgroup>");
                 foreach(var width in compactWidths)b.Append(FormattableString.Invariant($"<col style='width:{100*width/compactWidths.Sum():0.##}%'>"));
                 b.Append("</colgroup>");
             }else if(s.Name==AccountZeroForm.Name && s.Columns.SequenceEqual(AccountZeroForm.Fields)){
@@ -323,6 +329,12 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
                 var grid=w.Range(head,1,row,width);
                 grid.Style.Border.InsideBorderColor=grid.Style.Border.OutsideBorderColor=XLColor.FromHtml("#4A6259");
                 for(int c=0;c<width;c++)w.Column(c+1).Width=compactWidths[c];
+                if(s.ContractRoster && row>head){
+                    w.Range(head+1,1,row,width).Style.Font.FontSize=10.5;
+                    var serials=w.Range(head+1,1,row,1);
+                    serials.Style.Alignment.WrapText=false;
+                    serials.Style.Alignment.Horizontal=XLAlignmentHorizontalValues.Center;
+                }
                 for(int r=head+1;r<=row;r++){
                     if((r-head)%2==0)w.Range(r,1,r,width).Style.Fill.BackgroundColor=XLColor.FromHtml("#F6F8F7");
                     var values=s.Rows[r-head-1];

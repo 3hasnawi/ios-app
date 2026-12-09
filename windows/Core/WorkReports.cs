@@ -131,9 +131,15 @@ public static class WorkReports
             }).ToList();
         }
         var rows=people.Select((p,i)=>new object?[]{i+1,p.Rank,p.Name,(object?)p.Nominal??"—",(object?)(p.Amount-p.Withheld)??"—",(object?)p.Withheld??"—",p.Amount}).ToList();
+        int serialDigits=people.Count.ToString(System.Globalization.CultureInfo.InvariantCulture).Length;
+        double[] widths=[Math.Max(6,serialDigits+3),8,34,13,11,11,11];
+        foreach(var row in rows)
+            for(int c=3;c<widths.Length;c++)
+                if(row[c] is decimal amount)
+                    widths[c]=Math.Max(widths[c],Math.Ceiling(Arabic.Money(amount).Length*1.15+2));
         var sheet=new Sheet(ContractGuaranteeTitle,ContractGuaranteeTitle+" · "+month,
             ["ت","الرتبة","الاسم الكامل","الراتب الاسمي","مبلغ ١٢٪","مبلغ ٥٪","مبلغ ١٧٪"],rows,6,saved.Actual,ShowTotal:false)
-            {CompactWidths=[4,9,27,14,14,14,14]};
+            {CompactWidths=widths,ContractRoster=true};
         return new(A.ReportSheet.HeaderFor(source),[sheet]);
     }
 
