@@ -63,7 +63,7 @@ targets:
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         UIBackgroundModes: [processing]
-        BGTaskSchedulerPermittedIdentifiers: [com.example.SalaryApp.periodicBackup, com.example.SalaryApp.oneDriveRefresh, "$(PRODUCT_BUNDLE_IDENTIFIER).wifi.*"]
+        BGTaskSchedulerPermittedIdentifiers: [com.example.SalaryApp.periodicBackup, com.example.SalaryApp.oneDriveRefresh, "$(PRODUCT_BUNDLE_IDENTIFIER).wifi.*", "$(PRODUCT_BUNDLE_IDENTIFIER).local.*"]
     settings:
       base:
         ENABLE_USER_SCRIPT_SANDBOXING: NO

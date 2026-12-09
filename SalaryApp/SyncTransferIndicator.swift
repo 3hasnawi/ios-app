@@ -1,80 +1,54 @@
 import SwiftUI
-import UIKit
 
-/// نرسم المؤشر فوق شريط العنوان الظاهر حتى تبقى أزرار التنقل وعنوان الصفحة في مواضعها.
+/// Keep the transfer control above the current tab or sheet as the user navigates.
 struct SyncTransferIndicator: UIViewRepresentable {
+    let symbol: String
+    let title: String
+    let fraction: Double?
+    let open: () -> Void
+
     func makeUIView(context: Context) -> Anchor { Anchor() }
-    func updateUIView(_ view: Anchor, context: Context) { view.updateIndicator() }
-    static func dismantleUIView(_ view: Anchor, coordinator: ()) { view.stop() }
+    func updateUIView(_ view: Anchor, context: Context) {
+        view.update(symbol: symbol, title: title, fraction: fraction, open: open)
+    }
+    static func dismantleUIView(_ view: Anchor, coordinator: ()) { view.button.removeFromSuperview() }
 
     final class Anchor: UIView {
-        private let symbol = UIImageView(image: UIImage(systemName: "arrow.triangle.2.circlepath",
-                                                         withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)))
-        private var timer: Timer?
+        fileprivate let button = UIButton(type: .system)
+        private var open: (() -> Void)?
+        private var constraints: [NSLayoutConstraint] = []
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            stop()
-            guard window != nil else { return }
-            isUserInteractionEnabled = false
-            symbol.contentMode = .scaleAspectFit
-            symbol.isUserInteractionEnabled = false
-            symbol.isAccessibilityElement = true
-            symbol.accessibilityLabel = tr("جارٍ نقل بيانات المزامنة", "Transferring sync data")
-            updateIndicator()
-            // يتغير شريط العنوان عند التنقل أو فتح نافذة أثناء نقل دفعة طويلة.
-            let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.updateIndicator() }
-            }
-            self.timer = timer
-            RunLoop.main.add(timer, forMode: .common)
+            NSLayoutConstraint.deactivate(constraints)
+            button.removeFromSuperview()
+            guard let window else { return }
+            button.translatesAutoresizingMaskIntoConstraints = false
+            window.addSubview(button)
+            button.addTarget(self, action: #selector(tapped), for: .touchUpInside)
+            constraints = [
+                button.trailingAnchor.constraint(equalTo: window.safeAreaLayoutGuide.trailingAnchor, constant: -12),
+                button.bottomAnchor.constraint(equalTo: window.safeAreaLayoutGuide.bottomAnchor, constant: -62),
+                button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+                button.widthAnchor.constraint(greaterThanOrEqualToConstant: 44)
+            ]
+            NSLayoutConstraint.activate(constraints)
         }
 
-        func stop() {
-            timer?.invalidate()
-            timer = nil
-            symbol.layer.removeAllAnimations()
-            symbol.removeFromSuperview()
-        }
+        @objc private func tapped() { open?() }
 
-        private func visibleBar(in controller: UIViewController) -> UINavigationBar? {
-            guard let view = controller.viewIfLoaded, view.window === window, !view.isHidden else { return nil }
-            if let modal = controller.presentedViewController, !modal.isBeingDismissed {
-                return visibleBar(in: modal)
-            }
-            if let tabs = controller as? UITabBarController, let selected = tabs.selectedViewController {
-                return visibleBar(in: selected)
-            }
-            if let nav = controller as? UINavigationController {
-                if let child = nav.visibleViewController, let inner = visibleBar(in: child) { return inner }
-                return nav.isNavigationBarHidden || nav.navigationBar.isHidden ? nil : nav.navigationBar
-            }
-            for child in controller.children.reversed() {
-                if let bar = visibleBar(in: child) { return bar }
-            }
-            return nil
-        }
-
-        func updateIndicator() {
-            guard let window, window.windowScene?.activationState == .foregroundActive,
-                  let root = window.rootViewController, let bar = visibleBar(in: root),
-                  bar.bounds.height >= 28 else {
-                symbol.removeFromSuperview()
-                return
-            }
-            if symbol.superview !== bar { bar.addSubview(symbol) }
-            let state = DriveTransfer.shared.state
-            let color: UIColor = state.stage == .done ? .systemGreen : state.stage == .failed ? .systemRed : .secondaryLabel
-            symbol.image = UIImage(systemName: state.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .semibold))
-            symbol.tintColor = color
-            symbol.layer.borderColor = color.cgColor
-            symbol.layer.borderWidth = 1
-            let side: CGFloat = 16
-            symbol.bounds = CGRect(x: 0, y: 0, width: side, height: side)
-            symbol.layer.cornerRadius = side / 2
-            symbol.center = CGPoint(x: bar.bounds.midX, y: bar.bounds.maxY - side / 2)
-            symbol.accessibilityLabel = DriveTransfer.shared.title
-            symbol.accessibilityValue = state.stage.label(english: AppSettings.isEnglish)
+        func update(symbol: String, title: String, fraction: Double?, open: @escaping () -> Void) {
+            var config = UIButton.Configuration.tinted()
+            config.cornerStyle = .capsule
+            config.background.backgroundColor = .secondarySystemBackground
+            config.image = UIImage(systemName: symbol)
+            config.imagePadding = 4
+            config.title = fraction.map { Num.digits("\(Int(($0 * 100).rounded()))%") }
+            button.configuration = config
+            button.accessibilityLabel = title
+            button.accessibilityValue = config.title
+            self.open = open
+            window?.bringSubviewToFront(button)
         }
     }
 }

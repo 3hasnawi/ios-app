@@ -17,9 +17,27 @@ struct SalaryApp: App {
         // النسخ من «الملفات» يدوي. تُلغى مهام النسخ المجدولة من الإصدارات السابقة.
         DriveTransfer.shared.registerRefresh()
         WiFiTransfer.shared.register()
+        LocalBackupWork.shared.register()
         BackupBackground.register()
         BackupBackground.schedule()
         AuditNotifications.registerDefaults()
+    }
+
+    private var wifi: WiFiTransfer { .shared }
+    private var local: LocalBackupWork { .shared }
+
+    @ViewBuilder private var transferIndicator: some View {
+        if local.active {
+            SyncTransferIndicator(symbol: local.stage == .restoring ? "arrow.counterclockwise" : "doc.zipper",
+                                  title: local.title, fraction: local.fraction) { drive.detailPresented = true }
+        } else if wifi.active {
+            SyncTransferIndicator(symbol: wifi.uploading ? "arrow.up" : "arrow.down",
+                                  title: wifi.status, fraction: wifi.fraction) { drive.detailPresented = true }
+        } else if drive.visible {
+            SyncTransferIndicator(symbol: drive.state.symbol, title: drive.title, fraction: drive.state.fraction) { drive.detailPresented = true }
+        } else if wifi.pending || wifi.failed {
+            SyncTransferIndicator(symbol: "exclamationmark.circle", title: wifi.pending ? tr("مراجعة النسخة المستلمة", "Review received backup") : wifi.status, fraction: nil) { drive.detailPresented = true }
+        }
     }
 
     var body: some Scene {
@@ -27,8 +45,8 @@ struct SalaryApp: App {
             AppLockGate {
                 DatabaseLaunchView()
                     .background {
-                        if drive.visible, scenePhase == .active, !AppLock.shared.isLocked, !AppLock.shared.pendingForegroundCheck {
-                            SyncTransferIndicator().frame(width: 0, height: 0)
+                        if scenePhase == .active, !AppLock.shared.isLocked, !AppLock.shared.pendingForegroundCheck {
+                            transferIndicator.frame(width: 0, height: 0)
                         }
                     }
                     .onOpenURL { url in
@@ -37,8 +55,17 @@ struct SalaryApp: App {
                     .sheet(isPresented: $drive.detailPresented) {
                         NavigationStack {
                             List {
-                                if drive.visible { DriveTransferStatus() }
-                                else { Text(WorkspaceSync.shared.status) }
+                                if local.active {
+                                    Label(local.title, systemImage: "doc.zipper")
+                                    ProgressView(value: local.fraction)
+                                } else if drive.visible && !wifi.active {
+                                    DriveTransferStatus()
+                                } else if wifi.active || wifi.pending || wifi.failed {
+                                    WiFiBackupView(operation: nil, autoScan: false)
+                                    if wifi.failed && !wifi.pending {
+                                        Button(tr("إغلاق التنبيه", "Dismiss notice")) { wifi.dismissFailure(); drive.detailPresented = false }
+                                    }
+                                } else { Text(tr("لا توجد عملية نقل جارية", "No active transfer")) }
                             }
                             .navigationTitle(tr("نقل البيانات", "Data transfer"))
                             .navigationBarTitleDisplayMode(.inline)

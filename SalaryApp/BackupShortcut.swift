@@ -29,6 +29,11 @@ final class BackupShortcutSceneDelegate: NSObject, UIWindowSceneDelegate, Observ
         completionHandler(handled)
     }
 
+    func dismissScanner() {
+        scanner?.presentingViewController?.dismiss(animated: true)
+        scanner = nil
+    }
+
     func openScanner<V: View>(content: V) async {
         let target = request
         guard target != scan, let scene else { return }
@@ -83,6 +88,9 @@ private struct BackupShortcutScreen: View {
     var body: some View {
         NavigationStack {
             WiFiBackupView(operation: nil, scanRequest: shortcut.scan, hostingPhase: shortcut.phase)
+                .onChange(of: WiFiTransfer.shared.active) { _, active in
+                    if active { shortcut.dismissScanner() }
+                }
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {

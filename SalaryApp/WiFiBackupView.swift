@@ -83,6 +83,9 @@ final class WiFiTransfer {
     private(set) var status = ""
     private(set) var fraction: Double?
     private(set) var limitedBackgroundTime = false
+    private let fallback = BackupFallbackActivity()
+    private(set) var failed = false
+    private(set) var uploading = false
     private var registered = false
     @ObservationIgnored private var grace = UIBackgroundTaskIdentifier.invalid
     private var stageTitle = ""
@@ -124,6 +127,8 @@ final class WiFiTransfer {
         do {
             try store.authorizeWiFi(id)
             let stamp = store.workSyncStamp
+            failed = false
+            uploading = send
             active = true
             job = id
             stageTitle = send ? tr("إرسال نسخة عبر الواي فاي", "Wi-Fi backup upload") : tr("استيراد نسخة عبر الواي فاي", "Wi-Fi backup restore")
@@ -141,6 +146,7 @@ final class WiFiTransfer {
             if registered, (try? BGTaskScheduler.shared.submit(request)) != nil { return }
             execute = nil
             limitedBackgroundTime = true
+            fallback.start(upload: send)
             grace = UIApplication.shared.beginBackgroundTask(withName: "Wi-Fi backup") {
                 Task { @MainActor in self.expire(id) }
             }
@@ -165,6 +171,7 @@ final class WiFiTransfer {
         guard job == id else { return }
         store.endWiFi(id)
         worker?.cancel()
+        fallback.update(.failed, fraction: nil)
         status = tr("توقفت العملية. يمكنك المحاولة مجددًا.", "Transfer stopped. You can retry.")
         systemTask?.setTaskCompleted(success: false)
         systemTask = nil
@@ -174,6 +181,14 @@ final class WiFiTransfer {
     private func report(_ text: String, fraction: Double?, overall: Double) {
         status = text
         self.fraction = fraction
+        switch phase {
+        case .preparing: fallback.update(.preparing, fraction: fraction)
+        case .upload: fallback.update(.uploading, fraction: fraction)
+        case .download: fallback.update(.downloading, fraction: fraction)
+        case .checking: fallback.update(.checking, fraction: fraction)
+        case .restoring: fallback.update(.restoring, fraction: fraction)
+        default: break
+        }
         guard let task = systemTask else { return }
         if task.subtitle != text { task.updateTitle(stageTitle, subtitle: text) }
         task.progress.completedUnitCount = max(task.progress.completedUnitCount, Int64(overall * 1000))
@@ -228,6 +243,8 @@ final class WiFiTransfer {
             systemTask?.expirationHandler = nil
             systemTask?.setTaskCompleted(success: success)
             systemTask = nil
+            fallback.update(success ? .done : .failed, fraction: nil)
+            failed = !success
             endGrace()
             limitedBackgroundTime = false
             store.endWiFi(id)
@@ -303,9 +320,11 @@ final class WiFiTransfer {
             .compactMap { $0 }.joined(separator: " · ") + "\n"
     }
 
+    func dismissFailure() { failed = false }
+
     func discard() {
         guard !active else { return }
-        do { try FileManager.default.removeItem(at: received); pending = false; status = "" }
+        do { try FileManager.default.removeItem(at: received); pending = false; failed = false; status = "" }
         catch { status = error.localizedDescription }
     }
 }
@@ -314,6 +333,8 @@ struct WiFiBackupView: View {
     let operation: BackupOperation?
     var scanRequest = 0
     var hostingPhase: ScenePhase? = nil
+    var autoScan = true
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var transfer = WiFiTransfer.shared
     @State private var camera = false
@@ -354,7 +375,10 @@ struct WiFiBackupView: View {
         }
         .padding().navigationTitle(tr("عبر الواي فاي", "Via Wi-Fi"))
         .task(id: scanRequest) {
-            if !transfer.active && !transfer.pending { await enableCamera() }
+            if autoScan && !transfer.active && !transfer.pending { await enableCamera() }
+        }
+        .onChange(of: transfer.active) { _, active in
+            if active && hostingPhase == nil { dismiss() }
         }
         .alert(tr("استلام النسخة واستيرادها؟", "Receive and restore backup?"), isPresented: $confirming) {
             Button(tr("استيراد", "Restore"), role: .destructive) { transfer.start(code: invite, send: false); invite = nil }

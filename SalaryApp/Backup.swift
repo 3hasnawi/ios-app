@@ -783,19 +783,30 @@ final class BackupManager {
 
     /// تصدير نسخة مستقلة يفتح نافذة «حفظ» التي يختار منها المستخدم المكان.
     func chooseLocation() {
-        guard !isWorking else { return }
         guard !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting else {
             message = tr("انتظر انتهاء الاستيراد قبل إنشاء نسخة احتياطية.", "Wait for the import to finish before creating a backup.")
             return
         }
+        guard workSyncAvailable, !WorkspaceSync.shared.busy else { return }
         isWorking = true
         let changeWatermark = Self.backupChangeDate
         Task {
             defer { isWorking = false; version += 1 }
             do {
-                let (url, _) = try await makeBackup(title: tr("تجهيز النسخة", "Preparing backup"))
+                let work = LocalBackupWork.shared
+                work.begin(.preparing)
+                let preparing = Task { try await makeBackup(title: work.title, forCloudTransfer: true, transferProgress: work.sink()) }
+                work.cancelWork = { preparing.cancel() }
+                let url: URL
+                do {
+                    let result = try await preparing.value
+                    url = result.0
+                    do { try work.check() } catch { BackupFormat.removeExport(url); throw error }
+                    work.finish(success: true)
+                } catch { work.finish(success: false); throw error }
                 defer { BackupFormat.removeExport(url) }
                 let sizes = try await Task.detached { try BackupSizes.read(url) }.value
+                while FilePicker.topController() == nil { try await Task.sleep(for: .milliseconds(250)) }
                 await FilePicker.waitUntilSettled()
                 guard let saved = await FilePicker.exportFile(url) else { return }
                 let defaults = UserDefaults.standard
@@ -1133,17 +1144,24 @@ final class BackupManager {
         guard !isWorking, pendingRestore == nil else { return }
         FilePicker.present(types: [.zip], multiple: false) { [weak self] urls in
             guard let self, let url = urls.first, !self.isWorking, self.pendingRestore == nil else { return }
-            self.isWorking = true
-            Task {
-                defer { self.isWorking = false }
-                await self.openPickedBackup(url)
-            }
+            Task { await self.openPickedBackup(url) }
         }
     }
 
     func openPickedBackup(_ url: URL) async {
         defer { ImportCenter.removeCopy(url) }
-        await open(url)
+        guard workSyncAvailable, !WorkspaceSync.shared.busy else {
+            message = tr("انتظر انتهاء العملية الجارية ثم اختر النسخة.", "Wait for the current operation, then select the backup.")
+            return
+        }
+        isWorking = true
+        let work = LocalBackupWork.shared
+        work.begin(.checking)
+        let inspection = Task { await open(url) }
+        work.cancelWork = { inspection.cancel() }
+        await inspection.value
+        work.finish(success: pendingRestore != nil)
+        isWorking = false
     }
 
     /// قد يُرفع الملف بعد فحصه؛ الجهة التي جهّزته تتولى تنظيفه.
@@ -1232,6 +1250,7 @@ final class BackupManager {
                 throw BackupError.notBackup
             }
             await FilePicker.waitUntilSettled()
+            try Task.checkCancellation()
             pendingRestore = (folder, manifest, bank)
             handedOff = true
         } catch {
@@ -1239,7 +1258,6 @@ final class BackupManager {
         }
     }
 
-    private(set) var stagingDriveRestore = false
     private var restoreSourceStamp: String?
     private var syncTransaction: String?
     private var syncCompletion: CheckedContinuation<String, Error>?
@@ -1325,69 +1343,64 @@ final class BackupManager {
         RefundDraft.shared.flushAmount()
         pendingRestore = nil
         isWorking = true
-        stagingDriveRestore = syncTransaction != nil || wifiInstallSession != nil
-        SharedModel.health.restoring = !stagingDriveRestore
+        let local = syncCompletion == nil
+        let work = LocalBackupWork.shared
+        if local {
+            restoreSourceStamp = workSyncStamp
+            work.begin(.restoring)
+        }
         Task {
-            defer { isWorking = false; stagingDriveRestore = false; restoreSourceStamp = nil; SharedModel.health.restoring = false; version += 1; try? FileManager.default.removeItem(at: pending.folder) }
-            let progress = ImportProgress.shared
-            if syncCompletion == nil { await WorkspaceSync.shared.rememberPoint("import") }
+            defer { isWorking = false; restoreSourceStamp = nil; SharedModel.health.restoring = false; version += 1; try? FileManager.default.removeItem(at: pending.folder) }
+            if local { await WorkspaceSync.shared.rememberPoint("import") }
             let sink: ProgressSink
-            let silent = stagingDriveRestore
             if let wifiInstallProgress {
                 sink = wifiInstallProgress
-            } else if silent, let transaction = syncTransaction {
+            } else if let transaction = syncTransaction {
                 sink = ProgressSink(start: 0, end: 1, detail: "") { fraction in
                     DriveTransfer.shared.updateRestore(fraction, transaction: transaction)
                 }
             } else {
-                progress.begin(tr("استرجاع النسخة", "Restoring backup"))
-                sink = progress.sink(0, 1, tr("استبدال البيانات", "Replacing data"))
+                sink = work.sink()
             }
             let container = SharedModel.container
             do {
                 let settings: [String: Data]
-                var replacement: (id: UUID, container: ModelContainer)?
-                if silent {
-                    let id = UUID()
-                    let storeURL = SharedModel.driveStoreURL(id)
-                    let staging = pending.folder.appendingPathComponent("installation-" + id.uuidString, isDirectory: true)
-                    let candidate: ModelContainer
-                    do {
-                        let preparation = Task.detached(priority: .utility) {
-                            try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
-                            let candidate = try SharedModel.makeDriveStore(at: storeURL)
-                            let settings = try await BackupActor(modelContainer: candidate).restore(
-                                from: pending.folder, progress: sink, staging: staging)
-                            return (candidate, settings)
-                        }
-                        if wifiInstallSession != nil { cancelWiFiStaging = { preparation.cancel() } }
-                        defer { cancelWiFiStaging = nil }
-                        let result = try await preparation.value
-                        candidate = result.0
-                        settings = result.1
-                        guard restoreSourceStamp == workSyncStamp, !container.mainContext.hasChanges,
-                              !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting,
-                              (wifiInstallSession.map { $0 == wifiSession } ?? (!AppLock.shared.isLocked && !AppLock.shared.pendingForegroundCheck)) else { throw BackupError.sourceChanged }
-                        // تبقى القاعدة الحالية صالحة للقراءة حتى تجهيز آخر سجل وملف.
-                        stagingDriveRestore = false
-                        SharedModel.health.restoring = true
-                        guard let oldStore = container.configurations.first?.url else { throw BackupError.folderUnavailable }
-                        let stagedRefunds = staging.appendingPathComponent("refunds")
-                        let hasRefunds = FileManager.default.fileExists(atPath: stagedRefunds.path)
-                        let accounts = try Data(contentsOf: staging.appendingPathComponent("accounts"))
-                        try RestoreSafety.prepareSwitch(store: oldStore, includeRefunds: hasRefunds)
-                        _ = try OfficialBookFiles.installPrepared(staging.appendingPathComponent("books"))
-                        if hasRefunds { try RefundBackup.install(stagedRefunds, at: RefundStorage.local.root) }
-                        ExecutionAccountStore.saveEncoded(accounts)
-                        replacement = (id, candidate)
-                    } catch {
-                        try? FileManager.default.removeItem(at: storeURL.deletingLastPathComponent())
-                        throw error
+                let id = UUID()
+                let storeURL = SharedModel.driveStoreURL(id)
+                let staging = pending.folder.appendingPathComponent("installation-" + id.uuidString, isDirectory: true)
+                let candidate: ModelContainer
+                do {
+                    if local { try work.check() }
+                    let preparation = Task.detached(priority: .utility) {
+                        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+                        let candidate = try SharedModel.makeDriveStore(at: storeURL)
+                        let settings = try await BackupActor(modelContainer: candidate).restore(
+                            from: pending.folder, progress: sink, staging: staging)
+                        return (candidate, settings)
                     }
-                } else {
-                    settings = try await Task.detached(priority: .userInitiated) {
-                        try await BackupActor(modelContainer: container).restore(from: pending.folder, progress: sink, recoverable: true)
-                    }.value
+                    if local { work.cancelWork = { preparation.cancel() } }
+                    if wifiInstallSession != nil { cancelWiFiStaging = { preparation.cancel() } }
+                    defer { cancelWiFiStaging = nil }
+                    let result = try await preparation.value
+                    if local { try work.check() }
+                    candidate = result.0
+                    settings = result.1
+                    guard restoreSourceStamp == workSyncStamp, !container.mainContext.hasChanges,
+                          !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting,
+                          (local || (wifiInstallSession.map { $0 == wifiSession } ?? (!AppLock.shared.isLocked && !AppLock.shared.pendingForegroundCheck))) else { throw BackupError.sourceChanged }
+                    // تبقى القاعدة الحالية صالحة للقراءة حتى تجهيز آخر سجل وملف.
+                    SharedModel.health.restoring = true
+                    guard let oldStore = container.configurations.first?.url else { throw BackupError.folderUnavailable }
+                    let stagedRefunds = staging.appendingPathComponent("refunds")
+                    let hasRefunds = FileManager.default.fileExists(atPath: stagedRefunds.path)
+                    let accounts = try Data(contentsOf: staging.appendingPathComponent("accounts"))
+                    try RestoreSafety.prepareSwitch(store: oldStore, includeRefunds: hasRefunds)
+                    _ = try OfficialBookFiles.installPrepared(staging.appendingPathComponent("books"))
+                    if hasRefunds { try RefundBackup.install(stagedRefunds, at: RefundStorage.local.root) }
+                    ExecutionAccountStore.saveEncoded(accounts)
+                } catch {
+                    try? FileManager.default.removeItem(at: storeURL.deletingLastPathComponent())
+                    throw error
                 }
                 BankStatementCache.shared.invalidate()
                 restoredSettingValues = settings.reduce(into: [:]) { result, item in
@@ -1404,9 +1417,7 @@ final class BackupManager {
                 }
                 try BackupFormat.installSettings(settings)
                 if pending.manifest.refundBatchCount != nil { RefundDraft.shared.reloadAfterRestore() }
-                if let replacement {
-                    SharedModel.selectDriveStore(replacement.container, id: replacement.id)
-                }
+                SharedModel.selectDriveStore(candidate, id: id)
                 var installedStamp: String?
                 if let syncTransaction {
                     UserDefaults.standard.set(UUID().uuidString, forKey: "oneDriveRestoredRevision")
@@ -1416,21 +1427,18 @@ final class BackupManager {
                     installedStamp = stamp
                 }
                 try RestoreSafety.finish()
+                if local { work.finish(success: true) }
                 for key in ["homeStatsCache", "homeOverviewCache", "homeAuditCache"] { UserDefaults.standard.removeObject(forKey: key) }
                 rememberTransfer(from: pending.folder, imported: true)
                 Self.rememberSafetyManifest(pending.manifest)
                 integrityWarning = false
-                if silent {
-                    stagingDriveRestore = true
-                    SharedModel.health.restoring = false
-                }
+                SharedModel.health.restoring = false
                 await StaffImportState.shared.refreshStoredCount()
                 await SearchIndex.shared.invalidate()
                 await SmartGroupCatalog.shared.invalidate()
                 await AuditResults.shared.invalidate()
                 OfficialBookStore.shared.reload()
                 StaffImportState.shared.version += 1
-                if !silent { progress.end() }
                 if installedStamp == nil { UserDefaults.standard.set(UUID().uuidString, forKey: "oneDriveRestoredRevision") }
                 if let continuation = syncCompletion {
                     syncCompletion = nil
@@ -1445,7 +1453,7 @@ final class BackupManager {
             } catch {
                 if RestoreSafety.pending { SharedModel.health.restartRequired = true }
                 BankStatementCache.shared.invalidate()
-                if !silent { progress.end() }
+                if local { work.finish(success: false) }
                 if let continuation = syncCompletion {
                     syncCompletion = nil
                     syncTransaction = nil
@@ -1714,8 +1722,7 @@ struct BackupView: View {
                 backupMenu(.upload)
                 backupMenu(.restore)
             }
-            .disabled(manager.isWorking || manager.pendingRestore != nil || WorkspaceSync.shared.busy)
-            if DriveTransfer.shared.visible { DriveTransferStatus() }
+            .disabled(manager.isWorking || manager.pendingRestore != nil || WorkspaceSync.shared.busy || WiFiTransfer.shared.active)
             archiveDetails
         }
         .task { await manager.measureExistingDataIfNeeded() }

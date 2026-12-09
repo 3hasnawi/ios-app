@@ -89,6 +89,7 @@ final class WorkspaceSync {
 
 struct OneDriveBackupView: View {
     let operation: BackupOperation
+    @Environment(\.dismiss) private var dismiss
     @State private var sync = WorkspaceSync.shared
     @State private var selection: WorkspacePoint?
     @State private var confirmImport = false
@@ -125,6 +126,7 @@ struct OneDriveBackupView: View {
                 Button(tr("إعادة ربط الحساب", "Reconnect account")) { Task { await start(reconnect: true) } }
             }
         }
+        .onChange(of: DriveTransfer.shared.hasJob) { _, running in if running { dismiss() } }
         .navigationTitle(operation.title + " · OneDrive")
         .task {
             guard !started else { return }

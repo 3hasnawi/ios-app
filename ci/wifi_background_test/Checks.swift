@@ -84,6 +84,7 @@ final class BGContinuedProcessingTaskRequest {
     var launch: ((BGTask) -> Void)?
     var reject = false
     func register(forTaskWithIdentifier id: String, using queue: DispatchQueue?, launchHandler: @escaping (BGTask) -> Void) -> Bool { launch = launchHandler; return true }
+    func cancel(taskRequestWithIdentifier id: String) {}
     func submit(_ request: BGContinuedProcessingTaskRequest) throws { if reject { throw CocoaError(.featureUnsupported) } }
 }
 @MainActor struct WiFiConnection {
@@ -96,6 +97,19 @@ final class BGContinuedProcessingTaskRequest {
         if send { precondition(FileManager.default.fileExists(atPath: file.path)) }
         else { try Data("backup".utf8).write(to: file) }
     }
+}
+
+enum AppSettings { static let isEnglish = true }
+protocol ActivityAttributes { associatedtype ContentState: Codable, Hashable }
+struct ActivityContent<State> { let state: State; let staleDate: Date? }
+struct ActivityAuthorizationInfo { let areActivitiesEnabled = true }
+enum ActivityUIDismissalPolicy { case after(Date) }
+@MainActor final class Activity<A: ActivityAttributes> {
+    static func request(attributes: A, content: ActivityContent<A.ContentState>, pushType: String?) throws -> Activity<A> {
+        Activity<A>()
+    }
+    func end(_ content: ActivityContent<A.ContentState>, dismissalPolicy: ActivityUIDismissalPolicy) async {}
+    func update(_ content: ActivityContent<A.ContentState>) async {}
 }
 
 @main struct Checks {
@@ -169,6 +183,32 @@ final class BGContinuedProcessingTaskRequest {
         WiFiConnection.proceed = true
         try await wait { !flow.active }
         precondition(manager.remembered == 2 && !flow.limitedBackgroundTime)
+        precondition(TransferActivityState.ContentState(stage: .uploading, bytes: 12, total: 24).fraction == 0.5)
+        precondition(TransferActivityState.ContentState(stage: .checking, restoreFraction: 0.75).fraction == 0.75)
+        let local = LocalBackupWork.shared
+        local.register()
+        BGTaskScheduler.shared.reject = false
+        local.begin(.restoring)
+        let task = BGContinuedProcessingTask()
+        BGTaskScheduler.shared.launch!(task)
+        let previous = local.sink()
+        previous.update(0.42)
+        precondition(local.active && task.progress.completedUnitCount == 420)
+        var cancelledWork = false
+        local.cancelWork = { cancelledWork = true }
+        task.expirationHandler?()
+        try await wait { cancelledWork }
+        do { try local.check(); preconditionFailure("expired restore accepted") } catch is CancellationError {}
+        local.finish(success: false)
+        precondition(!local.active && task.outcomes == [false])
+        local.begin(.preparing)
+        previous.update(0.99)
+        precondition(local.fraction == nil)
+        let second = BGContinuedProcessingTask()
+        BGTaskScheduler.shared.launch!(second)
+        local.finish(success: true)
+        precondition(second.outcomes == [true] && second.progress.completedUnitCount == 1000)
+        print("PASS local progress, stale callback isolation, expiration before activation and successful completion")
         print("PASS background Wi-Fi progress, bidirectional transfer, staged import, changed-data review after reopening, device unlock, limited time and expiration")
     }
 }
