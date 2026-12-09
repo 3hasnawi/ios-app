@@ -88,17 +88,47 @@ extension BankStatementSummary {
 }
 
 extension ContractSettlement {
-    func approvedSheet(header: String, month: String) throws -> ReportSheet {
-        guard valid, let approvedRows else { throw Failure.invalid }
-        let labels = ["ت", "الرتبة", "الاسم الكامل", "مبلغ 17٪"]
-        let widths = [6.0,14,46,21]
-        let rows = approvedRows.enumerated().map { index, row in
-            [String(index+1),row.rank,row.name,row.amount.formatted(.number.precision(.fractionLength(0...8)).locale(AppSettings.locale))]
+    func approvedSheet(header:String,month:String,payroll:[ContractArchive.Row]?=nil) throws -> ReportSheet {
+        guard valid,var people=approvedRows else { throw Failure.invalid }
+        if people.contains(where:{ $0.withheld==nil }),let payroll {
+            let roster=payroll.map { ContractGuaranteeRow(name:$0.name,rank:$0.rank,nominal:nil,withheld:nil,
+                workplace:$0.workplace,importedNominal:$0.nominal,importedWithheld:$0.withheld) }
+            var draft=self
+            draft.approvedRows=nil
+            if draft.current(roster),let rebuilt=try draft.approved(for:roster).approvedRows {
+                struct Key:Hashable { let name:String;let rank:String;let amount:Decimal }
+                func key(_ row:ApprovedRow)->Key { .init(name:row.name,rank:row.rank,amount:row.amount) }
+                let candidates=Dictionary(grouping:rebuilt,by:key)
+                let groups=Dictionary(grouping:people,by:key)
+                if groups.allSatisfy({ candidates[$0.key]?.count==$0.value.count }) {
+                    let known=candidates.compactMapValues { matches -> Decimal? in
+                        let amounts=Set(matches.compactMap(\.withheld))
+                        return amounts.count==1 ? amounts.first : nil
+                    }
+                    people=people.map { row in
+                        var result=row
+                        result.withheld=row.withheld ?? known[key(row)]
+                        return result
+                    }
+                }
+            }
+        }
+        let labels=["ت","الرتبة","الاسم الكامل","مبلغ ١٢٪","مبلغ ٥٪","مبلغ ١٧٪"]
+        let widths=[6.0,11,30,16,16,17]
+        var numeric=[Int:[Double?]]()
+        let rows=people.enumerated().map { index,person in
+            let amounts:[Decimal?]=[person.withheld.map { person.amount-$0 },person.withheld,person.amount]
+            numeric[0,default:[]].append(Double(index+1))
+            for (offset,value) in amounts.enumerated() {
+                numeric[offset+3,default:[]].append(value.flatMap { Double(NSDecimalNumber(decimal:$0).stringValue) })
+            }
+            return [String(index+1),person.rank,person.name]+amounts.map { value in
+                value?.formatted(.number.precision(.fractionLength(0...38)).locale(AppSettings.locale)) ?? "—"
+            }
         }
         return ReportSheet(header:header,title:"ضمان العقود 17٪ · "+month,
             columns:zip(labels,widths).map { .init(title:$0.0,width:$0.1,kind:.text) },
-            rows:rows,amounts:Array(repeating:0,count:rows.count),showTotal:false,auditLayout:true,deductionList:true,
-            workbookNumbers:[0:rows.indices.map { Double($0+1) },3:approvedRows.map { Double(NSDecimalNumber(decimal:$0.amount).stringValue) }])
+            rows:rows,amounts:Array(repeating:0,count:rows.count),showTotal:false,auditLayout:true,deductionList:true,workbookNumbers:numeric)
     }
     var reviewStatus: String {
         if approvedRows != nil { return "معتمد" }
@@ -373,11 +403,16 @@ struct ContractGuaranteeView: View {
             for (name,record) in records where ContractBankMonth.usesBank(name) {
                 let bank=try await ContractEditorRequest.summary(name)
                 let link=try ContractBankMonth.resolve(bank,amounts:amounts,previous:record)
-                guard link.record?.approvedRows==record.approvedRows else { throw ContractSettlement.Failure.stale }
+                guard let current=link.record?.approvedRows,let stored=record.approvedRows,current.count==stored.count,
+                      zip(stored,current).allSatisfy({ saved,fresh in
+                          saved.name==fresh.name && saved.rank==fresh.rank && saved.amount==fresh.amount &&
+                          (saved.withheld==nil || saved.withheld==fresh.withheld)
+                      }) else { throw ContractSettlement.Failure.stale }
             }
             guard try ContractSettlement.stored()==book,try ContractBankMonth.amounts()==amounts,year==chosenYear else { throw ContractSettlement.Failure.stale }
             let header=UserDefaults.standard.string(forKey:ReportSheet.headerKey) ?? ReportSheet.defaultHeader
-            let sheets=try await PDFWork.run { try ContractYearFiles.sheets(records,header:header) }
+            let sources=archive.sources
+            let sheets=try await PDFWork.run { try ContractYearFiles.sheets(records,header:header,sources:sources) }
             let title="ضمان العقود · "+(sheets.count==12 ? "سنة " : "الأشهر المعتمدة من ")+String(chosenYear)
             let url=try await ContractYearFiles.file(sheets,title:title,format:.pdf)
             preview=StatementPDF(url:url,excel:{ try await ContractYearFiles.file(sheets,title:title,format:.excel) })
@@ -445,7 +480,8 @@ struct ContractGuaranteeView: View {
 
     private func showApproved(_ saved:ContractSettlement,month:String) async throws {
             let header=UserDefaults.standard.string(forKey:ReportSheet.headerKey) ?? ReportSheet.defaultHeader
-            let sheet=try saved.approvedSheet(header:header,month:month)
+            let payroll=archive.sources.first { MonthName.sortKey($0.key)==MonthName.sortKey(month) }?.value
+            let sheet=try saved.approvedSheet(header:header,month:month,payroll:payroll)
             let url=try await ReportFiles.table(name:sheet.title,format:.pdf) { sheet }
             preview=StatementPDF(url:url,excel:{ try await ReportFiles.table(name:sheet.title,format:.excel) { sheet } })
     }
@@ -453,13 +489,15 @@ struct ContractGuaranteeView: View {
 
 
 nonisolated enum ContractYearFiles {
-    static func sheets(_ records:[(name:String,record:ContractSettlement)],header:String) throws -> [(name:String,sheet:ReportSheet)] {
+    static func sheets(_ records:[(name:String,record:ContractSettlement)],header:String,sources:[String:[ContractArchive.Row]]=[:]) throws -> [(name:String,sheet:ReportSheet)] {
         let sorted=records.sorted { MonthName.sortKey($0.name)<MonthName.sortKey($1.name) }
-        let amounts=sorted.map { MonthName.sortKey($0.name) }
+        let periods=sorted.map { MonthName.sortKey($0.name) }
         guard !periods.isEmpty,Set(periods).count==periods.count,Set(periods.map { $0/100 }).count==1,
               periods.allSatisfy({ (1...12).contains($0%100) }) else { throw ContractSettlement.Failure.invalid }
         return try sorted.map { month,record in
-            (DeductionCalendar.months[MonthName.sortKey(month)%100-1],try record.approvedSheet(header:header,month:month))
+            let period=MonthName.sortKey(month)
+            let payroll=sources.first { MonthName.sortKey($0.key)==period }?.value
+            return (DeductionCalendar.months[period%100-1],try record.approvedSheet(header:header,month:month,payroll:payroll))
         }
     }
 

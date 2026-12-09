@@ -106,7 +106,10 @@ public sealed partial class Store
             if(ContractBankMonth.UsesBank(name)){
                 var source=ReadSnapshot([name],null,snapshot.SourcePath);
                 var current=ContractBankMonth.Read(source,name).Record?.ApprovedRows;
-                if(current==null || !current.SequenceEqual(record.ApprovedRows!))
+                var stored=record.ApprovedRows!;
+                if(current==null || current.Count!=stored.Count || !stored.Zip(current).All(pair=>
+                    pair.First.Name==pair.Second.Name && pair.First.Rank==pair.Second.Rank && pair.First.Amount==pair.Second.Amount &&
+                    (pair.First.Withheld==null || pair.First.Withheld==pair.Second.Withheld)))
                     throw new InvalidDataException("تغيّرت مطابقة شهر "+name+"، راجع اعتماده قبل التصدير.");
             }
             var sheet=WorkReports.ArchivedContractList(snapshot,name,record).Sheets.Single();

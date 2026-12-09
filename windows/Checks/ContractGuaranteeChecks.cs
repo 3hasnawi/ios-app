@@ -86,13 +86,14 @@ internal static class ContractGuaranteeChecks
             var second=new Store(Path.Combine(ledgerDir.FullName,"approved-restored"));
             second.Import(newCopy);
             var final=WorkReports.ApprovedContractList(second.Snapshot(month),month);
-            Check(final.Sheets.Single().Rows.Count==2 && final.Sheets[0].Columns.Length==4);
+            Check(final.Sheets.Single().Rows.Count==2 && final.Sheets[0].Columns.Length==6);
             var xlsx=Path.Combine(ledgerDir.FullName,"approved.xlsx");
             final.Excel(xlsx);
             using(var checkedFile=new ClosedXML.Excel.XLWorkbook(xlsx)){
                 var ws=checkedFile.Worksheets.Single();
-                Check(ws.LastRowUsed()!.RowNumber()==5 && ws.LastColumnUsed()!.ColumnNumber()==4 &&
-                    ws.Cell("D4").GetValue<decimal>()+ws.Cell("D5").GetValue<decimal>()==2800);
+                Check(ws.LastRowUsed()!.RowNumber()==5 && ws.LastColumnUsed()!.ColumnNumber()==6 &&
+                    ws.Cell("D4").GetValue<decimal>()==1200 && ws.Cell("E4").GetValue<decimal>()==200 &&
+                    ws.Cell("F4").GetValue<decimal>()+ws.Cell("F5").GetValue<decimal>()==2800);
             }
             Check(Blocked(()=>WorkReports.ApprovedContractList(second.Snapshot(month),"آب 2026")));
             const string otherMonth="أيلول 2026";
@@ -113,7 +114,7 @@ internal static class ContractGuaranteeChecks
             Check(suggested is {Adjustment:-.12m,Remaining:0} && pendingRevision==second.Active);
             Check(Blocked(()=>WorkReports.ApprovedContractList(pendingSource,otherMonth)));
             second.SaveContractSettlement(pendingSource,otherMonth,pendingLink.Record!.Accept(otherMonth,otherPeople,suggested!));
-            Check(WorkReports.ApprovedContractList(second.Snapshot(otherMonth),otherMonth).Sheets.Single().Rows.Single()[3] is 1400m);
+            Check(WorkReports.ApprovedContractList(second.Snapshot(otherMonth),otherMonth).Sheets.Single().Rows.Single()[5] is 1400m);
 
             recovered=restored.Snapshot(month);
             restored.SaveContractSettlement(recovered,month,null);
@@ -199,7 +200,7 @@ internal static class ContractGuaranteeChecks
                 restored.ExportBackup(portable);
                 var afterRetention=new Store(Path.Combine(folder.FullName,"after-retention"));
                 afterRetention.Import(portable);
-                Check(WorkReports.ApprovedContractList(afterRetention.Snapshot(future),future).Sheets.Single().Rows.Single()[3] is 1400m);
+                Check(WorkReports.ApprovedContractList(afterRetention.Snapshot(future),future).Sheets.Single().Rows.Single()[5] is 1400m);
                 store.ChangeApproval(Current(),approval,true);
                 Check(ContractBankMonth.Read(Current(),future).Transferred==null);
                 var revised=approval with {Id=Guid.NewGuid(),Rows=[line with {Current=1399,Deferred=0}]};
@@ -260,8 +261,15 @@ internal static class ContractGuaranteeChecks
                 ContractArchive.List(snapshot,"آذار 2024").People.Last().Total!=12)throw new Exception("Partial source lost");
             var approved=ContractSettlement.Edit(group,null,171m,null,null).Approve(group);
             store.SaveContractSettlement(snapshot,first,approved);
+            var legacy=approved with {ApprovedRows=approved.ApprovedRows!.Select(p=>p with {Withheld=null}).ToList()};
+            var recoveredSplit=WorkReports.ArchivedContractList(snapshot,first,legacy).Sheets.Single().Rows.Single();
+            if(recoveredSplit[3] is not 120m || recoveredSplit[4] is not 51m || recoveredSplit[5] is not 171m)
+                throw new Exception("Legacy payroll breakdown did not match historical withholding");
+            var unknown=WorkReports.ArchivedContractList(snapshot,"نيسان 2026",legacy).Sheets.Single().Rows.Single();
+            if(!Equals(unknown[3],"—") || !Equals(unknown[4],"—") || unknown[5] is not 171m)
+                throw new Exception("Missing legacy amounts were inferred");
             var partial=store.ApprovedContractYear(store.Snapshot(),2024);
-            if(partial.Sheets.Count!=1 || partial.Sheets[0].Rows.Single()[3] is not 171m)throw new Exception("Wrong partial year");
+            if(partial.Sheets.Count!=1 || partial.Sheets[0].Rows.Single()[5] is not 171m)throw new Exception("Wrong partial year");
             for(int number=12;number>=1;number--){
                 var month=Arabic.Months[number-1]+" 2025";
                 var fresh=store.Snapshot(month);
@@ -277,7 +285,7 @@ internal static class ContractGuaranteeChecks
             var export=Path.Combine(folder.FullName,"partial-year.xlsx");
             report.Excel(export);
             using(var check=new ClosedXML.Excel.XLWorkbook(export)){
-                if(!check.Worksheets.Select(s=>s.Name).SequenceEqual(expected) || check.Worksheets.Any(w=>w.LastColumnUsed()!.ColumnNumber()!=4))
+                if(!check.Worksheets.Select(s=>s.Name).SequenceEqual(expected) || check.Worksheets.Any(w=>w.LastColumnUsed()!.ColumnNumber()!=6))
                     throw new Exception("Annual Excel layout incorrect");
             }
             workbook.Worksheet(Arabic.Eastern("2")).Cell("B6").Value=100;
@@ -309,7 +317,7 @@ internal static class ContractGuaranteeChecks
             snapshot=recovered.Snapshot(first);
             var archive=ContractArchive.Read(snapshot.SettingsPlists[ContractArchive.Key]);
             if(archive.Sources.Count!=24 || archive.Approvals[first].Count!=1 ||
-                WorkReports.ArchivedContractList(snapshot,first,archive.Approvals[first][0]).Sheets.Single().Rows.Single()[3] is not 171m)
+                WorkReports.ArchivedContractList(snapshot,first,archive.Approvals[first][0]).Sheets.Single().Rows.Single()[5] is not 171m)
                 throw new Exception("Independent contract history missing after restore");
         } finally { folder.Delete(true); }
     }

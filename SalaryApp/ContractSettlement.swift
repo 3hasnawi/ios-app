@@ -18,6 +18,7 @@ nonisolated struct ContractSettlement: Codable, Equatable, Sendable {
         let name: String
         let rank: String
         let amount: Decimal
+        var withheld: Decimal? = nil
     }
     var bankManaged: Bool? = nil
     var approvedRows: [ApprovedRow]? = nil
@@ -37,7 +38,7 @@ nonisolated struct ContractSettlement: Codable, Equatable, Sendable {
     var valid: Bool {
         if let approvedRows {
             guard general == 0, namesTotal == actual, approvedRows.count == count,
-                  approvedRows.allSatisfy({ !$0.name.isEmpty && Self.sourceAmount($0.amount) }),
+                  approvedRows.allSatisfy({ !$0.name.isEmpty && Self.sourceAmount($0.amount) && ($0.withheld.map(Self.sourceAmount) ?? true) }),
                   approvedRows.reduce(Decimal(0), { $0 + $1.amount }) == actual else { return false }
         }
         return Self.money(actual) && Self.sourceAmount(abs(general)) && Self.sourceAmount(basis) && count > 0 &&
@@ -145,7 +146,7 @@ nonisolated struct ContractSettlement: Codable, Equatable, Sendable {
         var next = self
         next.approvedRows = try sorted.map { person in
             guard let amount = edited[[person.name,person.workplace]] ?? person.original else { throw Failure.invalid }
-            return ApprovedRow(name: person.name, rank: person.rank, amount: amount)
+            return ApprovedRow(name: person.name, rank: person.rank, amount: amount, withheld:person.retirement)
         }
         guard next.valid else { throw Failure.invalid }
         return next

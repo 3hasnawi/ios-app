@@ -28,7 +28,11 @@ public static class WorkReports
         link=people.Count==0 && !snapshot.Months.Any(m=>m.Name==month && m.EmployeeCount>0) && saved?.ApprovedRows!=null ? new(saved.BankManaged,saved.Actual,saved,"قائمة معتمدة محفوظة") : ContractBankMonth.Resolve(month,people,ContractBankMonth.UsesBank(month)?MonthlyApproval.Read(snapshot):[],saved);
         var settlement=link.Record;
         suggestion=settlement?.Suggest(month,people);
-        if(people.Count==0 && settlement?.ApprovedRows!=null)return ArchivedContractList(snapshot,month,settlement);
+        if(people.Count==0 && settlement?.ApprovedRows is {} archived){
+            var summary=new Sheet(ContractGuaranteeTitle,ContractGuaranteeTitle+" · "+month,["ت","الرتبة","الاسم الكامل","مبلغ 17٪"],
+                archived.Select((p,i)=>new object?[]{i+1,p.Rank,p.Name,p.Amount}).ToList(),3,settlement.Actual,ShowTotal:false){CompactWidths=[6,14,46,21]};
+            return new(A.ReportSheet.HeaderFor(snapshot),[summary]);
+        }
         var ordered = people.OrderBy(p => p.Name, StringComparer.Create(new System.Globalization.CultureInfo("ar-IQ"), false)).ToArray();
         var rows = ordered.Select((p, i) => new object?[] { i + 1, p.Rank, p.Name,
             (object?)p.Share ?? "—", (object?)p.Retirement ?? "—", (object?)p.Total ?? "—" }).ToList();
@@ -84,10 +88,26 @@ public static class WorkReports
     public static Statement ArchivedContractList(A.BackupSnapshot source,string month,ContractSettlement? saved)
     {
         if(saved?.ApprovedRows is not {} people)throw new InvalidDataException("اعتمد القائمة أولاً.");
-        var rows=people.Select((p,i)=>new object?[]{i+1,p.Rank,p.Name,p.Amount}).ToList();
+        if(people.Any(r=>r.Withheld==null) && Arabic.Period(month)/100 is 2024 or 2025){
+            var archive=ContractArchive.Read(source.SettingsPlists.GetValueOrDefault(ContractArchive.Key));
+            var payroll=archive.Sources.FirstOrDefault(p=>Arabic.Period(p.Key)==Arabic.Period(month)).Value;
+            if(payroll!=null){
+                var roster=payroll.Select(r=>new A.BankStatementCalculator.ContributionRow(r.Rank,r.Name,r.Workplace,r.Nominal,r.Withheld)).ToList();
+                var draft=saved with {ApprovedRows=null};
+                if(draft.Current(roster)){
+                    var rebuilt=draft.Approve(roster).ApprovedRows!.ToLookup(r=>(r.Name,r.Rank,r.Amount));
+                    var groups=people.GroupBy(r=>(r.Name,r.Rank,r.Amount));
+                    if(groups.All(g=>rebuilt[g.Key].Count()==g.Count())){
+                        var known=rebuilt.ToDictionary(g=>g.Key,g=>g.All(v=>v.Withheld==g.First().Withheld)?g.First().Withheld:null);
+                        people=people.Select(r=>r.Withheld!=null?r:r with {Withheld=known[(r.Name,r.Rank,r.Amount)]}).ToList();
+                    }
+                }
+            }
+        }
+        var rows=people.Select((p,i)=>new object?[]{i+1,p.Rank,p.Name,(object?)(p.Amount-p.Withheld)??"—",(object?)p.Withheld??"—",p.Amount}).ToList();
         var sheet=new Sheet(ContractGuaranteeTitle,ContractGuaranteeTitle+" · "+month,
-            ["ت","الرتبة","الاسم الكامل","مبلغ 17٪"],rows,3,saved.Actual,ShowTotal:false)
-            {CompactWidths=[6,14,46,21]};
+            ["ت","الرتبة","الاسم الكامل","مبلغ ١٢٪","مبلغ ٥٪","مبلغ ١٧٪"],rows,5,saved.Actual,ShowTotal:false)
+            {CompactWidths=[6,11,30,16,16,17]};
         return new(A.ReportSheet.HeaderFor(source),[sheet]);
     }
 
