@@ -5,9 +5,16 @@ permissions:
 jobs:
   render:
     runs-on: windows-latest
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+          cache: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
       - name: Prepare local font fixtures
         shell: pwsh
         run: |
@@ -20,8 +27,12 @@ jobs:
           7z x -txar -y 'SF Arabic Fonts.pkg' | Out-Null
           python -c "import gzip,pathlib; pathlib.Path('font.cpio').write_bytes(gzip.decompress(pathlib.Path('SFArabicFonts.pkg/Payload').read_bytes()))"
           7z e -y font.cpio -ovariable -r SF-Arabic.ttf | Out-Null
-          python -m pip install fonttools==4.59.2
-          python "$env:GITHUB_WORKSPACE/windows/Checks/arabic-type/font_reference.py" "$root"
+          Copy-Item variable/SF-Arabic.ttf "$env:WINDIR/Fonts/SF-Arabic.ttf"
+          New-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts' -Name 'SF Arabic (TrueType)' -Value 'SF-Arabic.ttf' -Force | Out-Null
+          Add-Type -Name Native -Namespace DeskFont -MemberDefinition '[System.Runtime.InteropServices.DllImport("gdi32.dll", CharSet=System.Runtime.InteropServices.CharSet.Unicode)] public static extern int AddFontResourceW(string path);'
+          if (![DeskFont.Native]::AddFontResourceW("$env:WINDIR/Fonts/SF-Arabic.ttf")) { throw 'Font registration failed' }
+      - name: Verify installed family and live switches in the desktop app
+        run: dotnet run --project windows/DocumentChecks -- --sf-arabic
       - name: Render Arabic headings and table rows with WPF
         shell: pwsh
         run: |

@@ -14,6 +14,7 @@ internal static class Program
     static void Main(string[] args){
         if(args is ["--flyout-gallery",var fixtures]){ FlyoutGallery.Run(fixtures); return; }
         if(args is ["--flyouts"]){ FlyoutChecks.Run(); return; }
+        if(args is ["--sf-arabic"]){ SfArabicChecks.Run(); return; }
         InterfaceChecks.Run();
         var folder=args.Single();Directory.CreateDirectory(folder);
         // WinRT renders the scanned page on a worker thread, just as in the archive.

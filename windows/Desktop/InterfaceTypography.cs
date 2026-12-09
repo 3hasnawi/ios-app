@@ -13,6 +13,7 @@ public sealed class InterfaceTypography : INotifyPropertyChanged
     private InterfaceTypography() => Family = Plex;
 
     public FontFamily Family { get; private set; }
+    public TextFormattingMode MainTextMode { get; private set; } = TextFormattingMode.Display;
     public event PropertyChangedEventHandler? PropertyChanged;
 
     static FontFamily Bundled(string directory, string family) =>
@@ -28,6 +29,9 @@ public sealed class InterfaceTypography : INotifyPropertyChanged
         };
         if (Equals(Family, selected)) return;
         Family = selected;
+        // يعتمد تموضع النقاط ووصل الحروف في SF Arabic على القياسات الكسرية.
+        MainTextMode = name == Appearance.Sf && selected != Plex ? TextFormattingMode.Ideal : TextFormattingMode.Display;
+        PropertyChanged?.Invoke(this, new(nameof(MainTextMode)));
         PropertyChanged?.Invoke(this, new(nameof(Family)));
     }
 }
