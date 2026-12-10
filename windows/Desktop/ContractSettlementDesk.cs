@@ -156,7 +156,7 @@ public partial class MainWindow
                 body.Children.Add(strip);
             }
             if(suggestion is {} offer && saved!=null){
-                var proposal=ContractProposal(offer);
+                var proposal=ContractProposal(offer,saved.Actual);
                 var card=Box(proposal);
                 string accept=offer.Remaining==0?"قبول الاقتراح واعتماد الشهر":"قبول التسوية الجزئية";
                 proposal.Children.Add(Bar(ButtonFor(accept,async ()=>await Working(()=>{
@@ -267,16 +267,23 @@ public partial class MainWindow
         SelectContractMonth(year,number);
     }
 
-    static StackPanel ContractProposal(ContractSettlement.Suggestion offer)
+    static StackPanel ContractProposal(ContractSettlement.Suggestion offer,decimal actual)
     {
         var rows=new StackPanel();
         foreach(var line in offer.Lines){
             string person=string.IsNullOrWhiteSpace(line.Person.Workplace)?line.Person.Name:line.Person.Name+" · "+line.Person.Workplace;
             rows.Children.Add(Text(person,14,true));
+            if(line.PaidWithholding is {} paid && line.BeforeWithholding is {} before){
+                rows.Children.Add(Text("١٢٪　قبل "+Arabic.Money(decimal.Round(line.Before-before,3,MidpointRounding.AwayFromZero))+"　·　بعد "+Arabic.Money(line.After-paid),13));
+                rows.Children.Add(Text("٥٪　قبل "+Arabic.Money(decimal.Round(before,3,MidpointRounding.AwayFromZero))+"　·　بعد "+Arabic.Money(paid),13));
+            }
             rows.Children.Add(Text("قبل　"+Arabic.Money(line.Before)+"　·　بعد　"+Arabic.Money(line.After),13));
         }
         var scroll=new ScrollViewer{Content=rows,MaxHeight=145,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
-        return Column(Text("اقتراح تسوية الفرق",15,true),scroll,
+        string title=offer.WithholdingTarget is {} withheld
+            ? "تقريب حصص الأسماء　·　١٢٪ "+Arabic.Money(actual-withheld)+"　·　٥٪ "+Arabic.Money(withheld)
+            : "اقتراح تسوية الفرق";
+        return Column(Text(title,15,true),scroll,
             Text("صافي التعديل　"+Arabic.Money(offer.Adjustment)+"　·　المتبقي　"+Arabic.Money(offer.Remaining),14));
     }
 
@@ -327,7 +334,7 @@ public partial class MainWindow
                         displayed=offer;
                     }catch(InvalidDataException){return;}
                 }
-                preview.Content=displayed==null?null:ContractProposal(displayed);
+                preview.Content=displayed==null?null:ContractProposal(displayed,A.PayrollSpreadsheet.ParseMoney(actual.Text)!.Value);
                 consent.Visibility=displayed==null?Visibility.Collapsed:Visibility.Visible;
             }
             void Refresh(){

@@ -7,6 +7,7 @@ nonisolated struct ContractSettlement: Codable, Equatable, Sendable {
         let workplace: String
         let original: Decimal
         let revised: Decimal
+        var paidWithholding: Decimal? = nil
     }
     let actual: Decimal
     let general: Decimal
@@ -20,6 +21,8 @@ nonisolated struct ContractSettlement: Codable, Equatable, Sendable {
         let amount: Decimal
         var withheld: Decimal? = nil
         var nominal: Decimal? = nil
+        var paidWithholding: Decimal? = nil
+        var reportedWithholding: Decimal? { paidWithholding ?? withheld }
     }
     var bankManaged: Bool? = nil
     var approvedRows: [ApprovedRow]? = nil
@@ -36,14 +39,17 @@ nonisolated struct ContractSettlement: Codable, Equatable, Sendable {
         NSDecimalRound(&rounded,&number,3,.plain)
         return sourceAmount(n) && n == rounded
     }
+    private static func validPaid(_ paid:Decimal?,amount:Decimal) -> Bool {
+        paid.map { money($0) && $0 <= amount } ?? true
+    }
     var valid: Bool {
         if let approvedRows {
             guard general == 0, namesTotal == actual, approvedRows.count == count,
-                  approvedRows.allSatisfy({ !$0.name.isEmpty && Self.sourceAmount($0.amount) && ($0.withheld.map(Self.sourceAmount) ?? true) && ($0.nominal.map(Self.sourceAmount) ?? true) }),
+                  approvedRows.allSatisfy({ !$0.name.isEmpty && Self.sourceAmount($0.amount) && Self.validPaid($0.paidWithholding, amount:$0.amount) && ($0.withheld.map(Self.sourceAmount) ?? true) && ($0.nominal.map(Self.sourceAmount) ?? true) }),
                   approvedRows.reduce(Decimal(0), { $0 + $1.amount }) == actual else { return false }
         }
         return Self.money(actual) && Self.sourceAmount(abs(general)) && Self.sourceAmount(basis) && count > 0 &&
-        entries.allSatisfy { !$0.name.isEmpty && Self.sourceAmount($0.original) && Self.money($0.revised) } &&
+        entries.allSatisfy { !$0.name.isEmpty && Self.sourceAmount($0.original) && Self.money($0.revised) && Self.validPaid($0.paidWithholding,amount:$0.revised) } &&
         Set(entries.map { [$0.name,$0.workplace] }).count == entries.count
     }
     static func decode(_ data: Data?) throws -> [String: Self] {
@@ -86,7 +92,7 @@ nonisolated struct ContractSettlement: Codable, Equatable, Sendable {
         guard approvedRows==nil, !matches(people,raw:false), matches(people,raw:true) else { return self }
         let groups=Dictionary(grouping:people) { [$0.name,$0.workplace] }
         let updated=entries.map { entry in
-            Entry(name:entry.name,workplace:entry.workplace,original:groups[[entry.name,entry.workplace]]!.first!.original!,revised:entry.revised)
+            Entry(name:entry.name,workplace:entry.workplace,original:groups[[entry.name,entry.workplace]]!.first!.original!,revised:entry.revised,paidWithholding:entry.paidWithholding)
         }
         let total=people.reduce(Decimal(0)) { $0 + ($1.original ?? 0) }
         let remaining=actual-total-updated.reduce(Decimal(0)) { $0+($1.revised-$1.original) }
@@ -100,17 +106,18 @@ nonisolated struct ContractSettlement: Codable, Equatable, Sendable {
         var entries = previous?.entries ?? []
         var general = previous?.general ?? 0
         if let person {
-            guard let value = revised, money(value), value >= (person.retirement ?? 0), let original = person.original,
+            let priorEntry=entries.first { $0.name==person.name && $0.workplace==person.workplace }
+            guard let value = revised, money(value), value >= (priorEntry?.paidWithholding ?? person.retirement ?? 0), let original = person.original,
                   people.filter({ $0.name == person.name && $0.workplace == person.workplace }).count == 1,
                   people.contains(where: { $0.name == person.name && $0.workplace == person.workplace && $0.original == original }) else { throw Failure.invalid }
             if allocateGeneral {
-                let prior = entries.first { $0.name == person.name && $0.workplace == person.workplace }?.revised ?? original
+                let prior = priorEntry?.revised ?? original
                 let assigned = value - prior
                 guard assigned != 0, (assigned > 0) == (general > 0), abs(assigned) <= abs(general) else { throw Failure.invalid }
                 general -= assigned
             }
             entries.removeAll { $0.name == person.name && $0.workplace == person.workplace }
-            if value != original { entries.append(.init(name: person.name, workplace: person.workplace, original: original, revised: value)) }
+            if value != original || priorEntry?.paidWithholding != nil { entries.append(.init(name: person.name, workplace: person.workplace, original: original, revised: value, paidWithholding:priorEntry?.paidWithholding)) }
         } else {
             general = actual - basis - entries.reduce(Decimal(0)) { $0 + ($1.revised - $1.original) }
         }
@@ -122,17 +129,82 @@ nonisolated struct ContractSettlement: Codable, Equatable, Sendable {
         let person:ContractGuaranteeRow
         let before:Decimal
         var after:Decimal
+        var paidWithholding:Decimal? = nil
+        var beforeWithholding:Decimal? = nil
         var adjustment:Decimal { after-before }
     }
     struct Suggestion: Equatable, Sendable {
         let lines:[Allocation]
         let remaining:Decimal
+        var withholdingTarget:Decimal? = nil
         var adjustment:Decimal { lines.reduce(0) { $0+$1.adjustment } }
     }
+    private static func round(_ amount:Decimal, scale:Int=0, mode:NSDecimalNumber.RoundingMode = .plain) -> Decimal {
+        var value=amount, result=Decimal()
+        NSDecimalRound(&result,&value,scale,mode)
+        return result
+    }
+
+    private static func allocateColumn(_ values:[Decimal], target:Decimal, people:[ContractGuaranteeRow]) -> [Decimal]? {
+        var result=values.map { round($0,mode:.down) }
+        let candidates=values.indices.filter { values[$0] != result[$0] }.sorted { a,b in
+            let x=values[a]-result[a], y=values[b]-result[b]
+            if x != y { return x>y }
+            if people[a].name != people[b].name { return people[a].name.utf16.lexicographicallyPrecedes(people[b].name.utf16) }
+            return people[a].workplace.utf16.lexicographicallyPrecedes(people[b].workplace.utf16)
+        }
+        let rises=target-result.reduce(0,+)
+        guard rises>=0,rises<=Decimal(candidates.count) else { return nil }
+        for i in candidates.prefix(NSDecimalNumber(decimal:rises).intValue) { result[i]+=1 }
+        return result
+    }
+
+    private func componentSuggestion(_ people:[ContractGuaranteeRow]) -> Suggestion? {
+        guard actual==Self.round(actual), abs(actual-basis)<1,
+              entries.allSatisfy({ abs($0.revised-$0.original)<1 }) else { return nil }
+        let deductions=people.map { Self.round($0.retirement ?? 0,scale:3) }
+        let shares=people.map { Self.round($0.share ?? 0,scale:3) }
+        let target=Self.round(deductions.reduce(0,+))
+        guard let paid=Self.allocateColumn(deductions,target:target,people:people),
+              let employer=Self.allocateColumn(shares,target:actual-target,people:people) else { return nil }
+        let edits=Dictionary(uniqueKeysWithValues:entries.map { ([$0.name,$0.workplace],$0) })
+        let counts=Dictionary(grouping:people) { [$0.name,$0.workplace] }
+        var lines=[Allocation]()
+        for (i,p) in people.enumerated() {
+            let key=[p.name,p.workplace], edit=edits[key]
+            guard let before=edit?.revised ?? p.original else { return nil }
+            let beforeWithheld=edit?.paidWithholding ?? p.retirement ?? 0, after=paid[i]+employer[i]
+            if before==after && beforeWithheld==paid[i] { continue }
+            guard counts[key]?.count==1,Self.money(after) else { return nil }
+            lines.append(.init(person:p,before:before,after:after,paidWithholding:paid[i],beforeWithholding:beforeWithheld))
+        }
+        return lines.isEmpty ? nil : .init(lines:lines,remaining:0,withholdingTarget:target)
+    }
+
+    private func proposalDraft(_ people:[ContractGuaranteeRow]) -> Self? {
+        guard let approvedRows else { return self }
+        var draft=self
+        draft.approvedRows=nil
+        if !matchesLegacyApproval(people) {
+            guard let rebuilt=try? draft.approved(for:people),let rows=rebuilt.approvedRows,
+                  Dictionary(grouping:rows,by:{ $0 }).mapValues(\.count)==Dictionary(grouping:approvedRows,by:{ $0 }).mapValues(\.count) else { return nil }
+        }
+        return draft.atCurrencyPrecision(people)
+    }
+
     func suggestion(month:String,people:[ContractGuaranteeRow]) -> Suggestion? {
         let difference=actual-namesTotal
-        guard MonthName.sortKey(month)>0, approvedRows==nil, difference != 0, current(people) else { return nil }
-        let revised=Dictionary(uniqueKeysWithValues:entries.map { ([$0.name,$0.workplace],$0.revised) })
+        guard MonthName.sortKey(month)>0,current(people) else { return nil }
+        if actual==Self.round(actual),people.contains(where:{ p in
+            let w=p.retirement ?? 0, s=p.share ?? 0
+            return w != Self.round(w) || s != Self.round(s)
+        }),
+           let proposal=proposalDraft(people)?.componentSuggestion(people) { return proposal }
+        guard approvedRows==nil,difference != 0 else { return nil }
+        let edits=Dictionary(uniqueKeysWithValues:entries.map { ([$0.name,$0.workplace],$0) })
+        func minimum(_ person:ContractGuaranteeRow) -> Decimal {
+            edits[[person.name,person.workplace]]?.paidWithholding ?? person.withholdingFloor
+        }
         func whole(_ amount:Decimal,_ mode:NSDecimalNumber.RoundingMode) -> Decimal {
             var value=amount, rounded=Decimal()
             NSDecimalRound(&rounded,&value,0,mode)
@@ -149,8 +221,8 @@ nonisolated struct ContractSettlement: Codable, Equatable, Sendable {
         var offers=[Allocation]()
         for (key,group) in Dictionary(grouping:people,by:{ [$0.name,$0.workplace] }) {
             guard group.count==1,let person=group.first,!person.name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
-                  let before=revised[key] ?? person.original,before>0 else { continue }
-            let after=min(9_007_199_254_740_991,max(person.withholdingFloor,before+difference))
+                  let before=edits[key]?.revised ?? person.original,before>0 else { continue }
+            let after=min(9_007_199_254_740_991,max(minimum(person),before+difference))
             if after != before, Self.money(after) { offers.append(.init(person:person,before:before,after:after)) }
         }
         offers.sort {
@@ -177,7 +249,7 @@ nonisolated struct ContractSettlement: Codable, Equatable, Sendable {
             var reached=[0], path=[Int:(previous:Int,line:Allocation)]()
             for line in rounded {
                 let lower=whole(line.before,.down)
-                guard lower >= (line.person.retirement ?? 0) else { continue }
+                guard lower >= minimum(line.person) else { continue }
                 let fils=NSDecimalNumber(decimal:(line.before-lower)*1000).intValue
                 for i in reached.indices.reversed() {
                     let previous=reached[i], next=(previous+fils)%1000
@@ -195,7 +267,7 @@ nonisolated struct ContractSettlement: Codable, Equatable, Sendable {
             }
         }
         for i in rounded.indices {
-            rounded[i].after=max(whole(rounded[i].before,.down),whole(rounded[i].person.retirement ?? 0,.up))
+            rounded[i].after=max(whole(rounded[i].before,.down),whole(minimum(rounded[i].person),.up))
         }
         var rises=difference-rounded.reduce(0) { $0+$1.adjustment }
         if !rounded.isEmpty, rises>=0, rises==whole(rises,.down), rises<=Decimal(rounded.filter { $0.after<$0.before }.count) {
@@ -216,15 +288,17 @@ nonisolated struct ContractSettlement: Codable, Equatable, Sendable {
         return .init(lines:lines,remaining:remaining)
     }
     func accepting(_ offer:Suggestion,month:String,people:[ContractGuaranteeRow]) throws -> Self {
-        guard suggestion(month:month,people:people)==offer else { throw Failure.stale }
-        var updated=Dictionary(uniqueKeysWithValues:entries.map { ([$0.name,$0.workplace],$0) })
+        guard suggestion(month:month,people:people)==offer,let draft=proposalDraft(people) else { throw Failure.stale }
+        var updated=Dictionary(uniqueKeysWithValues:draft.entries.map { ([$0.name,$0.workplace],$0) })
         for line in offer.lines {
             let p=line.person, key=[p.name,p.workplace]
             guard let original=p.original else { throw Failure.invalid }
-            updated[key]=line.after==original ? nil : Entry(name:p.name,workplace:p.workplace,original:original,revised:line.after)
+            let proposed=line.paidWithholding ?? updated[key]?.paidWithholding
+            let paid=proposed==(p.retirement ?? 0) ? nil : proposed
+            updated[key]=line.after==original && paid==nil ? nil : Entry(name:p.name,workplace:p.workplace,original:original,revised:line.after,paidWithholding:paid)
         }
         let sorted=updated.values.sorted { $0.name==$1.name ? $0.workplace<$1.workplace : $0.name<$1.name }
-        let next=Self(actual:actual,general:offer.remaining,basis:basis,count:count,entries:sorted,bankManaged:bankManaged)
+        let next=Self(actual:actual,general:offer.remaining,basis:draft.basis,count:count,entries:sorted,bankManaged:bankManaged)
         guard next.valid, actual-next.namesTotal==offer.remaining else { throw Failure.invalid }
         return next.canApprove ? try next.approved(for:people) : next
     }
@@ -245,12 +319,13 @@ nonisolated struct ContractSettlement: Codable, Equatable, Sendable {
     }
     func approved(for people: [ContractGuaranteeRow]) throws -> Self {
         guard canApprove, current(people) else { throw Failure.stale }
-        let edited = Dictionary(uniqueKeysWithValues: entries.map { ([$0.name,$0.workplace], $0.revised) })
+        let edited = Dictionary(uniqueKeysWithValues: entries.map { ([$0.name,$0.workplace], $0) })
         let sorted = people.sorted { $0.name.compare($1.name, locale: Locale(identifier: "ar_IQ")) == .orderedAscending }
         var next = self
         next.approvedRows = try sorted.map { person in
-            guard let amount = edited[[person.name,person.workplace]] ?? person.original else { throw Failure.invalid }
-            return ApprovedRow(name: person.name, rank: person.rank, amount: amount, withheld:person.retirement ?? 0, nominal:person.nominalSalary)
+            let edit=edited[[person.name,person.workplace]]
+            guard let amount = edit?.revised ?? person.original else { throw Failure.invalid }
+            return ApprovedRow(name: person.name, rank: person.rank, amount: amount, withheld:person.retirement ?? 0, nominal:person.nominalSalary,paidWithholding:edit?.paidWithholding)
         }
         guard next.valid else { throw Failure.invalid }
         return next

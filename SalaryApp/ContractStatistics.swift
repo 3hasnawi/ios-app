@@ -24,7 +24,7 @@ nonisolated enum ContractStatistics {
             if year != nil {
                 let source=sources.first { MonthName.sortKey($0.key)==period }?.value
                 let people=try record.approvedPeople(payroll:source)
-                if people.allSatisfy({ $0.withheld != nil }) { withheld=people.reduce(Decimal.zero) { $0+($1.withheld ?? 0) } }
+                if people.allSatisfy({ $0.reportedWithholding != nil }) { withheld=people.reduce(Decimal.zero) { $0+($1.reportedWithholding ?? 0) } }
             }
             figures[period]=Figures(count:record.count,paid:record.actual,withheld:withheld)
         }
@@ -32,7 +32,7 @@ nonisolated enum ContractStatistics {
         let years=Set(figures.keys.map { $0/100 }).sorted()
         var labels=["الشهر"],widths=[20.0]
         if year != nil {
-            labels += ["عدد العقود","حصة ١٢٪","التوقيفات الفعلية ٥٪","المسدّد ١٧٪"]
+            labels += ["عدد العقود","حصة ١٢٪","المسدّد ٥٪","المسدّد ١٧٪"]
             widths += [15,24,26,25]
         } else {
             for y in years { labels += ["\(y) · العدد","\(y) · المسدّد ١٧٪"];widths += [14,23] }

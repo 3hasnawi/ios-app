@@ -105,7 +105,7 @@ public static class WorkReports
                 return ContractSettlement.SourceAmount(nominal) && nominal*0.12m==share ? row with {Nominal=nominal} : row;
             }).ToList();
         }
-        var rows=people.Select((p,i)=>new object?[]{i+1,p.Rank,p.Name,(object?)p.Nominal??"—",(object?)(p.Amount-p.Withheld)??"—",(object?)p.Withheld??"—",p.Amount}).ToList();
+        var rows=people.Select((p,i)=>new object?[]{i+1,p.Rank,p.Name,(object?)p.Nominal??"—",(object?)(p.Amount-p.ReportedWithholding)??"—",(object?)p.ReportedWithholding??"—",p.Amount}).ToList();
         object?[] totals=["","","المجموع الكلي",null,null,null,null];
         for(int c=3;c<totals.Length;c++)
             totals[c]=rows.All(row=>row[c] is decimal)?rows.Sum(row=>(decimal)row[c]!):"—";

@@ -159,7 +159,7 @@ extension ContractSettlement {
             return identity+formatted
         }
         var rows=people.enumerated().map { index,person in
-            let amounts:[Decimal?]=[person.nominal,person.withheld.map { person.amount-$0 },person.withheld,person.amount]
+            let amounts:[Decimal?]=[person.nominal,person.reportedWithholding.map { person.amount-$0 },person.reportedWithholding,person.amount]
             for (c,value) in amounts.enumerated() {
                 if let subtotal=totals[c],let value { totals[c]=subtotal+value }
                 else { totals[c]=nil }
@@ -323,9 +323,9 @@ struct ContractGuaranteeView: View {
     }
 
     @ViewBuilder private var settlementSuggestion: some View {
-        if let request=loaded, request.bank.month==active, let offer=request.suggestion,!declinedSuggestion {
-            Section("اقتراح تسوية الفرق") {
-                ContractSuggestionRows(offer:offer)
+        if let request=loaded, request.bank.month==active, let offer=request.suggestion,let saved=request.saved,!declinedSuggestion {
+            Section(offer.withholdingTarget == nil ? "اقتراح تسوية الفرق" : "تقريب حصص الأسماء") {
+                ContractSuggestionRows(offer:offer,actual:saved.actual)
                 Button(offer.remaining==0 ? "قبول الاقتراح واعتماد الشهر" : "قبول التسوية الجزئية") {
                     Task { await accept(offer,request:request) }
                 }
@@ -530,7 +530,7 @@ struct ContractGuaranteeView: View {
                 let link=try ContractBankMonth.resolve(bank,amounts:amounts,previous:record)
                 guard let current=link.record?.approvedRows,let stored=record.approvedRows,current.count==stored.count,
                       zip(stored,current).allSatisfy({ saved,fresh in
-                          saved.name==fresh.name && saved.rank==fresh.rank && saved.amount==fresh.amount &&
+                          saved.name==fresh.name && saved.rank==fresh.rank && saved.amount==fresh.amount && saved.paidWithholding==fresh.paidWithholding &&
                           (saved.withheld==nil || saved.withheld==fresh.withheld) && (saved.nominal==nil || saved.nominal==fresh.nominal)
                       }) else { throw ContractSettlement.Failure.stale }
             }

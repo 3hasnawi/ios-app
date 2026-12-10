@@ -47,6 +47,24 @@ internal static class ContractGuaranteeChecks
             approvedSplit.ApprovedRows!.Single(r=>r.Name=="س").Withheld==25.910000000003m);
         var negative=ContractSettlement.Edit(fractional,null,436.5m,null,null);
         Check(negative.Accept(month,fractional,negative.Suggest(month,fractional)!).NamesTotal==436.5m);
+        // The former approval balanced the transfer, but its two paid columns still contained fractions.
+        var splitPeople=new[]{low with {Name="أول",Nominal=1001,Retirement=50.88m},
+            high with {Name="ثان",Nominal=1004,Retirement=50.52m}};
+        var legacySplit=ContractSettlement.Edit(splitPeople,null,342m,null,null).Approve(splitPeople);
+        var componentOffer=legacySplit.Suggest(historical,splitPeople)!;
+        var corrected=legacySplit.Accept(historical,splitPeople,componentOffer);
+        var paidRows=corrected.ApprovedRows!;
+        Check(componentOffer.WithholdingTarget==101 && componentOffer.Adjustment==0 && componentOffer.Lines.Count==2);
+        Check(paidRows.Sum(r=>r.Withheld)==101.4m && paidRows.Sum(r=>r.ReportedWithholding)==101m);
+        Check(paidRows.Sum(r=>r.Amount-r.ReportedWithholding)==241m && paidRows.Sum(r=>r.Amount)==342m);
+        Check(corrected.Suggest(historical,splitPeople)==null && legacySplit.ApprovedRows!.All(r=>r.PaidWithholding==null));
+        var audited=WorkReports.ArchivedContractList(source,historical,corrected).Sheets.Single().Rows;
+        Check(audited[^1][4] is 241m && audited[^1][5] is 101m && audited[^1][6] is 342m);
+        var testHistory=new ContractArchive();
+        testHistory.Remember(historical,legacySplit);
+        testHistory.Remember(historical,corrected);
+        var roundTrip=ContractArchive.Read(testHistory.Encode()).Approvals[historical][1];
+        Check(roundTrip.ApprovedRows!.SequenceEqual(paidRows) && roundTrip.Entries.SequenceEqual(corrected.Entries));
         var duplicates=new[]{high,high};
         Check(ContractSettlement.Edit(duplicates,null,441,null,null).Suggest(historical,duplicates)==null);
         Check(rows.Count==6 && Equals(rows[0][3],1200.12m) && Equals(rows[0][4],200m) && Equals(rows[0][5],1400.12m));

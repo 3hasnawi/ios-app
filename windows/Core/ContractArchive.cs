@@ -108,7 +108,7 @@ public sealed partial class Store
                 var current=ContractBankMonth.Read(source,name).Record?.ApprovedRows;
                 var stored=record.ApprovedRows!;
                 if(current==null || current.Count!=stored.Count || !stored.Zip(current).All(pair=>
-                    pair.First.Name==pair.Second.Name && pair.First.Rank==pair.Second.Rank && pair.First.Amount==pair.Second.Amount &&
+                    pair.First.Name==pair.Second.Name && pair.First.Rank==pair.Second.Rank && pair.First.Amount==pair.Second.Amount && pair.First.PaidWithholding==pair.Second.PaidWithholding &&
                     (pair.First.Withheld==null || pair.First.Withheld==pair.Second.Withheld) &&
                     (pair.First.Nominal==null || pair.First.Nominal==pair.Second.Nominal)))
                     throw new InvalidDataException("تغيّرت مطابقة شهر "+name+"، راجع اعتماده قبل التصدير.");

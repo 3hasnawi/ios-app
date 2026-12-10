@@ -18,7 +18,7 @@ public sealed partial class Store
             decimal? withheld=null;
             if(year.HasValue){
                 var people=WorkReports.ApprovedContractPeople(snapshot,name,record);
-                if(people.All(p=>p.Withheld.HasValue))withheld=people.Sum(p=>p.Withheld!.Value);
+                if(people.All(p=>p.ReportedWithholding.HasValue))withheld=people.Sum(p=>p.ReportedWithholding!.Value);
             }
             figures.Add(period,new(record.Count,record.Actual,withheld));
         }
@@ -27,7 +27,7 @@ public sealed partial class Store
         var columns=new List<string>{"الشهر"};
         var widths=new List<double>{20};
         if(year.HasValue){
-            columns.AddRange(["عدد العقود","حصة ١٢٪","التوقيفات الفعلية ٥٪","المسدّد ١٧٪"]);
+            columns.AddRange(["عدد العقود","حصة ١٢٪","المسدّد ٥٪","المسدّد ١٧٪"]);
             widths.AddRange([15,24,26,25]);
         }else foreach(var y in years){
             columns.AddRange([$"{y} · العدد",$"{y} · المسدّد ١٧٪"]);

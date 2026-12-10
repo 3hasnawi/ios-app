@@ -77,11 +77,20 @@ struct ContractEditorRequest: Identifiable {
 
 struct ContractSuggestionRows: View {
     let offer:ContractSettlement.Suggestion
+    let actual:Decimal
     var body: some View {
+        if let withheld=offer.withholdingTarget {
+            LabeledContent("المسدّد ١٢٪",value:(actual-withheld).formatted())
+            LabeledContent("المسدّد ٥٪",value:withheld.formatted())
+        }
         ForEach(offer.lines.indices,id: \.self) { i in
             let line=offer.lines[i]
             VStack(alignment:.leading) {
                 Text([line.person.name,line.person.workplace].filter { !$0.isEmpty }.joined(separator:" · ")).font(.headline)
+                if let paid=line.paidWithholding,let before=line.beforeWithholding {
+                    Text("١٢٪　قبل "+(line.before-before).formatted()+"　·　بعد "+(line.after-paid).formatted()).font(.subheadline)
+                    Text("٥٪　قبل "+before.formatted()+"　·　بعد "+paid.formatted()).font(.subheadline)
+                }
                 Text("قبل　"+line.before.formatted()+"　·　بعد　"+line.after.formatted()).font(.subheadline)
             }
         }
@@ -138,8 +147,8 @@ struct ContractSettlementEditor: View {
                             }
                         }
                     }
-                    if mode==0, let offer {
-                        ContractSuggestionRows(offer:offer)
+                    if mode==0, let offer,let amount=Self.value(actual) {
+                        ContractSuggestionRows(offer:offer,actual:amount)
                         Toggle("تطبيق التوزيع المقترح عند الحفظ",isOn:$applyOffer)
                     }
                     if mode==3, let saved=request.saved, saved.general != 0 { LabeledContent("الفرق العام المتبقي",value:saved.general.formatted()) }
