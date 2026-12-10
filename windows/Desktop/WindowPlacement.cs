@@ -36,6 +36,21 @@ internal static class WindowPlacement
         return nearTop?12:15;
     }
 
+    internal static void CenterFlyout(Window window)
+    {
+        if(!window.IsVisible || window.Owner is not {} owner)return;
+        var handle=new WindowInteropHelper(window).Handle;
+        var parent=new WindowInteropHelper(owner).Handle;
+        var info=new MonitorInfo{Size=Marshal.SizeOf<MonitorInfo>()};
+        if(!GetMonitorInfo(MonitorFromWindow(parent,2),ref info) || !GetWindowRect(parent,out var frame) ||
+           !GetWindowRect(handle,out var bounds))return;
+        var area=info.Work;
+        int width=bounds.Right-bounds.Left,height=bounds.Bottom-bounds.Top;
+        int x=Math.Clamp(frame.Left+(frame.Right-frame.Left-width)/2,area.Left,Math.Max(area.Left,area.Right-width));
+        int y=Math.Clamp(frame.Top+(frame.Bottom-frame.Top-height)/2,area.Top,Math.Max(area.Top,area.Bottom-height));
+        if(x!=bounds.Left || y!=bounds.Top)SetWindowPos(handle,IntPtr.Zero,x,y,0,0,0x15); // Keep size, Z order and activation.
+    }
+
     public static void OnLoaded(object sender,RoutedEventArgs args)
     {
         var window=(Window)sender;

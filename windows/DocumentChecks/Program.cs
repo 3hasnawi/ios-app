@@ -13,6 +13,7 @@ internal static class Program
     [STAThread]
     static void Main(string[] args){
         if(args is ["--flyout-gallery",var fixtures]){ FlyoutGallery.Run(fixtures); return; }
+        if(args is ["--wifi-pairing",var fixture]){ FlyoutGallery.CheckQuickPairing(fixture); return; }
         if(args is ["--flyouts"]){ FlyoutChecks.Run(); return; }
         if(args is ["--sf-arabic"]){ SfArabicChecks.Run(); return; }
         InterfaceChecks.Run();

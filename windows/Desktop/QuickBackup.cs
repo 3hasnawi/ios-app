@@ -2,7 +2,6 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Media;
 using System.Windows.Media.Animation;
 
 namespace AnbarPayroll.Desktop;
@@ -110,31 +109,4 @@ public partial class MainWindow
         window.Show();
     }
 
-    static void ShowQuickPairingCode(Window window, Image picture)
-    {
-        const double size = 224;
-        picture.Width = picture.Height = size;
-        var tile = new Border
-        {
-            Width = size, Height = size, Background = Brushes.White, Child = picture,
-            Clip = new RectangleGeometry(new Rect(0, 0, size, size), 12, 12),
-            RenderTransformOrigin = new Point(.5, .5)
-        };
-        double left = window.Left + (window.ActualWidth - size) / 2;
-        double top = window.Top + (window.ActualHeight - size) / 2;
-        window.Width = window.Height = size;
-        window.Left = left;
-        window.Top = top;
-        window.Content = tile;
-        AutomationProperties.SetName(picture, "رمز اقتران الآيفون");
-        if (!InterfaceMotion.Enabled) return;
-        var scale = new ScaleTransform(1, 1);
-        tile.RenderTransform = scale;
-        var duration = TimeSpan.FromMilliseconds(160);
-        var easing = new QuadraticEase { EasingMode = EasingMode.EaseOut };
-        var appear = new DoubleAnimation(.95, 1, duration) { EasingFunction = easing, FillBehavior = FillBehavior.Stop };
-        scale.BeginAnimation(ScaleTransform.ScaleXProperty, appear);
-        scale.BeginAnimation(ScaleTransform.ScaleYProperty, appear);
-        tile.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, duration) { FillBehavior = FillBehavior.Stop });
-    }
 }

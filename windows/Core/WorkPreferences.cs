@@ -128,7 +128,7 @@ public sealed partial class Store
     }
 
     // يمنع مقبض القراءة تعديل الملف أو حذفه حتى يكتمل إرسال نفس النسخة المفحوصة.
-    public FileStream OpenWiFiExport(out string stamp)
+    public FileStream OpenWiFiExport(out string stamp,CancellationToken cancellationToken=default)
     {
         var revision=PortableRevision();
         using var lease=new FileStream(Path.Combine(Root,"import.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
@@ -137,7 +137,7 @@ public sealed partial class Store
         try {
             var receipt=Path.Combine(revision,"archive.sha256");
             if(File.Exists(receipt)){
-                string digest=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(file));
+                string digest=Convert.ToHexString(System.Security.Cryptography.SHA256.HashDataAsync(file,cancellationToken).AsTask().GetAwaiter().GetResult());
                 if(digest!=File.ReadAllText(receipt))throw new InvalidDataException("تغيّر ملف النسخة بعد التحقق منه.");
             }else ValidateWorkspace(file.Name);
             file.Position=0;

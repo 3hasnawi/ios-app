@@ -8,6 +8,8 @@ using System.Text;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Automation;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
@@ -45,69 +47,73 @@ public partial class MainWindow
             return;
         }
         if(busy || syncing)return;
-        var addresses=WiFiAddresses().ToArray();
-        if(addresses.Length==0){quickWindow?.Close();DeskMessage.Show(this,"اربط الحاسبة والآيفون بنفس الراوتر باستخدام الواي فاي أو الكيبل.","عبر الواي فاي");return;}
-        var panel=Column();
-        var window=quickWindow ?? new ActionWindow{Owner=this,Title=send?"رفع نسخة عبر الواي فاي":"استيراد نسخة عبر الواي فاي",Content=Box(panel),
+        var window=quickWindow ?? new ActionWindow{Owner=this,Title=send?"رفع نسخة عبر الواي فاي":"استيراد نسخة عبر الواي فاي",
             FlowDirection=FlowDirection.RightToLeft,WindowStartupLocation=WindowStartupLocation.CenterOwner,
-            Width=470,SizeToContent=SizeToContent.Height,MaxHeight=SystemParameters.WorkArea.Height};
+            Width=420,ResizeMode=ResizeMode.NoResize};
         wifiDialog=window;
-        var address=new ComboBox{ItemsSource=addresses,SelectedIndex=0,Margin=new Thickness(0,4,0,6)};
-        if(addresses.Length>1){panel.Children.Add(Text("اختر اتصال الحاسبة بنفس شبكة الآيفون",15));panel.Children.Add(address);}
-        var status=Text("",16,true);panel.Children.Add(status);
-        var picture=new Image{Width=260,Height=260,Visibility=Visibility.Collapsed};
-        System.Windows.Media.RenderOptions.SetBitmapScalingMode(picture,System.Windows.Media.BitmapScalingMode.NearestNeighbor);
-        panel.Children.Add(picture);
-        var start=ButtonFor("إظهار رمز الاقتران",()=>{},FluentIcons.QrCode);panel.Children.Add(start);
+        var address=new ComboBox{Margin=new Thickness(0,4,0,6)};
+        var connection=Column(Text("اختر اتصال الحاسبة بنفس شبكة الآيفون",15),address);
+        connection.Visibility=Visibility.Collapsed;
+        var status=Text("البحث عن اتصال الشبكة…",14);
+        var picture=new Image{MaxWidth=260,MaxHeight=260,Stretch=Stretch.Uniform,FlowDirection=FlowDirection.LeftToRight,
+            HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,
+            Margin=new Thickness(4,8,4,8),Visibility=Visibility.Collapsed};
+        AutomationProperties.SetName(picture,"رمز اقتران الآيفون");
+        RenderOptions.SetBitmapScalingMode(picture,BitmapScalingMode.NearestNeighbor);
+        var start=ButtonFor("إظهار رمز الاقتران",()=>{},FluentIcons.QrCode);
+        start.Visibility=Visibility.Collapsed;
+        var cancel=ButtonFor("إلغاء",window.Close,FluentIcons.Dismiss);
+        var actions=Bar(start,cancel);
+        actions.HorizontalAlignment=HorizontalAlignment.Center;
+        var header=Column(connection,status);
+        var body=new DockPanel{Margin=new Thickness(12,6,12,10)};
+        DockPanel.SetDock(header,Dock.Top);body.Children.Add(header);
+        DockPanel.SetDock(actions,Dock.Bottom);body.Children.Add(actions);
+        body.Children.Add(picture);
+        window.SizeToContent=SizeToContent.Height;
+        window.Content=body;
+        window.SizeChanged+=(_,_)=>WindowPlacement.CenterFlyout(window);
         var stop=new CancellationTokenSource();
         bool running=false,closed=false;
         async Task Run()
         {
             if(running || closed || busy || syncing)return;
-            running=true;syncing=true;window.SetValue(ActionFlyout.KeepOpenProperty,true);
+            running=true;syncing=true;
             using var activity=BeginActivity(send?ActivityKind.Upload:ActivityKind.Download,send?"تجهيز النسخة للإرسال…":"انتظار استلام النسخة…");
             transferActivity=activity;
             bool paired=false;
             var token=stop.Token;
             start.Visibility=Visibility.Collapsed;address.IsEnabled=false;
-            if(quickWindow!=null){
-                var preparing=Text("تجهيز النسخة…",14);
-                preparing.TextAlignment=TextAlignment.Center;
-                var surface=Box(preparing);
-                surface.Margin=new Thickness(0);
-                window.Height=window.ActualHeight;
-                window.SizeToContent=SizeToContent.Manual;
-                window.Content=surface;
-                InterfaceMotion.Reveal(surface);
-            }
             var temp=Path.Combine(Path.GetTempPath(),"payroll-wifi-"+Guid.NewGuid().ToString("N")+".zip");
             try{
                 var ip=((WiFiAddress)address.SelectedItem).IP;
                 var stamp=store.WorkspaceStamp;
                 if(send)status.Text="تجهيز النسخة الكاملة…";
-                using var outgoing=send ? await Task.Run(()=>store.OpenWiFiExport(out stamp),token) : null;
+                using var outgoing=send ? await Task.Run(()=>store.OpenWiFiExport(out stamp,token),token) : null;
                 if(send && stamp!=store.WorkspaceStamp)throw new IOException("تغيّرت البيانات أثناء تجهيز النسخة.");
                 token.ThrowIfCancellationRequested();
                 status.Text="تجهيز رمز الاقتران…";
-                await RunWiFiHost(ip,send,outgoing?.Name??temp,token,png=>{
+                void ShowCode(byte[] png){
                     using var stream=new MemoryStream(png);
                     var bitmap=new BitmapImage();
                     bitmap.BeginInit();bitmap.CacheOption=BitmapCacheOption.OnLoad;bitmap.StreamSource=stream;bitmap.EndInit();bitmap.Freeze();
                     if(closed || token.IsCancellationRequested)return;
                     picture.Source=bitmap;picture.Visibility=Visibility.Visible;
-                    if(quickWindow!=null){
-                        panel.Children.Remove(picture);
-                        ShowQuickPairingCode(window,picture);
-                    }
                     activity.Report("بانتظار اقتران الآيفون عبر الواي فاي…");
                     status.Text=send?"على الآيفون اختر «استيراد نسخة ← عبر الواي فاي» وامسح الرمز خلال 5 دقائق.":"على الآيفون اختر «رفع نسخة ← عبر الواي فاي» وامسح الرمز خلال 5 دقائق.";
-                },(done,total)=>{
+                }
+                void Report(long done,long total){
                     if(closed || token.IsCancellationRequested)return;
                     if(!paired){paired=true;window.Hide();}
                     picture.Visibility=Visibility.Collapsed;
                     status.Text=DisplayNumerals.Format($"{(send?"إرسال":"استلام")} النسخة · {done/1048576d:N1} من {total/1048576d:N1} ميغابايت");
                     activity.Report(status.Text,total>0?(double)done/total:null);
-                });
+                }
+                var path=outgoing?.Name??temp;
+                // Process pipes may perform synchronous reads on Windows before yielding.
+                await Task.Run(()=>RunWiFiHost(ip,send,path,token,
+                    png=>Dispatcher.Invoke(()=>ShowCode(png)),
+                    (done,total)=>Dispatcher.Invoke(()=>Report(done,total))),token);
                 token.ThrowIfCancellationRequested();
                 if(send){status.Text="اكتمل إرسال الملف. أكمل الاستيراد على الآيفون.";SetSyncStatus(status.Text);activity.Complete();return;}
                 status.Text="جارٍ فحص النسخة المستلمة…";activity.Report(status.Text);
@@ -129,6 +135,7 @@ public partial class MainWindow
                 await InstallVerifiedRestore(temp,stamp,verified);
                 RefreshBackgroundPage();SetSyncStatus("اكتمل استرجاع النسخة عبر الواي فاي.");activity.Complete();
             }catch(OperationCanceledException){activity.Cancel();SetSyncStatus("أُلغي النقل.");}
+            catch(Exception) when(token.IsCancellationRequested){activity.Cancel();SetSyncStatus("أُلغي النقل.");}
             catch(Exception ex){if(wifiInstalling)SetSyncStatus("تعذّر استرجاع النسخة: "+ex.Message);else{status.Text=ex.Message;SetSyncStatus(status.Text);}}
             finally{
                 if(wifiInstalling){
@@ -137,12 +144,23 @@ public partial class MainWindow
                 }
                 picture.Source=null;picture.Visibility=Visibility.Collapsed;
                 try{File.Delete(temp);}catch(IOException ex){Debug.WriteLine(ex);}
-                window.ClearValue(ActionFlyout.KeepOpenProperty);running=false;syncing=false;transferActivity=null;
+                running=false;syncing=false;transferActivity=null;
                 if(closed)stop.Dispose();
-                else if(quickWindow!=null)window.Close();
                 else if(!window.IsVisible)window.Close();
                 else{start.Visibility=Visibility.Visible;address.IsEnabled=true;}
             }
+        }
+        async Task Discover()
+        {
+            try{
+                var addresses=await Task.Run(()=>WiFiAddresses().ToArray());
+                if(closed)return;
+                if(addresses.Length==0){status.Text="اربط الحاسبة والآيفون بنفس الراوتر عبر الواي فاي أو الكيبل.";return;}
+                address.ItemsSource=addresses;address.SelectedIndex=0;
+                if(addresses.Length>1)connection.Visibility=Visibility.Visible;
+                if(quickWindow!=null || addresses.Length==1)await Run();
+                else{status.Text="";start.Visibility=Visibility.Visible;}
+            }catch(Exception ex){if(!closed)status.Text=ex.Message;}
         }
         start.Click+=async (_,_)=>await Run();
         var watch=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(300)};
@@ -150,9 +168,8 @@ public partial class MainWindow
         window.Closing+=(_,e)=>{if(wifiInstalling)e.Cancel=true;};
         window.Closed+=(_,_)=>{closed=true;wifiDialog=null;watch.Stop();stop.Cancel();if(!running)stop.Dispose();};
         watch.Start();
-        if(quickWindow!=null){_=Run();return;}
-        if(addresses.Length==1)window.ContentRendered+=async (_,_)=>await Run();
-        window.Show();
+        if(quickWindow==null)window.Show();
+        _=Discover();
     }
 
     static async Task RunWiFiHost(string ip,bool send,string path,CancellationToken token,Action<byte[]> ready,Action<long,long> report)

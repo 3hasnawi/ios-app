@@ -44,6 +44,53 @@ internal static class FlyoutGallery
         task.GetAwaiter().GetResult();
     }
 
+    public static void CheckQuickPairing(string fixture)
+    {
+        var app=new App{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+        app.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("/AnbarPayroll;component/DeskTheme.xaml",UriKind.Relative)});
+        typeof(App).GetProperty("DeviceLock",Private)!.SetValue(app,new DeviceLock());
+        EventManager.RegisterClassHandler(typeof(Window),FrameworkElement.LoadedEvent,new RoutedEventHandler(WindowPlacement.OnLoaded));
+        var store=new Store(Path.Combine(fixture,"quick-pairing-store"));
+        store.Import(Path.Combine(fixture,"valid.zip"));
+        var main=new MainWindow(store);
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(main.Dispatcher));
+        main.Show();
+        async Task WaitUntil(Func<bool> condition)
+        {
+            var until=DateTime.UtcNow.AddSeconds(25);
+            while(!condition()){
+                if(DateTime.UtcNow>until)throw new TimeoutException("Pairing UI did not reach the expected state");
+                await Task.Delay(60);
+            }
+        }
+        async Task Exercise()
+        {
+            // A second run must start after cancelling the pending host and releasing the archive.
+            for(int attempt=0;attempt<2;attempt++){
+                Invoke(main,"ShowQuickBackup",main);
+                var window=app.Windows.OfType<ActionWindow>().Single(w=>w.IsVisible);
+                Button Find(string label)=>Children<Button>(window).Single(b=>AutomationProperties.GetName(b)==label);
+                Find("واي فاي").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await WaitUntil(()=>Children<Image>(window).Any(i=>i.IsVisible && i.Source!=null));
+                window.UpdateLayout();
+                var qr=Children<Image>(window).Single(i=>i.IsVisible && i.Source!=null);
+                var cancel=Find("إلغاء");
+                Rect Bounds(FrameworkElement e)=>e.TransformToAncestor(window).TransformBounds(new Rect(e.RenderSize));
+                var symbol=Bounds(qr);
+                var action=Bounds(cancel);
+                if(symbol.Width<150 || Math.Abs(symbol.Height-symbol.Width)>1 || symbol.Top<0 ||
+                    symbol.Left<0 || symbol.Right>window.ActualWidth || symbol.Bottom>action.Top ||
+                    action.Bottom>window.ActualHeight || !cancel.IsEnabled)
+                    throw new InvalidOperationException($"Pairing layout clips the symbol or cancel button: {symbol}, {action}, {window.RenderSize}");
+                if(attempt==0)FlyoutPreview.Verify(window,"wifi-quick-upload.png");
+                cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await WaitUntil(()=>!window.IsVisible && !main.HasActiveWorkspaceOperation);
+            }
+        }
+        try{Finish(Exercise());Console.WriteLine("PASS quick upload QR, responsive cancel and immediate retry");}
+        finally{main.Close();}
+    }
+
     public static void Run(string fixture)
     {
         var app=new App{ShutdownMode=ShutdownMode.OnExplicitShutdown};
