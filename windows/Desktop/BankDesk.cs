@@ -29,7 +29,7 @@ public partial class MainWindow
             content.Children.Clear();
             var menu=new UniformGrid{Rows=1,Columns=2,HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(4)};
             AddBatchAction(menu,SectionTab(MonthlyBank,()=>Select(false),FluentIcons.BuildingBank,!bankLedgerSelected));
-            AddBatchAction(menu,SectionTab(BankLedger,()=>Select(true),FluentIcons.Checkmark,bankLedgerSelected));
+            AddBatchAction(menu,SectionTab(BankLedger,()=>Select(true),FluentIcons.ClipboardCheckmark,bankLedgerSelected));
             var actions=new UniformGrid{Rows=1,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(4)};
             var rail=new Grid();
             rail.ColumnDefinitions.Add(new(){Width=new GridLength(2,GridUnitType.Star)});

@@ -61,7 +61,7 @@ public partial class MainWindow
         bool visible=IsTransferPage(route);
         TransferRail.Visibility=visible?Visibility.Visible:Visibility.Collapsed;
         if(!visible)return;
-        foreach(var (name,icon) in new[]{(CurrentTransfers,FluentIcons.Document),(DeferredTransfers,FluentIcons.Clock),(RefundTransfers,FluentIcons.ArrowSwap),(CustomBooks,FluentIcons.Library)}){
+        foreach(var (name,icon) in new[]{(CurrentTransfers,FluentIcons.DocumentMultiple),(DeferredTransfers,FluentIcons.Clock),(RefundTransfers,FluentIcons.ArrowUndo),(CustomBooks,FluentIcons.Library)}){
             var tab=SectionTab(name,()=>{if(page!=name || subpageBack!=null)ShowPage(name);},icon,route==name);
             if(route!=name)tab.Background=Brushes.Transparent;
             AddBatchAction(TransferTabs,tab);

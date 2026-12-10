@@ -73,6 +73,16 @@ internal static class DeskPalette
         resources["DeskMonthIdleRim"] = Rim(dark ? "#627987" : "#889CA9", dark ? "#648780" : "#81A9A4", SystemColors.WindowTextBrush);
         resources["DeskMonthActiveRim"] = Rim(dark ? "#90ABBA" : "#577788", dark ? "#8CB7AE" : "#54837D", SystemColors.HighlightBrush);
         Set("DeskMonthOutline", "#49676C", "#779593", SystemColors.WindowTextBrush);
+        void CardTone(string tone,string ink,string fill,string nightInk,string nightFill)
+        {
+            Set("DeskCardInk"+tone,ink,nightInk,SystemColors.WindowTextBrush);
+            Set("DeskCardFill"+tone,fill,nightFill,SystemColors.WindowBrush);
+        }
+        CardTone("Teal","#146965","#DCF3EF","#A9E6DD","#204444");
+        CardTone("Blue","#355F96","#E6EEF9","#C4DEFF","#263D55");
+        CardTone("Rose","#9E425C","#FAE9ED","#F7C3CE","#4D303A");
+        CardTone("Violet","#655791","#EFEBF8","#DCD2F6","#393348");
+        CardTone("Amber","#84591F","#F8EDDA","#F6D59C","#463B2C");
         Set("DeskSoft", "#F6F7F5", "#2B2D2B", SystemColors.WindowBrush);
         Set("DeskSelected", "#E7EEF0", "#313C42", SystemColors.HighlightBrush);
         Set("DeskCellFocus", "#537C7E", "#85B0B1", SystemColors.WindowTextBrush);

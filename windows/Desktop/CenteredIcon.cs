@@ -8,7 +8,7 @@ namespace AnbarPayroll.Desktop;
 public sealed class CenteredIcon : Control
 {
     const double DesignSize=100;
-    static readonly Dictionary<(FontFamily Family,char Symbol),Geometry> outlines=new();
+    static readonly Dictionary<(FontFamily Family,int Symbol),Geometry> outlines=new();
     public static readonly DependencyProperty TextProperty=DependencyProperty.Register(nameof(Text),typeof(string),
         typeof(CenteredIcon),new FrameworkPropertyMetadata("",FrameworkPropertyMetadataOptions.AffectsRender));
     public string Text {get=>(string)GetValue(TextProperty);set=>SetValue(TextProperty,value);}
@@ -23,11 +23,12 @@ public sealed class CenteredIcon : Control
 
     protected override void OnRender(DrawingContext context)
     {
-        if(string.IsNullOrEmpty(Text))return;
-        var key=(FontFamily,Text[0]);
+        if(string.IsNullOrEmpty(Text) || !System.Text.Rune.TryGetRuneAt(Text,0,out var rune))return;
+        int symbol=rune.Value;
+        var key=(FontFamily,symbol);
         if(!outlines.TryGetValue(key,out var outline)){
             var typeface=new Typeface(FontFamily,FontStyles.Normal,FontWeights.Normal,FontStretches.Normal);
-            if(!typeface.TryGetGlyphTypeface(out var face) || !face.CharacterToGlyphMap.TryGetValue(Text[0],out var index))return;
+            if(!typeface.TryGetGlyphTypeface(out var face) || !face.CharacterToGlyphMap.TryGetValue(symbol,out var index))return;
             outline=face.GetGlyphOutline(index,DesignSize,DesignSize);
             outline.Freeze();outlines.Add(key,outline);
         }

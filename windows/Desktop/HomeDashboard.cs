@@ -54,10 +54,18 @@ public partial class MainWindow
         var edit=new MenuItem{Header="تخصيص كشوفي المثبتة"};
         edit.Click+=(_,_)=>EditPins();menu.Items.Add(edit);menu.Items.Add(new Separator());
         foreach(var card in Cards){
-            var item=new MenuItem{Header=card.Name,ToolTip=card.Desc};
+            var item=new MenuItem{Header=card.Name,ToolTip=card.Desc,Icon=ReportSymbol(card.Icon,card.Tone,20)};
             item.Click+=(_,_)=>OpenReportCard(card.Name);menu.Items.Add(item);
         }
         menu.IsOpen=true;
+    }
+
+    static CenteredIcon ReportSymbol(string symbol,string tone,double size)
+    {
+        var icon=Glyph(symbol);
+        icon.Width=icon.Height=icon.FontSize=size;
+        icon.SetResourceReference(Control.ForegroundProperty,"DeskCardInk"+tone);
+        return icon;
     }
 
     static Button HomeIcon(string label,string icon,Action action)
@@ -232,12 +240,12 @@ public partial class MainWindow
             Grid.SetColumn(cell,metrics.Children.Count);metrics.Children.Add(cell);
             return value;
         }
-        var deduction=Metric("إجمالي الاستقطاعات",FluentIcons.TextBulletListLtr);
+        var deduction=Metric("إجمالي الاستقطاعات",FluentIcons.ReceiptMoney);
         var bank=Metric("مجموع كشف البنك",FluentIcons.BuildingBank);
         var employees=Metric("عدد المنتسبين",FluentIcons.People);
         AutomationProperties.SetAutomationId(employees,"HomeEmployeeCount");
         string[] labels=["ضباط","مفوضون","مراتب","موظفون","عقود"];
-        string[] icons=[FluentIcons.Star,FluentIcons.ChevronDoubleUp,FluentIcons.ChevronUp,FluentIcons.Briefcase,FluentIcons.Document];
+        string[] icons=[FluentIcons.Star,FluentIcons.ChevronDoubleUp,FluentIcons.ChevronUp,FluentIcons.Briefcase,FluentIcons.DocumentBriefcase];
         var ranks=new UniformGrid{Columns=labels.Length,Rows=1};
         var rankMenus=new ContextMenu[labels.Length];
         var counts=labels.Select((label,i)=>{
@@ -332,14 +340,18 @@ public partial class MainWindow
                 button.SetResourceReference(Control.BackgroundProperty,"DeskSoft");
                 button.Resources["GlassButtonRadius"]=new CornerRadius(15);
                 var label=Text(name,14,true);label.TextAlignment=TextAlignment.Center;label.TextWrapping=TextWrapping.NoWrap;label.TextTrimming=TextTrimming.CharacterEllipsis;
-                var icon=Glyph(card.Icon);AlignBatchIcon(icon);
-                icon.FontSize=icon.Width=icon.Height=24;
-                icon.HorizontalAlignment=HorizontalAlignment.Left;
+                var badge=new Border{
+                    Width=30,Height=30,CornerRadius=new CornerRadius(8),
+                    Child=ReportSymbol(card.Icon,card.Tone,20)
+                };
+                badge.SetResourceReference(Border.BackgroundProperty,"DeskCardFill"+card.Tone);
+                var fittedBadge=new Viewbox{Child=badge,StretchDirection=StretchDirection.DownOnly,
+                    VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center};
                 var row=new Grid();
                 row.ColumnDefinitions.Add(new(){Width=new GridLength(32)});
                 row.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
                 row.ColumnDefinitions.Add(new(){Width=new GridLength(32)});
-                Grid.SetColumn(label,1);row.Children.Add(icon);row.Children.Add(label);
+                Grid.SetColumn(label,1);row.Children.Add(fittedBadge);row.Children.Add(label);
                 button.Content=row;button.Height=tileHeight;button.ToolTip=name+" · "+card.Desc;
                 AutomationProperties.SetAutomationId(button,"HomePin-"+PinIds[name]);
                 int at=tiles.Children.Count;
@@ -364,8 +376,8 @@ public partial class MainWindow
             void Add(ReviewSection section,string title,string icon,string? hint=null)=>reviews.Children.Add(
                 ReviewCard(title,icon,items.Where(item=>item.Section==section).ToArray(),hint??empty));
             Add(ReviewSection.Payroll,"الرواتب",FluentIcons.Money);
-            Add(ReviewSection.Deductions,"الاستقطاعات",FluentIcons.TextBulletListLtr);
-            Add(ReviewSection.Agencies,"جهات التنفيذ",FluentIcons.Building,agencyEmpty);
+            Add(ReviewSection.Deductions,"الاستقطاعات",FluentIcons.ReceiptMoney);
+            Add(ReviewSection.Agencies,"جهات التنفيذ",FluentIcons.Scales,agencyEmpty);
         }
         if(month is not {Key:>0} || revision==null)DrawReviews([],"اختر شهراً لعرض الحالات.");
         // تظل اللوحتان قابلتين للوصول حتى عند تصغير نافذة ويندوز وتكبير خط النظام.

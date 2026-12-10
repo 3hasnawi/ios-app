@@ -39,19 +39,31 @@ public partial class MainWindow : Window
     const string ArchiveName="الأرشيف";
     private static readonly (string Name,string Icon,string Filled)[] Sections=[
         ("الرئيسية",FluentIcons.Home,FluentIcons.HomeFilled),
-        (DeductionsName,FluentIcons.TextBulletListLtr,FluentIcons.TextBulletListLtrFilled),
+        (DeductionsName,FluentIcons.ReceiptMoney,FluentIcons.ReceiptMoneyFilled),
         (TransfersName,FluentIcons.ArrowSwap,FluentIcons.ArrowSwapFilled),
         ("كشف البنك",FluentIcons.BuildingBank,FluentIcons.BuildingBankFilled),
         (ArchiveName,FluentIcons.FolderOpen,FluentIcons.FolderOpenFilled),
         (DirectoryName,FluentIcons.Payment,FluentIcons.PaymentFilled)];
-    private static readonly (string Name,string Desc,string Icon)[] Cards=[
-        ("جهات التنفيذ","القيود والمبالغ حسب الجهة",FluentIcons.Building),("كشف استقطاعات منتسب","الجهة والإضبارة والفترة",FluentIcons.Person),
-        ("بحث الاستقطاعات","البحث والتصفية في سجل القيود",FluentIcons.Search),("كشف البنك","فترات المطابقة المحفوظة",FluentIcons.BuildingBank),
-        (TransfersName,"كتب المصارف ودفعات الشهر",FluentIcons.ArrowSwap),(AuditName,"حالات المراجعة والتغييرات",FluentIcons.Alert),
-        (TrustName,"المنتسبون وحالات الصرف",FluentIcons.Person),(FundingName,"مصروفات الشهر حسب الجهة أو البند",FluentIcons.BuildingBank),
-        (VarianceName,"مقارنة مصروفات شهرين",FluentIcons.ArrowSwap),
-        (WorkReports.ContractGuaranteeTitle,"حصة 12٪ والتوقيفات الفعلية لكل عقد",FluentIcons.Document),(CommandName,"استقطاعات القيادة للشهر",FluentIcons.Document),(HealthName,"المشتركون والمبالغ غير المنتظمة",FluentIcons.HeartPulse),(FundName,"الاستقطاعات حسب الفئة",FluentIcons.Document),
-        (GroupAgencyName,"قوائم الجهات ومجاميعها حسب كتاب التحويل",FluentIcons.Document),(FoodName,"عقد الإطعام وتفاصيل النسبة",FluentIcons.Phone),(TaxName,"سجل أمانات عقد الإطعام",FluentIcons.Document),(LeaveName,"دفعات الإجازات المتراكمة",FluentIcons.Document),(AccountZeroForm.Name,"بيانات الحساب ورصيده وحركاته الأخيرة",FluentIcons.Document),(BankCsvName,"ملفات الحوالات حسب المصرف",FluentIcons.Document)];
+    private static readonly (string Name,string Desc,string Icon,string Tone)[] Cards=[
+        (AgencyPage,"القيود والمبالغ حسب الجهة",FluentIcons.Scales,"Amber"),
+        (EmployeePage,"الجهة والإضبارة والفترة",FluentIcons.PersonMoney,"Blue"),
+        (HistoryPage,"البحث والتصفية في سجل القيود",FluentIcons.DocumentSearch,"Blue"),
+        ("كشف البنك","فترات المطابقة المحفوظة",FluentIcons.BuildingBank,"Teal"),
+        (TransfersName,"كتب المصارف ودفعات الشهر",FluentIcons.ArrowSwap,"Teal"),
+        (AuditName,"حالات المراجعة والتغييرات",FluentIcons.ClipboardCheckmark,"Teal"),
+        (TrustName,"المنتسبون وحالات الصرف",FluentIcons.Vault,"Blue"),
+        (FundingName,"مصروفات الشهر حسب الجهة أو البند",FluentIcons.MoneyHand,"Blue"),
+        (VarianceName,"مقارنة مصروفات شهرين",FluentIcons.ChartMultiple,"Blue"),
+        (WorkReports.ContractGuaranteeTitle,"حصة 12٪ والتوقيفات الفعلية لكل عقد",FluentIcons.DocumentBriefcase,"Teal"),
+        (CommandName,"استقطاعات القيادة للشهر",FluentIcons.ReceiptMoney,"Blue"),
+        (HealthName,"المشتركون والمبالغ غير المنتظمة",FluentIcons.HeartPulse,"Rose"),
+        (FundName,"الاستقطاعات حسب الفئة",FluentIcons.ShieldPerson,"Amber"),
+        (GroupAgencyName,"قوائم الجهات ومجاميعها حسب كتاب التحويل",FluentIcons.Gavel,"Amber"),
+        (FoodName,"عقد الإطعام وتفاصيل النسبة",FluentIcons.Phone,"Violet"),
+        (TaxName,"سجل أمانات عقد الإطعام",FluentIcons.MoneyCalculator,"Blue"),
+        (LeaveName,"دفعات الإجازات المتراكمة",FluentIcons.CalendarClock,"Violet"),
+        (AccountZeroForm.Name,"بيانات الحساب ورصيده وحركاته الأخيرة",FluentIcons.DocumentData,"Teal"),
+        (BankCsvName,"ملفات الحوالات حسب المصرف",FluentIcons.DocumentCsv,"Teal")];
     private List<string> pins=Cards.Take(4).Select(x=>x.Name).ToList();
     private readonly DispatcherTimer debounce=new(){Interval=TimeSpan.FromMilliseconds(220)};
     private int generation,offset;private const int PageSize=150;
