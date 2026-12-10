@@ -306,7 +306,10 @@ public partial class MainWindow
         var reviewHeading=PaneHeading("حالات المراجعة");
         DockPanel.SetDock(reviewHeading,Dock.Top);reviewLayout.Children.Add(reviewHeading);
         reviewLayout.Children.Add(new SectionDivider());
-        reviewLayout.Children.Add(reviews);
+        var reviewBody=new Grid();
+        var loadingReviews=new DataLoadingState("جارٍ تحميل الحالات…");
+        reviewBody.Children.Add(reviews);reviewBody.Children.Add(loadingReviews);
+        reviewLayout.Children.Add(reviewBody);
         var reviewPane=new Border{Child=reviewLayout,Margin=new Thickness(4)};
         Grid.SetColumn(reviewPane,1);panes.Children.Add(reviewPane);
 
@@ -356,6 +359,7 @@ public partial class MainWindow
             pinCapacity=nextCapacity;columns=nextColumns;tileHeight=height;DrawPins();
         };
         void DrawReviews(IReadOnlyList<HomeReview> items,string? empty=null,string? agencyEmpty=null){
+            loadingReviews.Visibility=Visibility.Collapsed;
             reviews.Children.Clear();
             void Add(ReviewSection section,string title,string icon,string? hint=null)=>reviews.Children.Add(
                 ReviewCard(title,icon,items.Where(item=>item.Section==section).ToArray(),hint??empty));
@@ -363,7 +367,7 @@ public partial class MainWindow
             Add(ReviewSection.Deductions,"الاستقطاعات",FluentIcons.TextBulletListLtr);
             Add(ReviewSection.Agencies,"جهات التنفيذ",FluentIcons.Building,agencyEmpty);
         }
-        DrawReviews([],month is {Key:>0}?"جارٍ تحميل الحالات…":"اختر شهراً لعرض الحالات.");
+        if(month is not {Key:>0} || revision==null)DrawReviews([],"اختر شهراً لعرض الحالات.");
         // تظل اللوحتان قابلتين للوصول حتى عند تصغير نافذة ويندوز وتكبير خط النظام.
         var viewport=new Grid();
         viewport.Children.Add(new Viewbox{Stretch=Stretch.Uniform,StretchDirection=StretchDirection.DownOnly,Child=board});

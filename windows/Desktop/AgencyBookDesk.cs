@@ -44,7 +44,10 @@ public partial class MainWindow
         var selector=new DockPanel();
         var heading=Text("الجهات المشمولة",16,true);
         DockPanel.SetDock(heading,Dock.Top);selector.Children.Add(heading);
-        selector.Children.Add(new ScrollViewer{Content=options,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
+        var choicesArea=new Grid();
+        var loading=new DataLoadingState("جارٍ قراءة جهات الكتاب…");
+        choicesArea.Children.Add(new ScrollViewer{Content=options,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
+        choicesArea.Children.Add(loading);selector.Children.Add(choicesArea);
         split.Children.Add(Box(selector));
         Grid.SetColumn(list,1);split.Children.Add(list);
         root.Children.Add(split);CanvasArea.Children.Add(root);
@@ -68,7 +71,7 @@ public partial class MainWindow
             var group=book.SelectedIndex==0?A.TransferGroup.Rafidain:A.TransferGroup.OtherBanks;
             title=$"{GroupAgencyName} · {book.SelectedItem} · {portion.SelectedItem} · {data.Plan.Month}";
             options.Children.Clear();sections=[];selected.Clear();Refresh();
-            options.Children.Add(Text("جارٍ قراءة جهات الكتاب…"));
+            loading.Visibility=Visibility.Visible;
             try{
                 var result=await Task.Run(()=>GroupAgencyReport.Sections(data.Source,deferred?data.Batch!.Plan(true):data.Plan,group,data.Batch,deferred));
                 if(request!=version || !CanvasArea.Children.Contains(root))return;
@@ -90,7 +93,7 @@ public partial class MainWindow
             }catch(Exception ex){
                 if(request!=version || !CanvasArea.Children.Contains(root))return;
                 options.Children.Clear();options.Children.Add(Text(ex.Message));preview.IsEnabled=false;
-            }
+            }finally{if(request==version)loading.Visibility=Visibility.Collapsed;}
         }
         book.SelectionChanged+=async (_,_)=>await ChangeBook();
         portion.SelectionChanged+=async (_,_)=>await ChangeBook();

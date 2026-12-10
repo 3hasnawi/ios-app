@@ -50,7 +50,7 @@ public partial class MainWindow
             bankLoad = Load();
             async Task Load()
             {
-                host.Children.Add(Text("جارٍ تحميل الكشف…"));
+                host.Children.Add(new DataLoadingState("جارٍ تحميل الكشف…"));
                 try
                 {
                     if (bankLedgerSelected)

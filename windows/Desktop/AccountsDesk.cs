@@ -15,7 +15,7 @@ public partial class MainWindow
         var host=new DockPanel();
         CanvasArea.Children.Clear();
         CanvasArea.Children.Add(host);
-        var loading=Text("جارٍ تحميل الحسابات…");
+        var loading=new DataLoadingState("جارٍ تحميل الحسابات…");
         host.Children.Add(loading);
         var revision=store.Active;
         try{

@@ -64,6 +64,15 @@ internal static class FlyoutPreview
         using var stream=File.Create(Path.Combine(output,file));encoder.Save(stream);
     }
 
+    internal static void CaptureWindow(Window window,string filename)
+    {
+        Present(window);
+        WaitForComposition(window);
+        if(!GetWindowRect(new WindowInteropHelper(window).Handle,out var bounds))
+            throw new InvalidOperationException("Missing window bounds");
+        Save(Screen(bounds,0),filename);
+    }
+
     internal static bool DocumentPainted(Window editor)
     {
         // The PDF plug-in navigates before it paints. Check the actual left preview pane.

@@ -11,8 +11,15 @@ namespace AnbarPayroll.Desktop;
 internal sealed class ReportWindow : Window
 {
     internal bool EditRequested {get;private set;}
-    readonly WebView2 viewer=new(){Margin=new Thickness(8,0,8,8)};
-    readonly TextBlock status=new(){Text="جارٍ إعداد المعاينة…",Margin=new Thickness(12),TextWrapping=TextWrapping.Wrap};
+    readonly WebView2 viewer=new(){Visibility=Visibility.Hidden,Margin=new Thickness(8,0,8,8)};
+    readonly DataLoadingState loading=new("جارٍ إعداد المعاينة…");
+    readonly TextBlock status=new(){Margin=new Thickness(12),TextWrapping=TextWrapping.Wrap,TextAlignment=TextAlignment.Center,
+        HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,Visibility=Visibility.Collapsed};
+    void PreviewError(string message)
+    {
+        loading.Visibility=Visibility.Collapsed;
+        status.Text=message;status.Visibility=Visibility.Visible;
+    }
     readonly WrapPanel actions=new(){Margin=new Thickness(8),Visibility=Visibility.Collapsed};
     readonly string folder=Path.Combine(Path.GetTempPath(),"AnbarPayroll",Guid.NewGuid().ToString("N"));
     readonly string fileName;
@@ -46,7 +53,7 @@ internal sealed class ReportWindow : Window
         refreshing=true;
         actions.IsEnabled=false;saveStatement!.IsEnabled=false;
         viewer.Visibility=Visibility.Hidden;
-        status.Visibility=Visibility.Visible;status.Text="جارٍ تجهيز المعاينة…";
+        status.Visibility=Visibility.Collapsed;loading.Visibility=Visibility.Visible;
         displayedStatement=null;
         try{
             var report=await prepareStatement();
@@ -57,7 +64,7 @@ internal sealed class ReportWindow : Window
                 displayedStatement=report;
                 saveStatement.IsEnabled=true;
             }
-        }catch(Exception ex){if(!lifetime.IsCancellationRequested)status.Text=ex.Message;}
+        }catch(Exception ex){if(!lifetime.IsCancellationRequested)PreviewError(ex.Message);}
         finally{refreshing=false;actions.IsEnabled=true;}
     }
 
@@ -118,7 +125,7 @@ internal sealed class ReportWindow : Window
                 var pdf=await Task.Run(render,lifetime.Token);
                 if(!lifetime.IsCancellationRequested)await LoadPreview(null,pdf);
             }catch(Exception ex){
-                if(!lifetime.IsCancellationRequested){status.Text=ex.Message;ready.TrySetResult(false);}
+                if(!lifetime.IsCancellationRequested){PreviewError(ex.Message);ready.TrySetResult(false);}
             }
         };
     }
@@ -137,8 +144,9 @@ internal sealed class ReportWindow : Window
         var divider=new SectionDivider();
         divider.SetBinding(VisibilityProperty,new System.Windows.Data.Binding("Visibility"){Source=actions});
         DockPanel.SetDock(toolbar,Dock.Top);layout.Children.Add(toolbar);layout.Children.Add(divider);
-        DockPanel.SetDock(status,Dock.Top);layout.Children.Add(status);
-        layout.Children.Add(viewer);Content=layout;
+        var body=new Grid();
+        body.Children.Add(viewer);body.Children.Add(loading);body.Children.Add(status);
+        layout.Children.Add(body);Content=layout;
         Closed+=(_,_)=>{lifetime.Cancel();ready.TrySetResult(false);viewer.Dispose();Cleanup();};
     }
 
@@ -150,7 +158,7 @@ internal sealed class ReportWindow : Window
                 var pdf=await edit();
                 if(pdf==null || lifetime.IsCancellationRequested)return;
                 renderFolder=Path.Combine(folder,Guid.NewGuid().ToString("N"));
-                viewer.Visibility=Visibility.Hidden;
+                viewer.Visibility=Visibility.Hidden;loading.Visibility=Visibility.Visible;
                 await LoadPreview(null,pdf);
             }catch(Exception ex){if(!lifetime.IsCancellationRequested)DeskMessage.Show(this,ex.Message,Title);}
             finally{actions.IsEnabled=true;}
@@ -297,6 +305,7 @@ internal sealed class ReportWindow : Window
             permitted=pdfUri;
             await Navigate(web,pdfUri,token);
             token.ThrowIfCancellationRequested();
+            loading.Visibility=Visibility.Collapsed;
             viewer.Visibility=Visibility.Visible;
             status.Visibility=Visibility.Collapsed;
             if(exportAction!=null)exportAction.IsEnabled=true;
@@ -305,7 +314,7 @@ internal sealed class ReportWindow : Window
         }catch(Exception ex){
             if(!token.IsCancellationRequested){
                 viewer.Visibility=Visibility.Collapsed;
-                status.Text="تعذّر فتح المعاينة. "+ex.Message;
+                PreviewError("تعذّر فتح المعاينة. "+ex.Message);
             }
             ready.TrySetResult(false);
             return false;

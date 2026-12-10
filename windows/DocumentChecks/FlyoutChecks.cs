@@ -36,6 +36,26 @@ internal static class FlyoutChecks
         Check(HwndSource.FromHwnd(hwnd)?.RootVisual is Border,"Outside hit did not land on the backdrop");
         SendMessage(hwnd,0x0201,1,0);SendMessage(hwnd,0x0202,0,0);Drain();
     }
+    static void CheckDataLoading(MainWindow main)
+    {
+        main.Nav.Children.OfType<Button>().Single(b=>Equals(b.Content,"تحويلات مالية"))
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var area=main.CanvasArea;
+        area.Children.Clear();
+        var loading=new DataLoadingState();
+        area.Children.Add(loading);Drain();
+        var ring=(ProgressBar)loading.Children[0];
+        var caption=(TextBlock)loading.Children[1];
+        var bounds=loading.TransformToAncestor(area).TransformBounds(new Rect(loading.RenderSize));
+        Check(Math.Abs(bounds.Left+bounds.Width/2-area.ActualWidth/2)<=1 &&
+            Math.Abs(bounds.Top+bounds.Height/2-area.ActualHeight/2)<=1,"Loading state is off-center");
+        Check(ring.IsIndeterminate && caption.TranslatePoint(new Point(),loading).Y>=ring.ActualHeight &&
+            caption.FontWeight==FontWeights.Normal,"Missing loading icon or caption");
+        FlyoutPreview.CaptureWindow(main,"page-loading.png");
+        area.Children.Remove(loading);Drain();
+        Check(!ring.IsIndeterminate,"Detached indicator is still running");
+    }
+
     static void CheckTrayTransfer(MainWindow main) {
         using var tray=new NotificationArea(main);
         var idle=tray.CurrentIcon;
@@ -152,6 +172,7 @@ internal static class FlyoutChecks
         try{
             main.Show();Drain();
             CheckTrayTransfer(main);
+            CheckDataLoading(main);
             var account=new SalaryDesktop.Core.ExecutionAccount("جهة تجريبية","IQ00TEST000000000000000","فرع تجريبي","TESTIQ00","");
             void VerifyDialog(Action open,string title,SizeToContent sizing,string filename)
             {

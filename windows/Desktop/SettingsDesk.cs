@@ -138,7 +138,7 @@ public partial class MainWindow
                 var backup=BatchToolbar(SettingsHeading(SettingsTitles[0],FluentIcons.FolderOpen),metrics,
                     SettingsActions(BackupLocationButton(true,leave),BackupLocationButton(false,leave)),150,335);
                 AutomationProperties.SetName(backup,SettingsTitles[0]);
-                metrics.Children.Add(Text(active==null?"تظهر تفاصيل النسخة بعد إنشائها أو استيرادها.":"جارٍ قراءة تفاصيل النسخة…",13));
+                metrics.Children.Add(active==null?Text("تظهر تفاصيل النسخة بعد إنشائها أو استيرادها.",13):new DataLoadingState("جارٍ قراءة تفاصيل النسخة…"));
                 if(active!=null)_=WithSettingsDetails(active,result=>{
                     metrics.Children.Clear();
                     metrics.Children.Add(BatchMetrics(("حجم النسخة",BackupSize(result.Total)),

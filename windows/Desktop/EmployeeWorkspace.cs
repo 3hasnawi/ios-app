@@ -11,7 +11,7 @@ public partial class MainWindow
         var window=new ActionWindow{Owner=this,Title=hit.Name,WindowStartupLocation=WindowStartupLocation.CenterOwner,
             Width=Math.Min(900,SystemParameters.WorkArea.Width*.94),Height=Math.Min(690,SystemParameters.WorkArea.Height*.94),
             MinWidth=350,MinHeight=280,FlowDirection=FlowDirection.RightToLeft,
-            Content=Box(Column(Text(hit.Name,21,true),Text("جارٍ فتح ملف المنتسب…")))};
+            Content=new DataLoadingState("جارٍ فتح ملف المنتسب…")};
         async Task Load(){
             var profile=await Task.Run(()=>store.EmployeeDetails(hit.Name));
             if(!window.IsVisible)return;

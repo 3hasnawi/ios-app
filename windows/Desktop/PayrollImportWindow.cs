@@ -61,7 +61,7 @@ public partial class MainWindow
             inputs.IsEnabled=false;
             review.IsEnabled=false;
             feedback.Children.Clear();
-            feedback.Children.Add(Text("جارٍ فحص البيانات…",14));
+            feedback.Children.Add(new DataLoadingState("جارٍ فحص البيانات…"));
             try{
                 var result=await InspectImport(()=>store.PreviewExcel(file,label,parts));
                 if(!dialog.IsVisible)return;

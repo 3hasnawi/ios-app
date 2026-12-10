@@ -11,6 +11,7 @@ public partial class MainWindow
     CancellationTokenSource? query;
     TextBlock? ledgerHeading;
     bool canPreviewLedger;
+    DataLoadingState ledgerLoading=null!;
     TextBlock ledgerTotal=null!,ledgerPeople=null!,ledgerCount=null!;
 
     static StackPanel LedgerLabel(string title,string symbol)
@@ -163,12 +164,15 @@ public partial class MainWindow
         var band=new DockPanel();DockPanel.SetDock(pager,Dock.Left);band.Children.Add(pager);band.Children.Add(metrics);
         var bottom=Box(band,"DeskSoft");bottom.Padding=new Thickness(5,2,5,2);
         DockPanel.SetDock(bottom,Dock.Bottom);dock.Children.Add(bottom);
-        dock.Children.Add(gridView);CanvasArea.Children.Add(dock);
+        var results=new Grid();
+        ledgerLoading=new DataLoadingState("جارٍ تحميل القيود…");
+        results.Children.Add(gridView);results.Children.Add(ledgerLoading);
+        dock.Children.Add(results);CanvasArea.Children.Add(dock);
         void Changed(){
             query?.Cancel();generation++;offset=0;
             canPreviewLedger=previous.IsEnabled=next.IsEnabled=false;
             PeriodLabel();ledgerTotal.Text=ledgerPeople.Text=ledgerCount.Text="—";
-            gridView.ItemsSource=null;footer.Text="جارٍ تحميل القيود…";
+            gridView.ItemsSource=null;footer.Text="";ledgerLoading.Visibility=Visibility.Visible;
             debounce.Stop();debounce.Start();
         }
         search.TextChanged+=(_,_)=>Changed();
@@ -257,6 +261,7 @@ public partial class MainWindow
         if(grid==null)return;
         query?.Cancel();using var current=new CancellationTokenSource();query=current;
         int version=++generation,skip=offset;var f=Current();
+        grid.ItemsSource=null;ledgerLoading.Visibility=Visibility.Visible;
         try{
             previous!.IsEnabled=next!.IsEnabled=false;
             var result=await Task.Run(()=>{
@@ -273,7 +278,7 @@ public partial class MainWindow
             previous.Visibility=next.Visibility=result.Count>PageSize?Visibility.Visible:Visibility.Collapsed;
             previous.IsEnabled=skip>0;next.IsEnabled=skip+PageSize<result.Count;canPreviewLedger=result.Count>0;
         }catch(OperationCanceledException){}catch(Exception ex){if(version==generation)Error(ex);}
-        finally{if(query==current)query=null;}
+        finally{if(version==generation)ledgerLoading.Visibility=Visibility.Collapsed;if(query==current)query=null;}
     }
 
     string ReportHeader()=>store.Metadata("header") is {Length:>0} h?h:"قيادة شرطة محافظة الانبار";

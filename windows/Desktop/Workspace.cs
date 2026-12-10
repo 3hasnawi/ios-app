@@ -141,8 +141,9 @@ public partial class MainWindow
         var message=Text("",16,true);
         message.TextAlignment=TextAlignment.Center;
         message.Margin=new Thickness(0,6,0,0);
-        var progress=new ProgressBar{Height=4,Width=96,Margin=new Thickness(0,8,0,0)};
-        var feedback=Column(icon,message,progress);
+        var loading=new DataLoadingState("جارٍ البحث…"){Visibility=Visibility.Collapsed};
+        results.Children.Add(loading);
+        var feedback=Column(icon,message);
         feedback.HorizontalAlignment=HorizontalAlignment.Center;
         feedback.VerticalAlignment=VerticalAlignment.Center;
         feedback.IsHitTestVisible=false;
@@ -152,9 +153,8 @@ public partial class MainWindow
         dock.Children.Add(results);
         return (text,searching)=>{
             message.Text=text;
-            progress.IsIndeterminate=searching;
-            progress.Visibility=searching?Visibility.Visible:Visibility.Collapsed;
-            feedback.Visibility=text.Length==0?Visibility.Collapsed:Visibility.Visible;
+            loading.Visibility=searching?Visibility.Visible:Visibility.Collapsed;
+            feedback.Visibility=text.Length==0 || searching?Visibility.Collapsed:Visibility.Visible;
         };
     }
     TextBox SearchAll(Grid? overlay=null)
@@ -285,25 +285,24 @@ public partial class MainWindow
     async Task WorkPage(string key)
     {
         if(key==SearchName){SearchAll();return;}
-        if(key==BankCsvName){await BankCsvDesk();return;}
-        if(key==LeaveName){await LeaveDesk();return;}
-        if(key==TaxName){await MobileTaxDesk();return;}
-        if(key==WorkReports.ContractGuaranteeTitle && store.Active==null){CanvasArea.Children.Add(ContractImportButton());return;}
-        if(store.Active==null){CanvasArea.Children.Add(Text("استورد نسخة احتياطية أو ملف Excel من الإعدادات."));return;}
         var requestGeneration=generation;string CurrentMonth()=>key==WorkReports.ContractGuaranteeTitle?ContractPeriod:(SelectedMonth?.Name??"");
-        var month=CurrentMonth();var revision=store.Active;var loading=Text("جارٍ إعداد البيانات…",16);CanvasArea.Children.Add(loading);
+        var month=CurrentMonth();var revision=store.Active;var loading=new DataLoadingState();
+        CanvasArea.Children.Add(loading);
         try{
+            if(key==BankCsvName){await BankCsvDesk();return;}
+            if(key==LeaveName){await LeaveDesk();return;}
+            if(key==TaxName){await MobileTaxDesk();return;}
+            if(key==WorkReports.ContractGuaranteeTitle && store.Active==null){CanvasArea.Children.Add(ContractImportButton());return;}
+            if(store.Active==null){CanvasArea.Children.Add(Text("استورد نسخة احتياطية أو ملف Excel من الإعدادات."));return;}
             if(key==AuditName){
                 string? initial=auditFilter;auditFilter=null;var result=await Audit(month);
                 if(requestGeneration!=generation||page!=key||revision!=store.Active||CurrentMonth()!=month)return;
-                CanvasArea.Children.Remove(loading);
                 ShowAuditLedger(result,initial);
                 return;
             }
             if(key==CustomBooks){
                 var source=await Task.Run(()=>store.Snapshot());
                 if(!CanvasArea.Children.Contains(loading)||requestGeneration!=generation || revision!=store.Active)return;
-                CanvasArea.Children.Remove(loading);
                 TemplatesDesk(source,month);
                 return;
             }
@@ -318,7 +317,6 @@ public partial class MainWindow
             if(key==GroupAgencyName){
                 var data=await LoadTransferMonth(revision!,month);
                 if(requestGeneration!=generation || revision!=store.Active)return;
-                CanvasArea.Children.Remove(loading);
                 AgencyBookDesk(data);
                 return;
             }
@@ -346,7 +344,7 @@ public partial class MainWindow
                     if(archive.records.LastOrDefault(r=>r.Month==month && r.CancelledAt==null) is {} active){
                         ApprovedDesk(archive.saved,active);return;
                     }
-                    if(month.Length==0){loading.Text="اختر شهراً أو افتح سجل اعتماد الدفعات.";return;}
+                    if(month.Length==0){CanvasArea.Children.Add(Text("اختر شهراً أو افتح سجل اعتماد الدفعات."));return;}
                 }
                 var data=await LoadTransferMonth(revision!,month,source);
                 ContractBatch? proposal=null;string? issue=null;
@@ -355,7 +353,6 @@ public partial class MainWindow
                     catch(System.IO.InvalidDataException error){issue=error.Message;}
                 }
                 if(!CanvasArea.Children.Contains(loading)||page!=key||revision!=store.Active||CurrentMonth()!=month)return;
-                CanvasArea.Children.Remove(loading);
                 TransferDesk(data.Source,month,held,data.Batch,held&&data.Batch!=null?data.Batch.Plan(true):data.Plan,proposal,issue,data.Cancelled);
                 return;
             }
@@ -365,11 +362,9 @@ public partial class MainWindow
             if(key==FoodName){
                 var rows=await Task.Run(()=>A.FoodContractReport.RowsForMonth(snapshot,month));
                 if(!CanvasArea.Children.Contains(loading)||page!=key||revision!=store.Active||SelectedMonth?.Name!=month)return;
-                CanvasArea.Children.Remove(loading);
                 FoodDesk(snapshot,month,rows);
                 return;
             }
-            CanvasArea.Children.Remove(loading);
             if(key==TrustName){TrustDesk(snapshot);return;}
             if(key==HealthName||key==FundName){SpecialDesk(snapshot,month,key==HealthName);return;}
             var contracts = key == WorkReports.ContractGuaranteeTitle;
@@ -427,6 +422,7 @@ public partial class MainWindow
             if(!contracts)panel.Children.Add(tabs);
             CanvasArea.Children.Add(panel);
         }catch(Exception e){if(generation==requestGeneration && page==key && revision==store.Active){CanvasArea.Children.Clear();CanvasArea.Children.Add(Text(e.Message,16));}}
+        finally{CanvasArea.Children.Remove(loading);}
     }
     void FoodDesk(A.BackupSnapshot snapshot,string month,IReadOnlyList<A.FoodContractReport.Row> rows)
     {
