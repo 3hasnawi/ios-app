@@ -1,6 +1,5 @@
 import SwiftUI
 import SwiftData
-import UniformTypeIdentifiers
 
 extension BankStatementSummary {
     func contractGuaranteeSheet(header: String, settlement: ContractSettlement? = nil, historicalPayroll:Bool = false) -> ReportSheet {
@@ -182,8 +181,6 @@ struct ContractGuaranteeView: View {
     @Query(sort: \PayrollMonth.sortKey, order:.reverse) private var months: [PayrollMonth]
     @AppStorage(MonthlyTransferApproval.key) private var approvalLedger = Data()
     @State private var archive=ContractArchive()
-    @State private var importing=false
-    @State private var importYear=2025
     @State private var selected: String?
     @State private var ledger: [String:ContractSettlement] = [:]
     @State private var preview: StatementPDF?
@@ -240,6 +237,7 @@ struct ContractGuaranteeView: View {
             let number=MonthName.sortKey(active)%100
             Label((1...12).contains(number) ? DeductionCalendar.months[number-1] : "اختيار الشهر",systemImage:"chevron.up.chevron.down")
                 .font(.headline)
+                .frame(minHeight:44)
         }
         .accessibilityLabel("اختيار الشهر، "+active)
     }
@@ -249,19 +247,8 @@ struct ContractGuaranteeView: View {
             ForEach(Set(periods.keys.map { $0/100 }).sorted(by:>),id: \.self) { y in
                 Button(String(y)) { selected=name(for:y,number:max(ContractArchive.months(in:y).lowerBound,MonthName.sortKey(active)%100)) }
             }
-        } label: { Label(String(year),systemImage:"calendar") }
+        } label: { Label(String(year),systemImage:"calendar").frame(minHeight:44) }
         .accessibilityLabel("السنة "+String(year))
-    }
-
-    private func actionPair<First:View,Second:View>(_ first:First,_ second:Second) -> some View {
-        ViewThatFits(in:.horizontal) {
-            HStack(spacing:12) { first; second }.fixedSize(horizontal:true,vertical:false)
-            VStack(alignment:.leading,spacing:6) { first; second }
-        }
-        .buttonStyle(.bordered)
-        .labelStyle(.titleAndIcon)
-        .controlSize(.large)
-        .frame(maxWidth:.infinity,alignment:.leading)
     }
 
     private func amountLine(_ title:String,_ amount:String,emphasis:Bool=false) -> some View {
@@ -289,8 +276,9 @@ struct ContractGuaranteeView: View {
         } label: { Label("معاينة وتصدير",systemImage:"square.and.arrow.up") }
     }
 
-    private var reportActions: some View {
-        actionPair(exportMenu,
+    private var moreMenu: some View {
+        Menu {
+            exportMenu
             Menu {
                 ForEach(statisticsYears,id: \.self) { selectedYear in
                     Button(String(selectedYear)) { Task { await exportYear(statistics:true,selectedYear:selectedYear) } }
@@ -298,31 +286,21 @@ struct ContractGuaranteeView: View {
                 Button("كل السنوات") { Task { await exportYear(statistics:true) } }
             } label: { Label("احصائيات",systemImage:"chart.bar") }
             .disabled(checkingYear || statisticsYears.isEmpty)
-        )
-    }
-
-    private var moreMenu: some View {
-        Menu {
-            Menu("استيراد رواتب العقود") {
-                ForEach(ContractArchive.importYears,id: \.self) { year in Button(String(year)) { importYear=year; importing=true } }
-            }
-            if let editions=archive.approvals[active],!editions.isEmpty {
-                Menu("الاعتمادات المحفوظة") {
-                    ForEach(editions.indices.reversed(),id: \.self) { index in
-                        Button("اعتماد "+String(index+1)+" · "+editions[index].actual.formatted()) {
-                            Task { do { try await showApproved(editions[index],month:active) } catch { self.error=error.localizedDescription } }
-                        }
-                    }
-                }
-            }
-        } label: { Label("المزيد",systemImage:"ellipsis.circle") }
+        } label: { Label("الخيارات",systemImage:"ellipsis.circle") }
     }
 
     @ViewBuilder private var monthSummary: some View {
         if year>0 {
             Section {
-                actionPair(monthPicker,yearPicker)
-                reportActions
+                HStack(spacing:8) {
+                    monthPicker
+                    Spacer(minLength:0)
+                    yearPicker
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .labelStyle(.titleAndIcon)
+                .buttonStyle(.borderless)
             }
         }
         if let loaded,loaded.bank.month==active,periods[MonthName.sortKey(active)] != nil {
@@ -418,14 +396,10 @@ struct ContractGuaranteeView: View {
         .navigationTitle(WorkReport.contractGuarantee.title)
         .navigationBarTitleDisplayMode(.inline)
         .disabled(busy)
-        .fileImporter(isPresented:$importing,allowedContentTypes:[UTType(filenameExtension:"xlsx") ?? .spreadsheet]) { result in
-            if case .success(let url)=result { let year=importYear;Task { await importFile(url,year:year) } }
-        }
         .sheet(item:$preview) { StatementPreview(file:$0) }
         .sheet(item:$editor) { request in ContractSettlementEditor(request:request) { edition += 1 } }
         .toolbar {
             ToolbarItem(placement:.topBarTrailing) { moreMenu }
-
         }
         .alert("المبلغ المحوّل يدوياً",isPresented:Binding(get:{ manualSource != nil },set:{ if !$0 { manualSource=nil } }),presenting:manualSource) { request in
             TextField("المبلغ المحوّل فعلياً",text:$manualAmount).keyboardType(.decimalPad)
@@ -617,21 +591,6 @@ struct ContractGuaranteeView: View {
             let current=try ContractBankMonth.resolve(fresh,amounts:ContractBankMonth.amounts(),previous:ContractSettlement.stored()[name])
             guard current.record==saved else { throw ContractSettlement.Failure.stale }
             try await showApproved(saved,month:name)
-        } catch { self.error=error.localizedDescription }
-    }
-
-    private func importFile(_ url: URL,year:Int) async {
-        guard !busy else { return }
-        busy=true;defer { busy=false }
-        do {
-            let incoming=try await PDFWork.run { try ContractWorkbook.read(url,year:year) }
-            guard !BackupManager.shared.isWorking else { throw ContractSettlement.Failure.stale }
-            var book=try ContractArchive.stored()
-            try book.importYear(incoming,settlements:ContractSettlement.stored())
-            UserDefaults.standard.set(try JSONEncoder().encode(book),forKey:ContractArchive.key)
-            BackupManager.shared.markSettingChanged(ContractArchive.key)
-            selected=name(for:year,number:ContractArchive.months(in: year).lowerBound)
-            edition += 1
         } catch { self.error=error.localizedDescription }
     }
 
