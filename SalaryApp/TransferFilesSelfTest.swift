@@ -74,6 +74,10 @@ import CoreText
         let settled = try ContractSettlement.edit(bank.contractPeople,previous:personal,actual:2800,person:nil,revised:nil)
         let read = try ContractSettlement.decode(JSONEncoder().encode([month:settled]))
         let adjusted = bank.contractGuaranteeSheet(header:"قسم الحسابات",settlement:read[month])
+        let summary = bank.contractGuaranteeSheet(header:"قسم الحسابات",settlement:read[month],includeNames:false)
+        guard summary.rows == Array(adjusted.rows.dropFirst(bank.contractPeople.count)) else {
+            throw Failure(errorDescription:"contract summary contains roster rows or lost reconciliation details")
+        }
         guard settled.general == Decimal(string:"-0.12"), read[month] == settled, settled.net == 2800,
               adjusted.workbookNumbers[7]?.last == -0.12, bank.contractContribution == 2800,
               !settled.current(missing.contractPeople) else { throw Failure(errorDescription:"independent settlements") }

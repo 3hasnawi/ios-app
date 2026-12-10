@@ -2,9 +2,9 @@ import SwiftUI
 import SwiftData
 
 extension BankStatementSummary {
-    func contractGuaranteeSheet(header: String, settlement: ContractSettlement? = nil, historicalPayroll:Bool = false) -> ReportSheet {
+    func contractGuaranteeSheet(header: String, settlement: ContractSettlement? = nil, historicalPayroll:Bool = false, includeNames:Bool = true) -> ReportSheet {
         let sortLocale=Locale(identifier:"ar_IQ")
-        let people = contractPeople.sorted { $0.name.compare($1.name, locale:sortLocale) == .orderedAscending }
+        let people = includeNames ? contractPeople.sorted { $0.name.compare($1.name, locale:sortLocale) == .orderedAscending } : contractPeople
         let style=Decimal.FormatStyle.number.precision(.fractionLength(0...8)).locale(AppSettings.locale)
         var labelsByAmount=[Decimal:String]()
         func formatted(_ amount:Decimal?) -> String {
@@ -36,7 +36,7 @@ extension BankStatementSummary {
             shares += share ?? 0
             withheld += retirement ?? 0
             if total==nil { complete = false }
-            append(i + 1, person.rank, person.name, share, retirement, total)
+            if includeNames { append(i + 1, person.rank, person.name, share, retirement, total) }
         }
         let total = complete ? shares + withheld : nil
         let bankAmount = ContractGuaranteeRow.decimal(contractContribution)
@@ -60,14 +60,14 @@ extension BankStatementSummary {
             titles += ["التسوية", "بعد التسوية"]
             widths += [16,18]
             let current = settlement.current(people)
-            let changes = Dictionary(uniqueKeysWithValues: settlement.entries.map { ([$0.name,$0.workplace], $0.revised - $0.original) })
+            let changes = includeNames ? Dictionary(uniqueKeysWithValues: settlement.entries.map { ([$0.name,$0.workplace], $0.revised - $0.original) }) : [:]
             func addValues(_ index: Int, _ change: Decimal?, _ value: Decimal?) {
                 rows[index] += [formatted(change), formatted(value)]
                 numeric[6,default: []].append(workbookNumber(change))
                 numeric[7,default: []].append(workbookNumber(value))
             }
             for i in rows.indices {
-                if current && i < people.count, let original=people[i].original {
+                if includeNames && current && i < people.count, let original=people[i].original {
                     let change=changes[[people[i].name,people[i].workplace]] ?? 0
                     addValues(i,change,original+change)
                 } else { addValues(i,nil,nil) }
@@ -337,7 +337,9 @@ struct ContractGuaranteeView: View {
     @ViewBuilder private var settlementSuggestion: some View {
         if let request=loaded, request.bank.month==active, let offer=request.suggestion,let saved=request.saved,!declinedSuggestion {
             Section(offer.withholdingTarget == nil ? "اقتراح تسوية الفرق" : "تقريب حصص الأسماء") {
-                ContractSuggestionRows(offer:offer,actual:saved.actual)
+                DisclosureGroup("تفاصيل الاقتراح") {
+                    ContractSuggestionRows(offer:offer,actual:saved.actual)
+                }
                 Button(offer.remaining==0 ? "قبول الاقتراح واعتماد الشهر" : "قبول التسوية الجزئية") {
                     Task { await accept(offer,request:request) }
                 }
@@ -346,39 +348,19 @@ struct ContractGuaranteeView: View {
         }
     }
 
-    @ViewBuilder private func reviewedRows(_ loaded:ContractEditorRequest, sheet:ReportSheet) -> some View {
-        DisclosureGroup("تفاصيل المطابقة والتسويات") {
-            ForEach(loaded.bank.contractPeople.count..<sheet.rows.count,id: \.self) { i in
-                let row=sheet.rows[i]
-                let amount=row.dropFirst(3).last(where: { !$0.isEmpty && $0 != "—" }) ?? "—"
-                LabeledContent(row[2],value:amount)
-            }
-        }
-        Section("الأسماء") {
-            ForEach(0..<loaded.bank.contractPeople.count,id: \.self) { i in
-                let row=sheet.rows[i]
-                VStack(alignment:.leading,spacing:4) {
-                    Text(row[2]).font(.headline)
-                    amountLine("حصة ١٢٪",row[3])
-                    amountLine("التوقيفات",row[4])
-                    LabeledContent("المبلغ",value:row.count>7 && row[7] != "—" ? row[7] : row[5])
-                    if row.count>6, let change=sheet.workbookNumbers[6]?[i], change != 0 {
-                        LabeledContent("تسوية الاسم",value:row[6]).font(.footnote)
+    @ViewBuilder private var reconciliationDetails: some View {
+        if !active.isEmpty && !checkingYear && periods[MonthName.sortKey(active)] == nil {
+            Text("بانتظار بيانات العقود لهذا الشهر.").foregroundStyle(.secondary)
+        } else if let loaded,loaded.bank.month==active,let review {
+            if !loaded.bank.contractPeople.isEmpty || loaded.saved?.approvedRows == nil {
+                DisclosureGroup("تفاصيل المطابقة والتسويات") {
+                    ForEach(review.rows.indices,id: \.self) { i in
+                        let row=review.rows[i]
+                        let amount=row.dropFirst(3).last(where: { !$0.isEmpty && $0 != "—" }) ?? "—"
+                        LabeledContent(row[2],value:amount)
                     }
                 }
             }
-        }
-    }
-
-    @ViewBuilder private var contractRows: some View {
-        if !active.isEmpty && !checkingYear && periods[MonthName.sortKey(active)] == nil {
-            Text("بانتظار بيانات العقود لهذا الشهر.").foregroundStyle(.secondary)
-        } else if let loaded,loaded.bank.month==active,loaded.bank.contractPeople.isEmpty,let rows=loaded.saved?.approvedRows {
-            Section("الأسماء المعتمدة") {
-                ForEach(rows.indices,id: \.self) { i in LabeledContent(rows[i].name,value:rows[i].amount.formatted()) }
-            }
-        } else if let loaded, loaded.bank.month == active, let review {
-            reviewedRows(loaded, sheet:review)
         } else if error == nil && !active.isEmpty { ProgressView() }
     }
 
@@ -386,7 +368,7 @@ struct ContractGuaranteeView: View {
         List {
             monthSummary
             settlementSuggestion
-            contractRows
+            reconciliationDetails
             if let error { Text(error).foregroundStyle(.red) }
         }
     }
@@ -475,7 +457,7 @@ struct ContractGuaranteeView: View {
                 let current=saved?.current(people)==true
                 let total:Decimal? = current || (people.isEmpty && saved?.approvedRows != nil) ? saved?.namesTotal :
                     (people.isEmpty && bank.contractCount==0 ? nil : people.reduce(Decimal.zero) { $0+($1.original ?? 0) })
-                return (link,bank.contractGuaranteeSheet(header:"",settlement:saved,historicalPayroll:imported),
+                return (link,bank.contractGuaranteeSheet(header:"",settlement:saved,historicalPayroll:imported,includeNames:false),
                         saved?.suggestion(month:name,people:people),total,people.contains { $0.original==nil },current && saved?.canApprove==true)
             }
             guard try stillCurrent(), try !ContractBankMonth.usesBank(name) || ContractOverrides.read(month:name)==bank.manualContractOverride else { edition += 1; return }
@@ -490,7 +472,7 @@ struct ContractGuaranteeView: View {
             review=sheet
             loaded = .init(bank:bank,saved:link.record,suggestion:offer,letterAmount:amounts[period],link:link)
 
-            // Show this month's roster before reconciling the other transfer letters for annual export.
+            // نعرض ملخص الشهر قبل فحص بقية كتب التحويل للتصدير السنوي.
             var changed=false
             for other in selectionKey.months where other != name {
                 let otherPeriod=MonthName.sortKey(other)
