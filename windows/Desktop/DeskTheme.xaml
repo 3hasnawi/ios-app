@@ -193,7 +193,7 @@
     </local:DeskOptionsButton>
   </DataTemplate>
   <Style x:Key="FieldSurface" TargetType="Border">
-    <Setter Property="Background" Value="{DynamicResource DeskPaper}"/>
+    <Setter Property="Background" Value="{DynamicResource DeskFieldFill}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource DeskDim}"/>
     <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="9"/>
   </Style>
@@ -202,7 +202,7 @@
     <Setter Property="MinHeight" Value="34"/><Setter Property="Padding" Value="8,4"/>
     <Setter Property="VerticalContentAlignment" Value="Center"/>
     <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
-    <Setter Property="Background" Value="{DynamicResource DeskPaper}"/>
+    <Setter Property="Background" Value="{DynamicResource DeskFieldFill}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource DeskDim}"/>
     <Setter Property="BorderThickness" Value="1"/>
   </Style>

@@ -42,7 +42,7 @@
   <Style x:Key="NavigationRow" TargetType="Button">
     <Setter Property="FocusVisualStyle" Value="{StaticResource DeskKeyboardFocus}"/>
     <Setter Property="Background" Value="Transparent"/>
-    <Setter Property="Foreground" Value="{DynamicResource DeskBrandText}"/>
+    <Setter Property="Foreground" Value="{DynamicResource DeskRailText}"/>
     <Setter Property="BorderBrush" Value="Transparent"/>
     <Setter Property="Margin" Value="0,0,0,3"/>
     <Setter Property="MinHeight" Value="43"/>
@@ -101,7 +101,7 @@
             ToolTip="طي القائمة الجانبية" AutomationProperties.Name="طي القائمة الجانبية"/>
   </DockPanel>
 </Border>
-<Border Grid.Row="1" x:Name="SidePanel" Width="194" ClipToBounds="True" Background="{DynamicResource DeskBrandSurface}" BorderBrush="{DynamicResource DeskLine}" BorderThickness="0,0,1,0" Padding="8,14,7,10">
+<Border Grid.Row="1" x:Name="SidePanel" Width="194" ClipToBounds="True" Background="{DynamicResource DeskRailSurface}" BorderBrush="{DynamicResource DeskLine}" BorderThickness="0,0,1,0" Padding="8,14,7,10">
   <Grid>
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <Grid MinHeight="48" Margin="0,0,0,16">

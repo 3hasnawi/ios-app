@@ -136,7 +136,7 @@ public partial class MainWindow
         surface.Children.Add(sheen);
         body.Margin=new Thickness(8,4,8,4);
         surface.Children.Add(body);
-        var card=Box(surface);
+        var card=Box(surface,"DeskReviewSurface");
         card.Padding=new Thickness(0);
         card.CornerRadius=new CornerRadius(15);
         var previous=HomeIcon("السابق · "+section,FluentIcons.ChevronRight,()=>Move(-1));
