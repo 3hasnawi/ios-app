@@ -134,8 +134,13 @@ import CoreText
             let data=try ContractWorkbook.read(annual,year:year)
             try history.importYear(data,settlements:[month:approved])
         }
+        try XLSXWriter.writeWorkbook(Array(sheets.prefix(2)),to:annual)
+        let opening=try ContractWorkbook.read(annual,year:2023)
+        try history.importYear(opening,settlements:[:])
+        try XLSXWriter.writeWorkbook(Array(sheets.prefix(1)),to:annual)
+        guard (try? ContractWorkbook.read(annual,year:2023))==nil else { throw Failure(errorDescription:"incomplete opening year") }
         let restoredHistory=try ContractArchive.decode(JSONEncoder().encode(history))
-        guard restoredHistory.sources.count==24,restoredHistory.sources.values.allSatisfy({ $0.count==1 }),restoredHistory.sources["كانون الثاني 2024"]?.first?.nominal==1000,
+        guard restoredHistory.sources.count==26,restoredHistory.sources["تشرين الثاني 2023"]?.first?.nominal==11000,restoredHistory.sources["كانون الأول 2023"]?.first?.nominal==12000,restoredHistory.sources.values.allSatisfy({ $0.count==1 }),restoredHistory.sources["كانون الثاني 2024"]?.first?.nominal==1000,
               restoredHistory.approvals[month]?.first?.approvedRows==approved.approvedRows else { throw Failure(errorDescription:"annual contract archive") }
         let calendar=(1...12).reversed().map { number in (name:DeductionCalendar.months[number-1]+" 2025",record:approved) }
         let annualSheets=try ContractYearFiles.sheets(calendar,header:"قسم الحسابات")
@@ -159,7 +164,7 @@ import CoreText
             let excel=try await ReportFiles.table(name:"إحصائية تجريبية",format:.excel) { sheet }
             guard try Archive(url:excel,accessMode:.read)["xl/worksheets/sheet1.xml"] != nil else { throw Failure(errorDescription:"contract statistics Excel") }
         }
-        return "contractGuarantee=ok people=2 share=2400.24 withholding=400 bank=2800 difference=-0.24 pdf=ok excel=ok statistics=ok"
+        return "contractGuarantee=ok people=2 share=2400.24 withholding=400 bank=2800 difference=-0.24 pdf=ok excel=ok statistics=ok opening2023=ok"
     }
 
     static func run() async throws -> String {

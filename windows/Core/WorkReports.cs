@@ -125,7 +125,7 @@ public static class WorkReports
     internal static List<ApprovedContractRow> ApprovedContractPeople(A.BackupSnapshot source,string month,ContractSettlement? saved)
     {
         if(saved?.ApprovedRows is not {} people)throw new InvalidDataException("اعتمد القائمة أولاً.");
-        if(people.Any(r=>r.Withheld==null || r.Nominal==null) && Arabic.Period(month)/100 is 2024 or 2025){
+        if(people.Any(r=>r.Withheld==null || r.Nominal==null) && ContractArchive.IsImportPeriod(Arabic.Period(month))){
             var archive=ContractArchive.Read(source.SettingsPlists.GetValueOrDefault(ContractArchive.Key));
             var payroll=archive.Sources.FirstOrDefault(p=>Arabic.Period(p.Key)==Arabic.Period(month)).Value;
             if(payroll!=null){

@@ -239,7 +239,7 @@ jobs:
             [ -f "$DATA/Documents/import-report.txt" ] && break
             sleep 1
           done
-          grep '^contractGuarantee=ok .*statistics=ok' "$DATA/Documents/import-report.txt"
+          grep '^contractGuarantee=ok .*statistics=ok opening2023=ok' "$DATA/Documents/import-report.txt"
           xcrun simctl terminate "$UDID" "$BUNDLE"
 
       - name: Verify transfer files

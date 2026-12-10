@@ -402,11 +402,20 @@ internal static class ContractGuaranteeChecks
             if(store.Active!=original)throw new Exception("Partial import persisted");
             store.SaveContractSettlement(store.Snapshot(first),first,approved with {ApprovedRows=null});
             try {store.ApprovedContractYear(store.Snapshot(),2024);throw new Exception("Reopened month exported");} catch(InvalidDataException){}
+            while(workbook.Worksheets.Count>2)workbook.Worksheet(workbook.Worksheets.Count).Delete();
+            workbook.Save();
+            store.ImportContractYear(store.Active,path,2023);
+            var opening=ContractArchive.List(store.Snapshot(),"تشرين الثاني 2023").People;
+            if(opening.Single().Nominal!=11000m)throw new Exception("Opening month not imported");
+            workbook.Worksheet(2).Delete();workbook.Save();
+            var beforeRejected=store.Active;
+            try {store.ImportContractYear(beforeRejected,path,2023);throw new Exception("Missing opening month accepted");} catch(InvalidDataException){}
+            if(store.Active!=beforeRejected)throw new Exception("Incomplete opening year persisted");
             var zip=Path.Combine(folder.FullName,"backup.zip");store.ExportBackup(zip);
             var recovered=new Store(Path.Combine(folder.FullName,"restore"));recovered.Import(zip);
             snapshot=recovered.Snapshot(first);
             var archive=ContractArchive.Read(snapshot.SettingsPlists[ContractArchive.Key]);
-            if(archive.Sources.Count!=24 || archive.Approvals[first].Count!=1 ||
+            if(archive.Sources.Count!=26 || archive.Sources["كانون الأول 2023"].Single().Nominal!=12000m || archive.Approvals[first].Count!=1 ||
                 WorkReports.ArchivedContractList(snapshot,first,archive.Approvals[first][0]).Sheets.Single().Rows[0][6] is not 171m)
                 throw new Exception("Independent contract history missing after restore");
         } finally { folder.Delete(true); }

@@ -13,14 +13,14 @@ public partial class MainWindow
     string ContractPeriod=>contractMonth??SelectedMonth?.Name??"";
     Button ContractImportButton()=>ButtonFor("استيراد رواتب العقود",ImportContractPayroll,FluentIcons.ArrowUpload);
     async void ImportContractPayroll(){
-        var year=Choices(["2025","2024"]);
-        if(!ConfirmForm("استيراد رواتب العقود","اختيار ملف Excel",Labeled("السنة",year,260),Text("ملف واحد للسنة، بأوراق مرقّمة من 1 إلى 12.")))return;
-        int selected=year.SelectedIndex==1?2024:2025;
+        var year=Choices(ContractArchive.ImportYears.Select(y=>y.ToString()));
+        if(!ConfirmForm("استيراد رواتب العقود","اختيار ملف Excel",Labeled("السنة",year,260),Text("لسنة 2023 اختر ملفاً بورقتي 11 و12. لسنتي 2024 و2025 اختر الأوراق 1 إلى 12.")))return;
+        int selected=ContractArchive.ImportYears[year.SelectedIndex];
         var file=new Microsoft.Win32.OpenFileDialog{Filter="Excel (*.xlsx)|*.xlsx"};
         if(file.ShowDialog(this)!=true)return;
         var revision=store.Active;
         await Working(()=>store.ImportContractYear(revision,file.FileName,selected),"حُفظت رواتب العقود للسنة.",()=>{
-            contractMonth=Arabic.Months[0]+" "+selected;ShowPage(WorkReports.ContractGuaranteeTitle);
+            contractMonth=Arabic.Months[ContractArchive.FirstMonth(selected)-1]+" "+selected;ShowPage(WorkReports.ContractGuaranteeTitle);
         },kind:ActivityKind.Import);
     }
 
@@ -45,19 +45,20 @@ public partial class MainWindow
             var record=period==active?saved:ledger.GetValueOrDefault(target);
             return record?.ApprovedRows!=null?ContractMonthState.Approved:
                 record!=null?ContractMonthState.InSettlement:ContractMonthState.Pending;
-        },number=>SelectContractMonth(year,number));
+        },number=>SelectContractMonth(year,number),ContractArchive.FirstMonth(year));
+        int yearMonths=12-ContractArchive.FirstMonth(year)+1;
         async void Export(bool annual){
             try{
                 if(store.Active!=Path.GetDirectoryName(source.SourcePath))throw new IOException("تغيّرت البيانات. أعد فتح القسم.");
                 var report=await Task.Run(()=>annual?store.ApprovedContractYear(source,year):WorkReports.ApprovedContractList(source,month));
                 if(page!=WorkReports.ContractGuaranteeTitle || ContractPeriod!=month || store.Active!=Path.GetDirectoryName(source.SourcePath))return;
-                var title=WorkReports.ContractGuaranteeTitle+" · "+(annual?(report.Sheets.Count==12?"سنة ":"الأشهر المعتمدة من ")+year:month);
+                var title=WorkReports.ContractGuaranteeTitle+" · "+(annual?(report.Sheets.Count==yearMonths?"سنة ":"الأشهر المعتمدة من ")+year:month);
                 new ReportWindow(report,title,true){Owner=this}.ShowDialog();
             }catch(Exception error){Error(error);}
         }
         var export=OptionsButton(menu=>{
             MenuAction(menu,"الشهر · "+month,()=>Export(false),saved?.ApprovedRows!=null);
-            MenuAction(menu,(approved.Length==12?"السنة كاملة":"الأشهر المعتمدة")+" · "+approved.Length+" من 12",()=>Export(true),approved.Length>0);
+            MenuAction(menu,(approved.Length==yearMonths?"السنة كاملة":"الأشهر المعتمدة")+" · "+approved.Length+" من "+yearMonths,()=>Export(true),approved.Length>0);
         },FluentIcons.Eye);
         System.Windows.Automation.AutomationProperties.SetName(export,"معاينة وتصدير");
         export.Content=ButtonFor("معاينة وتصدير",()=>{},FluentIcons.Eye).Content;
@@ -196,10 +197,10 @@ public partial class MainWindow
 
     internal enum ContractMonthState { NoData, Pending, InSettlement, Approved }
 
-    internal static Button ContractMonthPicker(int active,Func<int,ContractMonthState> stateFor,Action<int> select)
+    internal static Button ContractMonthPicker(int active,Func<int,ContractMonthState> stateFor,Action<int> select,int firstMonth=1)
     {
         var picker=OptionsButton(menu=>{
-            for(int index=1;index<=12;index++){
+            for(int index=firstMonth;index<=12;index++){
                 int number=index;
                 string month=Arabic.Months[number-1];
                 var state=stateFor(number);
@@ -263,7 +264,7 @@ public partial class MainWindow
     void ContractYearChanged(object sender,SelectionChangedEventArgs args)
     {
         if(page!=WorkReports.ContractGuaranteeTitle || ContractYearHeader.SelectedItem is not int year)return;
-        int number=Math.Clamp(Arabic.Period(ContractPeriod)%100,1,12);
+        int number=Math.Clamp(Arabic.Period(ContractPeriod)%100,ContractArchive.FirstMonth(year),12);
         SelectContractMonth(year,number);
     }
 

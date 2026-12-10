@@ -6,7 +6,9 @@ nonisolated enum ContractWorkbook {
         func invalid(_ detail: String) -> NSError {
             NSError(domain:"ContractWorkbook",code:1,userInfo:[NSLocalizedDescriptionKey:detail])
         }
-        guard [2024,2025].contains(year) else { throw invalid("اختر سنة 2024 أو 2025.") }
+        guard ContractArchive.importYears.contains(year) else { throw invalid("اختر إحدى سنوات استيراد العقود.") }
+        let expectedMonths = ContractArchive.months(in: year)
+        let requirement = year == 2023 ? "يلزم ملف 2023 بورقتي 11 و12 وبيانات عقود." : "يلزم ملف سنة كاملة بأوراق من 1 إلى 12 وبيانات عقود."
         let granted = url.startAccessingSecurityScopedResource()
         defer { if granted { url.stopAccessingSecurityScopedResource() } }
         guard (try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? Int.max) <= 32*1024*1024 else { throw CheckedArchive.Failure.tooLarge }
@@ -32,6 +34,7 @@ nonisolated enum ContractWorkbook {
             guard number.allSatisfy({ $0.isNumber }), let n=Int(number), (1...12).contains(n), let sheet=index[path] else {
                 throw invalid("يجب تسمية أوراق السنة بالأرقام من 1 إلى 12. الورقة: "+title)
             }
+            guard expectedMonths.contains(n) else { throw invalid(requirement) }
             let month=DeductionCalendar.months[n-1]+" "+String(year)
             guard result[month]==nil else { throw invalid("شهر مكرر: "+title) }
             var rows: [ContractArchive.Row]=[]
@@ -72,8 +75,8 @@ nonisolated enum ContractWorkbook {
             guard columns != nil else { throw invalid("لم توجد عناوين الرواتب في الورقة "+title) }
             result[month]=rows
         }
-        guard result.count==12,result.values.contains(where:{ !$0.isEmpty }) else {
-            throw invalid("يلزم ملف سنة كاملة بأوراق من 1 إلى 12 وبيانات عقود.")
+        guard result.count==expectedMonths.count,result.values.contains(where:{ !$0.isEmpty }) else {
+            throw invalid(requirement)
         }
         return result
     }

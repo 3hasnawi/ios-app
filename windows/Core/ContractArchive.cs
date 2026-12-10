@@ -9,6 +9,9 @@ namespace AnbarPayroll;
 public sealed record ContractPayrollRow(string Name,string Rank,string Workplace,decimal? Nominal,decimal? Withheld);
 public sealed class ContractArchive
 {
+    public static IReadOnlyList<int> ImportYears {get;} = Array.AsReadOnly(new[]{2025,2024,2023});
+    public static int FirstMonth(int year)=>year==2023?11:1;
+    internal static bool IsImportPeriod(int period)=>ImportYears.Contains(period/100) && period%100>=FirstMonth(period/100) && period%100<=12;
     public const string Key="contractPayrollArchiveV1";
     [System.Text.Json.Serialization.JsonRequired]
     public Dictionary<string,List<ContractPayrollRow>> Sources {get;init;}=new();
@@ -20,7 +23,7 @@ public sealed class ContractArchive
         if(data==null)return new();
         var book=JsonSerializer.Deserialize<ContractArchive>(PlistData.Unwrap(data),Json);
         if(book?.Sources==null || book.Approvals==null ||
-            book.Sources.Any(p=>Arabic.Period(p.Key)/100 is not (2024 or 2025) || p.Value==null ||
+            book.Sources.Any(p=>!IsImportPeriod(Arabic.Period(p.Key)) || p.Value==null ||
                 p.Value.Any(r=>r==null || string.IsNullOrWhiteSpace(r.Name) || r.Rank==null || r.Workplace==null ||
                     r.Nominal is {} nominal && !ContractSettlement.SourceAmount(nominal) || r.Withheld is {} withheld && !ContractSettlement.SourceAmount(withheld))) ||
             book.Approvals.Any(p=>Arabic.Period(p.Key)==0 || p.Value==null || p.Value.Any(s=>s?.ApprovedRows==null || !s.Valid())))
@@ -47,7 +50,9 @@ public sealed class ContractArchive
     }
     public static Dictionary<string,List<ContractPayrollRow>> Workbook(string path,int year)
     {
-        if(year is not (2024 or 2025))throw new InvalidDataException("اختر سنة 2024 أو 2025.");
+        if(!ImportYears.Contains(year))throw new InvalidDataException("اختر إحدى سنوات استيراد العقود.");
+        int first=FirstMonth(year);
+        string requirement=year==2023?"يلزم ملف 2023 بورقتي 11 و12 وبيانات عقود.":"يلزم ملف سنة كاملة بأوراق من 1 إلى 12 وبيانات عقود.";
         using var file=File.OpenRead(path);
         using var reader=A.PayrollSpreadsheet.OpenWorkbook(file);
         var months=new Dictionary<string,List<ContractPayrollRow>>();
@@ -58,6 +63,7 @@ public sealed class ContractArchive
                 if(number.StartsWith(prefix,StringComparison.OrdinalIgnoreCase)){number=number[prefix.Length..].Trim();break;}
             if(!int.TryParse(number,NumberStyles.None,CultureInfo.InvariantCulture,out var n) || n<1 || n>12)
                 throw new InvalidDataException("يجب تسمية أوراق السنة بالأرقام من 1 إلى 12. الورقة: "+title);
+            if(n<first)throw new InvalidDataException(requirement);
             var rows=new List<ContractPayrollRow>();
             if(!months.TryAdd(Arabic.Months[n-1]+" "+year,rows))throw new InvalidDataException("شهر مكرر: "+title);
             int name=-1,nominal=-1,withheld=-1,rank=-1,work=-1,line=0;
@@ -86,7 +92,7 @@ public sealed class ContractArchive
             }
             if(name<0)throw new InvalidDataException("لم توجد عناوين الرواتب في الورقة "+title);
         }while(reader.NextResult());
-        if(months.Count!=12 || months.Values.All(r=>r.Count==0))throw new InvalidDataException("يلزم ملف سنة كاملة بأوراق من 1 إلى 12 وبيانات عقود.");
+        if(months.Count!=12-first+1 || months.Values.All(r=>r.Count==0))throw new InvalidDataException(requirement);
         return months;
     }
 }

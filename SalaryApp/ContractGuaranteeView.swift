@@ -225,7 +225,7 @@ struct ContractGuaranteeView: View {
 
     private var monthPicker: some View {
         Menu {
-            ForEach(1...12,id: \.self) { number in
+            ForEach(ContractArchive.months(in: year),id: \.self) { number in
                 let target=name(for:year,number:number)
                 let title=DeductionCalendar.months[number-1]
                 let record=loaded?.bank.month==target ? loaded?.saved : ledger[target]
@@ -244,6 +244,36 @@ struct ContractGuaranteeView: View {
         .accessibilityLabel("اختيار الشهر، "+active)
     }
 
+    private var yearPicker: some View {
+        Menu {
+            ForEach(Set(periods.keys.map { $0/100 }).sorted(by:>),id: \.self) { y in
+                Button(String(y)) { selected=name(for:y,number:max(ContractArchive.months(in:y).lowerBound,MonthName.sortKey(active)%100)) }
+            }
+        } label: { Label(String(year),systemImage:"calendar") }
+        .accessibilityLabel("السنة "+String(year))
+    }
+
+    private func actionPair<First:View,Second:View>(_ first:First,_ second:Second) -> some View {
+        ViewThatFits(in:.horizontal) {
+            HStack(spacing:12) { first; second }.fixedSize(horizontal:true,vertical:false)
+            VStack(alignment:.leading,spacing:6) { first; second }
+        }
+        .buttonStyle(.bordered)
+        .labelStyle(.titleAndIcon)
+        .controlSize(.large)
+        .frame(maxWidth:.infinity,alignment:.leading)
+    }
+
+    private func amountLine(_ title:String,_ amount:String,emphasis:Bool=false) -> some View {
+        let label=Text(title).font(.subheadline).foregroundStyle(.secondary)
+        let value=Text(amount).font(emphasis ? .title3.weight(.semibold) : .body.weight(.medium)).monospacedDigit()
+        return ViewThatFits(in:.horizontal) {
+            HStack { label.fixedSize(); Spacer(minLength:12); value.fixedSize() }
+            VStack(alignment:.leading,spacing:3) { label; value }
+        }
+        .accessibilityElement(children:.combine)
+    }
+
     private var statisticsYears: [Int] {
         Set(ledger.compactMap { name,record in record.approvedRows == nil ? nil : MonthName.sortKey(name)/100 }).sorted(by: >)
     }
@@ -252,15 +282,15 @@ struct ContractGuaranteeView: View {
         Menu {
             Button("الشهر · "+active) { if let loaded { Task { await openList(loaded) } } }
                 .disabled(loaded?.bank.month != active || loaded?.saved?.approvedRows == nil)
-            Button((annualRecords.count==12 ? "السنة كاملة" : "الأشهر المعتمدة")+" · "+String(annualRecords.count)+" من 12") {
+            let count=ContractArchive.months(in:year).count
+            Button((annualRecords.count==count ? "السنة كاملة" : "الأشهر المعتمدة")+" · "+String(annualRecords.count)+" من "+String(count)) {
                 Task { await exportYear() }
             }.disabled(checkingYear || annualRecords.isEmpty)
         } label: { Label("معاينة وتصدير",systemImage:"square.and.arrow.up") }
     }
 
     private var reportActions: some View {
-        HStack(spacing:12) {
-            exportMenu
+        actionPair(exportMenu,
             Menu {
                 ForEach(statisticsYears,id: \.self) { selectedYear in
                     Button(String(selectedYear)) { Task { await exportYear(statistics:true,selectedYear:selectedYear) } }
@@ -268,13 +298,13 @@ struct ContractGuaranteeView: View {
                 Button("كل السنوات") { Task { await exportYear(statistics:true) } }
             } label: { Label("احصائيات",systemImage:"chart.bar") }
             .disabled(checkingYear || statisticsYears.isEmpty)
-        }
+        )
     }
 
     private var moreMenu: some View {
         Menu {
             Menu("استيراد رواتب العقود") {
-                ForEach([2025,2024],id: \.self) { year in Button(String(year)) { importYear=year; importing=true } }
+                ForEach(ContractArchive.importYears,id: \.self) { year in Button(String(year)) { importYear=year; importing=true } }
             }
             if let editions=archive.approvals[active],!editions.isEmpty {
                 Menu("الاعتمادات المحفوظة") {
@@ -288,29 +318,33 @@ struct ContractGuaranteeView: View {
         } label: { Label("المزيد",systemImage:"ellipsis.circle") }
     }
 
-    private var monthSummary: some View {
-        Section {
-            if year>0 {
-                ViewThatFits(in:.horizontal) {
-                    HStack { monthPicker; Spacer(); reportActions }
-                    VStack(alignment:.leading,spacing:8) { monthPicker; reportActions }
-                }
-                .buttonStyle(.borderless)
+    @ViewBuilder private var monthSummary: some View {
+        if year>0 {
+            Section {
+                actionPair(monthPicker,yearPicker)
+                reportActions
             }
-            if let loaded, loaded.bank.month == active,periods[MonthName.sortKey(active)] != nil {
-                LabeledContent("حالة الشهر",value:loaded.link.linked ? loaded.link.status : (loaded.saved?.reviewStatus ?? "لم تبدأ التسوية"))
+        }
+        if let loaded,loaded.bank.month==active,periods[MonthName.sortKey(active)] != nil {
+            let paid=loaded.link.linked ? loaded.link.transferred : loaded.saved?.actual
+            let difference=paid.flatMap { amount in namesTotal.map { amount-$0 } }
+            Section("مطابقة الشهر") {
+                let approved=loaded.saved?.approvedRows != nil
+                Label(loaded.link.linked ? loaded.link.status : (loaded.saved?.reviewStatus ?? "لم تبدأ التسوية"),
+                      systemImage:approved ? "checkmark.seal.fill" : "clock")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(approved ? Color.green : Color.primary)
+                amountLine(partial ? "مجموع الأسماء المقروءة" : "مجموع الأسماء",namesTotal?.formatted() ?? "—")
+                amountLine(loaded.link.linked ? "مبلغ كتاب التحويل المعتمد" : "المحوّل · إدخال يدوي",paid?.formatted() ?? "—")
+                amountLine(partial ? "الفرق الأولي" : "فرق المحوّل عن الأسماء",difference?.formatted() ?? "—",emphasis:true)
                 if ContractBankMonth.usesBank(active),!loaded.bank.contractPeople.isEmpty {
-                    Menu("مصدر المبلغ") {
+                    Menu {
                         Button(loaded.letterAmount.map { "كتاب التحويل · "+$0.formatted() } ?? "كتاب التحويل · بانتظار الاعتماد") {
                             letterSource=loaded
                         }.disabled(loaded.link.linked)
                         Button("إدخال المحوّل يدوياً") { manualAmount="";manualSource=loaded }.disabled(!loaded.link.linked)
-                    }
+                    } label: { Label("مصدر المبلغ",systemImage:"arrow.left.arrow.right") }
                 }
-                let paid=loaded.link.linked ? loaded.link.transferred : loaded.saved?.actual
-                LabeledContent(partial ? "مجموع الأسماء المقروءة" : "مجموع الأسماء",value:namesTotal?.formatted() ?? "—")
-                LabeledContent(loaded.link.linked ? "مبلغ كتاب التحويل المعتمد" : "المحوّل · إدخال يدوي",value:paid?.formatted() ?? "—")
-                LabeledContent(partial ? "الفرق الأولي" : "فرق المحوّل عن الأسماء",value:paid.flatMap { amount in namesTotal.map { (amount-$0).formatted() } } ?? "—")
                 if loaded.saved?.approvedRows != nil {
                     if !loaded.link.linked { Button("إلغاء الاعتماد",role:.destructive) { confirm = true } }
                 } else {
@@ -347,7 +381,8 @@ struct ContractGuaranteeView: View {
                 let row=sheet.rows[i]
                 VStack(alignment:.leading,spacing:4) {
                     Text(row[2]).font(.headline)
-                    Text("حصة 12٪  "+row[3]+"   ·   التوقيفات  "+row[4]).font(.footnote)
+                    amountLine("حصة ١٢٪",row[3])
+                    amountLine("التوقيفات",row[4])
                     LabeledContent("المبلغ",value:row.count>7 && row[7] != "—" ? row[7] : row[5])
                     if row.count>6, let change=sheet.workbookNumbers[6]?[i], change != 0 {
                         LabeledContent("تسوية الاسم",value:row[6]).font(.footnote)
@@ -390,16 +425,7 @@ struct ContractGuaranteeView: View {
         .sheet(item:$editor) { request in ContractSettlementEditor(request:request) { edition += 1 } }
         .toolbar {
             ToolbarItem(placement:.topBarTrailing) { moreMenu }
-            if year>0 {
-                ToolbarItem(placement:.topBarTrailing) {
-                    Menu {
-                        ForEach(Set(periods.keys.map { $0/100 }).sorted(by:>),id: \.self) { y in
-                            Button(String(y)) { selected=name(for:y,number:max(1,MonthName.sortKey(active)%100)) }
-                        }
-                    } label: { Label(String(year),systemImage:"calendar") }
-                    .accessibilityLabel("السنة "+String(year))
-                }
-            }
+
         }
         .alert("المبلغ المحوّل يدوياً",isPresented:Binding(get:{ manualSource != nil },set:{ if !$0 { manualSource=nil } }),presenting:manualSource) { request in
             TextField("المبلغ المحوّل فعلياً",text:$manualAmount).keyboardType(.decimalPad)
@@ -544,7 +570,7 @@ struct ContractGuaranteeView: View {
                 return
             }
             let sheets=try await PDFWork.run { try ContractYearFiles.sheets(records,header:header,sources:sources) }
-            let title="ضمان العقود · "+(sheets.count==12 ? "سنة " : "الأشهر المعتمدة من ")+String(chosenYear)
+            let title="ضمان العقود · "+(sheets.count==ContractArchive.months(in:chosenYear).count ? "سنة " : "الأشهر المعتمدة من ")+String(chosenYear)
             let url=try await ContractYearFiles.file(sheets,title:title,format:.pdf)
             preview=StatementPDF(url:url,excel:{ try await ContractYearFiles.file(sheets,title:title,format:.excel) })
         } catch { self.error=error.localizedDescription }
@@ -604,7 +630,7 @@ struct ContractGuaranteeView: View {
             try book.importYear(incoming,settlements:ContractSettlement.stored())
             UserDefaults.standard.set(try JSONEncoder().encode(book),forKey:ContractArchive.key)
             BackupManager.shared.markSettingChanged(ContractArchive.key)
-            selected=DeductionCalendar.months[0]+" "+String(year)
+            selected=name(for:year,number:ContractArchive.months(in: year).lowerBound)
             edition += 1
         } catch { self.error=error.localizedDescription }
     }

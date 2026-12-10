@@ -2,6 +2,10 @@ import Foundation
 
 nonisolated struct ContractArchive: Codable, Equatable, Sendable {
     static let key = "contractPayrollArchiveV1"
+    static let importYears = [2025, 2024, 2023]
+    static func months(in year: Int) -> ClosedRange<Int> {
+        (year == 2023 ? 11 : 1)...12
+    }
     struct Row: Codable, Equatable, Sendable {
         let name: String
         let rank: String
@@ -16,7 +20,8 @@ nonisolated struct ContractArchive: Codable, Equatable, Sendable {
         guard let data else { return Self() }
         let book = try JSONDecoder().decode(Self.self, from: data)
         guard book.sources.allSatisfy({ month, rows in
-            [2024,2025].contains(MonthName.sortKey(month)/100) && rows.allSatisfy {
+            let period = MonthName.sortKey(month)
+            return importYears.contains(period/100) && months(in: period/100).contains(period%100) && rows.allSatisfy {
                 !$0.name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty &&
                 ($0.nominal.map(ContractSettlement.sourceAmount) ?? true) && ($0.withheld.map(ContractSettlement.sourceAmount) ?? true)
             }
