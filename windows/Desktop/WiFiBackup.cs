@@ -40,7 +40,7 @@ public partial class MainWindow
     Window? wifiDialog;
     bool wifiInstalling;
 
-    void OpenWiFiBackup(bool send, Window? quickWindow = null)
+    void OpenWiFiBackup(bool send, ActionWindow? quickWindow = null)
     {
         if(wifiDialog!=null){
             if(!wifiInstalling && (wifiDialog != quickBackup || wifiDialog.IsVisible)){wifiDialog.Show();wifiDialog.Activate();}
@@ -57,7 +57,7 @@ public partial class MainWindow
         var status=Text("البحث عن اتصال الشبكة…",14);
         var picture=new Image{MaxWidth=260,MaxHeight=260,Stretch=Stretch.Uniform,FlowDirection=FlowDirection.LeftToRight,
             HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,
-            Margin=new Thickness(4,8,4,8),Visibility=Visibility.Collapsed};
+            Visibility=Visibility.Collapsed};
         AutomationProperties.SetName(picture,"رمز اقتران الآيفون");
         RenderOptions.SetBitmapScalingMode(picture,BitmapScalingMode.NearestNeighbor);
         var start=ButtonFor("إظهار رمز الاقتران",()=>{},FluentIcons.QrCode);
@@ -70,6 +70,16 @@ public partial class MainWindow
         DockPanel.SetDock(header,Dock.Top);body.Children.Add(header);
         DockPanel.SetDock(actions,Dock.Bottom);body.Children.Add(actions);
         body.Children.Add(picture);
+        var normalWidth=window.Width;
+        var normalMargin=body.Margin;
+        var normalCaption=window.ShowFlyoutCaption;
+        void DisplayPairing(bool visible){
+            window.ShowFlyoutCaption=visible?false:normalCaption;
+            header.Visibility=actions.Visibility=visible?Visibility.Collapsed:Visibility.Visible;
+            body.Margin=visible?new Thickness(10):normalMargin;
+            window.Width=visible?282:normalWidth;
+            picture.Visibility=visible?Visibility.Visible:Visibility.Collapsed;
+        }
         window.SizeToContent=SizeToContent.Height;
         window.Content=body;
         window.SizeChanged+=(_,_)=>window.Dispatcher.InvokeAsync(()=>WindowPlacement.CenterFlyout(window),DispatcherPriority.ContextIdle);
@@ -98,9 +108,8 @@ public partial class MainWindow
                     var bitmap=new BitmapImage();
                     bitmap.BeginInit();bitmap.CacheOption=BitmapCacheOption.OnLoad;bitmap.StreamSource=stream;bitmap.EndInit();bitmap.Freeze();
                     if(closed || token.IsCancellationRequested)return;
-                    picture.Source=bitmap;picture.Visibility=Visibility.Visible;
+                    picture.Source=bitmap;DisplayPairing(true);
                     activity.Report("بانتظار اقتران الآيفون عبر الواي فاي…");
-                    status.Text=send?"على الآيفون اختر «استيراد نسخة ← عبر الواي فاي» وامسح الرمز خلال 5 دقائق.":"على الآيفون اختر «رفع نسخة ← عبر الواي فاي» وامسح الرمز خلال 5 دقائق.";
                 }
                 void Report(long done,long total){
                     if(closed || token.IsCancellationRequested)return;
@@ -147,7 +156,7 @@ public partial class MainWindow
                 running=false;syncing=false;transferActivity=null;
                 if(closed)stop.Dispose();
                 else if(!window.IsVisible)window.Close();
-                else{start.Visibility=Visibility.Visible;address.IsEnabled=true;}
+                else{DisplayPairing(false);start.Visibility=Visibility.Visible;address.IsEnabled=true;}
             }
         }
         async Task Discover()

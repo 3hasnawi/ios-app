@@ -30,6 +30,12 @@ internal static class FlyoutChecks
         Dispatcher.CurrentDispatcher.InvokeAsync(()=>frame.Continue=false,DispatcherPriority.ApplicationIdle);
         Dispatcher.PushFrame(frame);
     }
+    internal static void ClickBackdrop(Window owner){
+        var point=owner.PointToScreen(new Point(50,85));
+        var hwnd=WindowFromPoint(new ScreenPoint{X=(int)point.X,Y=(int)point.Y});
+        Check(HwndSource.FromHwnd(hwnd)?.RootVisual is Border,"Outside hit did not land on the backdrop");
+        SendMessage(hwnd,0x0201,1,0);SendMessage(hwnd,0x0202,0,0);Drain();
+    }
     static void CheckTrayTransfer(MainWindow main) {
         using var tray=new NotificationArea(main);
         var idle=tray.CurrentIcon;
@@ -101,12 +107,7 @@ internal static class FlyoutChecks
         }
         Window Make(Window parent,int w,int h) => new ActionWindow{Owner=parent,Title="اختيار",Width=w,Height=h,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,Content=new ComboBox{ItemsSource=new[]{"أ","ب"},SelectedIndex=0}};
-        void Outside(){
-            var point=owner.PointToScreen(new Point(50,85));
-            var hwnd=WindowFromPoint(new ScreenPoint{X=(int)point.X,Y=(int)point.Y});
-            Check(HwndSource.FromHwnd(hwnd)?.RootVisual is Border,"Outside hit did not land on the backdrop");
-            SendMessage(hwnd,0x0201,1,0);SendMessage(hwnd,0x0202,0,0);Drain();
-        }
+        void Outside()=>ClickBackdrop(owner);
         var first=Make(owner,430,230);
         Exception? failure=null;
         first.ContentRendered+=(_,_)=>first.Dispatcher.InvokeAsync(()=>{

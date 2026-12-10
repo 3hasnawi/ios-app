@@ -8,7 +8,13 @@ namespace AnbarPayroll.Desktop;
 // Choose per-pixel transparency before WPF creates the HWND, including for SizeToContent dialogs.
 public class ActionWindow : Window
 {
-    public bool ShowFlyoutCaption { get; init; } = true;
+    public static readonly DependencyProperty ShowFlyoutCaptionProperty=DependencyProperty.Register(
+        nameof(ShowFlyoutCaption),typeof(bool),typeof(ActionWindow),new PropertyMetadata(true));
+    public bool ShowFlyoutCaption
+    {
+        get=>(bool)GetValue(ShowFlyoutCaptionProperty);
+        set=>SetValue(ShowFlyoutCaptionProperty,value);
+    }
 
     public ActionWindow()
     {

@@ -6,6 +6,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Automation;
+using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using AnbarPayroll;
@@ -53,6 +55,7 @@ internal static class FlyoutGallery
     public static void CheckQuickPairing(string fixture)
     {
         var app=new PairingCheckApp{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+        EventManager.RegisterClassHandler(typeof(Window),Keyboard.KeyDownEvent,new KeyEventHandler(App.CloseOnEscape));
         app.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("/AnbarPayroll;component/DeskTheme.xaml",UriKind.Relative)});
         typeof(App).GetProperty("DeviceLock",Private)!.SetValue(app,new DeviceLock());
         EventManager.RegisterClassHandler(typeof(Window),FrameworkElement.LoadedEvent,new RoutedEventHandler(WindowPlacement.OnLoaded));
@@ -82,23 +85,23 @@ internal static class FlyoutGallery
                 await WaitUntil(()=>Children<Image>(window).Any(i=>i.IsVisible && i.Source!=null));
                 window.UpdateLayout();
                 var qr=Children<Image>(window).Single(i=>i.IsVisible && i.Source!=null);
-                var cancel=Find("إلغاء");
-                Rect Bounds(FrameworkElement e)=>e.TransformToAncestor(window).TransformBounds(new Rect(e.RenderSize));
-                var symbol=Bounds(qr);
-                var action=Bounds(cancel);
-                if(symbol.Width<150 || Math.Abs(symbol.Height-symbol.Width)>1 || symbol.Top<0 ||
-                    symbol.Left<0 || symbol.Right>window.ActualWidth || symbol.Bottom>action.Top ||
-                    action.Bottom>window.ActualHeight || !cancel.IsEnabled)
-                    throw new InvalidOperationException($"Pairing layout clips the symbol or cancel button: {symbol}, {action}, {window.RenderSize}");
+                var symbol=qr.TransformToAncestor(window).TransformBounds(new Rect(qr.RenderSize));
+                var caption=(FrameworkElement)window.Template.FindName("FlyoutCaption",window);
+                if(symbol.Width<150 || Math.Abs(symbol.Height-symbol.Width)>1 ||
+                    Math.Abs(window.ActualHeight-window.ActualWidth)>2 || symbol.Top<0 ||
+                    symbol.Left<0 || symbol.Right>window.ActualWidth || symbol.Bottom>window.ActualHeight ||
+                    caption.IsVisible || Children<TextBlock>(window).Any(t=>t.IsVisible) || Children<Button>(window).Any(b=>b.IsVisible))
+                    throw new InvalidOperationException($"Expected only the full square code: {symbol}, {window.RenderSize}");
                 if(attempt==0){
                     await Task.Delay(500);
                     FlyoutPreview.Verify(window,"wifi-quick-upload.png");
-                }
-                cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    window.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(window),0,Key.Escape)
+                        {RoutedEvent=Keyboard.KeyDownEvent});
+                }else FlyoutChecks.ClickBackdrop(main);
                 await WaitUntil(()=>!window.IsVisible && !main.HasActiveWorkspaceOperation);
             }
         }
-        try{Finish(Exercise());Console.WriteLine("PASS quick upload QR, responsive cancel and immediate retry");}
+        try{Finish(Exercise());Console.WriteLine("PASS QR-only upload, Escape, backdrop dismissal and immediate retry");}
         finally{
             foreach(var window in app.Windows.OfType<ActionWindow>().ToArray())window.Close();
             Finish(WaitUntil(()=>!main.HasActiveWorkspaceOperation));

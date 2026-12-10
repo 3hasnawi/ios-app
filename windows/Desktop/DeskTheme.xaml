@@ -73,7 +73,7 @@
       <Trigger Property="ResizeMode" Value="CanMinimize"><Setter Property="WindowChrome.WindowChrome" Value="{StaticResource DeskFixedChrome}"/></Trigger>
     </Style.Triggers>
   </Style>
-  <ControlTemplate x:Key="DeskFlyoutTemplate" TargetType="Window">
+  <ControlTemplate x:Key="DeskFlyoutTemplate" TargetType="{x:Type local:ActionWindow}">
     <AdornerDecorator>
       <local:FlyoutSurface x:Name="FlyoutEdge" CornerRadius="{StaticResource DeskWindowRadius}"
                            Background="{DynamicResource DeskPaper}" BorderBrush="{DynamicResource DeskFlyoutRim}" BorderThickness="1">
@@ -85,9 +85,9 @@
       </local:FlyoutSurface>
     </AdornerDecorator>
     <ControlTemplate.Triggers>
-      <DataTrigger Binding="{Binding ShowFlyoutCaption, RelativeSource={RelativeSource TemplatedParent}}" Value="False">
+      <Trigger Property="ShowFlyoutCaption" Value="False">
         <Setter TargetName="FlyoutCaption" Property="Visibility" Value="Collapsed"/>
-      </DataTrigger>
+      </Trigger>
       <Trigger Property="WindowState" Value="Maximized"><Setter TargetName="FlyoutEdge" Property="CornerRadius" Value="0"/></Trigger>
     </ControlTemplate.Triggers>
   </ControlTemplate>

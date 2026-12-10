@@ -16,7 +16,7 @@ public partial class App : Application
     }
 
     internal DeviceLock DeviceLock {get;private set;}=null!;
-    static void CloseOnEscape(object sender, KeyEventArgs e)
+    internal static void CloseOnEscape(object sender, KeyEventArgs e)
     {
         var window = (Window)sender;
         if (e.Key != Key.Escape || e.KeyboardDevice.Modifiers != ModifierKeys.None || window.Owner == null || !window.IsActive)
