@@ -44,9 +44,15 @@ internal static class FlyoutGallery
         task.GetAwaiter().GetResult();
     }
 
+    sealed class PairingCheckApp : App
+    {
+        // نفتح نافذة بيانات الاختبار فقط كي لا يغطيها بدء التشغيل من مجلد المستخدم.
+        protected override void OnStartup(StartupEventArgs e) { }
+    }
+
     public static void CheckQuickPairing(string fixture)
     {
-        var app=new App{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+        var app=new PairingCheckApp{ShutdownMode=ShutdownMode.OnExplicitShutdown};
         app.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("/AnbarPayroll;component/DeskTheme.xaml",UriKind.Relative)});
         typeof(App).GetProperty("DeviceLock",Private)!.SetValue(app,new DeviceLock());
         EventManager.RegisterClassHandler(typeof(Window),FrameworkElement.LoadedEvent,new RoutedEventHandler(WindowPlacement.OnLoaded));
@@ -93,7 +99,11 @@ internal static class FlyoutGallery
             }
         }
         try{Finish(Exercise());Console.WriteLine("PASS quick upload QR, responsive cancel and immediate retry");}
-        finally{main.Close();}
+        finally{
+            foreach(var window in app.Windows.OfType<ActionWindow>().ToArray())window.Close();
+            Finish(WaitUntil(()=>!main.HasActiveWorkspaceOperation));
+            main.Close();
+        }
     }
 
     public static void Run(string fixture)
