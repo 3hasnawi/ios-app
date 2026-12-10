@@ -54,7 +54,9 @@ internal static class FlyoutGallery
         store.Import(Path.Combine(fixture,"valid.zip"));
         var main=new MainWindow(store);
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(main.Dispatcher));
-        main.Show();
+        main.WindowState=WindowState.Maximized;
+        main.Show();main.Activate();
+        main.Dispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);
         async Task WaitUntil(Func<bool> condition)
         {
             var until=DateTime.UtcNow.AddSeconds(25);
@@ -82,7 +84,10 @@ internal static class FlyoutGallery
                     symbol.Left<0 || symbol.Right>window.ActualWidth || symbol.Bottom>action.Top ||
                     action.Bottom>window.ActualHeight || !cancel.IsEnabled)
                     throw new InvalidOperationException($"Pairing layout clips the symbol or cancel button: {symbol}, {action}, {window.RenderSize}");
-                if(attempt==0)FlyoutPreview.Verify(window,"wifi-quick-upload.png");
+                if(attempt==0){
+                    await Task.Delay(500);
+                    FlyoutPreview.Verify(window,"wifi-quick-upload.png");
+                }
                 cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await WaitUntil(()=>!window.IsVisible && !main.HasActiveWorkspaceOperation);
             }

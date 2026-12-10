@@ -72,7 +72,7 @@ public partial class MainWindow
         body.Children.Add(picture);
         window.SizeToContent=SizeToContent.Height;
         window.Content=body;
-        window.SizeChanged+=(_,_)=>WindowPlacement.CenterFlyout(window);
+        window.SizeChanged+=(_,_)=>window.Dispatcher.InvokeAsync(()=>WindowPlacement.CenterFlyout(window),DispatcherPriority.ContextIdle);
         var stop=new CancellationTokenSource();
         bool running=false,closed=false;
         async Task Run()
@@ -110,7 +110,7 @@ public partial class MainWindow
                     activity.Report(status.Text,total>0?(double)done/total:null);
                 }
                 var path=outgoing?.Name??temp;
-                // Process pipes may perform synchronous reads on Windows before yielding.
+                // قد تبدأ قراءة قناة العملية بانتظار متزامن في ويندوز.
                 await Task.Run(()=>RunWiFiHost(ip,send,path,token,
                     png=>Dispatcher.Invoke(()=>ShowCode(png)),
                     (done,total)=>Dispatcher.Invoke(()=>Report(done,total))),token);

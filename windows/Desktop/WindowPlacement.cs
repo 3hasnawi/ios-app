@@ -48,7 +48,9 @@ internal static class WindowPlacement
         int width=bounds.Right-bounds.Left,height=bounds.Bottom-bounds.Top;
         int x=Math.Clamp(frame.Left+(frame.Right-frame.Left-width)/2,area.Left,Math.Max(area.Left,area.Right-width));
         int y=Math.Clamp(frame.Top+(frame.Bottom-frame.Top-height)/2,area.Top,Math.Max(area.Top,area.Bottom-height));
-        if(x!=bounds.Left || y!=bounds.Top)SetWindowPos(handle,IntPtr.Zero,x,y,0,0,0x15); // Keep size, Z order and activation.
+        var dpi=VisualTreeHelper.GetDpi(window);
+        if(x!=bounds.Left)window.Left=(double)x/dpi.DpiScaleX;
+        if(y!=bounds.Top)window.Top=(double)y/dpi.DpiScaleY;
     }
 
     public static void OnLoaded(object sender,RoutedEventArgs args)
