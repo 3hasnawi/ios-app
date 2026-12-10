@@ -1,6 +1,8 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Automation;
 using A=SalaryDesktop.Core;
 
 namespace AnbarPayroll.Desktop;
@@ -37,23 +39,13 @@ public partial class MainWindow
         ContractYearHeader.SelectionChanged+=ContractYearChanged;
         contractPeriodNames=names;
         var approved=ledger.Where(p=>p.Value.ApprovedRows!=null && Arabic.Period(p.Key)/100==year).ToArray();
-        var monthPicker=OptionsButton(menu=>{
-            for(int i=1;i<=12;i++){
-                int period=year*100+i;
-                string label=Arabic.Months[i-1];
-                bool exists=names.TryGetValue(period,out var stored);
-                string target=stored??(label+" "+year);
-                var record=period==active?saved:ledger.GetValueOrDefault(target);
-                string status=!exists?"بانتظار البيانات":record?.ApprovedRows!=null?"معتمد":record!=null?"قيد التسوية":"بانتظار الاعتماد";
-                var item=new MenuItem{Header=label+"　·　"+status,IsChecked=period==active};
-                item.Click+=(_,_)=>{if(target!=month){contractMonth=target;ShowPage(WorkReports.ContractGuaranteeTitle);}};
-                menu.Items.Add(item);
-            }
-        });
-        int number=active%100;
-        string monthLabel=number is >=1 and <=12?Arabic.Months[number-1]:"اختيار الشهر";
-        monthPicker.Content=ButtonFor(monthLabel,()=>{},FluentIcons.ChevronDown).Content;
-        System.Windows.Automation.AutomationProperties.SetName(monthPicker,"اختيار الشهر · "+monthLabel);
+        var monthPicker=ContractMonthPicker(active%100,number=>{
+            int period=year*100+number;
+            if(!names.TryGetValue(period,out var target))return ContractMonthState.NoData;
+            var record=period==active?saved:ledger.GetValueOrDefault(target);
+            return record?.ApprovedRows!=null?ContractMonthState.Approved:
+                record!=null?ContractMonthState.InSettlement:ContractMonthState.Pending;
+        },number=>SelectContractMonth(year,number));
         async void Export(bool annual){
             try{
                 if(store.Active!=Path.GetDirectoryName(source.SourcePath))throw new IOException("تغيّرت البيانات. أعد فتح القسم.");
@@ -205,13 +197,77 @@ public partial class MainWindow
         return Toolbar(saved==null?"لم تبدأ التسوية":saved.CanApprove?"جاهز للاعتماد":"قيد التسوية",settle,approve);
     }
 
+    internal enum ContractMonthState { NoData, Pending, InSettlement, Approved }
+
+    internal static Button ContractMonthPicker(int active,Func<int,ContractMonthState> stateFor,Action<int> select)
+    {
+        var picker=OptionsButton(menu=>{
+            for(int index=1;index<=12;index++){
+                int number=index;
+                string month=Arabic.Months[number-1];
+                var state=stateFor(number);
+                string status=state switch{
+                    ContractMonthState.Approved=>"معتمد",
+                    ContractMonthState.InSettlement=>"قيد التسوية",
+                    ContractMonthState.NoData=>"بانتظار البيانات",
+                    _=>"بانتظار الاعتماد"
+                };
+                bool approved=state==ContractMonthState.Approved;
+                var row=new Grid();
+                row.ColumnDefinitions.Add(new ColumnDefinition());
+                row.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
+                var name=Text(month,14,number==active);
+                name.Margin=new Thickness(0,0,16,0);
+                row.Children.Add(name);
+                var badge=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
+                if(approved){
+                    var check=Glyph(FluentIcons.Checkmark);
+                    check.FontSize=10;
+                    check.SetResourceReference(ForegroundProperty,"DeskActivitySuccess");
+                    var seal=new Border{Width=16,Height=16,CornerRadius=new CornerRadius(8),BorderThickness=new Thickness(1.5),
+                        Margin=new Thickness(0,0,4,0),Child=check,VerticalAlignment=VerticalAlignment.Center};
+                    seal.SetResourceReference(Border.BorderBrushProperty,"DeskActivitySuccess");
+                    badge.Children.Add(seal);
+                }
+                var caption=Text(status,12,approved);
+                caption.SetResourceReference(TextBlock.ForegroundProperty,approved?"DeskActivitySuccess":"DeskDim");
+                badge.Children.Add(caption);
+                Grid.SetColumn(badge,1);row.Children.Add(badge);
+                var item=new MenuItem{Header=row,IsChecked=number==active};
+                item.SetResourceReference(TemplateProperty,"ContractMonthMenuRow");
+                AutomationProperties.SetName(item,month+"، "+status);
+                if(number==active)AutomationProperties.SetItemStatus(item,"الشهر المحدد");
+                item.Click+=(_,_)=>{if(number!=active)select(number);};
+                menu.Items.Add(item);
+            }
+        });
+        string label=active is >=1 and <=12?Arabic.Months[active-1]:"اختيار الشهر";
+        picker.Content=ButtonFor(label,()=>{},FluentIcons.ChevronDown).Content;
+        AutomationProperties.SetName(picker,"اختيار الشهر · "+label);
+        var popup=picker.ContextMenu!;
+        popup.MinWidth=214;
+        popup.Placement=PlacementMode.Custom;
+        popup.CustomPopupPlacementCallback=(size,anchor,_)=>{
+            // نقطة الأصل في الحقل العربي قد تقع عند حافته اليمنى؛ نحسب مركزه بإحداثيات الشاشة.
+            double center=picker.PointToScreen(new Point(picker.ActualWidth/2,0)).X-picker.PointToScreen(new Point()).X;
+            double x=center-size.Width/2;
+            return [new CustomPopupPlacement(new Point(x,anchor.Height+3),PopupPrimaryAxis.Horizontal),
+                new CustomPopupPlacement(new Point(x,-size.Height-3),PopupPrimaryAxis.Horizontal)];
+        };
+        return picker;
+    }
+
     Dictionary<int,string> contractPeriodNames=new();
+    void SelectContractMonth(int year,int number)
+    {
+        contractMonth=contractPeriodNames.GetValueOrDefault(year*100+number)??(Arabic.Months[number-1]+" "+year);
+        ShowPage(WorkReports.ContractGuaranteeTitle);
+    }
     void ContractYearChanged(object sender,SelectionChangedEventArgs args)
     {
         if(page!=WorkReports.ContractGuaranteeTitle || ContractYearHeader.SelectedItem is not int year)return;
         int number=Math.Clamp(Arabic.Period(ContractPeriod)%100,1,12);
-        contractMonth=contractPeriodNames.GetValueOrDefault(year*100+number)??(Arabic.Months[number-1]+" "+year);
-        ShowPage(WorkReports.ContractGuaranteeTitle);
+        SelectContractMonth(year,number);
     }
 
     async void EditContractSettlement(A.BackupSnapshot source,string month,ContractBankMonth link)

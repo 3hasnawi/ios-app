@@ -411,6 +411,24 @@
       </Border>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
+  <ControlTemplate x:Key="ContractMonthMenuRow" TargetType="MenuItem">
+    <Grid Margin="1">
+      <Border x:Name="MonthSurface" CornerRadius="6" Background="Transparent"/>
+      <Border x:Name="CurrentMark" HorizontalAlignment="Left" VerticalAlignment="Center" Width="3" Height="16"
+              CornerRadius="1.5" Background="{DynamicResource DeskSectionDivider}" Visibility="Collapsed"/>
+      <ContentPresenter ContentSource="Header" Margin="10,5" VerticalAlignment="Center"/>
+    </Grid>
+    <ControlTemplate.Triggers>
+      <Trigger Property="IsChecked" Value="True">
+        <Setter TargetName="MonthSurface" Property="Background" Value="{DynamicResource DeskSelected}"/>
+        <Setter TargetName="CurrentMark" Property="Visibility" Value="Visible"/>
+      </Trigger>
+      <Trigger Property="IsHighlighted" Value="True">
+        <Setter TargetName="MonthSurface" Property="BorderBrush" Value="{DynamicResource DeskMonthOutline}"/>
+        <Setter TargetName="MonthSurface" Property="BorderThickness" Value="1"/>
+      </Trigger>
+    </ControlTemplate.Triggers>
+  </ControlTemplate>
   <ControlTemplate x:Key="GlassMenuAction" TargetType="MenuItem">
     <Grid Margin="1">
       <Border Background="{TemplateBinding Background}" CornerRadius="7"/>

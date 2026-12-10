@@ -56,6 +56,41 @@ internal static class FlyoutChecks
         Check(!ring.IsIndeterminate,"Detached indicator is still running");
     }
 
+    static void CheckContractMonthPicker(MainWindow main)
+    {
+        var area=main.CanvasArea;
+        area.Children.Clear();
+        int selected=0;
+        var picker=MainWindow.ContractMonthPicker(2,n=>n switch{
+            1 or 2=>MainWindow.ContractMonthState.Approved,
+            3=>MainWindow.ContractMonthState.InSettlement,
+            12=>MainWindow.ContractMonthState.NoData,
+            _=>MainWindow.ContractMonthState.Pending
+        },n=>selected=n);
+        picker.HorizontalAlignment=HorizontalAlignment.Center;
+        picker.VerticalAlignment=VerticalAlignment.Top;
+        area.Children.Add(picker);Drain();
+        var menu=picker.ContextMenu!;
+        try{
+            picker.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Drain();
+            var rows=menu.Items.Cast<MenuItem>().ToArray();
+            var center=menu.PointToScreen(new Point(menu.ActualWidth/2,0));
+            var anchor=picker.PointToScreen(new Point(picker.ActualWidth/2,0));
+            Check(menu.IsOpen && Math.Abs(center.X-anchor.X)<=2,$"Month menu center {center.X} != field center {anchor.X}");
+            Check(rows.Length==12 && rows.Count(r=>r.IsChecked)==1 && rows[1].IsChecked,"Current month selection missing");
+            for(int i=0;i<rows.Length;i++){
+                var content=(Grid)rows[i].Header;
+                var badge=(StackPanel)content.Children[1];
+                var caption=(TextBlock)badge.Children[badge.Children.Count-1];
+                Check((badge.Children[0] is Border)==(i<2) &&
+                    Equals(caption.Foreground,menu.FindResource(i<2?"DeskActivitySuccess":"DeskDim")),"Incorrect month certification");
+            }
+            FlyoutPreview.CaptureMenu(main,picker,menu,"contract-months.png");
+            rows[2].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Check(selected==3,"Selecting a different month did not navigate");
+        }finally{menu.IsOpen=false;area.Children.Remove(picker);}
+    }
+
     static void CheckTrayTransfer(MainWindow main) {
         using var tray=new NotificationArea(main);
         var idle=tray.CurrentIcon;
@@ -173,6 +208,7 @@ internal static class FlyoutChecks
             main.Show();Drain();
             CheckTrayTransfer(main);
             CheckDataLoading(main);
+            CheckContractMonthPicker(main);
             var account=new SalaryDesktop.Core.ExecutionAccount("جهة تجريبية","IQ00TEST000000000000000","فرع تجريبي","TESTIQ00","");
             void VerifyDialog(Action open,string title,SizeToContent sizing,string filename)
             {

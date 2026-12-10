@@ -73,6 +73,15 @@ internal static class FlyoutPreview
         Save(Screen(bounds,0),filename);
     }
 
+    internal static void CaptureMenu(Window owner,FrameworkElement anchor,FrameworkElement menu,string filename)
+    {
+        Present(owner);WaitForComposition(owner);
+        Rect BoundsOnScreen(FrameworkElement e)=>new(e.PointToScreen(new Point()),e.PointToScreen(new Point(e.ActualWidth,e.ActualHeight)));
+        var bounds=Rect.Union(BoundsOnScreen(anchor),BoundsOnScreen(menu));
+        Save(Screen(new Bounds{Left=(int)Math.Floor(bounds.Left),Top=(int)Math.Floor(bounds.Top),
+            Right=(int)Math.Ceiling(bounds.Right),Bottom=(int)Math.Ceiling(bounds.Bottom)},6),filename);
+    }
+
     internal static bool DocumentPainted(Window editor)
     {
         // The PDF plug-in navigates before it paints. Check the actual left preview pane.
