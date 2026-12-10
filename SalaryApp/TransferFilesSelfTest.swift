@@ -17,19 +17,21 @@ import CoreText
         let people=[low,high]
         for delta:Decimal in [-0.24,0.24,-200] {
             let draft=try ContractSettlement.edit(people,previous:nil,actual:390+delta,person:nil,revised:nil)
-            guard let offer=draft.suggestion(month:month,people:people),offer.person==low,offer.before==170,
-                  offer.after==max(50,170+delta),draft.entries.isEmpty,draft.approvedRows==nil,
+            guard let offer=draft.suggestion(month:month,people:people),let first=offer.lines.first,first.person==low,first.before==170,
+                  first.after==max(50,170+delta),draft.entries.isEmpty,draft.approvedRows==nil,
                   draft.suggestion(month:"تشرين الأول ٢٠٢٦",people:people)==offer else { throw Failure(errorDescription:"historical proposal") }
             let next=try draft.accepting(offer,month:month,people:people)
             guard next.actual-next.namesTotal==offer.remaining else { throw Failure(errorDescription:"proposal remainder") }
-            if offer.remaining==0 {
-                guard next.approvedRows != nil else { throw Failure(errorDescription:"proposal approval") }
-            } else {
-                guard next.approvedRows==nil,let second=next.suggestion(month:month,people:people),second.person==high,
-                      second.adjustment == -80,try next.accepting(second,month:month,people:people).approvedRows != nil
-                else { throw Failure(errorDescription:"partial proposal") }
-            }
+            guard offer.remaining==0, next.approvedRows != nil, offer.lines.count==(delta == -200 ? 2 : 1)
+            else { throw Failure(errorDescription:"proposal approval") }
         }
+        let fractional=[25.91,25.91,25.5].enumerated().map { i, amount in
+            ContractGuaranteeRow(name:"اسم "+String(i),rank:"عقود",nominal:1000,withheld:amount,workplace:"")
+        }
+        let splitDraft=try ContractSettlement.edit(fractional,previous:nil,actual:437.5,person:nil,revised:nil)
+        guard let split=splitDraft.suggestion(month:month,people:fractional), split.lines.count==2,
+              split.lines.allSatisfy({ $0.after==146 }), try splitDraft.accepting(split,month:month,people:fractional).namesTotal==437.5
+        else { throw Failure(errorDescription:"fractional subset reconciliation") }
         var october=BankStatementSummary(month:"تشرين الأول ٢٠٢٦")
         october.payrollCount=2;october.contractPeople=people
         let manual=try ContractSettlement.chooseSource(people,previous:nil,amount:389.76,fromLetter:false)

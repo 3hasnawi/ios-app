@@ -26,20 +26,27 @@ internal static class ContractGuaranteeChecks
         foreach(var delta in new[]{-.24m,.24m,-200m}){
             var draft=ContractSettlement.Edit(pair,null,390+delta,null,null);
             var offer=draft.Suggest(historical,pair)!;
-            Check(offer.Person==low && offer.Before==170 && offer.After==Math.Max(50m,170+delta));
-            Check(draft.Suggest("تشرين الأول ٢٠٢٦",pair)==offer && draft.Suggest("تشرين الثاني ٢٠٢٦",pair)==offer);
+            var first=offer.Lines[0];
+            Check(first.Person==low && first.Before==170 && first.After==Math.Max(50m,170+delta));
+            Check(draft.Suggest("تشرين الأول ٢٠٢٦",pair)!.Lines.SequenceEqual(offer.Lines) && draft.Suggest("تشرين الثاني ٢٠٢٦",pair)!.Lines.SequenceEqual(offer.Lines));
             Check(draft.Entries.Count==0 && draft.ApprovedRows==null);
             var result=draft.Accept(historical,pair,offer);
-            Check(result.Actual-result.NamesTotal==offer.Remaining);
-            if(offer.Remaining==0)Check(result.ApprovedRows?.Sum(r=>r.Amount)==draft.Actual);
-            else {
-                var second=result.Suggest(historical,pair)!;
-                Check(second.Person==high && second.Adjustment==-80 && result.ApprovedRows==null);
-                Check(result.Accept(historical,pair,second).ApprovedRows?.Sum(r=>r.Amount)==190);
-            }
+            Check(offer.Remaining==0 && result.ApprovedRows?.Sum(r=>r.Amount)==draft.Actual);
+            Check(offer.Lines.Count==(delta==-200?2:1));
             Check(draft.Suggest(historical,[high,high])==null);
-            try{draft.Accept(historical,pair,offer with {After=0,Before=0});throw new Exception("Accepted stale suggestion");} catch(InvalidDataException){}
+            try{draft.Accept(historical,pair,offer with {Lines=[]});throw new Exception("Accepted stale suggestion");} catch(InvalidDataException){}
         }
+        // Historic Excel residues and a fractional transfer: only the two matching names should move.
+        var fractional=new[]{low with {Name="س",Retirement=25.910000000003m},low with {Name="ص",Retirement=25.91m},low with {Name="ع",Retirement=25.5m}};
+        var legacy=new ContractSettlement(437.5m,.179999999997m,437.320000000003m,3,[]);
+        var clean=ContractBankMonth.Resolve("تموز 2025",fractional,[],legacy).Record!;
+        var split=clean.Suggest("تموز 2025",fractional)!;
+        Check(clean.General==.18m && split.Lines.Count==2 && split.Lines.All(l=>l.Before==145.91m && l.After==146));
+        var approvedSplit=clean.Accept("تموز 2025",fractional,split);
+        Check(approvedSplit.Valid() && approvedSplit.ApprovedRows!.Sum(r=>r.Amount)==437.5m &&
+            approvedSplit.ApprovedRows!.Single(r=>r.Name=="س").Withheld==25.910000000003m);
+        var negative=ContractSettlement.Edit(fractional,null,436.5m,null,null);
+        Check(negative.Accept(month,fractional,negative.Suggest(month,fractional)!).NamesTotal==436.5m);
         var duplicates=new[]{high,high};
         Check(ContractSettlement.Edit(duplicates,null,441,null,null).Suggest(historical,duplicates)==null);
         Check(rows.Count==6 && Equals(rows[0][3],1200.12m) && Equals(rows[0][4],200m) && Equals(rows[0][5],1400.12m));
@@ -244,7 +251,7 @@ internal static class ContractGuaranteeChecks
         var transfer=new MonthlyApproval(Guid.NewGuid(),202610,month,1,null,2900,[new ApprovalLine("contracts","ضمان",2900,2900,0,["كتاب"],[])],[],"","",[],null,[]);
         var linked=ContractBankMonth.Resolve(month,eligible,[transfer],null).Record!;
         var proposal=linked.Suggest(month,eligible)!;
-        Check(proposal.Person.Name==nominalOnly.Name && proposal.Adjustment==-.12m && proposal.Remaining==0);
+        Check(proposal.Lines.Single().Person.Name==person.Name && proposal.Adjustment==-.12m && proposal.Remaining==0);
         Check(linked.Accept(month,eligible,proposal).ApprovedRows!.Sum(r=>r.Amount)==2900m);
         // Enter a manual transfer using the same parser, store and reload path as the Windows dialog.
         foreach(var period in new[]{"أيلول 2026","تشرين الأول 2026"}){

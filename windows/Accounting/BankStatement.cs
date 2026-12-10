@@ -135,7 +135,11 @@ public static class BankStatementCalculator
         public decimal? Share => Nominal * 0.12m;
         public bool InvalidAmount { get; init; }
         public bool HasAmount => InvalidAmount || (Nominal ?? 0)!=0 || (Retirement ?? 0)!=0;
-        public decimal? Total => !HasAmount || InvalidAmount || Nominal is <0 || Retirement is <0 ? null : (Share ?? 0)+(Retirement ?? 0);
+        public decimal? RawTotal => !HasAmount || InvalidAmount || Nominal is <0 || Retirement is <0 ? null : (Share ?? 0)+(Retirement ?? 0);
+        // Use the ledger's fils precision per person. A deduction is a hard lower bound.
+        public decimal? Total => RawTotal is {} raw
+            ? Math.Max(decimal.Round(raw,3,MidpointRounding.AwayFromZero),decimal.Ceiling((Retirement??0)*1000)/1000)
+            : null;
     }
 
     public static (BankSummary Bank, List<ContributionRow> People) ContractList(BackupSnapshot snapshot, string month)

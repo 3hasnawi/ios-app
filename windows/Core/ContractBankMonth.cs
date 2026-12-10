@@ -11,7 +11,10 @@ public sealed record ContractBankMonth(bool Linked, decimal? Transferred, Contra
     public static ContractBankMonth Read(A.BackupSnapshot source,string month)
     {
         var previous=ContractSettlement.Read(source.SettingsPlists.GetValueOrDefault(ContractSettlement.Key)).GetValueOrDefault(month);
-        if(!UsesBank(month) || previous is {BankManaged:false})return new(false,null,previous,"");
+        if(!UsesBank(month) || previous is {BankManaged:false}){
+            if(previous is {ApprovedRows:null})previous=previous.AtCurrencyPrecision(ContractArchive.List(source,month).People);
+            return new(false,null,previous,"");
+        }
         if(previous?.ApprovedRows!=null && !source.Employees.Any(p=>p.Month==month) && !source.Months.Any(m=>m.Name==month && m.EmployeeCount>0))
             return new(true,previous.Actual,previous,"قائمة معتمدة محفوظة");
         var people=ContractArchive.List(source,month).People;
@@ -21,6 +24,7 @@ public sealed record ContractBankMonth(bool Linked, decimal? Transferred, Contra
     public static ContractBankMonth Resolve(string month,IReadOnlyList<Person> people,
         IReadOnlyList<MonthlyApproval> approvals,ContractSettlement? previous)
     {
+        previous=previous?.AtCurrencyPrecision(people);
         if(!UsesBank(month))return new(false,null,previous,"");
         var letter=LetterAmount(month,approvals);
         if(previous is {BankManaged:false})return new(false,null,previous,""){AvailableLetter=letter};
@@ -29,7 +33,9 @@ public sealed record ContractBankMonth(bool Linked, decimal? Transferred, Contra
         if(people.Count==0)return new(true,actual,null,"لا توجد مبالغ عقود لهذا الشهر");
         if(people.Any(p=>p.Total==null))
             return new(true,actual,null,"بيانات أسماء العقود غير مكتملة");
+        if(previous?.ApprovedRows!=null && previous.Actual==actual && previous.MatchesLegacyApproval(people))return new(true,actual,previous,"معتمد من كتاب التحويل");
         var draft=previous is null ? null : previous with {ApprovedRows=null,BankManaged=true};
+        draft=draft?.AtCurrencyPrecision(people);
         if(draft!=null && !draft.Current(people)){
             if(draft.Entries.Count>0)return new(true,actual,draft with {Actual=actual},"تغيّر أساس تسويات الأسماء؛ راجعها قبل الاعتماد");
             draft=null;

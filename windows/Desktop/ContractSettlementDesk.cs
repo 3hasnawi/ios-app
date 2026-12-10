@@ -156,10 +156,7 @@ public partial class MainWindow
                 body.Children.Add(strip);
             }
             if(suggestion is {} offer && saved!=null){
-                string name=offer.Person.Name+(offer.Person.Workplace.Length==0?"":" · "+offer.Person.Workplace);
-                string change=(offer.Adjustment>0?"إضافة ":"خفض ")+Arabic.Money(Math.Abs(offer.Adjustment));
-                var proposal=Column(Text("اقتراح تسوية الفرق",15,true),Bar(Text(name,15,true),Text("　·　أقرب مبلغ لمعالجة الفرق",13)),
-                    Text(change+"　·　قبل "+Arabic.Money(offer.Before)+"　·　بعد "+Arabic.Money(offer.After)+"　·　المتبقي "+Arabic.Money(offer.Remaining),14));
+                var proposal=ContractProposal(offer);
                 var card=Box(proposal);
                 string accept=offer.Remaining==0?"قبول الاقتراح واعتماد الشهر":"قبول التسوية الجزئية";
                 proposal.Children.Add(Bar(ButtonFor(accept,async ()=>await Working(()=>{
@@ -270,6 +267,19 @@ public partial class MainWindow
         SelectContractMonth(year,number);
     }
 
+    static StackPanel ContractProposal(ContractSettlement.Suggestion offer)
+    {
+        var rows=new StackPanel();
+        foreach(var line in offer.Lines){
+            string person=string.IsNullOrWhiteSpace(line.Person.Workplace)?line.Person.Name:line.Person.Name+" · "+line.Person.Workplace;
+            rows.Children.Add(Text(person,14,true));
+            rows.Children.Add(Text("قبل　"+Arabic.Money(line.Before)+"　·　بعد　"+Arabic.Money(line.After),13));
+        }
+        var scroll=new ScrollViewer{Content=rows,MaxHeight=145,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+        return Column(Text("اقتراح تسوية الفرق",15,true),scroll,
+            Text("صافي التعديل　"+Arabic.Money(offer.Adjustment)+"　·　المتبقي　"+Arabic.Money(offer.Remaining),14));
+    }
+
     async void EditContractSettlement(A.BackupSnapshot source,string month,ContractBankMonth link)
     {
         try {
@@ -284,7 +294,7 @@ public partial class MainWindow
             if(saved?.General is {} general && general!=0)modes.Add(allocate);
             if(saved!=null)modes.Add(clear);
             var mode=Choices(modes);
-            if(modes.Contains(allocate))mode.SelectedItem=allocate;
+            mode.SelectedIndex=0;
             var actual=new TextBox{Text=(link.Transferred??saved?.Actual) is decimal known ? Arabic.Money(known) : ""};
             var choices=people.GroupBy(p=>(p.Name,p.Workplace)).Where(g=>g.Count()==1 && g.First().Total!=null)
                 .Select(g=>g.First()).OrderBy(p=>p.Name).ToArray();
@@ -298,6 +308,28 @@ public partial class MainWindow
             var portionField=Labeled("حصة الاسم من الفرق",portion,340);
             var personFields=Column(Labeled("الاسم ومحل العمل",names,340),original,revisedField,portionField);
             var actualField=Labeled("المبلغ المحوّل فعلياً",actual,340);
+            var preview=new ContentControl();
+            var consent=new CheckBox{Content="تطبيق التوزيع المقترح عند الحفظ"};
+            ContractSettlement.Suggestion? displayed=null;
+            int previewVersion=0;
+            async void PreviewAmount(){
+                int version=++previewVersion;
+                displayed=null;
+                consent.IsChecked=false;
+                preview.Content=null;
+                consent.Visibility=Visibility.Collapsed;
+                if(mode.SelectedIndex==0 && A.PayrollSpreadsheet.ParseMoney(actual.Text) is {} amount && amount>=0){
+                    try{
+                        await Task.Delay(150);
+                        if(version!=previewVersion)return;
+                        var offer=await Task.Run(()=>ContractSettlement.Edit(people,saved,amount,null,null).Suggest(month,people));
+                        if(version!=previewVersion)return;
+                        displayed=offer;
+                    }catch(InvalidDataException){return;}
+                }
+                preview.Content=displayed==null?null:ContractProposal(displayed);
+                consent.Visibility=displayed==null?Visibility.Collapsed:Visibility.Visible;
+            }
             void Refresh(){
                 bool personMode=mode.SelectedIndex==1 || Equals(mode.SelectedItem,allocate);
                 personFields.Visibility=personMode?Visibility.Visible:Visibility.Collapsed;
@@ -312,8 +344,13 @@ public partial class MainWindow
                     revised.Text=Arabic.Money(changed?.Revised??p.Total.Value);
                 }
             }
-            mode.SelectionChanged+=(_,_)=>Refresh();names.SelectionChanged+=(_,_)=>Refresh();Refresh();
-            if(!ConfirmForm("تسوية ضمان العقود",link.Linked?"حفظ":"حفظ واعتماد عند المطابقة",Text(month+"　·　مجموع الأسماء "+Arabic.Money(people.Sum(p=>p.Total)??0)),Labeled("نوع التسوية",mode,340),actualField,personFields,Text("الفرق العام المتبقي　"+Arabic.Money(saved?.General??0))))return;
+            actual.TextChanged+=(_,_)=>PreviewAmount();
+            mode.SelectionChanged+=(_,_)=>{Refresh();PreviewAmount();};names.SelectionChanged+=(_,_)=>Refresh();Refresh();PreviewAmount();
+            bool confirmed=ConfirmForm("تسوية ضمان العقود",link.Linked?"حفظ":"حفظ واعتماد عند المطابقة",
+                Text(month+"　·　مجموع الأسماء "+Arabic.Money(saved?.NamesTotal??people.Sum(p=>p.Total)??0)),
+                Labeled("نوع التسوية",mode,340),actualField,personFields,preview,consent);
+            previewVersion++;
+            if(!confirmed)return;
             ContractSettlement? next=null;
             if(Equals(mode.SelectedItem,clear) && keepManual && saved!=null)next=ContractSettlement.Edit(people,null,saved.Actual,null,null);
             if(!Equals(mode.SelectedItem,clear)){
@@ -328,8 +365,9 @@ public partial class MainWindow
                     finalAmount=prior+Math.Sign(saved.General)*part;
                 }
                 next=ContractSettlement.Settle(people,saved,amount,p,finalAmount,allocating,!link.Linked);
+                if(mode.SelectedIndex==0 && consent.IsChecked==true && displayed!=null)next=next.Accept(month,people,displayed);
             }
-            await Working(()=>store.SaveContractSettlement(source,month,next),next?.ApprovedRows!=null?"اعتُمدت قائمة الشهر.":next is {General:not 0}?"حُفظت التسوية. الفرق المتبقي "+Arabic.Money(next.General)+"؛ اختر الأسماء لتوزيعه.":"حُفظت تسوية الشهر.",()=>ShowPage(WorkReports.ContractGuaranteeTitle));
+            await Working(()=>store.SaveContractSettlement(source,month,next),next?.ApprovedRows!=null?"اعتُمدت قائمة الشهر.":next is {General:not 0}?"حُفظت التسوية. الفرق المتبقي "+Arabic.Money(next.General)+".":"حُفظت تسوية الشهر.",()=>ShowPage(WorkReports.ContractGuaranteeTitle));
         }catch(Exception e){Error(e);}
     }
 }

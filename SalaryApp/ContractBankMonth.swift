@@ -10,6 +10,7 @@ nonisolated struct ContractBankMonth {
 
     static func resolve(_ bank: BankStatementSummary, amounts: [Int:Decimal],
                         previous: ContractSettlement?) throws -> Self {
+        let previous=previous?.atCurrencyPrecision(bank.contractPeople)
         guard usesBank(bank.month), previous == nil || previous?.bankManaged == true else {
             return Self(linked:false,transferred:nil,record:previous,status:"")
         }
@@ -24,9 +25,13 @@ nonisolated struct ContractBankMonth {
         guard people.allSatisfy({ $0.original != nil }) else {
             return Self(linked:true,transferred:actual,record:nil,status:"بيانات أسماء العقود غير مكتملة")
         }
+        if let previous, previous.approvedRows != nil, previous.actual==actual, previous.matchesLegacyApproval(people) {
+            return Self(linked:true,transferred:actual,record:previous,status:"معتمد من كتاب التحويل")
+        }
         var prior = previous
         prior?.approvedRows=nil
         prior?.bankManaged=true
+        prior=prior?.atCurrencyPrecision(people)
         if let draft = prior, !draft.current(people) {
             if !draft.entries.isEmpty {
                 let stale = ContractSettlement(actual:actual,general:draft.general,basis:draft.basis,count:draft.count,entries:draft.entries,bankManaged:true)

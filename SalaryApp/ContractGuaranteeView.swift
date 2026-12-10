@@ -325,12 +325,7 @@ struct ContractGuaranteeView: View {
     @ViewBuilder private var settlementSuggestion: some View {
         if let request=loaded, request.bank.month==active, let offer=request.suggestion,!declinedSuggestion {
             Section("اقتراح تسوية الفرق") {
-                Text([offer.person.name,offer.person.workplace].filter { !$0.isEmpty }.joined(separator:" · ")).font(.headline)
-                Text("أقرب مبلغ لمعالجة الفرق").font(.caption).foregroundStyle(.secondary)
-                LabeledContent(offer.adjustment>0 ? "إضافة" : "خفض",value:abs(offer.adjustment).formatted(.number.precision(.fractionLength(0...38)).locale(AppSettings.locale)))
-                LabeledContent("قبل التسوية",value:offer.before.formatted(.number.precision(.fractionLength(0...38)).locale(AppSettings.locale)))
-                LabeledContent("بعد التسوية",value:offer.after.formatted(.number.precision(.fractionLength(0...38)).locale(AppSettings.locale)))
-                LabeledContent("الفرق المتبقي",value:offer.remaining.formatted(.number.precision(.fractionLength(0...38)).locale(AppSettings.locale)))
+                ContractSuggestionRows(offer:offer)
                 Button(offer.remaining==0 ? "قبول الاقتراح واعتماد الشهر" : "قبول التسوية الجزئية") {
                     Task { await accept(offer,request:request) }
                 }

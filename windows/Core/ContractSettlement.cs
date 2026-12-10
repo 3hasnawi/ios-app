@@ -35,15 +35,42 @@ public sealed record ContractSettlement(decimal Actual,decimal General,decimal B
     public static byte[] Encode(Dictionary<string,ContractSettlement> book) => JsonSerializer.SerializeToUtf8Bytes(book,Json);
     public bool Current(IReadOnlyList<Person> people)
     {
-        if(people.Count!=Count || people.Any(p=>p.Total==null) || people.Sum(p=>p.Total)!=Basis)return false;
+        return Matches(people,false) || (ApprovedRows!=null && Matches(people,true));
+    }
+    bool Matches(IReadOnlyList<Person> people,bool raw)
+    {
+        decimal? Amount(Person p)=>raw?p.RawTotal:p.Total;
+        if(people.Count!=Count || people.Any(p=>Amount(p)==null) || people.Sum(Amount)!=Basis)return false;
         var groups=people.ToLookup(p=>(p.Name,p.Workplace));
-        return Entries.All(e=>groups[(e.Name,e.Workplace)].Count()==1 && groups[(e.Name,e.Workplace)].First().Total==e.Original);
+        return Entries.All(e=>groups[(e.Name,e.Workplace)].Count()==1 && Amount(groups[(e.Name,e.Workplace)].First())==e.Original);
+    }
+    public bool MatchesLegacyApproval(IReadOnlyList<Person> people)
+    {
+        if(ApprovedRows==null || Matches(people,false) || !Matches(people,true))return false;
+        var revised=Entries.ToDictionary(e=>(e.Name,e.Workplace),e=>e.Revised);
+        var expected=people.Select(p=>new ApprovedContractRow(p.Name,p.Rank,
+            revised.GetValueOrDefault((p.Name,p.Workplace),p.RawTotal!.Value),p.Retirement??0,p.Nominal));
+        var counts=ApprovedRows.GroupBy(r=>r).ToDictionary(g=>g.Key,g=>g.Count());
+        foreach(var row in expected){
+            if(counts.GetValueOrDefault(row)==0)return false;
+            counts[row]--;
+        }
+        return true;
+    }
+    public ContractSettlement AtCurrencyPrecision(IReadOnlyList<Person> people)
+    {
+        if(ApprovedRows!=null || Matches(people,false) || !Matches(people,true))return this;
+        var amounts=people.ToLookup(p=>(p.Name,p.Workplace));
+        var entries=Entries.Select(e=>e with {Original=amounts[(e.Name,e.Workplace)].Single().Total!.Value}).ToList();
+        var next=this with {Basis=people.Sum(p=>p.Total)!.Value,Entries=entries};
+        return next with {General=Actual-next.NamesTotal};
     }
     public static ContractSettlement Edit(IReadOnlyList<Person> people,ContractSettlement? previous,decimal actual,Person? person,decimal? revised,bool allocateGeneral=false)
     {
         if(previous?.ApprovedRows!=null)throw new InvalidDataException("ألغِ اعتماد القائمة قبل التعديل.");
         if(people.Count==0 || people.Any(p=>p.Total==null) || !Money(actual))
             throw new InvalidDataException("راجع بيانات العقود والمبلغ المحوّل.");
+        previous=previous?.AtCurrencyPrecision(people);
         if(previous!=null && !previous.Current(people))throw new InvalidDataException("تغيّر أساس التسوية. ألغِ التسوية السابقة بعد مراجعتها.");
         var basis=people.Sum(p=>p.Total)??0;
         var entries=previous?.Entries.ToList()??[];
@@ -67,36 +94,98 @@ public sealed record ContractSettlement(decimal Actual,decimal General,decimal B
         if(!next.Valid() || basis+general+entries.Sum(e=>e.Revised-e.Original)<0)throw new InvalidDataException("صافي التسوية غير صالح.");
         return next;
     }
-    public sealed record Suggestion(Person Person,decimal Before,decimal After,decimal Remaining)
+    public sealed record Allocation(Person Person,decimal Before,decimal After)
     {
         public decimal Adjustment=>After-Before;
+    }
+    public sealed record Suggestion(IReadOnlyList<Allocation> Lines,decimal Remaining)
+    {
+        public decimal Adjustment=>Lines.Sum(line=>line.Adjustment);
     }
 
     public Suggestion? Suggest(string month,IReadOnlyList<Person> people)
     {
-        int period=A.MonthNames.SortKey(month);
         decimal difference=Actual-NamesTotal;
-        if(period<=0 || ApprovedRows!=null || difference==0 || !Current(people))return null;
+        if(A.MonthNames.SortKey(month)<=0 || ApprovedRows!=null || difference==0 || !Current(people))return null;
         var revised=Entries.ToDictionary(e=>(e.Name,e.Workplace),e=>e.Revised);
-        var offers=new List<Suggestion>();
+        var offers=new List<Allocation>();
         foreach(var group in people.GroupBy(p=>(p.Name,p.Workplace))){
             if(group.Count()!=1 || string.IsNullOrWhiteSpace(group.Key.Name))continue;
             var person=group.First();
             decimal before=revised.GetValueOrDefault(group.Key,person.Total!.Value);
-            decimal after=Math.Max(person.Retirement??0,before+difference);
-            if(before>0 && Math.Sign(after-before)==Math.Sign(difference) && Math.Abs(after-before)<=Math.Abs(difference) && Money(after))
-                offers.Add(new(person,before,after,difference-(after-before)));
+            decimal floor=decimal.Ceiling((person.Retirement??0)*1000)/1000;
+            decimal after=Math.Clamp(before+difference,floor,9_007_199_254_740_991m);
+            if(before>0 && before!=after && Money(after))offers.Add(new(person,before,after));
         }
-        return offers.OrderBy(o=>Math.Abs(o.Remaining))
+        var ranked=offers.OrderBy(o=>Math.Abs(difference-o.Adjustment))
+            .ThenBy(o=>decimal.Truncate(o.After)==o.After?0:1)
+            .ThenBy(o=>decimal.Truncate(o.Before)==o.Before && Math.Abs(difference)<1?1:0)
+            .ThenBy(o=>Math.Abs(o.After-decimal.Round(o.After)))
             .ThenBy(o=>Math.Abs((difference<0?o.Before-(o.Person.Retirement??0):o.Before)-Math.Abs(difference)))
-            .ThenBy(o=>o.Person.Name,StringComparer.Ordinal).ThenBy(o=>o.Person.Workplace,StringComparer.Ordinal).FirstOrDefault();
+            .ThenBy(o=>o.Person.Name,StringComparer.Ordinal).ThenBy(o=>o.Person.Workplace,StringComparer.Ordinal).ToList();
+        if(ranked.FirstOrDefault() is not {} first)return null;
+        if(first.Adjustment==difference && decimal.Truncate(first.After)==first.After)return new([first],0);
+
+        // Largest remainder: start at the lower whole dinar, then round the largest fractions up.
+        var fractions=ranked.Where(o=>decimal.Truncate(o.Before)!=o.Before)
+            .OrderByDescending(o=>o.Before-decimal.Floor(o.Before))
+            .ThenBy(o=>o.Person.Name,StringComparer.Ordinal).ThenBy(o=>o.Person.Workplace,StringComparer.Ordinal).ToList();
+        if(Math.Abs(difference)<1 && fractions.Count>1){
+            // Subset sums modulo one dinar. Each reachable fils value keeps its predecessor.
+            int target=(1000-(int)(difference*1000))%1000;
+            var reached=new List<int>{0};
+            var path=new Dictionary<int,(int Previous,Allocation Line)>();
+            foreach(var line in fractions){
+                if(decimal.Floor(line.Before)<(line.Person.Retirement??0))continue;
+                int fils=(int)((line.Before%1)*1000);
+                for(int i=reached.Count-1;i>=0;i--){
+                    int previous=reached[i], next=(previous+fils)%1000;
+                    if(next!=0 && path.TryAdd(next,(previous,line)))reached.Add(next);
+                }
+                if(path.ContainsKey(target))break;
+            }
+            if(path.ContainsKey(target)){
+                var selected=new HashSet<Person>();
+                for(int key=target;key!=0;key=path[key].Previous)selected.Add(path[key].Line.Person);
+                fractions.RemoveAll(o=>!selected.Contains(o.Person));
+            }
+        }
+        var rounded=fractions.Select(o=>o with {After=Math.Max(decimal.Floor(o.Before),decimal.Ceiling(o.Person.Retirement??0))}).ToArray();
+        decimal rises=difference-rounded.Sum(o=>o.Adjustment);
+        if(rounded.Length>0 && rises>=0 && rises==decimal.Truncate(rises) && rises<=rounded.Count(o=>o.After<o.Before)){
+            for(int i=0;i<rounded.Length && rises>0;i++){
+                if(rounded[i].After>=rounded[i].Before)continue;
+                rounded[i]=rounded[i] with {After=rounded[i].After+1};
+                rises--;
+            }
+            if(rounded.All(o=>Money(o.After)))return new(rounded,0);
+        }
+
+        var lines=new List<Allocation>();
+        decimal remaining=difference;
+        foreach(var offer in ranked){
+            var part=Math.Sign(remaining)*Math.Min(Math.Abs(remaining),Math.Abs(offer.Adjustment));
+            lines.Add(offer with {After=offer.Before+part});
+            remaining-=part;
+            if(remaining==0)break;
+        }
+        return new(lines,remaining);
     }
 
     public ContractSettlement Accept(string month,IReadOnlyList<Person> people,Suggestion suggestion)
     {
-        if(Suggest(month,people)!=suggestion)throw new InvalidDataException("تغيّرت بيانات الاقتراح. أعد فتح الشهر.");
-        var draft=Edit(people,this,Actual,null,null);
-        return Settle(people,draft,Actual,suggestion.Person,suggestion.After,true,true);
+        var current=Suggest(month,people);
+        if(current==null || current.Remaining!=suggestion.Remaining || !current.Lines.SequenceEqual(suggestion.Lines))
+            throw new InvalidDataException("تغيّرت بيانات الاقتراح. أعد فتح الشهر.");
+        var entries=Entries.ToDictionary(e=>(e.Name,e.Workplace));
+        foreach(var line in current.Lines){
+            var p=line.Person;
+            if(line.After==p.Total)entries.Remove((p.Name,p.Workplace));
+            else entries[(p.Name,p.Workplace)]=new(p.Name,p.Workplace,p.Total!.Value,line.After);
+        }
+        var next=this with {General=current.Remaining,Entries=entries.Values.ToList()};
+        if(!next.Valid() || Actual-next.NamesTotal!=current.Remaining)throw new InvalidDataException("تعذّرت مطابقة توزيع الفرق.");
+        return next.CanApprove ? next.Approve(people) : next;
     }
     public static ContractSettlement ChooseSource(IReadOnlyList<Person> people,ContractSettlement? previous,decimal amount,bool fromLetter)
     {

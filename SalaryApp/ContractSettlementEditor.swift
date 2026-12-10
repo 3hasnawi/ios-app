@@ -75,6 +75,21 @@ struct ContractEditorRequest: Identifiable {
 
 }
 
+struct ContractSuggestionRows: View {
+    let offer:ContractSettlement.Suggestion
+    var body: some View {
+        ForEach(offer.lines.indices,id: \.self) { i in
+            let line=offer.lines[i]
+            VStack(alignment:.leading) {
+                Text([line.person.name,line.person.workplace].filter { !$0.isEmpty }.joined(separator:" · ")).font(.headline)
+                Text("قبل　"+line.before.formatted()+"　·　بعد　"+line.after.formatted()).font(.subheadline)
+            }
+        }
+        LabeledContent("صافي التعديل",value:offer.adjustment.formatted())
+        LabeledContent("المتبقي",value:offer.remaining.formatted())
+    }
+}
+
 struct ContractSettlementEditor: View {
     let request: ContractEditorRequest
     let didSave: () -> Void
@@ -88,6 +103,8 @@ struct ContractSettlementEditor: View {
     @State private var working = false
     @State private var choices: [ContractGuaranteeRow] = []
 
+    @State private var offer:ContractSettlement.Suggestion?
+    @State private var applyOffer=false
     var body: some View {
         NavigationStack {
             Form {
@@ -121,7 +138,11 @@ struct ContractSettlementEditor: View {
                             }
                         }
                     }
-                    if let saved=request.saved, saved.general != 0 { LabeledContent("الفرق العام المتبقي",value:saved.general.formatted()) }
+                    if mode==0, let offer {
+                        ContractSuggestionRows(offer:offer)
+                        Toggle("تطبيق التوزيع المقترح عند الحفظ",isOn:$applyOffer)
+                    }
+                    if mode==3, let saved=request.saved, saved.general != 0 { LabeledContent("الفرق العام المتبقي",value:saved.general.formatted()) }
                     if let error { Text(error).foregroundStyle(.red) }
                 }
             }
@@ -134,9 +155,23 @@ struct ContractSettlementEditor: View {
         .task {
             portion=NSDecimalNumber(decimal:abs(request.saved?.general ?? 0)).stringValue
             actual=(request.link.transferred ?? request.saved?.actual).map { NSDecimalNumber(decimal:$0).stringValue } ?? ""
-            if let saved=request.saved,saved.general != 0 { mode=3 }
+
             choices=Dictionary(grouping:request.bank.contractPeople) { [$0.name,$0.workplace] }.values
                 .compactMap { $0.count == 1 && $0[0].original != nil ? $0[0] : nil }.sorted { $0.name < $1.name }
+        }
+        .task(id:String(mode)+"|"+actual) {
+            offer=nil
+            applyOffer=false
+            guard mode==0,let amount=Self.value(actual) else { return }
+            do {
+                try await Task.sleep(for:.milliseconds(150))
+                let people=request.bank.contractPeople, saved=request.saved, month=request.bank.month
+                let proposal=try await PDFWork.run {
+                    try ContractSettlement.edit(people,previous:saved,actual:amount,person:nil,revised:nil).suggestion(month:month,people:people)
+                }
+                try Task.checkCancellation()
+                offer=proposal
+            } catch { }
         }
         .onChange(of:selected) { _,i in
             guard choices.indices.contains(i), let original=choices[i].original else { return }
@@ -165,8 +200,10 @@ struct ContractSettlementEditor: View {
                     let prior=saved.entries.first { $0.name==person.name && $0.workplace==person.workplace }?.revised ?? original
                     finalAmount=prior+(saved.general<0 ? -part : part)
                 }
-                return try ContractSettlement.settle(fresh.contractPeople,previous:request.saved,actual:amount,
+                let next=try ContractSettlement.settle(fresh.contractPeople,previous:request.saved,actual:amount,
                     person:person,revised:finalAmount,allocate:mode==3,approveWhenMatched:!request.link.linked)
+                if mode==0,applyOffer,let offer { return try next.accepting(offer,month:fresh.month,people:fresh.contractPeople) }
+                return next
             }
             didSave();dismiss()
         } catch { self.error=error.localizedDescription }

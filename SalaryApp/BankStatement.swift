@@ -73,9 +73,20 @@ nonisolated struct ContractGuaranteeRow: Sendable, Hashable {
     var retirement: Decimal? { importedWithheld ?? Self.decimal(withheld) }
     var invalidAmount = false
     var hasAmount: Bool { invalidAmount || (nominalSalary ?? 0) != 0 || (retirement ?? 0) != 0 }
-    var original: Decimal? {
+    var rawOriginal: Decimal? {
         guard hasAmount, !invalidAmount, (nominalSalary ?? 0)>=0, (retirement ?? 0)>=0 else { return nil }
         return (share ?? 0) + (retirement ?? 0)
+    }
+    var withholdingFloor: Decimal {
+        var value=retirement ?? 0, rounded=Decimal()
+        NSDecimalRound(&rounded,&value,3,.up)
+        return rounded
+    }
+    var original: Decimal? {
+        guard var value=rawOriginal else { return nil }
+        var rounded=Decimal()
+        NSDecimalRound(&rounded,&value,3,.plain)
+        return max(rounded,withholdingFloor)
     }
 }
 
