@@ -50,7 +50,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -m pip install -q zxing-cpp==3.0.0 Pillow
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -c "import os,zxingcpp; from PIL import Image; from pathlib import Path; qr=zxingcpp.read_barcode(Image.open(Path(os.environ['FLYOUT_PREVIEWS'])/'wifi-quick-upload.png')); assert qr and qr.valid and qr.text.startswith('payroll-wifi-v1|') and qr.text.split('|')[2]=='send' and not qr.is_mirrored, 'The Windows desktop screenshot must contain a scannable upload code'"
+          python -c "import os,zxingcpp; from PIL import Image; from pathlib import Path; qr=zxingcpp.read_barcode(Image.open(Path(os.environ['FLYOUT_PREVIEWS'])/'wifi-quick-upload.png')); assert qr and qr.valid and qr.text.startswith('payroll-wifi-v1|') and qr.text.split('|')[2]=='send' and qr.position.top_left.x < qr.position.top_right.x and qr.position.top_left.y < qr.position.bottom_left.y, 'The Windows desktop screenshot must contain a scannable upload code'"
         env:
           FLYOUT_PREVIEWS: ${{ runner.temp }}/flyout-previews
       - uses: actions/upload-artifact@v4
