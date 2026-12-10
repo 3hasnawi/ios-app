@@ -59,16 +59,16 @@ internal static class DeskPalette
         resources["DeskRailSurface"] = BrandSurface("#171A1E", SystemColors.WindowBrush);
         resources["DeskPrimaryFill"] = BrandSurface("#303438", SystemColors.HighlightBrush);
         Set("DeskTransferTabOutline", "#B4C6C5", "#59636E", SystemColors.WindowTextBrush);
-        Set("DeskSectionDivider", "#477B7A", "#3A4046", SystemColors.WindowTextBrush);
-        Set("DeskPaper", "#FFFFFF", "#15181B", SystemColors.WindowBrush);
-        Set("DeskCaptionFill", "#F7F7F6", "#191E23", SystemColors.WindowBrush);
+        Set("DeskSectionDivider", "#628284", "#3A4046", SystemColors.WindowTextBrush);
+        Set("DeskPaper", "#E6E9EC", "#15181B", SystemColors.WindowBrush);
+        Set("DeskCaptionFill", "#DDE2E6", "#191E23", SystemColors.WindowBrush);
         Set("DeskRailText", "#F3F8F9", "#9AA6B3", SystemColors.WindowTextBrush);
-        Set("DeskReviewSurface", "#FFFFFF", "#202428", SystemColors.WindowBrush);
-        Set("DeskFieldFill", "#FFFFFF", "#303438", SystemColors.WindowBrush);
-        Set("DeskInk", "#242625", "#EEF0F2", SystemColors.WindowTextBrush);
-        Set("DeskDim", "#636964", "#A2ABB5", SystemColors.WindowTextBrush);
-        Set("DeskLine", "#E3E5E1", "#32373C", SystemColors.WindowTextBrush);
-        Set("DeskMonthFill", "#F6F9F8", "#303438", SystemColors.WindowBrush);
+        Set("DeskReviewSurface", "#EDF0F2", "#202428", SystemColors.WindowBrush);
+        Set("DeskFieldFill", "#F0F2F3", "#303438", SystemColors.WindowBrush);
+        Set("DeskInk", "#262D33", "#EEF0F2", SystemColors.WindowTextBrush);
+        Set("DeskDim", "#515E66", "#A2ABB5", SystemColors.WindowTextBrush);
+        Set("DeskLine", "#C9D0D5", "#32373C", SystemColors.WindowTextBrush);
+        Set("DeskMonthFill", "#F0F2F3", "#303438", SystemColors.WindowBrush);
         Brush Rim(string navy, string teal, Brush accessible)
         {
             if (contrast) return accessible;
@@ -86,13 +86,13 @@ internal static class DeskPalette
             Set("DeskCardInk"+tone,ink,nightInk,SystemColors.WindowTextBrush);
             Set("DeskCardFill"+tone,fill,nightFill,SystemColors.WindowBrush);
         }
-        CardTone("Teal","#146965","#DCF3EF","#9BC8C3","#2A3035");
-        CardTone("Blue","#355F96","#E6EEF9","#A7BFDC","#2A3035");
-        CardTone("Rose","#9E425C","#FAE9ED","#D3AAB4","#2A3035");
-        CardTone("Violet","#655791","#EFEBF8","#BBB4CE","#2A3035");
-        CardTone("Amber","#84591F","#F8EDDA","#D8BB93","#2A3035");
-        Set("DeskSoft", "#F6F7F5", "#202428", SystemColors.WindowBrush);
-        Set("DeskSelected", "#E7EEF0", "#2B2F34", SystemColors.HighlightBrush);
+        CardTone("Teal","#146965","#E0E9EA","#9BC8C3","#2A3035");
+        CardTone("Blue","#355F96","#E3EBF6","#A7BFDC","#2A3035");
+        CardTone("Rose","#9E425C","#F6E5EB","#D3AAB4","#2A3035");
+        CardTone("Violet","#655791","#EAE5F4","#BBB4CE","#2A3035");
+        CardTone("Amber","#84591F","#F3E8D3","#D8BB93","#2A3035");
+        Set("DeskSoft", "#F0F2F3", "#202428", SystemColors.WindowBrush);
+        Set("DeskSelected", "#CEDEE4", "#2B2F34", SystemColors.HighlightBrush);
         Set("DeskCellFocus", "#537C7E", "#A5BDD8", SystemColors.WindowTextBrush);
         resources["DeskSelectedCellFocus"] = contrast ? SystemColors.HighlightTextBrush : resources["DeskCellFocus"];
         Set("DeskSelectedText", "#153646", "#F6F7F8", SystemColors.HighlightTextBrush);
