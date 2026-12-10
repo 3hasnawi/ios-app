@@ -50,7 +50,7 @@ public partial class MainWindow
             }catch(Exception ex){DeskMessage.Show(dialog,ex.Message,dialog.Title);}
             finally{saving=false;layout.IsEnabled=true;}
         }
-        var actions=Bar(Text(month),ButtonFor("حفظ",Save,FluentIcons.Save,true),ButtonFor("إلغاء",()=>dialog.DialogResult=false));
+        var actions=Bar(Text(month),ButtonFor("حفظ",Save,FluentIcons.Save,true, acceptOnEnter:true),ButtonFor("إلغاء",()=>dialog.DialogResult=false));
         DockPanel.SetDock(actions,Dock.Top);layout.Children.Add(actions);
         layout.Children.Add(new ScrollViewer { Content=fields,VerticalScrollBarVisibility=ScrollBarVisibility.Auto });
         dialog.Content=layout;dialog.ShowDialog();return result;

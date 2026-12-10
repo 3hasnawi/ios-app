@@ -128,10 +128,14 @@ public partial class MainWindow
     bool ConfirmForm(string title,string accept,params FrameworkElement[] fields)
         => ConfirmFormFor(this,title,accept,fields);
     bool ConfirmFormFor(Window owner,string title,string accept,params FrameworkElement[] fields)
+        => ShowForm(owner,title,accept,false,fields);
+    bool InputForm(string title,string accept,params FrameworkElement[] fields)
+        => ShowForm(this,title,accept,true,fields);
+    bool ShowForm(Window owner,string title,string accept,bool acceptOnEnter,params FrameworkElement[] fields)
     {
         var dialog=new ActionWindow{Title=title,Owner=owner,MaxHeight=SystemParameters.WorkArea.Height*.9,SizeToContent=SizeToContent.WidthAndHeight,WindowStartupLocation=WindowStartupLocation.CenterOwner,FlowDirection=FlowDirection.RightToLeft};
         var stack=Column(Text(title,19,true));foreach(var f in fields)stack.Children.Add(f);
-        stack.Children.Add(Bar(ButtonFor(accept,()=>dialog.DialogResult=true,FluentIcons.Checkmark,true),ButtonFor("إلغاء",()=>dialog.DialogResult=false)));
+        stack.Children.Add(Bar(ButtonFor(accept,()=>dialog.DialogResult=true,FluentIcons.Checkmark,true,acceptOnEnter:acceptOnEnter),ButtonFor("إلغاء",()=>dialog.DialogResult=false)));
         dialog.Content=new ScrollViewer{Content=Box(stack),HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};return dialog.ShowDialog()==true;
     }
     string? auditFilter;
@@ -634,6 +638,7 @@ public partial class MainWindow
                 g.UpdateLayout();scroller?.ScrollToVerticalOffset(offset);
             });
         }
+        GridEnter.OnSelectedRow<TrustPerson>(g,OpenTrust);
         g.MouseDoubleClick+=(_,e)=>{
             if(DeskOptionsButton.ContainsHit(e.OriginalSource))return;
             if(e.OriginalSource is DependencyObject el && ItemsControl.ContainerFromElement(g,el) is DataGridRow{Item:TrustPerson person})

@@ -110,7 +110,7 @@ public partial class MainWindow
     {
         var ids=LinkableBooks.Where(id=>id!="rafidain_anbar"||A.TransferPreparation.IsDirectAnbar(entry.Title)).ToArray();
         var choices=Choices(ids.Select(id=>BookTitles[id]));choices.SelectedIndex=-1;
-        if(!ConfirmForm("ربط الجهة بكتاب","حفظ الربط",Text(entry.Title),Labeled("الكتاب",choices,300)))return;
+        if(!InputForm("ربط الجهة بكتاب","حفظ الربط",Text(entry.Title),Labeled("الكتاب",choices,300)))return;
         if(choices.SelectedIndex<0)throw new InvalidDataException("اختر الكتاب أولاً.");
         SaveBookLink(s,ids[choices.SelectedIndex],entry,rows);
     }
@@ -539,7 +539,7 @@ public partial class MainWindow
         var candidates=rows.Where(e=>e.Id.StartsWith("deduction|") && (book.Id!="rafidain_anbar" || A.TransferPreparation.IsDirectAnbar(e.Title))).ToArray();
         if(candidates.Length==0){Status.Text="لا توجد جهة استقطاع مناسبة لهذا الكتاب في الشهر المختار.";return;}
         var list=new ComboBox{ItemsSource=candidates,DisplayMemberPath="Title",SelectedItem=selected??book.Entry};
-        if(!ConfirmForm("ربط جهة بالكتاب","حفظ الربط",Text(BookTitles[book.Id],16,true),Labeled("جهة التنفيذ",list,350)))return;
+        if(!InputForm("ربط جهة بالكتاب","حفظ الربط",Text(BookTitles[book.Id],16,true),Labeled("جهة التنفيذ",list,350)))return;
         if(list.SelectedItem is not A.TransferEntry entity)throw new InvalidDataException("اختر جهة التنفيذ.");
         SaveBookLink(s,book.Id,entity,rows);
     }
@@ -569,7 +569,7 @@ public partial class MainWindow
         var formats=new[]{standard}.Concat(Store.LetterLibrary(source)).ToArray();
         var picker=Choices(new[]{"قالب الكتاب المعتمد"}.Concat(formats.Skip(1).Select(t=>t.Title)).ToArray());
         picker.SelectedIndex=0;
-        if(!ConfirmForm("إنشاء كتاب لهذه الجهة","فتح المحرّر",Text(entry.Title),Labeled("تنسيق الكتاب",picker,320)))return;
+        if(!InputForm("إنشاء كتاب لهذه الجهة","فتح المحرّر",Text(entry.Title),Labeled("تنسيق الكتاب",picker,320)))return;
         var style=formats[picker.SelectedIndex];
         var book=new A.LetterTemplate{
             Title=entry.Title,Recipient=account.Branch,Body=A.LetterTemplate.LinkedBody,Account=number,
@@ -593,7 +593,7 @@ public partial class MainWindow
         var entries=plan.Entries;var link=new ComboBox{ItemsSource=entries,DisplayMemberPath="Title"};
         link.SelectedItem=selected;
         if(selected?.Account!=null)saved.SelectedItem=s.Accounts.FirstOrDefault(a=>a.Entity==selected.Account.Entity);
-        if(!Form(frozen?"تعديل الحساب للدفعات اللاحقة · الدفعة المفصولة محفوظة":"تعديل الحساب وربط الجهة",Bar(Labeled("الجهة الدافعة",name,250),Labeled("آيبان الجهة الدافعة",iban,250)),
+        if(!InputForm(frozen?"تعديل الحساب للدفعات اللاحقة · الدفعة المفصولة محفوظة":"تعديل الحساب وربط الجهة","متابعة",Bar(Labeled("الجهة الدافعة",name,250),Labeled("آيبان الجهة الدافعة",iban,250)),
             FilterBar(("اختيار حساب محفوظ",saved,1),("ربط ببند أو جهة",link,1)),Bar(Labeled("اسم حساب المستفيد",entity,250),Labeled("المصرف والفرع",branch,250)),Bar(Labeled("آيبان المستفيد",beneficiary,240),Labeled("SWIFT",bic,120),Labeled("الحساب المحلي",local,145))))return;
         if(link.SelectedItem!=null&&string.IsNullOrWhiteSpace(entity.Text))throw new InvalidDataException("اختر حساباً محفوظاً أو أدخل بيانات حساب المستفيد للربط.");
         var accounts=s.Accounts.ToList();Dictionary<string,string>? links=null;

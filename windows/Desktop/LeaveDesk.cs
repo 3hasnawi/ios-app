@@ -51,7 +51,7 @@ public partial class MainWindow
             var add=ButtonFor("إضافة دفعة",async ()=>{
                 try{
                     var name=new TextBox();var rank=new TextBox();var amount=new TextBox();var month=new TextBox();var year=new TextBox();var note=new TextBox();
-                    if(ConfirmForm("دفعة إجازات متراكمة","حفظ",Labeled("الاسم",name,300),Labeled("الرتبة",rank,300),
+                    if(InputForm("دفعة إجازات متراكمة","حفظ",Labeled("الاسم",name,300),Labeled("الرتبة",rank,300),
                         Labeled("المبلغ المستلم بالدينار",amount,300),Labeled("الشهر",month,300),Labeled("السنة",year,300),Labeled("الملاحظات",note,300)))
                         await Save([A.LeavePayment.Create(name.Text,rank.Text,amount.Text,month.Text,year.Text,note.Text)]);
                 }catch(Exception ex){Error(ex);}

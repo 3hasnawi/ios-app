@@ -16,7 +16,7 @@ public partial class MainWindow
 
         var result=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         bool accepted=false;
-        var save=ButtonFor("حفظ",()=>{accepted=true;dialog.Close();},FluentIcons.Save,true);
+        var save=ButtonFor("حفظ",()=>{accepted=true;dialog.Close();},FluentIcons.Save,true, acceptOnEnter:true);
         var cancel=ButtonFor("إلغاء",()=>dialog.Close());
         dialog.KeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.Escape){e.Handled=true;dialog.Close();}};
         var buttons=Bar(save,cancel);buttons.HorizontalAlignment=HorizontalAlignment.Right;

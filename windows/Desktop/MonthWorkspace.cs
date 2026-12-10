@@ -82,7 +82,7 @@ public partial class MainWindow
             var fields=new List<FrameworkElement>{Labeled("اسم الكتاب",title,370),Labeled("رقم الكتاب",number,370),
                 Labeled("شهر الكتاب",period,370),Labeled("الجهة (اختياري)",entity,370)};
             if(pages!=null)fields.Add(pages);
-            if(!ConfirmForm("إضافة كتاب إلى الأرشيف","حفظ الكتاب",fields.ToArray()))return null;
+            if(!InputForm("إضافة كتاب إلى الأرشيف","حفظ الكتاب",fields.ToArray()))return null;
         }
         return (title.Text.Trim(),number.Text.Trim(),(string?)period.SelectedItem??"",entity.Text.Trim());
     }
@@ -100,7 +100,7 @@ public partial class MainWindow
     {
         var snapshot=store.Snapshot();var source=Choices(agencies);if(selected!=null)source.SelectedItem=selected;else if(agency?.SelectedIndex>0)source.SelectedItem=agency.SelectedItem;
         var target=Choices(agencies);target.IsEditable=true;target.SelectedIndex=-1;
-        if(!Form("توحيد تسمية جهة التنفيذ",Labeled("التسمية الحالية",source,390),Labeled("التسمية المعتمدة",target,390),Text("يشمل التغيير قيود الجهة في جميع الأشهر المحفوظة.")))return;
+        if(!InputForm("توحيد تسمية جهة التنفيذ","متابعة",Labeled("التسمية الحالية",source,390),Labeled("التسمية المعتمدة",target,390),Text("يشمل التغيير قيود الجهة في جميع الأشهر المحفوظة.")))return;
         string old=source.Text,name=target.Text;
         if(!Form("تأكيد توحيد الجهة",Text(old+"　←　"+name)))return;
         _=Working(()=>store.RenameAgency(snapshot,old,name),"حُدّثت تسمية الجهة.",()=>{Reload();ShowPage(AgencyPage);});
@@ -115,7 +115,7 @@ public partial class MainWindow
             if(!Form("استرجاع دفعة للمراجعة",Text(batch.Date.ToString("yyyy/MM/dd")+"　·　"+batch.People.Count+" منتسب　·　"+Arabic.Money(batch.People.Sum(p=>(decimal)p.Amount))),
                 Text(hasRows?"سيُستبدل محتوى المحرر الحالي. تُحفظ الدفعة المسترجعة عند اختيار حفظ الدفعة.":"راجع الجهة والمستفيدين ثم اختر حفظ الدفعة.")))return;
             foreach(var code in batch.People.Where(p=>p.Bank==p.Iban.Substring(4,4)).Select(p=>p.Bank).Distinct().ToArray()){
-                var name=new TextBox();if(!Form("اسم المصرف للكتاب",Labeled(code,name,340))||string.IsNullOrWhiteSpace(name.Text))return;
+                var name=new TextBox();if(!InputForm("اسم المصرف للكتاب","متابعة",Labeled(code,name,340))||string.IsNullOrWhiteSpace(name.Text))return;
                 batch=batch with{People=batch.People.Select(p=>p.Bank==code?p with{Bank=name.Text.Trim()}:p).ToList()};
             }
             if(page!=RefundTransfers || SelectedMonth?.Name!=month || SearchIsOpen){

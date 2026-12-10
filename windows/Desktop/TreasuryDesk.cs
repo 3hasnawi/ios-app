@@ -29,7 +29,7 @@ public partial class MainWindow
         var inputs=Column(Labeled(schools?"بند رسم الطابع الضريبي":"بند التضمين",first,360));
         inputs.Children.Add(schools?Labeled("بند بناء المدارس",second,360):Labeled("سبب التضمين",reason,360));
         bool readyForPreview=command==BookCommand.Preview && schools && sources[0]!=null && sources[1]!=null && sources[0]!=sources[1];
-        if(!readyForPreview && !Form(BookTitles[id],inputs))return;
+        if(!readyForPreview && !InputForm(BookTitles[id],"متابعة",inputs))return;
         if(first.SelectedItem is not string firstName || schools && second.SelectedItem is not string)throw new InvalidDataException("اختر بنود مبلغ كتاب الخزينة.");
         string secondName=second.SelectedItem as string??"";
         if(schools&&firstName==secondName)throw new InvalidDataException("اختر بندين مختلفين.");
@@ -56,7 +56,7 @@ public partial class MainWindow
                 var r=ordered[i].r;if(string.IsNullOrWhiteSpace(r[1])||string.IsNullOrWhiteSpace(r[2]))throw new InvalidDataException("أكمل الاسم والرتبة في ملف الرواتب.");
                 form.Children.Add(Labeled(r[1]+" "+r[2]+" · "+Money(A.TemplateLetterPdf.Whole(ordered[i].amount)),notes[i],400));
             }
-            if(!Form("رقم وتاريخ الإضبارة",form))return;
+            if(!InputForm("رقم وتاريخ الإضبارة","متابعة",form))return;
             var rows=ordered.Select((p,i)=>new[]{A.AdaptiveLetterPdf.Eastern((i+1).ToString()),p.r[1],p.r[2],Money(A.TemplateLetterPdf.Whole(p.amount)),"خزينة الأنبار",notes[i].Text.Trim()}).ToList();
             rows.Add(["","","المجموع",Money(total),"",""]);
             table=new(["ت","الرتبة","الاسم الكامل","المبلغ","جهة التنفيذ","رقم وتاريخ الإضبارة"],rows,"Times New Roman",20,[30,70,150,80,110,130],BoldLastRow:true);

@@ -96,10 +96,48 @@ public partial class MainWindow
         top.Children.Add(BatchToolbar(BatchField("المجموعة",picker),metrics,null,205,530,true));
         var lines=record.Rows;
         var table=GridViewWithAmounts([2,3,4,5], ("الجهة / البند","Title",1.5),("الكتاب","Book",1.5),("المطلوب","Expected",1),("الشاملة","Current",1),("المؤجلة","Deferred",1),("الفرق","Delta",1));
+        table.IsReadOnly=true;
+        table.SelectedValuePath="Line";
+        var documents=record.Files.Where(f=>string.Equals(f.Ext,"pdf",StringComparison.OrdinalIgnoreCase) && f.Data is {Length:>0}).ToArray();
+        ApprovalFile[] BooksForSelection(){
+            if(table.SelectedValue is ApprovalLine line)return documents.Where(f=>line.Books.Contains(f.Title)).ToArray();
+            var category=groups[Math.Max(0,picker.SelectedIndex)];
+            if(category==null)return documents;
+            var titles=lines.Where(r=>r.Category==category).SelectMany(r=>r.Books).ToHashSet();
+            return documents.Where(f=>titles.Contains(f.Title)).ToArray();
+        }
+        void OpenCopy(ApprovalFile file)=>Guard(()=>{
+            var viewer=new ReportWindow(file.Data,file.Title,exportLetter:true,editable:false){Owner=this};
+            if(viewer.ShowDialog()==true)_=SaveFile(file.Title,"pdf",()=>file.Data);
+        });
+        void ChooseCopy(ApprovalFile[] choices,UIElement anchor){
+            if(choices.Length==0)return;
+            if(choices.Length==1){OpenCopy(choices[0]);return;}
+            var menu=DeskOptionsButton.Menu(anchor);
+            foreach(var file in choices)MenuAction(menu,file.Title,()=>OpenCopy(file));
+            DeskOptionsButton.Open(menu);
+        }
+        var preview=ButtonFor("معاينة الكتاب",()=>{},FluentIcons.Eye);
+        preview.Click+=(_,_)=>ChooseCopy(BooksForSelection(),preview);
+        PrintPreviewShortcut.Enable(preview);
+        ToolTipService.SetShowOnDisabled(preview,true);
+        void UpdatePreview(){
+            preview.IsEnabled=BooksForSelection().Length>0;
+            preview.ToolTip=preview.IsEnabled?"فتح نسخة الكتاب المحفوظة عند الاعتماد":"لم تُحفظ نسخة PDF لهذا الاختيار عند الاعتماد";
+        }
+        table.SelectionChanged+=(_,_)=>UpdatePreview();
+        GridEnter.OnSelectedRow<object>(table,_=>ChooseCopy(BooksForSelection(),table));
+        table.MouseDoubleClick+=(_,e)=>{
+            if(e.ChangedButton!=System.Windows.Input.MouseButton.Left || e.OriginalSource is not DependencyObject hit ||
+                ItemsControl.ContainerFromElement(table,hit) is not DataGridRow row)return;
+            table.SelectedItem=row.Item;
+            e.Handled=true;ChooseCopy(BooksForSelection(),row);
+        };
         void ShowRows(bool differences){
             var category=groups[Math.Max(0,picker.SelectedIndex)];
-            table.ItemsSource=lines.Where(r=>(category==null || r.Category==category) && (!differences || r.Difference!=0)).Select(r=>new{r.Title,Book=string.Join("، ",r.Books),Expected=Arabic.Money(r.Expected),
+            table.ItemsSource=lines.Where(r=>(category==null || r.Category==category) && (!differences || r.Difference!=0)).Select(r=>new{Line=r,r.Title,Book=string.Join("، ",r.Books),Expected=Arabic.Money(r.Expected),
                 Current=Arabic.Money(r.Current),Deferred=Arabic.Money(r.Deferred),Delta=r.Difference==0?"—":(r.Difference>0?"نقص ":"زيادة ")+Arabic.Money(Math.Abs(r.Difference))}).ToArray();
+            UpdatePreview();
         }
         picker.SelectionChanged+=(_,_)=>ShowRows(false);
         if(net!=0||lines.Any(r=>r.Difference!=0)){
@@ -109,16 +147,18 @@ public partial class MainWindow
         var files=OptionsButton(menu=>{
             foreach(var file in record.Files){
                 MenuAction(menu,file.Title+" · "+file.Ext.ToUpperInvariant(),()=>{
-                    if(file.Ext=="pdf")_=PreviewTransferLetter(file.Title,()=>file.Data,()=>_=SaveFile(file.Title,"pdf",()=>file.Data));
+                    if(string.Equals(file.Ext,"pdf",StringComparison.OrdinalIgnoreCase))OpenCopy(file);
                     else if(file.Ext=="csv")_=SaveFile(file.Title,"csv",()=>file.Data);
                 });
             }
         });
         System.Windows.Automation.AutomationProperties.SetName(files,"الملفات المعتمدة");files.Content=Text("الملفات المعتمدة",14,true);
         files.IsEnabled=record.Files.Length>0;
-        var actions=Bar(files,ButtonFor("كل البنود",()=>ShowRows(false)),ButtonFor("حسابات الدفعة",()=>DeskMessage.Show(this,
+        var actions=Bar(preview,files,ButtonFor("كل البنود",()=>ShowRows(false)),ButtonFor("حسابات الدفعة",()=>DeskMessage.Show(this,
             string.Join("\n",new[]{record.Payer+" · "+record.PayerAccount}.Concat(record.Entries.Select(e=>(e.Beneficiary??e.Title)+" · "+e.Account?.Branch+" · "+e.Account?.Iban+" · "+Arabic.Money(e.Amount)))),"حسابات الدفعة")));
         top.Children.Add(actions);
+        if(record.CancelledAt==null && documents.Length==0)
+            top.Children.Add(Text("لم تُحفظ نسخة PDF مع هذا الاعتماد. تفاصيل المبالغ متاحة في الجدول.",12));
         if(record.Warnings.Length>0)top.Children.Add(new Expander{Header="ملاحظات الاعتماد",Content=new ScrollViewer{MaxHeight=130,Content=Text(string.Join("\n",record.Warnings))}});
         top.Children.Add(Text(record.Month+" · اعتُمدت "+ApprovalStamp(record.ApprovedAt)+(record.CancelledAt is long end?" · أُلغي الاعتماد "+ApprovalStamp(end):""),12));
         dock.Children.Add(new SectionDivider());dock.Children.Add(table);ShowRows(false);

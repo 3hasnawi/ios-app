@@ -282,6 +282,12 @@
       </Popup>
     </Grid>
     <ControlTemplate.Triggers>
+      <Trigger Property="HorizontalContentAlignment" Value="Center">
+        <Setter TargetName="SelectedContent" Property="Grid.Column" Value="0"/>
+        <Setter TargetName="SelectedContent" Property="Grid.ColumnSpan" Value="3"/>
+        <Setter TargetName="SelectedContent" Property="HorizontalAlignment" Value="Center"/>
+        <Setter TargetName="SelectedContent" Property="Margin" Value="20,0"/>
+      </Trigger>
       <Trigger Property="Tag" Value="WorkingMonth">
         <Setter TargetName="PART_Popup" Property="PopupAnimation" Value="{DynamicResource DeskMonthPopupAnimation}"/>
         <Setter TargetName="PART_Popup" Property="VerticalOffset" Value="3"/>

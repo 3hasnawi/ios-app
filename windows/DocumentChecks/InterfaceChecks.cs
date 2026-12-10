@@ -115,6 +115,20 @@ internal static class InterfaceChecks
             Require(!PrintPreviewShortcut.TryOpen(owner),"Hidden preview was invoked");
             buttons.Children.Remove(preview);
 
+            var rows = new DataGrid { ItemsSource = new[] {"أ", "ب"}, IsReadOnly = true };
+            var selected = new List<string>();
+            GridEnter.OnSelectedRow<string>(rows, selected.Add);
+            buttons.Children.Add(rows);
+            owner.UpdateLayout();
+            void PressRowEnter() => rows.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
+                PresentationSource.FromVisual(rows), 0, Key.Enter) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+            rows.SelectedIndex = -1;
+            PressRowEnter();
+            rows.SelectedIndex = 1;
+            PressRowEnter();
+            Require(selected.SequenceEqual(new[] {"ب"}), "Enter must accept exactly the selected row");
+            buttons.Children.Remove(rows);
+
             foreach (var answer in new string?[] {null, "لا", "نعم"}) {
                 app.Dispatcher.InvokeAsync(() => {
                     var dialog = app.Windows.OfType<Window>().Single(w => w.Owner == owner);

@@ -221,7 +221,7 @@ public partial class MainWindow : Window
         if(color!=null)glyph.Foreground=BrushOf(color);else glyph.SetResourceReference(Control.ForegroundProperty,"TextFillColorSecondaryBrush");
         return glyph;
     }
-    internal static Button ButtonFor(string title,Action click,string glyph="",bool primary=false,bool options=false)
+    internal static Button ButtonFor(string title,Action click,string glyph="",bool primary=false,bool options=false,bool acceptOnEnter=false)
     {
         var label=new StackPanel{Orientation=Orientation.Horizontal};if(glyph!=""){
             var symbol=Glyph(glyph,besideText:true);
@@ -230,6 +230,7 @@ public partial class MainWindow : Window
         }
         label.Children.Add(Text(title,14,true));
         Button b=options?new DeskOptionsButton():new Button();
+        if(acceptOnEnter){b.IsDefault=true;AutomationProperties.SetAcceleratorKey(b,"Enter");}
         if(options)b.SetResourceReference(StyleProperty,typeof(Button));
         b.Content=label;b.Margin=new Thickness(3);b.HorizontalContentAlignment=HorizontalAlignment.Center;
         if(primary){b.SetResourceReference(BackgroundProperty,"DeskPrimaryFill");b.SetResourceReference(ForegroundProperty,"DeskPrimaryText");}
@@ -425,7 +426,7 @@ public partial class MainWindow : Window
             check.Click+=(_,_)=>{if(check.IsChecked==true)pending.Add(name);else pending.Remove(name);Draw();};
             var up=ButtonFor("تحريك لأعلى",()=>{var i=pending.IndexOf(name);(pending[i-1],pending[i])=(pending[i],pending[i-1]);Draw();});SetButtonIcon(up,FluentIcons.ArrowUp,32);up.ToolTip="تحريك لأعلى";up.IsEnabled=pending.IndexOf(name)>0;
             var down=ButtonFor("تحريك لأسفل",()=>{var i=pending.IndexOf(name);(pending[i+1],pending[i])=(pending[i],pending[i+1]);Draw();});SetButtonIcon(down,FluentIcons.ArrowDown,32);down.ToolTip="تحريك لأسفل";down.IsEnabled=pending.Contains(name)&&pending.IndexOf(name)<pending.Count-1;body.Children.Add(Bar(check,up,down));}
-            body.Children.Add(ButtonFor("حفظ التخصيص",()=>dialog.DialogResult=true,FluentIcons.Save,true));}
+            body.Children.Add(ButtonFor("حفظ التخصيص",()=>dialog.DialogResult=true,FluentIcons.Save,true, acceptOnEnter:true));}
         Draw();if(dialog.ShowDialog()==true)Guard(()=>{SavePins(pending);ShowPage(page);});
     }
     Button BackupLocationButton(bool upload,Action? leave=null)
@@ -583,6 +584,7 @@ public partial class MainWindow : Window
                 :FieldCopy.CreateMenu(value,target,placement);
             e.Handled=true;ShowBookMenu(book,menu);
         };
+        GridEnter.OnSelectedRow<ArchivedBook>(list,async book=>await PreviewBook(book));
         list.MouseDoubleClick+=async (_,e)=>{
             if(DeskOptionsButton.ContainsHit(e.OriginalSource) || e.ChangedButton!=MouseButton.Left || e.OriginalSource is not DependencyObject hit ||
                 ItemsControl.ContainerFromElement(list,hit) is not DataGridRow {Item:ArchivedBook book})return;
@@ -811,7 +813,7 @@ public partial class MainWindow : Window
                 var ledgerHeaders=grid.Columns.OfType<DataGridTextColumn>().Where(c=>c.Visibility==Visibility.Visible).OrderBy(c=>c.DisplayIndex).Select(c=>c.Header as string);
                 var family=InterfaceTypography.Current.Family;
                 if(!Equals(PageTitle.FontFamily,family) || !Equals(agency.FontFamily,family) ||
-                    !Equals(search.FontFamily,family) || !Equals(ledgerHeading!.FontFamily,family))
+                    !Equals(search.FontFamily,family) || !Equals(monthFilter.FontFamily,family) || !Equals(year.FontFamily,family))
                     throw new InvalidDataException("خط أدوات سجل الاستقطاعات لا يطابق خط الواجهة.");
                 foreach(var weight in new[]{FontWeights.Normal,FontWeights.SemiBold}){
                     var bundled=InterfaceTypography.Current.Plex;
@@ -1553,6 +1555,12 @@ public partial class MainWindow : Window
                                 var ledgerFields=inputs.ToArray();
                                 if(ledgerFields.Length!=4 || ledgerFields.Any(c=>Math.Abs(c.ActualHeight-38)>1))
                                     throw new InvalidDataException("اختل ارتفاع أحد عناصر شريط سجل القيود.");
+                                foreach(var choice in ledgerFields.OfType<ComboBox>()){
+                                    var content=(ContentPresenter)choice.Template.FindName("SelectedContent",choice);
+                                    var center=content.TranslatePoint(new Point(content.ActualWidth/2,0),choice).X;
+                                    if(Math.Abs(center-choice.ActualWidth/2)>1)
+                                        throw new InvalidDataException("قيمة مرشّح السجل خارج وسط الحقل.");
+                                }
                                 inputs=ledgerFields;
                             }
                             var bounds=inputs.Select(c=>c.TransformToAncestor(CanvasArea).TransformBounds(new Rect(c.RenderSize))).OrderBy(r=>r.Left).ToArray();
@@ -1680,7 +1688,7 @@ public partial class MainWindow : Window
             if(!LedgerPeriodHeader.IsVisible || Period.IsVisible || ScreenBounds(LedgerPeriodHeader).Bottom>ScreenBounds(CanvasArea).Top ||
                 LedgerPeriodHeader.Style!=Period.Style || !Equals(LedgerPeriodHeader.SelectedItem,new LedgerPeriod(Current().Year,Current().Month)))
                 throw new InvalidDataException("محدد فترة الاستقطاعات في الشريط العلوي لا يطابق التصميم أو التصفية.");
-            foreach(var item in new FrameworkElement[]{search!,agency,year!,monthFilter!,ledgerHeading!,ledgerTotal,ledgerPeople,ledgerCount}){
+            foreach(var item in new FrameworkElement[]{search!,agency,year!,monthFilter!,ledgerTotal,ledgerPeople,ledgerCount}){
                 var bounds=item.TransformToAncestor(CanvasArea).TransformBounds(new Rect(item.RenderSize));
                 // الرقم المفرد يأخذ عرضه الطبيعي، أما حقول الاختيار فتحتاج مساحة للتفاعل.
                 double minimumWidth=item is TextBlock number ? number.DesiredSize.Width-number.Margin.Left-number.Margin.Right : 42;

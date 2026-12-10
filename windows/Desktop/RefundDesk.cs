@@ -76,7 +76,7 @@ public partial class MainWindow
         var head=Column(
             FilterBar(("ابحث في رواتب "+month,searchBox,1),("المنتسب",results,1.2),("المبلغ",amounts,.75),("",add,0)),
             FilterBar(("جهة الإعادة",agency,1),("تاريخ الدفعة",date,0),("الجهة الدافعة",payer,1),("آيبان الجهة الدافعة",account,1.5)),note);
-        AddBatchAction(TransferActions,ButtonFor("حفظ وفتح ملفات الدفعة",()=>Guard(Save),FluentIcons.Save,true),"حفظ الدفعة");
+        AddBatchAction(TransferActions,ButtonFor("حفظ وفتح ملفات الدفعة",()=>Guard(Save),FluentIcons.Save,true, acceptOnEnter:true),"حفظ الدفعة");
         if(reader!=null)AddBatchAction(TransferActions,ButtonFor("حفظ المسودة",()=>Guard(()=>{
             var draft=reader() with{ArchiveId="draft"};
             var expected=revision;string? updated=null;

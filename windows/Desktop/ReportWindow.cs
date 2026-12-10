@@ -44,6 +44,7 @@ internal sealed class ReportWindow : Window
         prepareStatement=prepare;
         actions.Children.Add(fields);
         saveStatement=AddWorkbook(path=>displayedStatement!.Excel(path));
+        saveStatement.IsDefault=true;
         saveStatement.IsEnabled=false;
         Loaded+=(_,_)=>RefreshStatement();
     }
@@ -71,7 +72,8 @@ internal sealed class ReportWindow : Window
     public ReportWindow(Statement report,string? documentTitle=null,bool offerPdf=false)
         :this(documentTitle==null?"معاينة الكشف":"معاينة "+documentTitle,documentTitle??report.GroupBookTitle??(report.Person==""?(report.Sheets.FirstOrDefault()?.Name??"الكشف"):"كشف استقطاعات "+report.Person))
     {
-        AddWorkbook(report.Excel);
+        var workbook=AddWorkbook(report.Excel);
+        workbook.IsDefault=!offerPdf;
         Button? savePdf=null;
         if(offerPdf){
             savePdf=AddAction("حفظ PDF",FluentIcons.Save,()=>{
@@ -80,6 +82,7 @@ internal sealed class ReportWindow : Window
                 try { File.Copy(PdfPath,dialog.FileName,true); }
                 catch(Exception ex){DeskMessage.Show(this,ex.Message,Title);}
             });
+            savePdf.IsDefault=true;
             savePdf.IsEnabled=false;
         }
         Loaded+=async (_,_)=>{var loaded=await LoadPreview(report,null);if(savePdf!=null)savePdf.IsEnabled=loaded;};
@@ -103,11 +106,12 @@ internal sealed class ReportWindow : Window
             actions.Children.Add(copy);actions.Children.Add(feedback);actions.Visibility=Visibility.Visible;
             copy.IsEnabled=false;
         }
-        if(excel!=null)AddWorkbook(path=>File.WriteAllBytes(path,excel()));
+        if(excel!=null)AddWorkbook(path=>File.WriteAllBytes(path,excel())).IsDefault=!exportLetter;
         if(title==null)AddAction("العودة إلى التحرير",FluentIcons.ChevronRight,Close);
         if(editable)AddAction(editCaption,FluentIcons.Edit,()=>{EditRequested=true;Close();});
         if(exportLetter){
             exportAction=AddAction("تصدير الكتاب",FluentIcons.ArrowDownload,()=>DialogResult=true);
+            exportAction.IsDefault=true;
             exportAction.IsEnabled=false;
         }
         Loaded+=async (_,_)=>{

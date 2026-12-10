@@ -43,7 +43,7 @@ public partial class MainWindow
         var selected=entities[0];
         if(entities.Length>1){
             var list=Choices(entities.Select(r=>r.Agency));
-            if(!Form(selected.Title,Labeled("جهة التنفيذ",list,360)))return;
+            if(!InputForm(selected.Title,"متابعة",Labeled("جهة التنفيذ",list,360)))return;
             selected=entities[list.SelectedIndex];
         }
         ShowPage(AgencyPage,selected);

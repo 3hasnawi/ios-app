@@ -51,6 +51,7 @@ public partial class MainWindow
             feedback.Children.Clear();
             missingMonth.Visibility=month.SelectedIndex<0?Visibility.Visible:Visibility.Collapsed;
             review.IsEnabled=month.SelectedIndex>=0;
+            save.IsDefault=false;review.IsDefault=true;
             review.Visibility=Visibility.Visible;
             save.Visibility=Visibility.Collapsed;
         }
@@ -77,6 +78,7 @@ public partial class MainWindow
                 feedback.Children.Clear();
                 feedback.Children.Add(Box(Column(Bar(Glyph(FluentIcons.Checkmark,besideText:true),Text(label+" · "+string.Join(" · ",counts),15,true)),Text(impact,14))));
                 preview=result;
+                review.IsDefault=false;save.IsDefault=true;
                 review.Visibility=Visibility.Collapsed;
                 save.Visibility=Visibility.Visible;
                 save.Focus();

@@ -81,7 +81,7 @@ public partial class MainWindow
             }catch(Exception ex){DeskMessage.Show(dialog,ex.Message,dialog.Title);}
             finally{running=false;layout.IsEnabled=true;}
         }
-        var actions=Bar(ButtonFor("حفظ",Save,FluentIcons.Save,true),ButtonFor("إلغاء",()=>dialog.DialogResult=false));
+        var actions=Bar(ButtonFor("حفظ",Save,FluentIcons.Save,true, acceptOnEnter:true),ButtonFor("إلغاء",()=>dialog.DialogResult=false));
         DockPanel.SetDock(actions,Dock.Top);layout.Children.Add(actions);
         layout.Children.Add(new ScrollViewer{VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Content=Column(pick,main,new Expander{Header="تفاصيل الحساب",Content=Column(Text("عنوان الكشف"),title,grid)})});
         Load(document);dialog.Content=layout;dialog.ShowDialog();

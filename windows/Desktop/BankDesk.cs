@@ -114,11 +114,11 @@ public partial class MainWindow
                 var leave=AmountField("الإجازات المتراكمة",manual.AccumulatedLeave);
                 var rewards=AmountField("مكافآت المنتسبين",manual.EmployeeRewards);
                 var single=AmountField("القائمة المفردة",manual.SingleList);
-                if(!ConfirmForm("إعدادات كشف حساب البنك","حفظ",fields))return;
+                if(!InputForm("إعدادات كشف حساب البنك","حفظ",fields))return;
                 decimal Read(TextBox field,string label)=>A.PayrollSpreadsheet.ParseMoney(field.Text)
                     ??throw new InvalidDataException("راجع مبلغ "+label+"، وأدخل صفراً إذا لم يوجد مبلغ.");
                 edited=new(Read(leave,"الإجازات"),Read(rewards,"المكافآت"),Read(single,"القائمة المفردة"));
-            }else if(!ConfirmForm("إعدادات كشف حساب البنك","حفظ",fields))return;
+            }else if(!InputForm("إعدادات كشف حساب البنك","حفظ",fields))return;
             if(!current())return;
             string payerName=name.Text,accountNumber=iban.Text;
             _=Working(()=>store.SaveBankStatementSettings(source,month,edited,payerName,accountNumber),
@@ -146,7 +146,7 @@ public partial class MainWindow
             if(!current())return;
             try{
                 var amount=new TextBox{Text=summary.ContractContribution.ToString("0")};
-                if(!Form("اعتماد الضمان الاجتماعي للعقود",Text(summary.Month+"　·　المحتسب "+Arabic.Money(summary.CalculatedContractContribution)),
+                if(!InputForm("اعتماد الضمان الاجتماعي للعقود","متابعة",Text(summary.Month+"　·　المحتسب "+Arabic.Money(summary.CalculatedContractContribution)),
                     Text("عدد العقود "+summary.ContractCount+(summary.UnreviewedContractNominal>0?"　·　بلا راتب اسمي "+summary.UnreviewedContractNominal:"")),Labeled("المبلغ النهائي بعد المراجعة",amount,310)))return;
                 var total=A.PayrollSpreadsheet.ParseMoney(amount.Text)??throw new InvalidDataException("راجع المبلغ النهائي.");
                 await Working(()=>store.ApproveContract(source,summary.Month,total),"اعتُمد ضمان العقود لهذا الشهر.",()=>ShowPage("كشف البنك"));
@@ -246,7 +246,7 @@ public partial class MainWindow
                     if(suggestions.Count==0){Status.Text="لا توجد مبالغ متاحة للاقتراح لهذه الفترة.";return;}
                     var choice=Choices(suggestions.Select(x=>x.Title+"　·　"+Arabic.Money(x.Amount)));
                     var date=new DatePicker{SelectedDate=p.Start.ToDateTime(TimeOnly.MinValue),DisplayDateStart=p.Start.ToDateTime(TimeOnly.MinValue),DisplayDateEnd=p.End.ToDateTime(TimeOnly.MinValue)};
-                    if(!Form("تسجيل حركة من كشف المصرف",Labeled("المبلغ المقترح",choice,440),Labeled("تاريخ تنفيذ الحركة في المصرف",date,270)))return;
+                    if(!InputForm("تسجيل حركة من كشف المصرف","متابعة",Labeled("المبلغ المقترح",choice,440),Labeled("تاريخ تنفيذ الحركة في المصرف",date,270)))return;
                     var item=suggestions[choice.SelectedIndex];
                     var movement=new A.BankMovement(Guid.NewGuid(),DateOnly.FromDateTime(date.SelectedDate??throw new InvalidDataException("اختر تاريخ التنفيذ.")),item.Title,item.Amount,A.MovementDirection.Debit,item.Id,item.Lines);
                     await Save(p with{Movements=p.Movements.Append(movement).ToArray()});
@@ -267,7 +267,7 @@ public partial class MainWindow
                         if(!current()||Period()?.Id!=p.Id)return;
                         if(!hasFood){await Save(A.BankReconciliation.Confirm(p,DateTime.UtcNow));return;}
                         var value=new TextBox();
-                        if(!Form("أمانات ضريبية",Labeled("رسم الطابع العدلي المسجّل · "+p.Month,value,300)))return;
+                        if(!InputForm("أمانات ضريبية","متابعة",Labeled("رسم الطابع العدلي المسجّل · "+p.Month,value,300)))return;
                         judicial=A.PayrollSpreadsheet.ParseMoney(value.Text);
                         if(judicial is null or <0){Status.Text="راجع رسم الطابع العدلي.";return;}
                     }

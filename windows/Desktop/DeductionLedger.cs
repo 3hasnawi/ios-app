@@ -9,7 +9,6 @@ namespace AnbarPayroll.Desktop;
 public partial class MainWindow
 {
     CancellationTokenSource? query;
-    TextBlock? ledgerHeading;
     bool canPreviewLedger;
     DataLoadingState ledgerLoading=null!;
     TextBlock ledgerTotal=null!,ledgerPeople=null!,ledgerCount=null!;
@@ -84,9 +83,8 @@ public partial class MainWindow
         periods.AddRange(keys.Select(k=>k%100).Distinct().Order().Select(m=>new LedgerPeriod(0,m)));
         LedgerPeriodHeader.ItemsSource=periods;
 
-        ledgerHeading=Text("سجل القيود",16,true);
         canPreviewLedger=false;
-        PrintPreviewShortcut.Enable(ledgerHeading,"معاينة كشف الاستقطاعات",()=>_=EntityReport(review),()=>canPreviewLedger);
+        PrintPreviewShortcut.Enable(search,"معاينة كشف الاستقطاعات",()=>_=EntityReport(review),()=>canPreviewLedger);
         var tools=new Grid();
         AutomationProperties.SetAutomationId(tools,"ReportFilterRow");
         void Field(string title,string symbol,Control input,double weight){
@@ -94,8 +92,14 @@ public partial class MainWindow
             tools.ColumnDefinitions.Add(new(){Width=new GridLength(weight,GridUnitType.Star)});
             AutomationProperties.SetName(input,title);
             input.Height=38;input.MinWidth=0;input.VerticalContentAlignment=VerticalAlignment.Center;
-            if(input is ComboBox combo)combo.SetBinding(ToolTipProperty,new System.Windows.Data.Binding("SelectedItem"){Source=combo});
-            var field=Column(LedgerLabel(title,symbol),input);
+            if(input is ComboBox combo){
+                combo.HorizontalContentAlignment=HorizontalAlignment.Center;
+                combo.SetBinding(ToolTipProperty,new System.Windows.Data.Binding("SelectedItem"){Source=combo});
+            }
+            var label=LedgerLabel(title,symbol);
+            label.HorizontalAlignment=HorizontalAlignment.Center;
+            var field=Column(label,input);
+            field.VerticalAlignment=VerticalAlignment.Center;
             field.Margin=new Thickness(3,0,3,0);
             Grid.SetColumn(field,index);tools.Children.Add(field);
         }
@@ -114,8 +118,8 @@ public partial class MainWindow
                 Grid.SetColumn(tools.Children[i],compact?i%2:i);
             }
         };
-        var top=Box(Column(ledgerHeading,tools));
-        top.Padding=new Thickness(6,1,6,3);top.Margin=new Thickness(4,1,4,2);
+        var top=Box(tools);
+        top.Padding=new Thickness(6);top.Margin=new Thickness(4,1,4,2);
         DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
         dock.Children.Add(new SectionDivider());
         var gridView=GridView(("الرتبة",nameof(Deduction.Rank),.65),("الاسم",nameof(Deduction.Name),1.5),
@@ -243,14 +247,14 @@ public partial class MainWindow
         var target=Choices(records.Select(r=>r.Reference).Where(r=>r.Length>0).Distinct());
         target.IsEditable=true;target.SelectedIndex=-1;
         target.Text=row.Reference;
-        if(!ConfirmForm("توحيد رقم الإضبارة","مراجعة التغيير",Text(row.Name+"　·　"+row.Agency),
+        if(!InputForm("توحيد رقم الإضبارة","مراجعة التغيير",Text(row.Name+"　·　"+row.Agency),
             Text("الرقم الحالي　"+row.Reference),Labeled("الرقم المعتمد",target,370),
             Text("اختر رقماً محفوظاً أو اكتب الرقم الصحيح. يشمل التوحيد جميع الأشهر المحفوظة لهذا المنتسب لدى هذه الجهة.")))return;
         var approved=target.Text.Trim();
         if(approved.Length==0)throw new System.IO.InvalidDataException("أدخل رقم الإضبارة المعتمد.");
         var affected=matching.Where(r=>r.Reference!=approved).ToArray();
         if(affected.Length==0){Status.Text="رقم الإضبارة موحّد بالفعل.";return;}
-        if(!ConfirmForm("تأكيد توحيد الإضبارة","حفظ التوحيد",Text(row.Name+"　·　"+row.Agency),
+        if(!InputForm("تأكيد توحيد الإضبارة","حفظ التوحيد",Text(row.Name+"　·　"+row.Agency),
             Text("الرقم الحالي　"+row.Reference),Text("الرقم المعتمد　"+approved,16,true),
             Text($"عدد القيود التي سيتغيّر رقمها　{affected.Length:N0}　·　عدد الأشهر　{affected.DistinctBy(r=>r.Month).Count()}")))return;
         _=Working(()=>store.UnifyCaseReference(revision,row,approved),"حُفظ رقم الإضبارة المعتمد.",()=>{offset=0;_=LoadGrid();});
@@ -285,7 +289,7 @@ public partial class MainWindow
     async Task EntityReport(Review? review=null)
     {
         var filters=Current();
-        var anchor=ledgerHeading!;
+        var anchor=search!;
         int version=generation;
         canPreviewLedger=false;
         try{

@@ -14,7 +14,7 @@ public partial class MainWindow
     Button ContractImportButton()=>ButtonFor("استيراد رواتب العقود",ImportContractPayroll,FluentIcons.ArrowUpload);
     async void ImportContractPayroll(){
         var year=Choices(ContractArchive.ImportYears.Select(y=>y.ToString()));
-        if(!ConfirmForm("استيراد رواتب العقود","اختيار ملف Excel",Labeled("السنة",year,260),Text("لسنة 2023 اختر ملفاً بورقتي 11 و12. لسنتي 2024 و2025 اختر الأوراق 1 إلى 12.")))return;
+        if(!InputForm("استيراد رواتب العقود","اختيار ملف Excel",Labeled("السنة",year,260),Text("لسنة 2023 اختر ملفاً بورقتي 11 و12. لسنتي 2024 و2025 اختر الأوراق 1 إلى 12.")))return;
         int selected=ContractArchive.ImportYears[year.SelectedIndex];
         var file=new Microsoft.Win32.OpenFileDialog{Filter="Excel (*.xlsx)|*.xlsx"};
         if(file.ShowDialog(this)!=true)return;
@@ -97,18 +97,18 @@ public partial class MainWindow
         async void ChooseSource(bool fromLetter,decimal? letter){
             try{
                 if(fromLetter && letter==null){
-                    if(!ConfirmForm("انتظار كتاب التحويل","استخدام الكتاب عند اعتماده",Text(month+" · ستنتظر القائمة مبلغ الكتاب. تبقى الاعتمادات السابقة في السجل.")))return;
+                    if(!InputForm("انتظار كتاب التحويل","استخدام الكتاب عند اعتماده",Text(month+" · ستنتظر القائمة مبلغ الكتاب. تبقى الاعتمادات السابقة في السجل.")))return;
                     await Working(()=>store.WaitForContractLetter(source,month),"بانتظار اعتماد كتاب التحويل.",()=>ShowPage(WorkReports.ContractGuaranteeTitle));
                     return;
                 }
                 decimal amount;
                 if(fromLetter){
-                    if(letter is not {} value || !ConfirmForm("استخدام كتاب التحويل", "اعتماد المصدر",
+                    if(letter is not {} value || !InputForm("استخدام كتاب التحويل", "اعتماد المصدر",
                         Text(month+" · مبلغ الكتاب "+Arabic.Money(value)),Text("ستُراجع قائمة الأسماء على مبلغ الكتاب، وتُعتمد عند المطابقة.")))return;
                     amount=value;
                 }else{
                     var input=new TextBox();
-                    if(!ConfirmForm("تسوية يدوية · "+month,"حفظ واعتماد عند المطابقة",
+                    if(!InputForm("تسوية يدوية · "+month,"حفظ واعتماد عند المطابقة",
                         Labeled("المبلغ المحوّل فعلياً",input,285),Text("يبقى هذا المبلغ مصدر الشهر حتى تختار كتاب التحويل.")))return;
                     amount=A.PayrollSpreadsheet.ParseMoney(input.Text)??throw new InvalidDataException("أدخل المبلغ المحوّل فعلياً.");
                 }
@@ -354,7 +354,7 @@ public partial class MainWindow
             }
             actual.TextChanged+=(_,_)=>PreviewAmount();
             mode.SelectionChanged+=(_,_)=>{Refresh();PreviewAmount();};names.SelectionChanged+=(_,_)=>Refresh();Refresh();PreviewAmount();
-            bool confirmed=ConfirmForm("تسوية ضمان العقود",link.Linked?"حفظ":"حفظ واعتماد عند المطابقة",
+            bool confirmed=InputForm("تسوية ضمان العقود",link.Linked?"حفظ":"حفظ واعتماد عند المطابقة",
                 Text(month+"　·　مجموع الأسماء "+Arabic.Money(saved?.NamesTotal??people.Sum(p=>p.Total)??0)),
                 Labeled("نوع التسوية",mode,340),actualField,personFields,preview,consent);
             previewVersion++;

@@ -59,6 +59,7 @@ public partial class MainWindow
             }
             searchBox.TextChanged+=(_,_)=>Filter();
             table.SelectionChanged+=(_,_)=>edit.IsEnabled=table.SelectedItem is A.ExecutionAccount;
+            GridEnter.OnSelectedRow<A.ExecutionAccount>(table,Edit);
             table.MouseDoubleClick+=(_,args)=>{
                 if(DeskOptionsButton.ContainsHit(args.OriginalSource))return;
                 for(var hit=args.OriginalSource as DependencyObject;hit!=null&&hit!=table;hit=ElementTree.Parent(hit))
@@ -106,7 +107,7 @@ public partial class MainWindow
                 result=account;saving=false;dialog.DialogResult=true;
             }catch(Exception ex){feedback.Text=ex.Message;}
             finally{saving=false;if(dialog.IsVisible)dialog.IsEnabled=true;}
-        },FluentIcons.Save,true);
+        },FluentIcons.Save,true, acceptOnEnter:true);
         dialog.Closing+=(_,args)=>{if(saving)args.Cancel=true;};
         dialog.Content=new ScrollViewer{VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Content=Box(Column(
             Labeled("الجهة المستفيدة",entity,320),Labeled("IBAN",iban,320),hint,Labeled("المصرف والفرع",branch,320),

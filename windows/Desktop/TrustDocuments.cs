@@ -169,7 +169,7 @@ public partial class MainWindow
             var history=Choices(entry.Payments.Select(p=>string.Join(" · ",new[]{Arabic.Money(p.Amount),p.BookNumber,p.BookDate,p.Note}.Where(x=>x.Length>0))));
             fields.Add(Labeled("دفعات الصرف المسجلة",history,340));
         }
-        if(!ConfirmFormFor(owner,"تعديل الأمانة","حفظ",fields.ToArray()))return;
+        if(!ShowForm(owner,"تعديل الأمانة","حفظ",true,fields.ToArray()))return;
         var updated=entry with {CaseStatus=state.Text.Trim(),Note=note.Text.Trim()};
         if(entry.ReviewPending && resolution.SelectedIndex>0)
             updated=updated with {ReviewPending=false,LegacyPaid=resolution.SelectedIndex==2};

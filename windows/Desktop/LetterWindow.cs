@@ -58,7 +58,7 @@ internal sealed class LetterWindow:ActionWindow
         var save=MainWindow.ButtonFor("حفظ",()=>{
             try{error.Text="";var t=Read();validate(t);Result=t;DialogResult=true;}
             catch(Exception ex){error.Text=ex.Message;}
-        },FluentIcons.Save,true);
+        },FluentIcons.Save,true, acceptOnEnter:true);
         actions.Children.Add(save);
         AutomationProperties.SetName(sectionPicker,"أقسام القالب");
         sectionPicker.Margin=new Thickness(6,0,6,0);

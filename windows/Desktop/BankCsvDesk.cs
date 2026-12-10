@@ -62,7 +62,7 @@ public partial class MainWindow
                 } finally { if (Directory.Exists(staging)) Directory.Delete(staging, true); }
             }, "حُفظت ملفات المصارف في " + target, kind: ActivityKind.Execute);
         }, FluentIcons.Document, true);
-        var save = ButtonFor("حفظ", () => {}, FluentIcons.Save);
+        var save = ButtonFor("حفظ", () => {}, FluentIcons.Save, acceptOnEnter:true);
         var preview = ButtonFor("معاينة القائمة", () => Guard(() => {
             if (busy || syncing || rows.Count == 0) return;
             var header = source == null ? A.ReportSheet.DefaultHeader : A.ReportSheet.HeaderFor(source);
@@ -101,7 +101,7 @@ public partial class MainWindow
         async Task Save(){
             if(busy || syncing)return;
             var name=new TextBox{Text=current?.Name??""};
-            if(!ConfirmForm("حفظ الدفعة","حفظ",Labeled("اسم الدفعة",name,330)))return;
+            if(!InputForm("حفظ الدفعة","حفظ",Labeled("اسم الدفعة",name,330)))return;
             await Persist(name.Text.Trim());
         }
         async Task Persist(string name){
@@ -138,6 +138,7 @@ public partial class MainWindow
                 else if(dirty)await Persist(current.Name);
             }catch(Exception ex){Error(ex);}
         }
+        GridEnter.OnSelectedRow<CsvBankTotal>(grid,EditBank);
         grid.MouseDoubleClick+=(_,e)=>{
             if(e.ChangedButton!=System.Windows.Input.MouseButton.Left || e.OriginalSource is not DependencyObject hit ||
                 ItemsControl.ContainerFromElement(grid,hit) is not DataGridRow { Item: CsvBankTotal bank })return;
