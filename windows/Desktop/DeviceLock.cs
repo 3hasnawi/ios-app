@@ -17,7 +17,9 @@ internal sealed class DeviceLock
     LockSettings settings;
     internal int Delay=>settings.Delay;
     internal bool Enabled=>Delay!=Off;
-    readonly Dictionary<Window,(UIElement Body,Visibility Visibility,string Title)> covered=[];
+    readonly Dictionary<Window,WindowLockLayer> covered=[];
+    AppLockScreen? screen;
+    Window? host;
     readonly Action<LockSettings> save;
     readonly Func<Window,Task<bool>> verifyLegacy;
     readonly Func<Task<bool>> fingerprintAvailable;
@@ -60,8 +62,10 @@ internal sealed class DeviceLock
             else SystemEvents.SessionSwitch-=SessionChanged;
             listener.Dispose();
         }
-        if(Enabled && !Authenticate(null)){Stop();return false;}
-        app.Exit+=(_,_)=>Stop();
+        if(Enabled && settings.Pin is not {Length:4} && !Prompt(null,Delay,replace:true)){Stop();return false;}
+        if(Enabled){forced=true;leftAt=Stopwatch.GetTimestamp();}
+        app.Exit+=(_,_)=>{screen?.Pause();InputManager.Current.PreProcessInput-=FilterKeys;Stop();};
+        InputManager.Current.PreProcessInput+=FilterKeys;
         foreground=true;running=true;
         EventManager.RegisterClassHandler(typeof(Window),Keyboard.PreviewKeyDownEvent,new KeyEventHandler((sender,e)=>{
             if(e.Key!=Key.L || Keyboard.Modifiers!=ModifierKeys.Control || sender is not Window w || !w.IsActive)return;
@@ -71,7 +75,9 @@ internal sealed class DeviceLock
         app.Deactivated+=(_,_)=>LeftApplication();
         app.Activated+=(_,_)=>ReturnedToApplication();
         EventManager.RegisterClassHandler(typeof(Window),FrameworkElement.LoadedEvent,new RoutedEventHandler((sender,e)=>{
-            if(sender is Window w && ReferenceEquals(w,e.OriginalSource) && leftAt.HasValue)Cover(w);
+            if(sender is not Window w || !ReferenceEquals(w,e.OriginalSource) || w==gate)return;
+            w.Activated-=WindowActivated;w.Activated+=WindowActivated;
+            if(leftAt.HasValue){Cover(w);ResumeSoon();}
         }));
         return true;
     }
@@ -84,9 +90,19 @@ internal sealed class DeviceLock
         if(e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.SessionUnlock)
             Application.Current?.Dispatcher.InvokeAsync(()=>SessionTransition(e.Reason==SessionSwitchReason.SessionLock),DispatcherPriority.Send);
     }
+    void FilterKeys(object sender,PreProcessInputEventArgs e)
+    {
+        if(!leftAt.HasValue || gate!=null || e.StagingItem.Input is not KeyEventArgs key)return;
+        // لا تنفّذ اختصارات القسم ولا زر الحفظ الافتراضي خلف القفل.
+        bool editing=screen?.IsKeyboardFocusWithin==true && Keyboard.Modifiers is ModifierKeys.None &&
+            (key.Key is >= Key.D0 and <= Key.D9 or >= Key.NumPad0 and <= Key.NumPad9 or Key.Back or Key.Delete or Key.ImeProcessed);
+        if(!editing && !(key.Key==Key.F4 && Keyboard.Modifiers==ModifierKeys.Alt))e.Cancel();
+    }
+
     internal void SessionTransition(bool locked){
         session++;sessionLocked=locked;
         resetFields?.Invoke();
+        screen?.Pause();
         if(Delay<0 && !forced)return;
         forced=true;Conceal();
         if(!locked){
@@ -94,22 +110,42 @@ internal sealed class DeviceLock
             ResumeSoon();
         }
     }
-    internal void LeftApplication(){foreground=false;if(Delay>=0)Conceal();}
+
+    void WindowActivated(object? sender,EventArgs e)
+    {
+        if(sender is Window window && window!=gate && leftAt.HasValue){
+            if(host!=window)screen?.Pause();
+            ResumeSoon();
+        }
+    }
+    internal void LeftApplication(){
+        foreground=false;
+        screen?.Pause();
+        if(Delay>=0)Conceal();
+    }
     internal void ReturnedToApplication(){foreground=true;ResumeSoon();}
     void Cover(Window window){
-        if(window==gate || covered.ContainsKey(window) || window.Content is not UIElement body)return;
-        covered.Add(window,(body,body.Visibility,window.Title));
-        body.SetCurrentValue(UIElement.VisibilityProperty,Visibility.Hidden);
-        window.SetCurrentValue(Window.TitleProperty,"تطبيق الرواتب مقفل");
+        if(window==gate || covered.ContainsKey(window) || !window.IsLoaded)return;
+        var layer=WindowLockLayer.Attach(window);
+        covered.Add(window,layer);
+        window.Closed+=ClosedWhileCovered;
+    }
+    void ClosedWhileCovered(object? sender,EventArgs args){
+        if(sender is not Window window)return;
+        window.Closed-=ClosedWhileCovered;
+        if(covered.Remove(window,out var layer))layer.Remove();
+        if(window==host){screen?.Pause();host=null;ResumeSoon();}
     }
     void Conceal(){
         if(!leftAt.HasValue){returnFocus=Keyboard.FocusedElement;leftAt=Stopwatch.GetTimestamp();}
-        foreach(Window w in Application.Current.Windows)Cover(w);
+        foreach(var w in Application.Current.Windows.OfType<Window>().ToArray())Cover(w);
     }
     void Reveal(){
-        foreach(var (window,saved) in covered){
-            saved.Body.SetCurrentValue(UIElement.VisibilityProperty,saved.Visibility);
-            window.SetCurrentValue(Window.TitleProperty,saved.Title);
+        screen?.Pause();
+        screen=null;host=null;forced=false;
+        foreach(var (window,layer) in covered){
+            window.Closed-=ClosedWhileCovered;
+            layer.Remove();
         }
         covered.Clear();leftAt=null;
         if(returnFocus is UIElement {IsVisible:true,IsEnabled:true} element && Window.GetWindow(element)?.IsActive==true)element.Focus();
@@ -121,19 +157,27 @@ internal sealed class DeviceLock
     }
     void Resume(){
         if(!foreground || sessionLocked || gate!=null || leftAt is not {} since)return;
-        if(forced || (Delay>=0 && Stopwatch.GetElapsedTime(since)>=TimeSpan.FromSeconds(Delay))){
-            var windows=Application.Current.Windows.OfType<Window>();
-            var owner=windows.FirstOrDefault(w=>w.IsActive && w.IsEnabled)??windows.LastOrDefault(w=>w.IsVisible && w.IsEnabled);
-            if(owner==null)return;
-            if(!Authenticate(owner)){Application.Current.Shutdown();return;}
-        }
-        if(!sessionLocked && foreground){forced=false;Reveal();}
+        if(!forced && (Delay<0 || Stopwatch.GetElapsedTime(since)<TimeSpan.FromSeconds(Delay))){Reveal();return;}
+        forced=true;
+        var owner=Application.Current.Windows.OfType<Window>().FirstOrDefault(w=>w.IsActive && w.IsEnabled && w.IsVisible);
+        if(owner!=null)Present(owner);
+    }
+    void Present(Window owner){
+        Cover(owner);
+        if(!covered.TryGetValue(owner,out var layer))return;
+        screen??=new AppLockScreen(value=>{
+            try{return VerifyPin(value);}catch(Exception){return "تعذّر التحقق من رمز التطبيق.";}
+        },()=>{if(foreground && !sessionLocked && host?.IsActive==true)Reveal();},fingerprintAvailable,verifyFingerprint);
+        if(host!=owner){screen.Pause();host=owner;layer.Show(screen);}
+        screen.Listen();
     }
 
     internal void LockNow(Window owner){
-        if(!running || sessionLocked || gate!=null || !owner.IsVisible)return;
+        if(!running || sessionLocked || gate!=null || !owner.IsVisible || forced)return;
         if(!Enabled && !Change(owner,Manual))return;
-        forced=true;Conceal();ResumeSoon();
+        forced=true;Conceal();
+        if(foreground && owner.IsActive)Present(owner);
+        ResumeSoon();
     }
 
     string? VerifyPin(string value){
@@ -143,16 +187,6 @@ internal sealed class DeviceLock
         if(!pin.Matches(value)){Store(settings with{Pin=pin.Rejected(now)});return "رمز التطبيق غير صحيح.";}
         if(pin.Failures!=0)Store(settings with{Pin=pin with{Failures=0,RetryAfter=0}});
         return null;
-    }
-
-    bool Authenticate(Window? owner){
-        if(settings.Pin is not {Length:4})return Prompt(owner,Delay,replace:true);
-        var screen=new AppLockScreen(owner,value=>{
-            try{return VerifyPin(value);}catch(Exception){return "تعذّر التحقق من رمز التطبيق.";}
-        },()=>!sessionLocked,fingerprintAvailable,verifyFingerprint);
-        gate=screen;resetFields=screen.Reset;
-        try{return screen.ShowDialog()==true && !sessionLocked;}
-        finally{gate=null;resetFields=null;}
     }
 
     public bool Change(Window owner,int seconds,bool replace=false){

@@ -60,10 +60,6 @@ internal static class DeskPalette
         resources["DeskPrimaryFill"] = BrandSurface("#303438", SystemColors.HighlightBrush);
         Set("DeskTransferTabOutline", "#B4C6C5", "#59636E", SystemColors.WindowTextBrush);
         Set("DeskSectionDivider", "#628284", "#3A4046", SystemColors.WindowTextBrush);
-        resources["AppLockGlass"]=contrast ? SystemColors.WindowBrush : new RadialGradientBrush(
-            Solid(dark?"#30393C":"#E5EAEB").Color,Solid(dark?"#171B20":"#C7D0D3").Color){
-            GradientOrigin=new Point(.43,.4),Center=new Point(.48,.43),RadiusX=.77,RadiusY=.85
-        };
         Set("DeskPaper", "#E6E9EC", "#15181B", SystemColors.WindowBrush);
         Set("DeskCaptionFill", "#DDE2E6", "#191E23", SystemColors.WindowBrush);
         Set("DeskRailText", "#F3F8F9", "#9AA6B3", SystemColors.WindowTextBrush);

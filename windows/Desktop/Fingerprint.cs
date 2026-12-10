@@ -38,10 +38,24 @@ internal static class Fingerprint
         var user=CurrentUser();
         if(WinBioOpenSession(Finger,SystemPool,0,IntPtr.Zero,0,IntPtr.Zero,out var session)<0)return false;
         try{
-            using var cancel=token.Register(()=>WinBioCancel(session));
-            token.ThrowIfCancellationRequested();
-            int result=WinBioVerify(session,ref user,0xff,out _,out var match,out _);
-            return !token.IsCancellationRequested && result>=0 && match!=0;
+            using var finished=new ManualResetEventSlim();
+            Task? cancelling=null;
+            var registration=token.Register(()=>cancelling=Task.Run(()=>{
+                // قد يصل الإلغاء قبل دخول WinBioVerify مباشرة. لا نحجز خيط الواجهة.
+                while(!finished.IsSet){
+                    WinBioCancel(session);
+                    if(finished.Wait(100))return;
+                }
+            }));
+            try{
+                token.ThrowIfCancellationRequested();
+                int result=WinBioVerify(session,ref user,0xff,out _,out var match,out _);
+                return !token.IsCancellationRequested && result>=0 && match!=0;
+            }finally{
+                registration.Dispose();
+                finished.Set();
+                cancelling?.GetAwaiter().GetResult();
+            }
         }finally{WinBioCloseSession(session);}
     },token);
 }
