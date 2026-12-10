@@ -50,13 +50,17 @@ public partial class MainWindow
         }
         int request=++expenseRequest,origin=generation;
         bool Current()=>IsLoaded && request==expenseRequest && generation==origin && store.Active==revision && SelectedMonth?.Name==month;
-        Status.Text="جارٍ تجهيز كشف المصروفات…";
+        var pending=new Border{Child=new DataLoadingState("جارٍ تجهيز كشف المصروفات…")};
+        pending.SetResourceReference(Border.BackgroundProperty,"DeskPaper");
+        CanvasArea.Children.Add(pending);
         try{
             var report=await Task.Run(()=>WorkReports.Expenses(store.Snapshot(month),month));
             if(!Current())return;
+            CanvasArea.Children.Remove(pending);
             Status.Text="المصروفات · "+month;
             new ReportWindow(report){Owner=this}.ShowDialog();
         }catch(Exception ex){if(Current())Error(ex);}
+        finally{CanvasArea.Children.Remove(pending);}
     }
     static A.ReportAssets Fonts()
     {

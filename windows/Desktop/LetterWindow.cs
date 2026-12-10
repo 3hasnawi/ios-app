@@ -25,7 +25,9 @@ internal sealed class LetterWindow:ActionWindow
     Uri? previewUri;
     readonly DispatcherTimer redraw=new(){Interval=TimeSpan.FromMilliseconds(350)};
     readonly Func<A.LetterTemplate,byte[]> render;
-    readonly TextBlock previewStatus=new(){TextWrapping=TextWrapping.Wrap,Margin=new Thickness(12,4,12,4)};
+    readonly DataLoadingState previewLoading=new("جارٍ تحديث الكتاب…");
+    readonly TextBlock previewStatus=new(){TextWrapping=TextWrapping.Wrap,Margin=new Thickness(12,4,12,4),
+        VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center,TextAlignment=TextAlignment.Center};
     CancellationTokenSource? pending;
     bool rendering;
     readonly TextBlock error=new(){TextWrapping=TextWrapping.Wrap};
@@ -67,11 +69,10 @@ internal sealed class LetterWindow:ActionWindow
         content.Children.Add(sectionHost);scroll.Content=content;
         tools.Children.Add(scroll);
 
-        var canvas=new DockPanel();
+        var canvas=new Grid();
         canvas.SetResourceReference(Panel.BackgroundProperty,"DeskLine");
-        previewStatus.FlowDirection=FlowDirection.RightToLeft;DockPanel.SetDock(previewStatus,Dock.Top);
-        canvas.Children.Add(previewStatus);
-        canvas.Children.Add(viewer);
+        previewStatus.FlowDirection=FlowDirection.RightToLeft;
+        canvas.Children.Add(viewer);canvas.Children.Add(previewLoading);canvas.Children.Add(previewStatus);
         workspace.Children.Add(canvas);
         var splitter=new GridSplitter{Width=5,HorizontalAlignment=HorizontalAlignment.Stretch,ResizeDirection=GridResizeDirection.Columns};
         Grid.SetColumn(splitter,1);workspace.Children.Add(splitter);
@@ -156,8 +157,8 @@ internal sealed class LetterWindow:ActionWindow
         if(rendering || !IsLoaded)return;
         using var job=new CancellationTokenSource();
         pending=job;rendering=true;
-        previewStatus.Visibility=Visibility.Visible;
-        previewStatus.Text="جارٍ تحديث الكتاب…";
+        previewStatus.Visibility=Visibility.Collapsed;
+        previewLoading.Visibility=Visibility.Visible;
         try{
             var template=Read();
             var token=job.Token;
@@ -186,13 +187,14 @@ internal sealed class LetterWindow:ActionWindow
             token.ThrowIfCancellationRequested();
             viewer.Visibility=Visibility.Visible;
             DocumentVisible=true;
-            previewStatus.Visibility=Visibility.Collapsed;
+            previewLoading.Visibility=Visibility.Collapsed;
             DeletePreviewFiles(next.LocalPath);
         }catch(Exception ex){
             if(!job.IsCancellationRequested){
                 DocumentVisible=false;
                 viewer.Visibility=Visibility.Hidden;
-                previewStatus.Text=ex.Message;
+                previewLoading.Visibility=Visibility.Collapsed;
+                previewStatus.Text=ex.Message;previewStatus.Visibility=Visibility.Visible;
             }
         }finally{
             rendering=false;pending=null;
