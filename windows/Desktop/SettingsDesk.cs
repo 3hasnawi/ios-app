@@ -176,14 +176,14 @@ public partial class MainWindow
     Border SecuritySettings(Window owner)
     {
         var deviceLock=((App)Application.Current).DeviceLock;
-        var lockTime=Choices(["متوقف","فوراً","بعد دقيقة","بعد 5 دقائق","بعد 15 دقيقة"]);
+        var lockTime=Choices(["متوقف","يدوياً · Ctrl+L","فوراً","بعد دقيقة","بعد 5 دقائق","بعد 15 دقيقة"]);
         AutomationProperties.SetName(lockTime,"قفل التطبيق");
         lockTime.SelectedIndex=Array.IndexOf(DeviceLock.Delays,deviceLock.Delay);
-        string LockHelp()=>deviceLock.Delay<0?"اختر مدة لتفعيل القفل وتعيين رمز PIN خاص بالتطبيق.":
-            "يتطلب فتح التطبيق والعودة بعد Win+L رمز التطبيق. المدة تخص الانتقال إلى تطبيق آخر.";
+        string LockHelp()=>!deviceLock.Enabled?"اختر طريقة القفل وعيّن رمز محاسبي من أربعة أرقام.":
+            "يقفل Ctrl+L محاسبي. افتحه برمز التطبيق أو ببصمة مسجّلة عند توفر قارئ متوافق.";
         var lockStatus=Text(LockHelp(),14);
         var changePin=ButtonFor("تغيير رمز التطبيق",()=>Guard(()=>deviceLock.Change(owner,deviceLock.Delay,true)),FluentIcons.LockClosed);
-        changePin.IsEnabled=deviceLock.Delay>=0;
+        changePin.IsEnabled=deviceLock.Enabled;
         lockTime.SelectionChanged+=(_,_)=>{
             if(lockTime.SelectedIndex<0 || !lockTime.IsEnabled)return;
             int seconds=DeviceLock.Delays[lockTime.SelectedIndex];
@@ -195,7 +195,7 @@ public partial class MainWindow
             }catch(Exception){lockStatus.Text="تعذّر حفظ إعداد القفل على هذا الجهاز.";}
             finally{
                 lockTime.SelectedIndex=Array.IndexOf(DeviceLock.Delays,deviceLock.Delay);
-                changePin.IsEnabled=deviceLock.Delay>=0;lockTime.IsEnabled=true;
+                changePin.IsEnabled=deviceLock.Enabled;lockTime.IsEnabled=true;
             }
         };
         return SettingsCard(SettingsTitles[3],FluentIcons.LockClosed,lockTime,changePin,lockStatus);
