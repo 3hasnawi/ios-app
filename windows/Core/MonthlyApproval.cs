@@ -51,28 +51,30 @@ public sealed partial class Store
         SaveUnindexedSettings(source,changes,m=>{m["approvalCount"]=all.Count;if(count.HasValue)m["taxDepositMonths"]=count.Value;});
     }
 
-    void RefreshContractLists(A.BackupSnapshot source,List<MonthlyApproval> approvals,Dictionary<string,byte[]> changes,int first,int last)
+    void RefreshContractLists(A.BackupSnapshot source,List<MonthlyApproval> approvals,Dictionary<string,byte[]> changes,int first,int last,CancellationToken token=default)
     {
         var ledger=ContractSettlement.Read(source.SettingsPlists.GetValueOrDefault(ContractSettlement.Key));
         var relevant=approvals.Select(a=>a.Period).Concat(ledger.Where(p=>p.Value.BankManaged).Select(p=>A.MonthNames.SortKey(p.Key))).ToHashSet();
         foreach(var month in source.Months.Where(m=>m.EmployeeCount>0)){
+            token.ThrowIfCancellationRequested();
             int period=A.MonthNames.SortKey(month.Name);
             if(period<202610 || period<first || period>last || !relevant.Contains(period))continue;
-            var snapshot=source.Employees.Any(e=>e.Month==month.Name)?source:ReadSnapshot([month.Name],null,source.SourcePath);
+            var snapshot=source.Employees.Any(e=>e.Month==month.Name)?source:ReadSnapshot([month.Name],null,source.SourcePath,token);
             var (bank,people)=A.BankStatementCalculator.ContractList(snapshot,month.Name);
             UpdateContractRoster(snapshot,bank,people,approvals,changes);
         }
     }
 
-    public A.BackupSnapshot ContractYearSnapshot(string month)
+    public A.BackupSnapshot ContractYearSnapshot(string month,CancellationToken token=default)
     {
-        var source=Snapshot(month);
+        var source=Snapshot(token,month);
         int year=A.MonthNames.SortKey(month)/100;
         if(year<2026)return source;
         var changes=new Dictionary<string,byte[]>();
-        RefreshContractLists(source,MonthlyApproval.Read(source),changes,year*100+1,year*100+12);
+        RefreshContractLists(source,MonthlyApproval.Read(source),changes,year*100+1,year*100+12,token);
+        token.ThrowIfCancellationRequested();
         if(changes.Count==0)return source;
         SaveUnindexedSettings(source,changes,m=>m["contentVersion"]=14);
-        return Snapshot(month);
+        return Snapshot(token,month);
     }
 }

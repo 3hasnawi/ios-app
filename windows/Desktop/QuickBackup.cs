@@ -24,7 +24,7 @@ public partial class MainWindow
         if (desk.CanStartQuickBackup()) desk.Guard(() => desk.ShowQuickBackup(active));
     }
 
-    bool CanStartQuickBackup() => !((App)Application.Current).DeviceLock.SyncLocked &&
+    bool CanStartQuickBackup() => !startupBlocked && !((App)Application.Current).DeviceLock.SyncLocked &&
         !Application.Current.Windows.OfType<MainWindow>().Any(w => w.syncing || w.busy || w.wifiDialog != null || w.syncDialog != null);
 
     void ShowQuickBackup(Window owner)

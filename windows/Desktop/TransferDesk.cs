@@ -29,13 +29,17 @@ public partial class MainWindow
     sealed record TransferMonth(A.BackupSnapshot Source,ContractBatch? Batch,IReadOnlyList<Store.CancelledContract> Cancelled,A.TransferSnapshot Plan,Lazy<Task<ContractBatch>> Proposal);
     (string Revision,string Month,string Book,string Entry)? savedBookSelection;
     Task<TransferMonth>? transferMonth;
+    CancellationToken transferReadToken;
     (string Revision,string Month) transferMonthKey;
 
     Task<TransferMonth> LoadTransferMonth(string revision,string month,A.BackupSnapshot? saved=null){
-        if(transferMonthKey!=(revision,month)||transferMonth==null||transferMonth.IsFaulted){
+        if(transferMonthKey!=(revision,month)||transferMonth==null||transferMonth.IsFaulted || transferMonth.IsCanceled || (!transferMonth.IsCompletedSuccessfully && transferReadToken.IsCancellationRequested)){
+            var token=pageReads.Token;
+            transferReadToken=token;
             transferMonthKey=(revision,month);
             transferMonth=Task.Run(()=>{
-                var source=saved??store.Snapshot(month);
+                token.ThrowIfCancellationRequested();
+                var source=saved??store.Snapshot(token,month);
                 if(Path.GetDirectoryName(source.SourcePath)!=revision)throw new IOException("تغيّرت نسخة الشهر أثناء الفتح.");
                 var frozen=Store.ActiveBatch(source,month);
                 return new TransferMonth(source,frozen,Store.CancelledContracts(source),frozen?.Plan(false)??A.TransferPreparation.Prepare(source,month),

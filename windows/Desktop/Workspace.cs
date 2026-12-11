@@ -293,6 +293,7 @@ public partial class MainWindow
     async Task WorkPage(string key)
     {
         if(key==SearchName){SearchAll();return;}
+        var token=pageReads.Token;
         var requestGeneration=generation;string CurrentMonth()=>key==WorkReports.ContractGuaranteeTitle?ContractPeriod:(SelectedMonth?.Name??"");
         var month=CurrentMonth();var revision=store.Active;var loading=new DataLoadingState();
         CanvasArea.Children.Add(loading);
@@ -309,13 +310,13 @@ public partial class MainWindow
                 return;
             }
             if(key==CustomBooks){
-                var source=await Task.Run(()=>store.Snapshot());
+                var source=await Task.Run(()=>store.Snapshot(token));
                 if(!CanvasArea.Children.Contains(loading)||requestGeneration!=generation || revision!=store.Active)return;
                 TemplatesDesk(source,month);
                 return;
             }
             if(key==RefundTransfers){
-                var saved=await Task.Run(()=>(Source:store.Snapshot(),Batches:store.Refunds()));
+                var saved=await Task.Run(()=>(Source:store.Snapshot(token),Batches:store.Refunds()));
                 if(page!=key || revision!=store.Active || !CanvasArea.Children.Contains(loading))return;
                 var history=saved.Batches.Where(b=>b.ArchiveId!="draft").ToArray();
                 if(history.Length>0)RefundFiles(saved.Source,month,history[0],history);
@@ -333,7 +334,7 @@ public partial class MainWindow
                 A.BackupSnapshot? source=null;
                 if(!held){
                     var archive=await Task.Run(()=>{
-                        var saved=store.Snapshot(month);
+                        var saved=store.Snapshot(token,month);
                         return (saved,records:MonthlyApproval.Read(saved));
                     });
                     if(requestGeneration!=generation||page!=key||revision!=store.Active)return;
@@ -364,7 +365,7 @@ public partial class MainWindow
                 TransferDesk(data.Source,month,held,data.Batch,held&&data.Batch!=null?data.Batch.Plan(true):data.Plan,proposal,issue,data.Cancelled);
                 return;
             }
-            var snapshot=await Task.Run(()=>key==TrustName?store.Snapshot():key==WorkReports.ContractGuaranteeTitle?store.ContractYearSnapshot(month):store.Snapshot(month));
+            var snapshot=await Task.Run(()=>key==TrustName?store.Snapshot(token):key==WorkReports.ContractGuaranteeTitle?store.ContractYearSnapshot(month,token):store.Snapshot(token,month));
             if(key==WorkReports.ContractGuaranteeTitle)revision=Path.GetDirectoryName(snapshot.SourcePath);
             if(!CanvasArea.Children.Contains(loading)||page!=key||revision!=store.Active||CurrentMonth()!=month)return;
             if(key==FoodName){
@@ -429,7 +430,8 @@ public partial class MainWindow
             }
             if(!contracts)panel.Children.Add(tabs);
             CanvasArea.Children.Add(panel);
-        }catch(Exception e){if(generation==requestGeneration && page==key && revision==store.Active){CanvasArea.Children.Clear();CanvasArea.Children.Add(Text(e.Message,16));}}
+        }catch(OperationCanceledException) when(token.IsCancellationRequested){}
+        catch(Exception e){if(generation==requestGeneration && page==key && revision==store.Active){CanvasArea.Children.Clear();CanvasArea.Children.Add(Text(e.Message,16));}}
         finally{CanvasArea.Children.Remove(loading);}
     }
     void FoodDesk(A.BackupSnapshot snapshot,string month,IReadOnlyList<A.FoodContractReport.Row> rows)

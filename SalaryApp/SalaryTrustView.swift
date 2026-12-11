@@ -76,23 +76,39 @@ struct SalaryTrustView: View {
     @State private var choosingReportMonth = false
     @State private var selectingEntries = false
     @State private var selectedIDs = Set<String>()
+    nonisolated private struct FilterKey: Equatable, Sendable {
+        let revision: UUID
+        let month: Int
+        let status: SalaryTrust.PaymentFilter
+        let search: String
+    }
+    nonisolated private struct Results: Sendable {
+        let visible: [SalaryTrust.Entry]
+        let people: [SalaryTrust.Person]
+        let remaining: Int64
+    }
+    @State private var revision = UUID()
+    @State private var decodedData: Data?
+    @State private var months: [Int] = []
+    @State private var resultKey: FilterKey?
+    @State private var results: Results?
     init(initialStatus: SalaryTrust.PaymentFilter = .all) {
         _filterStatus = State(initialValue: initialStatus)
     }
     var body: some View {
-        let entries = ledger?.entries ?? []
-        let months = Set(entries.map { $0.year * 100 + $0.month }).sorted(by: >)
-        let visible = SalaryTrust.filtered(entries, month: filterMonth, status: filterStatus, search: search)
-        let people = SalaryTrust.people(visible)
+        let key = FilterKey(revision: revision, month: filterMonth, status: filterStatus, search: search)
+        let current = decodedData == stored && key == resultKey ? results : nil
+        let visible = current?.visible ?? []
+        let people = current?.people ?? []
         List {
             if ledger != nil {
                 Section {
                     VStack(spacing: 12) {
                         periodControls(months)
-                        TrustBalanceCard(remaining: SalaryTrust.outstanding(visible),
+                        if let current { TrustBalanceCard(remaining: current.remaining,
                             detail: filterStatus == .all ? tr("حسب القيود المعروضة", "For the visible entries") : filterStatus.title)
                             .background(Color(uiColor: .secondarySystemGroupedBackground))
-                            .clipShape(RoundedRectangle(cornerRadius: 21, style: .continuous))
+                            .clipShape(RoundedRectangle(cornerRadius: 21, style: .continuous)) }
                     }
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets())
@@ -124,8 +140,9 @@ struct SalaryTrustView: View {
                             }
                         }
                     }
-                    if people.isEmpty {
-                        Text(entries.isEmpty ? tr("دفتر الأمانات فارغ.", "The trust ledger is empty.") : tr("لا توجد قيود تطابق البحث والفلاتر.", "No matching entries."))
+                    if current == nil { ProgressView() }
+                    else if people.isEmpty {
+                        Text(ledger?.entries.isEmpty == true ? tr("دفتر الأمانات فارغ.", "The trust ledger is empty.") : tr("لا توجد قيود تطابق البحث والفلاتر.", "No matching entries."))
                             .foregroundStyle(.secondary)
                     }
                 } header: {
@@ -134,11 +151,37 @@ struct SalaryTrustView: View {
             } else if didLoadLedger { Text(tr("تعذّر قراءة دفتر الأمانات.", "Could not read the trust ledger.")).foregroundStyle(.red) }
             else { ProgressView() }
         }
-        .onChange(of: stored, initial: true) { _, data in
-            ledger = try? SalaryTrust.decode(data)
-            didLoadLedger = true
-            if filterMonth != 0 && !(ledger?.entries.contains { $0.year * 100 + $0.month == filterMonth } ?? false) { filterMonth = 0 }
+        .task(id: stored) {
+            let data = stored
+            ledger = nil
+            didLoadLedger = false
             selectedIDs.removeAll()
+            let (loaded, periods) = await Task.detached(priority: .userInitiated) {
+                let loaded = try? SalaryTrust.decode(data)
+                return (loaded, Set((loaded?.entries ?? []).map { $0.year * 100 + $0.month }).sorted(by: >))
+            }.value
+            guard !Task.isCancelled, data == stored else { return }
+            months = periods
+            if filterMonth != 0 && !periods.contains(filterMonth) { filterMonth = 0 }
+            ledger = loaded
+            decodedData = data
+            revision = UUID()
+            didLoadLedger = true
+        }
+        .task(id: key) {
+            guard let ledger, decodedData == stored else { return }
+            let worker = Task.detached(priority: .userInitiated) {
+                let visible = try SalaryTrust.filtered(ledger.entries, month: key.month, status: key.status,
+                                                       search: key.search, check: Task.checkCancellation)
+                try Task.checkCancellation()
+                let people = SalaryTrust.people(visible)
+                try Task.checkCancellation()
+                return Results(visible: visible, people: people, remaining: SalaryTrust.outstanding(visible))
+            }
+            let value = await withTaskCancellationHandler { try? await worker.value } onCancel: { worker.cancel() }
+            guard !Task.isCancelled, let value else { return }
+            results = value
+            resultKey = key
         }
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: tr("بحث باسم المنتسب", "Search by name"))
         .confirmationDialog(tr("اختر شهر الكشف", "Choose a statement month"), isPresented: $choosingReportMonth, titleVisibility: .visible) {

@@ -6,13 +6,13 @@ start=s.index('@MainActor @Observable\nfinal class DatabaseHealth')
 end=s.index('/// ينقل',start)
 boot=s[start:end]
 # Recovery itself is exercised through SwiftData in the simulator; isolate the startup coordinator here.
-a=boot.index('    private static func recoveredURL(')
-boot=boot[:a] + '    static func driveStoreURL(_ id: UUID) -> URL { recoveredURL(id.uuidString) }\n    static func cleanInactiveDriveStores() {}\n    static func recoveredURL(_ id: String) -> URL { URL(fileURLWithPath: "/fictional/" + id) }\n    static func makeRecoveredContainer(_ url: URL) throws -> ModelContainer { try ModelContainer(for: Employee.self) }\n}\n'
+a=boot.index('    nonisolated private static func recoveredURL(')
+boot=boot[:a] + '    nonisolated static func driveStoreURL(_ id: UUID) -> URL { recoveredURL(id.uuidString) }\n    nonisolated static func inactiveDriveStores() -> [URL] { [] }\n    nonisolated static func recoveredURL(_ id: String) -> URL { URL(fileURLWithPath: "/fictional/" + id) }\n    nonisolated static func makeRecoveredContainer(_ url: URL) throws -> ModelContainer { try ModelContainer(for: Employee.self) }\n}\n'
 production='import Foundation\nimport Observation\n'+boot
 stubs='''import Foundation
 final class ModelContainer: @unchecked Sendable {
     static var count = 0
-    init(for models: Any.Type...) throws { Self.count += 1 }
+    init(for models: Any.Type...) throws { precondition(!Thread.isMainThread); Self.count += 1 }
 }
 enum PayrollMonth {} ; enum Employee {} ; enum Deduction {} ; enum StaffMember {} ; enum ExecutionAccount {}
 actor DeductionEntityEditor {

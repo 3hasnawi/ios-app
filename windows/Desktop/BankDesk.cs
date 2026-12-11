@@ -79,18 +79,19 @@ public partial class MainWindow
         BankPage();
     }
 
-    (string Revision,string Month,Task<(A.BackupSnapshot snapshot,A.BankSummary? summary)> Work)? bankMonthCache;
+    (string Revision,string Month,Task<(A.BackupSnapshot snapshot,A.BankSummary? summary)> Work,CancellationToken Token)? bankMonthCache;
 
     Task<(A.BackupSnapshot snapshot,A.BankSummary? summary)> MonthFigures(string revision,string month)
     {
-        if(bankMonthCache is {} hit && hit.Revision==revision && hit.Month==month && !hit.Work.IsFaulted)
+        var token=pageReads.Token;
+        if(bankMonthCache is {} hit && hit.Revision==revision && hit.Month==month && !hit.Work.IsFaulted && !hit.Work.IsCanceled && (hit.Work.IsCompletedSuccessfully || !hit.Token.IsCancellationRequested))
             return hit.Work;
         var work=Task.Run(()=>{
-            var source=string.IsNullOrEmpty(month)?store.Snapshot():store.Snapshot(month);
+            var source=string.IsNullOrEmpty(month)?store.Snapshot(token):store.Snapshot(token,month);
             var summary=source.Employees.Any(e=>e.Month==month)?A.BankStatementCalculator.Calculate(source,month):null;
             return (source,summary);
         });
-        bankMonthCache=(revision,month,work);
+        bankMonthCache=(revision,month,work,token);
         return work;
     }
 

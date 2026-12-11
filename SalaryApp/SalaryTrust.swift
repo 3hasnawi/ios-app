@@ -46,10 +46,15 @@ nonisolated enum SalaryTrust {
         return "\(AppSettings.isEnglish ? english[index] : arabic[index]) \(Num.digits(String(key / 100)))"
     }
     static func filtered(_ entries: [Entry], month: Int, status: PaymentFilter, search: String) -> [Entry] {
-        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        return entries.filter { entry in
-            (month == 0 || entry.year * 100 + entry.month == month) && status.includes(entry) &&
-            (query.isEmpty || ArabicText.matchKey(entry.name).contains(ArabicText.matchKey(query)))
+        filtered(entries, month: month, status: status, search: search, check: {})
+    }
+    static func filtered(_ entries: [Entry], month: Int, status: PaymentFilter, search: String,
+                         check: () throws -> Void) rethrows -> [Entry] {
+        let query = ArabicText.matchKey(search.trimmingCharacters(in: .whitespacesAndNewlines))
+        return try entries.filter { entry in
+            try check()
+            return (month == 0 || entry.year * 100 + entry.month == month) && status.includes(entry) &&
+            (query.isEmpty || ArabicText.matchKey(entry.name).contains(query))
         }.sorted { ($0.year, $0.month, $0.name) > ($1.year, $1.month, $1.name) }
     }
     static func outstanding(_ entries: [Entry]) -> Int64 {

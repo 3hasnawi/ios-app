@@ -231,3 +231,12 @@ if FileManager.default.fileExists(atPath:root.appendingPathComponent("private.xl
         print("Private workbook verified locally: \(actual.entries.count) entries; all fields match; no personal data printed")
     } catch {fputs("Private workbook validation failed; no personal data printed\n",stderr);exit(1)}
 }
+
+var examined = 0
+do {
+    _ = try SalaryTrust.filtered(groupedLedger.entries, month: 0, status: .all, search: "") {
+        examined += 1
+        if examined == 2 { throw CancellationError() }
+    }
+    fatalError("Cancelled trust search completed")
+} catch is CancellationError { precondition(examined == 2) }

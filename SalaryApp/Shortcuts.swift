@@ -19,6 +19,7 @@ final class DatabaseHealth {
     private static var opened: ModelContainer?
     private static var recovering = false
     private static var opening: Task<ModelContainer, Error>?
+    private static var staleDriveStores: [URL] = []
     static var container: ModelContainer {
         // لا تُنشأ واجهات البيانات إلا بعد ensureReady؛ الاختصارات تتحقق منه أيضاً.
         guard let opened else { preconditionFailure("Database is not ready") }
@@ -34,24 +35,27 @@ final class DatabaseHealth {
             return result
         }
         let work = Task { @MainActor in
-            try await Task.detached(priority: .userInitiated) { try RestoreSafety.recoverIfNeeded() }.value
-            let candidate: ModelContainer
-            if let active = UserDefaults.standard.string(forKey: "activeDriveDatabase") {
-                guard let id = UUID(uuidString: active), FileManager.default.fileExists(atPath: driveStoreURL(id).path) else { throw CocoaError(.fileNoSuchFile) }
-                candidate = try makeRecoveredContainer(driveStoreURL(id))
-            } else if let id = UserDefaults.standard.string(forKey: "activeRecoveredDatabase") {
-                guard UUID(uuidString: id) != nil else { throw CocoaError(.fileReadCorruptFile) }
-                let url = recoveredURL(id)
-                guard FileManager.default.fileExists(atPath: url.path) else { throw CocoaError(.fileNoSuchFile) }
-                candidate = try makeRecoveredContainer(url)
-            } else {
-                candidate = try ModelContainer(for: PayrollMonth.self, Employee.self, Deduction.self, StaffMember.self, ExecutionAccount.self)
-            }
+            let (candidate, stale) = try await Task.detached(priority: .userInitiated) {
+                try RestoreSafety.recoverIfNeeded()
+                let candidate: ModelContainer
+                if let active = UserDefaults.standard.string(forKey: "activeDriveDatabase") {
+                    guard let id = UUID(uuidString: active), FileManager.default.fileExists(atPath: driveStoreURL(id).path) else { throw CocoaError(.fileNoSuchFile) }
+                    candidate = try makeRecoveredContainer(driveStoreURL(id))
+                } else if let id = UserDefaults.standard.string(forKey: "activeRecoveredDatabase") {
+                    guard UUID(uuidString: id) != nil else { throw CocoaError(.fileReadCorruptFile) }
+                    let url = recoveredURL(id)
+                    guard FileManager.default.fileExists(atPath: url.path) else { throw CocoaError(.fileNoSuchFile) }
+                    candidate = try makeRecoveredContainer(url)
+                } else {
+                    candidate = try ModelContainer(for: PayrollMonth.self, Employee.self, Deduction.self, StaffMember.self, ExecutionAccount.self)
+                }
+                return (candidate, inactiveDriveStores())
+            }.value
             let completedRename = try await Task.detached(priority: .userInitiated) {
                 try await DeductionEntityEditor(modelContainer: candidate).recoverIfNeeded()
             }.value
             if completedRename { await EntityRenameEffects.refresh() }
-            cleanInactiveDriveStores()
+            staleDriveStores = stale
             return candidate
         }
         opening = work
@@ -60,7 +64,7 @@ final class DatabaseHealth {
         opened = result
         return result
     }
-    private static func recoveredURL(_ id: String) -> URL {
+    nonisolated private static func recoveredURL(_ id: String) -> URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("RecoveredDatabases", isDirectory: true).appendingPathComponent(id + ".store")
     }
@@ -82,13 +86,25 @@ final class DatabaseHealth {
         opened = container
         health.replacement = container
     }
-    private static func cleanInactiveDriveStores() {
+    nonisolated private static func inactiveDriveStores() -> [URL] {
         let root = URL.applicationSupportDirectory.appendingPathComponent("OneDriveDatabases", isDirectory: true)
-        let active = UserDefaults.standard.string(forKey: "activeDriveDatabase")
-        for url in (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
-            where UUID(uuidString: url.lastPathComponent) != nil && url.lastPathComponent != active {
-            try? FileManager.default.removeItem(at: url)
+        let active = UserDefaults.standard.string(forKey: "activeDriveDatabase").flatMap(UUID.init(uuidString:))
+        return ((try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []).filter {
+            guard let id = UUID(uuidString: $0.lastPathComponent) else { return false }
+            return id != active
         }
+    }
+
+    static func cleanInactiveDriveStores() async {
+        let candidates = staleDriveStores
+        staleDriveStores = []
+        await Task.detached(priority: .utility) {
+            for url in candidates {
+                if UUID(uuidString: url.lastPathComponent) != UserDefaults.standard.string(forKey: "activeDriveDatabase").flatMap(UUID.init(uuidString:)) {
+                    try? FileManager.default.removeItem(at: url)
+                }
+            }
+        }.value
     }
     /// لا تُلمس القاعدة التي تعذر فتحها: لا يصبح البديل فعّالاً إلا بعد استرجاع ناجح كامل.
     static func recover(from archive: URL) async throws -> ModelContainer {
@@ -99,7 +115,7 @@ final class DatabaseHealth {
         defer { try? FileManager.default.removeItem(at: folder) }
         let id = UUID().uuidString, url = recoveredURL(id)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let candidate = try makeRecoveredContainer(url)
+        let candidate = try await Task.detached(priority: .userInitiated) { try makeRecoveredContainer(url) }.value
         do {
             let settings = try await BackupActor(modelContainer: candidate).restore(from: folder, progress: nil, recoverable: true)
             for key in [SalaryTrust.settingsKey, "pendingTrustPayrollMonths", "pendingTrustPayrollStarted"] where settings[key] == nil {

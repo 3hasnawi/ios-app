@@ -11,6 +11,28 @@ import SwiftData
             reviewPending: status == "مراجعة", payments: [])
     }
     @MainActor static func main() async throws {
+        let a = SavedExecutionAccount(entity: "أمانة اختبار", iban: "IQ01", branch: "", swift: "")
+        let b = SavedExecutionAccount(entity: "امانة اختبار", iban: "iq01", branch: "فرع تجريبي", swift: "")
+        let archiveData = try JSONEncoder().encode([a,b])
+        let reconciled = try ExecutionAccountStore.decode(archiveData)
+        precondition(reconciled.count == 1 && reconciled[0].branch == b.branch && reconciled[0].iban == a.iban)
+        let conflict = SavedExecutionAccount(entity: b.entity, iban: "IQ02", branch: "", swift: "")
+        let conflictData = try JSONEncoder().encode([a,conflict])
+        do { _ = try ExecutionAccountStore.decode(conflictData); fatalError("conflicting account accepted") }
+        catch { precondition(error.localizedDescription.contains("IQ01") && error.localizedDescription.contains("IQ02")) }
+        do { _ = try ExecutionAccountStore.encode([a,conflict]); fatalError("conflicting restore accepted") }
+        catch { precondition(error.localizedDescription.contains("IBAN")) }
+
+        ExecutionAccountStore.saveEncoded(archiveData)
+        let firstImport = ImportedExecutionAccount(entity: a.entity, iban: "IQ01", branch: "", swift: "TEST")
+        let otherImport = ImportedExecutionAccount(entity: b.entity, iban: "IQ02", branch: "", swift: "")
+        do { _ = try ExecutionAccountStore.merge([firstImport, otherImport]); fatalError("conflicting import accepted") }
+        catch { precondition(UserDefaults.standard.data(forKey: ExecutionAccountStore.storageKey) == archiveData) }
+        let counts = try ExecutionAccountStore.merge([firstImport])
+        let merged = try ExecutionAccountStore.load()
+        precondition(counts.updated == 1 && counts.added == 0 && merged.count == 1 && merged[0].branch == b.branch && merged[0].swift == "TEST")
+        UserDefaults.standard.removeObject(forKey: ExecutionAccountStore.storageKey)
+
         let fields = [AutomaticSearchQuery.Field(label: "name", value: "أَحمد التجريبي"), .init(label: "number", value: "001234"),
                       .init(label: "mother", value: "مريم اختبارية"), .init(label: "amount", value: "100000.0")]
         precondition(AutomaticSearchQuery("احمد ٠٠١٢٣٤").match(fields) != nil)

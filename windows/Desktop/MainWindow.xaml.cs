@@ -17,14 +17,19 @@ namespace AnbarPayroll.Desktop;
 public partial class MainWindow : Window
 {
     private readonly Store store;
-    private (string? Revision,string Month,Task<SalaryDesktop.Core.SalaryReviewResult> Work)? auditCache;
+    private CancellationTokenSource pageReads=new();
+    private readonly TaskCompletionSource<bool> workspaceReady=new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private bool startupBlocked;
+
+    private (string? Revision,string Month,Task<SalaryDesktop.Core.SalaryReviewResult> Work,CancellationToken Token)? auditCache;
     Task<SalaryDesktop.Core.SalaryReviewResult> Audit(string month)
     {
         var revision=store.Active;
-        if(auditCache is {} hit&&hit.Revision==revision&&hit.Month==month&&!hit.Work.IsFaulted)return hit.Work;
+        var token=pageReads.Token;
+        if(auditCache is {} hit&&hit.Revision==revision&&hit.Month==month&&!hit.Work.IsFaulted&&!hit.Work.IsCanceled&&(hit.Work.IsCompletedSuccessfully||!hit.Token.IsCancellationRequested))return hit.Work;
         var prev=months.FirstOrDefault(m=>m.Key==SalaryDesktop.Core.MonthNames.Previous(month))?.Name??"";
-        var task=Task.Run(()=>SalaryDesktop.Core.SalaryReview.Prepare(store.Snapshot(month,prev),month));
-        auditCache=(revision,month,task);return task;
+        var task=Task.Run(()=>SalaryDesktop.Core.SalaryReview.Prepare(store.Snapshot(token,month,prev),month),token);
+        auditCache=(revision,month,task,token);return task;
     }
     private bool initializing=true,windowBusy;
     readonly MainWindow? reportOwner;
@@ -174,6 +179,8 @@ public partial class MainWindow : Window
         activityResultTimer.Tick+=HideActivityResult;
         Closed+=(_,_)=>{
             activityResultTimer.Stop();
+            pageReads.Cancel();
+            pageReads.Dispose();
             if(reportOwner==null)return;
             page=string.Empty;
             debounce.Stop();
@@ -184,6 +191,7 @@ public partial class MainWindow : Window
         SizeChanged+=(_,_)=>AdaptNavigation();
         debounce.Tick+=async (_,_)=>{debounce.Stop();await LoadGrid();};
         PreviewKeyDown+=(_,e)=>{
+            if(startupBlocked)return;
             if(e.Key is (Key.K or Key.F) && Keyboard.Modifiers==ModifierKeys.Control){OpenKeyboardSearch();e.Handled=true;}
         };
         KeyDown+=HandleBackKey;
@@ -200,12 +208,48 @@ public partial class MainWindow : Window
                 Guard(()=>ShowPage(reportName!,goingBack:true));
                 return;
             }
-            Guard(()=>{store.UpgradeIndex();Reload();initializing=false;ShowPage("الرئيسية");});
-            if(store.Active is {} revision){
-                try{await Task.Run(()=>store.PreparePersonIndex(revision));}
-                catch(Exception ex){if(store.Active==revision)Status.Text="تعذّر تجهيز فهرس المنتسبين. "+ex.Message;}
-            }
+            await OpenWorkspace();
         }
+    }
+
+    async Task OpenWorkspace()
+    {
+        startupBlocked=true;
+        SidePanel.IsEnabled=false;PeriodTools.IsEnabled=false;
+        CanvasArea.Children.Clear();
+        CanvasArea.Children.Add(new DataLoadingState("جارٍ فتح البيانات وتجهيز الفهرس…"));
+        string? revision;
+        try{
+            revision=await Task.Run(()=>{store.UpgradeIndex();return store.Active;});
+            if(!IsLoaded)return;
+            Reload();initializing=false;startupBlocked=false;
+            SidePanel.IsEnabled=true;PeriodTools.IsEnabled=true;
+            ShowPage("الرئيسية");
+            workspaceReady.TrySetResult(true);
+        }catch(Exception ex){
+            if(!IsLoaded)return;
+            startupBlocked=true;
+            SidePanel.IsEnabled=false;PeriodTools.IsEnabled=false;
+            workspaceReady.TrySetResult(false);
+            CanvasArea.Children.Clear();
+            var recovery=Column();
+            CanvasArea.Children.Add(recovery);
+            recovery.Children.Add(Text("تعذّر فتح البيانات. "+ex.Message,16));
+            recovery.Children.Add(ButtonFor("إعادة المحاولة",async ()=>await OpenWorkspace(),FluentIcons.ArrowSync));
+            recovery.Children.Add(ButtonFor("استعادة نسخة محفوظة",async ()=>{
+                var file=new OpenFileDialog{Filter="نسخة احتياطية (*.zip)|*.zip"};
+                if(file.ShowDialog(this)!=true)return;
+                if(DeskMessage.Show(this,"اعتماد النسخة المختارة لاستعادة بيانات التطبيق؟","استعادة نسخة",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+                CanvasArea.IsEnabled=false;
+                try{await Task.Run(()=>store.RestoreAtStartup(file.FileName));await OpenWorkspace();}
+                catch(Exception error){Error(error);}
+                finally{CanvasArea.IsEnabled=true;}
+            },FluentIcons.FolderOpen));
+            return;
+        }
+        try{
+            if(revision!=null)await Task.Run(()=>store.PreparePersonIndex(revision));
+        }catch(Exception ex){if(IsLoaded)Status.Text="تعذّر تجهيز فهرس البحث. "+ex.Message;}
     }
     void Guard(Action work){try{work();}catch(Exception e){Error(e);}}
     void Error(Exception e){if(reportOwner!=null && !IsLoaded)return;Status.Text="تعذّر إكمال العملية. "+e.Message;DeskMessage.Show(this,e.Message,"قسم الحسابات",MessageBoxButton.OK,MessageBoxImage.Warning);}
@@ -326,6 +370,7 @@ public partial class MainWindow : Window
 
     void ShowPage(string name,Review? review=null,bool goingBack=false)
     {
+        if(startupBlocked)return;
         if(name==VarianceName){OpenExpenseVariance();return;}
         if(name==FundingName){workPageLoad=OpenExpenses();return;}
         if(name is TransfersName or "التحويلات" or "ملفات التحويل")name=CurrentTransfers;
@@ -337,6 +382,7 @@ public partial class MainWindow : Window
         if(name=="الرئيسية")pageHistory.Clear();
         else if(page!=name && !goingBack)pageHistory.Push(page);
         subpageBack=null;UpdateBackButton();
+        pageReads.Cancel();pageReads.Dispose();pageReads=new();
         query?.Cancel();generation++;debounce.Stop();page=name;
         SetSectionTitle(name switch{AgencyPage when reportOwner!=null && Title is (AgencyPage or EmployeePage or HistoryPage)=>Title,AgencyPage=>DeductionsName,CurrentTransfers or DeferredTransfers=>TransfersName,DirectoryName=>DirectoryTitle,_=>name});CanvasArea.Children.Clear();grid=null;
         bool fitViewport=name is "الرئيسية" or "الإعدادات" or AgencyPage;
@@ -603,6 +649,7 @@ public partial class MainWindow : Window
     static string BankDate(JsonElement e,string key)=>new DateTimeOffset(2001,1,1,0,0,0,TimeSpan.Zero).AddSeconds(e.GetProperty(key).GetDouble()).ToOffset(TimeSpan.FromHours(3)).ToString("yyyy/MM/dd");
     public async Task Capture(string directory)
     {
+        if(!await workspaceReady.Task)throw new IOException("تعذّر فتح مساحة العمل.");
         Directory.CreateDirectory(directory);
         var sample=store.Find(new()).First();
         static Rect ScreenBounds(FrameworkElement item)=>new(item.PointToScreen(new Point()),

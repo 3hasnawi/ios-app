@@ -21,6 +21,7 @@ struct DatabaseLaunchView: View {
             } else if let container = health.replacement ?? container {
                 RootView().modelContainer(container).id(ObjectIdentifier(container))
                     .modifier(BackupShortcutPresenter())
+                    .task { await SharedModel.cleanInactiveDriveStores() }
             } else if let error {
                 ContentUnavailableView {
                     Label("تعذّر فتح البيانات", systemImage: "externaldrive.badge.exclamationmark")

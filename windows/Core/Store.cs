@@ -21,11 +21,17 @@ public sealed partial class Store(string root)
     public const string BackupName="نسخة الرواتب.zip";
     public string Archive=>Path.Combine(Active??throw new InvalidOperationException("اختر نسخة أولاً."),BackupName);
     public void Import(string source,IProgress<string>? progress=null,CancellationToken token=default) => Install(source,progress,token, false,null,imported:true);
-    private string Install(string source,IProgress<string>? progress,CancellationToken token,bool checkRevision,string? expected,bool restoring=false,WorkspaceValidation? verified=null,bool imported=false,Action<string>? changeSupportingFiles=null,BackupReader.RetainedIndex? retainedIndex=null)
+    public void RestoreAtStartup(string source)=>Install(source,null,default,false,null,imported:true,startupRecovery:true);
+    private string Install(string source,IProgress<string>? progress,CancellationToken token,bool checkRevision,string? expected,bool restoring=false,WorkspaceValidation? verified=null,bool imported=false,Action<string>? changeSupportingFiles=null,BackupReader.RetainedIndex? retainedIndex=null,bool startupRecovery=false)
     {
         Directory.CreateDirectory(Root);
         using var lease=new FileStream(Path.Combine(Root,"import.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
-        if(checkRevision && Active!=expected)throw new InvalidOperationException("تغيرت النسخة. أعد فتح البيانات قبل الحفظ.");
+        string? previous;
+        bool unresolved=false;
+        try{previous=Active;}
+        catch(InvalidDataException) when(startupRecovery){previous=null;unresolved=true;}
+        if(startupRecovery && previous!=null && !File.Exists(Path.Combine(previous,BackupName)))unresolved=true;
+        if(checkRevision && previous!=expected)throw new InvalidOperationException("تغيرت النسخة. أعد فتح البيانات قبل الحفظ.");
         var id=Guid.NewGuid().ToString("N");
         string stage=Path.Combine(Root,id),next=Path.Combine(Root,"current."+id);
         Directory.CreateDirectory(stage);
@@ -58,24 +64,30 @@ public sealed partial class Store(string root)
             }else{
                 using var db=Connect(stage,false);
                 if(retainedIndex!=null){
-                    using var previous=Connect(expected!);
-                    using var schema=previous.CreateCommand();
+                    using var previousIndex=Connect(expected!);
+                    using var schema=previousIndex.CreateCommand();
                     schema.CommandText="PRAGMA user_version";
-                    if(Convert.ToInt32(schema.ExecuteScalar())==PersonIndexWriter.Version)previous.BackupDatabase(db);
+                    if(Convert.ToInt32(schema.ExecuteScalar())==PersonIndexWriter.Version)previousIndex.BackupDatabase(db);
                     else retainedIndex=null;
                 }
                 BackupReader.Index(zip,db,progress,token,localLedger:!imported && !restoring,retained:retainedIndex);
             }
             File.WriteAllText(Path.Combine(stage,"archive.sha256"),digest);
-            if((restoring || !checkRevision) && Active is {} before)CheckRestoredTransfers(Path.Combine(before,BackupName),zip);
+            if((restoring || !checkRevision) && !unresolved && previous is {} before)CheckRestoredTransfers(Path.Combine(before,BackupName),zip);
             token.ThrowIfCancellationRequested();
-            MigrateDevicePreferences();
+            if(!unresolved)MigrateDevicePreferences();
             var receipt=Path.Combine(stage,BackupDetails.ImportReceipt);
             if(imported || restoring)
                 File.WriteAllText(receipt,JsonSerializer.Serialize(DateTimeOffset.UtcNow));
-            else if(Active is {} prior && File.Exists(Path.Combine(prior,BackupDetails.ImportReceipt)))
+            else if(previous is {} prior && File.Exists(Path.Combine(prior,BackupDetails.ImportReceipt)))
                 File.Copy(Path.Combine(prior,BackupDetails.ImportReceipt),receipt);
             File.WriteAllText(next,id);
+            if(unresolved){
+                // Preserve the original revisions for recovery even after subsequent saves.
+                foreach(var dir in Directory.EnumerateDirectories(Root))
+                    if(dir!=stage && Guid.TryParseExact(Path.GetFileName(dir),"N",out _))
+                        File.WriteAllText(Path.Combine(dir,"preserve-for-recovery"),"");
+            }
             File.Move(next,Pointer,true);
             committed=true;
         } finally {
@@ -84,7 +96,7 @@ public sealed partial class Store(string root)
         }
         // Only managed snapshots are collected, and only after the new one is usable.
         foreach(var dir in Directory.EnumerateDirectories(Root))
-            if(dir!=stage && Guid.TryParseExact(Path.GetFileName(dir),"N",out _))
+            if(dir!=stage && Guid.TryParseExact(Path.GetFileName(dir),"N",out _) && !File.Exists(Path.Combine(dir,"preserve-for-recovery")))
                 try{Directory.Delete(dir,true);}catch(IOException){}catch(UnauthorizedAccessException){}
         return stage;
     }
@@ -242,9 +254,9 @@ public sealed partial class Store(string root)
     }
     public void UpgradeIndex()
     {
-        if(Active==null)return;
-        using(var db=Open()){using var cmd=db.CreateCommand();cmd.CommandText="PRAGMA user_version";if(Convert.ToInt32(cmd.ExecuteScalar())>=2&&File.Exists(Path.Combine(Active!,"archive.sha256")))return;}
-        Install(Archive,null,default,false,null);
+        if(Active is not {} revision)return;
+        using(var db=Connect(revision)){using var cmd=db.CreateCommand();cmd.CommandText="PRAGMA user_version";if(Convert.ToInt32(cmd.ExecuteScalar())>=2&&File.Exists(Path.Combine(revision,"archive.sha256")))return;}
+        Install(Path.Combine(revision,BackupName),null,default,true,revision);
     }
     public record SearchResult(string Name,bool Payroll,bool Deductions,bool Staff,bool Trust,bool Leave=false)
     {

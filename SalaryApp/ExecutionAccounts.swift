@@ -39,7 +39,7 @@ nonisolated enum ExecutionAccountStore {
 
     static func decode(_ data: Data) throws -> [SavedExecutionAccount] {
         if data.isEmpty { return [] }
-        return try JSONDecoder().decode([SavedExecutionAccount].self, from: data)
+        return try reconciled(JSONDecoder().decode([SavedExecutionAccount].self, from: data))
     }
 
     static func load() throws -> [SavedExecutionAccount] {
@@ -47,7 +47,39 @@ nonisolated enum ExecutionAccountStore {
     }
 
     static func encode(_ rows: [SavedExecutionAccount]) throws -> Data {
-        try JSONEncoder().encode(rows)
+        try JSONEncoder().encode(reconciled(rows))
+    }
+
+    /// Preserve complementary details in older directories and surface incompatible accounts before saving.
+    private static func reconciled(_ rows: [SavedExecutionAccount]) throws -> [SavedExecutionAccount] {
+        var result: [SavedExecutionAccount] = []
+        var positions: [String: Int] = [:]
+        for row in rows {
+            guard let index = positions[row.key] else {
+                positions[row.key] = result.count
+                result.append(row)
+                continue
+            }
+            let prior = result[index]
+            func combined(_ a: String, _ b: String, field: String, bankCode: Bool = true) throws -> String {
+                if a.isEmpty { return b }
+                if b.isEmpty { return a }
+                func key(_ value: String) -> String {
+                    bankCode ? ArabicText.latinDigits(value).uppercased().filter { !$0.isWhitespace && $0 != "-" } : ArabicText.normalize(value)
+                }
+                guard key(a) == key(b) else {
+                    throw NSError(domain: "ExecutionAccountStore", code: 1, userInfo: [NSLocalizedDescriptionKey:
+                        "تعارض في " + field + " بين «" + prior.entity + "» (" + a + ") و«" + row.entity + "» (" + b + "). راجع الحسابين في المصدر ثم أعد المحاولة."])
+                }
+                return a
+            }
+            let local = try combined(prior.localAccount ?? "", row.localAccount ?? "", field: "رقم الحساب")
+            result[index] = try SavedExecutionAccount(entity: prior.entity,
+                iban: combined(prior.iban, row.iban, field: "IBAN"),
+                branch: combined(prior.branch, row.branch, field: "الفرع", bankCode: false),
+                swift: combined(prior.swift, row.swift, field: "SWIFT"), localAccount: local.isEmpty ? nil : local)
+        }
+        return result
     }
 
     static func saveEncoded(_ data: Data) {
@@ -58,8 +90,11 @@ nonisolated enum ExecutionAccountStore {
         var saved = try load()
         var positions = Dictionary(uniqueKeysWithValues: saved.enumerated().map { ($0.element.key, $0.offset) })
         var added = 0, updated = 0
-        for row in rows {
-            let key = ArabicText.normalize(row.entity)
+        let incoming = try reconciled(rows.map {
+            SavedExecutionAccount(entity: $0.entity, iban: $0.iban, branch: $0.branch, swift: $0.swift, localAccount: $0.localAccount)
+        })
+        for row in incoming {
+            let key = row.key
             if let index = positions[key] {
                 let previous = saved[index]
                 let next = SavedExecutionAccount(entity: row.entity, iban: row.iban.isEmpty ? previous.iban : row.iban,
@@ -87,12 +122,7 @@ struct ExecutionAccountsView: View {
     @State private var search = ""
     @State private var adding = false
 
-    private var accounts: [SavedExecutionAccount] {
-        ((try? ExecutionAccountStore.decode(accountData)) ?? [])
-            .sorted { $0.entity.localizedStandardCompare($1.entity) == .orderedAscending }
-    }
-
-    private var filtered: [SavedExecutionAccount] {
+    private func filteredAccounts(_ accounts: [SavedExecutionAccount]) -> [SavedExecutionAccount] {
         let query = ArabicText.normalize(ArabicText.cleanQuery(search))
         guard !query.isEmpty else { return accounts }
         return accounts.filter { ArabicText.normalize($0.entity).contains(query)
@@ -101,9 +131,14 @@ struct ExecutionAccountsView: View {
     }
 
     var body: some View {
+        let directory = Result { try ExecutionAccountStore.decode(accountData).sorted { $0.entity.localizedStandardCompare($1.entity) == .orderedAscending } }
+        let accounts = (try? directory.get()) ?? []
+        let filtered = filteredAccounts(accounts)
         List {
             Section {
-                if accounts.isEmpty {
+                if case let .failure(error) = directory {
+                    Text(error.localizedDescription).foregroundStyle(.red)
+                } else if accounts.isEmpty {
                     ContentUnavailableView(tr("لم تُستورد حسابات بعد", "No accounts imported"), systemImage: "building.columns",
                                            description: Text(tr("أضف حساباً أو استورد ملف IBAN من الإعدادات.", "Add an account or import an IBAN file from Settings.")))
                 } else if filtered.isEmpty {

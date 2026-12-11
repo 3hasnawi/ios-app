@@ -27,9 +27,9 @@ public sealed partial class Store
             settings[A.SalaryTrust.SettingsKey]=trust;
         return settings;
     }
-    static void Records(ZipArchive? archive,string name,Action<JsonElement> handle)
+    static void Records(ZipArchive? archive,string name,Action<JsonElement> handle,CancellationToken token=default)
     {
-        if(archive?.GetEntry(name) is {} entry)BackupReader.Lines(entry,handle,default);
+        if(archive?.GetEntry(name) is {} entry)BackupReader.Lines(entry,handle,token);
     }
     static A.Employee Expanded(JsonElement row,IReadOnlyList<byte[]> headers)
     {
@@ -48,6 +48,7 @@ public sealed partial class Store
         Bytes(row.Items);Bytes(row.Details);Bytes(row.RawColumns);
     }
     public A.BackupSnapshot Snapshot(params string[] periods)=>ReadSnapshot(periods,null);
+    public A.BackupSnapshot Snapshot(CancellationToken token,params string[] periods)=>ReadSnapshot(periods,null,token:token);
     public static A.BackupSnapshot CustomBookData(A.BackupSnapshot source,string month,string amountSource)
     {
         if(amountSource=="execution"){
@@ -77,19 +78,20 @@ public sealed partial class Store
         return list;
     }
     public A.BackupSnapshot PersonSnapshot(string name)=>ReadSnapshot([],A.PersonProfiles.Key(name));
-    A.BackupSnapshot ReadSnapshot(string[] periods,string? person,string? path=null)
+    A.BackupSnapshot ReadSnapshot(string[] periods,string? person,string? path=null,CancellationToken token=default)
     {
+        token.ThrowIfCancellationRequested();
         var file=path??Archive;using var zip=ZipFile.OpenRead(file);
         var manifest=ReadJson<JsonObject>(zip,"manifest.json")!;
         var emps=new List<A.Employee>();var deductions=new List<A.Deduction>();var accounts=new List<A.ExecutionAccount>();var months=new List<A.PayrollMonth>();
         bool Selected(JsonElement row)=>person!=null?A.PersonProfiles.Key(row.GetProperty("name").GetString()??"")==person:periods.Contains(row.GetProperty("month").GetString(),StringComparer.Ordinal);
         if(periods.Length>0||person!=null){
             var schemas=ReadJson<byte[][]>(zip,"payroll-headers.json")??[];
-            Records(zip,"employees.jsonl",r=>{if(Selected(r))emps.Add(Expanded(r,schemas));});
+            Records(zip,"employees.jsonl",r=>{if(Selected(r))emps.Add(Expanded(r,schemas));},token);
         }
-        if(periods.Length>0||person!=null)Records(zip,"deductions.jsonl",r=>{if(Selected(r))deductions.Add(r.Deserialize<A.Deduction>(IosJson)!);});
-        Records(zip,"accounts.jsonl",r=>accounts.Add(r.Deserialize<A.ExecutionAccount>(IosJson)!));
-        Records(zip,"months.jsonl",r=>months.Add(r.Deserialize<A.PayrollMonth>(IosJson)!));
+        if(periods.Length>0||person!=null)Records(zip,"deductions.jsonl",r=>{if(Selected(r))deductions.Add(r.Deserialize<A.Deduction>(IosJson)!);},token);
+        Records(zip,"accounts.jsonl",r=>accounts.Add(r.Deserialize<A.ExecutionAccount>(IosJson)!),token);
+        Records(zip,"months.jsonl",r=>months.Add(r.Deserialize<A.PayrollMonth>(IosJson)!),token);
         return new(file,File.ReadAllText(Path.Combine(Path.GetDirectoryName(file)!,"archive.sha256")),manifest["version"]!.GetValue<int>(),months,emps,deductions,
             manifest["staff"]!.GetValue<int>(),accounts,ReadJson<List<A.ArchiveBook>>(zip,"books/index.json")??[],ReadLedgerSettings(zip,(int)manifest["version"]!));
     }

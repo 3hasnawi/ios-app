@@ -179,6 +179,27 @@ static class AccountingTests
     }
 
     public static void Run(string dir, Action<bool,string> check){
+        var startupStore=new Store(Path.Combine(dir,"startup-recovery"));
+        var validBackup=Path.Combine(dir,"valid.zip");
+        startupStore.Import(validBackup);
+        var oldArchive=startupStore.Archive;
+        var pointer=Path.Combine(startupStore.Root,"current");
+        File.WriteAllText(pointer,"incomplete");
+        try{startupStore.RestoreAtStartup(Path.Combine(dir,"damaged.zip"));throw new Exception("accepted damaged recovery");}
+        catch(InvalidDataException){check(File.ReadAllText(pointer)=="incomplete" && File.Exists(oldArchive),"failed startup recovery preserves the previous pointer and files");}
+        startupStore.RestoreAtStartup(validBackup);
+        startupStore.UpgradeIndex();
+        check(startupStore.Months().Count>0 && startupStore.Archive!=oldArchive && File.Exists(oldArchive),"valid backup recovers an unreadable pointer and preserves original data");
+        var recoveredRevision=startupStore.Active!;
+        File.Delete(Path.Combine(recoveredRevision,"archive.sha256"));
+        startupStore.UpgradeIndex();
+        check(startupStore.Active!=recoveredRevision && startupStore.Months().Count==4 && File.Exists(oldArchive),
+            "index upgrade retains all periods and preserves the original recovery archive");
+        using(var obsoleteRead=new CancellationTokenSource()){
+            obsoleteRead.Cancel();
+            try{startupStore.Snapshot(obsoleteRead.Token,"month");throw new Exception("obsolete read completed");}
+            catch(OperationCanceledException){check(startupStore.Snapshot().Months.Count>0,"obsolete read stops and a new snapshot still opens");}
+        }
         ContractGuaranteeChecks.Run();
         AccountZeroChecks.Run(dir,check);
         {
