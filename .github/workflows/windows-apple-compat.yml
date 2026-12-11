@@ -41,7 +41,20 @@ jobs:
       - name: Check print preview shortcuts and render a fictional payslip
         id: documents
         if: ${{ !cancelled() && inputs.backup_exchange_only != true }}
-        run: dotnet run --project windows/DocumentChecks -- "$env:RUNNER_TEMP/refund-pdfs"
+        shell: pwsh
+        run: |
+          dotnet build windows/DocumentChecks
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $started = Get-Date
+          & windows/DocumentChecks/bin/Debug/net10.0-windows10.0.22000.0/DocumentChecks.exe "$env:RUNNER_TEMP/refund-pdfs"
+          $code = $LASTEXITCODE
+          if ($code) {
+            Write-Host "DocumentChecks exited with $code"
+            Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=$started} -ErrorAction SilentlyContinue |
+              Where-Object { $_.Message -match 'DocumentChecks' } |
+              Select-Object -First 4 -ExpandProperty Message | Out-Host
+          }
+          exit $code
       - name: Keep the rendered Windows payslip
         if: ${{ !cancelled() && inputs.backup_exchange_only != true }}
         uses: actions/upload-artifact@v4

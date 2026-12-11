@@ -155,7 +155,7 @@ internal static class InterfaceChecks
                 WaitUntil(()=>Retry()!=null);
                 Require(System.IO.File.ReadAllText(pointer)=="invalid-revision" && !main.SidePanel.IsEnabled,"Startup failure changed the pointer or enabled navigation");
                 System.IO.File.Delete(pointer);
-                Retry()!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                app.Dispatcher.InvokeAsync(()=>Retry()!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
                 WaitUntil(()=>main.SidePanel.IsEnabled && Retry()==null);
                 Console.WriteLine("PASS Windows startup shows recovery controls and reopens the workspace on retry");
             } finally { main.Close(); }
