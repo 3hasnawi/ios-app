@@ -73,6 +73,8 @@ internal static class DeskPalette
         Set("DeskAccentInk", "#346574", "#A5BDD8", SystemColors.HotTrackBrush);
         Set("DeskHover", "#DAE2E7", "#343A40", SystemColors.HighlightBrush);
         Set("DeskBackdrop", "#30262D33", "#740A0C0E", Brushes.Transparent);
+        Set("DeskLoadingArc", "#49676C", "#EEF0F2", SystemColors.WindowTextBrush);
+        Set("DeskLoadingTrack", "#C9D0D5", "#32373C", SystemColors.WindowBrush);
         Set("DeskLine", "#C9D0D5", "#32373C", SystemColors.WindowTextBrush);
         Set("DeskMonthFill", "#F0F2F3", "#303438", SystemColors.WindowBrush);
         Brush Rim(string navy, string teal, Brush accessible)
