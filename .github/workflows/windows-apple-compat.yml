@@ -56,23 +56,6 @@ jobs:
               Select-Object -First 4 -ExpandProperty Message | Out-Host
           }
           exit $code
-      - name: Identify the native failing module if the document process crashes
-        if: failure() && steps.documents.outcome == 'failure'
-        timeout-minutes: 6
-        shell: pwsh
-        run: |
-          $debugger = Get-Item "${env:ProgramFiles(x86)}/Windows Kits/10/Debuggers/x64/cdb.exe" -ErrorAction SilentlyContinue
-          if (!$debugger) {
-            [xml]$installer = (Invoke-WebRequest 'https://aka.ms/windbg/download').Content
-            $folder = "$env:RUNNER_TEMP/windbg-tools"
-            New-Item -Path $folder -ItemType Directory -Force | Out-Null
-            curl.exe -fsSL $installer.AppInstaller.MainBundle.Uri -o "$folder/bundle.zip"
-            tar -xf "$folder/bundle.zip" -C $folder
-            $package = Get-ChildItem $folder -Filter '*x64*.msix' | Sort-Object Length -Descending | Select-Object -First 1
-            tar -xf $package.FullName -C $folder
-            $debugger = Get-ChildItem $folder -Recurse -Filter cdb.exe | Where-Object { $_.FullName.Contains('amd64') -or $_.FullName.Contains('x64') } | Select-Object -First 1
-          }
-          & $debugger.FullName -y "srv*$env:RUNNER_TEMP/symbols*https://msdl.microsoft.com/download/symbols" -c 'sxe -c ".echo Native invalid parameter; kv; q" 0xc000000d; g' windows/DocumentChecks/bin/Debug/net10.0-windows10.0.22000.0/DocumentChecks.exe "$env:RUNNER_TEMP/refund-pdfs-debug"
       - name: Keep the rendered Windows payslip
         if: ${{ !cancelled() && inputs.backup_exchange_only != true }}
         uses: actions/upload-artifact@v4

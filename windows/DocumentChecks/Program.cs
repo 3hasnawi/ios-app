@@ -29,15 +29,14 @@ internal static class Program
     static void RunDocumentChecks(string folder){
         InterfaceChecks.Run();
         Directory.CreateDirectory(folder);
-        // WinRT renders the scanned page on a worker thread, just as in the archive.
+        // Exercise the same CPU raster and OCR paths as the archive.
         Task.Run(async ()=>{
             using var index=new ArchivePageIndex(Path.Combine(folder,"page-search"));
             var id=Guid.NewGuid();
             var book=new AnbarPayroll.ArchivedBook(id,"Scan 001","2026","",2);
             var bytes=File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,"mixed.pdf"));
-            using(var stream=new MemoryStream(bytes,false).AsRandomAccessStream()){
-                var rendered=await Windows.Data.Pdf.PdfDocument.LoadFromStreamAsync(stream);
-                var png=await ArchivePageReader.RenderPage(rendered,1,default);
+            using(var rendered=new ArchiveRasterDocument(bytes)){
+                var png=rendered.Render(1,default);
                 using var reader=new ArchivePageReader();
                 using var bitmap=SKBitmap.Decode(png);
                 var region=new Tesseract.Rect(214*bitmap.Width/595,131*bitmap.Height/842,

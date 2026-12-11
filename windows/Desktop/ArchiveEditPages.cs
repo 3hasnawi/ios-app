@@ -6,7 +6,6 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
-using PdfRaster=Windows.Data.Pdf.PdfDocument;
 
 namespace AnbarPayroll.Desktop;
 
@@ -76,11 +75,10 @@ public partial class MainWindow
             }
             Renumber();
             try{
-                using var stream=new MemoryStream(pdf,false).AsRandomAccessStream();
-                var document=await PdfRaster.LoadFromStreamAsync(stream);
+                using var document=await Task.Run(()=>new ArchiveRasterDocument(pdf),token);
                 for(int i=0;i<images.Count;i++){
                     token.ThrowIfCancellationRequested();
-                    var png=await ArchivePageReader.RenderPage(document,i,token,180);
+                    var png=await Task.Run(()=>document.Render(i,token,180),token);
                     using var imageStream=new MemoryStream(png,false);
                     var bitmap=BitmapFrame.Create(imageStream,BitmapCreateOptions.None,BitmapCacheOption.OnLoad);
                     bitmap.Freeze();images[i].Source=bitmap;

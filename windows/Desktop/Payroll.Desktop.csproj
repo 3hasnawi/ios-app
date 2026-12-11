@@ -20,6 +20,7 @@
   <ItemGroup>
     <Compile Remove="OneDriveTrialWindow.cs" />
     <Content Include="../../shared/archive-ocr/tessdata/*" Link="tessdata/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <PackageReference Include="bblanchon.PDFium.Win32" Version="161.0.8206" />
     <PackageReference Include="Tesseract" Version="5.2.0" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3650.58" />
     <PackageReference Include="Microsoft.Identity.Client" Version="4.92.0" />

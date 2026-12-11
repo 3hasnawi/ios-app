@@ -78,7 +78,7 @@ internal sealed class ArchivePageIndex : IDisposable
         using(var cached=Command("SELECT digest FROM books WHERE id=$id",("$id",id))){
             if(Equals(cached.ExecuteScalar(),digest))return digest;
         }
-        var pages=await reader.Read(bytes,book.Pages,token,progress);
+        var pages=await Task.Run(()=>reader.Read(bytes,book.Pages,token,progress),token);
         token.ThrowIfCancellationRequested();
         Execute("BEGIN IMMEDIATE");
         try{
