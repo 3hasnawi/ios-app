@@ -16,8 +16,19 @@ internal static class Program
         if(args is ["--wifi-pairing",var fixture]){ FlyoutGallery.CheckQuickPairing(fixture); return; }
         if(args is ["--flyouts"]){ FlyoutChecks.Run(); return; }
         if(args is ["--sf-arabic"]){ SfArabicChecks.Run(); return; }
+        try { RunDocumentChecks(args.Single()); }
+        finally {
+            if (Application.Current is {} app && !app.Dispatcher.HasShutdownStarted) {
+                // The test creates real WPF windows. Give their dispatcher the same shutdown cycle as the application.
+                app.Dispatcher.InvokeAsync(()=>app.Shutdown());
+                app.Run();
+            }
+        }
+    }
+
+    static void RunDocumentChecks(string folder){
         InterfaceChecks.Run();
-        var folder=args.Single();Directory.CreateDirectory(folder);
+        Directory.CreateDirectory(folder);
         // WinRT renders the scanned page on a worker thread, just as in the archive.
         Task.Run(async ()=>{
             using var index=new ArchivePageIndex(Path.Combine(folder,"page-search"));

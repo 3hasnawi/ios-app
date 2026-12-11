@@ -50,6 +50,7 @@ jobs:
           $code = $LASTEXITCODE
           if ($code) {
             Write-Host "DocumentChecks exited with $code"
+            Start-Sleep -Seconds 5
             Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=$started} -ErrorAction SilentlyContinue |
               Where-Object { $_.Message -match 'DocumentChecks' } |
               Select-Object -First 4 -ExpandProperty Message | Out-Host
