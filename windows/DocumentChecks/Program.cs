@@ -36,6 +36,10 @@ internal static class Program
             var book=new AnbarPayroll.ArchivedBook(id,"Scan 001","2026","",2);
             var bytes=File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,"mixed.pdf"));
             using(var rendered=new ArchiveRasterDocument(bytes)){
+                using var thumbnail=SKBitmap.Decode(rendered.Render(1,default,180));
+                Check(thumbnail.Width==127 && thumbnail.Height==180,"archive thumbnail preserves page proportions");
+                try{rendered.Render(1,new CancellationToken(true));throw new InvalidOperationException("cancelled render completed");}
+                catch(OperationCanceledException){}
                 var png=rendered.Render(1,default);
                 using var reader=new ArchivePageReader();
                 using var bitmap=SKBitmap.Decode(png);
