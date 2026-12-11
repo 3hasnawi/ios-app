@@ -23,6 +23,12 @@ public class ActionWindow : Window
         Background = Brushes.Transparent;
         SetResourceReference(StyleProperty, "DeskBaseWindow");
         SetResourceReference(TemplateProperty, "DeskFlyoutTemplate");
+        IsVisibleChanged += (_, _) => {
+            if (!IsVisible || Owner == null || !InterfaceMotion.Enabled) return;
+            ApplyTemplate();
+            if (Template?.FindName("FlyoutEdge", this) is FlyoutSurface surface)
+                InterfaceMotion.OpenFlyout(surface);
+        };
     }
 
     protected override void OnSourceInitialized(EventArgs e)

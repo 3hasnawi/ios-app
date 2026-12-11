@@ -29,6 +29,27 @@ public static class InterfaceMotion
 
     internal static void Reveal(UIElement element) => Transition(element, .86, 1, 120);
 
+    internal static void OpenFlyout(FlyoutSurface surface)
+    {
+        var duration = TimeSpan.FromMilliseconds(160);
+        var curve = new KeySpline(.18, .76, .24, 1);
+        DoubleAnimationUsingKeyFrames Enter(double from)
+        {
+            var animation = new DoubleAnimationUsingKeyFrames { Duration = duration, FillBehavior = FillBehavior.Stop };
+            animation.KeyFrames.Add(new DiscreteDoubleKeyFrame(from, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+            animation.KeyFrames.Add(new SplineDoubleKeyFrame(1, KeyTime.FromTimeSpan(duration), curve));
+            return animation;
+        }
+
+        var scale = new ScaleTransform();
+        surface.RenderTransformOrigin = new Point(.5, .5);
+        surface.RenderTransform = scale;
+        var grow = Enter(.94);
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
+        surface.BeginAnimation(UIElement.OpacityProperty, Enter(.12));
+    }
+
     internal static void RevealSectionTitle(TextBlock title)
     {
         if (!Enabled) {
@@ -78,7 +99,7 @@ public static class InterfaceMotion
             if (!ReferenceEquals(sender, args.OriginalSource)) return;
             var window = (Window)sender;
             ConfigureFrame(window);
-            if (window.Owner != null && window.Content is UIElement content) Reveal(content);
+            if (window.Owner != null && window is not ActionWindow && window.Content is UIElement content) Reveal(content);
         }));
     }
 
