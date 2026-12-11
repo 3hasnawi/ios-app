@@ -242,6 +242,6 @@ public static class WorkReports
             [2,titles[1],4000,2000,2000,0,(decimal)sums[1]],
             [3,titles[2],"لكل فرد بالعائلة ٣٬٥٠٠",null,null,null,(decimal)sums[2]]];
         return new(A.ReportSheet.HeaderFor(snapshot),[new("استقطاعات القيادة","جدول استقطاعات قيادة شرطة الانبار لشهر ( "+Arabic.Eastern(month)+" )",
-            ["ت","نوع الاستقطاع","ضباط","موظفين","مراتب","عقود","مجموع التسديد الشهري"],rows,6,sums.Sum(),ShowTotal:false,Command:true)]);
+            ["ت","نوع الاستقطاع","ضباط","موظفين","مراتب","عقود","مجموع التسديد الشهري"],rows,6,sums.Sum(),ShowTotal:false,Command:true){CompactWidths=[6,40,12,12,12,12,24]}]);
     }
 }

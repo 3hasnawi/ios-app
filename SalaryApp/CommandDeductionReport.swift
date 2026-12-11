@@ -71,14 +71,19 @@ struct CommandDeductionReportView: View {
 extension CommandDeductionPDF {
     static func sheet(month: String, amounts: [CommandDeduction: Int64]) -> ReportSheet {
         let kinds = CommandDeduction.allCases
+        let widths: [Double] = [6, 40, 12, 12, 12, 12, 24]
         let columns = headers.enumerated().map { i, title in
-            ReportSheet.Column(title: title, width: i == 1 ? 42 : 20, kind: i == 0 ? .serial : .text)
+            ReportSheet.Column(title: title, width: widths[i], kind: i == 0 ? .serial : .text)
         }
         let rows = kinds.map { kind in
             ["", kind.title, kind == .health ? "لكل فرد بالعائلة " + String(Int(HealthCareReport.perMember)) : "", "", "", "", ""]
         }
-        var sheet = ReportSheet(header: ReportSheet.defaultHeader, title: "كشف استقطاعات القيادة · " + month,
-                                columns: columns, rows: rows, amounts: Array(repeating: 0, count: kinds.count), showTotal: false)
+        var sheet = ReportSheet(header: ReportSheet.defaultHeader + " / قسم الحسابات", title: "كشف استقطاعات القيادة · " + month,
+                                columns: columns, rows: rows, amounts: Array(repeating: 0, count: kinds.count), showTotal: false, auditLayout: true)
+        if let health = kinds.firstIndex(of: .health) {
+            let row = health + 4
+            sheet.workbookMergedRanges = ["C\(row):F\(row)"]
+        }
         for index in 0..<4 {
             sheet.workbookNumbers[index + 2] = kinds.map { $0 == .health ? nil : Double(rates($0)[index]) }
         }

@@ -38,6 +38,7 @@ nonisolated struct ReportSheet: Sendable {
     var contractRoster = false
     var contractStatistics = false
     var comparisonYears:[Int] = []
+    var workbookMergedRanges: [String] = []
     var total: Double { amounts.reduce(0, +) }
     var amountColumn: Int { columns.firstIndex { $0.kind == .amount } ?? 0 }
     /// A4 بالعرض إذا كان مجموع عرض الأعمدة أكبر مما تتسعه الصفحة بالطول.
@@ -67,7 +68,7 @@ nonisolated struct ReportSheet: Sendable {
             let width = min(48, max(Double(column.title.count) + 2, Double(longest) * factor + padding, column.kind == .serial ? 5 : 8))
             return Column(title: column.title, width: width.rounded(deductionList ? .up : .toNearestOrAwayFromZero), kind: column.kind)
         }
-        return ReportSheet(header: header, title: title, columns: fittedColumns, rows: rows, amounts: amounts, showTotal: showTotal, entityDeduction: entityDeduction, fitMonthlyTrustRows: fitMonthlyTrustRows, auditLayout: auditLayout, deductionList: deductionList, highlightLastRow: highlightLastRow, executionHeading: executionHeading, workbookNumbers: workbookNumbers, wholeDinarWorkbookNumbers: wholeDinarWorkbookNumbers, contractRoster: contractRoster, contractStatistics: contractStatistics, comparisonYears: comparisonYears)
+        return ReportSheet(header: header, title: title, columns: fittedColumns, rows: rows, amounts: amounts, showTotal: showTotal, entityDeduction: entityDeduction, fitMonthlyTrustRows: fitMonthlyTrustRows, auditLayout: auditLayout, deductionList: deductionList, highlightLastRow: highlightLastRow, executionHeading: executionHeading, workbookNumbers: workbookNumbers, wholeDinarWorkbookNumbers: wholeDinarWorkbookNumbers, contractRoster: contractRoster, contractStatistics: contractStatistics, comparisonYears: comparisonYears, workbookMergedRanges: workbookMergedRanges)
     }
 
     /// "ايلول 2026" ← "ايلول ٢٠٢٦" كما في النموذج.
@@ -339,7 +340,7 @@ nonisolated enum XLSXWriter {
         let compactGrid = execution != nil || sheet.auditLayout
         let summary = execution != nil && sheet.columns.count == 4
         let columns = workbookColumns(sheet)
-        var merges = ["A1:\(last)1"]
+        var merges = ["A1:\(last)1"] + sheet.workbookMergedRanges
         let organization = execution == nil ? sheet.header : "قيادة شرطة محافظة الانبار / قسم الحسابات"
         var rows = "<row r=\"1\" ht=\"\(execution == nil ? 24 : 15)\" customHeight=\"1\">" + textCell("A1", organization, style: !compactGrid ? 1 : ExecutionStyle.organization.rawValue) + "</row>"
         if let heading = execution {

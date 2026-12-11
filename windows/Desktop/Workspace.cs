@@ -403,7 +403,7 @@ public partial class MainWindow
             var tabs=new TabControl();
             foreach(var sheet in report.Sheets){
                 var visible=contracts && link?.Record?.Entries.Count is not >0 ? sheet.Columns.Take(6) : sheet.Columns;
-                var columns=visible.Select((name,i)=>(name,"["+i+"]",contracts ? sheet.CompactWidths![i] : i==1?2.1:1)).ToArray();
+                var columns=visible.Select((name,i)=>(name,"["+i+"]",sheet.CompactWidths![i])).ToArray();
                 var table=GridViewWithAmounts(contracts ? Enumerable.Range(3,columns.Length-3).ToArray() : [sheet.AmountColumn], columns);
                 var rows=sheet.Rows.AsEnumerable();
                 if(contracts)rows=rows.Where(row=>row[0]!=null);

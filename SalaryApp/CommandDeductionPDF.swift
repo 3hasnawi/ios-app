@@ -14,8 +14,16 @@ nonisolated enum CommandDeductionPDF {
     static func render(month: String, amounts: [CommandDeduction: Int64], in context: UIGraphicsPDFRendererContext) {
         context.beginPage(withBounds: page, pageInfo: [:])
         let cg = context.cgContext
-        let widths: [CGFloat] = [32, 182.5, 54.5, 54.5, 54, 54.5, 149]
-        let right: CGFloat = 737.4, top: CGFloat = 109.8, height: CGFloat = 17.2
+        let margin: CGFloat = 13 * 72 / 25.4
+        let width = page.width - 2 * margin
+        let right = page.width - margin
+        let top: CGFloat = 12 * 72 / 25.4
+        let rowHeight: CGFloat = 24
+        let widths: [CGFloat] = [6, 40, 12, 12, 12, 12, 24].map { width * $0 / 118 }
+        let ink = UIColor(red: 0.094, green: 0.161, blue: 0.137, alpha: 1)
+        let line = UIColor(red: 0.29, green: 0.384, blue: 0.349, alpha: 1)
+        let heading = UIColor(red: 0.894, green: 0.933, blue: 0.914, alpha: 1)
+        let stripe = UIColor(red: 0.965, green: 0.973, blue: 0.969, alpha: 1)
         let formatter = NumberFormatter()
         formatter.locale = Locale(identifier: "ar_IQ@numbers=arab")
         formatter.numberStyle = .decimal
@@ -23,29 +31,28 @@ nonisolated enum CommandDeductionPDF {
             formatter.string(from: NSNumber(value: value)) ?? ReportSheet.easternDigits(String(value))
         }
         // نقيس عرض الحروف الفعلي حتى تبقى أسماء المديريات الطويلة داخل الخلية.
-        func draw(_ value: String, in rect: CGRect) {
-            var font = ReportFont.bold(14)
-            let width = (value as NSString).size(withAttributes: [.font: font]).width
-            if width > rect.width - 4 { font = ReportFont.bold(14 * (rect.width - 4) / width) }
-            PDFText.draw(value, in: rect.insetBy(dx: 1, dy: 0), font: font)
+        func draw(_ value: String, in rect: CGRect, size: CGFloat = 11.5, align: NSTextAlignment = .center) {
+            let inset = rect.insetBy(dx: 4, dy: 0)
+            let font = ReportFont.bold(size)
+            let measured = (value as NSString).size(withAttributes: [.font: font]).width
+            let fitted = measured > inset.width ? ReportFont.bold(size * inset.width / measured) : font
+            PDFText.draw(value, in: inset, font: fitted, color: ink, align: align)
         }
-        let parts = month.split(separator: " ")
-        let monthLabel: String
-        if parts.count > 1, let year = parts.last, year.count == 4, year.allSatisfy(\.isNumber) {
-            monthLabel = parts.dropLast().joined(separator: " ") + " / " + year
-        } else { monthLabel = month }
-        let width = widths.reduce(0, +)
-        draw("جدول استقطاعات قيادة شرطة الانبار لشهر ( " + ReportSheet.easternDigits(monthLabel) + " )",
-             in: CGRect(x: right - width, y: 73, width: width, height: 20))
+        draw("قيادة شرطة محافظة الانبار / قسم الحسابات", in: CGRect(x: margin, y: top, width: width, height: 18), size: 10, align: .right)
+        cg.setFillColor(line.cgColor)
+        cg.fill(CGRect(x: margin, y: top + 19, width: width, height: 1.5))
+        draw("كشف استقطاعات القيادة", in: CGRect(x: margin + width * 0.38, y: top + 22, width: width * 0.62, height: 34), size: 18, align: .right)
+        draw(ReportSheet.easternDigits(month), in: CGRect(x: margin, y: top + 22, width: width * 0.38, height: 34), size: 10, align: .left)
 
         func cell(_ value: String, row: Int, column: Int, span: Int = 1) {
             let end = column + span
-            let rect = CGRect(x: right - widths.prefix(end).reduce(0, +), y: top + CGFloat(row) * height,
-                              width: widths[column..<end].reduce(0, +), height: height)
-            if row == 0 || column == 0 { cg.setFillColor(UIColor.yellow.cgColor); cg.fill(rect) }
-            cg.setStrokeColor(UIColor.black.cgColor)
+            let rect = CGRect(x: right - widths.prefix(end).reduce(0, +), y: top + 58 + CGFloat(row) * rowHeight,
+                              width: widths[column..<end].reduce(0, +), height: rowHeight)
+            cg.setFillColor((row == 0 ? heading : row.isMultiple(of: 2) ? stripe : UIColor.white).cgColor)
+            cg.fill(rect)
+            cg.setStrokeColor(line.cgColor)
             cg.stroke(rect, width: ReportTableStyle.borderWidth)
-            draw(value, in: rect)
+            draw(value, in: rect, align: row > 0 && column == 1 ? .right : .center)
         }
         for (i, header) in headers.enumerated() { cell(header, row: 0, column: i) }
         for (i, kind) in CommandDeduction.allCases.enumerated() {

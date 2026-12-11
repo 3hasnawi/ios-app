@@ -466,7 +466,10 @@ static class AccountingTests
                 sheet.Cell(i+4,3).GetValue<decimal>()==(decimal)row[2]!).All(matches=>matches),"expenses workbook matches all preview rows");
         }
         File.WriteAllText(Path.Combine(dir,"expenses.html"),expenseStatement.Html());
-        check(WorkReports.Command(snap,month).Sheets[0].Rows.Count==3,"three command deductions from same period");
+        var commandReport=WorkReports.Command(snap,month);
+        check(commandReport.Sheets[0].Rows.Count==3,"three command deductions from same period");
+        var commandHtml=commandReport.Html();
+        check(commandReport.Landscape && commandHtml.Contains("<table class='execution'>") && commandHtml.Contains("<td colspan='4'>"),"compact landscape command report keeps the family rate across four categories");
         var duplicate=JsonSerializer.SerializeToUtf8Bytes(new{headers=new[]{"صندوق الشهداء","صندوق الشهداء","نشاط رياضي","رعاية صحية"},values=new[]{"10","20","0","0"}});
         try{WorkReports.Command(snap with{Employees=[snap.Employees[0] with{RawColumns=duplicate}]},month);throw new Exception("conflicting command columns");}catch(InvalidDataException){check(true,"command report rejects conflicting duplicate payroll columns");}
         var refund=new RefundBatch(Guid.NewGuid().ToString().ToUpperInvariant(),"جهة تجريبية",day,"جهة دافعة تجريبية",payer,snap.Employees.Select((e,i)=>RefundBatch.Employee(e) with{Amount=1000+i}).ToList());
