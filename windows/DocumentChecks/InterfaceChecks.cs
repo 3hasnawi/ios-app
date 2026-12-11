@@ -162,7 +162,7 @@ internal static class InterfaceChecks
         } finally { root.Delete(true); }
     }
 
-    static void WaitUntil(Func<bool> ready)
+    internal static void WaitUntil(Func<bool> ready)
     {
         var elapsed=System.Diagnostics.Stopwatch.StartNew();
         while(!ready() && elapsed.Elapsed<TimeSpan.FromSeconds(15)){

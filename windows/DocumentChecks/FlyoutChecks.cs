@@ -67,9 +67,12 @@ internal static class FlyoutChecks
     }
     static void CheckDataLoading(MainWindow main)
     {
-        main.Nav.Children.OfType<Button>().Single(b=>Equals(b.Content,"تحويلات مالية"))
-            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        InterfaceChecks.WaitUntil(()=>main.SidePanel.IsEnabled);
+        var transfers=main.Nav.Children.OfType<Button>().Single(b=>Equals(b.Content,"تحويلات مالية"));
+        var click=main.Dispatcher.InvokeAsync(()=>transfers.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
         var area=main.CanvasArea;
+        InterfaceChecks.WaitUntil(()=>click.Task.IsCompleted && !area.Children.OfType<DataLoadingState>().Any());
+        click.Task.GetAwaiter().GetResult();
         area.Children.Clear();
         var loading=new DataLoadingState();
         area.Children.Add(loading);Drain();
