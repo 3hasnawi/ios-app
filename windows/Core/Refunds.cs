@@ -107,7 +107,7 @@ public sealed record RefundBatch(string Id,string Source,DateOnly Date,string Pa
     }
     public A.ReportSheet ListSheet(string header){
         var rows=Groups().SelectMany(g=>g.People.Select(p=>(g.Name,p))).ToArray();
-        return new(header,"قائمة إعادة المبالغ · "+Date.ToString("yyyy/MM/dd"),[new("ت",5,A.ReportColumnKind.Serial),new("اسم المنتسب",32,A.ReportColumnKind.Text),new("المبلغ (د.ع)",16,A.ReportColumnKind.Amount),new("رقم الحساب (IBAN)",33,A.ReportColumnKind.Text),new("المصرف",26,A.ReportColumnKind.Text)],
+        return new(header,"قائمة إعادة المبالغ · "+Date.ToString("yyyy/MM/dd"),[new("ت",5,A.ReportColumnKind.Serial),new("اسم المنتسب",32,A.ReportColumnKind.Text),new("المبلغ",16,A.ReportColumnKind.Amount),new("رقم الحساب (IBAN)",33,A.ReportColumnKind.Text),new("المصرف",26,A.ReportColumnKind.Text)],
             rows.Select((r,i)=>new[]{(i+1).ToString(),r.p.Name,Arabic.Money(r.p.Amount),r.p.Iban,r.Name}).ToArray(),rows.Select(r=>(decimal)r.p.Amount).ToArray());
     }
     public byte[] Letter(IReadOnlyList<RefundBank> groups,A.GroupLetterSettings style,A.LetterFonts fonts){

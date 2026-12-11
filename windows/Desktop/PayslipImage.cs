@@ -41,7 +41,6 @@ internal static class PayslipImage
         header.Children.Add(Text("صافي الراتب",15,color:Brushes.White));
         var amount=Text(Money(employee.Net),37,true,Brushes.White);
         amount.TextWrapping=TextWrapping.NoWrap;
-        amount.Inlines.Add(new System.Windows.Documents.Run("  د.ع"){FontSize=15,FontWeight=FontWeights.Normal});
         header.Children.Add(new Viewbox{Stretch=Stretch.Uniform,StretchDirection=StretchDirection.DownOnly,
             HorizontalAlignment=HorizontalAlignment.Left,Child=amount});
 
@@ -62,7 +61,7 @@ internal static class PayslipImage
         if(lines.Length==0){
             body.Children.Add(Text("لا توجد استقطاعات لهذا الشهر",color:secondary));
         }else{
-            var labels=Row(Text("جهة الاستقطاع",12,color:secondary),Text("المبلغ (د.ع)",12,color:secondary),true);
+            var labels=Row(Text("جهة الاستقطاع",12,color:secondary),Text("المبلغ",12,color:secondary),true);
             labels.Margin=new Thickness(0,6,0,6);body.Children.Add(labels);
             foreach(var line in lines){
                 body.Children.Add(Rule(rule));

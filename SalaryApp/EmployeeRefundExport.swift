@@ -99,7 +99,7 @@ nonisolated enum EmployeeRefundExport {
         let title = ["قائمة منتسبي إعادة المبالغ", date, batch.source].filter { !$0.isEmpty }.joined(separator: " — ")
         return ReportSheet(header: batch.payer, title: title,
                            columns: [.init(title: "ت", width: 5, kind: .serial), .init(title: "اسم المنتسب", width: 32, kind: .text),
-                                     .init(title: "المبلغ (د.ع)", width: 16, kind: .amount), .init(title: "رقم الحساب (IBAN)", width: 33, kind: .text),
+                                     .init(title: "المبلغ", width: 16, kind: .amount), .init(title: "رقم الحساب (IBAN)", width: 33, kind: .text),
                                      .init(title: "المصرف", width: 26, kind: .text)], rows: rows, amounts: amounts)
     }
     static func letter(_ groups: [EmployeeRefund.Group], batch: EmployeeRefund.Batch,

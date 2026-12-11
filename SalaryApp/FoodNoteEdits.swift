@@ -50,7 +50,7 @@ struct FoodNoteEditor: View {
                     ForEach(rows) { row in
                         let key = FoodNoteEdits.field(row, month: month)
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(Money.format(row.amount) + " د.ع").font(.headline)
+                            Text(Money.format(row.amount)).font(.headline)
                             TextField(tr("ملاحظة الكشف", "Statement note"), text: Binding(
                                 get: { draft.text(row, month: month) },
                                 set: { draft.values[key] = $0 == row.notes ? nil : $0 }

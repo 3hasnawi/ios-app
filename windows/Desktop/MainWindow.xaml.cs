@@ -822,7 +822,7 @@ public partial class MainWindow : Window
                        !"محاسبي0123456789".All(c=>glyphs.CharacterToGlyphMap.ContainsKey(c)))
                         throw new InvalidDataException("تعذر تحميل خط الواجهة المضمّن بأحرفه العربية وأرقامه.");
                 }
-                if(!ledgerHeaders.SequenceEqual(new[]{"الرتبة","الاسم","المبلغ · د.ع","جهة التنفيذ","رقم الإضبارة"}))
+                if(!ledgerHeaders.SequenceEqual(new[]{"الرتبة","الاسم","المبلغ","جهة التنفيذ","رقم الإضبارة"}))
                     throw new InvalidDataException("ترتيب أعمدة سجل الاستقطاعات لا يطابق الترتيب المعتمد.");
                 var firstRow=grid.Items[0];
                 foreach(var column in grid.Columns.Take(3)){
@@ -865,7 +865,7 @@ public partial class MainWindow : Window
                 var totals=store.DeductionTotals(new(Agency:sample.Agency));
                 if(Current().Year!=0 || Current().Month!=0 || SelectedMonth!=workMonth ||
                     ledgerCount.Text!=DisplayNumerals.Format(Arabic.Money(totals.Count)) ||
-                    ledgerTotal.Text!=DisplayNumerals.Format(Arabic.Money(totals.Total)+" د.ع"))
+                    ledgerTotal.Text!=DisplayNumerals.Format(Arabic.Money(totals.Total)))
                     throw new InvalidDataException("حصيلة كل الفترات أو شهر العمل غير صحيح.");
                 if(!Equals(LedgerPeriodHeader.SelectedItem,new LedgerPeriod(0,0)))
                     throw new InvalidDataException("لم يتبع محدد الشريط اختيار كل الفترات.");

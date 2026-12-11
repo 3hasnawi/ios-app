@@ -397,11 +397,11 @@ public partial class MainWindow
         try{
             var totals=await Task.Run(()=>store.Summary(new(Year:month.Key/100,Month:month.Key%100)));
             if(!Current())return;
-            deduction.Text=Arabic.Money(totals.Total)+" د.ع";
+            deduction.Text=Arabic.Money(totals.Total);
             var figures=await MonthFigures(revision,month.Name);
             if(!Current())return;
             if(figures.summary!=null){
-                bank.Text=Arabic.Money(figures.summary.BankTotal)+" د.ع";
+                bank.Text=Arabic.Money(figures.summary.BankTotal);
                 var buckets=await Task.Run(()=>{
                     return figures.snapshot.Employees.Where(e=>e.Month==month.Name)
                         .GroupBy(e=>e.Rank.Trim()).Select(g=>new {Rank=g.Key,Count=g.Count(),Category=HomeRankGroup(g.Key)})

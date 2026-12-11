@@ -8,7 +8,7 @@ struct LeavePaymentLabel: View {
             Text(row.name).font(.headline)
             Text([row.rank, row.month, String(row.year)].filter { !$0.isEmpty }.joined(separator: " · "))
                 .font(.subheadline).foregroundStyle(.secondary)
-            Text(tr("المبلغ المستلم", "Received") + "  " + Money.format(Double(row.amount)) + " " + tr("د.ع", "IQD"))
+            Text(tr("المبلغ المستلم", "Received") + "  " + Money.format(Double(row.amount)))
                 .monospacedDigit()
             if !row.note.isEmpty { Text(row.note).font(.subheadline).foregroundStyle(.secondary) }
         }.padding(.vertical, 3)

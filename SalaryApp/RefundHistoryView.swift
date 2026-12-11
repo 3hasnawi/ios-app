@@ -119,7 +119,7 @@ struct RefundArchivedDetail: View {
                 Button { output(batch, .csv(group.code)) } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         Label(title, systemImage: "square.and.arrow.up")
-                        Text(Money.format(Double(group.total)) + " " + tr("د.ع", "IQD") + " · " + tr("عدد المنتسبين", "Employees") + " " + Money.format(Double(group.payments.count)))
+                        Text(Money.format(Double(group.total)) + " · " + tr("عدد المنتسبين", "Employees") + " " + Money.format(Double(group.payments.count)))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }

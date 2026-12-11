@@ -50,7 +50,7 @@ public partial class MainWindow
 
     static FrameworkElement ProfileMetric(string title,string? amount,bool primary=false)
     {
-        var label=Text(title+" (د.ع)",13);
+        var label=Text(title,13);
         var value=Text(ProfileValue(amount),19,true);
         if(primary){
             label.SetResourceReference(TextBlock.ForegroundProperty,"DeskBrandSecondaryText");

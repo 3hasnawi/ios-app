@@ -131,7 +131,7 @@ public partial class MainWindow
         var sheet = A.MonthlyBankReport.Sheet(source,summary);
         var dock = new DockPanel();
         host.Children.Add(dock);
-        var figures=BatchMetrics(0,true,("مجموع كشف البنك (د.ع)",Arabic.Money(summary.BankTotal)),
+        var figures=BatchMetrics(0,true,("مجموع كشف البنك",Arabic.Money(summary.BankTotal)),
             ("صافي الرواتب",Arabic.Money(summary.Net)),("استقطاعات المصارف",Arabic.Money(summary.BankDeductions)));
         var summaryCard=Box(figures);
         summaryCard.Padding=new Thickness(10,7,10,7);

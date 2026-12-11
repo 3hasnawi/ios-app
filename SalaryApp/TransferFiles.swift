@@ -520,7 +520,7 @@ struct TransferFilesView: View {
                         categoryRow(.otherBanks)
                     }
                     categoryRow(.anbar)
-                } header: { Text(tr("مجموعات التحويل · د.ع", "Transfer groups · IQD")) }
+                } header: { Text(tr("مجموعات التحويل", "Transfer groups")) }
                 if splitRecord == nil && (reviewCount > 0 || entities.contains(where: { $0.category == .unresolved })) {
                     Section { categoryRow(.unresolved) }
                 }

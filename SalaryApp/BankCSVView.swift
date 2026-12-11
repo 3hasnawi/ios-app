@@ -314,7 +314,7 @@ struct BankCSVView: View {
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-                        Text(bank.total.formatted(.number.locale(AppSettings.locale)) + " " + tr("د.ع", "IQD"))
+                        Text(bank.total.formatted(.number.locale(AppSettings.locale)))
                             .font(.subheadline.weight(.semibold)).monospacedDigit().fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.vertical, 12).frame(maxWidth: .infinity)

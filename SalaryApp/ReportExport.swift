@@ -370,7 +370,7 @@ nonisolated enum XLSXWriter {
         }
         rows += "<row r=\"\(headingsRow)\" ht=\"\(execution == nil ? 22 : 24)\" customHeight=\"1\">" + columns.enumerated().map { c, column in
             if !sheet.comparisonYears.isEmpty && c==0 { return "" }
-            let title = sheet.comparisonYears.isEmpty ? (summary && column.kind == .amount ? column.title + " (د.ع)" : column.title) : (c.isMultiple(of:2) ? "المسدّد ١٧٪" : "عدد العقود")
+            let title = sheet.comparisonYears.isEmpty ? column.title : (c.isMultiple(of:2) ? "المسدّد ١٧٪" : "عدد العقود")
             return textCell("\(letter(c))\(headingsRow)", title, style: !compactGrid ? 3 : ExecutionStyle.heading.rawValue)
         }.joined() + "</row>"
         for (i, values) in sheet.rows.enumerated() {

@@ -212,7 +212,7 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
     }
 
     private func delta(_ amount: Double) -> String {
-        (amount > 0 ? tr("نقص", "Shortfall") : tr("زيادة", "Excess")) + " " + Money.format(abs(amount)) + " " + tr("د.ع", "IQD")
+        (amount > 0 ? tr("نقص", "Shortfall") : tr("زيادة", "Excess")) + " " + Money.format(abs(amount))
     }
 
     @ViewBuilder private func summary(_ report: TransferBookCoverage) -> some View {

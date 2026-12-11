@@ -187,7 +187,7 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
                 foreach(var year in s.ComparisonYears)b.Append("<th>عدد العقود</th><th>المسدّد ١٧٪</th>");
                 b.Append("</tr></thead><tbody>");
             }else{
-                b.Append("<tr>");foreach(var c in s.Columns)b.Append("<th>"+Display(summary && c==s.Columns[s.AmountColumn]?c+" (د.ع)":c)+"</th>");b.Append("</tr></thead><tbody>");
+                b.Append("<tr>");foreach(var c in s.Columns)b.Append("<th>"+Display(c)+"</th>");b.Append("</tr></thead><tbody>");
             }
             foreach(var row in s.Rows){b.Append((variance || s.HighlightLastRow) && ReferenceEquals(row,s.Rows[^1])?"<tr class='sum'>":"<tr>");foreach(var value in row)b.Append((value is decimal?"<td class=num>":"<td>")+Display(value)+"</td>");b.Append("</tr>");}
             if(!s.ShowTotal){
@@ -291,7 +291,7 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
             }else Heading(2,s.Title);
             int head=3;
             if(s.Annual){Heading(3,Person+"　"+Rank+"　"+Agency);Heading(4,"رقم وتاريخ الإضبارة　"+Reference);head=5;}
-            for(int j=0;j<width;j++)w.Cell(head,j+1).SetValue(summary && j==s.AmountColumn?s.Columns[j]+" (د.ع)":s.Columns[j]);int row=head+1;
+            for(int j=0;j<width;j++)w.Cell(head,j+1).SetValue(s.Columns[j]);int row=head+1;
             foreach(var values in s.Rows){
                 for(int j=0;j<values.Length;j++){var c=w.Cell(row,j+1);switch(values[j]){case decimal d:c.SetValue((double)d);break;case int n:c.SetValue(n);break;default:c.SetValue(values[j]?.ToString()??"");break;}}
                 w.Row(row).Height=s.Annual?Math.Max(19,16*Math.Ceiling((values[1]?.ToString()?.Length??0)/36.0)+3):Math.Max(20,20*values.Select((v,index)=>v is string t?(int)Math.Ceiling(t.Length/(double)(index==3||index==1?14:32)):1).Max());row++;

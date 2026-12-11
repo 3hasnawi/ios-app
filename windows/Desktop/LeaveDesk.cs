@@ -17,12 +17,12 @@ public partial class MainWindow
             if(opened!=generation)return;
             var search=new TextBox();
             var count=Text("",14);
-            var grid=GridViewWithAmounts([2], ("الاسم","Name",1.8),("الرتبة","Rank",.8),("المبلغ المستلم (د.ع)","Money",1),("الشهر","Month",1),("السنة","Year",.6),("الملاحظات","Note",1.2));
+            var grid=GridViewWithAmounts([2], ("الاسم","Name",1.8),("الرتبة","Rank",.8),("المبلغ المستلم","Money",1),("الشهر","Month",1),("السنة","Year",.6),("الملاحظات","Note",1.2));
             void Draw(){
                 var words=Arabic.Key(search.Text).Split(' ',StringSplitOptions.RemoveEmptyEntries);
                 var rows=ledger.Rows.Where(r=>words.All(Arabic.Key(r.Name).Contains)).OrderByDescending(r=>r.Year).ToArray();
                 grid.ItemsSource=rows.Select(r=>new{r.Name,r.Rank,Money=Arabic.Money(r.Amount),r.Month,r.Year,r.Note});
-                count.Text=$"عدد الدفعات　{rows.Length:N0}　 ·　 المجموع　{Arabic.Money(rows.Sum(r=>(decimal)r.Amount))} د.ع";
+                count.Text=$"عدد الدفعات　{rows.Length:N0}　 ·　 المجموع　{Arabic.Money(rows.Sum(r=>(decimal)r.Amount))}";
             }
             Task Save(IReadOnlyList<A.LeavePayment> rows,bool replace=false,ActivityKind kind=ActivityKind.Save)=>Working(()=>store.SaveLeavePayments(source,rows,replace),"حُفظت دفعات الإجازات المتراكمة.",()=>ShowPage(LeaveName),kind:kind);
             var import=ButtonFor("استيراد Excel",async ()=>{

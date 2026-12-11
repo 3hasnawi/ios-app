@@ -12,7 +12,7 @@ function requireSync(ok, message) { if (!ok) throw new Error(message); }
 function summary(raw) {
     const batch = JSON.parse(raw);
     const total = batch.rows.reduce((sum,row)=>sum+BigInt(String(row.amount).replace(/[٠-٩]/g,c=>String("٠١٢٣٤٥٦٧٨٩".indexOf(c))).replace(/[۰-۹]/g,c=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(c))).replace(/[,٬]/g,"").trim()),0n);
-    return [batch.source || savedText("دفعة إعادة","Refund batch"),batch.rows.length.toLocaleString(locale)+savedText(" منتسب"," employees"),total.toLocaleString(locale)+savedText(" د.ع"," IQD")].join(" · ");
+    return [batch.source || savedText("دفعة إعادة","Refund batch"),batch.rows.length.toLocaleString(locale)+savedText(" منتسب"," employees"),total.toLocaleString(locale)].join(" · ");
 }
 async function syncSavedRefund(api, selected, choice=null) {
     const folder=await api("folder");

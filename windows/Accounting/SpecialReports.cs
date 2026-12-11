@@ -236,7 +236,7 @@ public static class FoodContractReport
     }
 
     public static ReportSheet SubscriberSheet(string header, string month, Row row) =>
-        new ReportSheet(header, $"منتسبو عقد الإطعام · {month} · {ReportSheet.Money(row.Amount)} د.ع · العدد {row.Count}",
+        new ReportSheet(header, $"منتسبو عقد الإطعام · {month} · {ReportSheet.Money(row.Amount)} · العدد {row.Count}",
             [new("ت", 5, ReportColumnKind.Serial), new("الاسم الكامل", 30, ReportColumnKind.Text),
              new("محل العمل", 25, ReportColumnKind.Text), new("ملاحظات التسوية", 30, ReportColumnKind.Text),
              new("مبلغ الاستقطاع", 14, ReportColumnKind.Amount)],

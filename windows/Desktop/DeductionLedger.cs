@@ -123,7 +123,7 @@ public partial class MainWindow
         DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
         dock.Children.Add(new SectionDivider());
         var gridView=GridView(("الرتبة",nameof(Deduction.Rank),.65),("الاسم",nameof(Deduction.Name),1.5),
-            ("المبلغ · د.ع",nameof(Deduction.Value),.9),("جهة التنفيذ",nameof(Deduction.Agency),1.3),
+            ("المبلغ",nameof(Deduction.Value),.9),("جهة التنفيذ",nameof(Deduction.Agency),1.3),
             ("رقم الإضبارة",nameof(Deduction.Reference),1.5),("الشهر",nameof(Deduction.Month),1));
         var columns=gridView.Columns.Cast<DataGridTextColumn>().ToDictionary(c=>((System.Windows.Data.Binding)c.Binding).Path.Path);
         var nameColumn=columns[nameof(Deduction.Name)];
@@ -275,7 +275,7 @@ public partial class MainWindow
             });
             if(version!=generation||current.IsCancellationRequested)return;
             grid.ItemsSource=result.Rows;
-            ledgerTotal.Text=Arabic.Money(result.Total)+" د.ع";
+            ledgerTotal.Text=Arabic.Money(result.Total);
             ledgerPeople.Text=Arabic.Money(result.People);
             ledgerCount.Text=Arabic.Money(result.Count);
             footer!.Text=result.Count==0?"لا توجد قيود":result.Count>PageSize?$"{skip+1}–{skip+result.Rows.Count}":"";
@@ -328,7 +328,7 @@ public partial class MainWindow
                 .Where(r=>start.SelectedItem is MonthInfo a && end.SelectedItem is MonthInfo b && a.Key<=r.Period && r.Period<=b.Key).ToArray();
             var checkedRows=lines.Where(r=>verified.Contains(r.Period)).ToArray();
             sumLabel.Text=checkedRows.Length==lines.Length?"مجموع الاستقطاعات للفترة":"مجموع القيود المتحققة";
-            balance.Text=DisplayNumerals.Format(Arabic.Money(checkedRows.Sum(r=>r.Amount??0))+" د.ع");
+            balance.Text=DisplayNumerals.Format(Arabic.Money(checkedRows.Sum(r=>r.Amount??0)));
             coverage.Text=DisplayNumerals.Format($"عدد القيود {lines.Length}   ·   الأشهر المشمولة {lines.Select(r=>r.Period).Distinct().Count()}");
         }
         void Preview(){

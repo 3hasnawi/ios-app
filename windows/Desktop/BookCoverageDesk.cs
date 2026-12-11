@@ -33,18 +33,17 @@ public partial class MainWindow
     static string CoverageWarning(BookCoverage report,string month){
         var lines=report.Rows.Where(r=>r.Difference!=0).ToArray();
         if(lines.Length==0 && report.Required==report.Covered)return "";
-        string Money(decimal n)=>Arabic.Money(n)+" د.ع";
-        string Delta(decimal n)=>(n>0?"نقص ":"زيادة ")+Money(Math.Abs(n));
-        var messages=new List<string>{"تنبيه مطابقة الكتب · "+month+"　|　أساس الدفعة "+Money(report.Required)+"　·　مجموع الكتب "+Money(report.Covered)};
-        if(report.Missing>0)messages.Add("إجمالي النقص "+Money(report.Missing));
-        if(report.Excess>0)messages.Add("إجمالي الزيادة "+Money(report.Excess));
+        string Delta(decimal n)=>(n>0?"نقص ":"زيادة ")+Arabic.Money(Math.Abs(n));
+        var messages=new List<string>{"تنبيه مطابقة الكتب · "+month+"　|　أساس الدفعة "+Arabic.Money(report.Required)+"　·　مجموع الكتب "+Arabic.Money(report.Covered)};
+        if(report.Missing>0)messages.Add("إجمالي النقص "+Arabic.Money(report.Missing));
+        if(report.Excess>0)messages.Add("إجمالي الزيادة "+Arabic.Money(report.Excess));
         foreach(var row in lines){
             if(row.Key=="bank-difference"){
                 messages.Add(row.Title+"　·　"+Delta(row.Difference)+"　·　راجِع استقطاعات كشف البنك وملف الجهات");
                 continue;
             }
             string location=row.Books.Count>0?string.Join("، ",row.Books):string.Join("، ",row.Notes.DefaultIfEmpty("بلا كتاب"));
-            messages.Add(row.Title+"　·　"+Delta(row.Difference)+"　|　المطلوب "+Money(row.Expected)+"　·　في الكتب "+Money(row.Covered)+"　·　"+location);
+            messages.Add(row.Title+"　·　"+Delta(row.Difference)+"　|　المطلوب "+Arabic.Money(row.Expected)+"　·　في الكتب "+Arabic.Money(row.Covered)+"　·　"+location);
         }
         var remainder=report.Required-report.Rows.Sum(r=>r.Expected);
         if(remainder!=0)messages.Add("فرق بين أساس الدفعة وتفصيل البنود　·　"+Delta(remainder));

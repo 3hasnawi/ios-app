@@ -31,11 +31,6 @@ nonisolated enum EntityDeductionPDF {
         }
     }
 
-    private static func columnTitle(_ column: ReportSheet.Column, in sheet: ReportSheet) -> String {
-        let summary = sheet.executionHeading != nil && sheet.amountColumn == sheet.columns.count - 1
-        return summary && column.kind == .amount ? column.title + " (د.ع)" : column.title
-    }
-
     private static func isAccountIdentifier(_ column: Int, in sheet: ReportSheet) -> Bool {
         sheet.accountZeroLayout && (column == 4 || column == 7)
     }
@@ -158,7 +153,7 @@ nonisolated enum EntityDeductionPDF {
             titleHeight = max(titleHeight, ceil(CGFloat(monthLines) * monthFont.lineHeight + 8))
         }
         let headingFont = sheet.accountZeroLayout ? ReportFont.bold(8.5) : Self.headingFont
-        let columnsLines = try sheet.columns.indices.map { try lines(columnTitle(sheet.columns[$0], in: sheet), width: widths[$0] - 8, font: headingFont) }.max() ?? 1
+        let columnsLines = try sheet.columns.indices.map { try lines(sheet.columns[$0].title, width: widths[$0] - 8, font: headingFont) }.max() ?? 1
         let columnsHeight = sheet.comparisonYears.isEmpty ? max(24, ceil(CGFloat(columnsLines) * headingFont.lineHeight + 6)) : 48
         let tableTop = top + headerHeight + titleHeight + columnsHeight
         let room = bottom - tableTop
@@ -350,7 +345,7 @@ nonisolated enum EntityDeductionPDF {
         }
         for c in sheet.columns.indices {
             if sheet.comparisonYears.isEmpty || c==0 {
-                heading(cell(c,columnsY,layout.columnsHeight),columnTitle(sheet.columns[c],in:sheet))
+                heading(cell(c,columnsY,layout.columnsHeight),sheet.columns[c].title)
             }else{
                 let half=layout.columnsHeight/2
                 if !c.isMultiple(of:2) {

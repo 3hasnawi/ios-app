@@ -63,7 +63,7 @@ public partial class MainWindow
             table.Columns.Add(column);
         }
         Add("اسم المستفيد", nameof(CsvEditRow.Beneficiary), 2);
-        Add("المبلغ (د.ع)", nameof(CsvEditRow.Amount), 1);
+        Add("المبلغ", nameof(CsvEditRow.Amount), 1);
         Add("رقم الحساب (IBAN)", nameof(CsvEditRow.Iban), 2.2, true);
         Add("المصرف", nameof(CsvEditRow.Bank), 1.4);
         Add("SWIFT", nameof(CsvEditRow.Bic), 1.1, true);

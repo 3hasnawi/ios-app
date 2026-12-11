@@ -87,7 +87,7 @@ public partial class MainWindow
                 if(grid.SelectedItems.Count!=1 || grid.SelectedItem is not TrustMonthRow row)return;
                 if(!ConfirmFormFor(dialog,"حذف قيد الأمانة؟","حذف القيد",
                     Text(row.Entry.Name+" · "+row.Month,16,true),
-                    Text("مبلغ القيد　"+row.Amount+" د.ع"),
+                    Text("مبلغ القيد　"+row.Amount),
                     Text("يُحذف قيد هذا الشهر مع دفعاته المسجّلة.")))return;
                 draftAfterDelete=rows.Where(r=>r.Payment.Length>0).ToDictionary(r=>r.Entry.Id,r=>r.Payment);
                 Commit(()=>store.DeleteTrustEntry(source,row.Entry.Id),"حُذف قيد "+row.Month+" من أمانات "+row.Entry.Name+".");

@@ -34,8 +34,8 @@ public partial class MainWindow
                 };
                 var parts = new List<string>();
                 if (!string.IsNullOrWhiteSpace(row.Detail)) parts.Add(row.Detail);
-                if (row.Before is decimal previous) parts.Add(before + " " + A.ReportSheet.Money(previous) + " د.ع");
-                if (row.After is decimal current) parts.Add(after + " " + A.ReportSheet.Money(current) + " د.ع");
+                if (row.Before is decimal previous) parts.Add(before + " " + A.ReportSheet.Money(previous));
+                if (row.After is decimal current) parts.Add(after + " " + A.ReportSheet.Money(current));
                 return string.Join("　·　", parts);
             }
         }
@@ -48,7 +48,7 @@ public partial class MainWindow
         var filter = Choices(new[] { all }.Concat(entries.Select(r => r.Category).Distinct()));
         if (initial != null && filter.Items.Contains(initial)) filter.SelectedItem = initial;
         var search = new TextBox();
-        var table = GridViewWithAmounts([2], ("المنتسب", "Name", 2), ("الحالة", "Kind", 1.55), ("الفرق (د.ع)", "DisplayDifference", 1));
+        var table = GridViewWithAmounts([2], ("المنتسب", "Name", 2), ("الحالة", "Kind", 1.55), ("الفرق", "DisplayDifference", 1));
         AutomationProperties.SetName(table, "سجل تدقيق الرواتب");
         table.Columns[2].SortMemberPath = nameof(AuditLedgerEntry.Difference);
         var kindColumn = (DataGridTextColumn)table.Columns[1];

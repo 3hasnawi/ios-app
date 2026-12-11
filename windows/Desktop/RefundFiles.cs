@@ -121,7 +121,7 @@ public partial class MainWindow
         layout.Children.Add(roster);
         DockPanel.SetDock(rosterActions,Dock.Top);
         roster.Children.Add(rosterActions);
-        var table=GridViewWithAmounts([1], ("اسم المنتسب","Name",1.4),("المبلغ (د.ع)","Value",.85),("المصرف","Bank",1.55));
+        var table=GridViewWithAmounts([1], ("اسم المنتسب","Name",1.4),("المبلغ","Value",.85),("المصرف","Bank",1.55));
         AutomationProperties.SetName(table,"منتسبو الدفعة");
         table.Columns[1].SortMemberPath="Amount";
         roster.Children.Add(table);
@@ -147,7 +147,7 @@ public partial class MainWindow
             byte[] Create(DateOnly day)=>batch.Csv(bank,day);
             files.Add(fileName+".csv",Create);
             var export=ButtonFor("تصدير CSV",()=>_=SaveFile(fileName,"csv",()=>Create(A.BankReconciliation.BaghdadDay(DateTimeOffset.UtcNow)),owner:owner));
-            AddRow(banks,bank.Name,Arabic.Money(bank.Total)+" د.ع　·　"+Arabic.Money(bank.People.Count)+" منتسب",
+            AddRow(banks,bank.Name,Arabic.Money(bank.Total)+"　·　"+Arabic.Money(bank.People.Count)+" منتسب",
                 Icon(export,FluentIcons.Save,"تصدير CSV · "+bank.Name+" ("+bank.Code+")"));
         }
         const string rosterName="قائمة منتسبي إعادة المبالغ";

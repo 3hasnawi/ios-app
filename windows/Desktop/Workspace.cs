@@ -469,7 +469,7 @@ public partial class MainWindow
             WrapNotes(table,2);
             const double controlHeight=36;
             picker.Height=controlHeight;
-            var field=BatchField("مبلغ الاستقطاع (د.ع)",picker);
+            var field=BatchField("مبلغ الاستقطاع",picker);
             var metrics=new Grid{VerticalAlignment=VerticalAlignment.Bottom};
             TextBlock AddMetric(string caption)
             {
@@ -483,7 +483,7 @@ public partial class MainWindow
                 return value;
             }
             var count=AddMetric("عدد المشتركين");
-            var total=AddMetric("المجموع (د.ع)");
+            var total=AddMetric("المجموع");
             var previewActions=new UniformGrid{Rows=1,HorizontalAlignment=HorizontalAlignment.Right};
             var commands=BatchToolbar(field,metrics,previewActions,156,260,fitField:true);
             DockPanel.SetDock(commands,Dock.Top);

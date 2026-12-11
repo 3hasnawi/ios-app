@@ -100,7 +100,7 @@ public partial class MainWindow
                 Tab("الاستقطاعات",pane);
             }
             if(profile.Leave.Count>0){
-                var grid=ProfileGrid([0], ("المبلغ المستلم (د.ع)","Money",1),("الشهر","Month",1),("السنة","Year",.7),("الرتبة","Rank",.8),("الملاحظات","Note",1.4));
+                var grid=ProfileGrid([0], ("المبلغ المستلم","Money",1),("الشهر","Month",1),("السنة","Year",.7),("الرتبة","Rank",.8),("الملاحظات","Note",1.4));
                 grid.ItemsSource=profile.Leave.OrderByDescending(r=>r.Year).Select(r=>new{Money=Arabic.Money(r.Amount),r.Month,r.Year,r.Rank,r.Note});
                 Tab(LeaveName,SectionDivider.Above(grid));
             }

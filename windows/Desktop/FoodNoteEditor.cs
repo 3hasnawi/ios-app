@@ -25,7 +25,7 @@ public partial class MainWindow
             fields.Children.Add(Column(Bar(Text(label,16,true),restore),input));
         }
         foreach(var row in rows)
-            AddField(Arabic.Money(row.Amount)+" د.ع",FoodContractNotes.Field(month,row),row.PayrollNotes,"استعادة ملاحظة الرواتب");
+            AddField(Arabic.Money(row.Amount),FoodContractNotes.Field(month,row),row.PayrollNotes,"استعادة ملاحظة الرواتب");
         AddField("ملاحظة أسفل احتساب حصة الشركة",FoodContractNotes.LeaveField(month,rows[0].Item),
             A.FoodContractReport.DefaultLeaveNote,"استعادة النص الأصلي");
         var sizes=Enumerable.Range(A.FoodContractReport.MinimumLeaveSize,A.FoodContractReport.MaximumLeaveSize-A.FoodContractReport.MinimumLeaveSize+1).ToArray();

@@ -413,7 +413,7 @@ public partial class MainWindow
                 var before=(categoryBefore?.GetValueOrDefault(category)??0)+(branch?batch.Guarantee:0);
                 var portion=rows.Sum(e=>e.Amount)+(branch&&held?batch.Guarantee:0);
                 info.Text="قبل الفصل　"+Arabic.Money(before)+"　·　"+(held?"المؤجل":"الحالي")+"　"+Arabic.Money(portion)+
-                    (branch?"　·　قيود التحويل وضمان العقود":"")+"　د.ع";
+                    (branch?"　·　قيود التحويل وضمان العقود":"");
             }
             if(branch && !held && savedBookSelection is {} saved && saved.Month==month && saved.Revision==Path.GetDirectoryName(s.SourcePath)){
                 savedBookSelection=null;

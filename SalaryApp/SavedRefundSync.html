@@ -51,7 +51,7 @@ async function refresh({login=false,choice=null}={}) {
             const list=document.createElement("ul");
             for(const row of data.rows){
                 const item=document.createElement("li"), person=row.candidate.person;
-                item.textContent=[person.name,row.amount+savedText(" د.ع"," IQD"),person.bank,person.iban].join(" · ");
+                item.textContent=[person.name,row.amount,person.bank,person.iban].join(" · ");
                 list.append(item);
             }
             const adopt=document.createElement("button");

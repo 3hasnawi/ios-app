@@ -272,7 +272,7 @@ struct SalaryTrustView: View {
         let pendingOnly = person.entries.allSatisfy(\.reviewPending)
         return TrustLedgerRow(title: person.name, subtitle: identity,
             value: pendingOnly ? "—" : Money.format(Double(person.remaining)),
-            caption: pendingOnly ? tr("للمراجعة", "For review") : tr("د.ع متبقٍ", "IQD outstanding"),
+            caption: pendingOnly ? tr("للمراجعة", "For review") : tr("متبقٍ", "Outstanding"),
             needsReview: person.entries.contains(where: \.reviewPending))
     }
 
@@ -306,7 +306,7 @@ private struct TrustBalanceCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(tr("المتبقي المؤكد", "Confirmed outstanding")).font(.subheadline)
-            Text(Money.format(Double(remaining)) + " " + tr("د.ع", "IQD"))
+            Text(Money.format(Double(remaining)))
                 .font(.title.bold()).monospacedDigit().privacySensitive()
             Text(detail).font(.caption).foregroundStyle(.secondary)
         }
@@ -320,7 +320,7 @@ private struct TrustLedgerRow: View {
     let title: String
     let subtitle: String
     let value: String
-    let caption: String
+    var caption: String? = nil
     var needsReview = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -333,10 +333,12 @@ private struct TrustLedgerRow: View {
             }.frame(maxWidth: .infinity, alignment: .leading)
             VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 2) {
                 Text(value).font(.body.weight(.semibold)).monospacedDigit()
-                HStack(spacing: 4) {
-                    if needsReview { Image(systemName: "exclamationmark.circle").foregroundStyle(.orange).accessibilityLabel(tr("توجد قيود للمراجعة", "Contains entries for review")) }
-                    Text(caption)
-                }.font(.caption).foregroundStyle(.secondary)
+                if caption != nil || needsReview {
+                    HStack(spacing: 4) {
+                        if needsReview { Image(systemName: "exclamationmark.circle").foregroundStyle(.orange).accessibilityLabel(tr("توجد قيود للمراجعة", "Contains entries for review")) }
+                        if let caption { Text(caption) }
+                    }.font(.caption).foregroundStyle(.secondary)
+                }
             }
         }.padding(.vertical, 4).contentShape(Rectangle()).privacySensitive().accessibilityElement(children: .combine)
     }
@@ -360,10 +362,10 @@ struct SalaryTrustPersonView: View {
             if let person = current {
                 Section {
                     TrustBalanceCard(remaining: person.remaining,
-                        detail: tr("المصروف المؤكد", "Confirmed paid") + " " + Money.format(Double(person.paid)) + " " + tr("د.ع", "IQD"))
+                        detail: tr("المصروف المؤكد", "Confirmed paid") + " " + Money.format(Double(person.paid)))
                         .listRowInsets(EdgeInsets())
                     if person.reviewTotal > 0 {
-                        Label(tr("للمراجعة", "For review") + " · " + Money.format(Double(person.reviewTotal)) + " " + tr("د.ع", "IQD"), systemImage: "exclamationmark.circle")
+                        Label(tr("للمراجعة", "For review") + " · " + Money.format(Double(person.reviewTotal)), systemImage: "exclamationmark.circle")
                             .font(.subheadline).foregroundStyle(.orange)
                     }
                 }
@@ -382,7 +384,7 @@ struct SalaryTrustPersonView: View {
                                 } label: {
                                     TrustLedgerRow(title: SalaryTrust.monthLabel(entry.year * 100 + entry.month),
                                         subtitle: SalaryTrust.paymentStatus(entry), value: Money.format(Double(entry.amount)),
-                                        caption: tr("د.ع", "IQD"), needsReview: entry.reviewPending)
+                                        needsReview: entry.reviewPending)
                                 }
                             }
                         }
@@ -425,7 +427,7 @@ struct SalaryTrustPersonView: View {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
                     if let current {
-                        Text(tr("مجموع الأمانات", "Total deposits") + " · " + Money.format(Double(current.total)) + " " + tr("د.ع", "IQD"))
+                        Text(tr("مجموع الأمانات", "Total deposits") + " · " + Money.format(Double(current.total)))
                     }
                     Button(selectingPDF ? tr("إلغاء تحديد الأشهر", "Cancel month selection") : tr("تحديد أشهر للتصدير PDF", "Select months for PDF")) {
                         selectingPDF.toggle(); reportMonths.removeAll()
@@ -548,7 +550,7 @@ private struct SalaryTrustEntryView: View {
             Button(tr("تأكيد الصرف", "Confirm payout")) { savePayment(value) }
             Button(tr("إلغاء", "Cancel"), role: .cancel) {}
         } message: { value in
-            Text(entry.name + " · " + SalaryTrust.monthLabel(entry.year * 100 + entry.month) + "\n" + Money.format(Double(value)) + " " + tr("د.ع", "IQD"))
+            Text(entry.name + " · " + SalaryTrust.monthLabel(entry.year * 100 + entry.month) + "\n" + Money.format(Double(value)))
         }
         .alert(tr("حذف قيد الأمانة؟", "Delete this trust entry?"), isPresented: $confirmDelete) {
             Button(tr("حذف القيد", "Delete entry"), role: .destructive) {

@@ -122,14 +122,11 @@ struct PayslipDocument: View {
                 .frame(height: ReportTableStyle.borderWidth)
                 .padding(.vertical, 12)
             Text(tr("صافي الراتب", "Net salary")).font(.subheadline)
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(Money.format(net))
-                    .font(.system(size: 37, weight: .bold))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                Text(tr("د.ع", "IQD")).font(.subheadline)
-            }
+            Text(Money.format(net))
+                .font(.system(size: 37, weight: .bold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 22)
@@ -147,7 +144,7 @@ struct PayslipDocument: View {
             HStack {
                 Text(tr("جهة الاستقطاع", "Deduction entity"))
                 Spacer()
-                Text(tr("المبلغ (د.ع)", "Amount (IQD)"))
+                Text(tr("المبلغ", "Amount"))
             }
             .font(.caption)
             .foregroundStyle(.secondary)

@@ -352,7 +352,7 @@ nonisolated enum FoodContractReport {
 extension FoodContractReport.Row {
     func sheet(month: String) -> ReportSheet {
         let header = UserDefaults.standard.string(forKey: ReportSheet.headerKey) ?? ReportSheet.defaultHeader
-        return ReportSheet(header: header, title: "منتسبو عقد الإطعام · " + month + " · " + Money.format(amount) + " د.ع · العدد " + Num.format(count),
+        return ReportSheet(header: header, title: "منتسبو عقد الإطعام · " + month + " · " + Money.format(amount) + " · العدد " + Num.format(count),
             columns: [.init(title: "ت", width: 5, kind: .serial), .init(title: "الاسم الكامل", width: 30, kind: .text),
                       .init(title: "محل العمل", width: 25, kind: .text), .init(title: "ملاحظات التسوية", width: 30, kind: .text),
                       .init(title: "مبلغ الاستقطاع", width: 14, kind: .amount)],

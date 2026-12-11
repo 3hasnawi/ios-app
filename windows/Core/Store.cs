@@ -258,13 +258,13 @@ public sealed partial class Store(string root)
         public long TrustForReview {get;init;}
         public long TrustPaid {get;init;}
         public int TrustMonths {get;init;}
-        public string TrustDetails=>OutstandingTrust.HasValue?$"عدد الأشهر · {TrustMonths}\nالمصروف · {Arabic.Money(TrustPaid)} د.ع":"";
+        public string TrustDetails=>OutstandingTrust.HasValue?$"عدد الأشهر · {TrustMonths}\nالمصروف · {Arabic.Money(TrustPaid)}":"";
         public string MotherLabel=>Mother.Length==0?"":"اسم الأم · "+Mother;
         public string JobText=>string.Join("\n",new[]{Rank,Workplace}.Where(s=>s.Length>0));
         public string StatusText=>StatusDate.Length==0?Status:Status+"\n"+StatusDate;
         public string TrustText=>OutstandingTrust is not {} amount?"":string.Join(" · ",new[]{
-            amount>0?"المتبقي "+Arabic.Money(amount)+" د.ع":TrustForReview>0?"":"مصروفة بالكامل",
-            TrustForReview>0?"قيد المراجعة "+Arabic.Money(TrustForReview)+" د.ع":""}.Where(s=>s.Length>0));
+            amount>0?"المتبقي "+Arabic.Money(amount):TrustForReview>0?"":"مصروفة بالكامل",
+            TrustForReview>0?"قيد المراجعة "+Arabic.Money(TrustForReview):""}.Where(s=>s.Length>0));
         public string Sources=>string.Join(" · ",new[]{Payroll?"الرواتب":null,Deductions?"الاستقطاعات":null,Staff?"الملاك":null,Trust?"أمانات الرواتب":null,Leave?"الإجازات المتراكمة":null}.Where(s=>s!=null));
     }
     public List<SearchResult> SearchPeople(string query,CancellationToken token=default,string? month=null)
