@@ -21,7 +21,7 @@ internal static class CsvPayerLookup
             .Distinct().OrderBy(a => a.Entity).ThenBy(a => a.Branch).ToArray();
         var results = new ListBox { MaxHeight = 230, Focusable = false, DisplayMemberPath = nameof(Choice.Label),
             FlowDirection = FlowDirection.RightToLeft };
-        results.SetResourceReference(Control.BackgroundProperty, "DeskPaper");
+        results.SetResourceReference(Control.BackgroundProperty, "DeskReviewSurface");
         results.SetResourceReference(Control.ForegroundProperty, "DeskInk");
         results.SetResourceReference(Control.BorderBrushProperty, "DeskLine");
         AutomationProperties.SetName(results, "الحسابات المحفوظة المطابقة");

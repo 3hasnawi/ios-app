@@ -93,7 +93,7 @@ public partial class MainWindow
         frame.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
         var title=Text("",16,true);
         var position=Text("",12);
-        position.SetResourceReference(TextBlock.ForegroundProperty,"TextFillColorSecondaryBrush");
+        position.SetResourceReference(TextBlock.ForegroundProperty,"DeskDim");
         var header=new DockPanel();
         DockPanel.SetDock(position,Dock.Right);
         header.Children.Add(position);
@@ -110,7 +110,7 @@ public partial class MainWindow
         var count=Text("",21,true);
         var unit=Text("",12);
         count.TextAlignment=unit.TextAlignment=TextAlignment.Center;
-        unit.SetResourceReference(TextBlock.ForegroundProperty,"TextFillColorSecondaryBrush");
+        unit.SetResourceReference(TextBlock.ForegroundProperty,"DeskDim");
         var total=Column(count,unit);
         total.Margin=new Thickness(6,0,0,0);
         total.VerticalAlignment=VerticalAlignment.Center;
@@ -164,7 +164,7 @@ public partial class MainWindow
             var (caption,tone)=item.Priority switch{
                 ReviewPriority.High=>("أولوية عالية","SystemFillColorCriticalBrush"),
                 ReviewPriority.Attention=>("تحتاج مراجعة","SystemFillColorCautionBrush"),
-                _=>("للاطلاع","AccentTextFillColorPrimaryBrush")
+                _=>("للاطلاع","DeskAccentInk")
             };
             priority.Visibility=Visibility.Visible;
             dot.SetResourceReference(Border.BackgroundProperty,tone);

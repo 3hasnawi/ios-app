@@ -210,15 +210,14 @@ public partial class MainWindow : Window
     void Guard(Action work){try{work();}catch(Exception e){Error(e);}}
     void Error(Exception e){if(reportOwner!=null && !IsLoaded)return;Status.Text="تعذّر إكمال العملية. "+e.Message;DeskMessage.Show(this,e.Message,"قسم الحسابات",MessageBoxButton.OK,MessageBoxImage.Warning);}
     void Reload(bool preservePeriod=false){var key=preservePeriod?SelectedMonth?.Key:null;LoadWorkPreferences();initializing=true;months=store.Months();agencies=store.Agencies();Period.ItemsSource=months;Period.SelectedItem=months.FirstOrDefault(m=>m.Key==key)??months.FirstOrDefault();initializing=false;}
-    static Brush BrushOf(string c)=>new SolidColorBrush((Color)ColorConverter.ConvertFromString(c));
     static TextBlock Text(string s,double size=15,bool bold=false){
         var text=new DisplayText{Text=s,FontWeight=bold?FontWeights.SemiBold:FontWeights.Normal,TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center};
         text.SetResourceReference(TextBlock.FontSizeProperty,Appearance.FontKey(size));return text;
     }
     const double IconLabelGap=8;
-    static CenteredIcon Glyph(string s,string? color=null,bool besideText=false){
+    static CenteredIcon Glyph(string s,bool besideText=false){
         var glyph=new CenteredIcon{Text=s,FontSize=20,Margin=new Thickness(0,0,besideText?IconLabelGap:0,0)};
-        if(color!=null)glyph.Foreground=BrushOf(color);else glyph.SetResourceReference(Control.ForegroundProperty,"TextFillColorSecondaryBrush");
+        glyph.SetResourceReference(Control.ForegroundProperty,"DeskDim");
         return glyph;
     }
     internal static Button ButtonFor(string title,Action click,string glyph="",bool primary=false,bool options=false,bool acceptOnEnter=false)
@@ -242,9 +241,9 @@ public partial class MainWindow : Window
         button.Width=button.Height=size;
         button.Content=new CenteredIcon{Text=glyph,FontSize=iconSize};
     }
-    static Border Box(UIElement content,string background="DeskPaper"){
+    static Border Box(UIElement content,string background="DeskReviewSurface"){
         var card=new Border{Child=content,Padding=new Thickness(17),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(14),Margin=new Thickness(4)};
-        card.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty,"TextFillColorPrimaryBrush");
+        card.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty,"DeskInk");
         card.SetResourceReference(Border.BackgroundProperty,background);
         card.SetResourceReference(Border.BorderBrushProperty,"DeskLine");
         return card;

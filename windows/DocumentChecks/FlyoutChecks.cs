@@ -18,6 +18,35 @@ internal static class FlyoutChecks
         FlyoutPreview.Verify(window);
     }
 
+    static void CheckOpenPalette(Window owner, Window flyout)
+    {
+        var picker=(ComboBox)flyout.Content;
+        var edge=(FlyoutSurface)flyout.Template.FindName("FlyoutEdge",flyout);
+        var caption=(Border)flyout.Template.FindName("CaptionBand",flyout);
+        void ColorMatches(Brush actual,string expected,string surface)
+        {
+            Check(actual is SolidColorBrush solid && solid.Color==(Color)ColorConverter.ConvertFromString(expected),
+                $"Unexpected {surface} colour. Expected {expected}, got {actual}");
+        }
+        foreach(bool dark in new[]{true,false})
+        {
+            new Appearance(Theme:dark?"dark":"light").Apply();
+            Drain();
+            picker.IsDropDownOpen=true;Drain();
+            var list=(Border)picker.Template.FindName("ChoicePopupSurface",picker);
+            var shadePoint=owner.PointToScreen(new Point(50,85));
+            var shade=HwndSource.FromHwnd(WindowFromPoint(new ScreenPoint{X=(int)shadePoint.X,Y=(int)shadePoint.Y}))?.RootVisual as Border;
+            Check(shade!=null,"Missing live modal backdrop");
+            ColorMatches(shade!.Background,dark?"#740A0C0E":"#30262D33","backdrop");
+            ColorMatches(edge.Background,dark?"#202428":"#EDF0F2","open flyout");
+            ColorMatches(caption.Background,dark?"#191E23":"#DDE2E6","open caption");
+            ColorMatches(list.Background,dark?"#202428":"#EDF0F2","open dropdown");
+            ColorMatches(picker.Foreground,dark?"#EEF0F2":"#262D33","field text");
+            ColorMatches(picker.Background,dark?"#303438":"#F0F2F3","field");
+            picker.IsDropDownOpen=false;Drain();
+        }
+    }
+
     static int HitAt(Window window,double x,double y){
         var point=window.PointToScreen(new Point(x,y));
         int packed=(ushort)(int)point.X | ((ushort)(int)point.Y<<16);
@@ -168,7 +197,7 @@ internal static class FlyoutChecks
         first.ContentRendered+=(_,_)=>first.Dispatcher.InvokeAsync(()=>{
             try{
                 Check(first.WindowStyle==WindowStyle.None && first.Template.FindName("DialogCaption",first)==null,"Unexpected window caption");
-                Drain(); CheckOutline(first);
+                Drain(); CheckOutline(first);CheckOpenPalette(owner,first);
                 Check(HitAt(first,first.ActualWidth/2,16)==2,"Caption cannot drag window");
                 Check(HitAt(first,3,first.ActualHeight/2) is 10 or 11,"Missing resize edge");
                 first.Width += 60; first.Height += 40; Drain(); CheckOutline(first);

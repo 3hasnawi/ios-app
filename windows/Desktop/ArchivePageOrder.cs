@@ -41,7 +41,7 @@ public partial class MainWindow
             var name=Text(Path.GetFileName(path),12);
             name.TextTrimming=TextTrimming.CharacterEllipsis;name.TextWrapping=TextWrapping.NoWrap;
             name.ToolTip=Path.GetFileName(path);
-            name.SetResourceReference(TextBlock.ForegroundProperty,"TextFillColorSecondaryBrush");
+            name.SetResourceReference(TextBlock.ForegroundProperty,"DeskDim");
             var labels=Column(number,name);labels.Margin=new Thickness(8,0,8,0);
             labels.VerticalAlignment=VerticalAlignment.Center;
             Grid.SetColumn(labels,1);line.Children.Add(labels);
@@ -155,7 +155,7 @@ public partial class MainWindow
 
         return (row,handle)=>{
             var marker=new Border{Height=2,CornerRadius=new CornerRadius(1),IsHitTestVisible=false,Visibility=Visibility.Collapsed};
-            marker.SetResourceReference(Border.BackgroundProperty,"AccentTextFillColorPrimaryBrush");
+            marker.SetResourceReference(Border.BackgroundProperty,"DeskAccentInk");
             Grid.SetColumnSpan(marker,3);
             ((Grid)row.Child).Children.Add(marker);
             markers.Add(row,marker);

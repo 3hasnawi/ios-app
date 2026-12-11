@@ -232,21 +232,17 @@ public partial class MainWindow
         Arrange();CanvasArea.Children.Add(layout);
     }
 
-    static Grid StorageRing(long total, List<(long Bytes, Brush Color)> slices)
+    static Grid StorageRing(long total, List<(long Bytes, string ColorKey)> slices)
     {
         const double diameter=158, radius=70, center=diameter/2;
         var ring=new Grid{Width=diameter,Height=diameter,VerticalAlignment=VerticalAlignment.Center};
         Point Position(double share)=>new(center+radius*Math.Sin(share*Math.Tau),center-radius*Math.Cos(share*Math.Tau));
-        var drawing=new DrawingGroup();
-        using(var dc=drawing.Open()){
-            long consumed=0;
-            foreach(var slice in slices){
-                if(slice.Bytes<=0 || total<=0)continue;
-                var pen=new Pen(slice.Color,diameter-2*radius);
-                if(slice.Bytes==total){
-                    dc.DrawEllipse(null,pen,new Point(center,center),radius,radius);
-                    break;
-                }
+        long consumed=0;
+        foreach(var slice in slices){
+            if(slice.Bytes<=0 || total<=0)continue;
+            Geometry geometry;
+            if(slice.Bytes==total)geometry=new EllipseGeometry(new Point(center,center),radius,radius);
+            else{
                 var start=Position((double)consumed/total);
                 consumed+=slice.Bytes;
                 var arc=new StreamGeometry();
@@ -255,11 +251,14 @@ public partial class MainWindow
                     context.ArcTo(Position((double)consumed/total),new Size(radius,radius),0,
                         slice.Bytes>total/2,SweepDirection.Clockwise,true,false);
                 }
-                dc.DrawGeometry(null,pen,arc);
+                geometry=arc;
             }
+            geometry.Freeze();
+            var segment=new System.Windows.Shapes.Path{Data=geometry,StrokeThickness=diameter-2*radius,
+                FlowDirection=FlowDirection.LeftToRight,IsHitTestVisible=false};
+            segment.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty,slice.ColorKey);
+            ring.Children.Add(segment);
         }
-        drawing.Freeze();
-        ring.Children.Add(new Image{Source=new DrawingImage(drawing),FlowDirection=FlowDirection.LeftToRight});
         var label=Text("حجم النسخة",13);
         var size=Text(BackupSize(total),21,true);
         label.TextAlignment=size.TextAlignment=TextAlignment.Center;
@@ -278,17 +277,15 @@ public partial class MainWindow
         };
         if(details.Trust is {} trust)items.Add(("أمانات الرواتب",trust));
         var sorted=items.OrderByDescending(item=>item.Bytes).ToList();
-        string[] colors=DeskPalette.Dark
-            ? ["#72B6B1","#9FC7BD","#90A9C5","#D1AD89","#A1AAAE","#66777A"]
-            : ["#195660","#478A8A","#7998B1","#B39676","#98A6A8","#C1C8C9"];
         var legend=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
-        var slices=new List<(long Bytes,Brush Color)>();
+        var slices=new List<(long Bytes,string ColorKey)>();
         void AddSlice(string name,long bytes){
-            var brush=BrushOf(colors[slices.Count]);
-            slices.Add((bytes,brush));
+            var colorKey="DeskStorage"+slices.Count;
+            slices.Add((bytes,colorKey));
             var row=new DockPanel{Margin=new Thickness(0,3,0,3)};
-            row.Children.Add(new Border{Width=9,Height=9,CornerRadius=new CornerRadius(3),
-                Background=brush,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,7,0)});
+            var swatch=new Border{Width=9,Height=9,CornerRadius=new CornerRadius(3),
+                VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,7,0)};
+            swatch.SetResourceReference(Border.BackgroundProperty,colorKey);row.Children.Add(swatch);
             row.Children.Add(StorageRow(name,BackupSize(bytes)));
             legend.Children.Add(row);
         }

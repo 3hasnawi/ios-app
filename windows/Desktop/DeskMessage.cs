@@ -36,7 +36,7 @@ internal static class DeskMessage
                 Text = image == MessageBoxImage.Warning ? FluentIcons.Warning : image == MessageBoxImage.Question ? FluentIcons.QuestionCircle : FluentIcons.Info,
                 FontSize = 19, Margin = new Thickness(0,0,10,0)
             };
-            glyph.SetResourceReference(Control.ForegroundProperty, image == MessageBoxImage.Warning ? "SystemFillColorCautionBrush" : "TextFillColorSecondaryBrush");
+            glyph.SetResourceReference(Control.ForegroundProperty, image == MessageBoxImage.Warning ? "SystemFillColorCautionBrush" : "DeskDim");
             content.Children.Add(glyph);
         }
         content.Children.Add(text);

@@ -11,7 +11,7 @@ public partial class MainWindow
     static Button ApprovalBadge(bool approved,Action action){
         var button=ButtonFor(approved?"معتمدة":"اعتماد",action);
         var label=(StackPanel)button.Content;
-        string brush=approved?"SystemFillColorSuccessBrush":"TextFillColorSecondaryBrush";
+        string brush=approved?"SystemFillColorSuccessBrush":"DeskDim";
         var seal=new System.Windows.Shapes.Path{
             Data=Geometry.Parse("M12,2 L14.4,3.6 17,3.5 18.3,5.8 20.7,7 21,9.6 22,12 21,14.4 20.7,17 18.3,18.2 17,20.5 14.4,20.4 12,22 9.6,20.4 7,20.5 5.7,18.2 3.3,17 3,14.4 2,12 3,9.6 3.3,7 5.7,5.8 7,3.5 9.6,3.6 Z M7.7,12 L10.6,15 16.4,9"),
             Stretch=Stretch.Uniform,Width=19,Height=19,StrokeThickness=1.6,StrokeLineJoin=PenLineJoin.Round,

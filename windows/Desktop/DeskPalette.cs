@@ -10,6 +10,8 @@ internal static class DeskPalette
     static (bool Dark, bool Contrast)? applied;
     public static bool Dark => applied?.Dark == true;
 
+    internal static event Action? Changed;
+
     public static void Register(Application app)
     {
         Refresh();
@@ -67,6 +69,10 @@ internal static class DeskPalette
         Set("DeskFieldFill", "#F0F2F3", "#303438", SystemColors.WindowBrush);
         Set("DeskInk", "#262D33", "#EEF0F2", SystemColors.WindowTextBrush);
         Set("DeskDim", "#515E66", "#A2ABB5", SystemColors.WindowTextBrush);
+        Set("DeskDisabledInk", "#667179", "#8E99A4", SystemColors.GrayTextBrush);
+        Set("DeskAccentInk", "#346574", "#A5BDD8", SystemColors.HotTrackBrush);
+        Set("DeskHover", "#DAE2E7", "#343A40", SystemColors.HighlightBrush);
+        Set("DeskBackdrop", "#30262D33", "#740A0C0E", Brushes.Transparent);
         Set("DeskLine", "#C9D0D5", "#32373C", SystemColors.WindowTextBrush);
         Set("DeskMonthFill", "#F0F2F3", "#303438", SystemColors.WindowBrush);
         Brush Rim(string navy, string teal, Brush accessible)
@@ -77,7 +83,7 @@ internal static class DeskPalette
             rim.Freeze();
             return rim;
         }
-        resources["DeskFlyoutRim"] = Rim(dark ? "#687480" : "#727F95", dark ? "#626B74" : "#709498", SystemColors.WindowTextBrush);
+        resources["DeskFlyoutRim"] = Rim(dark ? "#505860" : "#95A3AE", dark ? "#464C52" : "#8DA4A6", SystemColors.WindowTextBrush);
         resources["DeskMonthIdleRim"] = Rim(dark ? "#57616B" : "#889CA9", dark ? "#515961" : "#81A9A4", SystemColors.WindowTextBrush);
         resources["DeskMonthActiveRim"] = Rim(dark ? "#A5BDD8" : "#577788", dark ? "#9BAFBE" : "#54837D", SystemColors.HighlightBrush);
         Set("DeskMonthOutline", "#49676C", "#818B96", SystemColors.WindowTextBrush);
@@ -107,6 +113,13 @@ internal static class DeskPalette
         Set("DeskAmountText", "#155458", "#C9D6DF", SystemColors.WindowTextBrush);
         Set("DeskBrandText", "#F3F8F9", "#EEF0F2", SystemColors.WindowTextBrush);
         Set("DeskBrandLine", "#3DFFFFFF", "#32373C", SystemColors.WindowTextBrush);
+        Set("DeskStorage0", "#195660", "#72B6B1", SystemColors.WindowTextBrush);
+        Set("DeskStorage1", "#478A8A", "#9FC7BD", SystemColors.HighlightBrush);
+        Set("DeskStorage2", "#7998B1", "#90A9C5", SystemColors.HotTrackBrush);
+        Set("DeskStorage3", "#B39676", "#D1AD89", SystemColors.GrayTextBrush);
+        Set("DeskStorage4", "#98A6A8", "#A1AAAE", SystemColors.WindowTextBrush);
+        Set("DeskStorage5", "#C1C8C9", "#66777A", SystemColors.HighlightBrush);
+        Changed?.Invoke();
         foreach(Window window in Application.Current.Windows)InterfaceMotion.ConfigureFrame(window);
     }
 }

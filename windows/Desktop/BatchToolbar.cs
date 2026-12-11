@@ -54,7 +54,7 @@ public partial class MainWindow
             if(centered)caption.TextAlignment=TextAlignment.Center;
             var cell=new Border{Child=Column(caption,fittedNumber),Padding=new Thickness(6,0,6,0),
                 BorderThickness=new Thickness(0,0,1,0)};
-            cell.SetResourceReference(Border.BorderBrushProperty,"CardStrokeColorDefaultBrush");
+            cell.SetResourceReference(Border.BorderBrushProperty,"DeskLine");
             Grid.SetColumn(cell,column);grid.Children.Add(cell);
         }
         return grid;

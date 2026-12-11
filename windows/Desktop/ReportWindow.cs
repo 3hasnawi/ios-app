@@ -137,6 +137,7 @@ internal sealed class ReportWindow : Window
     ReportWindow(string title,string documentName)
     {
         SetResourceReference(StyleProperty,typeof(Window));
+        PreviewPalette.Attach(this,viewer);
         Title=title;Width=1000;Height=760;MinWidth=620;MinHeight=450;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;FlowDirection=FlowDirection.RightToLeft;
         var name=A.ReportSheet.FileName(documentName);
@@ -144,7 +145,7 @@ internal sealed class ReportWindow : Window
         var layout=new DockPanel();
         var toolbar=new Border{Child=actions,Padding=new Thickness(4,1,4,1)};
         toolbar.SetBinding(VisibilityProperty,new System.Windows.Data.Binding("Visibility"){Source=actions});
-        toolbar.SetResourceReference(Border.BackgroundProperty,"DeskPaper");
+        toolbar.SetResourceReference(Border.BackgroundProperty,"DeskCaptionFill");
         var divider=new SectionDivider();
         divider.SetBinding(VisibilityProperty,new System.Windows.Data.Binding("Visibility"){Source=actions});
         DockPanel.SetDock(toolbar,Dock.Top);layout.Children.Add(toolbar);layout.Children.Add(divider);
@@ -279,8 +280,6 @@ internal sealed class ReportWindow : Window
                 await viewer.EnsureCoreWebView2Async(env);
                 token.ThrowIfCancellationRequested();
                 var initialized=viewer.CoreWebView2??throw new IOException("تعذّر تشغيل عارض PDF.");
-                if(!SystemParameters.HighContrast)
-                    initialized.Profile.PreferredColorScheme=DeskPalette.Dark?CoreWebView2PreferredColorScheme.Dark:CoreWebView2PreferredColorScheme.Light;
                 initialized.NavigationStarting+=(_,e)=>e.Cancel=permitted==null||!permitted.Equals(new Uri(e.Uri));
                 initialized.NewWindowRequested+=(_,e)=>e.Handled=true;
             }

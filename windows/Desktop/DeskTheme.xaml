@@ -62,6 +62,7 @@
   <WindowChrome x:Key="DeskFixedChrome" CaptionHeight="46" GlassFrameThickness="0"
                 CornerRadius="{StaticResource DeskWindowRadius}" UseAeroCaptionButtons="False" ResizeBorderThickness="0"/>
   <Style TargetType="Window" BasedOn="{StaticResource DeskBaseWindow}">
+    <Setter Property="Background" Value="{DynamicResource DeskReviewSurface}"/>
     <Setter Property="WindowChrome.WindowChrome" Value="{StaticResource DeskResizableChrome}"/>
     <Setter Property="UseLayoutRounding" Value="True"/>
     <Setter Property="Template"><Setter.Value>
@@ -89,17 +90,20 @@
   <ControlTemplate x:Key="DeskFlyoutTemplate" TargetType="{x:Type local:ActionWindow}">
     <AdornerDecorator>
       <local:FlyoutSurface x:Name="FlyoutEdge" CornerRadius="{StaticResource DeskWindowRadius}"
-                           Background="{DynamicResource DeskPaper}" BorderBrush="{DynamicResource DeskFlyoutRim}" BorderThickness="1">
+                           Background="{DynamicResource DeskReviewSurface}" BorderBrush="{DynamicResource DeskFlyoutRim}" BorderThickness="1">
         <DockPanel>
-          <TextBlock x:Name="FlyoutCaption" DockPanel.Dock="Top" Text="{TemplateBinding Title}" Height="32" Padding="14,3,14,0"
-                     FontSize="{DynamicResource UiFont14}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+          <Border x:Name="CaptionBand" DockPanel.Dock="Top" Background="{DynamicResource DeskCaptionFill}"
+                  BorderBrush="{DynamicResource DeskLine}" BorderThickness="0,0,0,1">
+            <TextBlock x:Name="FlyoutCaption" Text="{TemplateBinding Title}" Height="32" Padding="14,3,14,0"
+                       Foreground="{DynamicResource DeskInk}" FontSize="{DynamicResource UiFont14}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+          </Border>
           <ContentPresenter/>
         </DockPanel>
       </local:FlyoutSurface>
     </AdornerDecorator>
     <ControlTemplate.Triggers>
       <Trigger Property="ShowFlyoutCaption" Value="False">
-        <Setter TargetName="FlyoutCaption" Property="Visibility" Value="Collapsed"/>
+        <Setter TargetName="CaptionBand" Property="Visibility" Value="Collapsed"/>
       </Trigger>
       <Trigger Property="WindowState" Value="Maximized"><Setter TargetName="FlyoutEdge" Property="CornerRadius" Value="0"/></Trigger>
     </ControlTemplate.Triggers>
@@ -122,7 +126,7 @@
     <Setter Property="FocusVisualStyle" Value="{StaticResource DeskKeyboardFocus}"/>
     <Setter Property="FontFamily" Value="{Binding Family, Source={x:Static local:InterfaceTypography.Current}, Mode=OneWay}"/>
     <Setter Property="Padding" Value="14,9"/>
-    <Setter Property="Background" Value="{DynamicResource DeskPaper}"/>
+    <Setter Property="Background" Value="{DynamicResource DeskFieldFill}"/>
     <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource DeskLine}"/>
     <Setter Property="BorderThickness" Value="1"/>
@@ -219,7 +223,7 @@
           <Setter TargetName="ItemSurface" Property="Background" Value="{DynamicResource DeskPrimaryFill}"/>
           <Setter Property="Foreground" Value="{DynamicResource DeskPrimaryText}"/>
         </Trigger>
-        <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}"/></Trigger>
+        <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource DeskDisabledInk}"/></Trigger>
       </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
@@ -275,7 +279,7 @@
         <local:CenteredIcon x:Name="DropDownChevron" Grid.Column="2" IsHitTestVisible="False" Text="{x:Static local:FluentIcons.ChevronDown}" FontFamily="{StaticResource FluentRegular}" FontSize="11" Margin="7,0,0,0" VerticalAlignment="Center"/>
       </Grid>
       <Popup x:Name="PART_Popup" Placement="Bottom" PopupAnimation="{DynamicResource DeskPopupAnimation}" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False">
-        <Border x:Name="ChoicePopupSurface" Style="{StaticResource FieldSurface}" Background="{DynamicResource DeskSoft}"
+        <Border x:Name="ChoicePopupSurface" Style="{StaticResource FieldSurface}" Background="{DynamicResource DeskReviewSurface}"
                 MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" MaxHeight="{TemplateBinding MaxDropDownHeight}" Padding="5">
           <ScrollViewer VerticalScrollBarVisibility="Auto" CanContentScroll="True"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/></ScrollViewer>
         </Border>
@@ -292,7 +296,7 @@
         <Setter TargetName="PART_Popup" Property="PopupAnimation" Value="{DynamicResource DeskMonthPopupAnimation}"/>
         <Setter TargetName="PART_Popup" Property="VerticalOffset" Value="3"/>
         <Setter TargetName="ChoicePopupSurface" Property="BorderBrush" Value="{DynamicResource DeskMonthOutline}"/>
-        <Setter TargetName="ChoicePopupSurface" Property="Background" Value="{DynamicResource DeskPaper}"/>
+        <Setter TargetName="ChoicePopupSurface" Property="Background" Value="{DynamicResource DeskReviewSurface}"/>
         <Setter TargetName="ChoicePopupSurface" Property="CornerRadius" Value="10"/>
         <Setter TargetName="Surface" Property="CornerRadius" Value="10"/>
         <Setter TargetName="CalendarIcon" Property="Visibility" Value="Visible"/>
@@ -310,8 +314,8 @@
         <Setter TargetName="SelectedContent" Property="Visibility" Value="Hidden"/>
       </Trigger>
       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource DeskDim}"/></Trigger>
-      <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource AccentTextFillColorPrimaryBrush}"/></Trigger>
-      <Trigger Property="IsDropDownOpen" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource AccentTextFillColorPrimaryBrush}"/></Trigger>
+      <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource DeskAccentInk}"/></Trigger>
+      <Trigger Property="IsDropDownOpen" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource DeskAccentInk}"/></Trigger>
       <MultiTrigger>
         <MultiTrigger.Conditions><Condition Property="Tag" Value="WorkingMonth"/><Condition Property="IsMouseOver" Value="True"/></MultiTrigger.Conditions>
         <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource DeskMonthIdleRim}"/>
@@ -324,7 +328,7 @@
         <MultiTrigger.Conditions><Condition Property="Tag" Value="WorkingMonth"/><Condition Property="IsDropDownOpen" Value="True"/></MultiTrigger.Conditions>
         <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource DeskMonthActiveRim}"/>
       </MultiTrigger>
-      <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}"/></Trigger>
+      <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource DeskDisabledInk}"/></Trigger>
     </ControlTemplate.Triggers>
   </ControlTemplate>
   <Style TargetType="ComboBox" BasedOn="{StaticResource FieldControl}">
@@ -349,8 +353,8 @@
       </Border>
       <ControlTemplate.Triggers>
         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource DeskDim}"/></Trigger>
-        <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource AccentTextFillColorPrimaryBrush}"/></Trigger>
-        <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}"/></Trigger>
+        <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource DeskAccentInk}"/></Trigger>
+        <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource DeskDisabledInk}"/></Trigger>
       </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
@@ -359,7 +363,26 @@
     <Setter Property="HorizontalContentAlignment" Value="Center"/>
     <Setter Property="MinWidth" Value="27"/><Setter Property="MinHeight" Value="26"/>
   </Style>
+  <Style TargetType="Expander">
+    <Setter Property="Background" Value="{DynamicResource DeskReviewSurface}"/>
+    <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource DeskLine}"/>
+  </Style>
+  <Style TargetType="GridSplitter"><Setter Property="Background" Value="{DynamicResource DeskLine}"/></Style>
+  <Style TargetType="ListBox">
+    <Setter Property="Background" Value="{DynamicResource DeskReviewSurface}"/>
+    <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource DeskLine}"/>
+  </Style>
+  <Style TargetType="ToggleButton">
+    <Setter Property="Background" Value="{DynamicResource DeskFieldFill}"/>
+    <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource DeskLine}"/>
+  </Style>
   <Style x:Key="DeskCalendar" TargetType="Calendar">
+    <Setter Property="Background" Value="{DynamicResource DeskReviewSurface}"/>
+    <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource DeskLine}"/>
     <Setter Property="CalendarDayButtonStyle"><Setter.Value>
       <Style TargetType="CalendarDayButton" BasedOn="{StaticResource GlassCalendarCell}">
         <Style.Triggers>
@@ -367,10 +390,10 @@
           <MultiDataTrigger><MultiDataTrigger.Conditions>
             <Condition Binding="{Binding IsToday,RelativeSource={RelativeSource Self}}" Value="True"/>
             <Condition Binding="{Binding IsTodayHighlighted,RelativeSource={RelativeSource AncestorType=Calendar}}" Value="True"/>
-          </MultiDataTrigger.Conditions><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="BorderBrush" Value="{DynamicResource AccentTextFillColorPrimaryBrush}"/></MultiDataTrigger>
+          </MultiDataTrigger.Conditions><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="BorderBrush" Value="{DynamicResource DeskAccentInk}"/></MultiDataTrigger>
           <Trigger Property="IsHighlighted" Value="True"><Setter Property="Background" Value="{DynamicResource DeskSelected}"/></Trigger>
           <Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="{DynamicResource DeskPrimaryFill}"/><Setter Property="Foreground" Value="{DynamicResource DeskPrimaryText}"/></Trigger>
-          <Trigger Property="IsBlackedOut" Value="True"><Setter Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}"/><Setter Property="TextBlock.TextDecorations" Value="Strikethrough"/></Trigger>
+          <Trigger Property="IsBlackedOut" Value="True"><Setter Property="Foreground" Value="{DynamicResource DeskDisabledInk}"/><Setter Property="TextBlock.TextDecorations" Value="Strikethrough"/></Trigger>
         </Style.Triggers>
       </Style>
     </Setter.Value></Setter>
@@ -400,19 +423,19 @@
       </Grid>
       <ControlTemplate.Triggers>
         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource DeskDim}"/></Trigger>
-        <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource AccentTextFillColorPrimaryBrush}"/></Trigger>
-        <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}"/></Trigger>
+        <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource DeskAccentInk}"/></Trigger>
+        <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource DeskDisabledInk}"/></Trigger>
       </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
   <Style TargetType="ContextMenu">
     <Setter Property="FontFamily" Value="{Binding Family, Source={x:Static local:InterfaceTypography.Current}, Mode=OneWay}"/>
-    <Setter Property="Background" Value="{DynamicResource DeskSoft}"/>
+    <Setter Property="Background" Value="{DynamicResource DeskReviewSurface}"/>
     <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource DeskLine}"/>
     <Setter Property="Padding" Value="5"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ContextMenu">
-      <Border CornerRadius="12" Padding="{TemplateBinding Padding}" Background="{DynamicResource DeskPaper}" BorderBrush="{DynamicResource DeskLine}" BorderThickness="1">
+      <Border CornerRadius="12" Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="True"><ItemsPresenter/></ScrollViewer>
       </Border>
     </ControlTemplate></Setter.Value></Setter>
@@ -439,7 +462,7 @@
     <Grid Margin="1">
       <Border Background="{TemplateBinding Background}" CornerRadius="7"/>
       <Border Background="{StaticResource GlassSheen}" CornerRadius="7"/>
-      <Border x:Name="MenuTint" Background="{DynamicResource SubtleFillColorTertiaryBrush}" CornerRadius="7" Opacity="0"/>
+      <Border x:Name="MenuTint" Background="{DynamicResource DeskHover}" CornerRadius="7" Opacity="0"/>
       <Grid Margin="{TemplateBinding Padding}">
         <Grid.ColumnDefinitions><ColumnDefinition Width="22"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <ContentPresenter x:Name="MenuIcon" ContentSource="Icon" VerticalAlignment="Center" HorizontalAlignment="Center"/>
@@ -451,13 +474,14 @@
     <ControlTemplate.Triggers>
       <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="MenuTint" Property="local:InterfaceMotion.Tint" Value="1"/></Trigger>
       <Trigger Property="IsChecked" Value="True"><Setter TargetName="MenuIcon" Property="Visibility" Value="Hidden"/><Setter TargetName="MenuCheck" Property="Visibility" Value="Visible"/></Trigger>
-      <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}"/></Trigger>
+      <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource DeskDisabledInk}"/></Trigger>
     </ControlTemplate.Triggers>
   </ControlTemplate>
   <Style TargetType="MenuItem">
+    <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
     <Setter Property="FontFamily" Value="{Binding Family, Source={x:Static local:InterfaceTypography.Current}, Mode=OneWay}"/>
     <Style.Triggers><Trigger Property="Role" Value="SubmenuItem">
-      <Setter Property="Background" Value="{DynamicResource DeskPaper}"/>
+      <Setter Property="Background" Value="Transparent"/>
       <Setter Property="Padding" Value="10,7"/><Setter Property="Template" Value="{StaticResource GlassMenuAction}"/>
     </Trigger></Style.Triggers>
   </Style>
@@ -469,9 +493,9 @@
       <Grid Background="Transparent" MinHeight="24">
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
         <Grid Width="20" Height="20" VerticalAlignment="Center">
-          <Border x:Name="CheckSurface" Background="{DynamicResource DeskPaper}" BorderBrush="{DynamicResource DeskDim}" BorderThickness="1" CornerRadius="6"/>
+          <Border x:Name="CheckSurface" Background="{DynamicResource DeskFieldFill}" BorderBrush="{DynamicResource DeskDim}" BorderThickness="1" CornerRadius="6"/>
           <Border Background="{StaticResource GlassSheen}" CornerRadius="6"/>
-          <Border x:Name="CheckTint" Background="{DynamicResource SubtleFillColorTertiaryBrush}" CornerRadius="6" Opacity="0"/>
+          <Border x:Name="CheckTint" Background="{DynamicResource DeskHover}" CornerRadius="6" Opacity="0"/>
           <local:CenteredIcon FontSize="14" x:Name="Mark" Text="{x:Static local:FluentIcons.Checkmark}" FontFamily="{StaticResource FluentRegular}" FontWeight="Normal" Visibility="Hidden" Foreground="{DynamicResource DeskPrimaryText}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
         </Grid>
         <ContentPresenter Grid.Column="1" Margin="6,0" VerticalAlignment="Center" RecognizesAccessKey="True"/>
@@ -491,7 +515,7 @@
         <ScrollViewer x:Name="PART_ContentHost" Focusable="False"/>
       </Border>
       <ControlTemplate.Triggers>
-        <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="PasswordSurface" Property="BorderBrush" Value="{DynamicResource AccentTextFillColorPrimaryBrush}"/></Trigger>
+        <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="PasswordSurface" Property="BorderBrush" Value="{DynamicResource DeskAccentInk}"/></Trigger>
         <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger>
       </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
@@ -511,8 +535,8 @@
       </Grid>
       <ControlTemplate.Triggers>
         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="TabSurface" Property="BorderBrush" Value="{DynamicResource DeskDim}"/></Trigger>
-        <Trigger Property="IsSelected" Value="True"><Setter TargetName="TabSurface" Property="BorderBrush" Value="{DynamicResource AccentTextFillColorPrimaryBrush}"/><Setter TargetName="TabSurface" Property="Background" Value="{DynamicResource DeskSoft}"/></Trigger>
-        <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}"/></Trigger>
+        <Trigger Property="IsSelected" Value="True"><Setter TargetName="TabSurface" Property="BorderBrush" Value="{DynamicResource DeskAccentInk}"/><Setter TargetName="TabSurface" Property="Background" Value="{DynamicResource DeskSoft}"/></Trigger>
+        <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource DeskDisabledInk}"/></Trigger>
       </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
@@ -606,7 +630,7 @@
     <Setter Property="ColumnHeaderStyle" Value="{StaticResource {x:Type DataGridColumnHeader}}"/>
     <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/><Setter Property="RowBackground" Value="{DynamicResource DeskPaper}"/><Setter Property="VirtualizingPanel.ScrollUnit" Value="Pixel"/><Setter Property="AutoGenerateColumns" Value="False"/><Setter Property="IsReadOnly" Value="True"/><Setter Property="CanUserAddRows" Value="False"/><Setter Property="HeadersVisibility" Value="Column"/><Setter Property="RowHeaderWidth" Value="0"/><Setter Property="GridLinesVisibility" Value="Horizontal"/><Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource DeskLine}"/><Setter Property="AlternatingRowBackground" Value="{DynamicResource DeskPaper}"/><Setter Property="RowHeight" Value="{DynamicResource TableRowHeight}"/><Setter Property="ColumnHeaderHeight" Value="{DynamicResource TableHeaderHeight}"/><Setter Property="BorderBrush" Value="{DynamicResource DeskLine}"/><Setter Property="Background" Value="{DynamicResource DeskPaper}"/><Setter Property="EnableRowVirtualization" Value="True"/><Setter Property="EnableColumnVirtualization" Value="True"/><Setter Property="SelectionMode" Value="Single"/></Style>
   <Style TargetType="ToolTip">
-    <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/><Setter Property="Background" Value="{DynamicResource DeskPaper}"/>
+    <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/><Setter Property="Background" Value="{DynamicResource DeskReviewSurface}"/>
     <Setter Property="FontFamily" Value="{Binding Family, Source={x:Static local:InterfaceTypography.Current}, Mode=OneWay}"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToolTip">
       <Border Padding="10,6" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource DeskLine}" Background="{TemplateBinding Background}"><ContentPresenter/></Border>

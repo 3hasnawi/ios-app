@@ -42,11 +42,7 @@ internal sealed record Appearance(int Level=0,bool Hindi=false,string Theme="sys
     public void Apply()
     {
         DisplayNumerals.Hindi=Hindi;
-#pragma warning disable WPF0001 // WPF exposes the native Fluent theme selection through this API.
-        var mode=Theme switch{"dark"=>ThemeMode.Dark,"light"=>ThemeMode.Light,_=>ThemeMode.System};
-        if(Application.Current.ThemeMode!=mode)Application.Current.ThemeMode=mode;
-#pragma warning restore WPF0001
-        DeskPalette.Select(Theme);
+        ApplyTheme();
         double scale=1+Level*.05;
         var resources=Application.Current.Resources;
         InterfaceTypography.Current.Select(InterfaceFont);
@@ -56,6 +52,15 @@ internal sealed record Appearance(int Level=0,bool Hindi=false,string Theme="sys
         }
         resources["TableRowHeight"]=34*scale;
         resources["TableHeaderHeight"]=38*scale;
+    }
+
+    internal void ApplyTheme()
+    {
+#pragma warning disable WPF0001 // WPF exposes the native Fluent theme selection through this API.
+        var mode=Theme switch{"dark"=>ThemeMode.Dark,"light"=>ThemeMode.Light,_=>ThemeMode.System};
+        if(Application.Current.ThemeMode!=mode)Application.Current.ThemeMode=mode;
+#pragma warning restore WPF0001
+        DeskPalette.Select(Theme);
     }
 
     public static void InputDigits(object sender,TextChangedEventArgs e)

@@ -44,6 +44,7 @@ internal sealed class ActionFlyout
         window.ShowInTaskbar = false;
         window.Closed += Closed;
         window.IsVisibleChanged += VisibilityChanged;
+        DeskPalette.Changed += ApplyBackdrop;
         root.LocationChanged += BoundsChanged;
         root.SizeChanged += BoundsChanged;
         window.Activated += BoundsChanged;
@@ -71,7 +72,8 @@ internal sealed class ActionFlyout
                 UsesPerPixelOpacity = true, Width = 1, Height = 1, HwndSourceHook = BackdropMessage
             };
             shade = new HwndSource(parameters);
-            shade.RootVisual = new Border { Background = new SolidColorBrush(Color.FromArgb(48, 27, 48, 42)) };
+            shade.RootVisual = new Border();
+            ApplyBackdrop();
         }
         // النافذة العائمة فوق التظليل؛ تبقى قوائمها وحقولها ونافذة المعاينة المتداخلة قابلة للتفاعل.
         SetWindowPos(shade.Handle, handle, rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top,
@@ -93,6 +95,11 @@ internal sealed class ActionFlyout
         return IntPtr.Zero;
     }
 
+    void ApplyBackdrop()
+    {
+        if (shade?.RootVisual is Border surface) surface.Background = (Brush)window.FindResource("DeskBackdrop");
+    }
+
     void ReleaseShade()
     {
         shade?.Dispose();
@@ -102,6 +109,7 @@ internal sealed class ActionFlyout
 
     void Closed(object? sender, EventArgs args)
     {
+        DeskPalette.Changed -= ApplyBackdrop;
         root.LocationChanged -= BoundsChanged;
         root.SizeChanged -= BoundsChanged;
         window.Activated -= BoundsChanged;

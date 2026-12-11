@@ -45,6 +45,7 @@ public partial class App : Application
         EventManager.RegisterClassHandler(typeof(Window),Keyboard.KeyDownEvent,new KeyEventHandler(CloseOnEscape));
         bool capture=e.Args.Length==3&&e.Args[0]=="--capture";
         string root=capture?e.Args[1]:Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AnbarPayroll");
+        Appearance.Read(root).ApplyTheme();
         ShutdownMode=ShutdownMode.OnExplicitShutdown;
         if(!capture){
             instance = new DesktopInstance();

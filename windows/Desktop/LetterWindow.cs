@@ -43,6 +43,7 @@ internal sealed class LetterWindow:ActionWindow
     public A.LetterTemplate? Result {get;private set;}
 
     public LetterWindow(A.LetterTemplate template,string kind,A.BackupSnapshot snapshot,bool accountEnabled,Action<A.LetterTemplate> validate,Func<A.LetterTemplate,byte[]> preview){
+        PreviewPalette.Attach(this,viewer);
         error.SetResourceReference(TextBlock.ForegroundProperty,"SystemFillColorCriticalBrush");
         render=preview;initial=template;sizes=new(template.FontSizes??[]);Title="قالب الكتاب";Width=Math.Min(1240,SystemParameters.WorkArea.Width);Height=Math.Min(860,SystemParameters.WorkArea.Height);MinHeight=450;MinWidth=Math.Min(740,SystemParameters.WorkArea.Width);WindowStartupLocation=WindowStartupLocation.CenterOwner;FlowDirection=FlowDirection.RightToLeft;
         var workspace=new Grid{FlowDirection=FlowDirection.LeftToRight};
@@ -232,7 +233,7 @@ internal sealed class LetterWindow:ActionWindow
             var glyph=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center,FlowDirection=FlowDirection.LeftToRight};
             for(int line=0;line<3;line++){
                 var stroke=new Border{Width=line==1?10+index*4:22,Height=1.5,Margin=new Thickness(0,1,0,1)};
-                stroke.SetResourceReference(Border.BackgroundProperty,"TextFillColorPrimaryBrush");glyph.Children.Add(stroke);
+                stroke.SetResourceReference(Border.BackgroundProperty,"DeskInk");glyph.Children.Add(stroke);
             }
             glyph.Children.Add(new TextBlock{Text=label,HorizontalAlignment=HorizontalAlignment.Center});
             var choice=new ToggleButton{Content=glyph,ToolTip="الكشيدة "+label,Margin=new Thickness(2),MinWidth=48,Padding=new Thickness(4),IsChecked=(saved??"none")==value};

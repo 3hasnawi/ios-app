@@ -56,7 +56,7 @@ public partial class MainWindow
             var glyph = Glyph(icon);
             glyph.FontSize = 25;
             glyph.HorizontalAlignment = HorizontalAlignment.Center;
-            if (column == 0) glyph.SetResourceReference(Control.ForegroundProperty, "AccentTextFillColorPrimaryBrush");
+            if (column == 0) glyph.SetResourceReference(Control.ForegroundProperty, "DeskAccentInk");
             var caption = Text(label, 14);
             caption.TextAlignment = TextAlignment.Center;
             caption.Margin = new Thickness(0, 5, 0, 0);

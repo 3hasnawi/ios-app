@@ -107,7 +107,7 @@ public partial class MainWindow
             if(detail!=null)labels.Children.Add(Text(detail,13));
             line.Children.Add(labels);
             var row=new Border{Child=line,BorderThickness=new Thickness(0,0,0,1),Padding=new Thickness(1,3,1,3)};
-            row.SetResourceReference(Border.BorderBrushProperty,"CardStrokeColorDefaultBrush");list.Children.Add(row);
+            row.SetResourceReference(Border.BorderBrushProperty,"DeskLine");list.Children.Add(row);
         }
         Button Preview(string name,Func<byte[]> create,Func<byte[]>? excel=null){
             files.Add(name+".pdf",_=>create());
