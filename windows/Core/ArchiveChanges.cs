@@ -19,12 +19,14 @@ public sealed partial class Store
         var entry=archive?.GetEntry(name);if(entry==null)return default;
         using var stream=entry.Open();return JsonSerializer.Deserialize<T>(stream,IosJson);
     }
-    static Dictionary<string,byte[]> ReadSettings(ZipArchive zip)=>BackupSettings.Read(zip,ReadJson<JsonElement>(zip,"manifest.json"));
-    static Dictionary<string,byte[]> ReadLedgerSettings(ZipArchive? source,int version)
+    static Dictionary<string,byte[]> ReadSettings(ZipArchive zip,CancellationToken token=default)=>BackupSettings.Read(zip,ReadJson<JsonElement>(zip,"manifest.json"),token);
+    static Dictionary<string,byte[]> ReadLedgerSettings(ZipArchive? source,int version,CancellationToken token=default)
     {
-        var settings=source==null?new Dictionary<string,byte[]>():ReadSettings(source);
+        var settings=source==null?new Dictionary<string,byte[]>():ReadSettings(source,token);
+        token.ThrowIfCancellationRequested();
         if(source!=null && BackupReader.ReadTrust(source,version,settings.GetValueOrDefault(A.SalaryTrust.SettingsKey)) is {} trust)
             settings[A.SalaryTrust.SettingsKey]=trust;
+        token.ThrowIfCancellationRequested();
         return settings;
     }
     static void Records(ZipArchive? archive,string name,Action<JsonElement> handle,CancellationToken token=default)
@@ -93,7 +95,7 @@ public sealed partial class Store
         Records(zip,"accounts.jsonl",r=>accounts.Add(r.Deserialize<A.ExecutionAccount>(IosJson)!),token);
         Records(zip,"months.jsonl",r=>months.Add(r.Deserialize<A.PayrollMonth>(IosJson)!),token);
         return new(file,File.ReadAllText(Path.Combine(Path.GetDirectoryName(file)!,"archive.sha256")),manifest["version"]!.GetValue<int>(),months,emps,deductions,
-            manifest["staff"]!.GetValue<int>(),accounts,ReadJson<List<A.ArchiveBook>>(zip,"books/index.json")??[],ReadLedgerSettings(zip,(int)manifest["version"]!));
+            manifest["staff"]!.GetValue<int>(),accounts,ReadJson<List<A.ArchiveBook>>(zip,"books/index.json")??[],ReadLedgerSettings(zip,(int)manifest["version"]!,token));
     }
     public A.PayrollImportPreview PreviewExcel(string file,string month,ImportData parts=ImportData.Salaries|ImportData.Deductions)
     {

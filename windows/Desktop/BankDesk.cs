@@ -43,6 +43,7 @@ public partial class MainWindow
             // Each request owns a separate host: even a quick round trip cannot display stale results.
             var host = new Grid();
             content.Children.Add(host);
+            var token = pageReads.Token;
             var revision = store.Active;
             var month = SelectedMonth?.Name ?? "";
             bool Current() => CanvasArea.Children.Contains(dock) && content.Children.Contains(host) && store.Active == revision;
@@ -55,7 +56,7 @@ public partial class MainWindow
                 {
                     if (bankLedgerSelected)
                     {
-                        var snapshot = await Task.Run(() => store.Snapshot());
+                        var snapshot = await Task.Run(() => store.Snapshot(token),token);
                         if (!Current()) return;
                         host.Children.Clear();
                         Reconciliation(host,actions,snapshot,month,Current);
@@ -241,8 +242,9 @@ public partial class MainWindow
                 var updated=e.ResultMovement!;var rows=old==null?p.Movements.Append(updated):p.Movements.Select(m=>m.Id==old.Id?updated:m);_=Save(p with{Movements=rows.ToArray()});
             }
             async Task AddSuggestion(){
+                var token=pageReads.Token;
                 try{
-                    var suggestions=await Task.Run(()=>BankSuggestions.For(store.Snapshot(p.Month),p));
+                    var suggestions=await Task.Run(()=>BankSuggestions.For(store.Snapshot(token,p.Month),p),token);
                     if(!current()||Period()?.Id!=p.Id)return;
                     if(suggestions.Count==0){Status.Text="لا توجد مبالغ متاحة للاقتراح لهذه الفترة.";return;}
                     var choice=Choices(suggestions.Select(x=>x.Title+"　·　"+Arabic.Money(x.Amount)));
@@ -251,7 +253,8 @@ public partial class MainWindow
                     var item=suggestions[choice.SelectedIndex];
                     var movement=new A.BankMovement(Guid.NewGuid(),DateOnly.FromDateTime(date.SelectedDate??throw new InvalidDataException("اختر تاريخ التنفيذ.")),item.Title,item.Amount,A.MovementDirection.Debit,item.Id,item.Lines);
                     await Save(p with{Movements=p.Movements.Append(movement).ToArray()});
-                }catch(Exception e){Error(e);}
+                }catch(OperationCanceledException) when(token.IsCancellationRequested){}
+                catch(Exception e){Error(e);}
             }
             async void Confirm(){
                 bool balanced=totals.Funding>0&&totals.Balance==0;

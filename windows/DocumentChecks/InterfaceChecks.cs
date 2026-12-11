@@ -143,5 +143,34 @@ internal static class InterfaceChecks
             Console.WriteLine("PASS shared Windows templates, popup motion and safe confirmation results");
         }
         finally { owner.Close(); }
+
+        var root=System.IO.Directory.CreateTempSubdirectory("payroll-startup-check-");
+        try {
+            string pointer=System.IO.Path.Combine(root.FullName,"current");
+            System.IO.File.WriteAllText(pointer,"invalid-revision");
+            var main=new MainWindow(new AnbarPayroll.Store(root.FullName));
+            main.Show();
+            try {
+                Button? Retry()=>Descendants<Button>(main).FirstOrDefault(b=>System.Windows.Automation.AutomationProperties.GetName(b)=="إعادة المحاولة");
+                WaitUntil(()=>Retry()!=null);
+                Require(System.IO.File.ReadAllText(pointer)=="invalid-revision" && !main.SidePanel.IsEnabled,"Startup failure changed the pointer or enabled navigation");
+                System.IO.File.Delete(pointer);
+                Retry()!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                WaitUntil(()=>main.SidePanel.IsEnabled && Retry()==null);
+                Console.WriteLine("PASS Windows startup shows recovery controls and reopens the workspace on retry");
+            } finally { main.Close(); }
+        } finally { root.Delete(true); }
+    }
+
+    static void WaitUntil(Func<bool> ready)
+    {
+        var elapsed=System.Diagnostics.Stopwatch.StartNew();
+        while(!ready() && elapsed.Elapsed<TimeSpan.FromSeconds(15)){
+            var frame=new DispatcherFrame();
+            var tick=new DispatcherTimer(TimeSpan.FromMilliseconds(20),DispatcherPriority.Background,
+                (_,_)=>frame.Continue=false,Dispatcher.CurrentDispatcher);
+            try { Dispatcher.PushFrame(frame); } finally { tick.Stop(); }
+        }
+        Require(ready(),"Timed out while waiting for the workspace");
     }
 }

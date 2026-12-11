@@ -68,11 +68,13 @@ internal static class BackupSettings
         return inline;
     }
 
-    internal static Dictionary<string,byte[]> Read(ZipArchive zip,JsonElement manifest){
+    internal static Dictionary<string,byte[]> Read(ZipArchive zip,JsonElement manifest,CancellationToken token=default){
+        token.ThrowIfCancellationRequested();
         var entry=zip.GetEntry("settings.json")??throw Invalid();
         if(entry.Length>64_000_000)throw Invalid();
         using var stream=entry.Open();
         var settings=JsonSerializer.Deserialize<Dictionary<string,byte[]>>(stream)??throw Invalid();
+        token.ThrowIfCancellationRequested();
         bool indexed=manifest.GetProperty("version").GetInt32()==Version;
         var index=zip.GetEntry(Index);
         if(indexed!=(index!=null))throw Invalid();
@@ -96,6 +98,7 @@ internal static class BackupSettings
             if(p.Size<=0 || string.IsNullOrEmpty(p.Key) || Chunks(p.Size)>members.Count)throw Invalid();
             using var data=new MemoryStream();
             for(int j=0;j<Chunks(p.Size);j++){
+                token.ThrowIfCancellationRequested();
                 if(!members.Remove(Name(i,j),out var member) || member.Length!=Math.Min(Chunk,p.Size-j*Chunk))throw Invalid();
                 using var input=member.Open();
                 var buffer=new byte[(int)member.Length];
@@ -113,6 +116,7 @@ internal static class BackupSettings
             };
             if(!accepted)throw Invalid();
         }
+        token.ThrowIfCancellationRequested();
         if(members.Count!=0)throw Invalid();
         if(hasSettlements)settings[ContractSettlement.Key]=Wrap(settlements);
         if(hasArchive)settings[ContractArchive.Key]=archive.Encode();

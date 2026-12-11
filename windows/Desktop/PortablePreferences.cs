@@ -16,10 +16,10 @@ public partial class MainWindow
     static readonly int[] PhoneSizes = [3,4,4,5,6];
     Dictionary<string,string> workPreferences = new();
 
-    void LoadWorkPreferences()
+    void LoadWorkPreferences(Dictionary<string,string> savedPreferences)
     {
         var revision = store.Active;
-        workPreferences = store.ReadWorkPreferences();
+        workPreferences = savedPreferences;
         var migration = new Dictionary<string,string>();
         var oldPins = Path.Combine(store.Root,"pins.json");
         var defaults = Cards.Take(4).Select(c=>c.Name).Append(LeaveName).Append(BankCsvName).Append(AccountZeroForm.Name).Append(WorkReports.ContractGuaranteeTitle).Distinct().ToList();

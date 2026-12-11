@@ -220,9 +220,15 @@ public partial class MainWindow : Window
         CanvasArea.Children.Add(new DataLoadingState("جارٍ فتح البيانات وتجهيز الفهرس…"));
         string? revision;
         try{
-            revision=await Task.Run(()=>{store.UpgradeIndex();return store.Active;});
+            var data=await Task.Run(()=>{
+                store.UpgradeIndex();
+                return (Revision:store.Active,Preferences:store.ReadWorkPreferences(),Months:store.Months(),Agencies:store.Agencies());
+            });
+            revision=data.Revision;
             if(!IsLoaded)return;
-            Reload();initializing=false;startupBlocked=false;
+            LoadWorkPreferences(data.Preferences);
+            ApplyPeriods(data.Months,data.Agencies,null);
+            startupBlocked=false;
             SidePanel.IsEnabled=true;PeriodTools.IsEnabled=true;
             ShowPage("الرئيسية");
             workspaceReady.TrySetResult(true);
@@ -253,7 +259,19 @@ public partial class MainWindow : Window
     }
     void Guard(Action work){try{work();}catch(Exception e){Error(e);}}
     void Error(Exception e){if(reportOwner!=null && !IsLoaded)return;Status.Text="تعذّر إكمال العملية. "+e.Message;DeskMessage.Show(this,e.Message,"قسم الحسابات",MessageBoxButton.OK,MessageBoxImage.Warning);}
-    void Reload(bool preservePeriod=false){var key=preservePeriod?SelectedMonth?.Key:null;LoadWorkPreferences();initializing=true;months=store.Months();agencies=store.Agencies();Period.ItemsSource=months;Period.SelectedItem=months.FirstOrDefault(m=>m.Key==key)??months.FirstOrDefault();initializing=false;}
+    void Reload(bool preservePeriod=false){
+        var key=preservePeriod?SelectedMonth?.Key:null;
+        LoadWorkPreferences(store.ReadWorkPreferences());
+        ApplyPeriods(store.Months(),store.Agencies(),key);
+    }
+    void ApplyPeriods(List<MonthInfo> savedMonths,List<string> savedAgencies,int? key){
+        initializing=true;
+        try{
+            months=savedMonths;agencies=savedAgencies;
+            Period.ItemsSource=months;
+            Period.SelectedItem=months.FirstOrDefault(m=>m.Key==key)??months.FirstOrDefault();
+        }finally{initializing=false;}
+    }
     static TextBlock Text(string s,double size=15,bool bold=false){
         var text=new DisplayText{Text=s,FontWeight=bold?FontWeights.SemiBold:FontWeights.Normal,TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center};
         text.SetResourceReference(TextBlock.FontSizeProperty,Appearance.FontKey(size));return text;
