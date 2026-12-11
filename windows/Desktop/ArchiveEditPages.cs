@@ -75,14 +75,17 @@ public partial class MainWindow
             }
             Renumber();
             try{
-                using var document=await Task.Run(()=>new ArchiveRasterDocument(pdf),token);
-                for(int i=0;i<images.Count;i++){
-                    token.ThrowIfCancellationRequested();
-                    var png=await Task.Run(()=>document.Render(i,token,180),token);
-                    using var imageStream=new MemoryStream(png,false);
-                    var bitmap=BitmapFrame.Create(imageStream,BitmapCreateOptions.None,BitmapCacheOption.OnLoad);
-                    bitmap.Freeze();images[i].Source=bitmap;
-                }
+                await Task.Run(async ()=>{
+                    using var document=new ArchiveRasterDocument(pdf);
+                    for(int i=0;i<images.Count;i++){
+                        var png=document.Render(i,token,180);
+                        using var imageStream=new MemoryStream(png,false);
+                        var bitmap=BitmapFrame.Create(imageStream,BitmapCreateOptions.None,BitmapCacheOption.OnLoad);
+                        bitmap.Freeze();
+                        await view.Dispatcher.InvokeAsync(()=>images[i].Source=bitmap,
+                            System.Windows.Threading.DispatcherPriority.Background,token).Task.ConfigureAwait(false);
+                    }
+                },token);
             }catch(OperationCanceledException) when(token.IsCancellationRequested){}
             catch(Exception ex){if(!token.IsCancellationRequested)view.ToolTip="تعذّرت معاينة الصور المصغرة. "+ex.Message;}
         }

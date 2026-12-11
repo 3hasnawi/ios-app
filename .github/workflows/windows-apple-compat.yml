@@ -136,7 +136,7 @@ jobs:
           python3 ci/employee_refund_test/run.py
           python3 ci/report_layout_test/run.py --preview-dir "$RUNNER_TEMP/apple-pages"
       - uses: actions/download-artifact@v4
-        if: ${{ !cancelled() && steps.documents.outcome == 'success' }}
+        if: inputs.backup_exchange_only != true
         with:
           name: refund-letter-examples
           path: ${{ runner.temp }}/print-samples
