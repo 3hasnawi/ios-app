@@ -12,19 +12,23 @@ enum BackupLineReader {
         while let chunk = try file.read(upToCount: chunkSize), !chunk.isEmpty {
             try Task.checkCancellation()
             onChunk(chunk)
-            var start = chunk.startIndex
-            for index in chunk.indices where chunk[index] == 0x0A {
-                pending.append(contentsOf: chunk[start..<index])
-                if includeNewlines { pending.append(0x0A) }
-                if let maxLineBytes, pending.count > maxLineBytes { throw CocoaError(.fileReadTooLarge) }
-                if !pending.isEmpty {
-                    try onLine(pending)
-                    pending.removeAll(keepingCapacity: true)
+            try chunk.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+                let base = bytes.bindMemory(to: UInt8.self).baseAddress!
+                var start = 0
+                while start < bytes.count {
+                    let mark = memchr(base + start, 0x0A, bytes.count - start)
+                    let end = mark.map { base.distance(to: $0.assumingMemoryBound(to: UInt8.self)) } ?? bytes.count
+                    let length = end - start + (includeNewlines && mark != nil ? 1 : 0)
+                    if let maxLineBytes, length > maxLineBytes - pending.count { throw CocoaError(.fileReadTooLarge) }
+                    pending.append(base + start, count: length)
+                    guard mark != nil else { break }
+                    if !pending.isEmpty {
+                        try onLine(pending)
+                        pending.removeAll(keepingCapacity: true)
+                    }
+                    start = end + 1
                 }
-                start = chunk.index(after: index)
             }
-            pending.append(contentsOf: chunk[start..<chunk.endIndex])
-            if let maxLineBytes, pending.count > maxLineBytes { throw CocoaError(.fileReadTooLarge) }
         }
         if !pending.isEmpty { try onLine(pending) }
     }

@@ -56,6 +56,7 @@ if CommandLine.arguments.contains("--large") {
     for _ in 0..<(totalRows / 128) { try output.write(contentsOf: batch) }
     for _ in 0..<(totalRows % 128) { try output.write(contentsOf: line) }
     try output.close()
+    let started = ContinuousClock.now
     var count = 0
     try BackupLineReader.read(file) { data in
         let row = try JSONDecoder().decode(Row.self, from: data)
@@ -64,5 +65,5 @@ if CommandLine.arguments.contains("--large") {
     }
     precondition(count == totalRows)
     let memory = (try? String(contentsOfFile: "/proc/self/status", encoding: .utf8))?.split(separator: "\n").first { $0.hasPrefix("VmHWM:") } ?? "memory unavailable"
-    print("Large fictional JSONL passed: \(count) rows, \(totalRows * line.count) bytes, \(memory)")
+    print("Large fictional JSONL passed: \(count) rows, \(totalRows * line.count) bytes, \(started.duration(to: .now)), \(memory)")
 }

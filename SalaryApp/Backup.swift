@@ -354,8 +354,11 @@ actor BackupActor {
         let manifest = try decoder.decode(BackupFormat.Manifest.self, from: Data(contentsOf: folder.appendingPathComponent("manifest.json")))
         try manifest.validateFormat()
         guard manifest.hasData else { throw BackupError.emptyRestore }
-        // تمر السجلات مرتين: لفحص النسخة ثم لكتابتها. احسب ما عُولج في المرحلتين.
-        let steps = (validateOnly ? 1.0 : 2.0) * (Double(manifest.employees) + Double(manifest.deductions) + Double(manifest.staff))
+        // Modern archives carry a payroll digest. A private candidate can verify it while writing.
+        let verifyPayrollDuringInsert = staging != nil && !validateOnly && manifest.version >= 12
+        let passes = validateOnly ? 1.0 : 2.0
+        let steps = (verifyPayrollDuringInsert ? 1.0 : passes) * Double(manifest.employees)
+            + passes * (Double(manifest.deductions) + Double(manifest.staff))
         var processed = 0
         func processedRecord() {
             processed += 1
@@ -373,7 +376,8 @@ actor BackupActor {
             var count = 0
             var hash = SHA256()
             try BackupLineReader.read(folder.appendingPathComponent(name), maxLineBytes: 64 * 1024 * 1024, onChunk: { hash.update(data: $0) }) { line in
-                _ = try decoder.decode(type, from: line)
+                // Private staging decodes these records on insertion and compares this byte digest.
+                if staging == nil || validateOnly { _ = try decoder.decode(type, from: line) }
                 count += 1
                 processedRecord()
             }
@@ -397,7 +401,12 @@ actor BackupActor {
             }
         }
         let months = try records("months.jsonl", BackupFormat.MonthRecord.self)
-        let employeeDigest = try CompactPayrollBackup.read(in: folder, manifest: manifest) { _, _ in processedRecord() }
+        let employeeDigest: Data?
+        if verifyPayrollDuringInsert {
+            employeeDigest = manifest.payrollDigest
+        } else {
+            employeeDigest = try CompactPayrollBackup.read(in: folder, manifest: manifest) { _, _ in processedRecord() }
+        }
         let deductions = try validate("deductions.jsonl", BackupFormat.DeductionRecord.self)
         let staff = try validate("staff.jsonl", BackupFormat.StaffRecord.self)
         let accounts: [BackupFormat.AccountRecord]
@@ -491,22 +500,15 @@ actor BackupActor {
         if manifest.version >= 3 {
             guard let expected = manifest.books else { throw BackupError.notBackup }
             let archivedBooks = try OfficialBookFiles.validateArchive(in: booksFolder, expected: expected)
-            if let serialized = settings[SalaryTrust.settingsKey] {
-                guard let data = try PropertyListSerialization.propertyList(from: serialized, format: nil) as? Data else { throw BackupError.notBackup }
-                try SalaryTrust.validateBooks(SalaryTrust.decode(data), available: Set(archivedBooks.map(\.id)))
+            if let restoredTrust {
+                try SalaryTrust.validateBooks(restoredTrust, available: Set(archivedBooks.map(\.id)))
             }
         } else {
-            if let serialized = settings[SalaryTrust.settingsKey] {
-                guard let data = try PropertyListSerialization.propertyList(from: serialized, format: nil) as? Data else { throw BackupError.notBackup }
-                try SalaryTrust.validateBooks(SalaryTrust.decode(data), available: [])
+            if let restoredTrust {
+                try SalaryTrust.validateBooks(restoredTrust, available: [])
             }
             try OfficialBookFiles.write([], in: booksFolder)
         }
-        let preparedBooks = try OfficialBookFiles.prepareReplacement(from: booksFolder)
-        var booksInstalled = false
-        var previousBooks: URL?
-        defer { if !booksInstalled { try? FileManager.default.removeItem(at: preparedBooks) } }
-
         let preparedRefunds: URL?
         if let count = manifest.refundBatchCount, let draft = manifest.hasRefundDraft {
             preparedRefunds = try RefundBackup.prepare(from: folder.appendingPathComponent(RefundBackup.file),
@@ -515,6 +517,11 @@ actor BackupActor {
         defer { if let preparedRefunds { try? FileManager.default.removeItem(at: preparedRefunds) } }
 
         if validateOnly { return settings }
+        let preparedBooks = try OfficialBookFiles.prepareReplacement(from: booksFolder)
+        var booksInstalled = false
+        var previousBooks: URL?
+        defer { if !booksInstalled { try? FileManager.default.removeItem(at: preparedBooks) } }
+
         if recoverable {
             guard let store = modelContainer.configurations.first?.url else { throw BackupError.folderUnavailable }
             try RestoreSafety.prepare(store: store, includeRefunds: preparedRefunds != nil)
@@ -548,6 +555,15 @@ actor BackupActor {
         func flush() throws {
             try destination.save()
             if batched { destination = ModelContext(modelContainer); destination.autosaveEnabled = false }
+            if staging != nil {
+                try Task.checkCancellation()
+                switch ProcessInfo.processInfo.thermalState {
+                case .serious: Thread.sleep(forTimeInterval: 0.06)
+                case .critical: Thread.sleep(forTimeInterval: 0.2)
+                default: break
+                }
+                try Task.checkCancellation()
+            }
         }
         for r in months {
             let m = PayrollMonth(name: r.name, employeeCount: r.employeeCount, deductionCount: r.deductionCount)
@@ -1166,7 +1182,7 @@ final class BackupManager {
 
     /// قد يُرفع الملف بعد فحصه؛ الجهة التي جهّزته تتولى تنظيفه.
     nonisolated static func extractForRestore(_ url: URL) async throws -> URL {
-        let extraction = Task.detached(priority: .userInitiated) { () throws -> URL in
+        let extraction = Task.detached(priority: .utility) { () throws -> URL in
             let granted = url.startAccessingSecurityScopedResource()
             defer { if granted { url.stopAccessingSecurityScopedResource() } }
 
@@ -1311,7 +1327,13 @@ final class BackupManager {
     func workSyncValidate(_ file: URL, progress: ProgressSink? = nil) async throws -> URL {
         let folder = try await Self.extractForRestore(file)
         do {
-            _ = try await BackupActor(modelContainer: SharedModel.container).restore(from: folder, progress: progress, validateOnly: true)
+            let container = SharedModel.container
+            let validation = Task.detached(priority: .utility) {
+                _ = try await BackupActor(modelContainer: container).restore(from: folder, progress: progress, validateOnly: true)
+            }
+            try await withTaskCancellationHandler {
+                try await validation.value
+            } onCancel: { validation.cancel() }
             return folder
         } catch {
             try? FileManager.default.removeItem(at: folder)
@@ -1365,6 +1387,7 @@ final class BackupManager {
             let container = SharedModel.container
             do {
                 let settings: [String: Data]
+                let normalizedSettings: [String: Data]
                 let id = UUID()
                 let storeURL = SharedModel.driveStoreURL(id)
                 let staging = pending.folder.appendingPathComponent("installation-" + id.uuidString, isDirectory: true)
@@ -1376,7 +1399,12 @@ final class BackupManager {
                         let candidate = try SharedModel.makeDriveStore(at: storeURL)
                         let settings = try await BackupActor(modelContainer: candidate).restore(
                             from: pending.folder, progress: sink, staging: staging)
-                        return (candidate, settings)
+                        let normalized = try settings.mapValues { bytes in
+                            try Task.checkCancellation()
+                            let value = try PropertyListSerialization.propertyList(from: bytes, format: nil)
+                            return try PropertyListSerialization.data(fromPropertyList: value, format: .binary, options: 0)
+                        }
+                        return (candidate, settings, normalized)
                     }
                     if local { work.cancelWork = { preparation.cancel() } }
                     if wifiInstallSession != nil { cancelWiFiStaging = { preparation.cancel() } }
@@ -1385,6 +1413,7 @@ final class BackupManager {
                     if local { try work.check() }
                     candidate = result.0
                     settings = result.1
+                    normalizedSettings = result.2
                     guard restoreSourceStamp == workSyncStamp, !container.mainContext.hasChanges,
                           !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting,
                           (local || (wifiInstallSession.map { $0 == wifiSession } ?? (!AppLock.shared.isLocked && !AppLock.shared.pendingForegroundCheck))) else { throw BackupError.sourceChanged }
@@ -1403,12 +1432,7 @@ final class BackupManager {
                     throw error
                 }
                 BankStatementCache.shared.invalidate()
-                restoredSettingValues = settings.reduce(into: [:]) { result, item in
-                    if let value = try? PropertyListSerialization.propertyList(from: item.value, format: nil),
-                       let normalized = try? PropertyListSerialization.data(fromPropertyList: value, format: .binary, options: 0) {
-                        result[item.key] = normalized
-                    }
-                }
+                restoredSettingValues = normalizedSettings
                 if syncCompletion != nil {
                     for key in BackupFormat.settingsKeys where settings[key] == nil { UserDefaults.standard.removeObject(forKey: key) }
                 }

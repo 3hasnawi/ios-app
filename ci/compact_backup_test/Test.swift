@@ -414,6 +414,16 @@ import CoreGraphics
         }
         var damaged = manifest; damaged.payrollDigest = Data(repeating: 0, count: 32)
         try encoder.encode(damaged).write(to: manifestURL); try await rejectRestore()
+        let rejectedStage = folder.appendingPathComponent("invalid-staging", isDirectory: true)
+        try FileManager.default.createDirectory(at: rejectedStage, withIntermediateDirectories: true)
+        let rejectedCandidate = try database()
+        await rejected {
+            _ = try await BackupActor(modelContainer: rejectedCandidate).restore(from: folder, progress: nil, staging: rejectedStage)
+        }
+        let activeAfterRejection = try Snapshot(destination)
+        precondition(activeAfterRejection == original)
+        precondition(!FileManager.default.fileExists(atPath: rejectedStage.appendingPathComponent("accounts").path))
+        print("PASS wrong payroll fingerprint rejects private staging before activation")
         try goodManifest.write(to: manifestURL)
         try encoder.encode(Array(definitions.reversed())).write(to: headerURL); try await rejectRestore()
         try FileManager.default.removeItem(at: headerURL); try await rejectRestore()
