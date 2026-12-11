@@ -75,6 +75,17 @@ nonisolated struct BackupLedgerPart: Codable, Sendable {
         guard version == Self.version else { return nil }
         return try JSONDecoder().decode([Self].self,from:Data(contentsOf:folder.appendingPathComponent(indexName)))
     }
+    func readData(in folder: URL, index: Int) throws -> Data {
+        var data = Data()
+        for pieceIndex in 0..<count {
+            try Task.checkCancellation()
+            let piece = try Data(contentsOf: folder.appendingPathComponent(name(index, pieceIndex)))
+            guard piece.count == min(Self.chunk, size - pieceIndex * Self.chunk) else { throw BackupError.notBackup }
+            data.append(piece)
+        }
+        return data
+    }
+
     static func read(from folder: URL, version: Int) throws -> [String:Data] {
         let parts = try index(in:folder,version:version)
         let decoder = JSONDecoder()
@@ -88,13 +99,7 @@ nonisolated struct BackupLedgerPart: Codable, Sendable {
         var archive = try ContractArchive.decode(settings[ContractArchive.key].map(unwrap))
         guard ledger.isEmpty, archive.sources.isEmpty, archive.approvals.isEmpty else { throw BackupError.notBackup }
         for (i,part) in parts.enumerated() {
-            var data = Data()
-            for j in 0..<part.count {
-                try Task.checkCancellation()
-                let piece = try Data(contentsOf:folder.appendingPathComponent(part.name(i,j)))
-                guard piece.count == min(chunk,part.size-j*chunk) else { throw BackupError.notBackup }
-                data.append(piece)
-            }
+            let data = try part.readData(in: folder, index: i)
             switch part.kind {
             case "setting" where part.key != ContractArchive.key && part.key != ContractSettlement.key && settings[part.key] == nil:
                 settings[part.key] = data

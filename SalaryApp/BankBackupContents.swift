@@ -46,6 +46,30 @@ nonisolated struct BankBackupContents {
     static let keys = ["bankStatementAccountName", "bankStatementIBAN", "bankStatementBranch",
                        "bankStatementLocalAccount", "bankStatementManualAmounts", BankReconciliation.settingsKey]
 
+    // The confirmation sheet only needs bank settings. Other ledgers are verified by restore.
+    private struct PreviewSettings: Decodable {
+        var values = [String: Data]()
+        init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: LedgerKey.self)
+            for name in BankBackupContents.keys {
+                let key = LedgerKey(name)
+                if fields.contains(key) { values[name] = try fields.decode(Data.self, forKey: key) }
+            }
+        }
+    }
+
+    static func preview(in folder: URL, version: Int) throws -> Self {
+        let inline = try Data(contentsOf: folder.appendingPathComponent("settings.json"))
+        var settings = try JSONDecoder().decode(PreviewSettings.self, from: inline).values
+        if let parts = try BackupLedgerPart.index(in: folder, version: version) {
+            for (i, part) in parts.enumerated() where part.kind == "setting" && keys.contains(part.key) {
+                guard settings[part.key] == nil, part.size > 0 else { throw BackupError.notBackup }
+                settings[part.key] = try part.readData(in: folder, index: i)
+            }
+        }
+        return try Self(settings: settings)
+    }
+
     let hasPayer: Bool
     let hasIBAN: Bool
     let manualMonths: Int

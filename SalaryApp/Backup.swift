@@ -1253,12 +1253,14 @@ final class BackupManager {
             let folder = try await Self.extractForRestore(url)
             var handedOff = false
             defer { if !handedOff { try? FileManager.default.removeItem(at: folder) } }
-            let bank = try await Task.detached(priority: .userInitiated) {
-                let manifest = try JSONDecoder().decode(BackupFormat.Manifest.self, from: Data(contentsOf:folder.appendingPathComponent("manifest.json")))
-                return try BankBackupContents(settings:BackupLedgerPart.read(from:folder,version:manifest.version))
-            }.value
-            let manifest = try JSONDecoder().decode(BackupFormat.Manifest.self, from: Data(contentsOf: folder.appendingPathComponent("manifest.json")))
-            try manifest.validateFormat()
+            let preview = Task.detached(priority: .utility) {
+                let manifest = try JSONDecoder().decode(BackupFormat.Manifest.self, from: Data(contentsOf: folder.appendingPathComponent("manifest.json")))
+                try manifest.validateFormat()
+                return (manifest, try BankBackupContents.preview(in: folder, version: manifest.version))
+            }
+            let (manifest, bank) = try await withTaskCancellationHandler {
+                try await preview.value
+            } onCancel: { preview.cancel() }
             if manifest.version >= 2, !FileManager.default.fileExists(atPath: folder.appendingPathComponent("accounts.jsonl").path) {
                 throw BackupError.notBackup
             }
@@ -1372,7 +1374,14 @@ final class BackupManager {
             work.begin(.restoring)
         }
         Task {
-            defer { isWorking = false; restoreSourceStamp = nil; SharedModel.health.restoring = false; version += 1; try? FileManager.default.removeItem(at: pending.folder) }
+            defer {
+                isWorking = false
+                restoreSourceStamp = nil
+                SharedModel.health.restoring = false
+                version += 1
+                let finishedFolder = pending.folder
+                Task.detached(priority: .background) { try? FileManager.default.removeItem(at: finishedFolder) }
+            }
             if local { await WorkspaceSync.shared.rememberPoint("import") }
             let sink: ProgressSink
             if let wifiInstallProgress {

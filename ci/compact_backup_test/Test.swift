@@ -306,6 +306,21 @@ import CoreGraphics
         let folder = try await Restore.extractForRestore(url)
         defer { try? FileManager.default.removeItem(at: folder) }
         _ = try await actor.restore(from: folder, progress: nil, validateOnly: true)
+        let bankPreview = try BankBackupContents.preview(in: folder, version: manifest.version)
+        let fullBank = try BankBackupContents(settings: settings)
+        precondition(bankPreview.description == fullBank.description)
+        let previewFolder = folder.appendingPathComponent("bank-preview-fixture", isDirectory: true)
+        try FileManager.default.createDirectory(at: previewFolder, withIntermediateDirectories: true)
+        var inlineBank = settings.filter { BankBackupContents.keys.contains($0.key) }
+        let ledger = inlineBank.removeValue(forKey: BankReconciliation.settingsKey)!
+        try encoder.encode(inlineBank).write(to: previewFolder.appendingPathComponent("settings.json"))
+        let bankPart = BackupLedgerPart(kind: "setting", key: BankReconciliation.settingsKey, size: ledger.count)
+        let unrelated = BackupLedgerPart(kind: "payroll", key: "2025-01", size: 200)
+        try encoder.encode([unrelated, bankPart]).write(to: previewFolder.appendingPathComponent(BackupLedgerPart.indexName))
+        try ledger.write(to: previewFolder.appendingPathComponent(bankPart.name(1, 0)))
+        let splitPreview = try BankBackupContents.preview(in: previewFolder, version: BackupLedgerPart.version)
+        precondition(splitPreview.description == fullBank.description)
+        print("PASS bank preview loads inline and split settings without opening unrelated payroll")
         let bytesForUpload = try Data(contentsOf: url)
         precondition(!bytesForUpload.isEmpty && bytesForUpload == exportedBytes)
         print("PASS validated temporary export can be reopened unchanged for upload")
