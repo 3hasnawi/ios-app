@@ -1,0 +1,28 @@
+name: macOS payroll reader checks
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  reader:
+    runs-on: macos-26
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: weichsel/ZIPFoundation
+          ref: e7048f0569f0ba37df26f8357f560b9d25e9a284
+          path: vendor/ZIPFoundation
+      - name: Check macOS SwiftUI types and run the standalone reader tests
+        run: |
+          set -eu
+          dir="$RUNNER_TEMP/mac-reader"
+          mkdir -p "$dir"
+          python3 windows/Checks/fixture.py "$dir"
+          python3 macOS/Checks/variants.py "$dir"
+          flags=(-swift-version 5 -target "$(uname -m)-apple-macosx14.0" -parse-as-library)
+          xcrun swiftc "${flags[@]}" -emit-module -emit-library -static -module-name ZIPFoundation vendor/ZIPFoundation/Sources/ZIPFoundation/*.swift -emit-module-path "$dir/ZIPFoundation.swiftmodule" -o "$dir/libZIPFoundation.a"
+          sources=(SalaryApp/{CheckedArchive,BoundedFile,BackupLineReader,CompactPayrollBackup,SharedPayrollColumns,ArabicText}.swift macOS/Sources/PayrollReader.swift)
+          xcrun swiftc "${flags[@]}" -I "$dir" "${sources[@]}" -typecheck macOS/Sources/MahasibiMac.swift
+          xcrun swiftc "${flags[@]}" -I "$dir" -L "$dir" -lZIPFoundation "${sources[@]}" macOS/Checks/ReaderTests.swift -o "$dir/check"
+          "$dir/check" "$dir"
