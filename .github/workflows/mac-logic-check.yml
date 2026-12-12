@@ -33,10 +33,9 @@ jobs:
           command -v xcodegen || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
           xcodegen generate
           plutil -lint MahasibiMac.xcodeproj/project.pbxproj
-          for spec in MahasibiMac.xcodeproj/project.pbxproj MahasibiMac.xcodeproj/xcshareddata/xcschemes/*.xcscheme; do
-            echo "Generated project file $spec"
-            cat "$spec"
-            echo "End project file"
+          test -s MahasibiMac.xcodeproj/xcshareddata/xcschemes/MahasibiMac.xcscheme
+          for source in Sources/*.swift; do
+            grep -Fq "$(basename "$source") in Sources" MahasibiMac.xcodeproj/project.pbxproj
           done
           ditto -c -k --keepParent MahasibiMac.xcodeproj "$RUNNER_TEMP/MahasibiProject.zip"
       - uses: actions/upload-artifact@v4
