@@ -194,6 +194,7 @@ actor BackupActor {
         let encoder = JSONEncoder()
 
         var expectedDigests: [String: Data] = [:]
+        let pace = BackupExportPace()
         func writeLines<S: Sequence>(_ name: String, _ items: S, count: Int, from: Double, to: Double) throws where S.Element: Encodable {
             let url = dir.appendingPathComponent(name)
             _ = fm.createFile(atPath: url.path, contents: nil)
@@ -202,6 +203,7 @@ actor BackupActor {
             var hash = SHA256()
             var buffer = Data()
             for (i, item) in items.enumerated() {
+                if i.isMultiple(of: 256) { try pace.checkpoint() }
                 buffer.append(try encoder.encode(item))
                 buffer.append(0x0A)
                 if buffer.count > 1_000_000 { hash.update(data: buffer); try handle.write(contentsOf: buffer); buffer.removeAll(keepingCapacity: true) }
@@ -225,44 +227,51 @@ actor BackupActor {
             let handle = try FileHandle(forWritingTo: target)
             defer { try? handle.close() }
             var hash = SHA256()
-            var offset = 0
-            while offset < count {
-                try Task.checkCancellation()
-                // سياق قصير العمر لكل دفعة حتى لا تحتفظ القاعدة بكل الكائنات والحقول الكبيرة.
-                try autoreleasepool {
-                    let context = ModelContext(modelContainer)
-                    var descriptor = FetchDescriptor<T>()
-                    descriptor.fetchLimit = 256; descriptor.fetchOffset = offset
-                    let items = try context.fetch(descriptor)
-                    guard !items.isEmpty else { throw BackupError.notBackup }
-                    for item in items {
-                        var data = try encoder.encode(convert(item)); data.append(0x0A)
-                        hash.update(data: data)
-                        try handle.write(contentsOf: data)
-                    }
-                    offset += items.count
-                }
-                progress?(from + (to - from) * Double(offset) / Double(max(1, count)))
+            var written = 0
+            var buffer = Data()
+            func flush() throws {
+                guard !buffer.isEmpty else { return }
+                hash.update(data: buffer)
+                try handle.write(contentsOf: buffer)
+                buffer.removeAll(keepingCapacity: buffer.count <= 2_097_152)
             }
+            // One batched cursor avoids rescanning every previous page with increasing fetchOffset.
+            let context = ModelContext(modelContainer)
+            context.autosaveEnabled = false
+            try context.enumerate(FetchDescriptor<T>(), batchSize: 256) { item in
+                if written.isMultiple(of: 128) { try pace.checkpoint() }
+                try autoreleasepool {
+                    buffer.append(try encoder.encode(convert(item)))
+                    buffer.append(0x0A)
+                    if buffer.count >= 524_288 { try flush() }
+                }
+                written += 1
+                if written.isMultiple(of: 256) {
+                    progress?(from + (to - from) * Double(written) / Double(max(1, count)))
+                }
+            }
+            guard written == count else { throw BackupError.sourceChanged }
+            try flush()
             try handle.close()
             expectedDigests[file] = Data(hash.finalize())
+            progress?(to)
             return count
         }
         var payroll = CompactPayrollBackup.Writer()
-        let employeeCount = try writeModels(Employee.self, file: "employees.jsonl", from: 0.02, to: 0.4) {
+        let employeeCount = try writeModels(Employee.self, file: "employees.jsonl", from: 0.02, to: 0.31) {
             try payroll.pack(BackupFormat.EmployeeRecord(month: $0.month, name: $0.name, rank: $0.rank, workplace: $0.workplace, net: $0.netSalary, items: $0.itemsData, details: $0.detailsData, rawColumns: $0.rawColumnsData))
         }
-        let deductionCount = try writeModels(Deduction.self, file: "deductions.jsonl", from: 0.4, to: 0.5) {
+        let deductionCount = try writeModels(Deduction.self, file: "deductions.jsonl", from: 0.31, to: 0.37) {
             BackupFormat.DeductionRecord(month: $0.month, name: $0.employeeName, title: $0.title, amount: $0.amount, note: $0.note, rank: $0.rank)
         }
-        let staffCount = try writeModels(StaffMember.self, file: "staff.jsonl", from: 0.5, to: 0.8) {
+        let staffCount = try writeModels(StaffMember.self, file: "staff.jsonl", from: 0.37, to: 0.43) {
             BackupFormat.StaffRecord(name: $0.name, mother: $0.motherKey, stat: $0.statNumber, unified: $0.unifiedNumber,
                                      rank: $0.rank, status: $0.status, workplace: $0.workplace, details: $0.detailsData)
         }
         let accounts = try ExecutionAccountStore.load()
         try writeLines("accounts.jsonl", accounts.lazy.map {
             BackupFormat.AccountRecord(entity: $0.entity, iban: $0.iban, branch: $0.branch, swift: $0.swift, localAccount: $0.localAccount)
-        }, count: accounts.count, from: 0.8, to: 0.82)
+        }, count: accounts.count, from: 0.43, to: 0.44)
         let books = try OfficialBookFiles.stage(into: dir.appendingPathComponent("books", isDirectory: true))
         var trustCount: Int?
         if let serialized = settings[SalaryTrust.settingsKey] {
@@ -335,7 +344,10 @@ actor BackupActor {
         let out = outputDirectory.appendingPathComponent(BackupFormat.fileName())
         let files = ["manifest.json", "employees.jsonl"] + supporting
         do {
-            try BackupArchiveVerification.create(at: out, source: dir, files: files, manifest: manifest)
+            try BackupArchiveVerification.create(at: out, source: dir, files: files, manifest: manifest,
+                                                 employeeDigest: expectedDigests["employees.jsonl"], pace: pace) { value in
+                progress?(0.48 + value * (validateForTransfer ? 0.42 : 0.51))
+            }
             if validateForTransfer {
                 // تحققت بصمات محتوى ZIP مقابل مجلد التصدير، فنفحص قابلية استرجاع نفس الملفات قبل تنظيفه.
                 _ = try restore(from: dir, progress: nil, validateOnly: true)
@@ -689,10 +701,11 @@ final class BackupManager {
     private(set) var measuringDetails = false
     private(set) var measurementMessage: String?
     func measureExistingDataIfNeeded() async {
-        guard details?.settings == nil, !measuringDetails, workSyncAvailable else { return }
+        guard details?.settings == nil, !measuringDetails, workSyncAvailable, !WorkspaceSync.shared.busy else { return }
+        isWorking = true
         measuringDetails = true
         measurementMessage = nil
-        defer { measuringDetails = false }
+        defer { measuringDetails = false; isWorking = false }
         let revision = version
         do {
             let (file, _) = try await makeBackup(title: "", forCloudTransfer: true)
@@ -808,23 +821,25 @@ final class BackupManager {
         let changeWatermark = Self.backupChangeDate
         Task {
             defer { isWorking = false; version += 1 }
+            let work = LocalBackupWork.shared
+            work.begin(.preparing)
+            var openingFiles = false
             do {
-                let work = LocalBackupWork.shared
-                work.begin(.preparing)
                 let preparing = Task { try await makeBackup(title: work.title, forCloudTransfer: true, transferProgress: work.sink()) }
                 work.cancelWork = { preparing.cancel() }
-                let url: URL
-                do {
-                    let result = try await preparing.value
-                    url = result.0
-                    do { try work.check() } catch { BackupFormat.removeExport(url); throw error }
-                    work.finish(success: true)
-                } catch { work.finish(success: false); throw error }
+                let url = try await preparing.value.0
                 defer { BackupFormat.removeExport(url) }
-                let sizes = try await Task.detached { try BackupSizes.read(url) }.value
-                while FilePicker.topController() == nil { try await Task.sleep(for: .milliseconds(250)) }
-                await FilePicker.waitUntilSettled()
-                guard let saved = await FilePicker.exportFile(url) else { return }
+                try work.check()
+                let measuring = Task.detached(priority: .utility) { try BackupSizes.read(url) }
+                work.cancelWork = { measuring.cancel() }
+                let sizes = try await measuring.value
+                try work.check()
+                work.finish(success: true)
+                openingFiles = true
+                while UIApplication.shared.applicationState != .active || AppLock.shared.isLocked || AppLock.shared.pendingForegroundCheck {
+                    try await Task.sleep(for: .seconds(1))
+                }
+                guard let saved = try await FilePicker.saveCopy(url) else { return }
                 let defaults = UserDefaults.standard
                 // التصدير يحفظ نسخة، ولا يضمن صلاحية تحديثها بعد إغلاق نافذة الملفات.
                 defaults.removeObject(forKey: Self.fileKey)
@@ -840,9 +855,35 @@ final class BackupManager {
                 await FilePicker.waitUntilSettled()
                 message = tr("حُفظت النسخة في المكان الذي اخترته.", "Backup saved to the location you chose.")
             } catch {
-                message = tr("تعذّر حفظ النسخة: \(error.localizedDescription)", "Couldn't save the backup: \(error.localizedDescription)")
+                let step = openingFiles ? tr("فتح نافذة الملفات", "Opening Files") : work.title
+                if !openingFiles { work.finish(success: false) }
+                let reason: String
+                if error is CancellationError {
+                    reason = tr("توقّف تجهيز النسخة. أعد المحاولة وأبقِ التطبيق مفتوحاً.", "Preparation stopped. Retry with the app open.")
+                } else if error is FilePicker.ExportError {
+                    reason = tr("تعذّر فتح نافذة الحفظ. أغلق النوافذ المفتوحة وأعد المحاولة.", "Could not open the save dialog. Close open dialogs and retry.")
+                } else if Self.outOfSpace(error) {
+                    reason = tr("المساحة المتاحة لا تكفي. حرّر مساحة على الآيفون وأعد المحاولة.", "Not enough storage. Free space on the iPhone and retry.")
+                } else if let known = error as? BackupError {
+                    reason = known.localizedDescription
+                } else {
+                    let code = (error as NSError).code
+                    reason = tr("تعذّر إكمال الحفظ. رمز الخطأ \(code).", "Could not finish saving. Error code \(code).")
+                }
+                message = step + "\n" + reason
             }
         }
+    }
+
+    private static func outOfSpace(_ error: Error) -> Bool {
+        var cause: NSError? = error as NSError
+        for _ in 0..<5 {
+            guard let current = cause else { break }
+            if (current.domain == NSCocoaErrorDomain && current.code == NSFileWriteOutOfSpaceError) ||
+                (current.domain == NSPOSIXErrorDomain && current.code == Int(ENOSPC)) { return true }
+            cause = current.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return false
     }
 
     private func resolveBookmark(_ key: String) -> URL? {
@@ -872,14 +913,15 @@ final class BackupManager {
         if let error = RefundDraft.shared.storageError { throw NSError(domain: "RefundBackup", code: 1, userInfo: [NSLocalizedDescriptionKey: error]) }
         let revision = Self.backupChangeDate
         let staffRevision = StaffImportState.shared.version
-        let settings = try BackupFormat.captureSettings()
         let progress = forCloudTransfer ? nil : ImportProgress.shared
         progress?.begin(title)
         defer { progress?.end() }
         let sink = transferProgress ?? progress?.sink(0, 1, tr("تجهيز النسخة", "Preparing backup"))
         let container = SharedModel.container
-        let export = Task.detached(priority: .userInitiated) {
-            try await BackupActor(modelContainer: container).export(settings: settings, progress: sink, validateForTransfer: validateForTransfer)
+        let export = Task.detached(priority: .utility) {
+            try Task.checkCancellation()
+            let settings = try BackupFormat.captureSettings()
+            return try await BackupActor(modelContainer: container).export(settings: settings, progress: sink, validateForTransfer: validateForTransfer)
         }
         let result = try await withTaskCancellationHandler {
             try await export.value
@@ -1722,8 +1764,12 @@ struct BackupView: View {
             LabeledContent(tr("آخر استيراد على الآيفون", "Last imported on iPhone"), value: dateLabel(manager.importedAt))
             if manager.measuringDetails {
                 ProgressView(tr("قياس حجم بيانات الجهاز…", "Measuring local data…"))
-            } else if let message = manager.measurementMessage, manager.details?.settings == nil {
-                Text(message).foregroundStyle(.secondary)
+            } else if manager.details?.settings == nil {
+                Button(tr("قياس حجم النسخة", "Measure backup size")) {
+                    Task { await manager.measureExistingDataIfNeeded() }
+                }.disabled(manager.isWorking || manager.pendingRestore != nil || WorkspaceSync.shared.busy || WiFiTransfer.shared.active)
+                Text(manager.measurementMessage ?? tr("يظهر الحجم بعد الحفظ. القياس الآن يجهّز نسخة مؤقتة كاملة.", "Saving shows the size. Measuring now creates a full temporary backup."))
+                    .font(.footnote).foregroundStyle(.secondary)
             }
         }
         if let sizes = manager.details {
@@ -1756,9 +1802,13 @@ struct BackupView: View {
                 backupMenu(.restore)
             }
             .disabled(manager.isWorking || manager.pendingRestore != nil || WorkspaceSync.shared.busy || WiFiTransfer.shared.active)
+            if LocalBackupWork.shared.active && LocalBackupWork.shared.stage == .preparing {
+                ProgressView(value: LocalBackupWork.shared.fraction) {
+                    Text(LocalBackupWork.shared.title)
+                }
+            }
             archiveDetails
         }
-        .task { await manager.measureExistingDataIfNeeded() }
         .navigationTitle(tr("النسخ الاحتياطي", "Backup"))
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $cloud) { operation in

@@ -3,7 +3,18 @@ import SwiftData
 
 func tr(_ ar: String, _ en: String) -> String { en }
 struct ImportedEmployee { var items: [String: Double] }
-struct ProgressSink { func callAsFunction(_ value: Double) {} }
+// Each fixture uses its own sink on one export actor and inspects it after awaiting the result.
+final class ProgressSink: @unchecked Sendable {
+    private(set) var last = 0.0
+    private(set) var compressed = false
+    private(set) var verified = false
+    func callAsFunction(_ value: Double) {
+        precondition(value + 1e-10 >= last && value <= 1)
+        if (0.48..<0.7962).contains(value) { compressed = true }
+        if (0.7962..<0.99).contains(value) { verified = true }
+        last = value
+    }
+}
 enum Num { static func digits(_ s: String) -> String { s }; static func format(_ n: Int) -> String { String(n) } }
 enum AppSettings {
     static let isEnglish = true

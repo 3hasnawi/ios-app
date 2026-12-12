@@ -34,6 +34,7 @@ nonisolated enum CompactPayrollBackup {
     struct Writer {
         private(set) var headers: [Data] = []
         private var indices: [Data: Int] = [:]
+        private var recent: (before: Data, index: Int)?
         private var bytes = 0
         private(set) var fingerprint = Fingerprint()
 
@@ -41,6 +42,19 @@ nonisolated enum CompactPayrollBackup {
             fingerprint.append(source)
             guard let raw = source.rawColumns else { return source }
             guard raw.count <= rowLimit else { throw CheckedArchive.Failure.tooLarge }
+            // Consecutive rows often start with exactly the same header bytes.
+            // Replace only an exact match; the remainder is preserved byte for byte.
+            if let recent, raw.prefix(recent.before.count) == recent.before {
+                let header = headers[recent.index]
+                let rest = raw.dropFirst(recent.before.count)
+                if rest.prefix(header.count) == header {
+                    var packed = source
+                    packed.headerIndex = recent.index
+                    packed.headerOffset = recent.before.count
+                    packed.rawColumns = recent.before + rest.dropFirst(header.count)
+                    return packed
+                }
+            }
             guard let parts = SharedPayrollColumns.headerParts(raw), parts.prefix.count >= 32 else { return source }
             let index: Int
             if let existing = indices[parts.prefix] { index = existing }
@@ -52,6 +66,7 @@ nonisolated enum CompactPayrollBackup {
                 indices[parts.prefix] = index
                 bytes += parts.prefix.count
             }
+            recent = parts.before.count <= 64 ? (parts.before, index) : nil
             var packed = source
             packed.headerIndex = index
             packed.headerOffset = parts.before.count

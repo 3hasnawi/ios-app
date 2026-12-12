@@ -242,7 +242,7 @@ import CoreGraphics
             switch i % 41 {
             case 0: raw = nil
             case 1: raw = Data([0, 123, 255])
-            default: raw = try encoder.encode(PayrollColumnSnapshot(headers: i.isMultiple(of: 2) ? headers : headers.reversed(), values: values))
+            default: raw = try encoder.encode(PayrollColumnSnapshot(headers: i.isMultiple(of: 3) ? headers : headers.reversed(), values: values))
             }
             let method = i % 3
             expectedMethods[month, default: [:]][method, default: 0] += net ?? 0
@@ -299,7 +299,9 @@ import CoreGraphics
         pdf.closePDF()
         let bookData = try Data(contentsOf: OfficialBookFiles.file(book.id))
         let actor = BackupActor(modelContainer: destination)
-        let (url, manifest) = try await BackupActor(modelContainer: source).export(settings: settings, progress: nil)
+        let progress = ProgressSink()
+        let (url, manifest) = try await BackupActor(modelContainer: source).export(settings: settings, progress: progress)
+        precondition(progress.compressed && progress.verified && progress.last == 1)
         defer { BackupFormat.removeExport(url) }
         precondition(manifest.version == 12 && manifest.dataVersion == 6 && manifest.employees == count)
         let exportedBytes = try Data(contentsOf: url)

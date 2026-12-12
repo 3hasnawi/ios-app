@@ -2,16 +2,60 @@ import Foundation
 import ZIPFoundation
 import CryptoKit
 
+// Owned by one synchronous export worker. Never pause the UI or the restore path.
+nonisolated final class BackupExportPace {
+    private var nextCheck = 0.0
+    func checkpoint() throws {
+        try Task.checkCancellation()
+        #if os(iOS)
+        let info = ProcessInfo.processInfo
+        let now = info.systemUptime
+        guard now >= nextCheck else { return }
+        nextCheck = now + 0.35
+        switch info.thermalState {
+        case .serious: Thread.sleep(forTimeInterval: 0.06)
+        case .critical: Thread.sleep(forTimeInterval: 0.18)
+        default: return
+        }
+        try Task.checkCancellation()
+        #endif
+    }
+}
+
 nonisolated enum BackupArchiveVerification {
-    static func create(at url: URL, source: URL, files: [String], manifest: BackupFormat.Manifest) throws {
+    static func create(at url: URL, source: URL, files: [String], manifest: BackupFormat.Manifest,
+                       employeeDigest: Data? = nil, pace: BackupExportPace = BackupExportPace(),
+                       progress: (Double) -> Void = { _ in }) throws {
+        let sizes = try files.map { name -> Int64 in
+            try pace.checkpoint()
+            let values = try source.appendingPathComponent(name).resourceValues(forKeys: [.fileSizeKey])
+            guard let size = values.fileSize else { throw BackupError.notBackup }
+            return Int64(size)
+        }
+        let total = max(1.0, sizes.reduce(0.0) { $0 + Double($1) })
+        var written = 0.0
         do {
             let archive = try Archive(url: url, accessMode: .create)
-            for name in files {
-                try Task.checkCancellation()
-                try archive.addEntry(with: name, relativeTo: source, compressionMethod: .deflate)
+            for (name, size) in zip(files, sizes) {
+                try pace.checkpoint()
+                let input = try FileHandle(forReadingFrom: source.appendingPathComponent(name))
+                defer { try? input.close() }
+                try archive.addEntry(with: name, type: .file, uncompressedSize: size,
+                                     compressionMethod: .deflate, bufferSize: 256 * 1024) { position, count in
+                    try pace.checkpoint()
+                    if count == 0 { return Data() }
+                    guard let chunk = try input.read(upToCount: count), chunk.count == count else {
+                        throw BackupError.notBackup
+                    }
+                    progress(0.62 * (written + Double(position) + Double(count)) / total)
+                    return chunk
+                }
+                written += Double(size)
             }
         }
-        try verify(url, source: source, files: files, manifest: manifest)
+        progress(0.62)
+        try verify(url, source: source, files: files, manifest: manifest, employeeDigest: employeeDigest,
+                   pace: pace, total: total, progress: progress)
     }
 
     static func supportingPaths(bookIDs: [UUID], refunds: Bool = false, trust: Bool = false) -> [String] {
@@ -48,25 +92,46 @@ nonisolated enum BackupArchiveVerification {
     }
 
     /// نعيد فتح الناتج ونقارن محتوى كل جزء بالمصدر المستقل، بما فيه ملفات PDF وحركات البنك.
-    static func verify(_ url: URL, source: URL, files: [String], manifest: BackupFormat.Manifest) throws {
+    private static func verify(_ url: URL, source: URL, files: [String], manifest: BackupFormat.Manifest,
+                               employeeDigest: Data?, pace: BackupExportPace, total: Double,
+                               progress: (Double) -> Void) throws {
         let archive = try Archive(url: url, accessMode: .read)
         let entries = try CheckedArchive.Index(archive, backupURL: url)
         guard Set(entries.entries.map(\.path)) == Set(files) else { throw BackupError.notBackup }
+        var verified = 0.0
+        var nextReport = 0.0
         func archiveDigest(_ name: String) throws -> Data {
             guard let entry = entries[name] else { throw BackupError.notBackup }
             var hash = SHA256()
-            try CheckedArchive.consume(entry, from: archive, limit: manifest.entryLimit(name, index: entries)) { hash.update(data: $0) }
+            try CheckedArchive.consume(entry, from: archive, limit: manifest.entryLimit(name, index: entries)) { chunk in
+                hash.update(data: chunk)
+                verified += Double(chunk.count)
+                if verified >= nextReport {
+                    try pace.checkpoint()
+                    progress(0.62 + 0.23 * verified / total)
+                    nextReport = verified + 524_288
+                }
+            }
             return Data(hash.finalize())
         }
         let separate = ["manifest.json", "employees.jsonl"]
         for name in separate {
-            guard try archiveDigest(name) == fileDigest(source.appendingPathComponent(name)) else { throw BackupError.notBackup }
+            let original = name == "employees.jsonl" ? employeeDigest : nil
+            let expected = try original ?? fileDigest(source.appendingPathComponent(name))
+            guard try archiveDigest(name) == expected else { throw BackupError.notBackup }
         }
         guard try combined(files.filter { !separate.contains($0) }, digest: archiveDigest) == manifest.supportingDigest else {
             throw BackupError.notBackup
         }
         // بعد إثبات تطابق أجزاء الملف نختبر مسار الاسترجاع نفسه مقابل بصمة كل الرواتب قبل الاختزال.
-        try CompactPayrollBackup.read(in: source, manifest: manifest)
+        try CompactPayrollBackup.read(in: source, manifest: manifest) { index, _ in
+            if index.isMultiple(of: 128) {
+                try pace.checkpoint()
+                progress(0.85 + 0.15 * Double(index) / Double(max(1, manifest.employees)))
+            }
+        }
+        try pace.checkpoint()
+        progress(1)
     }
 }
 
@@ -101,6 +166,7 @@ nonisolated struct BackupSizes: Codable, Equatable {
         var remaining = UInt64(bytes)
         let index = try CheckedArchive.Index(archive, backupURL: file)
         for entry in index.entries {
+            try Task.checkCancellation()
             guard entry.compressedSize <= remaining else { throw BackupError.notBackup }
             remaining -= entry.compressedSize
             let size = Int64(entry.compressedSize)

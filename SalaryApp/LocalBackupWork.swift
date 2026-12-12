@@ -50,7 +50,18 @@ final class LocalBackupWork {
     private(set) var stage = TransferActivityState.Stage.preparing
     private(set) var fraction: Double?
     var active: Bool { session != nil }
-    var title: String { stage.label(english: AppSettings.isEnglish) }
+    var title: String {
+        guard stage == .preparing else { return stage.label(english: AppSettings.isEnglish) }
+        switch fraction ?? 0 {
+        case ..<0.31: return tr("تجهيز الرواتب", "Preparing payroll")
+        case ..<0.37: return tr("تجهيز الاستقطاعات", "Preparing deductions")
+        case ..<0.43: return tr("تجهيز الملاك", "Preparing staff")
+        case ..<0.48: return tr("تجهيز الكتب والسجلات", "Preparing documents and records")
+        case ..<0.7962: return tr("ضغط النسخة", "Compressing backup")
+        case ..<0.99: return tr("التحقق من سلامة النسخة", "Checking backup integrity")
+        default: return tr("تجهيز الحفظ في الملفات", "Preparing to save in Files")
+        }
+    }
 
     func register() {
         registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: .main) { raw in
@@ -97,6 +108,9 @@ final class LocalBackupWork {
         return ProgressSink(start: 0, end: 1, detail: "") { value in
             guard let id, self.session == id, !self.expired else { return }
             self.fraction = min(0.99, max(self.fraction ?? 0, value))
+            if let task = self.systemTask, self.stage == .preparing, task.subtitle != self.title {
+                task.updateTitle(tr("النسخ الاحتياطي", "Backup"), subtitle: self.title)
+            }
             self.systemTask?.progress.completedUnitCount = Int64((self.fraction ?? 0) * 1000)
             self.fallback.update(self.stage, fraction: self.fraction)
         }

@@ -178,32 +178,49 @@ enum ActivityShare {
 extension FilePicker {
     /// يُصدّر الملف ليختار المستخدم مكان الحفظ من نافذة الملفات.
     static func exportFile(_ url: URL) async -> URL? {
-        await withCheckedContinuation { continuation in
-            guard let top = topController() else { continuation.resume(returning: nil); return }
+        try? await saveCopy(url)
+    }
+
+    enum ExportError: Error { case unavailable }
+
+    static func saveCopy(_ url: URL) async throws -> URL? {
+        await waitUntilSettled()
+        guard exportDelegate == nil, let top = topController(), top.viewIfLoaded?.window != nil,
+              top.presentedViewController == nil, !top.isBeingDismissed, !top.isBeingPresented,
+              !(top is UIAlertController), !(top is UIDocumentPickerViewController) else {
+            throw ExportError.unavailable
+        }
+        return try await withCheckedThrowingContinuation { continuation in
             let picker = UIDocumentPickerViewController(forExporting: [url], asCopy: true)
-            let d = ExportDelegate { continuation.resume(returning: $0) }
+            let d = ExportDelegate { continuation.resume(with: $0) }
             exportDelegate = d
             picker.delegate = d
+            picker.presentationController?.delegate = d
             top.present(picker, animated: true)
+            if picker.presentingViewController == nil { d.finish(.failure(ExportError.unavailable)) }
         }
     }
 
     private static var exportDelegate: ExportDelegate?
 
-    private final class ExportDelegate: NSObject, UIDocumentPickerDelegate {
-        private var onDone: ((URL?) -> Void)?
-        init(onDone: @escaping (URL?) -> Void) { self.onDone = onDone }
-        private func finish(_ url: URL?) {
-            onDone?(url)
+    @MainActor private final class ExportDelegate: NSObject, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
+        private var onDone: ((Result<URL?, Error>) -> Void)?
+        init(onDone: @escaping (Result<URL?, Error>) -> Void) { self.onDone = onDone }
+        func finish(_ result: Result<URL?, Error>) {
+            guard let done = onDone else { return }
             onDone = nil
-            Task { @MainActor in FilePicker.exportDelegate = nil }
+            if FilePicker.exportDelegate === self { FilePicker.exportDelegate = nil }
+            done(result)
         }
         func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-            let url = urls.first
-            controller.dismiss(animated: true) { self.finish(url) }
+            guard let url = urls.first else { finish(.failure(ExportError.unavailable)); return }
+            finish(.success(url))
         }
         func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-            controller.dismiss(animated: true) { self.finish(nil) }
+            finish(.success(nil))
+        }
+        func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+            finish(.success(nil))
         }
     }
 }

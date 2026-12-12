@@ -65,6 +65,7 @@ nonisolated enum OfficialBookFiles {
         guard Set(books.map(\.id)).count == books.count else { throw OfficialBookError.damagedPDF }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         for book in books {
+            try Task.checkCancellation()
             try validate(book)
             try FileManager.default.copyItem(at: file(book.id), to: file(book.id, in: directory))
         }
