@@ -1,0 +1,134 @@
+import Foundation
+
+struct LetterDraft:Codable,Identifiable,Equatable,Sendable {
+    struct Link:Codable,Equatable,Sendable {let entity,branch:String;let entryId:String?}
+    var id:UUID
+    var title,header,number,recipient,subject,body,firstSigner,secondSigner,thirdSigner,footer,source,sourceName,account:String
+    var treasuryItems:[String]?
+    var bodyAlignment,bodyKashida,bodySpacing:String?
+    var bodyBold:Bool?
+    var signatureVerticalOffset,signatureHorizontalOffset:Int?
+    var openingText,closingText:String?
+    var transferLink:Link?
+    var attachments,foodContractReference,bodyMonth,outgoingDate,committeeDate,outgoingMonth:String?
+    var fontSizes:[String:Int]?
+    static let opening="تحية طيبة .."
+    static let closing="للتفضل بالاطلاع وإجراء اللازم وإعلامنا... مع التقدير."
+    // Only explicit issue-month phrases qualify. Bare dates may be historical.
+    struct MonthSlot {
+        let range:Range<String.Index>
+        let replacement:String
+        let label:String
+    }
+    private static let monthPattern = try! NSRegularExpression(pattern:
+        #"(?<![\p{L}\p{N}])(?:لـ*|عـ*ن\s+)(?:اـ*لـ*)?شـ*هـ*ر\s*[:：]?\s*[\(（]?\s*((?:كانون|تشرين)\s+(?:ال[أا]ول|الثاني)|شباط|[آا]ذار|نيسان|[أا]يار|حزيران|تموز|[آا]ب|[أا]يلول|يناير|فبراير|مارس|[أا]بريل|مايو|يونيو|يوليو|[أا]غسطس|سبتمبر|[أا]كتوبر|نوفمبر|ديسمبر)(\s*[/\-]\s*|\s+)(\p{Nd}{4})(?![\p{L}\p{N}])(?!\s*[\)）]?\s*(?:لغاية|حتى|[إا]لى|[-–]))"#)
+    var monthSlots:[MonthSlot] {
+        guard !body.contains("{{الشهر}}"),!body.contains("{{السنة}}") else{return []}
+        return Self.monthPattern.matches(in:body,range:NSRange(body.startIndex...,in:body)).compactMap {match in
+            guard let m=Range(match.range(at:1),in:body),let y=Range(match.range(at:3),in:body),
+                  let year=Int(ArabicText.latinDigits(String(body[y]))),(1900...2200).contains(year) else{return nil}
+            let span=m.lowerBound..<y.upperBound
+            return MonthSlot(range:span,replacement:"{{الشهر}}"+body[m.upperBound..<y.lowerBound]+"{{السنة}}",label:String(body[span]))
+        }
+    }
+    mutating func bindMonth(at index:Int){
+        let slots=monthSlots
+        guard slots.indices.contains(index) else{return}
+        let slot=slots[index]
+        body.replaceSubrange(slot.range,with:slot.replacement)
+    }
+    mutating func editBodyMonth(_ newValue:String,custom:Bool){
+        let old=bodyMonth
+        bodyMonth=newValue
+        let text=newValue.trimmingCharacters(in:.whitespacesAndNewlines)
+        let period=PayrollSnapshot.period(text)
+        guard custom,old != newValue,monthSlots.count==1,
+              (period/100>=1900 && (1...12).contains(period%100)) || (text.isEmpty && old?.isEmpty==false) else{return}
+        bindMonth(at:0)
+    }
+    var cleaned:Self {
+        var t=self
+        for key in [\Self.title,\.header,\.number,\.recipient,\.subject,\.body,\.firstSigner,\.secondSigner,\.thirdSigner,\.footer,\.account] {
+            t[keyPath:key]=t[keyPath:key].replacingOccurrences(of:"\r\n",with:"\n").trimmingCharacters(in:.whitespacesAndNewlines)
+        }
+        for key in [\Self.openingText,\.closingText,\.bodyMonth,\.outgoingDate,\.committeeDate,\.attachments,\.foodContractReference] {
+            t[keyPath:key]=t[keyPath:key]?.trimmingCharacters(in:.whitespacesAndNewlines)
+        }
+        t.bodyBold=t.bodyBold ?? false
+        t.bodySpacing=t.bodySpacing ?? "medium"
+        if t.openingText==Self.opening {t.openingText=nil}
+        if t.closingText==Self.closing {t.closingText=nil}
+        if t.committeeDate=="" {t.committeeDate=nil}
+        if let date=t.outgoingDate {
+            let simple=(1...2).contains(date.count) && date.allSatisfy(\.isNumber)
+            t.outgoingMonth=simple ? date:nil
+            if simple || date.isEmpty {t.outgoingDate=nil}
+        }
+        return t
+    }
+}
+struct LetterLibrary:Decodable,Sendable {
+    struct Builtin:Decodable,Sendable {let kind,label:String;let template:LetterDraft}
+    struct Account:Decodable,Sendable {let label,number:String}
+    let custom:[LetterDraft],builtin:[Builtin],accounts:[Account],blank:LetterDraft
+}
+struct LetterSelection:Identifiable,Sendable {
+    let id=UUID()
+    let draft:LetterDraft
+    var kind="custom"
+    var accountEnabled=true
+}
+final class LetterSession:Sendable {
+    struct Opened:Decodable {let template:LetterDraft;let accountEnabled:Bool}
+    struct Request:Encodable {
+        let operation="letters"
+        let month,action,kind:String
+        let template:LetterDraft?
+    }
+    let month:String
+    let revision:LocalRevision?
+    private let copy:TemporaryBackup
+    private let store:PayrollStore
+    private let lock=NSLock()
+    init(month:String,revision:LocalRevision?,store:PayrollStore = .standard)throws {
+        self.month=month
+        self.revision=revision
+        self.store=store
+        copy=try TemporaryBackup()
+        let url=copy.url.deletingLastPathComponent().appendingPathComponent("base.zip")
+        if let revision {try store.export(revision,to:url)}
+        else if let demo=Bundle.main.url(forResource:"valid",withExtension:"zip"){try FileManager.default.copyItem(at:demo,to:url)}
+        else {throw StoreProblem.damaged}
+    }
+    private func call(_ action:String,kind:String="custom",draft:LetterDraft?=nil)throws->Data {
+        lock.lock()
+        defer {lock.unlock()}
+        try Task.checkCancellation()
+        let root=copy.url.deletingLastPathComponent()
+        let request=Request(month:month,action:action,kind:kind,template:draft?.cleaned)
+        try JSONEncoder().encode(request).write(to:root.appendingPathComponent("request.json"),options:.atomic)
+        let result=root.appendingPathComponent("result.json")
+        if FileManager.default.fileExists(atPath:result.path){try FileManager.default.removeItem(at:result)}
+        let data=try MonthEngine.execute(root)
+        if action=="preview" {return try Data(contentsOf:root.appendingPathComponent("letter.pdf"))}
+        return data
+    }
+    func list()throws->LetterLibrary { try JSONDecoder().decode(LetterLibrary.self,from:call("list")) }
+    func open(_ kind:String)throws->LetterSelection {
+        let opened=try JSONDecoder().decode(Opened.self,from:call("open",kind:kind))
+        return LetterSelection(draft:opened.template,kind:kind,accountEnabled:opened.accountEnabled)
+    }
+    func preview(_ draft:LetterDraft,kind:String)throws->Data {try call("preview",kind:kind,draft:draft)}
+    func commit(_ draft:LetterDraft,kind:String,delete:Bool=false)throws->LocalSession {
+        guard let revision else {throw StoreProblem("افتح نسخة محفوظة أولاً. بيانات التجربة للمعاينة.")}
+        // Isolate writes from cancelled previews and from retries after a failed install.
+        let transaction=try LetterSession(month:month,revision:revision,store:store)
+        _=try transaction.call(delete ? "delete":"save",kind:kind,draft:draft)
+        try Task.checkCancellation()
+        return try store.install(transaction.copy.url,name:"قوالب الكتب · "+month,expected:revision.id)
+    }
+}
+func letterTask<T:Sendable>(_ work:@escaping @Sendable () throws->T)async throws->T {
+    let task=Task.detached(priority:.userInitiated,operation:work)
+    return try await withTaskCancellationHandler {try await task.value} onCancel:{task.cancel()}
+}

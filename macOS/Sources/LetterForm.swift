@@ -1,0 +1,173 @@
+import SwiftUI
+import PDFKit
+
+struct LetterForm:View {
+    @Binding var draft:LetterDraft
+    let kind:String
+    let accounts:[LetterLibrary.Account]
+    let accountEnabled:Bool
+    @LocalState var tab=0
+    @LocalState private var part="body"
+    private let sections=[("بيانات الكتاب","doc.text"),("المتن","text.alignright"),("التنسيق","textformat.size"),("التواقيع","signature"),("المرفقات","paperclip")]
+    private let sizes=[("header","الترويسة"),("reference","العدد والتاريخ"),("recipient","الجهة"),("subject","الموضوع"),("salutation","التحية"),("body","المتن"),("closing","الختام"),("attachments","المرفقات"),("signatures","التواقيع"),("footer","نسخة منه إلى"),("table","الجدول")]
+    private func value<T>(_ key:WritableKeyPath<LetterDraft,T?>,_ fallback:T)->Binding<T>{
+        Binding(get:{draft[keyPath:key] ?? fallback},set:{draft[keyPath:key]=$0})
+    }
+    private func field(_ name:String,_ text:Binding<String>,_ lines:Int=1,hint:String="")->some View {
+        VStack(alignment:.leading,spacing:6){
+            Text(name).font(.callout.weight(.medium)).foregroundStyle(.secondary)
+            TextField(hint,text:text,axis:.vertical).textFieldStyle(.plain).lineLimit(lines...max(lines,lines*3))
+                .font(.system(size:15)).padding(10).background(.background,in:RoundedRectangle(cornerRadius:9))
+                .overlay(RoundedRectangle(cornerRadius:9).stroke(.quaternary)).accessibilityLabel(name)
+        }
+    }
+    var body:some View {
+        VStack(spacing:0){
+            HStack(spacing:5){
+                ForEach(sections.indices,id:\.self){i in
+                    Button{tab=i} label:{
+                        VStack(spacing:5){
+                            Image(systemName:sections[i].1).font(.system(size:17,weight:.medium)).frame(height:22)
+                            Text(sections[i].0).font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
+                        }.frame(maxWidth:.infinity).padding(.vertical,9)
+                        .foregroundStyle(tab==i ? Color.accentColor:Color.secondary)
+                        .background(tab==i ? Color.accentColor.opacity(0.12):Color.clear,in:RoundedRectangle(cornerRadius:11))
+                        .contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityAddTraits(tab==i ? .isSelected:[])
+                }
+            }.padding(12)
+            Divider()
+            ScrollView {
+                VStack(alignment:.leading,spacing:16){
+                    switch tab {
+                    case 0: identity
+                    case 1: content
+                    case 2: style
+                    case 3: signers
+                    default:
+                        field("المرفقات",value(\.attachments,""),4)
+                        field("نسخة منه إلى", $draft.footer,6)
+                    }
+                }.padding(20).frame(maxWidth:.infinity,alignment:.leading)
+            }.id(tab)
+        }
+    }
+    @ViewBuilder private var identity:some View {
+        field("اسم القالب",$draft.title)
+        field("الترويسة",$draft.header,4)
+        HStack(alignment:.top){
+            field("العدد",$draft.number)
+            field("تاريخ الصادر",Binding(get:{draft.outgoingDate ?? draft.outgoingMonth ?? ""},set:{draft.outgoingMonth=nil;draft.outgoingDate=$0}),hint:"يوم/شهر/سنة")
+        }
+        Text("اترك التاريخ فارغاً لاستخدام شهر الإصدار بتوقيت بغداد.").font(.caption).foregroundStyle(.secondary)
+        field("إلى",$draft.recipient)
+        field("الموضوع",$draft.subject)
+        if accountEnabled {
+            field("حساب المستفيد",$draft.account).disabled(draft.transferLink != nil)
+            if let link=draft.transferLink {Label(link.entity+" · "+link.branch,systemImage:"link")}
+            else if !accounts.isEmpty {
+                Menu("اختيار حساب محفوظ"){
+                    ForEach(accounts.indices,id:\.self){n in Button(accounts[n].label){draft.account=accounts[n].number}}
+                }
+            }
+        }
+        if ["food_company","food_tax"].contains(kind) {field("رقم عقد الإطعام وتاريخه",value(\.foodContractReference,""))}
+    }
+    @ViewBuilder private var content:some View {
+        field("الافتتاحية",value(\.openingText,LetterDraft.opening),2)
+        if let opening=draft.openingText,opening != LetterDraft.opening {
+            Button("استعادة الافتتاحية الأصلية"){draft.openingText=nil}.buttonStyle(.link)
+        }
+        HStack {
+            Text("متن الكتاب").font(.callout.weight(.medium)).foregroundStyle(.secondary)
+            Spacer()
+            Menu {
+                ForEach(tokens,id:\.self){item in Button(item){draft.body += (draft.body.isEmpty ? "":" ")+"{{"+item+"}}"}}
+            } label:{Label("إضافة حقل في النهاية",systemImage:"plus.circle")}.fixedSize()
+        }
+        TextEditor(text:$draft.body).font(.system(size:16,weight:draft.bodyBold==true ? .bold:.regular))
+            .lineSpacing(4).scrollContentBackground(.hidden).frame(minHeight:165).padding(9)
+            .background(.background,in:RoundedRectangle(cornerRadius:10))
+            .overlay(RoundedRectangle(cornerRadius:10).stroke(.quaternary)).accessibilityLabel("متن الكتاب")
+        if kind != "custom" {Label("احتفظ بالحقول بين الأقواس حتى تبقى الحسابات مرتبطة بالكتاب.",systemImage:"link").font(.callout).foregroundStyle(.secondary)}
+        field("الختامية",value(\.closingText,LetterDraft.closing),2)
+        if let closing=draft.closingText,closing != LetterDraft.closing {
+            Button("استعادة الختامية الأصلية"){draft.closingText=nil}.buttonStyle(.link)
+        }
+        field("شهر المتن وسنته",Binding(get:{draft.bodyMonth ?? ""},set:{text in
+            var updated=draft
+            updated.editBodyMonth(text,custom:kind=="custom")
+            draft=updated
+        }),hint:"مثال  كانون الأول ٢٠٢٦")
+        if draft.body.contains("{{الشهر}}") && draft.body.contains("{{السنة}}") {
+            Label("الشهر والسنة مرتبطان بالمتن. اترك الحقل فارغاً لاستخدام شهر العمل.",systemImage:"link")
+                .font(.callout).foregroundStyle(.secondary)
+        } else if kind=="custom" {
+            let slots=draft.monthSlots
+            if slots.isEmpty {
+                Text("لتحديث التاريخ تلقائياً، ضع {{الشهر}} / {{السنة}} مكان التاريخ المطلوب في المتن.")
+                    .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+            } else if slots.count==1 {
+                Button("ربط «"+slots[0].label+"» بحقل الشهر والسنة"){draft.bindMonth(at:0)}
+            } else {
+                Menu("اختر تاريخ المتن المراد ربطه"){
+                    ForEach(slots.indices,id:\.self){index in
+                        Button(String(index+1)+" · "+slots[index].label){draft.bindMonth(at:index)}
+                    }
+                }
+            }
+        }
+        Text("هذا الحقل لا يغيّر تاريخ الصادر أو توقيع اللجنة.").font(.caption).foregroundStyle(.secondary)
+    }
+    private var tokens:[String] {
+        var items=["الشهر","السنة"]
+        if kind=="custom" && accountEnabled {items.append("الحساب")}
+        if draft.transferLink != nil || ["execution","payroll"].contains(draft.source){items += ["المبلغ","المبلغ كتابة"]}
+        if draft.transferLink != nil {items += ["المستفيد","المصرف والفرع"]}
+        return items
+    }
+    @ViewBuilder private var style:some View {
+        Picker("جزء الكتاب",selection:$part){
+            ForEach(sizes.indices,id:\.self){n in
+                if kind != "custom" || sizes[n].0 != "attachments"{Text(sizes[n].1).tag(sizes[n].0)}
+            }
+        }
+        Picker("حجم الخط",selection:Binding(get:{draft.fontSizes?[part] ?? 0},set:{size in
+            var values=draft.fontSizes ?? [:]; values[part]=size==0 ? nil:size;draft.fontSizes=values
+        })) {
+            Text("تلقائي").tag(0)
+            ForEach(8...24,id:\.self){Text(String($0)).tag($0)}
+        }
+        Divider()
+        Toggle("متن عريض",isOn:value(\.bodyBold,false)).toggleStyle(.switch)
+        Picker("تباعد الأسطر",selection:value(\.bodySpacing,"medium")){
+            Text("متقارب · ٠").tag("compact");Text("متوسط · ٣").tag("medium");Text("واسع · ٨").tag("wide")
+        }
+        Picker("الكشيدة",selection:Binding(get:{draft.bodyKashida ?? "auto"},set:{v in
+            draft.bodyKashida=v=="auto" ? nil:v; draft.bodyAlignment="justified"
+        })){
+            Text("تلقائية").tag("auto");Text("ضبط").tag("none");Text("صغيرة").tag("low");Text("متوسطة").tag("medium");Text("كبيرة").tag("high")
+        }
+    }
+    @ViewBuilder private var signers:some View {
+        field("تاريخ اللجنة",value(\.committeeDate,""),hint:"يوم/شهر/سنة")
+        Text("اكتب العنوان الوظيفي والاسم والمنصب في ثلاثة أسطر لكل توقيع.").font(.callout).foregroundStyle(.secondary)
+        field("التوقيع الأول",$draft.firstSigner,3)
+        field("التوقيع الثاني",$draft.secondSigner,3)
+        field("التوقيع الثالث",$draft.thirdSigner,3)
+        let x=draft.signatureHorizontalOffset ?? 0
+        let y=draft.signatureVerticalOffset ?? 0
+        Text("موضع التواقيع").font(.headline)
+        HStack {
+            Button {draft.signatureHorizontalOffset=max(-30,x-5)} label:{Image(systemName:"arrow.left")}.disabled(x <= -30).help("تحريك لليسار")
+            Button {draft.signatureHorizontalOffset=min(30,x+5)} label:{Image(systemName:"arrow.right")}.disabled(x >= 30).help("تحريك لليمين")
+            Button {draft.signatureVerticalOffset=max(-60,y-5)} label:{Image(systemName:"arrow.up")}.disabled(y <= -60).help("تحريك للأعلى")
+            Button {draft.signatureVerticalOffset=min(60,y+5)} label:{Image(systemName:"arrow.down")}.disabled(y >= 60).help("تحريك للأسفل")
+        }.environment(\.layoutDirection,.leftToRight)
+        HStack {
+            Text("أفقي  \(x)   ·   عمودي  \(y)").monospacedDigit()
+            Spacer()
+            Button("إعادة الموضع"){draft.signatureHorizontalOffset=0;draft.signatureVerticalOffset=0}.disabled(x==0 && y==0)
+        }
+    }
+}

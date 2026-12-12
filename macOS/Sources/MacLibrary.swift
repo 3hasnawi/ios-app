@@ -1,8 +1,9 @@
+import CoreGraphics
 import Foundation
 import CryptoKit
 import ZIPFoundation
 
-enum DeskPDF: Sendable {
+enum DeskPDF: Codable, Sendable {
     case file(URL, String, Data?)
     case data(Data)
     func read() throws -> Data {
@@ -36,6 +37,9 @@ struct MacLibrary: Sendable {
     var agencyCounts = [String:Int]()
     private var known: [Int:String] = [:]
     private var command: [String:[String:(Decimal,Int)]] = [:]
+    private var trustCount: Int?
+    private var trustVersion = 1
+    private var approvalCount: Int?
     private var size = 0
     private var titles = [String:Desk]()
     private var ignored = Set<String>()
@@ -48,6 +52,89 @@ struct MacLibrary: Sendable {
             if let mapped { titles[text] = mapped } else { ignored.insert(text) }
         }
         return mapped
+    }
+
+    // Match the titles captured in this approval only. A later template or
+    // another approval for the same month may refer to different amounts.
+    static func approvalLines(_ record:[String:Any],status:String)->[DeskLine] {
+        let rows=record.objects("rows")
+        let files=record.objects("files").filter{$0.s("ext").lowercased()=="pdf"}
+        func title(_ value:String)->String {value.trimmingCharacters(in:.whitespacesAndNewlines)}
+        let counts=Dictionary(grouping:files,by:{title($0.s("title"))}).mapValues(\.count)
+        var byBook=[String:[Object]]()
+        var shared=Set<String>()
+        for row in rows {
+            let names=Set((row["books"] as? [String] ?? []).map(title).filter{!$0.isEmpty})
+            for name in names where counts[name] != nil {
+                if names.count>1 {shared.insert(name)}
+                byBook[name,default:[]].append(row)
+            }
+        }
+        var context=[String]()
+        func stamp(_ key:String,_ label:String) {
+            guard let seconds=record[key] as? NSNumber else{return}
+            let formatter=DateFormatter()
+            formatter.locale=Locale(identifier:"en_US_POSIX")
+            formatter.timeZone=TimeZone(identifier:"Asia/Baghdad")
+            formatter.dateFormat="yyyy/MM/dd HH:mm"
+            context.append(label+"   "+formatter.string(from:Date(timeIntervalSince1970:seconds.doubleValue)))
+        }
+        stamp("approvedAt","الاعتماد")
+        stamp("cancelledAt","الإلغاء")
+        if !record.s("payer").isEmpty {context.append("الجهة الدافعة   "+record.s("payer"))}
+        if !record.s("payerAccount").isEmpty {context.append("حساب الدافع   "+record.s("payerAccount"))}
+        func totals(_ items:[Object],_ key:String)->Decimal? {
+            guard !items.isEmpty else{return nil}
+            var sum=Decimal.zero
+            for item in items {
+                guard let number=item[key] as? NSNumber,CFGetTypeID(number) != CFBooleanGetTypeID(),
+                      let amount=Decimal(string:number.stringValue,locale:Locale(identifier:"en_US_POSIX")) else{return nil}
+                sum+=amount
+            }
+            return sum
+        }
+        func details(_ items:[Object])->[String] {
+            let current=totals(items,"current"), deferred=totals(items,"deferred"), expected=totals(items,"expected")
+            var lines=[String]()
+            if let expected {lines.append("المطلوب   "+DeskLine.money(expected))}
+            if let current {lines.append("الشاملة   "+DeskLine.money(current))}
+            if let deferred {lines.append("المؤجلة   "+DeskLine.money(deferred))}
+            if let expected,let current,let deferred {lines.append("الفرق   "+DeskLine.money(expected-current-deferred))}
+            return lines
+        }
+        var summary=context
+        if let current=totals(rows,"current"),let deferred=totals(rows,"deferred") {
+            summary += ["الشاملة   "+DeskLine.money(current),"المؤجلة   "+DeskLine.money(deferred)]
+            if let required=record.n("required"){summary.append("الفرق   "+DeskLine.money(required-current-deferred))}
+        }
+        summary += record["warnings"] as? [String] ?? []
+        var lines=[DeskLine("الدفعة الشاملة","المطلوب",status,record.n("required"),note:summary.joined(separator:"\n"))]
+        for file in files {
+            guard let bytes=Data(base64Encoded:file.s("data")) else{continue}
+            let name=title(file.s("title"))
+            let items=byBook[name] ?? []
+            var notes=[String]()
+            var amount:Decimal?
+            if items.isEmpty { notes.append("لم تُحفظ بنود مرتبطة بهذا الكتاب في الاعتماد.") }
+            else if counts[name] != 1 {notes.append("تكرّر عنوان الكتاب في الاعتماد. لا يمكن تحديد مبلغ كل نسخة.")}
+            else if shared.contains(name) {notes.append("بعض البنود مشتركة بين عدة كتب. لا يمكن تحديد حصة هذا الكتاب وحده.")}
+            else {
+                amount=totals(items,"current")
+                if amount==nil {notes.append("مبلغ الشاملة غير مكتمل في البنود المحفوظة.")}
+                notes += details(items)
+            }
+            notes += context
+            if !items.isEmpty {
+                notes.append("البنود المرتبطة · "+String(items.count))
+                for row in items {
+                    notes.append(row.s("title")+"   "+DeskLine.money(row.n("current")))
+                    notes += row["notes"] as? [String] ?? []
+                }
+            }
+            lines.append(DeskLine(file.s("title"),"PDF",status,amount,text:amount==nil ? "غير متاح":nil,
+                                  note:notes.joined(separator:"\n"),pdf:.data(bytes)))
+        }
+        return lines
     }
 
     private mutating func add(_ page: Desk, _ month:String, _ row:DeskLine) {
@@ -104,8 +191,24 @@ struct MacLibrary: Sendable {
         }
     }
 
+    static func transferIndex(_ url:URL)throws->[String:[DeskLine]] {
+        let archive=try Archive(url:url,accessMode:.read)
+        let index=try CheckedArchive.Index(archive,backupURL:url)
+        guard let entry=index["manifest.json"] else{throw BackupError.notBackup}
+        let manifest=try JSONDecoder().decode(BackupFormat.Manifest.self,from:CheckedArchive.data(entry,from:archive,limit:8<<20))
+        try manifest.validateFormat()
+        var library=MacLibrary()
+        try library.load(url,archive,index,[:],manifest,transfersOnly:true)
+        return library.pages[.transfers] ?? [:]
+    }
+
     mutating func load(_ url:URL, _ archive:Archive, _ index:CheckedArchive.Index,
-                       _ hashes:[String:Data], _ months:[String]) throws {
+                       _ hashes:[String:Data], _ manifest: BackupFormat.Manifest,transfersOnly:Bool=false) throws {
+        let months = manifest.months
+        let separate = manifest.version == 15 || (manifest.version >= 16 && manifest.salaryTrustEntries != nil)
+        guard separate == (index["salary-trust.plist"] != nil),
+              !separate || (manifest.salaryTrustEntries ?? -1) >= 0,
+              manifest.version != 16 || (manifest.approvalCount ?? 0) > 0 else { throw BackupError.notBackup }
         for m in months { known[PayrollSnapshot.period(m)] = m }
         for (month,totals) in command {
             for (name,pair) in totals.sorted(by:{ $0.key < $1.key }) {
@@ -121,6 +224,7 @@ struct MacLibrary: Sendable {
         }
         func json(_ bytes:Data) throws -> Any { try JSONSerialization.jsonObject(with:bytes) }
         for path in ["accounts.jsonl","staff.jsonl","refunds.jsonl","books/index.json","settings.json","salary-trust.plist","ledger-parts.json"] where index[path] != nil {
+            if transfersOnly && path != "settings.json" && path != "ledger-parts.json" {continue}
             do {
                 try Task.checkCancellation()
                 if path.hasSuffix(".jsonl") {
@@ -128,33 +232,50 @@ struct MacLibrary: Sendable {
                     defer { try? FileManager.default.removeItem(at:tmp) }
                     guard let item = index[path] else { throw BackupError.notBackup }
                     try CheckedArchive.write(item,from:archive,to:tmp,limit:2_147_483_648)
+                    var records = 0, draft = false
                     var hash = SHA256()
                     try BackupLineReader.read(tmp,maxLineBytes:64_000_000,onChunk:{ hash.update(data:$0) }) { bytes in
                         try Task.checkCancellation()
                         guard let r = try json(bytes) as? Object else { throw BackupError.notBackup }
+                        if path == "refunds.jsonl" && r.s("id") == "draft" {
+                            guard !draft else { throw BackupError.notBackup }
+                            draft = true
+                        } else { records += 1 }
                         if path == "accounts.jsonl" {
+                            guard ["entity","iban","branch","swift"].allSatisfy({r[$0] is String}) else { throw BackupError.notBackup }
                             add(.accounts,"",DeskLine(r.s("entity"),r.s("branch"),r.s("swift"),text:r.s("iban"),note:r.s("localAccount")))
                         } else if path == "staff.jsonl" {
+                            guard ["name","mother","stat","unified","rank","status","workplace","details"].allSatisfy({r[$0] is String}),
+                                  Data(base64Encoded:r.s("details")) != nil else { throw BackupError.notBackup }
                             add(.people,"",DeskLine(r.s("name"),r.s("rank"),r.s("workplace"),text:r.s("status"),note:[r.s("stat"),r.s("unified")].joined(separator:" · ")))
                         } else if let bytes = Data(base64Encoded:r.s("contents")), let batch = try json(bytes) as? Object {
                             for line in batch.objects("rows") {
                                 let candidate = line.obj("candidate"), person = candidate.obj("person")
                                 add(.refunds,candidate.s("month"),DeskLine(person.s("name"),person.s("rank"),r.s("id") == "draft" ? "مسودة" : "محفوظ",text:line.s("amount"),note:batch.s("source")))
                             }
-                        }
+                        } else { throw BackupError.notBackup }
                     }
+                    let expected = path == "staff.jsonl" ? manifest.staff : path == "accounts.jsonl" ? manifest.accounts : manifest.refundBatchCount
+                    guard records == (expected ?? 0), path != "refunds.jsonl" || draft == manifest.hasRefundDraft else { throw BackupError.notBackup }
                     if let digest = hashes[path], Data(hash.finalize()) != digest { throw BackupError.notBackup }
                 } else if path == "books/index.json" {
                     guard let books = try json(data(path)) as? [Object] else { throw BackupError.notBackup }
+                    guard books.count == (manifest.books ?? 0) else { throw BackupError.notBackup }
+                    var seen = Set<UUID>()
                     for book in books {
                         guard let id = UUID(uuidString:book.s("id")) else { throw BackupError.notBackup }
                         let name = "books/"+id.uuidString+".pdf"
-                        guard index[name] != nil else { throw BackupError.notBackup }
+                        guard seen.insert(id).inserted, let item = index[name], (1...60_000_000).contains(item.uncompressedSize) else { throw BackupError.notBackup }
+                        let pdf = try data(name,limit:60_000_000)
+                        guard !book.s("title").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
+                              !book.s("month").isEmpty, let provider = CGDataProvider(data:pdf as CFData),let document = CGPDFDocument(provider),
+                              let pages = book["pages"] as? Int, pages > 0, document.numberOfPages == pages else { throw BackupError.notBackup }
                         add(.archive,book.s("month"),DeskLine(book.s("title"),book.s("month"),book.s("entity"),book.n("pages"),pdf:.file(url,name,hashes[name])))
                     }
                 } else if path == "ledger-parts.json" {
                     guard let parts = try json(data(path)) as? [Object] else { throw BackupError.notBackup }
                     for (i,part) in parts.enumerated() where ["setting","settlement"].contains(part.s("kind")) {
+                        if transfersOnly && (part.s("kind") != "setting" || part.s("key") != "monthlyTransferApprovalsV1") {continue}
                         let size = (part["size"] as? NSNumber)?.intValue ?? 0
                         guard (1...128_000_000).contains(size) else { throw CheckedArchive.Failure.tooLarge }
                         var bytes = Data()
@@ -166,15 +287,38 @@ struct MacLibrary: Sendable {
                         else if let s = try json(bytes) as? Object { settlement(part.s("key"),s) }
                     }
                 } else if path == "salary-trust.plist" {
-                    try setting("salaryTrustLedgerV1",data(path,limit:128_000_000))
+                    let payload = try data(path)
+                    // الملف الفارغ في الصيغة ١٧ يحيل إلى الدفتر المجزّأ.
+                    if manifest.version != 17 || !payload.isEmpty {
+                        try setting("salaryTrustLedgerV1",payload)
+                    }
                 } else {
+                    if transfersOnly {
+                        struct Selected:Decodable {let monthlyTransferApprovalsV1:Data?}
+                        let selected=try JSONDecoder().decode(Selected.self,from:data(path))
+                        if let bytes=selected.monthlyTransferApprovalsV1 {try setting("monthlyTransferApprovalsV1",bytes)}
+                        continue
+                    }
                     for (key,bytes) in try JSONDecoder().decode([String:Data].self,from:data(path)) {
-                        do { try setting(key,bytes) } catch { warnings.insert("تعذّرت قراءة بعض سجلات الإعدادات · "+key) }
+                        do { try setting(key,bytes) } catch {
+                            if key == "salaryTrustLedgerV1" || key == "monthlyTransferApprovalsV1" { throw error }
+                            warnings.insert("تعذّرت قراءة بعض سجلات الإعدادات · "+key) }
                     }
                 }
             } catch is CancellationError { throw CancellationError() }
-            catch { warnings.insert("بيانات غير مكتملة · " + path) }
+            catch { throw BackupError.notBackup }
         }
+        if transfersOnly {
+            guard approvalCount==manifest.approvalCount else{throw BackupError.notBackup}
+            return
+        }
+        let version = manifest.version >= 12 ? manifest.contentVersion ?? -1 : manifest.version
+        guard approvalCount == manifest.approvalCount,
+              manifest.version < 15 || separate == (trustCount != nil),
+              manifest.salaryTrustEntries == nil || (trustCount ?? 0) == manifest.salaryTrustEntries,
+              trustVersion < 2 || version >= 11,
+              version != 11 || (trustVersion == 2 && trustCount == manifest.salaryTrustEntries)
+        else { throw BackupError.notBackup }
     }
 
     private mutating func settlement(_ month:String, _ r:Object) {
@@ -197,6 +341,20 @@ struct MacLibrary: Sendable {
     private mutating func setting(_ key:String, _ plist:Data) throws {
         guard ["bankReconciliations","monthlyTransferApprovalsV1","contractGuaranteeSettlementsV1","salaryTrustLedgerV1","accumulatedLeavePaymentsV1","fundingExpenseApprovalsV1","bankCSVNamedBatchesV1","customTransferTemplatesV1","accountZeroFormV1"].contains(key) else { return }
         guard let bytes = try PropertyListSerialization.propertyList(from:plist,format:nil) as? Data else { throw BackupError.notBackup }
+        if key == "salaryTrustLedgerV1" {
+            guard trustCount == nil else { throw BackupError.notBackup }
+            if bytes.isEmpty { trustCount = 0; return }
+        }
+        if key == "monthlyTransferApprovalsV1" {
+            guard approvalCount == nil else { throw BackupError.notBackup }
+            if bytes.isEmpty { return }
+            struct Header: Decodable { let id: UUID; let period: Int; let cancelledAt: Int64? }
+            let records = try JSONDecoder().decode([Header].self, from:bytes)
+            let active = records.filter { $0.cancelledAt == nil }
+            guard Set(records.map(\.id)).count == records.count,
+                  Set(active.map(\.period)).count == active.count else { throw BackupError.notBackup }
+            approvalCount = records.count
+        }
         let object = try JSONSerialization.jsonObject(with:bytes)
         let book = object as? Object ?? [:]
         let labels = ["","كانون الثاني","شباط","آذار","نيسان","أيار","حزيران","تموز","آب","أيلول","تشرين الأول","تشرين الثاني","كانون الأول"]
@@ -219,12 +377,7 @@ struct MacLibrary: Sendable {
         case "monthlyTransferApprovalsV1":
             for r in object as? [Object] ?? [] {
                 let m = r.s("month"), status = r.n("cancelledAt") == nil ? "معتمد" : "ملغى"
-                add(.transfers,m,DeskLine("الدفعة الشاملة","المطلوب",status,r.n("required"),note:(r["warnings"] as? [String] ?? []).joined(separator:" · ")))
-                for f in r.objects("files") where f.s("ext").lowercased() == "pdf" {
-                    if let bytes = Data(base64Encoded:f.s("data")) {
-                        add(.transfers,m,DeskLine(f.s("title"),"PDF",status,pdf:.data(bytes)))
-                    }
-                }
+                for line in Self.approvalLines(r,status:status) { add(.transfers,m,line) }
                 for row in r.objects("rows") {
                     let names = (row["books"] as? [String] ?? []).joined(separator:"، ")
                     add(.grouped,m,DeskLine(row.s("title"),status,names,row.n("current")))
@@ -234,7 +387,10 @@ struct MacLibrary: Sendable {
         case "contractGuaranteeSettlementsV1":
             for (m,entry) in book { if let r = entry as? Object { settlement(m,r) } }
         case "salaryTrustLedgerV1":
-            for r in book.objects("entries") {
+            guard let entries = book["entries"] as? [Object] else { throw BackupError.notBackup }
+            trustCount = entries.count
+            trustVersion = book["version"] as? Int ?? 1
+            for r in entries {
                 let m = month((r["year"] as? NSNumber)?.intValue ?? 0,(r["month"] as? NSNumber)?.intValue ?? 0)
                 guard let n = r.n("amount") else { continue }
                 let paid = r["legacyPaid"] as? Bool == true ? n : r.objects("payments").compactMap { $0.n("amount") }.reduce(0,+)

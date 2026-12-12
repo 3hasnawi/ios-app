@@ -1,0 +1,141 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using AnbarPayroll;
+using A=SalaryDesktop.Core;
+
+Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+CultureInfo.CurrentCulture=CultureInfo.InvariantCulture;
+var dir=Path.GetFullPath(args.Single());
+string FileAt(string path)=>Path.Combine(dir,path);
+void Finish(object value)=>File.WriteAllBytes(FileAt("result.json"),JsonSerializer.SerializeToUtf8Bytes(value));
+bool deleting=false;
+try {
+    var request=JsonNode.Parse(File.ReadAllBytes(FileAt("request.json")))!;
+    string Get(string key)=>request[key]?.GetValue<string>()?.Trim()??"";
+    var operation=Get("operation");var label=Get("month");
+    if(operation=="profile"){
+        var result=Store.Profile(FileAt("base.zip"),Get("name"));
+        File.WriteAllBytes(FileAt("result.json"),JsonSerializer.SerializeToUtf8Bytes(result,new JsonSerializerOptions{PropertyNamingPolicy=JsonNamingPolicy.CamelCase}));
+        return 0;
+    }
+    var store=new Store(FileAt("scratch"));
+    if(File.Exists(FileAt("report-session"))){
+        // The parent owns a private directory tied to one verified backup revision.
+        // Each command is serialized and has a single completion byte on stdout.
+        using var input=Console.OpenStandardInput();
+        using var output=Console.OpenStandardOutput();
+        var ready=false;
+        while(input.ReadByte()>=0){
+            try{
+                if(!ready){store.Import(FileAt("base.zip"));ready=true;}
+                request=JsonNode.Parse(File.ReadAllBytes(FileAt("request.json")))!;
+                var action=Get("action");
+                if(Get("operation")=="contractDesk" && action is "read" or "preview")
+                    Finish(MacContracts.Run(store,dir,Get("month"),Get));
+                else if(Get("operation")=="finance" && Get("op") is "accounts" or "account" or "payer" or "csv" or "zero" or "zeroEdit" or "refunds" or "refundOpen" or "refundFind" or "refundEdit" or "refundPerson" or "refundMeta" or "refundNew" or "transfers" or "deferred" or "choose"){
+                    var page=MacLetters.Finance(store,dir,Get("month"),Get);
+                    File.WriteAllBytes(FileAt("result.json"),JsonSerializer.SerializeToUtf8Bytes(page,new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+                }
+                else if(Get("operation")=="report")
+                    Finish(WindowsReports.Make(store,dir,Get("kind"),Get("month"),Get("name"),Get("compare"),Get("entity"),Get("mode")));
+                else Finish(new {ready});
+            }catch(Exception ex){
+                var error=(ex is InvalidDataException or InvalidOperationException) && ex.Message.Any(c=>c>='ء'&&c<='ي')?ex.Message:"تعذّر إعداد الكشف. راجع بيانات الشهر.";
+                Finish(new {error});
+            }
+            output.WriteByte(1);output.Flush();
+            if(!ready)break;
+        }
+        return 0;
+    }
+    if(operation=="letters"){
+        if(store.Active==null)store.Import(FileAt("base.zip"));
+        var reply=MacLetters.Run(store,request,dir,label);
+        File.WriteAllBytes(FileAt("result.json"),JsonSerializer.SerializeToUtf8Bytes(reply,A.LetterTemplate.Json));
+        return 0;
+    }
+    if((operation!="contractDesk" || store.Active==null) && File.Exists(FileAt("base.zip")))store.Import(FileAt("base.zip"));
+    if(operation=="finance"){
+        var screen=MacLetters.Finance(store,dir,label,Get);
+        File.WriteAllBytes(FileAt("result.json"),JsonSerializer.SerializeToUtf8Bytes(screen,new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        return 0;
+    }
+    if(operation=="contractDesk"){Finish(MacContracts.Run(store,dir,label,Get));return 0;}
+    if(operation=="report"){Finish(WindowsReports.Make(store,dir,Get("kind"),label,Get("name"),Get("compare"),Get("entity")));return 0;}
+    var before=store.Active==null?null:store.Snapshot();
+    var oldMonths=before?.Months??[];
+    var change="";var staff=false;
+    if(operation=="import"){
+        var file=Directory.GetFiles(dir,"input.*").Single();
+        var access=Path.GetExtension(file) is ".mdb" or ".accdb";
+        ImportWorkbook info;
+        if(access)info=new(ImportData.Staff,StaffAccess.Read(file));
+        else {using var fs=File.OpenRead(file);info=ImportWorkbook.Inspect(fs);}
+        if(info.Kind==ImportData.Staff){
+            if(!access && Get("part") is "salary" or "deduction")throw new InvalidDataException("هذا ملف ملاك. اختر التعرّف التلقائي لاستيراده.");
+            staff=true;
+            store.ImportStaff(info.Members,Get("filename"),store.Active,new FileInfo(file).Length);
+            change="استبدال الملاك · "+info.Members.Count+" سجل";
+        }else{
+            if(info.Kind.HasFlag(ImportData.Trust))throw new InvalidDataException("هذا ملف أمانات. اختر ملف رواتب أو استقطاعات أو ملاك.");
+            var part=Get("part") switch {"salary"=>ImportData.Salaries,"deduction"=>ImportData.Deductions,_=>info.Kind};
+            if((info.Kind&part)!=part)throw new InvalidDataException("لا يتضمّن الملف القسم المحدد.");
+            var preview=store.PreviewExcel(file,label,part);
+            store.ApplyExcel(preview,store.Active);
+            change=preview.Employees.Count>0?(preview.Deductions.Count>0?"رواتب واستقطاعات":"رواتب فقط"):"استقطاعات فقط";
+        }
+    }else if(operation=="create"){
+        if(Arabic.Period(label)==0)throw new InvalidDataException("اختر الشهر والسنة.");
+        store.CreatePeriod(label);change="إضافة شهر فارغ";
+    }else if(operation=="remove"){
+        deleting=true;store.DeletePeriod(label);change="حذف رواتب الشهر واستقطاعاته دون حذف مستندات الأرشيف";
+    }else if(operation=="edit"){
+        var snap=store.Snapshot(label);
+        var index=request["index"]!.GetValue<int>();
+        var name=Get("name");var rank=Get("rank");var place=Get("place");
+        var amount=A.PayrollSpreadsheet.ParseMoney(Get("amount"));
+        if(name.Length==0||amount==null)throw new InvalidDataException("راجع الاسم والمبلغ. يجب أن يكون المبلغ رقماً غير سالب.");
+        if(Get("part")=="salary"){
+            var list=snap.Employees.ToArray();var row=list[index];
+            if(row.Name!=Get("original").Trim() && row.Name.Trim()!=Get("original"))throw new InvalidDataException("تغيّر السجل المحدد.");
+            byte[]? raw=row.RawColumns;
+            if(raw!=null&&raw.Length>0){
+                var obj=JsonNode.Parse(raw)!;
+                var headers=obj["headers"]!.AsArray().Select(n=>A.PayrollAnalysis.Normalize(n!.GetValue<string>())).ToArray();
+                var values=obj["values"]!.AsArray();
+                var (n,net,_)=A.PayrollSpreadsheet.MonthlyColumns(headers);
+                void Put(int i,string val){if(i<0||i>=values.Count)throw new InvalidDataException("تعذّرت مطابقة عمود في الملف الأصلي. استورد الشهر من ملف مصحح.");values[i]=val;}
+                int Find(params string[] keys)=>Array.FindIndex(headers,h=>keys.Select(A.PayrollAnalysis.Normalize).Contains(h));
+                if(row.Name!=name)Put(n,name);
+                if(row.Net!=amount)Put(net,amount.Value.ToString(CultureInfo.InvariantCulture));
+                if(row.Rank!=rank)Put(Find("الرتبة","الرتبه","rank"),rank);
+                if(row.Workplace!=place)Put(Find("محل العمل","مكان العمل","جهة العمل","NO_markaz","المركز","القسم","الوحدة","الدائرة","اسم المديرية","workplace"),place);
+                raw=JsonSerializer.SerializeToUtf8Bytes(obj);
+            }
+            list[index]=row with{Name=name,Rank=rank,Workplace=place,Net=amount,RawColumns=raw};
+            store.ApplyExcel(new(label,list,[],[]),store.Active);
+            change="تعديل راتب · "+name;
+        }else{
+            var list=snap.Deductions.ToArray();var row=list[index];
+            if(row.Amount==null || row.Note.StartsWith("⟦حالة الاستقطاع:"))throw new InvalidDataException("هذا قيد حالة استقطاع. غيّر الحالة في ملف المصدر وأعد استيراد الاستقطاعات.");
+            if(row.Name.Trim()!=Get("original")||place.Length==0||amount<=0)throw new InvalidDataException("راجع جهة التنفيذ ومبلغ الاستقطاع.");
+            list[index]=row with{Name=name,Rank=rank,Title=place,Amount=amount,Note=Get("note")};
+            store.ApplyExcel(new(label,[],list,[]),store.Active);
+            change="تعديل استقطاع · "+name;
+        }
+    }else throw new InvalidDataException();
+    var after=store.Snapshot();
+    var dropped=oldMonths.Where(m=>m.EmployeeCount>0 && after.Months.Any(x=>x.Name==m.Name&&x.EmployeeCount==0)).Select(m=>m.Name).ToArray();
+    var target=staff?"":after.Months.FirstOrDefault(m=>m.Name==label||Arabic.Period(m.Name)==Arabic.Period(label))?.Name??label;
+    File.Copy(store.Archive,FileAt("backup.zip"));
+    Finish(new {change,month=target,staff,dropped});
+}catch(Exception ex){
+    var error=(ex is InvalidDataException or InvalidOperationException) && ex.Message.Any(c=>c>='ء'&&c<='ي')?ex.Message:"تعذّرت معالجة الملف. راجع الصيغة والعناوين وصحة السجلات ومساحة التخزين.";
+    if(deleting && error=="النسخة فارغة.")error="سيترك الحذف نسخة فارغة لا يمكن استعادتها. أضف شهراً آخر قبل حذف هذا الشهر.";
+    Finish(new {error});
+    if(Environment.GetEnvironmentVariable("MAC_LEDGER_FIXTURES")=="1")Console.Error.WriteLine(ex);
+    return 1;
+}
+return 0;

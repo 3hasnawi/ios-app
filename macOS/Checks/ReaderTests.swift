@@ -31,11 +31,13 @@ enum ReaderTests {
         }
         let empty = try snapshot.filter(month: snapshot.months[1], kind: .salary, query: "")
         precondition(empty.isEmpty)
-        for name in ["damaged", "duplicate", "bad-pay", "future", "missing"] {
+        for name in ["damaged", "duplicate", "bad-pay", "future", "missing",
+                     "duplicate-trust", "missing-trust", "wrong-trust-count",
+                     "missing-approval", "wrong-approval-count"] {
             do { _ = try PayrollSnapshot.open(file(name)); fatalError("Invalid archive accepted: \(name)") }
             catch is BackupError {}
         }
-        for name in ["legacy", "approved", "separate-trust", "v17"] {
+        for name in ["legacy", "approved", "separate-trust", "embedded-trust", "approved-with-trust", "v17"] {
             let result = try PayrollSnapshot.open(file(name))
             precondition(result.records[.deduction]?.count == 4)
             if name == "approved" { precondition(result.extra.pages[.transfers]?[current]?.count == 2) }

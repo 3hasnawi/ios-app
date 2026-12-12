@@ -1,0 +1,172 @@
+using System.IO.Compression;
+using System.Text.Json;
+using Claunia.PropertyList;
+
+namespace AnbarPayroll;
+
+public sealed partial class Store
+{
+    static readonly string[] PreferenceKeys = ["homePinnedWorkItems", "homeHiddenWorkReports", "appAppearance", "appNumerals", "appTextSize", "windowsContentTextLevel"];
+    static readonly HashSet<string> DeviceKeys = [.. PreferenceKeys, "appLanguage", "homePinnedEntityNames", "homeHeadlineDeductions",
+        "homeTileLayout", "unifiedRecentSearches", "autoBackupEnabled", "backupSchedule", "bankStatementMonth"];
+    string PreferencesPath => Path.Combine(Root,"device-preferences.json");
+
+    Dictionary<string,string> LoadDevicePreferences() =>
+        JsonSerializer.Deserialize<Dictionary<string,string>>(File.ReadAllBytes(PreferencesPath))
+        ?? throw new InvalidDataException("تعذّرت قراءة إعدادات الجهاز.");
+
+    // تحت قفل المخزن، قبل تبديل النسخة القديمة أو قراءة تفضيلات الجهاز لأول مرة.
+    void MigrateDevicePreferences()
+    {
+        if(File.Exists(PreferencesPath))return;
+        var result=new Dictionary<string,string>();
+        if(Active is {} revision){
+            using var zip=ZipFile.OpenRead(Path.Combine(revision,BackupName));
+            var stored=ReadSettings(zip);
+            string path=Path.Combine(revision,"portable-settings.json");
+            if(File.Exists(path)){
+                var changes=JsonSerializer.Deserialize<Dictionary<string,byte[]>>(File.ReadAllBytes(path))
+                    ?? throw new InvalidDataException("تعذّرت قراءة التفضيلات السابقة.");
+                foreach(var (key,value) in changes)stored[key]=value;
+            }
+            foreach(var key in PreferenceKeys){
+                if(!stored.TryGetValue(key,out var data))continue;
+                var value=SalaryDesktop.Core.AccountingPlist.Parse(data);
+                if(value is NSString text)result[key]=text.Content;
+                if(value is NSNumber number)result[key]=number.ToString();
+            }
+        }
+        SaveDevicePreferences(result);
+    }
+
+    void SaveDevicePreferences(Dictionary<string,string> values) =>
+        SalaryDesktop.Core.ReportFiles.Save(JsonSerializer.SerializeToUtf8Bytes(values),PreferencesPath,".json");
+
+    public Dictionary<string,string> ReadWorkPreferences()
+    {
+        if(!File.Exists(PreferencesPath)){
+            Directory.CreateDirectory(Root);
+            using var lease=new FileStream(Path.Combine(Root,"import.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
+            MigrateDevicePreferences();
+        }
+        return LoadDevicePreferences();
+    }
+
+    public void SaveWorkPreferences(string revision, Dictionary<string,string> values)
+    {
+        using var lease=new FileStream(Path.Combine(Root,"import.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
+        if(Active!=revision)throw new IOException("تغيّرت النسخة. أعد فتح الإعدادات.");
+        MigrateDevicePreferences();
+        var preferences=LoadDevicePreferences();
+        foreach(var (key,value) in values){
+            if(!PreferenceKeys.Contains(key))throw new ArgumentException(nameof(values));
+            preferences[key]=value;
+        }
+        SaveDevicePreferences(preferences);
+    }
+
+    static string Stamp(string? revision) => (revision??"empty")+"|"+Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Array.Empty<byte>()));
+    public string WorkspaceStamp => Stamp(Active);
+
+    public sealed class WorkspaceValidation : IDisposable
+    {
+        readonly DirectoryInfo temporary;
+        internal string Revision { get; }
+        internal WorkspaceValidation(DirectoryInfo temporary,string revision)
+        {
+            this.temporary=temporary;
+            Revision=revision;
+        }
+        public void Dispose() => temporary.Delete(true);
+    }
+
+    string? lastValidatedUpload;
+    public WorkspaceValidation? PrepareWorkspace(string archive,bool forInstall,IProgress<string>? progress=null)
+    {
+        var revision=Active;
+        if(revision!=null)CheckRestoredTransfers(Path.Combine(revision,BackupName),archive);
+        if(!forInstall){
+            using var input=File.OpenRead(archive);
+            var digest=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(input));
+            var activeHash=revision==null ? null : Path.Combine(revision,"archive.sha256");
+            if(digest==lastValidatedUpload || (File.Exists(activeHash) && digest==File.ReadAllText(activeHash!)))
+                return null;
+        }
+        var root=Directory.CreateTempSubdirectory("payroll-sync-check-");
+        try {
+            var staging=new Store(root.FullName);
+            staging.Import(archive,progress);
+            var verified=staging.Active!;
+            lastValidatedUpload=File.ReadAllText(Path.Combine(verified,"archive.sha256"));
+            return new WorkspaceValidation(root,verified);
+        }catch{root.Delete(true);throw;}
+    }
+    public void ValidateWorkspace(string archive) { using var verified=PrepareWorkspace(archive,false); }
+
+    public string ApplyWorkspace(string archive,string expected,WorkspaceValidation? verified=null)
+    {
+        var revision=Active;
+        if(Stamp(revision)!=expected)throw new IOException("تغيّرت البيانات أثناء المزامنة.");
+        return Stamp(Install(archive,null,default,true,revision,restoring:true,verified:verified));
+    }
+    public string ExportWorkspace(string destination) => ExportBackup(destination);
+    string PortableRevision()
+    {
+        var revision = Active ?? throw new InvalidOperationException("اختر نسخة أولاً.");
+        bool migrateTrust, migrateApprovals, containsPreferences;
+        using(var archive=ZipFile.OpenRead(Path.Combine(revision,BackupName))){
+            var manifest=ReadJson<System.Text.Json.Nodes.JsonObject>(archive,"manifest.json")!;
+            migrateApprovals=(int)manifest["version"]!<BackupReader.ApprovalVersion && (int?)manifest["approvalCount"]>0;
+            var settings=ReadSettings(archive);
+            migrateTrust=archive.GetEntry(BackupReader.TrustFile)==null && settings.ContainsKey(SalaryDesktop.Core.SalaryTrust.SettingsKey);
+            containsPreferences=settings.Keys.Any(DeviceKeys.Contains);
+        }
+        if(migrateTrust)revision=Rewrite(revision,null,null);
+        else if(migrateApprovals || containsPreferences)
+            revision=SaveUnindexedSettings(ReadSnapshot([],null,Path.Combine(revision,BackupName)),new Dictionary<string,byte[]>());
+        return revision;
+    }
+
+    // يمنع مقبض القراءة تعديل الملف أو حذفه حتى يكتمل إرسال نفس النسخة المفحوصة.
+    public FileStream OpenWiFiExport(out string stamp,CancellationToken cancellationToken=default)
+    {
+        var revision=PortableRevision();
+        using var lease=new FileStream(Path.Combine(Root,"import.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
+        if(Active!=revision)throw new IOException("تغيّرت البيانات أثناء تجهيز النسخة.");
+        var file=File.OpenRead(Path.Combine(revision,BackupName));
+        try {
+            var receipt=Path.Combine(revision,"archive.sha256");
+            if(File.Exists(receipt)){
+                string digest=Convert.ToHexString(System.Security.Cryptography.SHA256.HashDataAsync(file,cancellationToken).AsTask().GetAwaiter().GetResult());
+                if(digest!=File.ReadAllText(receipt))throw new InvalidDataException("تغيّر ملف النسخة بعد التحقق منه.");
+            }else ValidateWorkspace(file.Name);
+            file.Position=0;
+            stamp=Stamp(revision);
+            return file;
+        }catch{file.Dispose();throw;}
+    }
+
+    public string ExportBackup(string destination,IProgress<double>? progress=null)
+    {
+        var revision=PortableRevision();
+        using var lease = new FileStream(Path.Combine(Root, "import.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        if (Active != revision) throw new IOException("تغيّرت الإعدادات أثناء الحفظ. أعد حفظ النسخة.");
+        var temp = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try {
+            if(progress==null)File.Copy(Archive,temp);
+            else{
+                using var input=File.OpenRead(Archive);
+                using var output=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None);
+                var buffer=new byte[128*1024];
+                int last=-1,count;
+                while((count=input.Read(buffer))>0){
+                    output.Write(buffer,0,count);
+                    int percent=(int)(100m*input.Position/input.Length);
+                    if(last!=percent){progress.Report(percent/100d);last=percent;}
+                }
+            }
+            File.Move(temp, destination, true);
+        } finally { File.Delete(temp); }
+        return Stamp(revision);
+    }
+}

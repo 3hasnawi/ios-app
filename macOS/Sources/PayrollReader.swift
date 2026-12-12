@@ -12,19 +12,55 @@ enum BackupError: LocalizedError {
         switch self {
         case .notBackup: return "تعذّر التحقق من سلامة النسخة أو تطابق سجلاتها."
         case .unsupported: return "إصدار النسخة غير مدعوم في قارئ الماك."
-        case .empty: return "لا تتضمن النسخة رواتب أو استقطاعات."
+        case .empty: return "النسخة لا تحتوي على بيانات قابلة للاستعادة."
         }
     }
 }
 
 enum BackupFormat {
-    struct Manifest: Decodable {
-        let version: Int
-        let contentVersion: Int?
-        let months: [String]
-        let employees, deductions: Int
-        let payrollDigest, supportingDigest: Data?
+    struct Manifest: Codable, Sendable {
+        var version: Int
+        var createdAt: Date
+        var months: [String]
+        var employees: Int
+        var deductions: Int
+        var staff: Int
+        var accounts: Int?
+        var books: Int?
+        var approvalCount: Int? = nil
+        var taxDepositMonths: Int? = nil
+        var hasAccountZeroForm: Bool? = nil
+        var csvBatchCount: Int? = nil
+        var leavePayments: Int? = nil
+        var salaryTrustEntries: Int? = nil
+        var contractBatchCount: Int? = nil
+        var contractExecutionMarkers: [String]? = nil
+        var refundBatchCount: Int? = nil
+        var hasRefundDraft: Bool? = nil
+        var contentVersion: Int? = nil
+        var payrollDigest: Data? = nil
+        var supportingDigest: Data? = nil
+
+        var dataVersion: Int { version >= 12 ? contentVersion ?? -1 : version }
+        var hasSeparateTrust: Bool { version == 15 || (version >= 16 && salaryTrustEntries != nil) }
+        func validateFormat() throws {
+            guard (1...6).contains(version) || (8...17).contains(version) else { throw BackupError.unsupported }
+            if version == 16, (approvalCount ?? 0) <= 0 { throw BackupError.notBackup }
+            if hasSeparateTrust, salaryTrustEntries == nil || (salaryTrustEntries ?? -1) < 0 { throw BackupError.notBackup }
+            if version == 14 || (version >= 15 && refundBatchCount != nil) {
+                guard let refundBatchCount, refundBatchCount >= 0, version >= 17 || refundBatchCount <= 10_000, hasRefundDraft != nil else { throw BackupError.notBackup }
+            } else if refundBatchCount != nil || hasRefundDraft != nil { throw BackupError.notBackup }
+            if version >= 12 {
+                guard [5, 6, 8, 9, 10, 11, 12, 13, 14, 15].contains(dataVersion), payrollDigest?.count == 32, supportingDigest?.count == 32 else { throw BackupError.notBackup }
+            }
+        }
+        var hasData: Bool {
+            dataVersion == 14 || dataVersion == 15 || hasAccountZeroForm == true || (approvalCount ?? 0) > 0 || csvBatchCount != nil || !months.isEmpty || employees > 0 || deductions > 0 || staff > 0 ||
+            (accounts ?? 0) > 0 || (books ?? 0) > 0 || (taxDepositMonths ?? 0) > 0 || (leavePayments ?? 0) > 0 || (salaryTrustEntries ?? 0) > 0 || (contractBatchCount ?? 0) > 0 ||
+            (refundBatchCount ?? 0) > 0 || hasRefundDraft == true
+        }
     }
+
     struct Month: Decodable {
         let name: String
         let employeeCount, deductionCount: Int
@@ -43,7 +79,7 @@ enum BackupFormat {
 }
 
 struct PayrollSnapshot: Sendable {
-    enum Kind: String, CaseIterable, Sendable {
+    enum Kind: String, CaseIterable, Codable, Sendable {
         case salary = "الرواتب", deduction = "الاستقطاعات"
     }
     struct Row: Identifiable, Sendable {
@@ -57,12 +93,32 @@ struct PayrollSnapshot: Sendable {
     let extra: MacLibrary
     let stats: [Kind:[String:MonthStats]]
 
+    // Newly imported snapshots are in memory. Resumed sessions use the verified
+    // SQLite index, with queries scoped to the requested month or report.
+    var fetchRows: (@Sendable (Kind,String) throws -> [Row])?
+    var fetchLines: (@Sendable (Desk,String) throws -> [DeskLine])?
+
+    var fetchContractPeriods: (@Sendable () throws -> Set<Int>)?
+
+    func approvedContractPeriods() throws -> Set<Int> {
+        if let fetchContractPeriods {return try fetchContractPeriods()}
+        return Set((extra.pages[.contracts] ?? [:]).compactMap { month,lines in
+            lines.contains(where: { $0.second == "معتمد" }) ? Self.period(month):nil
+        })
+    }
+
+    func lines(_ page:Desk,month:String) throws -> [DeskLine] {
+        let label=page.global ? "":month
+        if let fetchLines {return try fetchLines(page,label)}
+        return extra.pages[page]?[label] ?? []
+    }
+
     static func key(_ text: String) -> String {
         ArabicText.matchKey(ArabicText.latinDigits(text))
     }
 
     func filter(month: String, kind: Kind, query: String) throws -> [Row] {
-        let rows = records[kind]?[month] ?? []
+        let rows = try fetchRows?(kind,month) ?? records[kind]?[month] ?? []
         let term = Self.key(query)
         if term.isEmpty { return rows }
         return try rows.filter {
@@ -97,14 +153,35 @@ struct PayrollSnapshot: Sendable {
         let manifest = try decoder.decode(BackupFormat.Manifest.self, from:
             CheckedArchive.data(entry("manifest.json"), from: archive, limit: 8 * 1024 * 1024))
         let compact = manifest.version >= 12
-        guard (1...6).contains(manifest.version) || (8...17).contains(manifest.version),
-              !compact || [5,6,8,9,10,11,12,13,14,15].contains(manifest.contentVersion ?? -1)
-        else { throw BackupError.unsupported }
-        guard manifest.employees >= 0, manifest.deductions >= 0,
+        try manifest.validateFormat()
+        guard manifest.hasData else { throw BackupError.empty }
+        guard manifest.version < 2 || manifest.accounts != nil,
+              manifest.version < 3 || manifest.books != nil,
+              manifest.version >= 17 || (manifest.books ?? 0) <= 10_000,
+              manifest.staff >= 0, (manifest.accounts ?? 0) >= 0, (manifest.books ?? 0) >= 0,
+              manifest.employees >= 0, manifest.deductions >= 0,
               Set(manifest.months).count == manifest.months.count,
-              !compact || (manifest.payrollDigest?.count == 32 && manifest.supportingDigest?.count == 32)
+              (index["ledger-parts.json"] != nil) == (manifest.version == 17),
+              (index["refunds.jsonl"] != nil) == (manifest.refundBatchCount != nil)
         else { throw BackupError.notBackup }
-        guard manifest.employees > 0 || manifest.deductions > 0 else { throw BackupError.empty }
+        _ = try entry("settings.json")
+        _ = try entry("staff.jsonl")
+        if manifest.version >= 2 { _ = try entry("accounts.jsonl") }
+        if manifest.version >= 3 { _ = try entry("books/index.json") }
+        var pieces = Set(index.entries.map(\.path).filter { $0.hasPrefix("ledger-part-") })
+        if let ledger = index["ledger-parts.json"] {
+            struct Part:Decodable { let kind,key:String; let size:Int }
+            let parts = try decoder.decode([Part].self,from:CheckedArchive.data(ledger,from:archive,limit:64_000_000))
+            for (i,part) in parts.enumerated() {
+                guard part.size > 0, !part.key.isEmpty, ["setting","payroll","history","settlement"].contains(part.kind),
+                      (part.size-1)/8_000_000 < pieces.count else { throw BackupError.notBackup }
+                for j in 0...((part.size-1)/8_000_000) {
+                    let name = "ledger-part-\(i)-\(j).bin"
+                    guard pieces.remove(name) != nil,index[name]?.uncompressedSize == UInt64(min(8_000_000,part.size-j*8_000_000)) else { throw BackupError.notBackup }
+                }
+            }
+        }
+        guard pieces.isEmpty else { throw BackupError.notBackup }
         guard manifest.employees <= 1_500_000, manifest.deductions <= 1_500_000 - manifest.employees,
               manifest.months.count <= 2400 else { throw CheckedArchive.Failure.tooLarge }
         _ = try CheckedArchive.total(index.entries, limit: 32 * 1024 * 1024 * 1024)
@@ -182,7 +259,7 @@ struct PayrollSnapshot: Sendable {
             guard m.employeeCount == (rows[.salary]?[m.name]?.count ?? 0),
                   m.deductionCount == (rows[.deduction]?[m.name]?.count ?? 0) else { throw BackupError.notBackup }
         }
-        try extra.load(url, archive, index, fingerprints, manifest.months)
+        try extra.load(url, archive, index, fingerprints, manifest)
         extra.agencyCounts = rows[.deduction]?.mapValues { Set($0.map(\.place)).count } ?? [:]
         let months = Set(manifest.months).union(extra.periods).map { ($0, period($0)) }.sorted {
             $0.1 == $1.1 ? $0.0 < $1.0 : $0.1 > $1.1

@@ -45,7 +45,7 @@ enum Desk: String, CaseIterable, Identifiable, Sendable {
     var icon: String { label.1 }
     private var label: (String,String) {
         switch self {
-        case .home: ("مكتب الشهر","house.fill")
+        case .home: ("الرئيسية","house.fill")
         case .salary: ("الرواتب","wallet.pass.fill")
         case .deduction: ("الاستقطاعات","receipt.fill")
         case .directory: ("دليل الكشوف","square.grid.2x2.fill")
@@ -79,11 +79,11 @@ enum Desk: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-struct DeskLine: Sendable, Identifiable {
+struct DeskLine: Codable, Sendable, Identifiable {
     var id = 0
     let first, second, third, last, note: String
     let value: Decimal?
-    let pdf: DeskPDF?
+    var pdf: DeskPDF?
     init(_ a: String, _ b: String, _ c: String, _ amount: Decimal? = nil,
          text: String? = nil, note: String = "", pdf: DeskPDF? = nil) {
         first = a; second = b; third = c; value = amount; self.pdf = pdf
@@ -96,7 +96,8 @@ struct DeskLine: Sendable, Identifiable {
     }
 }
 
-struct MonthStats: Sendable {
+struct MonthStats: Codable, Sendable {
+    init(count:Int,missing:Int,total:Decimal){self.count=count;self.missing=missing;self.total=total}
     let count, missing: Int
     let total: Decimal
     init(_ rows: [PayrollSnapshot.Row]) {
@@ -110,7 +111,6 @@ struct MonthStats: Sendable {
 extension PayrollSnapshot {
     func report(_ page: Desk, month: String, compare: String, query: String) throws -> [DeskLine] {
         let key = Self.key(query)
-        let cuts = records[.deduction]?[month] ?? []
         var output: [DeskLine] = []
         func append(_ line: DeskLine) {
             var row = line
@@ -136,6 +136,7 @@ extension PayrollSnapshot {
             }
             return output
         case .agencies:
+            let cuts = try filter(month:month,kind:.deduction,query:"")
             let groups = Dictionary(grouping: cuts, by: \.place)
             for name in groups.keys.sorted() {
                 try Task.checkCancellation()
@@ -143,21 +144,21 @@ extension PayrollSnapshot {
                 append(DeskLine(name, String(stats.count), stats.missing == 0 ? "مكتمل" : "مبالغ ناقصة", stats.missing == 0 ? stats.total : nil))
             }
         case .variance:
-            func sums(_ label: String) -> [String:Decimal] {
+            func sums(_ label: String) throws -> [String:Decimal] {
                 var values = [String:Decimal]()
-                for line in extra.pages[.funding]?[label] ?? [] {
+                for line in try lines(.funding,month:label) {
                     if let amount = line.value { values[line.first, default:0] += amount }
                 }
                 return values
             }
-            let now = sums(month), before = sums(compare)
+            let now = try sums(month), before = try sums(compare)
             guard !now.isEmpty, !before.isEmpty, month != compare else { return [] }
             for name in Set(now.keys).union(before.keys).sorted() {
                 let a = before[name] ?? 0, b = now[name] ?? 0
                 append(DeskLine(name, DeskLine.money(a), DeskLine.money(b), b-a))
             }
         default:
-            for line in extra.pages[page]?[page.global ? "" : month] ?? [] { append(line) }
+            for line in try lines(page,month:month) { append(line) }
         }
         guard !key.isEmpty else { return output }
         return try output.filter { row in

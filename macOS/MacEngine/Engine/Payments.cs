@@ -1,0 +1,169 @@
+using AnbarPayroll;
+using A=SalaryDesktop.Core;
+using System.Text.Json;
+
+static partial class MacLetters {
+    static Page Payments(Store store,A.BackupSnapshot s,string dir,string month,Func<string,string> get){
+        string op=get("op"),id=get("id"),key=get("key");
+        bool held=get("page")=="deferred";
+        var page=new Page{Title=held?"الدفعات المؤجلة":"الدفعة الشاملة"};
+        void Add(string label,string action,string arg="",string mode="")=>page.Actions.Add(new Cmd(label,action,arg,"",mode));
+        var current=MonthlyApproval.Read(s).SingleOrDefault(r=>r.Period==Arabic.Period(month)&&r.CancelledAt==null);
+        if(!held&&current!=null){
+            if(op=="cancelApproval"){
+                Check(current.Id.ToString()==id);
+                store.ChangeApproval(s,current,true);return Saved(store,dir,"أُلغي اعتماد الشهر");
+            }
+            if(op=="original"){
+                Check(id==current.Id.ToString());
+                var f=current.Files[int.Parse(key)];return FilePage(dir,f.Title,f.Ext,f.Data);
+            }
+            page.Info="معتمدة · المطلوب "+Money(current.Required)+" دينار · "+current.Files.Length+" ملف محفوظ";
+            page.Warnings.AddRange(current.Warnings);
+            Add("إلغاء الاعتماد وحذف ملفاته","cancelApproval",current.Id.ToString(),"delete");
+            foreach(var (f,i) in current.Files.Select((f,i)=>(f,i)))
+                page.Rows.Add(new Item(f.Title,"النسخة المعتمدة",f.Ext.ToUpperInvariant(),new Cmd("فتح","original",current.Id.ToString(),i.ToString())));
+            foreach(var r in current.Rows)page.Rows.Add(new Item(r.Title,string.Join(" · ",r.Books)+"\nحالي "+Money(r.Current)+" · مؤجل "+Money(r.Deferred)+" · الفرق "+Money(r.Difference),Money(r.Expected)));
+            return page;
+        }
+        var batch=Store.ActiveBatch(s,month);
+        if(!held&&batch==null&&Store.HasCancelledConfirmation(s,month))page.Warnings.Add("توجد حوالات مؤكدة قبل إلغاء التأجيل. راجعها قبل الصرف.");
+        if(held){
+            if(op=="deleteSplit"){
+                Check(Store.CancelledContracts(s).Any(c=>c.Id==id&&c.Month==month));
+                store.DeleteCancelledContract(s,id);return Saved(store,dir,"حُذف الفصل الملغى");
+            }
+            if(op=="cancelSplit"){
+                Check(batch!=null&&batch.Id==id);
+                store.UpdateBatch(s,month);return Saved(store,dir,"أُلغي فصل العقود");
+            }
+            foreach(var c in Store.CancelledContracts(s).Where(c=>c.Month==month))
+                page.Rows.Add(new Item("فصل ملغى",c.Cancelled.ToString("yyyy-MM-dd")+" · مجهز "+c.Prepared+" · مؤكد "+c.Confirmed,Money(c.Held),new Cmd("حذف","deleteSplit",c.Id,"","delete")));
+            if(Store.HasCancelledConfirmation(s,month))page.Warnings.Add("يوجد فصل ملغى بحوالات مؤكدة. تحقّق من عدم تكرار الصرف.");
+            if(batch==null){
+                if(current!=null){page.Info="ألغِ اعتماد الشهر قبل فصل العقود.";return page;}
+                ContractBatch proposal;
+                try{proposal=Store.PrepareBatch(s,month);}
+                catch(InvalidDataException ex){page.Warnings.Add(ex.Message);return page;}
+                if(op=="split"){
+                    store.UpdateBatch(s,month,proposal);return Saved(store,dir,"حُفظ فصل العقود");
+                }
+                page.Info="معاينة قبل الفصل · المؤجل "+Money(proposal.Held)+" دينار";
+                page.Info+=" · ضمان العقود "+Money(proposal.Guarantee);
+                foreach(var impact in ContractLetterImpact.For(proposal)){
+                    page.Rows.Add(new Item(impact.Title,"قبل الفصل "+Money(impact.Before)+" · بعد الفصل "+Money(impact.Current)+" · مؤجل",Money(impact.Deferred)));
+                    foreach(var e in impact.Recipients)page.Rows.Add(new Item(e.Title,GroupName(e.Group),Money(e.Amount)));
+                }
+                Add("تثبيت فصل العقود","split","","write");return page;
+            }
+            if(current==null)Add("إلغاء الفصل","cancelSplit",batch.Id,"delete");
+        }
+        var live=A.TransferPreparation.Prepare(s,month);
+        var plan=batch?.Plan(held)??live;
+        bool stale=batch!=null&&s.Months.Single(m=>m.Name==month).ImportedAt!=batch.ImportedAt;
+        if(stale)page.Warnings.Add("تغيّرت الرواتب بعد فصل العقود. راجع بيانات الفصل المحفوظة.");
+        if(stale&&op is "group" or "book" or "review" or "approve" or "prepared")throw new InvalidDataException("تغيّر استيراد الشهر بعد اعتماد الفصل. راجع الدفعات المؤجلة قبل التصدير أو الاعتماد.");
+        page.Warnings.AddRange(plan.SourceWarnings);
+        page.Info=plan.Payer+" · "+plan.PayerAccount+" · "+Money(plan.Entries.Sum(e=>e.Amount))+" دينار";
+        var branch=BranchBooks(s,plan,batch,held);
+        var links=A.TransferPreparation.SettingDictionary(s,"transferPayrollAccountLinks");
+        if(batch==null&&op is "choose" or "link" or "unlink" or "assign"){
+            var e=live.Entries.Single(e=>e.Id==id);
+            var link=A.TransferPreparation.AccountLinkKey(e);
+            if(op=="unlink")store.UnlinkTransferAccount(s,e,links[link]);
+            else if(op=="assign"){
+                Check(LinkableBooks.Contains(key));
+                store.LinkIndividual(s,key,e,live.Entries.Where(x=>x.Group==A.TransferGroup.Anbar).ToArray());
+            }else if(op=="link"){
+                var a=s.Accounts.Single(a=>a.Entity==key);
+                var group=A.TransferPreparation.Classify(a);
+                Check(group!=A.TransferGroup.Unresolved&&(group==A.TransferGroup.Anbar?A.TransferPreparation.LocalAccount(a)!=null:A.TransferPreparation.ValidIban(a.Iban)&&A.TransferPreparation.ValidSwift(a.Swift)),"بيانات الحساب غير مكتملة.");
+                store.SaveAccounts(s,plan.Payer,plan.PayerAccount,s.Accounts,new Dictionary<string,string>{{link,Norm(a.Entity)}});
+            }else{
+                page.Title=e.Title;page.Info="اختر حساب الجهة أو اربط كتاب فرع الأنبار";
+                if(links.ContainsKey(link))Add("فك الربط","unlink",id,"delete");
+                if(e.Group==A.TransferGroup.Anbar)foreach(var b in LinkableBooks)page.Rows.Add(new Item(BookTitles[b],"كتاب فردي","",new Cmd("ربط الكتاب","assign",id,b,"write")));
+                foreach(var a in s.Accounts.OrderBy(a=>a.Entity))page.Rows.Add(new Item(a.Entity,a.Branch+" · "+a.LocalAccount,a.Iban,new Cmd("ربط الحساب","link",id,a.Entity,"write")));
+                return page;
+            }
+            return Saved(store,dir,"تحدّث ربط الجهة");
+        }
+        if(op is "review" or "approve"){
+            Check(!held&&s.Employees.Any(e=>e.Month==month),"لا توجد رواتب لهذا الشهر.");
+            var bank=A.BankStatementCalculator.Calculate(s,month);
+            var report=MonthlyCoverage(bank,live,batch,branch,s,true,A.TemplateLetterPdf.Summary(s,month),stale);
+            var reviewed=new Dictionary<string,(string[] Items,byte[] Pdf)>();
+            foreach(var b in branch.Where(x=>x.Id.StartsWith("treasury_")&&get(x.Id+"first")!="")){
+                var first=get(b.Id+"first");var second=get(b.Id+"second");
+                reviewed[b.Id]=(second==""?[first]:[first,second],TreasuryDocument(s,month,b.Id,first,second,get(b.Id+"reason"),k=>get(b.Id+k)));
+            }
+            var record=CaptureApproval(s,plan,batch,bank,report,branch,reviewed);
+            var signature=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new{record.Rows,record.Warnings,files=record.Files.Select(f=>new{f.Title,f.Ext})})));
+            if(op=="approve"){
+                Check(id==signature,"تغيّرت نتيجة المراجعة. راجع الدفعة من جديد.");
+                store.ChangeApproval(s,record,false);return Saved(store,dir,"اعتُمدت الدفعة الشاملة");
+            }
+            page.Title="مراجعة اعتماد "+month;
+            page.Info="المطلوب "+Money(report.Required)+" · المغطى "+Money(report.Covered)+" · الناقص "+Money(report.Missing)+" · الزائد "+Money(report.Excess)+" · "+record.Files.Length+" ملف";
+            page.Warnings.AddRange(record.Warnings);
+            if(!report.Complete)page.Warnings.Add("التغطية غير مكتملة أو تحتاج مراجعة. ستُحفظ الملفات المتاحة فقط.");
+            foreach(var r in report.Rows)page.Rows.Add(new Item(r.Title,string.Join(" · ",r.Books.Concat(r.Notes))+"\nحالي "+Money(r.Current)+" · مؤجل "+Money(r.Deferred)+" · الفرق "+Money(r.Difference),Money(r.Expected)));
+            Add(page.Warnings.Count>0?"اعتماد رغم التحذيرات":"اعتماد الشهر","approve",signature,"write");return page;
+        }
+        if(!held)Add("مراجعة الاعتماد","review");
+        if(batch==null)Add("حساب الدافع","payer");
+        foreach(var g in new[]{A.TransferGroup.Rafidain,A.TransferGroup.OtherBanks}){
+            var entries=plan.Entries.Where(e=>e.Group==g).ToArray();if(entries.Length==0)continue;
+            var gid=g==A.TransferGroup.Rafidain?"rafidain_group":"other_banks_group";
+            var marker=(held?"deferred":"current")+"|group|"+JsonNamingPolicy.CamelCase.ConvertName(g.ToString());
+            if(op=="prepared"&&id==marker&&batch!=null){
+                store.UpdateBatch(s,month,prepared:marker,date:DateTime.UtcNow);return Saved(store,dir,"سُجّل تجهيز الملف");
+            }
+            if(op=="group"&&id==gid){
+                var data=A.GroupLetterPreparation.Prepare(plan,g,A.BankReconciliation.BaghdadDay(DateTimeOffset.UtcNow));
+                return key=="csv"?FilePage(dir,GroupName(g),"csv",data.Csv,batch==null?"":marker):
+                    FilePage(dir,GroupName(g),"pdf",A.GroupLetterPdf.Generate(data,Builtin(s,gid).Style(),LetterFont(),Fonts().Bold,Logo()));
+            }
+            var date=batch==null?null:Store.PreparedDate(s,month,marker);
+            page.Rows.Add(new Item(GroupName(g),entries.Length+" جهة"+(date==null?"":" · جُهّز "+date.Value.ToString("yyyy-MM-dd")),Money(entries.Sum(e=>e.Amount)),new Cmd("الكتاب","group",gid),new Cmd("CSV","group",gid,"csv",date==null?"":"repeat")));
+        }
+        foreach(var (b,i) in branch.Select((b,i)=>(b,i.ToString()))){
+            if(b.Id=="entry_only")continue;
+            if(op=="book"&&id==i){
+                if(b.Template!=null)return FilePage(dir,b.Title,"pdf",A.TemplateLetterPdf.Custom(b.Template,s,month,DocumentFonts(),plan));
+                if(b.Id.StartsWith("treasury_")){
+                    var names=A.TemplateLetterPdf.Items(s,month).ToArray();
+                    var sources=TreasurySources(Builtin(s,b.Id),b.Id,names);
+                    if(key=="pdf"&&sources.Length==1)Check(get(b.Id+"first")==get(b.Id+"roster"),"حدّث الأسماء بعد تغيير البند.");
+                    if(key=="pdf")return FilePage(dir,b.Title,"pdf",TreasuryDocument(s,month,b.Id,get(b.Id+"first"),get(b.Id+"second"),get(b.Id+"reason"),k=>get(b.Id+k)));
+                    page.Title=b.Title;page.Info="اختر البنود لمعاينة الكتاب قبل الاعتماد";
+                    page.Fields.Add(new Field(b.Id+"first","البند الأول",get(b.Id+"first")!=""?get(b.Id+"first"):sources[0]??"",names));
+                    if(sources.Length==2)page.Fields.Add(new Field(b.Id+"second","البند الثاني",sources[1]??"",names));
+                    else{
+                        page.Fields.Add(new Field(b.Id+"reason","سبب التضمين",get(b.Id+"reason")));
+                        string first=get(b.Id+"first")!=""?get(b.Id+"first"):sources[0]??"";
+                        page.Fields.Add(new Field(b.Id+"roster","بند الأسماء المعروضة",first,[first]));
+                        if(first!=""){
+                            var rows=A.StandardReports.ItemList(s,month,first).Rows.OrderBy(r=>Norm(r[2]));
+                            int j=0;foreach(var r in rows)page.Fields.Add(new Field(b.Id+"note"+j++,r[2]+" · رقم وتاريخ الإضبارة"));
+                        }
+                        page.Actions.Add(new Cmd("تحديث الأسماء","book",id));
+                    }
+                    page.Actions.Add(new Cmd("معاينة","book",id,"pdf"));return page;
+                }
+                var t=Builtin(s,b.Id=="split"?(b.Entry?.Account==null?"rafidain_anbar":"ramadi"):b.Id);
+                if(b.Id=="split")t=t with{Body=DefaultBody(b.Entry?.Account==null?"rafidain_anbar":"ramadi")};
+                var files=IndividualFiles(s,plan,batch,held,b.Id,b.Entry)(t.Style(),t.Account,key!="all");
+                return key=="all"?BundlePage(dir,b.Title,files):FilePage(dir,b.Title,"pdf",files["الكتاب.pdf"]);
+            }
+            List<Cmd> commands=[new("معاينة","book",i)];
+            if(b.Template==null&&!b.Id.StartsWith("treasury_"))commands.Add(new("المرفقات","book",i,"all"));
+            page.Rows.Add(new Item(b.Title,"كتاب فردي",b.Entry==null?"":Money(b.Entry.Amount),commands.ToArray()));
+        }
+        foreach(var e in plan.Entries){
+            var detail=string.Join(" · ",new[]{GroupName(e.Group),e.Beneficiary,e.Account?.Iban}.Concat(A.TransferPreparation.Issues(e)).Where(x=>!string.IsNullOrEmpty(x)));
+            page.Rows.Add(new Item(e.Title,detail,Money(e.Amount),batch==null?[new Cmd("الربط","choose",e.Id)]:[]));
+        }
+        return page;
+    }
+}
