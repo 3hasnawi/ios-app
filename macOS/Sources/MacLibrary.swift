@@ -37,6 +37,18 @@ struct MacLibrary: Sendable {
     private var known: [Int:String] = [:]
     private var command: [String:[String:(Decimal,Int)]] = [:]
     private var size = 0
+    private var titles = [String:Desk]()
+    private var ignored = Set<String>()
+
+    private mutating func mappedTitle(_ text:String) -> Desk? {
+        if let found = titles[text] { return found }
+        if ignored.contains(text) { return nil }
+        let mapped = Self.kind(text)
+        if text.utf8.count < 512 && titles.count+ignored.count < 4096 {
+            if let mapped { titles[text] = mapped } else { ignored.insert(text) }
+        }
+        return mapped
+    }
 
     private mutating func add(_ page: Desk, _ month:String, _ row:DeskLine) {
         guard size < 1_500_000 else { warnings.insert("تجاوزت بيانات الكشوف حد العرض. النتائج غير مكتملة."); return }
@@ -56,21 +68,23 @@ struct MacLibrary: Sendable {
         var fields = [String:Decimal]()
         let decoder = JSONDecoder()
         if let raw = r.rawColumns, let values = try? decoder.decode([String:[String]].self,from:raw) {
-            for (title,text) in zip(values["headers"] ?? [],values["values"] ?? []) where Self.kind(title) != nil {
-                if let v = ArabicText.number(from:text) { fields[title] = Decimal(v) }
+            for (title,text) in zip(values["headers"] ?? [],values["values"] ?? []) where mappedTitle(title) != nil {
+                if text.isEmpty || text == "0" { fields[title] = 0 }
+                else if let v = Decimal(string:text,locale:AppSettings.locale), text.allSatisfy({ $0.isASCII && $0.isNumber }) { fields[title] = v }
+                else if let v = ArabicText.number(from:text) { fields[title] = Decimal(v) }
             }
         }
         if let data = r.items, let items = try? decoder.decode([String:Decimal].self,from:data) {
-            fields.merge(items.filter { Self.kind($0.key) != nil }) { old,_ in old }
+            for (title,n) in items where fields[title] == nil && mappedTitle(title) != nil { fields[title] = n }
         }
         if let data = r.details, let details = try? decoder.decode([String:String].self,from:data) {
-            for (title,text) in details where fields[title] == nil && Self.kind(title) != nil {
+            for (title,text) in details where fields[title] == nil && mappedTitle(title) != nil {
                 if let v = ArabicText.number(from:text) { fields[title] = Decimal(v) }
             }
         }
         var seen = Set<Desk>()
         for (name,n) in fields.sorted(by:{ $0.key < $1.key }) where n != 0 {
-            guard let kind = Self.kind(name), seen.insert(kind).inserted else { continue }
+            guard let kind = mappedTitle(name), seen.insert(kind).inserted else { continue }
             if kind != .food {
                 let title = kind == .command ? "النشاط الرياضي" : kind.title
                 let old = command[r.month]?[title] ?? (0,0)
