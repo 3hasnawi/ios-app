@@ -54,6 +54,8 @@ struct PayrollSnapshot: Sendable {
     }
     let months: [String]
     let records: [Kind: [String: [Row]]]
+    let extra: MacLibrary
+    let stats: [Kind:[String:MonthStats]]
 
     static func key(_ text: String) -> String {
         ArabicText.matchKey(ArabicText.latinDigits(text))
@@ -69,7 +71,8 @@ struct PayrollSnapshot: Sendable {
         }
     }
 
-    private static func period(_ label: String) -> Int {
+    static func period(_ label: String) -> Int {
+        if let p = Int(label), (190001...220012).contains(p), (1...12).contains(p%100) { return p }
         let parts = ArabicText.normalize(ArabicText.latinDigits(label))
             .components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
         let numbers = parts.compactMap { Int($0) }
@@ -116,6 +119,7 @@ struct PayrollSnapshot: Sendable {
             let limit: UInt64 = path == CompactPayrollBackup.schemaFile ? UInt64(CompactPayrollBackup.schemaFileLimit) : 4_294_967_296
             try CheckedArchive.write(entry(path), from: archive, to: file(path), limit: limit)
         }
+        var fingerprints = [String:Data]()
         if compact {
             var combined = SHA256()
             for item in index.entries.sorted(by: { $0.path < $1.path }) {
@@ -134,7 +138,9 @@ struct PayrollSnapshot: Sendable {
                 }
                 combined.update(data: Data(path.utf8))
                 combined.update(data: Data([0]))
-                combined.update(data: Data(hash.finalize()))
+                let digest = Data(hash.finalize())
+                fingerprints[path] = digest
+                combined.update(data: digest)
             }
             guard Data(combined.finalize()) == manifest.supportingDigest else { throw BackupError.notBackup }
         }
@@ -158,8 +164,10 @@ struct PayrollSnapshot: Sendable {
             rows[kind, default: [:]][month, default: []].append(row)
         }
         try CheckedArchive.write(entry("employees.jsonl"), from: archive, to: file("employees.jsonl"), limit: 16 * 1024 * 1024 * 1024)
+        var extra = MacLibrary()
         try CompactPayrollBackup.read(in: dir, manifest: manifest) { id, r in
             try append(id, .salary, r.month, r.name, r.rank, r.workplace, "", r.net)
+            extra.payroll(r)
         }
         var count = 0
         try BackupLineReader.read(file("deductions.jsonl"), maxLineBytes: 1024 * 1024) {
@@ -174,9 +182,11 @@ struct PayrollSnapshot: Sendable {
             guard m.employeeCount == (rows[.salary]?[m.name]?.count ?? 0),
                   m.deductionCount == (rows[.deduction]?[m.name]?.count ?? 0) else { throw BackupError.notBackup }
         }
-        let months = manifest.months.map { ($0, period($0)) }.sorted {
+        try extra.load(url, archive, index, fingerprints, manifest.months)
+        extra.agencyCounts = rows[.deduction]?.mapValues { Set($0.map(\.place)).count } ?? [:]
+        let months = Set(manifest.months).union(extra.periods).map { ($0, period($0)) }.sorted {
             $0.1 == $1.1 ? $0.0 < $1.0 : $0.1 > $1.1
         }.map { $0.0 }
-        return Self(months: months, records: rows)
+        return Self(months: months, records: rows, extra:extra, stats:rows.mapValues { $0.mapValues(MonthStats.init) })
     }
 }

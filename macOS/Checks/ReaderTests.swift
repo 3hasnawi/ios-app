@@ -17,6 +17,18 @@ enum ReaderTests {
         precondition(results.count == 1 && results[0].amount == 13000)
         let agency = try snapshot.filter(month: snapshot.months[0], kind: .deduction, query: "الافق")
         precondition(agency.count == 6)
+        let current = snapshot.months[0]
+        let bank = try snapshot.report(.bank,month:current,compare:"",query:"")
+        precondition(bank.count == 2 && bank.first?.value == 580000)
+        let books = try snapshot.report(.archive,month:current,compare:"",query:"")
+        let pdf = try books.first?.pdf?.read()
+        precondition(pdf?.starts(with: Data("%PDF".utf8)) == true)
+        let groups = try snapshot.report(.agencies,month:current,compare:"",query:"")
+        precondition(groups.count == 2 && groups.compactMap(\.value).reduce(0,+) == 580000)
+        precondition(Desk.reports.count == 19 && Set(Desk.reports).count == 19)
+        for page in Desk.allCases {
+            _ = try snapshot.report(page,month:current,compare:snapshot.months[1],query:"")
+        }
         let empty = try snapshot.filter(month: snapshot.months[1], kind: .salary, query: "")
         precondition(empty.isEmpty)
         for name in ["damaged", "duplicate", "bad-pay", "future", "missing"] {
@@ -26,6 +38,8 @@ enum ReaderTests {
         for name in ["legacy", "approved", "separate-trust", "v17"] {
             let result = try PayrollSnapshot.open(file(name))
             precondition(result.records[.deduction]?.count == 4)
+            if name == "approved" { precondition(result.extra.pages[.transfers]?[current]?.count == 2) }
+            if name == "separate-trust" { precondition(result.extra.pages[.trust]?[current]?.first?.value == 4800) }
         }
         let cancelled = Task {
             while !Task.isCancelled { await Task.yield() }

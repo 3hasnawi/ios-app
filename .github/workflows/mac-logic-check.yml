@@ -22,7 +22,19 @@ jobs:
           python3 macOS/Checks/variants.py "$dir"
           flags=(-swift-version 5 -target "$(uname -m)-apple-macosx14.0" -parse-as-library)
           xcrun swiftc "${flags[@]}" -emit-module -emit-library -static -module-name ZIPFoundation vendor/ZIPFoundation/Sources/ZIPFoundation/*.swift -emit-module-path "$dir/ZIPFoundation.swiftmodule" -o "$dir/libZIPFoundation.a"
-          sources=(SalaryApp/{CheckedArchive,BoundedFile,BackupLineReader,CompactPayrollBackup,SharedPayrollColumns,ArabicText}.swift macOS/Sources/PayrollReader.swift)
+          sources=(SalaryApp/{CheckedArchive,BoundedFile,BackupLineReader,CompactPayrollBackup,SharedPayrollColumns,ArabicText}.swift macOS/Sources/{MacLibrary,MacReports,PayrollReader}.swift)
           xcrun swiftc "${flags[@]}" -I "$dir" "${sources[@]}" -typecheck macOS/Sources/MahasibiMac.swift
           xcrun swiftc "${flags[@]}" -I "$dir" -L "$dir" -lZIPFoundation "${sources[@]}" macOS/Checks/ReaderTests.swift -o "$dir/check"
           "$dir/check" "$dir"
+
+      - name: Generate the Xcode project without compiling the app
+        working-directory: macOS
+        run: |
+          command -v xcodegen || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          xcodegen generate
+          plutil -lint MahasibiMac.xcodeproj/project.pbxproj
+          ditto -c -k --keepParent MahasibiMac.xcodeproj "$RUNNER_TEMP/MahasibiProject.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MahasibiProject
+          path: ${{ runner.temp }}/MahasibiProject.zip
