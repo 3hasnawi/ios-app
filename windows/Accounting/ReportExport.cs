@@ -399,8 +399,8 @@ public static class ReportPdf
         }
         if (sheet.HasTotal && used + ColumnsHeight > room && heights.Length > 0)
         {
-            // في كشف الأمانات الشهري يبقى آخر قيد مع المجموع.
-            var split = sheet.FitMonthlyTrustRows ? heights.Length - 1 : heights.Length;
+            // يبقى آخر قيد مع المجموع في جميع الكشوف.
+            var split = heights.Length - 1;
             pages.Add((first, split));
             first = split;
         }

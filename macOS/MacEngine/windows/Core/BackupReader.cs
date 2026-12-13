@@ -76,7 +76,7 @@ internal static class BackupReader
 
     internal sealed record RetainedIndex(bool Deductions,bool Staff,bool Trust,bool Leave);
 
-    internal static void Index(string path,SqliteConnection db,IProgress<string>? progress,CancellationToken token,bool localLedger=false,RetainedIndex? retained=null)
+    internal static void Index(string path,SqliteConnection db,IProgress<string>? progress,CancellationToken token,bool localLedger=false,RetainedIndex? retained=null,bool reportsOnly=false)
     {
         using var zip=ZipFile.OpenRead(path);
         var entries=zip.Entries.ToDictionary(e=>e.FullName,StringComparer.Ordinal);
@@ -129,7 +129,9 @@ internal static class BackupReader
             if(!retained.Trust)reset.CommandText+="DELETE FROM people WHERE kind='أمانات'; DELETE FROM profile_rows WHERE kind='trust'; DELETE FROM meta WHERE key IN ('profileTrustVersion','profileTrustOpening');";
             reset.ExecuteNonQuery();
         }
-        using var profiles=new PersonIndexWriter(db,tx,existing:retained!=null);
+        // Mac searches records.sqlite. Reports need payidentity and deductions, but
+        // read employee details from the verified snapshot. Never skip input validation.
+        using var profiles=reportsOnly ? null : new PersonIndexWriter(db,tx,existing:retained!=null);
         SqliteCommand Command(string sql,params string[] keys){var c=db.CreateCommand();c.Transaction=tx;c.CommandText=sql;foreach(var k in keys)c.Parameters.Add(new SqliteParameter(k,DBNull.Value));return c;}
         static void Insert(SqliteCommand c,params object?[] values){for(int i=0;i<values.Length;i++)c.Parameters[i].Value=values[i]??DBNull.Value;c.ExecuteNonQuery();}
         using var month=Command("INSERT INTO months(name,key,expected) VALUES($a,$b,$c)","$a","$b","$c");
@@ -140,17 +142,21 @@ internal static class BackupReader
         void Int(ulong n){Span<byte> bytes=stackalloc byte[8];BinaryPrimitives.WriteUInt64BigEndian(bytes,n);payHash.AppendData(bytes);}
         void Field(byte[]? b){Int(b==null?ulong.MaxValue:(ulong)b.Length);if(b!=null)payHash.AppendData(b);}
         using var personIndex=Command("INSERT INTO people VALUES($k,$p,$m,$i,$s)","$k","$p","$m","$i","$s");
-        void Person(string kind,string person,string month,string info,string extra="")=>Insert(personIndex,kind,person,month,info,Arabic.Key(person+" "+month+" "+info+" "+extra));
+        void Person(string kind,string person,string month,string info,string extra=""){
+            if(!reportsOnly)Insert(personIndex,kind,person,month,info,Arabic.Key(person+" "+month+" "+info+" "+extra));
+        }
         using var identity=Command("INSERT INTO payidentity VALUES($k,$p,$r)","$k","$p","$r");
         if(retained==null){
             var paid=Lines(Entry("employees.jsonl"),r=>{
                 if(!names.Contains(Text(r,"month")))throw Invalid();
                 var info=Text(r,"rank")+" · "+Text(r,"workplace");
                 var fields=Data(r,"details");
-                string extra=fields==null?"":string.Join(" ",JsonSerializer.Deserialize<Dictionary<string,string>>(fields)!.Values);
+                var details=fields==null?null:JsonSerializer.Deserialize<Dictionary<string,string>>(fields)??throw Invalid();
+                string extra=reportsOnly || details==null?"":string.Join(" ",details.Values);
                 Person("راتب",Text(r,"name"),Text(r,"month"),info,extra);
                 Insert(identity,Arabic.Period(Text(r,"month")),Arabic.Match(Text(r,"name")),Text(r,"rank"));
-                profiles.Payroll(r);
+                if(profiles==null)_=PersonIndexWriter.ReadPayroll(r);
+                else profiles.Payroll(r);
                 if(version<12)return;
                 foreach(var key in new[]{"month","name","rank","workplace"})Field(Encoding.UTF8.GetBytes(Text(r,key)));
                 if(r.TryGetProperty("net",out var net)&&net.ValueKind!=JsonValueKind.Null){Int(1);Int(BitConverter.DoubleToUInt64Bits(net.GetDouble()));}else Int(0);
@@ -175,7 +181,7 @@ internal static class BackupReader
             var (reference,status,_)=ReadReference(note,amount==null);
             Insert(deduct,mo,Arabic.Period(mo),person,rank,agency,reference,Arabic.CaseKey(reference),amount?.ToString(CultureInfo.InvariantCulture),status,Arabic.Key(person+" "+agency+" "+reference));
         },token)!=Count(m,"deductions"))throw Invalid();
-        if(retained?.Staff!=true && Lines(Entry("staff.jsonl"),r=>{profiles.Staff(r);Person("ملاك",Text(r,"name"),"",Text(r,"rank")+" · "+Text(r,"workplace"),Text(r,"mother")+" "+Text(r,"stat")+" "+Text(r,"unified"));},token)!=Count(m,"staff"))throw Invalid();
+        if(retained?.Staff!=true && Lines(Entry("staff.jsonl"),r=>{profiles?.Staff(r);Person("ملاك",Text(r,"name"),"",Text(r,"rank")+" · "+Text(r,"workplace"),Text(r,"mother")+" "+Text(r,"stat")+" "+Text(r,"unified"));},token)!=Count(m,"staff"))throw Invalid();
         if(version>=2&&Lines(Entry("accounts.jsonl"),_=>{},token)!=Count(m,"accounts"))throw Invalid();
         bool hasRefunds=version==14 || (version>=15 && m.TryGetProperty("refundBatchCount",out _));
         if(version>=15 && (hasRefunds!=entries.ContainsKey("refunds.jsonl") || hasRefunds!=m.TryGetProperty("hasRefundDraft",out _)))throw Invalid();
@@ -204,7 +210,7 @@ internal static class BackupReader
         if((Count(m,"contentVersion")<13 && settings.TryGetValue(SalaryDesktop.Core.LeaveRegister.Key,out _) != (Count(m,"contentVersion")==12)) || leave.Rows.Count!=Count(m,"leavePayments"))throw Invalid();
         if(retained?.Leave!=true){
             foreach(var row in leave.Rows){
-                profiles.Leave(row);
+                profiles?.Leave(row);
                 Person("إجازات",row.Name,"",row.Rank);
             }
         }
@@ -227,13 +233,13 @@ internal static class BackupReader
                 SalaryDesktop.Core.SalaryTrust.ValidateBooks(ledger,books);
             }
             if(data.Length>0 && retained?.Trust!=true){
-                profiles.Trust(ledger);
+                profiles?.Trust(ledger);
                 foreach(var item in ledger.Entries)
                     Person("أمانات",item.Name,SalaryDesktop.Core.SalaryTrust.MonthLabel(item.Year,item.Month),Arabic.Money(item.Amount)+" · "+item.ImportedStatus+" · "+item.ImportedPaymentDate);
             }
         }
         if(settings.TryGetValue("reportHeader",out var head))Insert(meta,"header",PlistData.String(head));
         using var finish=Command("CREATE INDEX IF NOT EXISTS pay_name ON payidentity(personkey,period); CREATE INDEX IF NOT EXISTS d_name ON deductions(person_key(person)); CREATE INDEX IF NOT EXISTS d_month ON deductions(month); CREATE INDEX IF NOT EXISTS d_person ON deductions(person,agency,casekey); CREATE INDEX IF NOT EXISTS d_agency ON deductions(agency,period); UPDATE months SET actual=(SELECT count(*) FROM deductions WHERE month=months.name)");
-        finish.ExecuteNonQuery();profiles.Finish();token.ThrowIfCancellationRequested();tx.Commit();
+        finish.ExecuteNonQuery();profiles?.Finish();token.ThrowIfCancellationRequested();tx.Commit();
     }
 }

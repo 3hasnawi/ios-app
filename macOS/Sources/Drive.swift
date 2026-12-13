@@ -2,6 +2,7 @@ import Foundation
 import CryptoKit
 import AuthenticationServices
 import AppKit
+import Security
 
 struct DriveIssue: LocalizedError {
     let errorDescription: String?
@@ -9,7 +10,7 @@ struct DriveIssue: LocalizedError {
     static let invalid = DriveIssue("لم تتطابق بيانات النسخة مع فهرس OneDrive. حدّث القائمة أو اختر ملفاً محلياً.")
 }
 
-// يستخدم تسجيل التطبيق نفسه للوصول إلى مجلد النسخ المشترك. لا تُحفظ الجلسة على القرص.
+// يستخدم تسجيل التطبيق نفسه للوصول إلى مجلد النسخ المشترك. يُحفظ إذن التجديد في سلسلة المفاتيح.
 @MainActor final class MacSignIn: NSObject, ASWebAuthenticationPresentationContextProviding {
     private let client = "986d159c-3325-4480-af32-3572c0c9f3c9"
     private let scheme = "msauth.com.example.SalaryApp"
@@ -29,14 +30,14 @@ struct DriveIssue: LocalizedError {
         pending?.resume(with:result)
     }
     func cancel() { session?.cancel(); finish(.failure(CancellationError())) }
-    func login() async throws -> String {
+    func login(link:Bool=false) async throws -> (String,String?) {
         let verifier = encode(SymmetricKey(size:.bits256).withUnsafeBytes { Data($0) })
         let state = UUID().uuidString
         let challenge = encode(Data(SHA256.hash(data:Data(verifier.utf8))))
         let redirect = scheme + "://auth"
         var url = URLComponents(string:base+"authorize")!
         url.queryItems = ["client_id":client,"redirect_uri":redirect,"response_type":"code","response_mode":"query",
-                          "scope":"https://graph.microsoft.com/Files.ReadWrite.AppFolder","prompt":"select_account",
+                          "scope":"https://graph.microsoft.com/Files.ReadWrite.AppFolder"+(link ? " offline_access" : ""),"prompt":"select_account",
                           "state":state,"code_challenge":challenge,"code_challenge_method":"S256"].map{URLQueryItem(name:$0.key,value:$0.value)}
         let callback: URL = try await withCheckedThrowingContinuation { continuation in
             reply = continuation
@@ -66,7 +67,7 @@ struct DriveIssue: LocalizedError {
             throw OneDriveAuthorizationReply.serviceError(reason,description:values?["error_description"] as? String)
         }
         guard (response as? HTTPURLResponse)?.statusCode == 200, let token = values?["access_token"] as? String, !token.isEmpty else { throw DriveIssue("تعذّر تأكيد جلسة Microsoft.") }
-        return token
+        return (token,values?["refresh_token"] as? String)
     }
 }
 
@@ -130,7 +131,12 @@ class DriveRedirect: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         guard task.originalRequest?.httpMethod == "GET", let url = request.url, url.scheme == "https", url.user == nil, url.password == nil else { completionHandler(nil); return }
-        completionHandler(URLRequest(url:url))
+        var redirected=URLRequest(url:url)
+        if let range=task.originalRequest?.value(forHTTPHeaderField:"Range"){
+            redirected.setValue(range,forHTTPHeaderField:"Range")
+            redirected.setValue("identity",forHTTPHeaderField:"Accept-Encoding")
+        }
+        completionHandler(redirected)
     }
 }
 
@@ -150,6 +156,7 @@ final class DriveMeter: @unchecked Sendable {
     var reading: Reading {
         lock.withLock { Reading(total:total,received:received,checked:checked) }
     }
+    func reset(_ bytes:Int64){lock.withLock{received=bytes;checked=nil}}
     func record(_ bytes:Int64) {
         lock.withLock { received = min(total,max(received,bytes)) }
     }
@@ -169,8 +176,10 @@ private final class FileTransfer: DriveRedirect, URLSessionDataDelegate, @unchec
     private var started = false
     private var completion: CheckedContinuation<Void,Error>?
     init(file:URL,limit:Int64,meter:DriveMeter?) throws {
-        try Data().write(to:file)
         self.writer = try FileHandle(forWritingTo:file)
+        count=Int64(try writer.seekToEnd())
+        guard count<=limit else{throw DriveIssue.invalid}
+        meter?.reset(count)
         self.limit = limit
         self.meter = meter
         super.init()
@@ -194,8 +203,21 @@ private final class FileTransfer: DriveRedirect, URLSessionDataDelegate, @unchec
     func urlSession(_ session:URLSession,dataTask:URLSessionDataTask,didReceive response:URLResponse,
                     completionHandler:@escaping (URLSession.ResponseDisposition)->Void) {
         do {
-            try DriveClient.check(response)
-            guard response.expectedContentLength <= limit else { throw DriveIssue.invalid }
+            guard let http=response as? HTTPURLResponse else{throw DriveIssue.invalid}
+            if [408,500,502,504].contains(http.statusCode){throw URLError(.networkConnectionLost)}
+            if http.statusCode==206 {
+                let expected="bytes \(count)-\(limit-1)/\(limit)"
+                guard http.value(forHTTPHeaderField:"Content-Range")==expected else{throw DriveIssue.invalid}
+            }else{
+                try DriveClient.check(response)
+                if count>0 {
+                    try writer.truncate(atOffset:0)
+                    try writer.seek(toOffset:0)
+                    count=0
+                    meter?.reset(0)
+                }
+            }
+            guard response.expectedContentLength <= limit-count else { throw DriveIssue.invalid }
             completionHandler(.allow)
         } catch { failure = error; completionHandler(.cancel) }
     }
@@ -212,8 +234,46 @@ private final class FileTransfer: DriveRedirect, URLSessionDataDelegate, @unchec
         let pending = completion
         completion = nil
         if let error = failure ?? error { pending?.resume(throwing:error) }
-        else if count != limit { pending?.resume(throwing:DriveIssue.invalid) }
+        else if count != limit { pending?.resume(throwing:URLError(.networkConnectionLost)) }
         else { pending?.resume() }
+    }
+}
+
+struct DrivePart:Sendable {
+    static let folder=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("Mahasibi/OneDrive-v1",isDirectory:true)
+    let directory:URL
+    let point:DrivePoint
+    var url:URL{directory.appendingPathComponent(".onedrive-"+point.sha256+".part")}
+    var count:Int64{
+        guard let info=try? url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey]),
+              info.isRegularFile==true,info.isSymbolicLink != true,let n=info.fileSize,n<=point.size else{return 0}
+        return Int64(n)
+    }
+    func acquire()throws->FileHandle {
+        guard DrivePoint.valid(point.sha256) else{throw DriveIssue.invalid}
+        let fm=FileManager.default
+        try fm.createDirectory(at:directory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+        let fd=open(directory.appendingPathComponent("transfer.lock").path,O_CREAT|O_RDWR|O_NOFOLLOW|O_CLOEXEC,0o600)
+        guard fd>=0 else{throw DriveIssue("تعذّر فتح مجلد التنزيل.")}
+        guard flock(fd,LOCK_EX|LOCK_NB)==0 else{close(fd);throw DriveIssue("هناك تنزيل قيد التنفيذ.")}
+        return FileHandle(fileDescriptor:fd,closeOnDealloc:true)
+    }
+    func discard()throws{
+        let lock=try acquire()
+        defer{try? lock.close()}
+        if FileManager.default.fileExists(atPath:url.path){try FileManager.default.removeItem(at:url)}
+    }
+    func prepare()throws{
+        let fm=FileManager.default
+        for name in try fm.contentsOfDirectory(atPath:directory.path) where name.hasSuffix(".part") && DrivePoint.valid(String(name.dropLast(5)).replacingOccurrences(of:".onedrive-",with:"")) {
+            if name != url.lastPathComponent || count==0{try fm.removeItem(at:directory.appendingPathComponent(name))}
+        }
+        try CheckedArchive.checkSpace(for:UInt64(point.size-count),at:directory)
+        if count==0 {
+            let fd=open(url.path,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW,0o600)
+            guard fd>=0 else{throw DriveIssue("تعذّر تجهيز ملف التنزيل.")}
+            close(fd)
+        }
     }
 }
 
@@ -227,6 +287,7 @@ struct DriveClient: Sendable {
     }()
     let token:String
     var session = network
+    var directory=DrivePart.folder
     private func segment(_ value:String) throws -> String {
         guard !value.isEmpty, value != ".", value != "..", !value.contains("/"), let escaped = value.addingPercentEncoding(withAllowedCharacters:.alphanumerics) else { throw DriveIssue.invalid }
         return escaped
@@ -273,15 +334,42 @@ struct DriveClient: Sendable {
         var points = [head]
         if !head.previous.isEmpty, head.previous != current, let older = try? await point(head.previous) { points.append(older) }
         try Task.checkCancellation()
-        return DriveList(client:self,root:root,points:points)
+        return DriveList(client:self,root:root,points:points,head:current)
     }
     func download(_ p:DrivePoint,root:String,meter:DriveMeter? = nil) async throws -> TemporaryBackup {
         let copy = try TemporaryBackup()
-        try CheckedArchive.checkSpace(for:UInt64(p.size),at:copy.url.deletingLastPathComponent())
         if p.format == 2, let id = p.fileID {
-            let transfer = try FileTransfer(file:copy.url,limit:p.size,meter:meter)
-            try await transfer.run(request("items/"+segment(id)+"/content"),configuration:session.configuration)
+            let part=DrivePart(directory:directory,point:p)
+            let lock=try part.acquire()
+            defer{try? lock.close()}
+            try Task.checkCancellation()
+            try part.prepare()
+            for attempt in 0..<4 {
+                try Task.checkCancellation()
+                let offset=part.count
+                if offset==p.size{break}
+                var req=try request("items/"+segment(id)+"/content")
+                req.setValue("identity",forHTTPHeaderField:"Accept-Encoding")
+                if offset>0{req.setValue("bytes=\(offset)-",forHTTPHeaderField:"Range")}
+                let transfer=try FileTransfer(file:part.url,limit:p.size,meter:meter)
+                do{
+                    try await transfer.run(req,configuration:session.configuration)
+                    break
+                }catch let error as URLError where [.timedOut,.notConnectedToInternet,.networkConnectionLost,.cannotConnectToHost,.cannotFindHost,.dnsLookupFailed].contains(error.code){
+                    try Task.checkCancellation()
+                    guard attempt<3 else{throw DriveIssue("انقطع الاتصال. اختر النسخة نفسها لإكمال التنزيل من الجزء المحفوظ.")}
+                    try await Task.sleep(for:.seconds(1 << attempt))
+                }
+            }
+            meter?.record(p.size)
+            meter?.verified(0)
+            do{try p.verify(part.url,meter:meter)}
+            catch let error as DriveIssue{try? FileManager.default.removeItem(at:part.url);throw error}
+            try Task.checkCancellation()
+            try FileManager.default.moveItem(at:part.url,to:copy.url)
+            return copy
         } else {
+            try CheckedArchive.checkSpace(for:UInt64(p.size),at:copy.url.deletingLastPathComponent())
             try Data().write(to:copy.url)
             let output = try FileHandle(forWritingTo:copy.url)
             defer { try? output.close() }
@@ -307,4 +395,158 @@ struct DriveList: Identifiable, Sendable {
     let client:DriveClient
     let root:String
     let points:[DrivePoint]
+    var head=""
+}
+
+// ينشر المؤشر بعد تأكيد الملف والفهرس فقط. يبقى المؤشر القديم عند فشل أي جزء.
+extension DriveClient {
+    private struct CloudItem:Decodable {
+        var id:String?,name:String?,size:Int64?,eTag:String?,description:String?,uploadUrl:String?,nextExpectedRanges:[String]?
+    }
+    private func send(_ request:URLRequest,accept:[Int])async throws->(Int,Data){
+        try Task.checkCancellation()
+        let (stream,response)=try await session.bytes(for:request)
+        guard let code=(response as? HTTPURLResponse)?.statusCode else{throw DriveIssue.invalid}
+        if code==412{throw CloudConflict()}
+        guard accept.contains(code) else{
+            try Self.check(response)
+            throw DriveIssue.invalid
+        }
+        var data=Data()
+        for try await byte in stream{
+            guard data.count<1<<20 else{throw DriveIssue.invalid}
+            data.append(byte)
+        }
+        return (code,data)
+    }
+    private func json(_ path:String,_ method:String,_ values:[String:Any])throws->URLRequest {
+        var req=try request(path)
+        req.httpMethod=method
+        req.setValue("application/json",forHTTPHeaderField:"Content-Type")
+        req.httpBody=try JSONSerialization.data(withJSONObject:values)
+        return req
+    }
+    func upload(_ file:URL,size:Int64,digest:String,meter:DriveMeter,expected:String?=nil)async throws {
+        guard size>0,size<1<<48,DrivePoint.valid(digest),
+              try file.resourceValues(forKeys:[.fileSizeKey]).fileSize==Int(size) else{throw DriveIssue.invalid}
+        let decoder=JSONDecoder()
+        let folder=try decoder.decode(CloudItem.self,from:await get("special/approot"))
+        let root="items/"+(try segment(folder.id ?? ""))+":/"
+        let marker=root+"payroll-workspace-v1.json"
+        let meta=try request(marker+"?$select=id,eTag,description")
+        var (status,raw)=try await send(meta,accept:[200,404])
+        if status==404{
+            guard expected==nil else{throw CloudConflict()}
+            let create=try json(marker+":/content?@microsoft.graph.conflictBehavior=fail","PUT",["format":1])
+            _=try await send(create,accept:[200,201,409])
+            (status,raw)=try await send(meta,accept:[200])
+        }
+        let head=try decoder.decode(CloudItem.self,from:raw)
+        guard let tag=head.eTag,!tag.isEmpty,let markerID=head.id,!markerID.isEmpty else{throw DriveIssue.invalid}
+        let value=head.description ?? ""
+        let previous=value.isEmpty ? "" : try DrivePoint.revision(value)
+        if previous.isEmpty && expected != nil{throw CloudConflict()}
+        if !previous.isEmpty{
+            let index=try await get(root+"payroll-work-index-v1-"+previous+":/content",limit:32<<20)
+            let remote=try DrivePoint.decode(index,revision:previous)
+            if remote.sha256==digest && remote.size==size{meter.record(size);return}
+            if let expected,expected != remote.sha256{throw CloudConflict()}
+        }
+        let name="payroll-backup-"+UUID().uuidString.lowercased()+".zip"
+        let begin=try json(root+name+":/createUploadSession","POST",["item":["@microsoft.graph.conflictBehavior":"fail","name":name]])
+        let upload=try decoder.decode(CloudItem.self,from:await send(begin,accept:[200,201]).1)
+        guard let address=upload.uploadUrl,let url=URL(string:address),url.scheme=="https",url.host != nil,url.user==nil,url.password==nil else{throw DriveIssue.invalid}
+        let input=try FileHandle(forReadingFrom:file)
+        defer{try? input.close()}
+        var offset:Int64=0,hash=SHA256(),fileID=""
+        while offset<size {
+            try Task.checkCancellation()
+            let length=min(size-offset,10<<20)
+            guard let part=try input.read(upToCount:Int(length)),part.count==length else{throw DriveIssue.invalid}
+            hash.update(data:part)
+            let end=offset+length
+            var req=URLRequest(url:url,timeoutInterval:1800)
+            req.httpMethod="PUT"
+            req.httpBody=part
+            req.setValue("application/octet-stream",forHTTPHeaderField:"Content-Type")
+            req.setValue("bytes \(offset)-\(end-1)/\(size)",forHTTPHeaderField:"Content-Range")
+            let response=try await send(req,accept:end<size ? [202]:[200,201])
+            let result=try decoder.decode(CloudItem.self,from:response.1)
+            if end<size {
+                guard result.nextExpectedRanges?.first?.hasPrefix("\(end)-")==true else{throw DriveIssue.invalid}
+            }else{
+                guard let id=result.id,!id.isEmpty,result.name==name,result.size==size else{throw DriveIssue.invalid}
+                fileID=id
+            }
+            offset=end
+            meter.record(offset)
+        }
+        guard hash.finalize().map({String(format:"%02x",$0)}).joined()==digest else{throw DriveIssue.invalid}
+        let fields:[String:Any]=["format":2,"kind":"backup","previous":previous,"fileID":fileID,"fileName":name,
+                                 "size":size,"sha256":digest,"blocks":NSNull(),"at":Int64(Date().timeIntervalSince1970*1000)]
+        let index=try JSONSerialization.data(withJSONObject:fields,options:.sortedKeys)
+        let revision=DrivePoint.hash(index)
+        let path=root+"payroll-work-index-v1-"+revision+":/content"
+        var put=try request(path+"?@microsoft.graph.conflictBehavior=fail")
+        put.httpMethod="PUT"
+        put.httpBody=index
+        put.setValue("application/octet-stream",forHTTPHeaderField:"Content-Type")
+        _=try await send(put,accept:[200,201])
+        guard try await get(path)==index else{throw DriveIssue.invalid}
+        let description="restore/"+DrivePoint.hash(Data(revision.utf8))+"/"+revision
+        var patch=try json("items/"+segment(markerID),"PATCH",["description":description])
+        patch.setValue(tag,forHTTPHeaderField:"If-Match")
+        try Task.checkCancellation()
+        let updated=try decoder.decode(CloudItem.self,from:await send(patch,accept:[200]).1)
+        guard updated.description==description else{throw DriveIssue("تعذّر تأكيد النشر. راجع سجل OneDrive قبل إعادة الرفع.")}
+    }
+}
+
+struct CloudConflict:LocalizedError{
+    var errorDescription:String?{"تغيّرت نسخة OneDrive. راجعها قبل استبدالها."}
+}
+
+enum DriveCredential{
+    private static var query:[String:Any]{
+        [kSecClass as String:kSecClassGenericPassword,
+         kSecAttrService as String:"com.example.SalaryApp.mac.onedrive",
+         kSecAttrAccount as String:"linked-backup"]
+    }
+    private static let problem=DriveIssue("تعذّر الوصول إلى سلسلة المفاتيح. أعد ربط OneDrive.")
+    static func set(_ value:String?)throws{
+        guard let value else{
+            let status=SecItemDelete(query as CFDictionary)
+            guard status==errSecSuccess || status==errSecItemNotFound else{throw problem}
+            return
+        }
+        guard !value.isEmpty else{throw problem}
+        let data=Data(value.utf8)
+        var status=SecItemUpdate(query as CFDictionary,[kSecValueData as String:data] as CFDictionary)
+        if status==errSecItemNotFound{
+            var add=query
+            add[kSecValueData as String]=data
+            add[kSecAttrLabel as String]="محاسبي · OneDrive"
+            status=SecItemAdd(add as CFDictionary,nil)
+        }
+        guard status==errSecSuccess else{throw problem}
+    }
+    static func refresh(_ session:URLSession=DriveClient.network)async throws->DriveClient{
+        var q=query
+        q[kSecReturnData as String]=true
+        var raw:CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary,&raw)==errSecSuccess,let data=raw as? Data,
+              let token=String(data:data,encoding:.utf8),!token.isEmpty else{throw problem}
+        var request=URLRequest(url:URL(string:"https://login.microsoftonline.com/consumers/oauth2/v2.0/token")!)
+        request.httpMethod="POST"
+        request.setValue("application/x-www-form-urlencoded",forHTTPHeaderField:"Content-Type")
+        let fields=["client_id":"986d159c-3325-4480-af32-3572c0c9f3c9","grant_type":"refresh_token","refresh_token":token]
+        request.httpBody=Data(fields.map{$0.key+"="+($0.value.addingPercentEncoding(withAllowedCharacters:.alphanumerics) ?? "")}.joined(separator:"&").utf8)
+        let (bytes,response)=try await session.data(for:request)
+        guard (response as? HTTPURLResponse)?.statusCode==200,
+            let result=try JSONSerialization.jsonObject(with:bytes) as? [String:Any],
+            let access=result["access_token"] as? String,!access.isEmpty else{throw DriveIssue("أعد ربط حساب OneDrive.")}
+        try Task.checkCancellation()
+        if let replacement=result["refresh_token"] as? String{try set(replacement)}
+        return DriveClient(token:access,session:session)
+    }
 }

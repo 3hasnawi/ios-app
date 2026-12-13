@@ -2,6 +2,7 @@ import SwiftUI
 
 struct PersonWindow:View {
     let request:PersonRequest
+    var saved:((LocalSession)->Void)?=nil
     @Environment(\.dismiss) private var dismiss
     @LocalState private var file:PersonFile?
     @LocalState private var failure:String?
@@ -17,7 +18,7 @@ struct PersonWindow:View {
                 Button("إغلاق") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             Divider()
-            if let file { PersonDetails(file:file,request:request) }
+            if let file { PersonDetails(file:file,request:request,saved:saved) }
             else if let failure { ContentUnavailableView("تعذّر عرض الملف",systemImage:"person.crop.circle.badge.exclamationmark",description:Text(failure)) }
             else { Spacer();ProgressView("جارٍ مطابقة السجلات…");Spacer() }
         }.padding(20)
@@ -38,11 +39,15 @@ private struct PersonDetails:View {
     @LocalState private var prior:Int
     @LocalState private var filter=""
     @LocalState private var year:Int
+    @LocalState private var rangeAction:RegisterAction?
     @LocalState private var entity:String
     @LocalState private var preview:PersonDocument?
     @LocalState private var failure:String?
     let request:PersonRequest
-    init(file:PersonFile,request:PersonRequest) {
+    let saved:((LocalSession)->Void)?
+    @LocalState private var refund=false
+    init(file:PersonFile,request:PersonRequest,saved:((LocalSession)->Void)?) {
+        self.saved=saved
         self.file=file
         self.request=request
         let idx=file.salaries.firstIndex(where:{$0.month==request.month}) ?? 0
@@ -81,6 +86,9 @@ private struct PersonDetails:View {
                         Spacer()
                         if tab==0 {
                             ReportButton(title:"كشف الراتب",request:.init(kind:"salary",month:salary.month,revision:request.revision,name:file.name)).id(salary.month)
+                            if saved != nil,request.revision != nil{
+                                Button("مبلغ الإعادة"){refund=true}
+                            }
                             Button { ticket(salary) } label: { Label("معاينة القسيمة",systemImage:"doc.text.image") }.buttonStyle(.borderedProminent)
                         } else if index+1<file.salaries.count {
                             Picker("مقارنة مع",selection:$prior) {
@@ -103,6 +111,15 @@ private struct PersonDetails:View {
             }.id(tab).frame(maxWidth:.infinity,maxHeight:.infinity)
         }.onChange(of:index) { _,n in prior=n+1 }
         .onChange(of:year) { _,_ in if !agencies.contains(entity) { entity=agencies.first ?? "" } }
+        .sheet(isPresented:$refund){
+            if let saved,let revision=request.revision,let salary{
+                RefundAmount(name:file.name,month:salary.month,revision:revision,saved:saved)
+                    .environment(\.layoutDirection,.rightToLeft)
+            }
+        }
+        .sheet(item:$rangeAction){action in
+            RegisterDialog(action:action,revision:request.revision,saved:{_ in}).environment(\.layoutDirection,.rightToLeft)
+        }
         .sheet(item:$preview) { PersonPreview(item:$0) }
         .alert("تعذّر إعداد المستند",isPresented:Binding(get:{failure != nil},set:{if !$0 {failure=nil}})) {
             Button("موافق") {}
@@ -123,7 +140,15 @@ private struct PersonDetails:View {
             VStack(alignment:.leading,spacing:9) {
                 if lines.isEmpty { Text("لا توجد تفاصيل مسجلة").foregroundStyle(.secondary) }
                 ForEach(lines.indices,id:\.self) { n in
-                    LabeledContent(lines[n].title,value:lines[n].value)
+                    if lines[n].title=="IBAN"{
+                        LabeledContent("IBAN"){
+                            Text(lines[n].value).monospacedDigit().environment(\.layoutDirection,.leftToRight)
+                            Button{
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(lines[n].value,forType:.string)
+                            }label:{Image(systemName:"doc.on.doc")}.buttonStyle(.borderless).help("نسخ الآيبان").accessibilityLabel("نسخ الآيبان")
+                        }
+                    }else{LabeledContent(lines[n].title,value:lines[n].value)}
                 }
             }.frame(maxWidth:.infinity,alignment:.leading).padding(6)
         } label: { Text(title).font(.headline) }
@@ -140,7 +165,9 @@ private struct PersonDetails:View {
             section("الراتب والمخصصات",slip.allowances)
             section("استقطاعات الراتب",slip.deductions)
         }
-        section("بيانات الوظيفة والدفع",slip.info)
+        let payment=["IBAN","طريقة الدفع","توطين المصرف"]
+        section("المعلومات الوظيفية",slip.info.filter{!payment.contains($0.title)})
+        section("بيانات الدفع",slip.info.filter{payment.contains($0.title)})
         Text("سجل الرواتب").font(.headline)
         ForEach(file.salaries.indices,id:\.self) { n in
             let row=file.salaries[n]
@@ -208,7 +235,7 @@ private struct PersonDetails:View {
         } else { empty("اختر شهراً له راتب سابق للمقارنة") }
     }
     @ViewBuilder private var annual:some View {
-        if file.unknown { Label("بعض أسماء الأشهر غير مفهومة. راجع سجل الاستقطاعات.",systemImage:"exclamationmark.triangle").foregroundStyle(.orange) }
+        if file.unknown { Label("بعض أسماء الأشهر غير مفهومة. راجع سجل الاستقطاعات.",systemImage:"exclamationmark.triangle").foregroundStyle(Color.reviewWarning) }
         if years.isEmpty { empty("لا توجد قيود مؤرخة لإعداد الكشف") }
         else {
             HStack {
@@ -219,10 +246,13 @@ private struct PersonDetails:View {
                 }
             }
 
-            if let message=statement?.error { Text(message).foregroundStyle(.orange) }
+            Button("كشف لفترة محددة…"){
+                rangeAction = .init(row:.init(month:"",person:file.name,rank:"",agency:entity,reference:"",amount:"",status:""),kind:.statement)
+            }.disabled(entity.isEmpty)
+            if let message=statement?.error { Text(message).foregroundStyle(Color.reviewWarning) }
             if let data=statement?.statement {
                 metric(data.incomplete ? "مجموع القيود المتوفرة فقط" : "المجموع السنوي",DeskLine.money(data.total))
-                if data.incomplete { Text("الشهر غير المتحقق لا يُحسب صفراً.").foregroundStyle(.orange) }
+                if data.incomplete { Text("الشهر غير المتحقق لا يُحسب صفراً.").foregroundStyle(Color.reviewWarning) }
                 ForEach(data.rows.indices,id:\.self) { n in
                     let row=data.rows[n]
                     LabeledContent(row.label,value:row.valueText).foregroundStyle(row.isUnavailable ? Color.secondary:.primary)
@@ -235,5 +265,60 @@ private struct PersonDetails:View {
         let ticket=SalaryTicket(name:file.name,salary:salary)
         do { preview=try PersonDocument(title:"قسيمة الراتب",data:ticket.render(png:false),png:ticket.render(png:true)) }
         catch { failure=error.localizedDescription }
+    }
+}
+
+private struct RefundAmount:View{
+    let name,month:String
+    let revision:LocalRevision
+    let saved:(LocalSession)->Void
+    @Environment(\.dismiss) private var dismiss
+    @LocalState private var info:FinancePage?
+    @LocalState private var amount=""
+    @LocalState private var failure=""
+    @LocalState private var saving=false
+    @FocusState private var focused:Bool
+
+    var body:some View{
+        VStack(alignment:.leading,spacing:14){
+            Label("مبلغ الإعادة",systemImage:"arrow.uturn.backward.circle").font(.title2.bold())
+            if let info{
+                Text(info.title).font(.headline)
+                Text(info.info).foregroundStyle(.secondary).monospacedDigit()
+                if info.marker != month{
+                    Text("سيُضاف المبلغ لشهر المسودة المفتوحة.").foregroundStyle(Color.reviewWarning)
+                }
+                TextField("مبلغ الإعادة بالدينار",text:$amount).focused($focused).textFieldStyle(.roundedBorder)
+                ForEach(info.warnings,id:\.self){Text($0).foregroundStyle(Color.reviewWarning)}
+            }else if failure.isEmpty{ProgressView("جارٍ مطابقة الراتب مع المسودة…")}
+            if !failure.isEmpty{Text(failure).foregroundStyle(.red).fixedSize(horizontal:false,vertical:true)}
+            Divider()
+            HStack{
+                Button("إلغاء"){dismiss()}.keyboardShortcut(.cancelAction)
+                Spacer()
+                if saving{ProgressView().controlSize(.small)}
+                Button("حفظ في المسودة"){
+                    saving=true
+                    Task{await perform(true);saving=false}
+                }.keyboardShortcut(.defaultAction).disabled(info==nil || amount.isEmpty)
+            }
+        }.padding(22).frame(width:430).disabled(saving).interactiveDismissDisabled(saving)
+        .task{await perform(false)}
+    }
+    @MainActor private func perform(_ save:Bool)async{
+        failure=""
+        let call=FinanceCall(revision:revision,month:month,page:"refunds",
+            command:FinanceCommand(save ? "refundProfileSave":"refundProfile"),fields:["person":name,"amount":amount])
+        do{
+            let result=try await letterTask{try call.run()}
+            if save{
+                guard let session=result.session else{throw StoreProblem.damaged}
+                saved(session)
+            }else{
+                info=result.page
+                amount=result.page.fields.first{$0.key=="amount"}?.value ?? ""
+                focused=true
+            }
+        }catch{if !Task.isCancelled{failure=error.localizedDescription}}
     }
 }

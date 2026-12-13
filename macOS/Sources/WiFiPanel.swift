@@ -34,7 +34,7 @@ struct WiFiSetup: View {
             } else {
                 Text(source == nil ? "على الآيفون اختر رفع نسخة ← عبر الواي فاي، ثم امسح الرمز الذي سيظهر على الماك." : "على الآيفون اختر استيراد نسخة ← عبر الواي فاي، ثم امسح الرمز الذي سيظهر على الماك.")
                 HStack {
-                    if addresses.isEmpty { Text("لا يوجد اتصال محلي متاح.").foregroundStyle(.orange) }
+                    if addresses.isEmpty { Text("لا يوجد اتصال محلي متاح.").foregroundStyle(Color.reviewWarning) }
                     else {
                         Picker("عنوان الماك",selection:$ip) {
                             ForEach(addresses,id:\.self) { Text($0).tag($0) }
@@ -49,7 +49,6 @@ struct WiFiSetup: View {
                 Spacer()
                 Button(windows ? (source == nil ? "بدء الاستلام" : "إرسال النسخة") : "عرض رمز الاقتران") {
                     if let address = windows ? invitation : ip {
-                        dismiss()
                         start(!windows,address)
                     }
                 }.keyboardShortcut(.defaultAction).disabled(windows ? invitation == nil : ip.isEmpty)
@@ -92,6 +91,7 @@ struct WiFiProgress:View {
 }
 
 private struct PairingImage:View {
+    var size:CGFloat=290
     let code:String
     @LocalState private var image:CGImage?
     var body:some View {
@@ -99,6 +99,108 @@ private struct PairingImage:View {
             if let image {
                 Image(decorative:image,scale:1).interpolation(.none).resizable().scaledToFit().environment(\.layoutDirection,.leftToRight)
             } else { ProgressView() }
-        }.frame(width:290,height:290).onAppear { image = WiFiPairing.image(code) }
+        }.frame(width:size,height:size).onAppear { image = WiFiPairing.image(code) }
+    }
+}
+
+struct QuickBackupSheet:View {
+    enum Mode {case send(String),receive}
+    let mode:Mode
+    private var incoming:Bool{if case .receive=mode{return true};return false}
+    private var label:String{
+        if case .send(let label)=mode{return label}
+        return "ستراجع النسخة قبل استيرادها."
+    }
+    let choose:(SettingsAction)->Void
+    @Environment(\.dismiss) private var dismiss
+    @LocalState private var hovered:SettingsAction?
+    var body:some View{
+        VStack(spacing:16){
+            HStack{
+                Text(incoming ? "استلام نسخة احتياطية":"رفع نسخة احتياطية").font(.title2.bold())
+                Spacer()
+                Button{dismiss()}label:{Image(systemName:"xmark.circle.fill").font(.title3).foregroundStyle(.secondary)}
+                    .buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel("إغلاق")
+            }
+            HStack(spacing:12){
+                option(incoming ? .cloud:.upload,"OneDrive",incoming ? "اختيار نسخة للتنزيل":"رفع إلى السحابة",incoming ? "icloud.and.arrow.down.fill":"icloud.and.arrow.up.fill",.blue)
+                option(incoming ? .receive:.send,"الواي فاي","عرض رمز QR","qrcode",.teal)
+            }
+            Text(label).font(.callout).monospacedDigit().foregroundStyle(.secondary)
+        }
+        .padding(20).frame(width:390).environment(\.layoutDirection,.rightToLeft)
+    }
+    private func option(_ action:SettingsAction,_ title:String,_ hint:String,_ symbol:String,_ color:Color)->some View{
+        Button{choose(action)}label:{
+            VStack(spacing:5){
+                Image(systemName:symbol).font(.system(size:23,weight:.medium)).foregroundStyle(.white)
+                    .frame(width:44,height:44).background(color.gradient,in:RoundedRectangle(cornerRadius:12))
+                    .padding(.bottom,4)
+                Text(title).font(.headline)
+                Text(hint).font(.callout).foregroundStyle(.secondary)
+            }.frame(maxWidth:.infinity).padding(.vertical,15)
+                .background(color.opacity(hovered==action ? 0.14:0.055),in:RoundedRectangle(cornerRadius:15))
+                .overlay{RoundedRectangle(cornerRadius:15).stroke(color.opacity(hovered==action ? 0.6:0.18))}
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).onHover{inside in
+            if inside{hovered=action}else if hovered==action{hovered=nil}
+        }
+    }
+}
+
+struct QuickPairing:View {
+    let session:WiFiSession
+    let connected:()->Void
+    let cancel:()->Void
+    @LocalState private var code:String?
+    var body:some View{
+        Group{
+            if let code{
+                PairingImage(size:248,code:code).id(code)
+                    .accessibilityElement(children:.ignore)
+                    .accessibilityLabel(session.send ? "رمز إرسال النسخة":"رمز استلام النسخة")
+            }else{ProgressView().controlSize(.small)}
+        }
+        .frame(width:260,height:260)
+        .background(Color.white)
+        .environment(\.colorScheme,.light)
+        .interactiveDismissDisabled()
+        .background(PairingEscape(cancel:cancel))
+        .onReceive(AppLock.shared.$locked){if $0{cancel()}}
+        .task{
+            while !Task.isCancelled{
+                let status=session.status
+                if status.total>0{connected();return}
+                if code != status.code{code=status.code}
+                do{try await Task.sleep(for:.milliseconds(150))}catch{return}
+            }
+        }
+    }
+}
+
+// The QR sheet has no focusable controls. Handle Escape only in its own window.
+private struct PairingEscape:NSViewRepresentable {
+    let cancel:()->Void
+    func makeNSView(context:Context)->EscapeView{EscapeView()}
+    func updateNSView(_ view:EscapeView,context:Context){view.cancel=cancel}
+    static func dismantleNSView(_ view:EscapeView,coordinator:()){view.stop()}
+    final class EscapeView:NSView {
+        var cancel:(()->Void)?
+        private var monitor:Any?
+        override func viewDidMoveToWindow(){
+            super.viewDidMoveToWindow()
+            stop()
+            guard window != nil else{return}
+            monitor=NSEvent.addLocalMonitorForEvents(matching:.keyDown){[weak self] event in
+                guard let self,let window=self.window,event.window === window,
+                      event.keyCode==53,event.modifierFlags.intersection([.command,.control,.option,.shift]).isEmpty
+                else{return event}
+                if !event.isARepeat{self.cancel?()}
+                return nil
+            }
+        }
+        func stop(){
+            if let monitor{NSEvent.removeMonitor(monitor);self.monitor=nil}
+        }
     }
 }

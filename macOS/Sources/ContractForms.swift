@@ -106,14 +106,16 @@ struct ContractForm:View {
         VStack(alignment:.leading,spacing:14){
             Text(edit.title).font(.title2.bold())
             Text(month).foregroundStyle(.secondary)
-            if let r=record {fields(r)}
-            else if let bank {
-                Text("المحتسب  "+bank.calculated+"   ·   عدد العقود  "+String(bank.count))
-                if bank.missing>0 && !bank.approved {Text("بلا راتب اسمي  "+String(bank.missing)).foregroundStyle(.orange)}
-                if bank.stale {Text("تغيّر أساس الاحتساب. راجع المبلغ قبل الاعتماد.").foregroundStyle(.orange)}
-                TextField("المبلغ النهائي بعد المراجعة",text:$amount)
-            } else if error==nil {ProgressView()}
-            if let error {Text(error).foregroundStyle(.red).fixedSize(horizontal:false,vertical:true)}
+            FittingScrollPanel(limit:min(390,max(180,(NSScreen.main?.visibleFrame.height ?? 700)-265))) {
+                if let r=record {fields(r)}
+                else if let bank {
+                    Text("المحتسب  "+bank.calculated+"   ·   عدد العقود  "+String(bank.count))
+                    if bank.missing>0 && !bank.approved {Text("بلا راتب اسمي  "+String(bank.missing)).foregroundStyle(Color.reviewWarning)}
+                    if bank.stale {Text("تغيّر أساس الاحتساب. راجع المبلغ قبل الاعتماد.").foregroundStyle(Color.reviewWarning)}
+                    TextField("المبلغ النهائي بعد المراجعة",text:$amount)
+                } else if error==nil {ProgressView()}
+                if let error {Text(error).foregroundStyle(.red).fixedSize(horizontal:false,vertical:true)}
+            }
             Divider()
             HStack{
                 Button("إلغاء"){dismiss()}.keyboardShortcut(.cancelAction)
@@ -167,7 +169,7 @@ struct ContractForm:View {
         if action=="person" || action=="allocate" {
             personFields(r)
         } else if action=="clear" {
-            Text(r.uses && !r.linked ? "سيُحفظ مبلغ الشهر اليدوي وتُمسح تعديلات الأسماء.":"ستُلغى تسويات هذا الشهر.").foregroundStyle(.orange)
+            Text(r.uses && !r.linked ? "سيُحفظ مبلغ الشهر اليدوي وتُمسح تعديلات الأسماء.":"ستُلغى تسويات هذا الشهر.").foregroundStyle(Color.reviewWarning)
         } else if action=="letter" {
             Text(r.letter=="—" ? "ستنتظر القائمة اعتماد الكتاب. تبقى الاعتمادات السابقة في السجل.":"ستُراجع الأسماء على مبلغ الكتاب "+r.letter+" وتُعتمد عند المطابقة.")
         } else if action=="accept",let proposal=r.offer {ContractProposal(offer:proposal)}
@@ -182,10 +184,33 @@ struct ContractForm:View {
             let p=r.choices[i]
             return query.isEmpty || PayrollSnapshot.key(p.name+" "+p.place).contains(PayrollSnapshot.key(query))
         }
-        List(matches,id:\.self,selection:$index){i in
-            let p=r.choices[i]
-            Text(p.name+" · "+p.place+" · "+p.amount).tag(i)
-        }.frame(height:118)
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment:.leading,spacing:2) {
+                    ForEach(matches,id:\.self) { i in
+                        let p=r.choices[i]
+                        Button {index=i} label:{
+                            Text(p.name+" · "+p.place+" · "+p.amount)
+                                .frame(maxWidth:.infinity,alignment:.leading)
+                                .padding(.horizontal,8).padding(.vertical,5)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .background(index==i ? Color.accentColor.opacity(0.2):Color.clear,in:RoundedRectangle(cornerRadius:6))
+                        .accessibilityAddTraits(index==i ? .isSelected:[])
+                        .id(i)
+                    }
+                }.padding(4)
+            }
+            .frame(height:118).background(.background,in:RoundedRectangle(cornerRadius:8)).clipped()
+            .onMoveCommand { direction in
+                guard !matches.isEmpty,direction == .up || direction == .down else{return}
+                let current=index.flatMap{matches.firstIndex(of:$0)}
+                let next=direction == .up ? max(0,(current ?? matches.count)-1):min(matches.count-1,(current ?? -1)+1)
+                index=matches[next]
+                proxy.scrollTo(matches[next])
+            }
+        }
         if action=="allocate" {Text("الفرق العام المتبقي  "+r.general)}
         TextField(action=="allocate" ? "حصة الاسم من الفرق":"مبلغ الاسم بعد التسوية",text:$value)
     }

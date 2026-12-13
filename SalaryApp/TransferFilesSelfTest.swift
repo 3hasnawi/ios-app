@@ -10,6 +10,27 @@ import CoreText
 /// يتحقق من صيغة الملف وقواعد التصنيف باستخدام حسابات وهمية فقط.
 @MainActor enum TransferFilesSelfTest {
     struct Failure: LocalizedError { let errorDescription: String? }
+    private static func agencyLayoutChecks() throws {
+        let month = "تشرين الثاني 2026"
+        let bank = ReportRow(id: 1, name: "منتسب تجريبي", rank: "رقيب", workplace: "", amount: 80, note: "ملف ٢", entity: "مصرف تجريبي")
+        let directorate = ReportRow(id: 2, name: "منتسب تجريبي", rank: "رقيب", workplace: "", amount: 120, note: "ملف ١", entity: "مديرية تنفيذ تجريبية")
+        func make(_ rows: [ReportRow]) -> ReportSheet {
+            let group = ReportGroup(kind: .deductions, month: month, title: rows[0].entity, count: rows.count, total: rows.reduce(0) { $0 + $1.amount }, byEntity: false)
+            return .make(group: group, rows: rows)
+        }
+        let mixed = make([bank, directorate])
+        let list = make(Array(repeating: bank, count: 1005))
+        let layout = try EntityDeductionPDF.prepare(list)
+        let final = try EntityDeductionPDF.pageRanges([25, 25, 25, 15], room: 80, totalHeight: 0, embeddedTotal: true)
+        let separate = try EntityDeductionPDF.pageRanges([25, 25, 25], room: 80, totalHeight: 15)
+        guard make([directorate]).rows[0].last == directorate.note, mixed.total == 200,
+              mixed.rows[0].last == "", mixed.rows[1].last == directorate.note, mixed.columns.count == 6,
+              list.columns.count == 4, !list.executionSummary, list.rows[1004][0] == "1005",
+              layout.pages.flatMap({ $0 }) == Array(0..<1005), final == [0..<2, 2..<4], separate == [0..<2, 2..<3] else {
+            throw Failure(errorDescription: "agency columns, numbering or pagination")
+        }
+    }
+
     static func historicalContractSuggestions() throws {
         let month="أيلول ٢٠٢٦"
         let high=ContractGuaranteeRow(name:"ب",rank:"عقود",nominal:1000,withheld:100,workplace:"س")
@@ -587,9 +608,11 @@ import CoreText
             ReportRow(id: index, name: "اسم وهمي طويل جداً لغرض اختبار وضوح الاسم الكامل رقم \(index)", rank: "موظف", workplace: "", amount: 20, note: "رقم وتاريخ إضبارة وهمية طويلة لغرض اختبار التفاف النص", entity: "جهة وهمية")
         }
         let entitySheet = ReportSheet.make(group: group, rows: entityRows)
-        try check(entitySheet.entityDeduction && entitySheet.deductionList && !entitySheet.landscape && entitySheet.columns.map(\.title) == ["ت", "الرتبة", "الاسم الكامل", "المبلغ", "رقم وتاريخ الاضبارة"], "single-entity report portrait and columns")
+        try check(entitySheet.entityDeduction && entitySheet.deductionList && !entitySheet.landscape && entitySheet.columns.map(\.title) == ["ت", "الرتبة", "الاسم الكامل", "المبلغ"], "single-entity report portrait and columns")
         let entityXML = XLSXWriter.worksheet(entitySheet)
         try check(entityXML.contains("orientation=\"portrait\"") && entityXML.contains("اسم وهمي طويل") && !entityXML.contains("جهة التنفيذ"), "entity Excel retains names and portrait setup")
+        try check(!entityXML.contains("SUM(C4:") && entityXML.contains("SUM(D4:D63)") && !entityXML.contains("إضبارة وهمية"), "agency names are not summary counts")
+        try agencyLayoutChecks()
         let combinedGroup = ReportGroup(kind: .deductions, month: group.month, title: group.title, count: 1, total: 1200, byEntity: true)
         let combinedSheet = ReportSheet.make(group: combinedGroup, rows: entityRows)
         try check(combinedSheet.columns.contains { $0.title == "جهة التنفيذ" } && combinedSheet.rows[0].contains("جهة وهمية"), "combined entities retain branch identity")

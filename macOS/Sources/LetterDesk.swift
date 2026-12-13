@@ -7,13 +7,17 @@ struct LetterDesk:View {
     @Binding var builtins:Bool
     @LocalState private var session:LetterSession?
     @LocalState private var library:LetterLibrary?
-    @LocalState private var edit:LetterSelection?
+    private struct Opening:Identifiable {
+        let selection:LetterSelection
+        let preview:Bool
+        var id:UUID {selection.id}
+    }
+    @LocalState private var edit:Opening?
     @LocalState private var pending:LetterDraft?
     @LocalState private var busy=false
     @LocalState private var failure:String?
     @LocalState private var loadError:String?
     @LocalState private var retry=0
-    @LocalState private var showPreview=false
     @FocusState private var focused:UUID?
     private func matches(_ text:String)->Bool {
         query.isEmpty || PayrollSnapshot.key(text).contains(PayrollSnapshot.key(query))
@@ -30,7 +34,7 @@ struct LetterDesk:View {
                 Button {
                     guard var draft=library?.blank else{return}
                     draft.id=UUID()
-                    present(draft)
+                    present(draft,preview:false)
                 }label:{Label("كتاب جديد",systemImage:"plus")}.buttonStyle(.borderedProminent).disabled(library==nil)
             }
             if let library {
@@ -44,6 +48,8 @@ struct LetterDesk:View {
                             if builtins {
                                 ForEach(standard,id:\.kind){item in
                                     card(item.template,label:item.label,builtin:true){open(item.kind)}
+                                        .focusable().onKeyPress(.return){open(item.kind);return .handled}
+                                        .contextMenu{Button("معاينة الكتاب"){open(item.kind)}}
                                 }
                             }else{
                                 ForEach(custom){book in
@@ -79,9 +85,10 @@ struct LetterDesk:View {
                 if !Task.isCancelled {session=work;library=books}
             }catch{if !Task.isCancelled {loadError=error.localizedDescription}}
         }
-        .sheet(item:$edit){selection in
+        .sheet(item:$edit){opening in
+            let selection=opening.selection
             if let session,let library{
-                LetterEditor(selection:selection,session:session,accounts:library.accounts,showPreview:showPreview){next in saved(next,selection.kind != "custom")}
+                LetterEditor(selection:selection,session:session,accounts:library.accounts,showPreview:opening.preview){next in saved(next,selection.kind != "custom")}
             }
         }
         .alert("حذف الكتاب المخصص؟",isPresented:Binding(get:{pending != nil},set:{if !$0{pending=nil}}),presenting:pending){book in
@@ -105,27 +112,25 @@ struct LetterDesk:View {
             Text(book.subject).lineLimit(1)
             Divider()
             HStack {
-                if !builtin {Button("معاينة",action:activate)}
+                Button(action:activate){Label("معاينة الكتاب",systemImage:"doc.viewfinder")}
                 Spacer()
-                Button("تعديل القالب"){if builtin {activate()}else{present(book)}}.buttonStyle(.bordered)
             }
         }.padding(15).background(.regularMaterial,in:RoundedRectangle(cornerRadius:15))
         .overlay(RoundedRectangle(cornerRadius:15).stroke(.quaternary)).contentShape(Rectangle()).onTapGesture(count:2,perform:activate)
     }
     @ViewBuilder private func actions(_ book:LetterDraft)->some View{
         Button("معاينة الكتاب"){present(book,preview:true)}
-        Button("تعديل القالب"){present(book)}
-        Button("نسخ الكتاب"){var copy=book;copy.id=UUID();copy.title+=" (نسخة)";present(copy)}
+        Button("نسخ الكتاب"){var copy=book;copy.id=UUID();copy.title+=" (نسخة)";present(copy,preview:false)}
         Divider()
         Button("حذف الكتاب",role:.destructive){pending=book}.disabled(revision==nil)
     }
-    private func present(_ book:LetterDraft,preview:Bool=false){showPreview=preview;edit=LetterSelection(draft:book)}
+    private func present(_ book:LetterDraft,preview:Bool){edit=Opening(selection:LetterSelection(draft:book),preview:preview)}
     private func open(_ kind:String){
         guard let session,!busy else{return}
         busy=true
         Task { @MainActor in
             defer {busy=false}
-            do{showPreview=false;edit=try await letterTask {try session.open(kind)}}
+            do{edit=Opening(selection:try await letterTask {try session.open(kind)},preview:true)}
             catch{failure=error.localizedDescription}
         }
     }

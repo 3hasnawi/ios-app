@@ -9,6 +9,21 @@ static partial class MacLetters {
         var page=new Page{Title=held?"الدفعات المؤجلة":"الدفعة الشاملة"};
         void Add(string label,string action,string arg="",string mode="")=>page.Actions.Add(new Cmd(label,action,arg,"",mode));
         var current=MonthlyApproval.Read(s).SingleOrDefault(r=>r.Period==Arabic.Period(month)&&r.CancelledAt==null);
+        Page Differences(IEnumerable<ApprovalLine> lines,decimal required,string title){
+            var all=lines.ToArray();
+            page.Title=title+" · "+month;
+            var missing=all.Sum(r=>Math.Max(0,r.Difference));
+            var excess=all.Sum(r=>Math.Max(0,-r.Difference));
+            page.Info="المطلوب "+Money(required)+" · المغطى "+Money(all.Sum(r=>r.Current+r.Deferred))+" · النقص "+Money(missing)+" · الزيادة "+Money(excess);
+            foreach(var row in all.Where(r=>r.Difference!=0 || r.Notes.Length>0)){
+                var note=string.Join(" · ",row.Books.Concat(row.Notes));
+                var amounts="مطلوب "+Money(row.Expected)+" · حالي "+Money(row.Current)+" · مؤجل "+Money(row.Deferred);
+                var delta=row.Difference==0?"مراجعة":(row.Difference>0?"نقص ":"زيادة ")+Money(Math.Abs(row.Difference));
+                page.Rows.Add(new Item(row.Title,note==""?amounts:note+"\n"+amounts,delta));
+            }
+            if(page.Rows.Count==0 && page.Warnings.Count==0)page.Info+=" · لا توجد فروقات";
+            return page;
+        }
         if(!held&&current!=null){
             if(op=="cancelApproval"){
                 Check(current.Id.ToString()==id);
@@ -20,7 +35,9 @@ static partial class MacLetters {
             }
             page.Info="معتمدة · المطلوب "+Money(current.Required)+" دينار · "+current.Files.Length+" ملف محفوظ";
             page.Warnings.AddRange(current.Warnings);
+            if(op=="differences")return Differences(current.Rows,current.Required,"فروقات الاعتماد المحفوظ");
             Add("إلغاء الاعتماد وحذف ملفاته","cancelApproval",current.Id.ToString(),"delete");
+            Add("مراجعة الفروقات","differences");
             foreach(var (f,i) in current.Files.Select((f,i)=>(f,i)))
                 page.Rows.Add(new Item(f.Title,"النسخة المعتمدة",f.Ext.ToUpperInvariant(),new Cmd("فتح","original",current.Id.ToString(),i.ToString())));
             foreach(var r in current.Rows)page.Rows.Add(new Item(r.Title,string.Join(" · ",r.Books)+"\nحالي "+Money(r.Current)+" · مؤجل "+Money(r.Deferred)+" · الفرق "+Money(r.Difference),Money(r.Expected)));
@@ -88,6 +105,14 @@ static partial class MacLetters {
             }
             return Saved(store,dir,"تحدّث ربط الجهة");
         }
+        if(op=="differences"){
+            var bank=A.BankStatementCalculator.Calculate(s,month);
+            var report=MonthlyCoverage(bank,live,batch,held?BranchBooks(s,batch?.Plan(false)??live,batch,false):branch,s,
+                s.Employees.Any(e=>e.Month==month),A.TemplateLetterPdf.Summary(s,month),stale);
+            page.Warnings.AddRange(report.Warnings);
+            return Differences(report.Rows.Select(r=>new ApprovalLine("",r.Title,r.Expected,r.Current,r.Deferred,r.Books.ToArray(),r.Notes.ToArray())),
+                report.Required,"فروقات الكتب");
+        }
         if(op is "review" or "approve"){
             Check(!held&&s.Employees.Any(e=>e.Month==month),"لا توجد رواتب لهذا الشهر.");
             var bank=A.BankStatementCalculator.Calculate(s,month);
@@ -111,6 +136,7 @@ static partial class MacLetters {
             Add(page.Warnings.Count>0?"اعتماد رغم التحذيرات":"اعتماد الشهر","approve",signature,"write");return page;
         }
         if(!held)Add("مراجعة الاعتماد","review");
+        Add("مراجعة الفروقات","differences");
         if(batch==null)Add("حساب الدافع","payer");
         foreach(var g in new[]{A.TransferGroup.Rafidain,A.TransferGroup.OtherBanks}){
             var entries=plan.Entries.Where(e=>e.Group==g).ToArray();if(entries.Length==0)continue;
@@ -122,7 +148,7 @@ static partial class MacLetters {
             if(op=="group"&&id==gid){
                 var data=A.GroupLetterPreparation.Prepare(plan,g,A.BankReconciliation.BaghdadDay(DateTimeOffset.UtcNow));
                 return key=="csv"?FilePage(dir,GroupName(g),"csv",data.Csv,batch==null?"":marker):
-                    FilePage(dir,GroupName(g),"pdf",A.GroupLetterPdf.Generate(data,Builtin(s,gid).Style(),LetterFont(),Fonts().Bold,Logo()));
+                    LetterFile(dir,GroupName(g),A.GroupLetterPdf.Generate(data,Builtin(s,gid).Style(),LetterFont(),Fonts().Bold,Logo()),gid);
             }
             var date=batch==null?null:Store.PreparedDate(s,month,marker);
             page.Rows.Add(new Item(GroupName(g),entries.Length+" جهة"+(date==null?"":" · جُهّز "+date.Value.ToString("yyyy-MM-dd")),Money(entries.Sum(e=>e.Amount)),new Cmd("الكتاب","group",gid),new Cmd("CSV","group",gid,"csv",date==null?"":"repeat")));
@@ -130,12 +156,12 @@ static partial class MacLetters {
         foreach(var (b,i) in branch.Select((b,i)=>(b,i.ToString()))){
             if(b.Id=="entry_only")continue;
             if(op=="book"&&id==i){
-                if(b.Template!=null)return FilePage(dir,b.Title,"pdf",A.TemplateLetterPdf.Custom(b.Template,s,month,DocumentFonts(),plan));
+                if(b.Template!=null)return LetterFile(dir,b.Title,A.TemplateLetterPdf.Custom(b.Template,s,month,DocumentFonts(),plan),"custom",b.Template.Id);
                 if(b.Id.StartsWith("treasury_")){
                     var names=A.TemplateLetterPdf.Items(s,month).ToArray();
                     var sources=TreasurySources(Builtin(s,b.Id),b.Id,names);
                     if(key=="pdf"&&sources.Length==1)Check(get(b.Id+"first")==get(b.Id+"roster"),"حدّث الأسماء بعد تغيير البند.");
-                    if(key=="pdf")return FilePage(dir,b.Title,"pdf",TreasuryDocument(s,month,b.Id,get(b.Id+"first"),get(b.Id+"second"),get(b.Id+"reason"),k=>get(b.Id+k)));
+                    if(key=="pdf")return LetterFile(dir,b.Title,TreasuryDocument(s,month,b.Id,get(b.Id+"first"),get(b.Id+"second"),get(b.Id+"reason"),k=>get(b.Id+k)),b.Id);
                     page.Title=b.Title;page.Info="اختر البنود لمعاينة الكتاب قبل الاعتماد";
                     page.Fields.Add(new Field(b.Id+"first","البند الأول",get(b.Id+"first")!=""?get(b.Id+"first"):sources[0]??"",names));
                     if(sources.Length==2)page.Fields.Add(new Field(b.Id+"second","البند الثاني",sources[1]??"",names));
@@ -151,10 +177,11 @@ static partial class MacLetters {
                     }
                     page.Actions.Add(new Cmd("معاينة","book",id,"pdf"));return page;
                 }
-                var t=Builtin(s,b.Id=="split"?(b.Entry?.Account==null?"rafidain_anbar":"ramadi"):b.Id);
+                var templateKind=b.Id=="split"?(b.Entry?.Account==null?"rafidain_anbar":"ramadi"):b.Id;
+                var t=Builtin(s,templateKind);
                 if(b.Id=="split")t=t with{Body=DefaultBody(b.Entry?.Account==null?"rafidain_anbar":"ramadi")};
                 var files=IndividualFiles(s,plan,batch,held,b.Id,b.Entry)(t.Style(),t.Account,key!="all");
-                return key=="all"?BundlePage(dir,b.Title,files):FilePage(dir,b.Title,"pdf",files["الكتاب.pdf"]);
+                return key=="all"?BundlePage(dir,b.Title,files):LetterFile(dir,b.Title,files["الكتاب.pdf"],templateKind);
             }
             List<Cmd> commands=[new("معاينة","book",i)];
             if(b.Template==null&&!b.Id.StartsWith("treasury_"))commands.Add(new("المرفقات","book",i,"all"));

@@ -17,6 +17,8 @@ static partial class MacLetters {
         public List<object> Fields{get;}=[];
         public List<object> Rows{get;}=[];
         public string File{get;set;}="";
+        public string? LetterKind{get;set;}
+        public Guid? LetterId{get;set;}
         public string Marker{get;set;}="";
         public bool Landscape{get;set;}
         public bool Changed{get;set;}
@@ -28,6 +30,12 @@ static partial class MacLetters {
     }
     static string GroupName(A.TransferGroup g)=>g switch{
         A.TransferGroup.Rafidain=>"مجموعة الرافدين",A.TransferGroup.OtherBanks=>"الرشيد والمصارف الأخرى",A.TransferGroup.Anbar=>"فرع الأنبار",_=>"بحاجة للربط"};
+    static Page LetterFile(string dir,string title,byte[] bytes,string kind,Guid? templateId=null){
+        var result=FilePage(dir,title,"pdf",bytes);
+        result.LetterKind=kind;
+        result.LetterId=templateId;
+        return result;
+    }
     static Page FilePage(string dir,string title,string ext,byte[] bytes,string marker=""){
         Check(bytes.Length>0,"الملف فارغ.");
         File.WriteAllBytes(Path.Combine(dir,"out."+ext),bytes);
@@ -85,7 +93,34 @@ static partial class MacLetters {
     }
     public static Page Finance(Store store,string dir,string month,Func<string,string> get){
         string op=get("op"),id=get("id"),key=get("key");
+        if(op is "mergeAgency" or "mergeReference"){
+            Merge(store,get("person"),get("agency"),new Change(get("reference"),get("target"),op=="mergeAgency"),true);
+            return Saved(store,dir,op=="mergeAgency"?"توحيد جهة التنفيذ":"توحيد رقم الإضبارة");
+        }
+        if(new[]{"bank","trust","audit","tax","leave"}.Any(prefix=>op.StartsWith(prefix,StringComparison.Ordinal)))return new LedgerDesk(store,dir,month,get).Open();
         var s=store.Active==null?null:store.Snapshot(month);
+        if(op=="foodSave"){
+            if(s==null)throw new InvalidDataException("افتح نسخة محفوظة أولاً.");
+            var groups=A.FoodContractReport.RowsForMonth(s,month);
+            var notes=FoodContractNotes.Read(s);
+            var edits=System.Text.Json.JsonSerializer.Deserialize<Dictionary<string,string>>(get("notes"));
+            if(groups.Count==0 || edits==null || edits.Count!=groups.Count ||
+               !int.TryParse(get("size"),out var size) || size<A.FoodContractReport.MinimumLeaveSize || size>A.FoodContractReport.MaximumLeaveSize)
+                throw new InvalidDataException("راجع الملاحظات وحجم الخط.");
+            void Update(string field,string? value,string original){
+                if(value==null)throw new InvalidDataException("تغيّرت فئات الكشف. أعد فتحه.");
+                if(value==original)notes.Remove(field);else notes[field]=value;
+            }
+            foreach(var row in groups){
+                var field=FoodContractNotes.Field(month,row);
+                Update(field,edits.GetValueOrDefault(field),row.PayrollNotes);
+            }
+            var item=groups[0].Item;
+            Update(FoodContractNotes.LeaveField(month,item),System.Text.Json.JsonSerializer.Deserialize<string>(get("footer")),A.FoodContractReport.DefaultLeaveNote);
+            Update(FoodContractNotes.LeaveSizeField(month,item),size.ToString(),A.FoodContractReport.DefaultLeaveSize.ToString());
+            store.SaveFoodContractNotes(s,notes);
+            return Saved(store,dir,"ملاحظات عراق الجوال · "+month);
+        }
         var accounts=s?.Accounts.ToList()??[];
         var payer=s==null?("",""):A.TransferPreparation.Payer(s);
         var page=new Page();
@@ -104,7 +139,16 @@ static partial class MacLetters {
             foreach(var a in accounts.OrderBy(a=>a.Entity))page.Rows.Add(new Item(a.Entity,a.Branch+" · "+a.Swift+" · "+a.LocalAccount,a.Iban,new Cmd("تعديل","account",a.Entity)));
             return page;
         }
-        if(op=="exportAccounts")return FilePage(dir,"دليل الحسابات","xlsx",AccountDirectory.Excel(accounts,header));
+        if(op=="exportAccounts"){
+            var ordered=accounts.OrderBy(a=>a.Entity).ToArray();
+            var filter=get("visibleRows");
+            if(filter!=""){
+                var indices=JsonSerializer.Deserialize<int[]>(filter)??[];
+                Check(indices.Length>0 && indices.Distinct().Count()==indices.Length && indices.All(i=>i>=0 && i<ordered.Length),"لا توجد نتائج مطابقة للتصدير.");
+                ordered=indices.Select(i=>ordered[i]).ToArray();
+            }
+            return FilePage(dir,"دليل الحسابات","xlsx",AccountDirectory.Excel(ordered,header));
+        }
         if(op is "importAccounts" or "saveAccounts"){
             var incoming=ReadAccounts(path);
             var existing=accounts.Select(a=>Norm(a.Entity)).ToHashSet();

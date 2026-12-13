@@ -144,7 +144,7 @@ using(var wb=new XLWorkbook(xlsx)){
           "agency list exports show the amount and total without a currency suffix or footer count");
     Check(summary.Cell("D3").GetString()=="المجموع" && !entity.Html().Contains("د.ع"),"summary workbook and preview omit the currency suffix");
     Check(summary.RightToLeft && summary.Cell(6,4).GetDouble()==580000,"reopen workbook and total formula");
-    Check(detail.Cell("A2").GetString().StartsWith("قائمة استقطاعات ") && detail.Cell("E2").GetString()==entity.Sheets[1].ExecutionMonth &&
+    Check(detail.Cell("A2").GetString().StartsWith("قائمة استقطاعات ") && detail.Cell(2,detailSheet.Columns.Length).GetString()==detailSheet.ExecutionMonth &&
           summary.Cell("A3").Style.Fill.BackgroundColor==XLColor.FromHtml("#E4EEE9") && detail.Cell("D4").Style.NumberFormat.Format=="#,##0" &&
           summary.Cell(6,3).GetDouble()==entity.Sheets.Skip(1).Sum(s=>s.Rows.Count),"compact execution Excel titles, colors, count and whole dinars");
 }

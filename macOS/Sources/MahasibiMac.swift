@@ -2,16 +2,34 @@ import SwiftUI
 import UniformTypeIdentifiers
 import PDFKit
 
+private extension Notification.Name {
+    static let quickBackup=Notification.Name("Mahasibi.quickBackup")
+    static let goToDesk=Notification.Name("Mahasibi.goToDesk")
+    static let trimPayrollCaches=Notification.Name("Mahasibi.trimPayrollCaches")
+}
 @main
 struct MahasibiMac: App {
     @NSApplicationDelegateAdaptor(PayrollAppDelegate.self) private var delegate
+    @StateObject private var security=AppLock.shared
     var body:some Scene {
         Settings { EmptyView() }
             .commands {
                 CommandGroup(replacing:.appSettings) {}
+                CommandMenu("الأقسام"){
+                    ForEach(DeskSidebar.sections.indices,id: \.self){i in
+                        let desk=DeskSidebar.sections[i]
+                        Button(desk.title){
+                            guard !security.locked,NSApp.keyWindow is PayrollFrame,NSApp.keyWindow?.attachedSheet==nil else{return}
+                            NotificationCenter.default.post(name:.goToDesk,object:desk.rawValue)
+                        }.keyboardShortcut(KeyEquivalent(Character(String(i+1))),modifiers:[.option,.command])
+                        .disabled(security.locked)
+                    }
+                }
                 CommandGroup(after:.newItem) {
+                    Button("قفل محاسبي"){security.lockNow()}.keyboardShortcut("l")
+                        .disabled(security.record==nil || security.locked)
                     Button("إغلاق النافذة") { NSApp.keyWindow?.performClose(nil) }
-                        .keyboardShortcut("w")
+                        .keyboardShortcut("w").disabled(security.locked)
                 }
             }
     }
@@ -20,12 +38,60 @@ struct MahasibiMac: App {
 // AppKit normally mirrors the title bar with the system language, independently
 // of SwiftUI's layout direction. Keep the standard controls and their behavior.
 private final class PayrollFrame:NSWindow {
+    // Leave keyboard shortcuts to the active editor when a sheet is open.
+    override func performKeyEquivalent(with event:NSEvent)->Bool {
+        if isKeyWindow,attachedSheet==nil,NSApp.modalWindow==nil,
+           event.modifierFlags.intersection([.command,.shift,.option,.control]) == .command {
+            let key=event.charactersIgnoringModifiers?.lowercased()
+            let incoming:Bool
+            switch key {
+            case "o":incoming=true
+            case "s":incoming=false
+            default:
+                guard event.keyCode==31 || event.keyCode==1 else{return super.performKeyEquivalent(with:event)}
+                incoming=event.keyCode==31
+            }
+            if !event.isARepeat{
+                NotificationCenter.default.post(name:.quickBackup,object:self,userInfo:["incoming":incoming])
+            }
+            return true
+        }
+        return super.performKeyEquivalent(with:event)
+    }
     override var windowTitlebarLayoutDirection:NSUserInterfaceLayoutDirection { .leftToRight }
 }
 
 @MainActor private final class PayrollAppDelegate:NSObject,NSApplicationDelegate {
     private var window:PayrollFrame?
+    private var pressure:DispatchSourceMemoryPressure?
+    private var hiddenTask:Task<Void,Never>?
+    private func trim(){
+        PDFPreviewHost.clearIdle()
+        StatementPrinter.clearIdle()
+        RecentReports.shared.clear()
+        ReportSession.shared.trim()
+        NotificationCenter.default.post(name:.trimPayrollCaches,object:nil)
+    }
+    func applicationDidChangeOcclusionState(_ notification:Notification){
+        hiddenTask?.cancel()
+        hiddenTask=nil
+        guard !NSApp.occlusionState.contains(.visible) else{return}
+        hiddenTask=Task { @MainActor [weak self] in
+            do{try await Task.sleep(for:.seconds(25),tolerance:.seconds(2))}catch{return}
+            if !NSApp.occlusionState.contains(.visible){self?.trim()}
+        }
+    }
     func applicationDidFinishLaunching(_ notification:Notification) {
+        let source=DispatchSource.makeMemoryPressureSource(eventMask:[.warning,.critical],queue:.main)
+        source.setEventHandler{[weak self] in
+            Task { @MainActor in self?.trim() }
+        }
+        pressure=source
+        source.resume()
+        Task{await MacUpdates.shared.launch()}
+        AppLock.shared.start{[weak self] in self?.openWorkspace()}
+    }
+    private func openWorkspace(){
         let screen=NSScreen.main?.visibleFrame.size ?? NSSize(width:1280,height:850)
         let size=NSSize(width:min(1440,screen.width*0.96),height:min(1000,screen.height*0.95))
         let frame=PayrollFrame(contentRect:NSRect(origin:.zero,size:size),
@@ -46,7 +112,7 @@ private final class PayrollFrame:NSWindow {
         NSApp.activate()
     }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool {
-        if !flag {window?.makeKeyAndOrderFront(nil)}
+        if !flag && !AppLock.shared.locked {window?.makeKeyAndOrderFront(nil)}
         return true
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {true}
@@ -108,11 +174,13 @@ private struct SidebarControl:NSViewRepresentable {
 struct TransferPanel: View {
     let reading: DriveMeter.Reading
     var wifiSend:Bool? = nil
+    var uploading=false
     private var heading:String {
         if let wifiSend { return wifiSend ? "إرسال النسخة عبر الواي فاي" : "استلام النسخة عبر الواي فاي" }
+        if uploading{return reading.remaining==0 ? "تأكيد نشر النسخة":"رفع النسخة إلى OneDrive"}
         return reading.checked == nil ? "تنزيل النسخة من OneDrive" : "اكتمل التنزيل"
     }
-    private func bytes(_ count:Int64) -> String {
+    static func bytes(_ count:Int64) -> String {
         let units = ["بايت","ك.ب","م.ب","غ.ب","ت.ب"]
         var value = Double(count), unit = 0
         while value >= 1000 && unit < units.count-1 { value /= 1000; unit += 1 }
@@ -121,7 +189,7 @@ struct TransferPanel: View {
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
             HStack {
-                Label(heading,systemImage:wifiSend != nil ? "wifi" : reading.checked == nil ? "icloud.and.arrow.down" : "checkmark.circle.fill")
+                Label(heading,systemImage:wifiSend != nil ? "wifi" : uploading ? "icloud.and.arrow.up" : reading.checked == nil ? "icloud.and.arrow.down" : "checkmark.circle.fill")
                     .font(.headline)
                 Spacer()
                 Text(String(reading.percent)+"٪").font(.title2.bold()).foregroundStyle(.teal)
@@ -129,9 +197,9 @@ struct TransferPanel: View {
             ProgressView(value:Double(reading.received),total:Double(reading.total))
                 .progressViewStyle(.linear).tint(.teal).accessibilityLabel("نسبة النقل")
             HStack {
-                Text((wifiSend == nil ? "تم تنزيل " : "تم نقل ")+bytes(reading.received)+" من "+bytes(reading.total))
+                Text((uploading ? "تم رفع " : wifiSend == nil ? "تم تنزيل " : wifiSend == true ? "تم إرسال " : "تم استلام ")+Self.bytes(reading.received)+" من "+Self.bytes(reading.total))
                 Spacer()
-                Text("المتبقي "+bytes(reading.remaining)).foregroundStyle(.secondary)
+                Text("المتبقي "+Self.bytes(reading.remaining)).foregroundStyle(.secondary)
             }
             if let checked = reading.checked {
                 Divider()
@@ -146,31 +214,155 @@ struct TransferPanel: View {
 private struct PayrollWindow: View {
     @AppStorage("deskTheme") private var theme = 0
     @LocalState private var snapshot: PayrollSnapshot?
-    @LocalState private var sourceName = ""
     @LocalState private var choosing = false
+    @LocalState private var preferences:SettingsShortcut?
+    @LocalState private var pendingSetting:SettingsAction?
+    private func finishSettings(){
+        guard let action=pendingSetting else{return}
+        pendingSetting=nil
+        performAction(action)
+    }
+    private func performAction(_ action:SettingsAction){
+        guard !AppLock.shared.locked else{return}
+        guard loading==nil else{showProgress=true;return}
+        switch action {
+        case .upload:uploadPrompt=true
+        case .export:if let current=history.current{export(current)}
+        case .send:if let current=history.current{quickBackup=QuickRoute(source:current)}
+        case .cloud:cloud()
+        case .local:choosing=true
+        case .receive:quickBackup=QuickRoute(source:nil)
+        case .reconnect:cloud(reconnect:true)
+        case .manage:
+            if history.current != nil && snapshot == nil {resume(manage:true)} else {managing=true}
+        }
+    }
     @LocalState private var loading: Task<Void, Never>?
+    @LocalState private var savingLocally=false
+    @LocalState private var operationKind:TransferContext.Kind?
+    @LocalState private var windowWork=WindowActivity()
+    @LocalState private var showProgress=false
+    @LocalState private var committing=false
+    private var backgroundAllowed:Bool{
+        snapshot != nil && !committing && operationKind != .open && operationKind != .restore
+    }
+    private var transferContext:TransferContext{
+        if loading==nil && savingLocally{
+            return TransferContext(kind:.save,message:"حفظ البيانات على الماك",canCancel:false)
+        }
+        return TransferContext(kind:operationKind,message:activity,meter:meter,wifi:wifi,
+                               canPause:resumable,canCancel:!committing && !(operationKind == .sync && retryCloud==nil),
+                               stop:cancelOperation,showDetail:{showProgress=true})
+    }
+    private func cancelOperation(){
+        guard !committing,let loading else{return}
+        pauseRequested=resumable
+        loading.cancel()
+        wifi?.cancel()
+        signIn?.cancel()
+    }
+    // Wait for editors and lock panels to close before presenting a sheet or replacing a revision.
+    @MainActor private func waitForWorkspace()async throws{
+        while AppLock.shared.locked || NSApp.modalWindow != nil ||
+                NSApp.windows.contains(where:{$0 is PayrollFrame && $0.attachedSheet != nil}) ||
+                preferences != nil || managing || quickBackup != nil || choosing || pending != nil || uploadPrompt || driveList != nil {
+            activity="بانتظار فتح التطبيق أو إغلاق نافذة العمل…"
+            try await Task.sleep(for:.milliseconds(400))
+        }
+        try Task.checkCancellation()
+    }
     @LocalState private var failure: String?
     @LocalState private var generation = UUID()
 
     @LocalState private var driveList: DriveList?
+    @LocalState private var uploading=false
+    @LocalState private var retryCloud:Bool?
+    @LocalState private var uploadPrompt=false
+    @LocalState private var resumable=false
+    @LocalState private var pauseRequested=false
     @LocalState private var signIn: MacSignIn?
     @LocalState private var history = LocalHistory()
     @LocalState private var started = false
     @LocalState private var demoMode = false
     @LocalState private var pending: (() -> Void)?
-    @LocalState private var rollback = false
     @LocalState private var notice:String?
     private let store = PayrollStore.standard
     @LocalState private var activity = ""
     @LocalState private var meter: DriveMeter?
-    @LocalState private var setup = false
-    @LocalState private var outgoing:LocalRevision?
+    @Observable final class QuickRoute:Identifiable {
+        enum Start { case shortcut(QuickBackupSheet.Mode),settings(LocalRevision?) }
+        let id=UUID()
+        let start:Start
+        var session:WiFiSession?
+        init(mode:QuickBackupSheet.Mode){start = .shortcut(mode)}
+        init(source:LocalRevision?){start = .settings(source)}
+    }
+    @LocalState private var quickBackup:QuickRoute?
+    @LocalState private var quickChoice:SettingsAction?
+    private func finishQuickBackup(){
+        guard let choice=quickChoice else{return}
+        quickChoice=nil
+        guard !AppLock.shared.locked,loading==nil,!savingLocally else{return}
+        if choice == .cloud{cloud()}
+        else if choice == .upload && !demoMode && history.current != nil{uploadPrompt=true}
+    }
+    private func chooseQuick(_ choice:SettingsAction,route:QuickRoute){
+        guard quickBackup===route,route.session==nil,!AppLock.shared.locked,
+              loading==nil,!savingLocally else{return}
+        guard choice == .send || choice == .receive else{
+            quickChoice=choice
+            quickBackup=nil
+            return
+        }
+        let source:LocalRevision?
+        if choice == .receive{source=nil}
+        else{
+            guard !demoMode,let current=history.current else{return}
+            source=current
+        }
+        guard let ip=WiFiPairing.addresses().first else{
+            quickBackup=nil
+            failure="اتصل بنفس شبكة الواي فاي على الجهازين ثم أعد المحاولة."
+            return
+        }
+        beginPairing(route,address:ip,source:source)
+    }
+    private func beginPairing(_ route:QuickRoute,address:String,source:LocalRevision?){
+        guard quickBackup===route,route.session==nil,!AppLock.shared.locked,loading==nil else{return}
+        route.session=WiFiSession(send:source != nil)
+        transfer(host:true,address:address,source:source,quick:route)
+    }
+    @ViewBuilder private func quickPanel(_ route:QuickRoute)->some View{
+        if let session=route.session{
+            QuickPairing(session:session,connected:{
+                if quickBackup===route{quickBackup=nil}
+            },cancel:{
+                guard quickBackup===route else{return}
+                if session.status.total==0{cancelOperation()}
+                quickBackup=nil
+            })
+        }else{
+            switch route.start{
+            case .shortcut(let mode):
+                QuickBackupSheet(mode:mode){chooseQuick($0,route:route)}
+            case .settings(let source):
+                WiFiSetup(source:source){host,address in
+                    if host{beginPairing(route,address:address,source:source)}
+                    else{
+                        quickBackup=nil
+                        transfer(host:false,address:address,source:source)
+                    }
+                }
+            }
+        }
+    }
     @LocalState private var wifi:WiFiSession?
     @LocalState private var received:ReceivedBackup?
     @LocalState private var managing = false
     @LocalState private var targetMonth = ""
     @LocalState private var targetBooks:Bool?
     @LocalState private var contractTarget:Desk?
+    @LocalState private var bankTab=BankStatement.Tab.statement
     private func contractSaved(_ session:LocalSession,_ label:String,_ dest:Desk){
         apply(session)
         targetMonth=label
@@ -179,43 +371,53 @@ private struct PayrollWindow: View {
     @LocalState private var showStaff = false
     private var manageButton:some View {
         Button { if history.current != nil && snapshot == nil { resume(manage:true) } else { managing = true } } label: {
-            Label("إدارة البيانات",systemImage:"calendar.badge.plus")
+            Label("استيراد بيانات",systemImage:"square.and.arrow.down")
         }.keyboardShortcut("i",modifiers:.command)
     }
-    private var wifiMenu:some View {
-        Menu {
-            Button("استلام نسخة…") { outgoing = nil; setup = true }
-            Button("إرسال النسخة المحفوظة…") { outgoing = history.current; setup = true }
-                .disabled(history.current == nil || demoMode)
-        } label: { Label("الواي فاي",systemImage:"wifi") }
+    @LocalState private var hoveringZIP=false
+    private func acceptBackup(_ urls:[URL],_ location:CGPoint)->Bool{
+        guard loading==nil,pending==nil,!AppLock.shared.locked,NSApp.modalWindow==nil,
+              urls.count==1,let url=urls.first,url.isFileURL,url.pathExtension.lowercased()=="zip" else{return false}
+        confirm{run("جارٍ الاستيراد…"){try await install(url,name:url.lastPathComponent)}}
+        return true
+    }
+    private var importMenu:some View{
+        Menu{
+            Button("OneDrive…"){cloud()}.keyboardShortcut("o",modifiers:[.command,.shift])
+            Button("محلي…"){performAction(.local)}
+            Button("عبر الواي فاي…"){quickBackup=QuickRoute(source:nil)}
+            Divider()
+            Button("إعادة ربط حساب OneDrive…"){cloud(reconnect:true)}
+        }label:{Label("استيراد نسخة",systemImage:"square.and.arrow.down")}
         .fixedSize()
-    }
-    private var cloudButton: some View {
-        Button(action:cloud) { Label("فتح من OneDrive",systemImage:"icloud.and.arrow.down") }
-            .keyboardShortcut("o",modifiers:[.shift,.command])
-            .disabled(loading != nil)
-    }
-    private var openButton: some View {
-        Button { choosing = true } label: {
-            Label("فتح ملف ZIP", systemImage: "folder")
-        }
-        .keyboardShortcut("o", modifiers: .command)
         .disabled(loading != nil)
+        .help("اختر مصدر النسخة أو اسحب ملف ZIP إلى هنا")
+        .overlay(RoundedRectangle(cornerRadius:6).stroke(hoveringZIP ? Color.accentColor : .clear,lineWidth:2))
+        .dropDestination(for:URL.self,action:acceptBackup,isTargeted:{hoveringZIP=$0})
     }
 
     var body: some View {
         Group {
             if let snapshot {
-                VStack(spacing:0) {
-                    PayrollBrowser(snapshot:snapshot,revision:demoMode ? nil : history.current,preferred:targetMonth,staff:showStaff,books:targetBooks,contractTarget:contractTarget,contractSaved:contractSaved) { next,month,builtin in
+                PayrollBrowser(snapshot:snapshot,revision:demoMode ? nil : history.current,preferred:targetMonth,staff:showStaff,books:targetBooks,contractTarget:contractTarget,bankTab:$bankTab,manage:{managing=true},backupTools:AnyView(HStack{storageMenu;importMenu}),openSettings:{preferences=$0},contractSaved:contractSaved) { next,month,builtin in
                         apply(next)
                         targetMonth=month
                         targetBooks=builtin
                     }.id(generation).frame(maxWidth:.infinity,maxHeight:.infinity)
-                    fileBar
-                }
+                    .background {
+                        Group {
+                            if !demoMode || history.current == nil {manageButton}
+                            Button("OneDrive…"){cloud()}.keyboardShortcut("o",modifiers:[.command,.shift])
+                        }.hidden()
+                    }
+                    .dropDestination(for:URL.self,action:acceptBackup,isTargeted:{hoveringZIP=$0})
+                    .overlay {
+                        if hoveringZIP {
+                            RoundedRectangle(cornerRadius:10).stroke(Color.accentColor,lineWidth:3).allowsHitTesting(false)
+                        }
+                    }
             } else {
-                VStack(spacing:20) {
+                ScrollView { VStack(spacing:16) {
                     Image(systemName:"books.vertical.fill").font(.system(size:46,weight:.medium))
                         .foregroundStyle(.teal.gradient)
                     Text("محاسبي").font(.system(size:34,weight:.bold))
@@ -226,13 +428,11 @@ private struct PayrollWindow: View {
                     }
                     HStack(spacing:14) {
                         manageButton
-                        cloudButton.buttonStyle(.borderedProminent)
-                        openButton
-                        wifiMenu
+                        importMenu
                     }.controlSize(.large)
                     VStack(alignment:.leading,spacing:10) {
                         Label("استخدم حساب Microsoft الشخصي نفسه الذي رفعت منه النسخة.",systemImage:"person.crop.circle")
-                        Label("قد تطلب Microsoft إذن القراءة والكتابة لمجلد التطبيق. هذه النسخة تقرأ فقط.",systemImage:"lock")
+                        Label("قد تطلب Microsoft إذن القراءة والكتابة لمجلد التطبيق. يبدأ النقل باختيارك فقط.",systemImage:"lock")
                         Label("يمكنك أيضاً اختيار ملف ZIP من التنزيلات أو من مجلد OneDrive.",systemImage:"folder")
                     }.font(.callout).foregroundStyle(.secondary).padding(20)
                     .background(.quaternary.opacity(0.45),in:RoundedRectangle(cornerRadius:16))
@@ -241,18 +441,31 @@ private struct PayrollWindow: View {
                             FinanceButton(page:.accounts,month:"",revision:nil,saved:contractSaved)
                             FinanceButton(page:.csv,month:"",revision:nil,saved:contractSaved)
                         }
+                        HStack {
+                            ForEach([Desk.trust,.leave,.tax]) { p in FinanceButton(page:p,month:"",revision:nil,saved:contractSaved) }
+                        }
                         ContractImportButton(revision:nil){next,label in contractSaved(next,label,.contracts)}
                     }
+                    Button{preferences = .all}label:{Label("الإعدادات والحماية",systemImage:"gearshape")}.keyboardShortcut(",")
                     if let demo = Bundle.main.url(forResource:"valid",withExtension:"zip") {
                         Button("تجربة بيانات وهمية") { preview(demo) }.buttonStyle(.link)
                     }
-                }.padding(32).frame(maxWidth:.infinity,maxHeight:.infinity)
+                }.padding(26).frame(maxWidth:.infinity) }.scrollBounceBehavior(.basedOnSize)
+            }
+        }
+        .sheet(item:$preferences,onDismiss:finishSettings){shortcut in
+            SettingsPanel(shortcut:shortcut,snapshot:snapshot,revision:demoMode ? nil:history.current){action in
+                pendingSetting=action
+                preferences=nil
             }
         }
         .preferredColorScheme(theme == 1 ? .light : theme == 2 ? .dark : nil)
-        .disabled(loading != nil)
+        .environment(\.transferContext,transferContext)
+        .environment(\.windowActivity,windowWork)
+        .progressViewStyle(WorkProgressStyle(activity:windowWork))
+        .disabled(loading != nil && (!backgroundAllowed || showProgress))
         .overlay {
-            if let loading {
+            if loading != nil && quickBackup==nil && (!backgroundAllowed || showProgress) {
                 ZStack {
                     Rectangle().fill(.regularMaterial)
                     VStack(spacing: 16) {
@@ -260,13 +473,21 @@ private struct PayrollWindow: View {
                             WiFiProgress(session:wifi)
                         } else if let meter {
                             TimelineView(.periodic(from:.now,by:0.15)) { _ in
-                                TransferPanel(reading:meter.reading)
+                                TransferPanel(reading:meter.reading,uploading:uploading)
                             }
                         } else {
                             ProgressView()
                             Text(activity)
                         }
-                        Button("إلغاء") { loading.cancel(); wifi?.cancel(); signIn?.cancel() }.keyboardShortcut(.cancelAction)
+                        if resumable{Text("اختر النسخة نفسها لاحقاً لإكمال التنزيل.").foregroundStyle(.secondary)}
+                        HStack{
+                            if backgroundAllowed{
+                                Button("متابعة بالخلفية"){showProgress=false}.buttonStyle(.borderedProminent)
+                            }
+                            if !committing{
+                                Button(resumable ? "إيقاف مؤقت":"إلغاء",action:cancelOperation).keyboardShortcut(.cancelAction)
+                            }
+                        }
                     }
                 }
             }
@@ -276,11 +497,7 @@ private struct PayrollWindow: View {
         .alert("استيراد نسخة جديدة؟",isPresented:Binding(get:{ pending != nil },set:{ if !$0 { pending = nil } }),presenting:pending) { action in
             Button("استيراد") { action() }
             Button("إلغاء",role:.cancel) {}
-        } message: { _ in Text("تُحفظ النسخة الحالية للرجوع إليها، وتُزال النسخة الأقدم بعد نجاح الاستيراد. تبقى الملفات الأصلية كما هي.") }
-        .alert("الرجوع إلى النسخة السابقة؟",isPresented:$rollback) {
-            Button("استعادة") { restore() }
-            Button("إلغاء",role:.cancel) {}
-        } message: { Text("ستصبح النسخة الحالية متاحة للرجوع إليها من قائمة البيانات.") }
+        } message: { _ in Text("ستُستبدل النسخة المحلية الوحيدة بعد نجاح التحقق. لا يمكن التراجع. تبقى الملفات الأصلية كما هي.") }
         .alert("البيانات المحلية",isPresented:Binding(get:{notice != nil},set:{ if !$0 { notice = nil } })) {
             Button("موافق") { notice = nil }
         } message: { Text(notice ?? "") }
@@ -295,13 +512,19 @@ private struct PayrollWindow: View {
                 apply(session)
                 targetMonth = month
                 showStaff = staff
+            }.progressViewStyle(WorkProgressStyle(activity:windowWork))
+        }
+        .onReceive(NotificationCenter.default.publisher(for:.quickBackup)){event in
+            guard !AppLock.shared.locked,let incoming=event.userInfo?["incoming"] as? Bool,
+                  quickBackup==nil,!managing,preferences==nil,!savingLocally else{return}
+            guard loading==nil else{showProgress=true;return}
+            quickChoice=nil
+            if incoming{quickBackup=QuickRoute(mode:.receive)}
+            else if !demoMode,snapshot != nil,let current=history.current{
+                quickBackup=QuickRoute(mode:.send(current.label))
             }
         }
-        .sheet(isPresented:$setup) {
-            WiFiSetup(source:outgoing) { host,address in
-                transfer(host:host,address:address,source:outgoing)
-            }
-        }
+        .sheet(item:$quickBackup,onDismiss:finishQuickBackup){route in quickPanel(route)}
         .alert("استيراد النسخة المستلمة؟",isPresented:Binding(get:{ received != nil },set:{ if !$0 { received = nil } }),presenting:received) { item in
             Button("استيراد") {
                 run("جارٍ حفظ النسخة المستلمة…") {
@@ -311,138 +534,202 @@ private struct PayrollWindow: View {
             }
             Button("إلغاء",role:.cancel) {}
         } message: { item in
-            Text(item.summary + (history.current == nil ? "" : "\nستصبح النسخة الحالية نقطة الرجوع، وتُزال النسخة الأقدم بعد نجاح الاستيراد."))
+            Text(item.summary + (history.current == nil ? "" : "\nستُستبدل النسخة المحلية الوحيدة بعد التحقق. لا يمكن التراجع."))
         }
         .sheet(item:$driveList) { list in
-            VStack(alignment:.leading,spacing:16) {
-                Label("نسخ OneDrive",systemImage:"icloud").font(.title2.bold())
-                Text("اختر نسخة لفتحها للقراءة فقط. لن تُستبدل بيانات الحساب.").foregroundStyle(.secondary)
-                ForEach(list.points.indices,id:\.self) { index in
-                    let point = list.points[index]
-                    Button {
-                        driveList = nil
-                        confirm { fetch(list,point) }
-                    } label: {
-                        HStack(spacing:14) {
-                            Image(systemName:"doc.zipper").font(.title2).foregroundStyle(.tint)
-                            VStack(alignment:.leading,spacing:6) {
-                                Text(index == 0 ? "أحدث نسخة" : "النسخة السابقة").font(.headline)
-                                Text(point.label).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName:"arrow.down.circle").font(.title2)
-                        }.padding(12).contentShape(Rectangle())
-                    }.buttonStyle(.bordered)
-                }
-                if list.points.count == 1 && !list.points[0].previous.isEmpty {
-                    Text("تعذّر التحقق من النسخة السابقة.").foregroundStyle(.orange)
-                }
-                Button("إلغاء") { driveList = nil }.keyboardShortcut(.cancelAction)
-            }.padding(26).frame(width:470)
+            CloudPanel(list:list,select:{point in
+                driveList=nil
+                confirm{fetch(list,point)}
+            },close:{driveList=nil})
+        }
+        .alert("رفع نسخة كاملة إلى OneDrive؟",isPresented:$uploadPrompt,presenting:history.current){current in
+            Button("رفع النسخة"){upload(current)}
+            Button("إلغاء",role:.cancel){}
+        }message:{current in
+            Text("ستصبح هذه النسخة الأحدث على OneDrive. يحتفظ التطبيق هناك بآخر نسختين وينظّف النسخ الأقدم بعد نجاح الرفع.\n"+current.label)
         }
         .alert("تعذّر إكمال العملية", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
-            Button("موافق") { failure = nil }
+            if let direction=retryCloud{
+                Button("إعادة المحاولة"){retryTransfer(direction,false)}
+                Button("إعادة ربط الحساب"){retryTransfer(direction,true)}
+            }
+            Button("إغلاق",role:.cancel){failure=nil;retryCloud=nil}
         } message: { Text(failure ?? "") }
+        .onReceive(NotificationCenter.default.publisher(for:PayrollStore.writing).receive(on:RunLoop.main)){event in
+            guard event.object as? URL == store.root,let active=event.userInfo?["active"] as? Bool else{return}
+            savingLocally=active
+        }
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)){_ in ReportSession.shared.closeIfIdle()}
         .onDisappear { loading?.cancel(); wifi?.cancel(); received = nil; signIn?.cancel(); started = false; snapshot = nil; driveList = nil }
     }
 
-    private var fileBar: some View {
-                VStack(spacing:0) {
-                    Divider()
-                    HStack(spacing:12) {
-                        Label(sourceName,systemImage:"lock.fill").lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
-                        Spacer(minLength:8)
-                        if !demoMode || history.current == nil { manageButton.fixedSize() }
-                        if !demoMode { storageMenu.fixedSize() }
-                        wifiMenu
-                        cloudButton.fixedSize()
-                        openButton.fixedSize()
-                        Button("إغلاق النسخة") {
-                            snapshot = nil
-                            demoMode = false
-                            sourceName = ""
-                        }.fixedSize().disabled(loading != nil)
-                    }.controlSize(.small).padding(.horizontal,16).padding(.vertical,7)
-                }.background(.bar)
-    }
-
-    private func run(_ message:String,_ operation:@escaping @MainActor () async throws -> Void) {
+    private func run(_ message:String,kind:TransferContext.Kind = .restore,_ operation:@escaping @MainActor () async throws -> Void) {
         guard loading == nil else { return }
-        activity = message
+        retryCloud=nil
+        activity=message;operationKind=kind;showProgress=false
         loading = Task { @MainActor in
-            defer { loading = nil; signIn = nil; meter = nil }
-            do { try await operation() }
-            catch {
-                guard !Task.isCancelled, !(error is CancellationError) else { return }
-                if let auth = error as? OneDriveAuthorizationReplyError { failure = auth.message }
-                else if error is URLError { failure = "تعذّر الاتصال. تحقق من الإنترنت وأعد المحاولة، أو افتح ملف ZIP محلياً." }
-                else { failure = (error as? LocalizedError)?.errorDescription ?? "تحقق من اكتمال ملف ZIP ومن توفر مساحة على الجهاز." }
+            defer {
+                loading=nil;signIn=nil;meter=nil;uploading=false;resumable=false;pauseRequested=false
+                operationKind=nil;showProgress=false;committing=false
+            }
+            do {
+                try await operation()
+            }catch {
+                if Task.isCancelled || error is CancellationError {
+                    if pauseRequested{notice="توقف التنزيل. اختر النسخة نفسها لاستئناف الجزء المحفوظ."}
+                    return
+                }
+                let problem:String
+                if let auth = error as? OneDriveAuthorizationReplyError { problem = auth.message }
+                else if error is URLError { problem = "تعذّر الاتصال. تحقق من الإنترنت وأعد المحاولة، أو افتح ملف ZIP محلياً." }
+                else { problem = (error as? LocalizedError)?.errorDescription ?? "تحقق من اكتمال ملف ZIP ومن توفر مساحة على الجهاز." }
+                failure=problem
             }
         }
     }
 
-    private func transfer(host:Bool,address:String,source:LocalRevision?) {
-        let db = store
-        run("جارٍ تجهيز النسخة…") {
+    private func transfer(host:Bool,address:String,source:LocalRevision?,quick:QuickRoute?=nil) {
+        let db = store,expected=history.current?.id
+        run(source==nil ? "جارٍ تجهيز الاستلام…":"جارٍ تجهيز النسخة للإرسال…",kind:source==nil ? .receive:.send) {
+            defer{if let quick,quickBackup===quick{quickBackup=nil}}
+            showProgress=host && quick==nil
             let copy = try TemporaryBackup()
             defer { withExtendedLifetime(copy) {} }
             if let source { try await background { try db.export(source,to:copy.url) } }
             try Task.checkCancellation()
-            let session = WiFiSession(send:source != nil)
+            let session = quick?.session ?? WiFiSession(send:source != nil)
             wifi = session
             defer { wifi = nil }
             try await withTaskCancellationHandler {
                 try await background { try session.transfer(host:host,address:address,file:copy.url) }
             } onCancel: { session.cancel() }
             wifi = nil
+            if let quick,quickBackup===quick{quickBackup=nil}
             try Task.checkCancellation()
             if source != nil {
-                notice = "استلم الجهاز الآخر الملف وتحقّق من بصمته. أكمل الاستيراد على ذلك الجهاز."
+                notice="استلم الجهاز الآخر الملف وتحقق من بصمته. أكمل الاستيراد عليه."
             } else {
                 activity = "جارٍ فحص النسخة المستلمة ومرفقاتها…"
                 let verified = try await background { try ReceivedBackup.verified(copy) }
                 try Task.checkCancellation()
+                try await waitForWorkspace()
+                guard history.current?.id==expected else{throw DriveIssue("تغيّرت البيانات أثناء الاستلام. أعد النقل بعد مراجعة التعديلات المحلية.")}
                 received = verified
             }
         }
     }
 
-    private func cloud() {
-        run("بانتظار تسجيل الدخول إلى Microsoft…") {
-            guard let window = NSApp.keyWindow ?? NSApp.mainWindow else { throw DriveIssue("اختر نافذة محاسبي وأعد المحاولة.") }
-            let auth = MacSignIn(window:window)
-            signIn = auth
-            let token = try await auth.login()
-            signIn = nil
-            activity = "جارٍ التحقق من قائمة النسخ…"
-            let list = try await DriveClient(token:token).history()
+    private func retryTransfer(_ uploadDirection:Bool,_ reconnect:Bool){
+        failure=nil
+        if uploadDirection,let current=history.current{upload(current,reconnect:reconnect)}
+        else{cloud(reconnect:reconnect)}
+    }
+    @MainActor private func connectDrive(_ reconnect:Bool)async throws->DriveClient{
+        if !reconnect{
+            do{return try await DriveCredential.refresh()}
+            catch is DriveIssue{} // Missing or expired session needs interactive sign-in.
+        }
+        try Task.checkCancellation()
+        try await waitForWorkspace()
+        guard let window=NSApp.windows.first(where:{$0 is PayrollFrame}) ?? NSApp.mainWindow else{throw DriveIssue("اختر نافذة محاسبي وأعد المحاولة.")}
+        let auth=MacSignIn(window:window)
+        signIn=auth
+        defer{signIn=nil}
+        let (token,refresh)=try await auth.login(link:true)
+        guard let refresh,!refresh.isEmpty else{throw DriveIssue("تعذّر حفظ ربط Microsoft.")}
+        try DriveCredential.set(refresh)
+        return DriveClient(token:token)
+    }
+    private func upload(_ current:LocalRevision,reconnect:Bool=false){
+        let db=store
+        run("جارٍ الاتصال بـ OneDrive…",kind:.upload){
+            retryCloud=true
+            let client=try await connectDrive(reconnect)
+            activity="تجهيز ملف النسخة والتحقق منه…"
+            let copy=try TemporaryBackup()
+            defer{withExtendedLifetime(copy){}}
+            try await background{
+                try db.export(current,to:copy.url)
+                _=try PayrollSnapshot.open(copy.url)
+            }
+            guard !AppLock.shared.locked,try db.history().current?.id==current.id else{throw DriveIssue("افتح التطبيق وتحقق من البيانات ثم أعد الرفع.")}
+            let progress=DriveMeter(total:current.bytes)
             try Task.checkCancellation()
-            driveList = list
+            uploading=true;meter=progress;activity="رفع النسخة إلى OneDrive"
+            let result=try await DriveWorkspace.call("backup-upload",client:client,stamp:current.digest,fields:["local":copy.url.path],meter:progress)
+            guard result.status=="uploaded" else{throw DriveIssue.invalid}
+            retryCloud=nil
+            let changed=history.current?.id != current.id
+            let message=changed ? "رُفعت النسخة السابقة. التعديلات الأحدث موجودة على الماك فقط.":"اكتمل رفع النسخة الكاملة إلى OneDrive."
+            if changed || result.warning != nil || snapshot==nil{
+                notice=[message,result.warning].compactMap{$0}.joined(separator:" ")
+            }
+        }
+    }
+    private func cloud(reconnect:Bool=false) {
+        run("جارٍ الاتصال بـ OneDrive…",kind:.sync) {
+            retryCloud=false
+            let client=try await connectDrive(reconnect)
+            guard !AppLock.shared.locked else{throw DriveIssue("افتح التطبيق ثم أعد المحاولة.")}
+            activity="جارٍ التحقق من قائمة النسخ…"
+            let list=try await DriveWorkspace.history(client,stamp:history.current?.digest ?? "")
+            try Task.checkCancellation()
+            retryCloud=nil
+            try await waitForWorkspace()
+
+            driveList=list
         }
     }
     private func fetch(_ list:DriveList,_ point:DrivePoint) {
-        run("جارٍ تنزيل النسخة…") {
-            let progress = DriveMeter(total:point.size)
-            meter = progress
-            let copy = try await list.client.download(point,root:list.root,meter:progress)
-            meter = nil
-            defer { withExtendedLifetime(copy) {} }
-            try await install(copy.url,name:"OneDrive · "+point.label)
+        let db=store,expected=history.current?.id,stamp=history.current?.digest ?? ""
+        run("جارٍ تنزيل النسخة…",kind:.download) {
+            retryCloud=false
+            let progress=DriveMeter(total:point.size)
+            meter=progress;resumable=point.format==2
+            let part=DrivePart(directory:list.client.directory,point:point)
+            try CheckedArchive.checkSpace(for:UInt64(point.size-part.count),at:part.directory)
+            progress.reset(part.count)
+            let revision=point.sha256==list.points.first?.sha256 && point.at==list.points.first?.at ? list.head:list.points.first?.previous ?? ""
+            let result=try await DriveWorkspace.call("backup-download",client:list.client,stamp:stamp,
+                fields:["head":list.head,"revision":revision],meter:progress)
+            guard result.status=="downloaded",let path=result.file,let receipt=result.transaction,
+                  path==list.client.directory.appendingPathComponent("received-"+receipt+".zip").path else{throw DriveIssue.invalid}
+            let file=URL(fileURLWithPath:path)
+            defer{try? FileManager.default.removeItem(at:file)}
+            resumable=false
+            activity="التحقق من بصمة النسخة…"
+            try await background{try point.verify(file,meter:progress)}
+            meter=nil
+            activity="فحص البيانات وتجهيز قاعدة البيانات بالخلفية…"
+            let incoming=try await background{
+                try PayrollStore.Incoming(file:file,name:"OneDrive · "+point.label,digest:point.sha256)
+            }
+            try await waitForWorkspace()
+            guard history.current?.id==expected else{throw DriveIssue("تغيّرت البيانات أثناء التنزيل. احتفظنا بالتعديلات المحلية. راجع النسخة قبل إعادة الاستيراد.")}
+            committing=true;operationKind = .restore
+            activity="فحص النسخة وحفظها محلياً…"
+            let saved=try await background{try db.accept(incoming,expected:expected)}
+            apply(saved)
+            retryCloud=nil;committing=false;operationKind = .sync;activity="تأكيد الاستلام…"
+            showProgress=false
+            do{
+                let ack=try await DriveWorkspace.call("backup-ack",client:list.client,stamp:point.sha256,fields:["transaction":receipt])
+                guard ack.status=="imported" else{throw DriveIssue.invalid}
+
+            }catch{notice="تم الاستيراد على الماك وتعذّر تأكيد الاستلام."}
         }
     }
-    private var storageMenu:some View {
-        Menu("النسخ") {
-            if let current = history.current {
-                Text(current.label + " · v" + String(current.version))
-                Button("تصدير النسخة الحالية ZIP…") { export(current) }
-            }
-            if let previous = history.previous {
+    private var storageMenu:some View{
+        Menu{
+            if let current=history.current{
+                Button("OneDrive…"){uploadPrompt=true}
+                Button("محلي…"){export(current)}
+                Button("عبر الواي فاي…"){quickBackup=QuickRoute(source:current)}
                 Divider()
-                Text(previous.name + " · " + previous.label)
-                Button("استعادة النسخة السابقة…") { rollback = true }
+                Text(current.label)
             }
-        }.fixedSize()
+        }label:{Label("رفع نسخة",systemImage:"square.and.arrow.up")}
+        .fixedSize().disabled(loading != nil || demoMode || history.current==nil)
     }
     private func confirm(_ action:@escaping () -> Void) {
         if history.current == nil { action() } else { pending = action }
@@ -453,25 +740,24 @@ private struct PayrollWindow: View {
     }
     private func apply(_ session:LocalSession) {
         targetMonth = ""; showStaff = false; targetBooks=nil;contractTarget=nil
+        if history.current?.id != session.history.current?.id {
+            RecentReports.shared.clear()
+            PDFPreviewHost.clearIdle()
+            StatementPrinter.clearIdle()
+            ReportSession.shared.trim()
+        }
+        if loading==nil{retryCloud=nil}
         history = session.history
         snapshot = session.snapshot
-        sourceName = history.current?.name ?? ""
         demoMode = false
         generation = UUID()
         if session.rebuilt { notice = "أُعيد بناء قاعدة البيانات من النسخة المحلية بعد التحقق من سلامتها." }
     }
     private func resume(manage:Bool = false) {
         let db = store
-        run("جارٍ فتح البيانات المحفوظة…") {
-            history = try db.history()
-            if history.current != nil, let session = try await background({try db.resume()}) { apply(session); if manage { managing = true } }
-        }
-    }
-    private func restore() {
-        guard let id = history.current?.id else { return }
-        let db = store
-        run("جارٍ فحص النسخة السابقة…") {
-            apply(try await background { try db.restorePrevious(expected:id) })
+        run("جارٍ فتح البيانات المحفوظة…",kind:.open) {
+            if let saved=try? db.history() {history=saved}
+            if let session = try await background({try db.resume()}) { apply(session); if manage { managing = true } }
         }
     }
     private func export(_ revision:LocalRevision) {
@@ -480,9 +766,9 @@ private struct PayrollWindow: View {
         panel.nameFieldStringValue = "نسخة الرواتب.zip"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let db = store
-        run("جارٍ تصدير النسخة والتحقق منها…") {
+        run("جارٍ تصدير النسخة والتحقق منها…",kind:.export) {
             try await background { try db.export(revision,to:url) }
-            notice = "تم تصدير النسخة والتحقق من تطابقها مع الملف المستورد."
+            notice="تم تصدير النسخة والتحقق من تطابقها مع الملف المستورد."
         }
     }
     private func preview(_ url:URL) {
@@ -490,35 +776,21 @@ private struct PayrollWindow: View {
             targetMonth = ""; showStaff = false; targetBooks=nil
             snapshot = try await background { try PayrollSnapshot.open(url) }
             demoMode = true
-            sourceName = "بيانات تجريبية"
             generation = UUID()
         }
     }
     private func install(_ url:URL,name:String) async throws {
         activity = "جارٍ فحص النسخة وحفظ البيانات على الماك…"
         let db = store, id = history.current?.id
-        apply(try await background { try db.install(url,name:name,expected:id) })
+        let installed=try await background { try db.install(url,name:name,expected:id) }
+        apply(installed)
     }
 }
 
 private extension Desk {
-    var color: Color {
-        switch self {
-        case .contracts,.funding,.bank,.tax,.zero: .teal
-        case .health,.audit,.refunds: .pink
-        case .deduction,.history,.individual,.agencies,.grouped,.trust: .indigo
-        case .food,.archive,.fund: .orange
-        case .custom,.leave,.csv,.variance: .purple
-        default: .blue
-        }
-    }
     var scope: String {
         switch self {
-        case .individual: "جميع أشهر النسخة"
-        case .history: "جميع أشهر النسخة"
-        case .audit: "فحص أولي للاسم والصافي المفقود أو غير الموجب"
         case .funding,.variance: "وفق المصروفات المعتمدة المحفوظة"
-        case .contracts: "تسويات الضمان المحفوظة في النسخة"
         case .command,.health,.food,.fund: "بنود الرواتب المتاحة غير الصفرية"
         case .grouped,.deferred,.transfers: "سجل الاعتمادات المحفوظة"
         default: global ? "على مستوى النسخة" : "حسب الشهر المحدد"
@@ -539,7 +811,7 @@ private struct BadgeIcon: View {
 private struct PayrollBrowser: View {
     let snapshot: PayrollSnapshot
     @AppStorage("deskTheme") private var theme = 0
-    @AppStorage("deskDense") private var dense = false
+    private var tableStyle=DeskTableStyle()
     @AppStorage("deskPins") private var pinned = Desk.defaults.map(\.rawValue).joined(separator:",")
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -550,39 +822,56 @@ private struct PayrollBrowser: View {
     @LocalState private var query = ""
     @FocusState private var searching: Bool
     @LocalState private var selection: Int?
+    @LocalState private var inspectedID: Int?
     @LocalState private var rows: [DeskLine] = []
     @LocalState private var total: String?
+    @LocalState private var retryReport=0
     @LocalState private var reportFailure:String?
     @LocalState private var contractMonth=""
     let contractSaved:(LocalSession,String,Desk)->Void
+    // PayrollBrowser is recreated with each installed revision.
+    @LocalState private var bankViews=BankViews()
+    @LocalState private var archiveCatalog=ArchiveCatalog()
+    @LocalState private var recentReports=[Desk:(Request,[DeskLine],String?)]()
     @LocalState private var loaded: Request?
     @LocalState private var preview: PreviewRequest?
-    private struct Request: Equatable { let page:Desk, month:String, compare:String, query:String }
-    private var request: Request { Request(page:page,month:month,compare:compare,query:query) }
-    private var pins: [Desk] { pinned.split(separator:",").compactMap { Desk(rawValue:String($0)) } }
+    private struct Request: Equatable { let page:Desk, month:String, compare:String, query:String, rank:String, retry:Int }
+    private var request: Request { Request(page:page,month:month,compare:compare,query:query,rank:rankFilter,retry:retryReport) }
+    private var pins: [Desk] { HomePins.decode(pinned) }
     private var background: Color { scheme == .dark ? Color(red:0.084,green:0.097,blue:0.11) : Color(red:0.945,green:0.953,blue:0.962) }
     private var surface: Color { scheme == .dark ? Color(red:0.128,green:0.145,blue:0.16) : Color(white:0.986) }
     private var selected: DeskLine? {
-        guard let selection, loaded == request else { return nil }
+        guard let selection, inspectedID == selection, loaded == request else { return nil }
         if rows.indices.contains(selection), rows[selection].id == selection { return rows[selection] }
         return rows.first { $0.id == selection }
     }
     let revision:LocalRevision?
     @LocalState private var person:PersonRequest?
-    private var canOpenPerson:Bool { [.salary,.deduction,.history,.individual,.audit,.people].contains(page) }
+    private var canOpenPerson:Bool { [.salary,.people].contains(page) }
     private func openPerson(_ line:DeskLine) {
         guard canOpenPerson, !line.first.isEmpty else { return }
-        person = PersonRequest(name:line.first,month:[.individual,.history].contains(page) ? line.second:month,page:page,revision:revision)
+        person = PersonRequest(name:line.first,month:month,page:page,revision:revision)
     }
     @LocalState private var standardBooks=false
+    @LocalState private var overview:MonthlyOverview?
+    @LocalState private var rankFilter=""
+    @LocalState private var auditCategory=""
+    @Binding var bankTab:BankStatement.Tab
+    let manage:()->Void
+    let backupTools:AnyView
+    let openSettings:((SettingsShortcut)->Void)?
     let bookSaved:(LocalSession,String,Bool)->Void
-    init(snapshot: PayrollSnapshot,revision:LocalRevision?,preferred:String,staff:Bool,books:Bool?,contractTarget:Desk?,contractSaved:@escaping(LocalSession,String,Desk)->Void,bookSaved:@escaping(LocalSession,String,Bool)->Void) {
+    init(snapshot: PayrollSnapshot,revision:LocalRevision?,preferred:String,staff:Bool,books:Bool?,contractTarget:Desk?,bankTab:Binding<BankStatement.Tab>,manage:@escaping ()->Void,backupTools:AnyView,openSettings:((SettingsShortcut)->Void)?=nil,contractSaved:@escaping(LocalSession,String,Desk)->Void,bookSaved:@escaping(LocalSession,String,Bool)->Void) {
+        self._bankTab=bankTab
+        self.manage=manage
+        self.backupTools=backupTools
+        self.openSettings=openSettings
         self.contractSaved=contractSaved
         self.bookSaved=bookSaved
         _standardBooks=State(initialValue:books ?? false)
         self.revision = revision
         self.snapshot = snapshot
-        _page = State(initialValue:contractTarget ?? (books != nil ? .custom : (staff ? .people : .home)))
+        _page = State(initialValue:contractTarget ?? (books != nil ? .custom : (staff ? .people : TableAppearance.initial)))
         let latest = snapshot.months.contains(preferred) ? preferred : snapshot.months.first { snapshot.stats[.salary]?[$0] != nil || snapshot.stats[.deduction]?[$0] != nil } ?? snapshot.months.first ?? ""
         _month = State(initialValue:latest)
         _contractMonth = State(initialValue:contractTarget == .contracts ? preferred:"")
@@ -590,59 +879,93 @@ private struct PayrollBrowser: View {
     }
 
     private func navigate(_ dest:Desk) {
+        if dest == .settings,let openSettings {openSettings(.all);return}
+        if dest != .bank{bankTab = .statement}
+        rankFilter=""
+        auditCategory=""
         selection = nil
+        inspectedID = nil
         query = ""
         page = dest
+        if let cached=recentReports[dest],cached.0==request{
+            rows=cached.1;total=cached.2;loaded=cached.0;reportFailure=nil
+        }
     }
     private func pin(_ dest:Desk) {
         let list = pins.contains(dest) ? pins.filter { $0 != dest } : pins+[dest]
         pinned = list.map(\.rawValue).joined(separator:",")
     }
-    private func links(_ pages:[Desk]) -> some View {
-        ForEach(pages) { item in
-            Label(item.title,systemImage:item.icon).tag(item).padding(.vertical,4)
-        }
+    private var sectionPage:Desk{DeskSidebar.parent(page)}
+    private var sidebar:some View{
+        DeskSidebar(selected:sectionPage,navigate:navigate,openSettings:openSettings)
     }
-    // يبقى القسم الأب محدداً أثناء الانتقال بين تبويباته.
-    private var sectionPage: Desk {
-        if Desk.deductionPages.contains(page) { return .deduction }
-        if Desk.transferPages.contains(page) { return .transfers }
-        return page
-    }
-    private var sidebarSelection: Desk {
-        if Desk.reports.contains(sectionPage), ![Desk.bank,.transfers,.contracts,.trust].contains(sectionPage), !pins.contains(sectionPage) {
-            return .directory
-        }
-        return sectionPage
-    }
-    private var sidebar: some View {
-        VStack(spacing:0) {
-            List(selection:Binding<Desk?>(get:{ sidebarSelection },set:{ if let p = $0 { navigate(p) } })) {
-                Section { links([.home,.directory]) }
-                Section("الحسابات") { links([.salary,.deduction,.trust,.transfers,.bank,.contracts]) }
-                Section("السجلات") { links([.archive,.people,.accounts]) }
-                let more = pins.filter { ![Desk.bank,.transfers,.contracts,.trust].contains($0) }
-                if !more.isEmpty { Section("المثبّتة") { links(more) } }
-                Section { links([.settings]) }
+    private var homeTools:some View{
+        Menu{
+            ForEach([Desk.directory,.salary,.people,.trust,.contracts]){desk in
+                Button{navigate(desk)}label:{Label(desk.title,systemImage:desk.icon)}
             }
-            .listStyle(.sidebar)
-            Label("محاسبي",systemImage:"books.vertical").font(.caption).foregroundStyle(.secondary).padding()
+            Divider()
+            Button{navigate(.settings)}label:{Label("الإعدادات",systemImage:"gearshape")}
+        }label:{Label("المزيد",systemImage:"ellipsis.circle")}.fixedSize()
+    }
+    @LocalState private var accountRoute:AccountRoute?
+    @LocalState private var accountSession:LocalSession?
+    private var accountActions:some View {
+        HStack(spacing:10){
+            Menu {
+                Button("استيراد Excel…"){accountRoute = .tool("importAccounts")}
+                Button(query.isEmpty ? "تصدير Excel…":"تصدير نتائج البحث إلى Excel…"){accountRoute = .tool("exportAccounts")}
+                    .disabled(loaded != request || rows.isEmpty)
+                Button("معاينة وطباعة…"){accountRoute = .tool("print")}.keyboardShortcut("p")
+                    .disabled(loaded != request || rows.isEmpty)
+                Divider()
+                Button("حساب الدافع…"){accountRoute = .tool("payer")}
+                Button("تصفير حساب…"){accountRoute = .tool("zero")}
+            } label:{Label("المزيد",systemImage:"ellipsis.circle")}.fixedSize()
+            Button {accountRoute = .editor("")} label:{Label("إضافة حساب",systemImage:"plus").fontWeight(.semibold)}
+                .buttonStyle(.borderedProminent).fixedSize()
+        }.controlSize(.large)
+    }
+    @ViewBuilder private func accountSheet(_ route:AccountRoute)->some View {
+        switch route {
+        case .editor(let name):
+            AccountEditor(entity:name,revision:revision,latest:$accountSession)
+        case .tool(let op):
+            FinanceDesk(section:.accounts,month:month,original:revision,latest:$accountSession,
+                        initialCommand:["payer","zero"].contains(op) ? FinanceCommand(op):nil,
+                        accountTool:op,accountNames:Set(rows.map(\.first)),accountQuery:query)
         }
-        .navigationTitle("محاسبي")
+    }
+    private var deductionTabs:some View{
+        Picker("عرض",selection:Binding(get:{page},set:navigate)){
+            ForEach(Desk.deductionPages){Text($0.title).tag($0)}
+        }.pickerStyle(.segmented).labelsHidden().frame(maxWidth:495)
     }
     private var workBar: some View {
         HStack(spacing:12) {
-            if sidebarSelection == .directory && page != .directory {
+            if Desk.reports.contains(sectionPage) && !DeskSidebar.sections.contains(sectionPage) && !pins.contains(sectionPage) {
                 Button { navigate(.directory) } label: { Image(systemName:"chevron.backward") }
                     .help("العودة إلى دليل الكشوف").accessibilityLabel("العودة إلى دليل الكشوف")
             }
-            Text(page.title).font(.title2.bold()).lineLimit(2).minimumScaleFactor(0.8)
+            if page == .accounts {
+                AccountBadge(icon:"creditcard.fill")
+                VStack(alignment:.leading,spacing:1){
+                    Text(page.title).font(.title.bold())
+                    Text("دليل الجهات المستفيدة").foregroundStyle(.secondary).lineLimit(1)
+                }
+            } else {Text(page.title).font(.title2.bold()).lineLimit(2).minimumScaleFactor(0.8)}
             Spacer(minLength:0)
-            if page != .home && page != .settings {
+            if columns == .detailOnly{TransferControl(compact:true)}
+            if page == .home{homeTools}
+            if page == .accounts,revision != nil {accountActions}
+            if [.deduction,.history,.individual].contains(page) {
+                deductionTabs
+            }else if page != .home && page != .settings && page != .audit && page != .tax && page != .accounts {
                 HStack(spacing:6) {
                     Image(systemName:"magnifyingglass").foregroundStyle(.secondary)
-                    TextField(page == .individual ? "اسم المنتسب" : page == .directory ? "بحث في الكشوف" : "بحث في السجلات",text:$query)
+                    TextField(page == .individual ? "اسم المنتسب" : page == .directory ? "بحث في الكشوف" : page == .archive ? "بحث في الكتب والصور" : "بحث في السجلات",text:$query)
                         .textFieldStyle(.plain).focused($searching)
+                        .onExitCommand { if query.isEmpty {searching=false} else {query=""} }
                     if !query.isEmpty {
                         Button { query = ""; searching = true } label: { Image(systemName:"xmark.circle.fill") }
                             .buttonStyle(.plain).accessibilityLabel("مسح البحث")
@@ -651,7 +974,7 @@ private struct PayrollBrowser: View {
                     .frame(minWidth:115,maxWidth:300).background(surface,in:Capsule())
                     .background(Button("بحث"){searching = true}.keyboardShortcut("f").hidden())
             }
-            if page != .contracts && (!page.global || page == .custom) && !snapshot.months.isEmpty {
+            if page != .deduction && page != .contracts && !(page == .archive && revision != nil) && (!page.global || page == .custom) && !snapshot.months.isEmpty {
                 Picker("الشهر",selection:$month) {
                     ForEach(snapshot.months,id:\.self) { Text($0).tag($0) }
                 }.labelsHidden().frame(width:172).accessibilityLabel("شهر العمل")
@@ -676,13 +999,33 @@ private struct PayrollBrowser: View {
                     if page == .home { home }
                     else if page == .directory { directory }
                     else if page == .settings { settings }
+                    else if page == .tax {
+                        FinanceDesk(section:.tax,month:month,original:revision,latest:Binding(get:{nil},set:{next in
+                            if let next{contractSaved(next,month,.tax)}
+                        }),embedded:true).id(month)
+                    }
+                    else if page == .food {
+                        FoodDesk(month:month,revision:revision,query:$query,saved:contractSaved).id(month)
+                    }
+                    else if page == .bank {
+                        BankStatement(revision:revision,month:month,query:query,saved:contractSaved,tab:$bankTab,cached:bankViews)
+                            .onChange(of:bankTab){query=""}
+                    }
+                    else if page == .archive,let revision {
+                        ArchiveDesk(revision:revision,month:month,months:snapshot.months,query:query,catalog:archiveCatalog){next,label in contractSaved(next,label,.archive)}.id(revision.id)
+                    }
+                    else if page == .audit {
+                        FinanceDesk(section:.audit,month:month,original:revision,latest:.constant(nil),initialCategory:auditCategory,embedded:true,profile:{ name in
+                            person=PersonRequest(name:name,month:month,page:.audit,revision:revision)
+                        }).id(month)
+                    }
                     else if page == .contracts {
                         ContractDesk(revision:revision,month:contractMonth.isEmpty ? month:contractMonth,query:query){next,label in contractSaved(next,label,.contracts)}
                     }
                     else { report }
                 }
-                .frame(maxWidth:.infinity,maxHeight:.infinity)
-                .id(sectionPage).transition(.scale(scale:0.985).combined(with:.opacity))
+                .workspaceBounds()
+                .id(sectionPage).transition(.opacity)
             }
             .animation(reduceMotion ? nil : .easeOut(duration:0.16),value:sectionPage)
             .background(background)
@@ -703,35 +1046,54 @@ private struct PayrollBrowser: View {
             }.frame(width:0,height:0)
         }
         .onChange(of:month) { _,value in
+            auditCategory=""
             if value == compare { compare = snapshot.months.first { $0 != value } ?? "" }
         }
-        .task(id:page) {
-            guard page == .individual || page == .history else { return }
-            await Task.yield()
-            if !Task.isCancelled { searching = true }
+        .onReceive(NotificationCenter.default.publisher(for:.goToDesk)){event in
+            if let name=event.object as? String,let dest=Desk(rawValue:name),DeskSidebar.sections.contains(dest){navigate(dest)}
+        }
+        .onReceive(NotificationCenter.default.publisher(for:.trimPayrollCaches)){_ in
+            recentReports.removeAll()
+            if page != .bank{bankViews=BankViews()}
+            if page != .archive{archiveCatalog=ArchiveCatalog()}
         }
         .task(id:request) { await reload(request) }
-        .sheet(item:$person) { PersonWindow(request:$0) }
+        .sheet(item:$accountRoute,onDismiss:{
+            if let session=accountSession {
+                accountSession=nil
+                contractSaved(session,month,.accounts)
+            }
+        }) { route in
+            accountSheet(route).environment(\.layoutDirection,.rightToLeft).environment(\.locale,Locale(identifier:"ar_IQ"))
+        }
+        .sheet(item:$person) { request in
+            PersonWindow(request:request,saved:{session in
+                person=nil
+                contractSaved(session,month,page)
+            })
+        }
         .sheet(item:$preview) { PDFSheet(request:$0) }
     }
 
     private func reload(_ req:Request) async {
+        guard !Task.isCancelled,req==request else{return}
         selection = nil
-        if [.home,.directory,.settings,.custom,.contracts].contains(req.page) { rows = []; loaded = nil; return }
-        if !req.query.isEmpty { try? await Task.sleep(for:.milliseconds(170)) }
+        inspectedID = nil
+        if [.deduction,.history,.individual,.audit].contains(req.page) || (req.page == .archive && revision != nil) || [.home,.directory,.settings,.custom,.contracts,.bank,.food,.tax].contains(req.page) { rows = []; loaded = nil; return }
+        if let cached=recentReports[req.page],cached.0==req{
+            rows=cached.1;total=cached.2;loaded=req;reportFailure=nil
+            return
+        }
+        if !req.query.isEmpty { try? await Task.sleep(for:.milliseconds(100)) }
         guard !Task.isCancelled else { return }
         let job = Task.detached(priority:.userInitiated) { [snapshot] in
-            let lines = try snapshot.report(req.page,month:req.month,compare:req.compare,query:req.query)
+            let rank:String? = req.rank.isEmpty ? nil : (req.rank == "رتبة غير مسجلة" ? "" : req.rank)
+            let lines = try snapshot.report(req.page,month:req.month,compare:req.compare,query:req.query,rank:rank)
             var amount: String?
-            if [.salary,.deduction,.agencies,.history,.individual].contains(req.page), !lines.isEmpty {
-                var sum = Decimal.zero
-                var complete = true
-                for line in lines {
-                    try Task.checkCancellation()
-                    guard let value = line.value else { complete = false; break }
-                    sum += value
-                }
-                amount = complete ? DeskLine.money(sum) + " د.ع" : "مبالغ ناقصة"
+            if [.salary,.agencies].contains(req.page), !lines.isEmpty {
+                if let sum=try DeskLine.reportTotal(lines,page:req.page) {
+                    amount=DeskLine.money(sum) + " د.ع"
+                } else {amount="مبالغ ناقصة"}
             }
             return (lines,amount)
         }
@@ -745,36 +1107,24 @@ private struct PayrollBrowser: View {
         }
         guard !Task.isCancelled, req == request else { return }
         reportFailure=nil
+        if req.query.isEmpty && req.rank.isEmpty && [.transfers,.deferred,.refunds,.accounts].contains(req.page){
+            recentReports[req.page]=(req,result.0,result.1)
+        }
         rows = result.0
         total = result.1
         loaded = req
     }
 
-    private func card(_ destination:Desk,_ title:String,_ value:String,_ color:Color) -> some View {
-        Button { navigate(destination) } label: {
-            VStack(alignment:.leading,spacing:12) {
-                Label(title,systemImage:destination.icon).foregroundStyle(.secondary)
-                Text(value).font(.system(size:25,weight:.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
-            }.frame(maxWidth:.infinity,alignment:.leading).padding(17)
-            .background(color.opacity(0.11),in:RoundedRectangle(cornerRadius:16))
-        }.buttonStyle(.plain)
-    }
     private var home: some View {
-        let salary = snapshot.stats[.salary]?[month], cuts = snapshot.stats[.deduction]?[month]
-        return ScrollView {
+        ScrollView {
             VStack(alignment:.leading,spacing:13) {
-                HStack(spacing:12) {
-                    card(.salary,"صافي الرواتب · د.ع",salary?.amount ?? "—",.teal)
-                    card(.deduction,"الاستقطاعات · د.ع",cuts?.amount ?? "—",.orange)
-                    card(.agencies,"جهات التنفيذ",String(snapshot.extra.agencyCounts[month] ?? 0),.blue)
-                }
-                HStack {
-                    Button("الرواتب  \(salary?.count ?? 0)") { navigate(.salary) }
-                    Button("القيود  \(cuts?.count ?? 0)") { navigate(.deduction) }
-                    if (salary?.missing ?? 0)+(cuts?.missing ?? 0) > 0 { Text("توجد مبالغ ناقصة").foregroundStyle(.orange) }
-                }.buttonStyle(.link)
-                if !pins.isEmpty { Text("الكشوف المثبّتة").font(.title3.bold()); tiles(pins) }
-                Text("الأشهر المتاحة").font(.title3.bold())
+                HomeOverview(salary:snapshot.stats[.salary]?[month],cuts:snapshot.stats[.deduction]?[month],
+                             agencyCount:snapshot.extra.agencyCounts[month] ?? 0,month:month,revision:revision,cached:$overview,
+                             open:{destination,filter in
+                    navigate(destination)
+                    if destination == .audit{auditCategory=filter}else if destination == .salary{rankFilter=filter}else{query=filter}
+                },manage:manage).id(month)
+                DisclosureGroup("الأشهر المتاحة"){
                 LazyVStack(spacing:0) {
                     ForEach(snapshot.months,id:\.self) { m in
                         Button { month = m } label: {
@@ -788,6 +1138,7 @@ private struct PayrollBrowser: View {
                         if m != snapshot.months.last { Divider() }
                     }
                 }.background(surface,in:RoundedRectangle(cornerRadius:14))
+                }
             }.padding(16)
         }
     }
@@ -821,7 +1172,7 @@ private struct PayrollBrowser: View {
         }
     }
     private var directory: some View {
-        let items = (Desk.reports + [.deferred,.refunds,.custom]).filter { query.isEmpty || PayrollSnapshot.key($0.title).contains(PayrollSnapshot.key(query)) }
+        let items = HomePins.options.filter { query.isEmpty || PayrollSnapshot.key($0.title).contains(PayrollSnapshot.key(query)) }
         return Group {
             if items.isEmpty {
                 ContentUnavailableView("لا توجد كشوف مطابقة",systemImage:"magnifyingglass")
@@ -832,117 +1183,245 @@ private struct PayrollBrowser: View {
         }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
     }
     private var settings: some View {
-        Form {
-            Section("المظهر") {
-                Picker("ألوان التطبيق",selection:$theme) {
-                    Text("تلقائي").tag(0); Text("فاتح").tag(1); Text("داكن").tag(2)
-                }.pickerStyle(.segmented)
-                Toggle("صفوف متقاربة في الجداول",isOn:$dense)
-                Button("استعادة الكشوف المثبّتة الافتراضية") { pinned = Desk.defaults.map(\.rawValue).joined(separator:",") }
+        MacPreferences(snapshot:snapshot,revision:revision,lock:.shared,tools:AnyView(
+            HStack{
+                backupTools
+                Spacer()
+                Button("استيراد بيانات",action:manage)
             }
-            Section("النسخة المفتوحة") {
-                LabeledContent("الأشهر",value:String(snapshot.months.count))
-                LabeledContent("سجلات الرواتب",value:String(snapshot.stats[.salary]?.values.reduce(0) { $0+$1.count } ?? 0))
-                LabeledContent("قيود الاستقطاع",value:String(snapshot.stats[.deduction]?.values.reduce(0) { $0+$1.count } ?? 0))
-                Label("تُحفظ تغييرات إدارة البيانات محلياً. يبقى الملف الأصلي كما هو.",systemImage:"lock")
-            }
-        }.formStyle(.grouped)
+        ))
     }
     private var report: some View {
         let tabs = Desk.transferPages.contains(page) ? Desk.transferPages : Desk.deductionPages.contains(page) ? Desk.deductionPages : []
         return VStack(alignment:.leading,spacing:12) {
-            if !tabs.isEmpty {
+            if !tabs.isEmpty && ![.deduction,.history,.individual].contains(page) {
                 Picker("عرض",selection:Binding(get:{page},set:navigate)) {
                     ForEach(tabs) { p in Text(p == .transfers ? "الدفعة الشاملة" : p.title).tag(p) }
                 }.pickerStyle(.segmented).labelsHidden()
             }
-            if page == .custom {
+            if [.deduction,.history,.individual].contains(page) {
+                DeductionRegister(workMonth:$month,periods:snapshot.months,monthly:page == .deduction,revision:revision,query:$query,individual:page == .individual,
+                    saved:{next in contractSaved(next,month,page)},profile:{name,period in
+                        person=PersonRequest(name:name,month:period,page:page,revision:revision)
+                    }).id(page)
+            } else if page == .custom {
                 LetterDesk(revision:revision,month:month,query:query,saved:{next,builtin in bookSaved(next,month,builtin)},builtins:$standardBooks).id(month)
             } else {
             HStack {
-                if [.accounts,.csv,.zero,.transfers,.deferred,.refunds].contains(page),let revision,page.global || !month.isEmpty {
+                if page == .accounts {
+                    HStack(spacing:8){
+                        Image(systemName:"magnifyingglass").foregroundStyle(.secondary)
+                        TextField("بحث بالجهة أو الفرع أو الآيبان أو رمز المصرف",text:$query)
+                            .textFieldStyle(.plain).focused($searching)
+                            .onExitCommand {if query.isEmpty {searching=false}else{query=""}}
+                        if !query.isEmpty {
+                            Button{query="";searching=true}label:{Image(systemName:"xmark.circle.fill")}
+                                .buttonStyle(.plain).accessibilityLabel("مسح البحث")
+                        }
+                    }.padding(10).frame(maxWidth:380).background(surface,in:RoundedRectangle(cornerRadius:10))
+                     .background(Button("بحث"){searching=true}.keyboardShortcut("f").hidden())
+                }
+                if [.csv,.zero,.transfers,.deferred,.refunds,.leave,.trust].contains(page),let revision,page.global || !month.isEmpty || page.hasLedger {
                     FinanceButton(page:page,month:month,revision:revision,saved:contractSaved).id(page.rawValue+month)
                 }
-                if page == .bank,let revision,!month.isEmpty {
-                    ContractBankButton(revision:revision,month:month){next,label in contractSaved(next,label,.bank)}.id(month)
-                }
-                if [.agencies,.bank,.funding,.variance,.command,.health,.fund,.food].contains(page),!month.isEmpty,page != .variance || !compare.isEmpty {
+                if [.agencies,.funding,.variance,.command,.health,.fund].contains(page),!month.isEmpty,page != .variance || !compare.isEmpty {
                     ReportButton(title:page == .variance ? "كشف المقارنة" : "كشف الشهر الكامل",request:.init(kind:page.rawValue,month:month,revision:revision,compare:compare))
                         .id(page.rawValue+month+compare)
                         .help("يضم كل قيود الكشف بغض النظر عن البحث")
-                } else {Text(page.scope).font(.callout).foregroundStyle(.secondary)}
+                } else if page != .accounts {Text(page.scope).font(.callout).foregroundStyle(.secondary)}
                 Spacer()
                 if page == .variance && snapshot.months.count > 1 {
                     Picker("مقارنة مع",selection:$compare) {
                         ForEach(snapshot.months.filter { $0 != month },id:\.self) { Text($0).tag($0) }
                     }.fixedSize()
                 }
+                if page == .salary && !rankFilter.isEmpty {
+                    Button { rankFilter="" } label: { Label(rankFilter,systemImage:"xmark.circle") }
+                        .help("إلغاء تصفية الرتبة")
+                }
                 if loaded == request,let total {
                     Text("مجموع النتائج   "+total).font(.headline).monospacedDigit().textSelection(.enabled).layoutPriority(1)
                 }
-                if loaded == request && !(page == .individual && query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty) { Text("السجلات  \(rows.count)").monospacedDigit().foregroundStyle(.secondary) }
+                if loaded == request { Text((page == .accounts ? "الحسابات  ":"السجلات  ")+String(rows.count)).monospacedDigit().foregroundStyle(.secondary) }
             }
             if loaded != request { ProgressView().frame(maxWidth:.infinity,maxHeight:.infinity) }
             else if let reportFailure {
-                ContentUnavailableView("تعذّر فتح السجلات",systemImage:"exclamationmark.triangle",description:Text(reportFailure))
+                ContentUnavailableView {
+                    Label("تعذّر فتح السجلات",systemImage:"exclamationmark.triangle")
+                } description: {
+                    Text(reportFailure)
+                } actions: {
+                    Button("إعادة المحاولة") { retryReport += 1 }
+                }
             }
             else if rows.isEmpty {
-                ContentUnavailableView(page == .individual && query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ? "اكتب اسم المنتسب لعرض استقطاعاته" : "لا توجد سجلات مطابقة",systemImage:page.icon)
-                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+                if !query.isEmpty || !rankFilter.isEmpty {
+                    ContentUnavailableView {
+                        Label("لا توجد نتائج مطابقة",systemImage:"magnifyingglass")
+                    } actions: {
+                        Button("مسح البحث والمرشّحات") { query="";rankFilter="";searching=true }
+                    }
+                } else {
+                    ContentUnavailableView("لا توجد سجلات",systemImage:page.icon,
+                        description:Text(page.global || month.isEmpty ? "لا توجد بيانات لهذا القسم في النسخة الحالية." : "لا توجد بيانات لشهر "+month+". اختر شهراً آخر."))
+                }
             } else {
                 GeometryReader { geometry in
                     let size = geometry.size
                     let side = size.width >= 935 && size.height >= 325
                     let layout = side ? AnyLayout(HStackLayout(alignment:.top,spacing:12)) : AnyLayout(VStackLayout(spacing:10))
                     layout {
-                        ledger
+                        ledger.workspaceBounds()
                         if let selected {
                             inspector(selected,compact:!side)
                                 .frame(width:side ? (page == .transfers ? min(350,size.width*0.30) : min(315,size.width*0.25)) : nil,
                                        height:side ? nil : min(page == .transfers ? 225:145,size.height*0.40))
                         }
-                    }.frame(width:size.width,height:size.height)
+                    }.frame(width:size.width,height:size.height,alignment:.topLeading).clipped()
                 }
+            }
+            if page == .accounts,revision != nil,!rows.isEmpty,loaded==request {
+                Label("انقر مرتين للتعديل أو بالزر الأيمن لعرض الإجراءات",systemImage:"computermouse")
+                    .font(.callout).foregroundStyle(.secondary)
             }
             }
         }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading).padding(.horizontal,16).padding(.vertical,10)
     }
-    private func fields(_ values:[String],header:Bool = false,pdf:Bool = false) -> some View {
-        HStack(alignment:.center,spacing:10) {
+    private func showDetails(_ line:DeskLine) {
+        selection=line.id
+        inspectedID=line.id
+    }
+    private func editAccount(_ line:DeskLine){
+        guard page == .accounts,revision != nil,loaded==request,!line.first.isEmpty else{return}
+        selection=line.id
+        accountRoute = .editor(line.first)
+    }
+    private func copyIBAN(_ line:DeskLine) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(line.last,forType:.string)
+    }
+    @ViewBuilder private func rowMenu(_ line:DeskLine) -> some View {
+        if page == .accounts,revision != nil {
+            Button("تعديل الحساب…",systemImage:"pencil"){editAccount(line)}
+        }
+        Button(page == .accounts ? "تفاصيل الحساب":"تفاصيل القيد"){showDetails(line)}
+        if let pdf=line.pdf{Button("معاينة الكتاب"){preview=PreviewRequest(pdf:pdf,title:line.first)}}
+        if canOpenPerson {Button("ملف المنتسب"){openPerson(line)}}
+        Divider()
+        if page == .accounts && !line.last.isEmpty && line.last != "—" {
+            Button("نسخ رقم الآيبان"){copyIBAN(line)}
+        }
+        if page == .accounts && !line.third.isEmpty && line.third != "—" {
+            Button("نسخ رمز SWIFT"){
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(line.third,forType:.string)
+            }
+        }
+        Button("نسخ الصف"){
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString([line.first,line.second,line.third,line.last].joined(separator:"\t"),forType:.string)
+        }
+    }
+    private func fields(_ values:[String],line:DeskLine?=nil,accountWidth:CGFloat?=nil) -> some View {
+        let account=accountWidth != nil
+        let points=CGFloat(min(17,max(12,tableStyle.size)))
+        let usable=max(0,(accountWidth ?? 0)-88)
+        let ibanWidth=min(usable*0.42,points*18)
+        let chosen=account && line != nil && selection == line?.id
+        let bankWidth=min(usable*0.21,points*9.5)
+        return HStack(alignment:.center,spacing:10) {
             ForEach(0..<4,id:\.self) { i in
                 HStack(spacing:4) {
-                    if i == 0 && pdf { Image(systemName:"doc.richtext").foregroundStyle(.red) }
-                    Text(values[i].orDash)
-                        .monospacedDigit().fixedSize(horizontal:false,vertical:true)
-                        .multilineTextAlignment(i == 3 ? .trailing : .leading)
+                    if account && i==0 && line != nil && usable>620 {
+                        Image(systemName:"building.columns.fill")
+                            .foregroundStyle(chosen ? Color.pink:Color.secondary)
+                            .frame(width:28,height:28).background((chosen ? Color.pink:Color.secondary).opacity(0.10),in:RoundedRectangle(cornerRadius:8))
+                    }
+                    if i == 0 && line?.pdf != nil { Image(systemName:"doc.richtext").foregroundStyle(.red) }
+                    let text=Text(TableAppearance.display(values[i].orDash,eastern:tableStyle.eastern && !(page == .accounts && i>=2))).monospacedDigit()
+                    if account && i>=2 {
+                        text.font(.system(size:points,weight:i==3 ? .medium:.regular,design:.monospaced)).lineLimit(1).minimumScaleFactor(0.55)
+                            .environment(\.layoutDirection,.leftToRight)
+                            .help(values[i])
+                    } else {
+                        text.fontWeight(account && i==0 ? .semibold:nil).fixedSize(horizontal:false,vertical:true)
+                            .multilineTextAlignment(i == 3 ? .trailing : .leading)
+                    }
                 }
-                .frame(minWidth:i == 3 ? 130 : 0,maxWidth:i == 1 ? 110 : i == 3 ? 165 : .infinity,
-                       alignment:i == 3 ? .trailing : .leading)
+                .frame(minWidth:account ? 0 : i == 3 ? 130 : 0,
+                       maxWidth:account ? .infinity : i == 1 ? 110 : i == 3 ? 165 : .infinity,
+                       alignment:account && i>=2 ? .center : i == 3 ? .trailing : .leading)
+                .frame(width:account && i>=2 ? (i==3 ? ibanWidth:bankWidth):nil)
+                .contentShape(Rectangle())
                 .contextMenu {
-                    if !header {
+                    if let line {
+                        rowMenu(line)
                         Button("نسخ قيمة الحقل") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(values[i],forType:.string) }
                     }
                 }
             }
+            if account {
+                if let line {
+                    Button{copyIBAN(line)}label:{
+                        Image(systemName:"doc.on.doc").foregroundStyle(chosen ? Color.pink:Color.secondary).frame(width:24,height:24)
+                    }.buttonStyle(.plain).help("نسخ رقم الآيبان").accessibilityLabel("نسخ رقم الآيبان")
+                     .disabled(line.last.isEmpty || line.last=="—")
+                } else {Color.clear.frame(width:24,height:1)}
+            }
         }.frame(maxWidth:.infinity).padding(.horizontal,12).contentShape(Rectangle())
     }
-    private var ledger: some View {
-        VStack(spacing:0) {
-            fields(page.columns,header:true).font(.headline).padding(.vertical,9).background(.quaternary.opacity(0.55))
-            Divider()
-            List(rows,selection:$selection) { line in
-                fields([line.first,line.second,line.third,line.last],pdf:line.pdf != nil)
-                    .padding(.vertical,dense ? 4 : 9)
-                    .listRowInsets(EdgeInsets())
-                    .contentShape(Rectangle())
-                    .simultaneousGesture(TapGesture(count:2).onEnded { openPerson(line) })
-                    .contextMenu { if canOpenPerson { Button("ملف المنتسب") { openPerson(line) } } }
-                    .tag(line.id)
+    // A SwiftUI scroll surface avoids the native outline view's constraint loop on entry.
+    @FocusState private var ledgerFocus:Bool
+    private var ledger:some View {
+        GeometryReader { area in
+            VStack(spacing:0) {
+                fields(page.columns,accountWidth:page == .accounts ? area.size.width:nil)
+                    .font(.headline).padding(.vertical,9).background(.quaternary.opacity(0.55))
+                Divider()
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(spacing:0) {
+                            ForEach(rows) { line in
+                                fields([line.first,line.second,line.third,line.last],line:line,accountWidth:page == .accounts ? area.size.width:nil)
+                                    .font(tableStyle.font)
+                                    .padding(.vertical,tableStyle.rowInset)
+                                    .frame(minHeight:page == .accounts && !tableStyle.dense ? 50:nil)
+                                    .background(selection==line.id ? (page == .accounts ? Color.pink.opacity(0.13):Color.accentColor.opacity(0.22)):Color.clear,
+                                                in:RoundedRectangle(cornerRadius:page == .accounts ? 9:0))
+                                    .contentShape(Rectangle())
+                                    .onTapGesture {ledgerFocus=true;selection=line.id}
+                                    .simultaneousGesture(TapGesture(count:2).onEnded {
+                                        if page == .accounts {editAccount(line)}
+                                        else if let pdf=line.pdf {preview=PreviewRequest(pdf:pdf,title:line.first)}
+                                        else {openPerson(line)}
+                                    })
+                                    .contextMenu {rowMenu(line)}
+                                    .accessibilityAddTraits(selection==line.id ? .isSelected:[])
+                                    .id(line.id)
+                                Divider()
+                            }
+                        }
+                    }
+                    .focusable().focused($ledgerFocus)
+                    .onMoveCommand { direction in
+                        guard !rows.isEmpty, direction == .up || direction == .down else {return}
+                        let current=selection.flatMap { id in
+                            rows.indices.contains(id) && rows[id].id==id ? id:rows.firstIndex{$0.id==id}
+                        }
+                        let next=direction == .up ? max(0,(current ?? rows.count)-1):min(rows.count-1,(current ?? -1)+1)
+                        selection=rows[next].id
+                        proxy.scrollTo(rows[next].id)
+                    }
+                    .onChange(of:selection) {if inspectedID != selection {inspectedID=nil}}
+                    .task(id:area.size) {
+                        guard let target=selection else {return}
+                        do {try await Task.sleep(for:.milliseconds(80))} catch {return}
+                        guard target==selection else {return}
+                        proxy.scrollTo(target)
+                    }
+                }
             }
-            .listStyle(.plain).scrollContentBackground(.hidden)
-            .environment(\.defaultMinListRowHeight,dense ? 24 : 34)
-        }.frame(maxWidth:.infinity,maxHeight:.infinity).background(surface,in:RoundedRectangle(cornerRadius:12))
-            .clipShape(RoundedRectangle(cornerRadius:12))
+        }.background(surface,in:RoundedRectangle(cornerRadius:12)).clipShape(RoundedRectangle(cornerRadius:12))
     }
     private func inspector(_ line:DeskLine, compact:Bool) -> some View {
         ScrollView {
@@ -953,26 +1432,38 @@ private struct PayrollBrowser: View {
                     if let pdf = line.pdf {
                         Button("معاينة الكتاب") { preview = PreviewRequest(pdf:pdf,title:line.first) }.keyboardShortcut(.defaultAction)
                     }
-                    Button { selection = nil } label: { Image(systemName:"xmark.circle") }.buttonStyle(.plain)
+                    Button { inspectedID = nil } label: { Image(systemName:"xmark.circle") }.buttonStyle(.plain).help("إغلاق التفاصيل").accessibilityLabel("إغلاق التفاصيل")
                 }
                 Divider()
                 if canOpenPerson {
                     Button { openPerson(line) } label: { Label("ملف المنتسب",systemImage:"person.text.rectangle").frame(maxWidth:.infinity) }
                         .buttonStyle(.borderedProminent)
                 }
-                if page == .agencies || page == .deduction {
-                    let agency=page == .agencies ? line.first:line.third
+                if page == .agencies {
+                    let agency=line.first
                     if !agency.isEmpty && agency != "—" {
                         ReportButton(title:"كشف الجهة",request:.init(kind:"agencies",month:month,revision:revision,entity:agency)).id(month+agency)
+                    }
+                }
+                if page == .accounts {
+                    HStack(spacing:10) {
+                        Text("IBAN").foregroundStyle(.secondary)
+                        Text(line.last.orDash).font(.headline).monospacedDigit()
+                            .lineLimit(1).minimumScaleFactor(0.65)
+                            .environment(\.layoutDirection,.leftToRight)
+                        Spacer(minLength:0)
+                        Button {copyIBAN(line)} label:{Image(systemName:"doc.on.doc")}
+                            .help("نسخ رقم الآيبان").accessibilityLabel("نسخ رقم الآيبان")
+                            .disabled(line.last.isEmpty || line.last=="—")
                     }
                 }
                 let values = [line.first,line.second,line.third,line.last]
                 let arrangement = compact ? AnyLayout(HStackLayout(alignment:.top,spacing:10)) : AnyLayout(VStackLayout(alignment:.leading,spacing:15))
                 arrangement {
-                ForEach(Array(page.columns.prefix(4).indices),id:\.self) { i in
+                ForEach(Array(page.columns.prefix(page == .accounts ? 3:4).indices),id:\.self) { i in
                     VStack(alignment:.leading,spacing:4) {
                         Text(page == .transfers && line.pdf != nil && i == 3 ? "مبلغ الشاملة":page.columns[i]).foregroundStyle(.secondary)
-                        Text(values[i].orDash).fontWeight(.medium)
+                        Text(TableAppearance.display(values[i].orDash,eastern:tableStyle.eastern && !(page == .accounts && i>=2))).fontWeight(.medium)
                             .monospacedDigit().lineLimit(page == .transfers && i == 3 ? 1:nil)
                             .minimumScaleFactor(0.72).fixedSize(horizontal:false,vertical:true)
                     }.frame(maxWidth:.infinity,alignment:.leading)
@@ -996,38 +1487,69 @@ private struct PreviewRequest: Identifiable {
 private struct PDFSheet: View {
     @Environment(\.dismiss) private var dismiss
     let request: PreviewRequest
-    @LocalState private var document: PDFDocument?
-    @LocalState private var failed = false
+    @LocalState private var item:PersonDocument?
     var body: some View {
-        VStack {
-            HStack {
-                Text(request.title).font(.headline)
-                Spacer()
-                Button("إغلاق") { dismiss() }.keyboardShortcut(.cancelAction)
-            }.padding()
-            Group {
-                if let document { DocumentView(document:document) }
-                else if failed { ContentUnavailableView("تعذّرت قراءة الكتاب",systemImage:"doc.badge.ellipsis") }
-                else { ProgressView() }
-            }.frame(maxWidth:.infinity,maxHeight:.infinity)
-        }.frame(minWidth:480,idealWidth:min(980,(NSScreen.main?.visibleFrame.width ?? 1000)*0.85),minHeight:360,idealHeight:min(840,(NSScreen.main?.visibleFrame.height ?? 800)*0.80))
-        .task {
-            let job = Task.detached(priority:.userInitiated) { [pdf = request.pdf] in try pdf.read() }
-            let data = await withTaskCancellationHandler { try? await job.value } onCancel: { job.cancel() }
-            guard !Task.isCancelled else { return }
-            if let data, let doc = PDFDocument(data:data), doc.pageCount > 0 { document = doc }
-            else { failed = true }
+        VStack(spacing:0){
+            if let item {
+                PersonPreview(item:item).environment(\.layoutDirection,.leftToRight)
+            }else {
+                VStack {
+                    Button("إغلاق"){dismiss()}.keyboardShortcut(.cancelAction)
+                    ProgressView("جارٍ فتح الكتاب…")
+                }.frame(width:min(790,(NSScreen.main?.visibleFrame.width ?? 960)*0.9),height:min(750,(NSScreen.main?.visibleFrame.height ?? 800)*0.8))
+            }
+        }.task(id:request.id) {
+            let data=try? await letterTask { [pdf=request.pdf] in try pdf.read() }
+            guard !Task.isCancelled else{return}
+            item=PersonDocument(title:request.title,data:data ?? Data(),png:nil)
+        }
+    }
+}
+// PDFKit may keep detached views alive for several seconds. Reuse only a
+// disconnected, empty viewer, never a view still in another window.
+@MainActor final class PDFPreviewHost:NSView {
+    private static var idle:PDFView?
+    private static var expiry:Task<Void,Never>?
+    private var viewer:PDFView?
+    static func clearIdle(){
+        expiry?.cancel()
+        expiry=nil
+        idle=nil
+    }
+    func display(_ document:PDFDocument){
+        if let viewer {
+            if viewer.document !== document { viewer.document=document;viewer.autoScales=true }
+            return
+        }
+        let view=Self.idle ?? PDFView()
+        Self.clearIdle()
+        view.frame=bounds
+        view.autoresizingMask=[.width,.height]
+        view.displayMode = .singlePageContinuous
+        view.displayDirection = .vertical
+        addSubview(view)
+        viewer=view
+        view.document=document
+        view.autoScales=true
+    }
+    func detach(){
+        guard let viewer else{return}
+        self.viewer=nil
+        viewer.clearSelection()
+        viewer.document=nil
+        viewer.removeFromSuperview()
+        guard Self.idle==nil,!ProcessInfo.processInfo.isLowPowerModeEnabled else{return}
+        Self.idle=viewer
+        Self.expiry=Task { @MainActor in
+            do {try await Task.sleep(for:.seconds(15),tolerance:.seconds(1))} catch {return}
+            Self.clearIdle()
         }
     }
 }
 struct DocumentView: NSViewRepresentable {
     let document: PDFDocument
-    func makeNSView(context:Context) -> PDFView {
-        let view = PDFView()
-        view.document = document
-        view.autoScales = true
-        return view
-    }
-    func updateNSView(_ view:PDFView, context:Context) {}
+    func makeNSView(context:Context) -> PDFPreviewHost {PDFPreviewHost()}
+    func updateNSView(_ view:PDFPreviewHost, context:Context) {view.display(document)}
+    static func dismantleNSView(_ view:PDFPreviewHost,coordinator:()) {view.detach()}
 }
 typealias LocalState<Value> = SwiftUI.State<Value>

@@ -10,7 +10,7 @@ public sealed partial class Store
         var ledger=A.LeaveRegister.Read(source?.SettingsPlists.GetValueOrDefault(A.LeaveRegister.Key));
         var revision=source==null?null:Path.GetDirectoryName(source.SourcePath);
         if(Active!=revision)throw new IOException("تغيّرت البيانات. أعد فتح الكشف.");
-        if(incoming.Count==0)throw new InvalidDataException("الملف لا يحتوي على دفعات.");
+        if(incoming.Count==0 && !replace)throw new InvalidDataException("الملف لا يحتوي على دفعات.");
         if(replace){
             if(ledger.Rows.SequenceEqual(incoming))return;
             ledger=new A.LeaveRegister(1,incoming.ToList());

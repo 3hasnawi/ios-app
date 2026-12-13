@@ -16,6 +16,22 @@ for path in sorted([*screens.glob("*.pdf"), *native.glob("*.pdf")]):
             assert len(words) > 5, (path, page.number)
             for x0, y0, x1, y1, *_ in words:
                 assert x0 >= -1 and y0 >= -1 and x1 <= page.rect.width + 1 and y1 <= page.rect.height + 1, (path,page.number,x0,y0,x1,y1)
+            if path.stem == "agency-long":
+                # استبعاد تذييل الورقة والتحقق من أن آخر حبر في الجدول خط كامل.
+                image = page.get_pixmap(matrix=pymupdf.Matrix(2, 2), colorspace=pymupdf.csGRAY, alpha=False)
+                pixels = image.samples
+                last = -1
+                for y in range(image.height - 60, 0, -1):
+                    row = pixels[y * image.stride : y * image.stride + image.width]
+                    if min(row) >= 180:
+                        continue
+                    if last < 0:
+                        last = y
+                    if sum(v < 180 for v in row) > image.width * 0.75:
+                        break
+                    assert last - y <= 3, (path, page.number, "open bottom border")
+                else:
+                    raise AssertionError((path, page.number, "missing table"))
         if path.stem == "agency-long":
             assert len(document) >= 4
             assert "16,290" in document[-1].get_text(), "Missing final amount"

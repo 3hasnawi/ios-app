@@ -135,6 +135,7 @@ nonisolated enum BulkExport {
             rows: entities.enumerated().map { i, e in [String(i + 1), e.group.title, String(e.rows.count), ""] },
             amounts: entities.map { e in e.rows.reduce(0) { $0 + $1.amount } }
         ).fitted()
+        sheet.executionSummary = true
         sheet.executionHeading = ("خلاصة استقطاعات " + category.listName, ReportSheet.easternDigits(month), entities.reduce(0) { $0 + $1.rows.count })
         sheet.entityDeduction = true
         sheet.deductionList = true

@@ -86,6 +86,7 @@ struct PayrollSnapshot: Sendable {
         let id: Int
         let name, rank, place, note: String
         let amount: Double?
+        var isActiveDeduction:Bool { amount != nil || !MonthStats.isInactive(note) }
         let search: String
     }
     let months: [String]
@@ -95,7 +96,7 @@ struct PayrollSnapshot: Sendable {
 
     // Newly imported snapshots are in memory. Resumed sessions use the verified
     // SQLite index, with queries scoped to the requested month or report.
-    var fetchRows: (@Sendable (Kind,String) throws -> [Row])?
+    var fetchRows: (@Sendable (Kind,String,String,String?) throws -> [Row])?
     var fetchLines: (@Sendable (Desk,String) throws -> [DeskLine])?
 
     var fetchContractPeriods: (@Sendable () throws -> Set<Int>)?
@@ -117,13 +118,15 @@ struct PayrollSnapshot: Sendable {
         ArabicText.matchKey(ArabicText.latinDigits(text))
     }
 
-    func filter(month: String, kind: Kind, query: String) throws -> [Row] {
-        let rows = try fetchRows?(kind,month) ?? records[kind]?[month] ?? []
+    func filter(month: String, kind: Kind, query: String, rank:String?=nil) throws -> [Row] {
         let term = Self.key(query)
-        if term.isEmpty { return rows }
+        if let fetchRows{return try fetchRows(kind,month,term,rank)}
+        let rows=records[kind]?[month] ?? []
+        if term.isEmpty && rank==nil { return rows }
         return try rows.filter {
             try Task.checkCancellation()
-            return $0.search.contains(term)
+            if let rank,$0.rank.trimmingCharacters(in:.whitespacesAndNewlines) != rank{return false}
+            return term.isEmpty || $0.search.contains(term)
         }
     }
 
@@ -260,10 +263,11 @@ struct PayrollSnapshot: Sendable {
                   m.deductionCount == (rows[.deduction]?[m.name]?.count ?? 0) else { throw BackupError.notBackup }
         }
         try extra.load(url, archive, index, fingerprints, manifest)
-        extra.agencyCounts = rows[.deduction]?.mapValues { Set($0.map(\.place)).count } ?? [:]
+        extra.agencyCounts = rows[.deduction]?.mapValues { Set($0.lazy.filter(\.isActiveDeduction).map(\.place)).count } ?? [:]
         let months = Set(manifest.months).union(extra.periods).map { ($0, period($0)) }.sorted {
             $0.1 == $1.1 ? $0.0 < $1.0 : $0.1 > $1.1
         }.map { $0.0 }
-        return Self(months: months, records: rows, extra:extra, stats:rows.mapValues { $0.mapValues(MonthStats.init) })
+        return Self(months: months, records: rows, extra:extra, stats:[.salary:(rows[.salary] ?? [:]).mapValues(MonthStats.init),
+              .deduction:(rows[.deduction] ?? [:]).mapValues(MonthStats.deductions)])
     }
 }

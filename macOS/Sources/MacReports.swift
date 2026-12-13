@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 enum Desk: String, CaseIterable, Identifiable, Sendable {
     case home, salary, deduction, directory, people, bank, transfers, archive, accounts
@@ -17,7 +18,7 @@ enum Desk: String, CaseIterable, Identifiable, Sendable {
         case .salary: ["الاسم","الرتبة","مكان العمل","الصافي"]
         case .deduction: ["الاسم","الرتبة","جهة التنفيذ","الاستقطاع"]
         case .individual,.history: ["الاسم","الشهر","جهة التنفيذ","الاستقطاع"]
-        case .agencies: ["جهة التنفيذ","القيود","الحالة","المجموع"]
+        case .agencies: ["جهة التنفيذ","المنتسبون","الحالة","المجموع"]
         case .audit: ["الاسم","الرتبة","سبب المراجعة","الصافي"]
         case .bank: ["وصف الحركة","الاتجاه","المطابقة","المبلغ"]
         case .transfers: ["الكتاب","نوع السجل","الحالة","المبلغ"]
@@ -26,7 +27,7 @@ enum Desk: String, CaseIterable, Identifiable, Sendable {
         case .refunds: ["الاسم","الرتبة","الحالة","الإعادة"]
         case .custom: ["اسم القالب","رقم الكتاب","المخاطب","الموضوع"]
         case .archive: ["عنوان الكتاب","الشهر","الجهة","الصفحات"]
-        case .accounts: ["الجهة","الفرع","المصرف","IBAN"]
+        case .accounts: ["الجهة المستفيدة","المصرف والفرع","SWIFT","IBAN"]
         case .people: ["الاسم","الرتبة","مكان العمل","الحالة"]
         case .funding: ["البند","الحالة","الشهر","المصروف"]
         case .variance: ["البند","السابق","الحالي","الفرق"]
@@ -90,6 +91,17 @@ struct DeskLine: Codable, Sendable, Identifiable {
         last = text ?? DeskLine.money(amount)
         self.note = note
     }
+    static func reportTotal(_ lines:[DeskLine],page:Desk) throws -> Decimal? {
+        let deductions = page == .deduction || page == .history || page == .individual
+        var sum=Decimal.zero
+        for line in lines {
+            try Task.checkCancellation()
+            if let value=line.value {sum+=value}
+            else if !deductions || !MonthStats.isInactive(line.note) {return nil}
+        }
+        return sum
+    }
+
     static func money(_ n: Decimal?) -> String {
         guard let n else { return "—" }
         return n.formatted(.number.precision(.fractionLength(0...3)).locale(AppSettings.locale))
@@ -97,19 +109,52 @@ struct DeskLine: Codable, Sendable, Identifiable {
 }
 
 struct MonthStats: Codable, Sendable {
-    init(count:Int,missing:Int,total:Decimal){self.count=count;self.missing=missing;self.total=total}
     let count, missing: Int
     let total: Decimal
+    private var inactive: Int?
+    var storedCount: Int { count + (inactive ?? 0) }
+
+    init(count:Int,missing:Int,total:Decimal,inactive:Int = 0) {
+        self.count=count
+        self.missing=missing
+        self.total=total
+        self.inactive=inactive
+    }
+
+    // Match PayrollAnalysis.IsInactive. A missing amount alone is not a status.
+    static func isInactive(_ note:String) -> Bool {
+        let prefix = "⟦حالة الاستقطاع:"
+        guard note.hasPrefix(prefix),let end=note.firstIndex(of:"⟧") else {return false}
+        switch ArabicText.normalize(String(note[..<end].dropFirst(prefix.count))) {
+        case "موقوف","هارب","محكوم": return true
+        default: return false
+        }
+    }
+
+    static func decimal(_ amount:Double) -> Decimal {
+        if let integer=Int64(exactly:amount) {return Decimal(integer)}
+        return Decimal(string:String(amount),locale:Locale(identifier:"en_US_POSIX")) ?? Decimal(amount)
+    }
+
     init(_ rows: [PayrollSnapshot.Row]) {
-        count = rows.count
-        missing = rows.reduce(0) { $0 + ($1.amount == nil ? 1 : 0) }
-        total = rows.reduce(Decimal.zero) { $0 + Decimal($1.amount ?? 0) }
+        self.init(count:rows.count,missing:rows.reduce(0){$0 + ($1.amount == nil ? 1:0)},
+                  total:rows.reduce(Decimal.zero){$0 + Self.decimal($1.amount ?? 0)})
+    }
+
+    static func deductions(_ rows:[PayrollSnapshot.Row]) -> MonthStats {
+        var missing=0,inactive=0,total=Decimal.zero
+        for row in rows {
+            if let amount=row.amount {total += decimal(amount)}
+            else if isInactive(row.note) {inactive+=1}
+            else {missing+=1}
+        }
+        return MonthStats(count:rows.count-inactive,missing:missing,total:total,inactive:inactive)
     }
     var amount: String { DeskLine.money(count > 0 && missing == 0 ? total : nil) }
 }
 
 extension PayrollSnapshot {
-    func report(_ page: Desk, month: String, compare: String, query: String) throws -> [DeskLine] {
+    func report(_ page: Desk, month: String, compare: String, query: String, rank:String?=nil) throws -> [DeskLine] {
         let key = Self.key(query)
         var output: [DeskLine] = []
         func append(_ line: DeskLine) {
@@ -122,26 +167,32 @@ extension PayrollSnapshot {
             let kind: Kind = page == .salary || page == .audit ? .salary : .deduction
             if page == .individual && key.isEmpty { return [] }
             for period in page.global ? months : [month] {
-                let matches = try filter(month: period, kind: kind, query: query)
+                let matches = try filter(month: period, kind: kind, query: query,rank:page == .salary ? rank:nil)
+                if !page.global {output.reserveCapacity(matches.count)}
                 for r in matches {
                     try Task.checkCancellation()
                     if page == .audit {
                         guard r.amount == nil || (r.amount ?? 0) <= 0 || r.name.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
                         let reason = r.amount == nil ? "صافي غير مسجل" : ((r.amount ?? 0) <= 0 ? "صافي صفري أو سالب" : "اسم فارغ")
-                        append(DeskLine(r.name, r.rank, reason, r.amount.map { Decimal($0) }, note:r.place))
+                        append(DeskLine(r.name, r.rank, reason, r.amount.map(MonthStats.decimal), note:r.place))
                     } else {
-                        append(DeskLine(r.name,page.global ? period : r.rank,r.place,r.amount.map { Decimal($0) },note:r.note))
+                        append(DeskLine(r.name,page.global ? period : r.rank,r.place,r.amount.map(MonthStats.decimal),note:r.note))
                     }
                 }
             }
             return output
         case .agencies:
             let cuts = try filter(month:month,kind:.deduction,query:"")
-            let groups = Dictionary(grouping: cuts, by: \.place)
-            for name in groups.keys.sorted() {
+            let groups = Dictionary(grouping: cuts.filter(\.isActiveDeduction), by: \.place)
+            let summaries = groups.mapValues(MonthStats.init)
+            for (name,stats) in summaries.sorted(by: {
+                $0.value.total == $1.value.total ? $0.key.utf16.lexicographicallyPrecedes($1.key.utf16) : $0.value.total > $1.value.total
+            }) {
                 try Task.checkCancellation()
-                let stats = MonthStats(groups[name] ?? [])
-                append(DeskLine(name, String(stats.count), stats.missing == 0 ? "مكتمل" : "مبالغ ناقصة", stats.missing == 0 ? stats.total : nil))
+                let people = Set((groups[name] ?? []).map {
+                    ArabicText.normalize($0.name).replacingOccurrences(of:" ",with:"")
+                }).count
+                append(DeskLine(name,String(people),stats.missing == 0 ? "مكتمل" : "مبالغ ناقصة",stats.missing == 0 ? stats.total : nil))
             }
         case .variance:
             func sums(_ label: String) throws -> [String:Decimal] {
@@ -165,5 +216,31 @@ extension PayrollSnapshot {
             try Task.checkCancellation()
             return Self.key([row.first,row.second,row.third,row.last,row.note].joined(separator:" ")).contains(key)
         }
+    }
+}
+
+// A native table or PDF view may request more space when its selection changes.
+// Keep the viewport independent of the document's intrinsic size.
+extension View {
+    func workspaceBounds() -> some View {
+        GeometryReader { bounds in
+            self.frame(width:bounds.size.width,height:bounds.size.height,alignment:.topLeading)
+        }.clipped()
+    }
+}
+
+// Keep optional controls inside the available space without changing the window's minimum size.
+struct FittingScrollPanel<Content:View>:View {
+    let limit:CGFloat
+    @ViewBuilder let content:()->Content
+    @SwiftUI.State private var measured:CGFloat?
+    var body:some View {
+        ScrollView(.vertical) {
+            VStack(alignment:.leading,spacing:10,content:content)
+                .frame(maxWidth:.infinity,alignment:.leading)
+                .onGeometryChange(for:CGFloat.self,of:{ceil($0.size.height)}) { measured=$0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(height:min(limit,measured ?? limit))
     }
 }

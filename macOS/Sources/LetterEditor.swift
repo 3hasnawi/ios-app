@@ -26,6 +26,9 @@ private struct LetterPDFView:NSViewRepresentable {
         view.autoScales=true
         return view
     }
+    static func dismantleNSView(_ view:PDFView,coordinator:()) {
+        view.document=nil
+    }
     func updateNSView(_ view:PDFView,context:Context){
         guard view.document !== document else{return}
         let index=view.currentPage.flatMap{view.document?.index(for:$0)} ?? 0
@@ -73,10 +76,8 @@ struct LetterCanvas:View {
                             Label(selection.kind=="custom" ? "معاينة الكتاب":"معاينة التنسيق",systemImage:"doc.viewfinder").font(.headline)
                             Spacer()
                             if busy {ProgressView().controlSize(.small)}
-                            if selection.kind=="custom" {
-                                Button(action:expand){Label("عرض وطباعة",systemImage:"arrow.up.left.and.arrow.down.right")}.disabled(busy || document==nil || status != nil)
-                                    .keyboardShortcut("p")
-                            }
+                            Button(action:expand){Label("عرض وطباعة",systemImage:"arrow.up.left.and.arrow.down.right")}.disabled(busy || document==nil || status != nil)
+                                .keyboardShortcut("p")
                         }
                         if let status {
                             ContentUnavailableView("المعاينة غير متاحة",systemImage:"doc.badge.ellipsis",description:Text(status))
@@ -116,28 +117,51 @@ struct LetterEditor:View {
     @LocalState private var draft:LetterDraft
     @LocalState private var document:PDFDocument?
     @LocalState private var rendered:LetterDraft?
-    @LocalState private var data:Data?
     @LocalState private var preview:PersonDocument?
     @LocalState private var status:String?
     @LocalState private var error:String?
     @LocalState private var saving=false
     @LocalState private var discard=false
-    @LocalState private var autoOpen:Bool
+    @LocalState private var viewing:Bool
     init(selection:LetterSelection,session:LetterSession,accounts:[LetterLibrary.Account],showPreview:Bool,saved:@escaping(LocalSession)->Void){
         self.selection=selection;self.session=session;self.accounts=accounts;self.saved=saved
         _draft=State(initialValue:selection.draft)
-        _autoOpen=State(initialValue:showPreview)
+        _viewing=State(initialValue:showPreview)
     }
     private var dirty:Bool {draft != selection.draft}
     var body:some View {
-        LetterCanvas(draft:$draft,selection:selection,accounts:accounts,month:session.month,document:document,status:status,
-            busy:rendered != draft,saving:saving,canSave:session.revision != nil,
-            save:save,cancel:{if dirty {discard=true}else{dismiss()}},expand:expand)
-        .frame(width:min(1200,(NSScreen.main?.visibleFrame.width ?? 1150)*0.92),height:min(870,(NSScreen.main?.visibleFrame.height ?? 800)*0.88))
-        .environment(\.layoutDirection,.rightToLeft)
+        VStack(spacing:0) {
+            if viewing {
+                if let preview,rendered==draft {
+                    PersonPreview(item:preview,editTemplate:{viewing=false},closeLetter:close,layoutOnly:selection.kind != "custom")
+                        .environment(\.layoutDirection,.leftToRight)
+                } else {
+                    VStack(spacing:16){
+                        HStack {
+                            Text(draft.title).font(.headline).lineLimit(1)
+                            Spacer()
+                            Button("تعديل القالب"){viewing=false}
+                            Button("إغلاق",action:close).keyboardShortcut(.cancelAction)
+                        }.padding(12)
+                        Divider()
+                        Spacer()
+                        if let status {
+                            ContentUnavailableView("تعذّرت معاينة الكتاب",systemImage:"doc.badge.ellipsis",description:Text(status))
+                        } else {ProgressView("جارٍ إعداد المعاينة…")}
+                        Spacer()
+                    }.frame(width:min(790,(NSScreen.main?.visibleFrame.width ?? 960)*0.9),height:min(750,(NSScreen.main?.visibleFrame.height ?? 800)*0.8))
+                     .environment(\.layoutDirection,.leftToRight)
+                }
+            } else {
+                LetterCanvas(draft:$draft,selection:selection,accounts:accounts,month:session.month,document:document,status:status,
+                    busy:rendered != draft,saving:saving,canSave:session.revision != nil,
+                    save:save,cancel:close,expand:{viewing=true})
+                .frame(width:min(1200,(NSScreen.main?.visibleFrame.width ?? 1150)*0.92),height:min(870,(NSScreen.main?.visibleFrame.height ?? 800)*0.88))
+                .environment(\.layoutDirection,.rightToLeft)
+            }
+        }
         .task(id:draft){await refresh(draft)}
         .interactiveDismissDisabled(dirty || saving)
-        .sheet(item:$preview){PersonPreview(item:$0,returnToEdit:true)}
         .alert("تجاهل التعديلات؟",isPresented:$discard){
             Button("متابعة التحرير",role:.cancel){}
             Button("تجاهل التعديلات",role:.destructive){dismiss()}
@@ -149,22 +173,22 @@ struct LetterEditor:View {
     private func refresh(_ book:LetterDraft) async {
         status=nil
         do {
-            try await Task.sleep(for:.milliseconds(350))
+            if rendered != nil {try await Task.sleep(for:.milliseconds(350))}
             let pdf=try await letterTask { [session,selection] in try session.preview(book,kind:selection.kind) }
             guard !Task.isCancelled,book==draft else{return}
             guard let doc=PDFDocument(data:pdf),doc.pageCount>0 else{throw StoreProblem("تعذّرت قراءة صفحة المعاينة.")}
             document=doc
-            data=pdf;rendered=book
-            if autoOpen {autoOpen=false;expand()}
+            rendered=book
+            let name=book.title.isEmpty ? "كتاب":book.title
+            let title=String(name.prefix(60)).replacingOccurrences(of:"/",with:"-").replacingOccurrences(of:":",with:"-")
+            preview=PersonDocument(title:title,data:pdf,png:nil)
         } catch {
             guard !Task.isCancelled,book==draft else{return}
-            status=error.localizedDescription;rendered=book;document=nil;data=nil;autoOpen=false
+            status=error.localizedDescription;rendered=book;document=nil;preview=nil
         }
     }
-    private func expand(){
-        guard let data,draft==rendered,selection.kind=="custom" else{return}
-        let title=String(draft.title.prefix(60)).replacingOccurrences(of:"/",with:"-").replacingOccurrences(of:":",with:"-")
-        preview=PersonDocument(title:title,data:data,png:nil)
+    private func close(){
+        if dirty {discard=true}else{dismiss()}
     }
     private func save(){
         guard !saving else{return}
@@ -176,6 +200,56 @@ struct LetterEditor:View {
                 dismiss()
                 saved(next)
             }catch{saving=false;self.error=error.localizedDescription}
+        }
+    }
+}
+
+// The payment engine identifies the template, even when several letters share a title.
+struct TransferLetterPreview:View {
+    let item:PersonDocument
+    let kind:String
+    let templateID:UUID?
+    let month:String
+    let revision:LocalRevision?
+    let saved:(LocalSession)->Void
+    private struct Editing:Sendable {
+        let session:LetterSession
+        let selection:LetterSelection
+        let accounts:[LetterLibrary.Account]
+    }
+    @State private var editor:Editing?
+    @State private var loading=false
+    @State private var failure:String?
+    var body:some View {
+        if let editor {
+            LetterEditor(selection:editor.selection,session:editor.session,accounts:editor.accounts,showPreview:false,saved:saved)
+        } else {
+            PersonPreview(item:item,editTemplate:{loading=true})
+                .environment(\.layoutDirection,.leftToRight)
+                .disabled(loading)
+                .overlay{if loading {ProgressView().padding().background(.regularMaterial,in:RoundedRectangle(cornerRadius:12))}}
+                .task(id:loading){
+                    guard loading else{return}
+                    defer{loading=false}
+                    do {
+                        let result=try await letterTask { [month,revision,kind,templateID] in
+                            let session=try LetterSession(month:month,revision:revision)
+                            let library=try session.list()
+                            let selection:LetterSelection
+                            if kind=="custom" {
+                                guard let templateID,let draft=library.custom.first(where:{$0.id==templateID}) else{
+                                    throw StoreProblem("لم يُعثر على القالب الأصلي لهذا الكتاب.")
+                                }
+                                selection=LetterSelection(draft:draft)
+                            } else {selection=try session.open(kind)}
+                            return Editing(session:session,selection:selection,accounts:library.accounts)
+                        }
+                        if !Task.isCancelled{editor=result}
+                    }catch{if !Task.isCancelled{failure=error.localizedDescription}}
+                }
+                .alert("تعذّر فتح القالب",isPresented:Binding(get:{failure != nil},set:{if !$0{failure=nil}})){
+                    Button("موافق"){}
+                }message:{Text(failure ?? "")}
         }
     }
 }

@@ -89,25 +89,69 @@ struct PersonDocument:Identifiable {
     let data:Data
     let png:Data?
     var excel:Data?=nil
-    var selectable:Data?=nil
+    var offersFixedCopy=false
     var excelRequest:WindowsReport?=nil
 }
+struct DocumentPrintButton:View {
+    let document:PDFDocument?
+    var compact=false
+    @State private var failed=false
+    static func operation(_ document:PDFDocument,info:NSPrintInfo)->NSPrintOperation? {
+        guard document.pageCount>0,document.allowsPrinting else{return nil}
+        return document.printOperation(for:info,scalingMode:.pageScaleToFit,autoRotate:true)
+    }
+    var body:some View {
+        Button {
+            guard let document,let info=NSPrintInfo.shared.copy() as? NSPrintInfo,
+                  let operation=Self.operation(document,info:info) else {failed=true;return}
+            operation.showsPrintPanel=true
+            operation.showsProgressPanel=true
+            operation.run()
+        } label:{
+            if compact { Image(systemName:"printer") }
+            else { Label("طباعة",systemImage:"printer").fixedSize() }
+        }
+        .accessibilityLabel("طباعة").help("طباعة ⌘P")
+        .keyboardShortcut("p",modifiers:.command)
+        .disabled(document == nil || document?.pageCount == 0)
+        .alert("تعذّر تجهيز الطباعة",isPresented:$failed) {
+            Button("حسناً",role:.cancel){}
+        } message:{
+            Text(document?.allowsPrinting == false ? "هذا المستند لا يسمح بالطباعة." : "أعد فتح المعاينة ثم حاول مرة أخرى.")
+        }
+    }
+}
+
 struct PersonPreview:View {
     let item:PersonDocument
-    var returnToEdit=false
+    var editTemplate:(()->Void)?
+    var closeLetter:(()->Void)?
+    var editTitle="تعديل القالب"
+    var layoutOnly=false
+    private var fileTitle:String {
+        let clean=item.title.components(separatedBy:CharacterSet(charactersIn:"/:").union(.controlCharacters)).joined(separator:"-")
+        return clean.isEmpty ? "كتاب":String(clean.prefix(72))
+    }
     @Environment(\.dismiss) private var dismiss
     @LocalState private var failure = false
     @LocalState private var exporting=false
+    @LocalState private var fixedJob:Task<Void,Never>?
     @LocalState private var shareURL:URL?
+    @LocalState private var preparedID:UUID?
+    @LocalState private var document:PDFDocument?
     @LocalState private var temporary:TemporaryBackup?
     var body:some View {
         VStack {
             HStack {
-                Text(item.title).font(.headline).lineLimit(1)
+                Text(item.title).font(.headline).lineLimit(1).help(item.title)
                 Spacer()
                 if let png = item.png {
                     Button("حفظ صورة") { save(png,.png) }
                     if let image = NSImage(data:png) {
+                        Button{
+                            NSPasteboard.general.clearContents()
+                            if !NSPasteboard.general.writeObjects([image]){failure=true}
+                        }label:{Image(systemName:"doc.on.doc")}.help("نسخ الصورة").accessibilityLabel("نسخ الصورة")
                         ShareLink(item:Image(nsImage:image),preview:SharePreview(item.title,image:Image(nsImage:image))) { Image(systemName:"photo.on.rectangle") }.help("مشاركة الصورة")
                     }
                 }
@@ -126,31 +170,74 @@ struct PersonPreview:View {
                         }
                     }.disabled(exporting).onDisappear{exporting=false}
                 }
-                if let selectable=item.selectable {
-                    Button("PDF نصي"){save(selectable,.pdf,suffix:" نصي")}.help("نسخة قابلة للتحديد وقد يختلف عرض العربية حسب القارئ")
+                if item.offersFixedCopy{
+                    Menu{
+                        Button("حفظ PDF عالي الجودة"){save(item.data,.pdf)}
+                        Button("حفظ نسخة ثابتة للتوافق…"){saveFixedCopy()}
+                    }label:{Text(fixedJob == nil ? "حفظ PDF":"جارٍ التجهيز…")}
+                    primaryAction:{save(item.data,.pdf)}
+                    .fixedSize().disabled(fixedJob != nil)
+                    .help("يحفظ الملف الأصلي بنص قابل للتحديد. النسخة الثابتة متاحة للقارئات التي تواجه صعوبة في عرض العربية.")
+                    .onDisappear{fixedJob?.cancel();fixedJob=nil}
+                }else{
+                    Button("حفظ PDF") { save(item.data,.pdf) }.disabled(document == nil)
                 }
-                Button("حفظ PDF") { save(item.data,.pdf) }
                 if let shareURL { ShareLink(item:shareURL) { Image(systemName:"square.and.arrow.up") }.help("مشاركة PDF") }
-                Button("طباعة") {
-                    guard let op = PDFDocument(data:item.data)?.printOperation(for:.shared,scalingMode:.pageScaleToFit,autoRotate:true) else { failure=true;return }
-                    op.showsPrintPanel=true
-                    op.showsProgressPanel=true
-                    op.run()
-                }.keyboardShortcut("p",modifiers:.command)
-                Button(returnToEdit ? "تعديل القالب":"إغلاق") { dismiss() }.keyboardShortcut(.cancelAction)
+                DocumentPrintButton(document:document)
+                if let editTemplate {
+                    Button(editTitle,action:editTemplate)
+                    Button {if let closeLetter {closeLetter()} else {dismiss()}} label:{Image(systemName:"xmark")}
+                        .help("إغلاق المعاينة").accessibilityLabel("إغلاق المعاينة").keyboardShortcut(.cancelAction)
+                } else {
+                    Button("إغلاق") { dismiss() }.keyboardShortcut(.cancelAction)
+                }
             }.padding(12)
-            if let doc = PDFDocument(data:item.data) { DocumentView(document:doc) }
+            if layoutOnly {
+                Label("معاينة للتنسيق فقط. تُملأ مبالغ التحويل وحقوله عند الإصدار.",systemImage:"info.circle")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            if preparedID != item.id {ProgressView()}
+            else if let document {
+                DocumentView(document:document)
+                    .padding(.horizontal,8).padding(.top,6)
+            }
+            else { ContentUnavailableView("تعذّرت قراءة الكشف",systemImage:"doc.badge.ellipsis") }
         }.frame(width:min(790,(NSScreen.main?.visibleFrame.width ?? 960)*0.9),height:min(750,(NSScreen.main?.visibleFrame.height ?? 800)*0.8))
-        .onAppear {
-            guard let copy = try? TemporaryBackup() else { return }
-            let url = copy.url.deletingLastPathComponent().appendingPathComponent(item.title+".pdf")
-            do { try item.data.write(to:url,options:.atomic);temporary=copy;shareURL=url } catch { failure=true }
+        .task(id:item.id) {
+            document=PDFDocument(data:item.data)
+            preparedID=item.id
+            shareURL=nil
+            temporary=nil
+            guard document != nil,let copy = try? TemporaryBackup() else { return }
+            let url = copy.url.deletingLastPathComponent().appendingPathComponent(fileTitle+".pdf")
+            do {
+                let bytes=item.data
+                let writer=Task.detached(priority:.utility) { [copy] in
+                    defer {withExtendedLifetime(copy) {}}
+                    try Task.checkCancellation()
+                    try bytes.write(to:url,options:.atomic)
+                }
+                try await withTaskCancellationHandler {try await writer.value} onCancel:{writer.cancel()}
+                try Task.checkCancellation()
+                temporary=copy;shareURL=url
+            } catch {if !Task.isCancelled {failure=true}}
         }.alert("تعذّر حفظ الملف",isPresented:$failure) { Button("موافق") {} }
+    }
+    private func saveFixedCopy(){
+        let source=item.data
+        fixedJob=Task { @MainActor in
+            defer{fixedJob=nil}
+            let worker=Task.detached(priority:.userInitiated){try PrintCopy.make(source,fixed:true)}
+            do{
+                let data=try await withTaskCancellationHandler{try await worker.value}onCancel:{worker.cancel()}
+                if !Task.isCancelled{save(data,.pdf,suffix:" ثابت")}
+            }catch{if !Task.isCancelled{failure=true}}
+        }
     }
     private func save(_ data:Data,_ type:UTType,suffix:String="") {
         let panel=NSSavePanel()
         panel.allowedContentTypes=[type]
-        panel.nameFieldStringValue=item.title+suffix+"."+(type.preferredFilenameExtension ?? "pdf")
+        panel.nameFieldStringValue=fileTitle+suffix+"."+(type.preferredFilenameExtension ?? "pdf")
         guard panel.runModal() == .OK,let url=panel.url else { return }
         do { try data.write(to:url,options:.atomic) } catch { failure=true }
     }

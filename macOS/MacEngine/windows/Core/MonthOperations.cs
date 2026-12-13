@@ -147,7 +147,7 @@ public sealed partial class Store
             if(string.IsNullOrWhiteSpace(month) || month!=(string?)row["month"] && !knownMonths.Contains(month))
                 throw new InvalidDataException("راجع شهر الكتاب.");
             if(expandedPdf!=null){
-                if(pageCount<1 || pageCount<(int)row["pages"]!)throw new InvalidDataException("عدد الصفحات المحفوظة أقل من صفحات الكتاب الأصلي.");
+                if(pageCount<1)throw new InvalidDataException("يجب الاحتفاظ بصفحة واحدة على الأقل.");
                 row["pages"]=pageCount;
             }
             row["title"]=title;
@@ -230,5 +230,16 @@ public sealed partial class Store
         if(Get(LibraryKey) is JsonObject library){if((int?)library["version"]!=1)throw new InvalidDataException("إصدار غير معروف للقوالب.");foreach(var t in library["templates"]!.AsArray())Template(t);Put(LibraryKey,library);}
         if(Get("transferLetterEntityLinks") is JsonObject letters){foreach(var pair in letters)if((string?)pair.Value?["title"]==old)pair.Value!["title"]=next;Put("transferLetterEntityLinks",letters);}
         Rewrite(Path.GetDirectoryName(s.SourcePath),null,changes,rename:(from,target));
+    }
+}
+
+public sealed partial class Store {
+    public void AppendLocalTrust(A.BackupSnapshot? source,A.SalaryTrustEntry item){
+        var old=source==null?new A.SalaryTrustLedger(2,[],false):A.SalaryTrust.ReadFromBackup(source);
+        var ledger=old with{Entries=old.Entries.Append(item).ToArray()};
+        A.SalaryTrust.Validate(ledger);
+        if(source!=null)SaveTrustChanges(source,ledger);
+        else Rewrite(null,null,new Dictionary<string,byte[]>{{A.SalaryTrust.SettingsKey,A.SalaryTrust.Plist(ledger)}},
+            m=>{m["contentVersion"]=11;m["salaryTrustEntries"]=ledger.Entries.Count;});
     }
 }

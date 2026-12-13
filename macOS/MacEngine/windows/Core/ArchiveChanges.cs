@@ -72,6 +72,13 @@ public sealed partial class Store
         }
         return source;
     }
+    public static List<A.StaffMember> AuditStaff(A.BackupSnapshot snapshot){
+        var staff=new List<A.StaffMember>();
+        if(snapshot.StaffCount==0)return staff;
+        using var zip=ZipFile.OpenRead(snapshot.SourcePath);
+        Records(zip,"staff.jsonl",row=>staff.Add(row.Deserialize<A.StaffMember>(IosJson)!));
+        return staff;
+    }
     public static List<A.StaffMember> StaffForPerson(A.BackupSnapshot snapshot,string name){
         using var zip=ZipFile.OpenRead(snapshot.SourcePath);var list=new List<A.StaffMember>();var key=A.PersonProfiles.Key(name);
         Records(zip,"staff.jsonl",row=>{
@@ -200,11 +207,30 @@ public sealed partial class Store
         });
     }
 
-    static void PatchSupportingEntries(string path,Action<ZipArchive,JsonObject,Dictionary<string,byte[]>> prepare)
+    public void DeleteArchiveBook(A.BackupSnapshot snapshot,Guid id){
+        var revision=Path.GetDirectoryName(snapshot.SourcePath)!;
+        if(Active!=revision || !snapshot.Books.Any(b=>b.Id==id))throw new InvalidDataException("أعد فتح الكتاب.");
+        var ledger=A.SalaryTrust.ReadFromBackup(snapshot);
+        if(ledger.Entries.Any(e=>e.BookIds?.Any(raw=>Guid.TryParse(raw,out var b)&&b==id)==true))
+            throw new InvalidDataException("الكتاب مرتبط بأمانات الرواتب. أزل الارتباط من قيد الأمانة قبل الحذف.");
+        string pdf="books/"+id.ToString().ToUpperInvariant()+".pdf";
+        Install(snapshot.SourcePath,null,default,true,revision,changeSupportingFiles:path=>
+            PatchSupportingEntries(path,(zip,manifest,updates)=>{
+                const string name="books/index.json";
+                var index=ReadJson<JsonArray>(zip,name)??throw new InvalidDataException("فهرس الكتب مفقود.");
+                var book=index.OfType<JsonObject>().Single(b=>Guid.Parse((string)b["id"]!)==id);
+                if(zip.GetEntry(pdf)==null || !index.Remove(book))throw new InvalidDataException("ملف الكتاب غير موجود.");
+                manifest["books"]=index.Count;
+                updates[name]=JsonSerializer.SerializeToUtf8Bytes(index,IosJson);
+            },pdf));
+    }
+
+    static void PatchSupportingEntries(string path,Action<ZipArchive,JsonObject,Dictionary<string,byte[]>> prepare,string? removePdf=null)
     {
         const string manifestName="manifest.json";
         var updates=new Dictionary<string,byte[]>(StringComparer.Ordinal);
         var removed=new List<string>();
+        if(removePdf!=null)removed.Add(removePdf);
         using(var source=ZipFile.OpenRead(path)){
             var manifest=ReadJson<JsonObject>(source,manifestName)??throw new InvalidDataException("بيانات النسخة مفقودة.");
             bool segmented=(int?)manifest["version"]==BackupSettings.Version;

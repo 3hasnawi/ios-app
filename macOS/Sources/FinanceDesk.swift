@@ -8,6 +8,10 @@ struct FinanceButton:View {
     @LocalState private var latest:LocalSession?
     private var label:String {
         switch page {
+        case .bank:"المطابقة البنكية"
+        case .trust:"إدارة الأمانات"
+        case .tax:"السجل الضريبي"
+        case .leave:"إدارة الإجازات"
         case .accounts:"إدارة الحسابات"
         case .deferred:"فصل العقود"
         case .refunds:"إدارة الإعادات"
@@ -29,9 +33,17 @@ struct FinanceButton:View {
     }
 }
 
-private struct FinanceDesk:View {
+struct FinanceDesk:View {
     let section:Desk,month:String,original:LocalRevision?
     @Binding var latest:LocalSession?
+    var initialCommand:FinanceCommand?=nil
+    var accountTool=""
+    var accountNames:Set<String>=[]
+    var accountQuery=""
+    var initialCategory=""
+    var embedded=false
+    var profile:((String)->Void)?=nil
+    @LocalState private var previousValues:[[String:String]]=[]
     @Environment(\.dismiss) private var dismiss
     @LocalState private var screen:FinancePage?
     @LocalState private var stack:[FinancePage]=[]
@@ -47,6 +59,8 @@ private struct FinanceDesk:View {
     @LocalState private var pending:FinanceCommand?
     @LocalState private var input:FinanceInput?
     @LocalState private var preview:PersonDocument?
+    @LocalState private var letter:FinancePage?
+    @LocalState private var templateSaved=false
     private var revision:LocalRevision? {latest?.history.current ?? original}
     private var home:FinanceCommand {FinanceCommand(section.rawValue)}
     private func show(_ page:FinancePage){
@@ -56,7 +70,8 @@ private struct FinanceDesk:View {
     private func select(_ command:FinanceCommand,detail:String=""){
         if ["write","delete","repeat"].contains(command.mode) || (command.op=="csvExport" && screen?.warnings.isEmpty==false) {
             pending=command
-            context=([month,screen?.title,detail,screen?.info,screen?.warnings.first].compactMap{$0}.filter{!$0.isEmpty}).joined(separator:"\n")
+            let summary=screen?.fields.compactMap{f in values[f.key].flatMap{$0.isEmpty ? nil:f.title+"  "+$0}}.prefix(10).joined(separator:"\n")
+            context=([month,screen?.title,detail,screen?.info,screen?.warnings.first,section.hasLedger ? summary:nil].compactMap{$0}.filter{!$0.isEmpty}).joined(separator:"\n")
             asking=true
         }else{start(command)}
     }
@@ -66,28 +81,47 @@ private struct FinanceDesk:View {
         Task {
             defer{busy=false}
             do {
-                if ["pick","recover"].contains(command.mode){
-                    let csv=command.mode=="recover"
-                    let panel=NSOpenPanel()
-                    panel.allowedContentTypes=csv ? [.commaSeparatedText]:[UTType(filenameExtension:"xlsx") ?? .spreadsheet]
-                    panel.allowsMultipleSelection=csv;panel.canChooseDirectories=false
-                    guard panel.runModal() == .OK else{return}
-                    let urls=panel.urls
-                    input=try await letterTask{try FinanceInput(urls,csv:csv)}
-                }
                 try await perform(command)
             }catch{self.error=error.localizedDescription}
         }
     }
     private func perform(_ command:FinanceCommand)async throws{
-        let call=FinanceCall(revision:revision,month:month,page:section.rawValue,command:command,fields:reviewed.merging(values){_,new in new},input:input)
+        if ["pick","recover"].contains(command.mode){
+            let csv=command.mode=="recover"
+            let panel=NSOpenPanel()
+            panel.allowedContentTypes=csv ? [.commaSeparatedText]:[UTType(filenameExtension:"xlsx") ?? .spreadsheet]
+            panel.allowsMultipleSelection=csv;panel.canChooseDirectories=false
+            guard panel.runModal() == .OK else{if accountTool=="importAccounts"{dismiss()};return}
+            let urls=panel.urls
+            input=try await letterTask{try FinanceInput(urls,csv:csv)}
+        }
+        var fields=reviewed.merging(values){_,new in new}
+        if section == .audit && screen==nil && !initialCategory.isEmpty{fields["category"]=initialCategory}
+        if command.op=="exportAccounts",let screen{
+            let indices=accountTool=="exportAccounts" ? try screen.accountIndices(accountNames):visible(screen)
+            guard !indices.isEmpty else{throw StoreProblem("لا توجد حسابات مطابقة للتصدير.")}
+            fields["visibleRows"]=String(decoding:try JSONEncoder().encode(indices),as:UTF8.self)
+        }
+        let call=FinanceCall(revision:revision,month:month,page:section.rawValue,command:command,fields:fields,input:input)
         let result=try await letterTask{try call.run()}
         let page=result.page
         if let session=result.session{
             latest=session;notice=page.title
-            stack=[];input=nil;screen=nil;values=[:];reviewed=[:]
+            if embedded && section == .tax{return}
+            stack=[];previousValues=[];input=nil;screen=nil;values=[:];reviewed=[:]
+            if section == .accounts,!accountTool.isEmpty {dismiss();return}
+            if section == .bank,initialCommand != nil{
+                guard !page.marker.isEmpty,initialCommand?.op != "bankSettings" else{dismiss();return}
+                try await perform(FinanceCommand("bankOpen",id:page.marker))
+                return
+            }
             try await perform(home)
-            if ["refundSave","refundAdd","refundUpdate","refundDrop","refundRecover"].contains(command.op){
+            if !page.marker.isEmpty && (section == .bank || section == .trust){
+                try await perform(FinanceCommand(section == .bank ? "bankOpen":"trustPerson",id:page.marker))
+            }
+            if section == .refunds && !page.marker.isEmpty{
+                try await perform(FinanceCommand("refundOpen",id:page.marker))
+            }else if ["refundSave","refundAdd","refundUpdate","refundDrop","refundRecover"].contains(command.op){
                 try await perform(FinanceCommand("refundOpen",id:"draft"))
             }
         }else if let data=result.data{
@@ -95,7 +129,9 @@ private struct FinanceDesk:View {
                 var output=WindowsReport.Result()
                 output.landscape=page.landscape;output.excel=result.excel
                 if page.file=="html"{output.html=String(data:data,encoding:.utf8)}else{output.pdf=data}
-                preview=try await WindowsReport(kind:"finance",month:month,revision:revision).document(output,title:page.title)
+                let document=try await WindowsReport(kind:"finance",month:month,revision:revision).document(output,title:page.title)
+                letter=page.letterKind == nil ? nil:page
+                preview=document
                 if command.op=="book",command.key=="pdf",let first=values.keys.first(where:{$0.hasSuffix("first")}){
                     let prefix=String(first.dropLast(5))
                     reviewed=reviewed.filter{!$0.key.hasPrefix(prefix)}.merging(values){_,v in v}
@@ -121,8 +157,21 @@ private struct FinanceDesk:View {
                 show(page);values=csvHeader;notice="طُبّق التعديل على المعاينة. احفظ الدفعة لتثبيته."
                 return
             }
-            if let screen,command.op != section.rawValue,!(command.op=="book" && screen.title==page.title){stack.append(screen)}
+            if command.op==section.rawValue { input=nil }
+            if let screen,command.op != section.rawValue,accountTool != "importAccounts",!(command.op=="book" && screen.title==page.title){stack.append(screen);if section.hasLedger{previousValues.append(values)}}
             show(page)
+            if command.op=="accounts",!accountTool.isEmpty {
+                if accountTool=="print" {
+                    let indices=try page.accountIndices(accountNames)
+                    var output=WindowsReport.Result()
+                    output.html=page.printHTML(month:month,indices:indices,query:accountQuery)
+                    output.landscape=true
+                    preview=try await WindowsReport(kind:"finance",month:month,revision:revision).document(output,title:page.title)
+                } else if let action=page.actions.first(where:{$0.op==accountTool}) {
+                    try await perform(action)
+                    if accountTool=="exportAccounts"{dismiss()}
+                } else {throw StoreProblem("تعذّر فتح الإجراء المطلوب.")}
+            }
         }
     }
     @ViewBuilder private func buttons(_ actions:[FinanceCommand],detail:String="")->some View{
@@ -147,13 +196,18 @@ private struct FinanceDesk:View {
             }
         }
     }
-    private func content(_ page:FinancePage)->some View{
-        let matches=page.rows.indices.filter{i in
+    private func visible(_ page:FinancePage)->[Int]{
+        page.rows.indices.filter{i in
             let r=page.rows[i]
             return query.isEmpty || (r.title+" "+r.detail+" "+r.value).localizedStandardContains(query)
         }
+    }
+    private func content(_ page:FinancePage)->some View{
+        let matches=visible(page)
         return VStack(alignment:.leading,spacing:10){
-            if !page.info.isEmpty {Text(page.info).font(.headline).textSelection(.enabled)}
+            if section == .accounts && page.actions.contains(where:{$0.op=="exportAccounts"}) && !query.isEmpty{
+                Text("نتائج البحث · "+String(matches.count)+" من "+String(page.rows.count)+"   ·   تصدير Excel يشمل النتائج الظاهرة فقط").font(.callout).foregroundStyle(.secondary)
+            }else if !page.info.isEmpty {Text(page.info).font(.headline).textSelection(.enabled)}
             if !page.actions.isEmpty {
                 ScrollView(.horizontal){HStack{buttons(page.actions)}.padding(3)}.fixedSize(horizontal:false,vertical:true)
             }
@@ -180,7 +234,7 @@ private struct FinanceDesk:View {
             ScrollView{
                 LazyVStack(alignment:.leading,spacing:12){
                     ForEach(page.warnings.indices,id:\.self){i in
-                        Label(page.warnings[i],systemImage:"exclamationmark.triangle.fill").foregroundStyle(.orange).textSelection(.enabled)
+                        Label(page.warnings[i],systemImage:"exclamationmark.triangle.fill").foregroundStyle(Color.reviewWarning).textSelection(.enabled)
                     }
                     ForEach(page.fields,id:\.key){field($0)}
                     if !page.fields.isEmpty{Divider()}
@@ -194,6 +248,17 @@ private struct FinanceDesk:View {
                             Spacer()
                             Text(row.value).monospacedDigit().textSelection(.enabled).layoutPriority(1)
                             buttons(row.commands,detail:row.title+" "+row.value)
+                        }.contextMenu{
+                            if section == .accounts,row.value.uppercased().hasPrefix("IQ"){
+                                Button("نسخ الآيبان"){
+                                    NSPasteboard.general.clearContents()
+                                    NSPasteboard.general.setString(row.value,forType:.string)
+                                }
+                            }
+                            Button("نسخ الصف"){
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString([row.title,row.detail,row.value].joined(separator:"\t"),forType:.string)
+                            }
                         }
                         Divider()
                     }
@@ -201,7 +266,7 @@ private struct FinanceDesk:View {
                         Text(query.isEmpty ? "لا توجد سجلات بعد":"لا توجد نتائج").foregroundStyle(.secondary).padding()
                     }
                 }.padding(6)
-            }.id(page.title)
+            }.workspaceBounds().id(page.title)
         }
     }
     var body:some View{
@@ -210,32 +275,81 @@ private struct FinanceDesk:View {
                 if !stack.isEmpty{
                     Button("رجوع"){
                         let editing=values.keys.contains{$0.hasPrefix("edit")}
-                        if let previous=stack.popLast(){show(previous)}
+                        if let previous=stack.popLast(){show(previous);if let fields=previousValues.popLast(){values=fields}}
                         if editing{values=csvHeader}
                         if section == .csv && stack.isEmpty{reviewed=[:];csvHeader=[:]}
                         if stack.isEmpty{input=nil}
                     }
                 }
-                Text(screen?.title ?? section.title).font(.title2.bold())
+                if embedded && section == .tax && stack.isEmpty{
+                    Label("سجل عقد الإطعام",systemImage:"percent").font(.headline).foregroundStyle(.purple)
+                }else{Text(screen?.title ?? section.title).font(.title2.bold())}
                 if !month.isEmpty{Text(month).foregroundStyle(.secondary)}
                 Spacer()
                 if busy{ProgressView().controlSize(.small)}
-                Button("إغلاق"){dismiss()}.keyboardShortcut(.cancelAction)
+                if !embedded{Button("إغلاق"){dismiss()}.keyboardShortcut(.cancelAction)}
             }
             Divider()
-            if !notice.isEmpty{Label(notice,systemImage:"checkmark.circle.fill").foregroundStyle(.green)}
-            if !error.isEmpty{Text(error).foregroundStyle(.red).textSelection(.enabled)}
-            if let screen{content(screen)}
-            else if !busy{Button("إعادة المحاولة"){start(home)}}
-            Spacer(minLength:0)
+            if !notice.isEmpty || !error.isEmpty {
+                FittingScrollPanel(limit:70) {
+                    if !notice.isEmpty{Label(notice,systemImage:"checkmark.circle.fill").foregroundStyle(.green)}
+                    if !error.isEmpty{Text(error).foregroundStyle(.red).textSelection(.enabled)}
+                }
+            }
+            if let screen{
+                if !accountTool.isEmpty && screen.actions.contains(where:{$0.op=="importAccounts"}) {
+                    if !busy && !error.isEmpty { Button("إعادة المحاولة"){start(home)} }
+                    Spacer()
+                }else if section == .tax{
+                    MobileTaxPanel(page:screen,values:$values){select($0)}
+                }else if section.hasLedger{
+                    LedgerPanel(section:section,page:screen,values:$values,query:$query,profile:profile,perform:{cmd,detail in select(cmd,detail:detail)},printRows:{indices in
+                        busy=true;error=""
+                        Task {
+                            defer{busy=false}
+                            do{
+                                var output=WindowsReport.Result()
+                                output.html=screen.printHTML(month:month,indices:indices,query:query)
+                                output.landscape=true
+                                preview=try await WindowsReport(kind:"finance",month:month,revision:revision).document(output,title:screen.title)
+                            }catch{self.error=error.localizedDescription}
+                        }
+                    }).id(screen.title+String(stack.count))
+                }else{content(screen)}
+            }
+            else {
+                if !busy{Button("إعادة المحاولة"){start(initialCommand ?? home)}}
+                Spacer(minLength:0)
+            }
         }
-        .padding(20).frame(minWidth:720,idealWidth:890,minHeight:460,idealHeight:615)
+        .padding(20).frame(minWidth:embedded ? 0:720,idealWidth:section == .tax ? 980:890,minHeight:embedded ? 0:460,idealHeight:615)
         .disabled(busy).interactiveDismissDisabled(busy)
-        .onAppear{if screen==nil{start(home)}}
-        .sheet(item:$preview){PersonPreview(item:$0)}
+        .onAppear{if screen==nil{start(initialCommand ?? home)}}
+        .sheet(item:$preview,onDismiss:{
+            letter=nil
+            if accountTool=="print" || templateSaved {dismiss()}
+        }){item in
+            if let letter,let kind=letter.letterKind {
+                TransferLetterPreview(item:item,kind:kind,templateID:letter.letterId,month:month,revision:revision){session in
+                    latest=session
+                    templateSaved=true
+                }
+            }else{PersonPreview(item:item)}
+        }
         .alert(pending?.title ?? "تأكيد",isPresented:$asking){
             Button("إلغاء",role:.cancel){}
             Button(pending?.title ?? "تأكيد",role:pending?.mode=="delete" ? .destructive:nil){if let pending{start(pending)}}
         }message:{Text(context)}
+    }
+}
+
+extension FinancePage {
+    // Excel expects positions in the engine's sorted directory, not snapshot row IDs.
+    func accountIndices(_ names:Set<String>)throws->[Int] {
+        let selected=rows.indices.filter{names.contains(rows[$0].title)}
+        guard !names.isEmpty,selected.count==names.count,Set(selected.map{rows[$0].title})==names else{
+            throw StoreProblem("تغيّر دليل الحسابات. أعد فتحه قبل التصدير أو الطباعة.")
+        }
+        return selected
     }
 }

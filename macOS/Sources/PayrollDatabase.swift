@@ -7,7 +7,7 @@ import Darwin
 struct StoreProblem: LocalizedError {
     let errorDescription: String?
     init(_ message:String) { errorDescription = message }
-    static let damaged = StoreProblem("تعذّر التحقق من البيانات المحلية. يمكنك الرجوع إلى النسخة السابقة أو استيراد نسخة سليمة.")
+    static let damaged = StoreProblem("تعذّر التحقق من البيانات المحلية. استورد نسخة سليمة.")
     static let database = StoreProblem("تعذّر إكمال عملية قاعدة البيانات. تحقق من مساحة التخزين وصلاحيات المجلد.")
     static let busy = StoreProblem("قاعدة البيانات قيد الاستخدام. حاول مجدداً بعد انتهاء العملية.")
 }
@@ -36,6 +36,7 @@ private final class SQL {
             switch sqlite3_step(stmt.handle) {
             case SQLITE_ROW: try visit(stmt)
             case SQLITE_DONE: return
+            case SQLITE_INTERRUPT: try Task.checkCancellation();throw StoreProblem.database
             default: throw StoreProblem.database
             }
         }
@@ -90,7 +91,7 @@ enum PayrollDatabase {
             PRAGMA synchronous=FULL;
             PRAGMA journal_mode=DELETE;
             BEGIN IMMEDIATE;
-            PRAGMA user_version=3;
+            PRAGMA user_version=4;
             CREATE TABLE metadata(payload BLOB NOT NULL);
             CREATE TABLE records(id INTEGER PRIMARY KEY, kind INTEGER NOT NULL, month TEXT NOT NULL,
                 name TEXT NOT NULL, rank TEXT NOT NULL, place TEXT NOT NULL, note TEXT NOT NULL, amount REAL, search TEXT NOT NULL);
@@ -187,25 +188,28 @@ enum PayrollDatabase {
             }
             // One streaming pass over the existing index. Do not decode salary
             // workbooks, PDF reports or employee details for home-screen totals.
-            if header.stats==nil || header.agencies==nil {
+            if version < 4 || header.stats==nil || header.agencies==nil {
                 var stats=[PayrollSnapshot.Kind:[String:MonthStats]]()
                 var agencies=[String:Int](),places=Set<String>(),count=0
                 var lastMonth="",lastKind:PayrollSnapshot.Kind = .salary
-                var n=0,missing=0,total=Decimal.zero
+                var n=0,missing=0,inactive=0,total=Decimal.zero
                 func flush(){
                     guard n>0 else{return}
-                    stats[lastKind,default:[:]][lastMonth]=MonthStats(count:n,missing:missing,total:total)
+                    stats[lastKind,default:[:]][lastMonth]=MonthStats(count:n-inactive,missing:missing,total:total,inactive:inactive)
                     if lastKind == .deduction {agencies[lastMonth]=places.count}
                     places.removeAll(keepingCapacity:true)
-                    n=0;missing=0;total=0
+                    n=0;missing=0;inactive=0;total=0
                 }
-                try sql.read("SELECT kind,month,amount,place FROM records ORDER BY kind,month,id"){row in
+                try sql.read("SELECT kind,month,amount,place,note FROM records ORDER BY kind,month,id"){row in
                     let kind:PayrollSnapshot.Kind=sqlite3_column_int(row.handle,0)==0 ? .salary:.deduction
                     let month=try row.text(1)
                     if kind != lastKind || month != lastMonth {flush();lastKind=kind;lastMonth=month}
                     n+=1;count+=1
-                    if sqlite3_column_type(row.handle,2)==SQLITE_NULL {missing+=1}
-                    else {total+=Decimal(sqlite3_column_double(row.handle,2))}
+                    if sqlite3_column_type(row.handle,2)==SQLITE_NULL {
+                        if kind == .deduction,MonthStats.isInactive(try row.text(4)) {inactive+=1;return}
+                        missing+=1
+                    }
+                    else {total+=MonthStats.decimal(sqlite3_column_double(row.handle,2))}
                     if kind == .deduction {places.insert(try row.text(3))}
                 }
                 flush()
@@ -216,7 +220,7 @@ enum PayrollDatabase {
                 try update.finish()
             }
             try Task.checkCancellation()
-            try sql.run("PRAGMA user_version=3; COMMIT")
+            try sql.run("PRAGMA user_version=4; COMMIT")
         }catch{try? sql.run("ROLLBACK");throw error}
     }
 
@@ -224,24 +228,38 @@ enum PayrollDatabase {
         let sql=try SQL(url,create:false)
         let header=try metadata(sql,digest:digest)
         guard let stats=header.stats,let agencies=header.agencies,
-              stats.values.flatMap({$0.values}).reduce(0,{$0+$1.count})==header.rows else {throw StoreProblem.damaged}
+              stats.values.flatMap({$0.values}).reduce(0,{$0+$1.storedCount})==header.rows else {throw StoreProblem.damaged}
         var extra=MacLibrary()
         extra.warnings=header.warnings
         extra.agencyCounts=agencies
         var result=PayrollSnapshot(months:header.months,records:[:],extra:extra,stats:stats)
-        result.fetchRows={kind,month in
+        result.fetchRows={kind,month,term,rank in
             guard let expected=stats[kind]?[month] else{return []}
             let source=try SQL(url,create:false)
             var rows=[PayrollSnapshot.Row]()
-            rows.reserveCapacity(expected.count)
-            try source.read("SELECT id,name,rank,place,note,amount,search FROM records WHERE kind=? AND month=? ORDER BY id",bind:{stmt in
+            // Filter normalized keys inside SQLite before materializing Swift rows.
+            if term.isEmpty && rank==nil{rows.reserveCapacity(expected.storedCount)}
+            var scanned=0
+            var rankMatches=[String:Bool]()
+            let predicate=term.isEmpty ? "":" AND instr(search,?)>0"
+            sqlite3_progress_handler(source.db,2000,{_ in Task.isCancelled ? 1:0},nil)
+            try source.read("SELECT id,name,rank,place,note,amount,search FROM records WHERE kind=? AND month=?"+predicate+" ORDER BY id",bind:{stmt in
                 guard sqlite3_bind_int(stmt.handle,1,kind == .salary ? 0:1)==SQLITE_OK else{throw StoreProblem.database}
                 try stmt.put(2,month)
+                if !term.isEmpty{try stmt.put(3,term)}
             }) {row in
+                scanned+=1
+                let rawRank=try row.text(2)
+                if let rank {
+                    // Test the rank before decoding the rest of a nonmatching record.
+                    let matches=rankMatches[rawRank] ?? (rawRank.trimmingCharacters(in:.whitespacesAndNewlines)==rank)
+                    if rankMatches.count<128 {rankMatches[rawRank]=matches}
+                    guard matches else{return}
+                }
                 let amount=sqlite3_column_type(row.handle,5)==SQLITE_NULL ? nil:sqlite3_column_double(row.handle,5)
-                rows.append(try PayrollSnapshot.Row(id:Int(sqlite3_column_int64(row.handle,0)),name:row.text(1),rank:row.text(2),place:row.text(3),note:row.text(4),amount:amount,search:row.text(6)))
+                rows.append(try PayrollSnapshot.Row(id:Int(sqlite3_column_int64(row.handle,0)),name:row.text(1),rank:rawRank,place:row.text(3),note:row.text(4),amount:amount,search:row.text(6)))
             }
-            guard rows.count==expected.count else{throw StoreProblem.damaged}
+            guard !term.isEmpty || scanned==expected.storedCount else{throw StoreProblem.damaged}
             return rows
         }
         result.fetchContractPeriods={
@@ -287,6 +305,7 @@ struct LocalRevision: Codable, Sendable, Identifiable, Equatable {
 
 struct LocalHistory: Codable, Sendable, Equatable {
     var current:LocalRevision?
+    // Decoded only to migrate older installations after verifying their current archive.
     var previous:LocalRevision?
 }
 
@@ -304,7 +323,7 @@ struct PayrollStore: Sendable {
     }
     private var pointer:URL { root.appendingPathComponent("current.json") }
     private func folder(_ id:UUID) -> URL { root.appendingPathComponent(id.uuidString,isDirectory:true) }
-    private func archive(_ id:UUID) -> URL { folder(id).appendingPathComponent("backup.zip") }
+    func archive(_ id:UUID) -> URL { folder(id).appendingPathComponent("backup.zip") }
     private func database(_ id:UUID) -> URL { folder(id).appendingPathComponent("records.sqlite") }
     private var fm:FileManager { .default }
 
@@ -316,16 +335,52 @@ struct PayrollStore: Sendable {
         guard flock(fd,LOCK_EX|LOCK_NB) == 0 else { throw StoreProblem.busy }
         defer { flock(fd,LOCK_UN) }
         try Task.checkCancellation()
-        // Discard only interrupted staging areas. Never delete a published revision.
-        let saved = try history()
-        if let folders = try? fm.contentsOfDirectory(at:root,includingPropertiesForKeys:nil) {
-            for dir in folders {
-                guard let id = UUID(uuidString:dir.lastPathComponent), id != saved.current?.id,
-                      id != saved.previous?.id, fm.fileExists(atPath:dir.appendingPathComponent(".staging").path) else { continue }
-                try? fm.removeItem(at:dir)
-            }
+        // A crash can leave staging or retired folders. Never delete a referenced revision.
+        let folders=try fm.contentsOfDirectory(at:root,includingPropertiesForKeys:nil)
+        let saved=try verifiedPointer(folders)
+        for dir in folders {
+            guard let id=UUID(uuidString:dir.lastPathComponent),
+                  id != saved.current?.id, id != saved.previous?.id else {continue}
+            let draft=fm.fileExists(atPath:dir.appendingPathComponent(".staging").path)
+            let retired=fm.fileExists(atPath:dir.appendingPathComponent(".retired").path)
+            if draft || (saved.current != nil && retired) {try? fm.removeItem(at:dir)}
         }
         return try body()
+    }
+    // Only metadata is redundant. Never select a draft, a retired revision or
+    // the newest of several candidates. Caller holds the library lock.
+    private func receipt(_ id:UUID)->URL {folder(id).appendingPathComponent("revision.json")}
+    private func verifiedPointer(_ folders:[URL])throws->LocalHistory {
+        let missing = !fm.fileExists(atPath:pointer.path)
+        if !missing {
+            do {return try history()} catch is StoreProblem {}
+        }
+        let published=folders.filter {
+            UUID(uuidString:$0.lastPathComponent) != nil &&
+            !fm.fileExists(atPath:$0.appendingPathComponent(".staging").path)
+        }
+        if missing && published.isEmpty {return LocalHistory()}
+        let candidates=published.filter { !fm.fileExists(atPath:$0.appendingPathComponent(".retired").path) }
+        guard candidates.count==1,let dir=candidates.first,
+              let id=UUID(uuidString:dir.lastPathComponent),
+              try dir.resourceValues(forKeys:[.isSymbolicLinkKey]).isSymbolicLink==false,
+              let metadata=try? receipt(id).resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey]),
+              metadata.isRegularFile==true,metadata.isSymbolicLink==false,
+              let length=metadata.fileSize,length<=65536,
+              let data=try? Data(contentsOf:receipt(id)),
+              let revision=try? JSONDecoder().decode(LocalRevision.self,from:data),revision.id==id,
+              revision.bytes>0,let info=try? archive(id).resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey]),
+              info.isRegularFile==true,info.isSymbolicLink==false,info.fileSize.map(Int64.init)==revision.bytes,
+              try Self.digest(archive(id))==revision.digest else {throw StoreProblem.damaged}
+        let restored=LocalHistory(current:revision)
+        try commit(restored)
+        return restored
+    }
+    private func saveReceipt(_ revision:LocalRevision)throws {
+        let data=try JSONEncoder().encode(revision)
+        let url=receipt(revision.id)
+        if let prior=try? Data(contentsOf:url),let saved=try? JSONDecoder().decode(LocalRevision.self,from:prior),saved==revision {return}
+        try data.write(to:url,options:.atomic)
     }
     func history() throws -> LocalHistory {
         guard fm.fileExists(atPath:pointer.path) else { return LocalHistory() }
@@ -359,8 +414,55 @@ struct PayrollStore: Sendable {
     }
 
     // لا نبدّل المؤشر إلا بعد نجاح الفحص وإغلاق معاملة SQLite.
+    // Index a downloaded ZIP in a private directory. No lock on the user's
+    // open library is held during decompression, verification or SQL writes.
+    final class Incoming:Sendable {
+        fileprivate let directory:URL
+        fileprivate let revision:LocalRevision
+        init(file:URL,name:String,digest:String)throws{
+            let root=FileManager.default.temporaryDirectory.appendingPathComponent("Mahasibi-restore-"+UUID().uuidString,isDirectory:true)
+            let staging=PayrollStore(root:root)
+            do{
+                let session=try staging.install(file,name:name,expected:nil)
+                guard let current=session.history.current,current.digest==digest else{throw StoreProblem.damaged}
+                try Task.checkCancellation()
+                directory=root;revision=current
+            }catch{
+                try? FileManager.default.removeItem(at:root)
+                throw error
+            }
+        }
+        deinit{try? FileManager.default.removeItem(at:directory)}
+    }
+
+    func accept(_ incoming:Incoming,expected:UUID?)throws->LocalSession{
+        try locked{
+            let old=try history()
+            guard old.current?.id==expected else{throw StoreProblem("تغيّرت البيانات أثناء التنزيل. احتفظنا بالتعديلات المحلية.")}
+            let revision=incoming.revision
+            if let current=old.current,current.digest==revision.digest,
+               let session=try? load(current,history:old){return try migrate(session)}
+            let staged=PayrollStore(root:incoming.directory).folder(revision.id)
+            let destination=folder(revision.id)
+            try Data().write(to:staged.appendingPathComponent(".staging"))
+            try fm.moveItem(at:staged,to:destination)
+            var published=false
+            defer{if !published{try? fm.removeItem(at:destination)}}
+            // Rebind lazy queries and document references to the final paths.
+            let snapshot=try PayrollDatabase.read(database(revision.id),archive:archive(revision.id),digest:revision.digest)
+            let next=LocalHistory(current:revision)
+            try publish(next,replacing:old)
+            published=true
+            try? fm.removeItem(at:destination.appendingPathComponent(".staging"))
+            return LocalSession(snapshot:snapshot,history:next)
+        }
+    }
+
+    static let writing=Notification.Name("Mahasibi.storeWriting")
     func install(_ source:URL,name:String,expected:UUID?) throws -> LocalSession {
         try locked {
+            NotificationCenter.default.post(name:Self.writing,object:root,userInfo:["active":true])
+            defer{NotificationCenter.default.post(name:Self.writing,object:root,userInfo:["active":false])}
             let old = try history()
             guard old.current?.id == expected else { throw StoreProblem.busy }
             let access = source.startAccessingSecurityScopedResource()
@@ -378,18 +480,17 @@ struct PayrollStore: Sendable {
             let digest = try Self.digest(source,copyTo:zip)
             guard try zip.resourceValues(forKeys:[.fileSizeKey]).fileSize == size else { throw BackupError.notBackup }
             if let current = old.current, current.digest == digest,
-               let session = try? load(current,history:old) { return session }
+               let session = try? load(current,history:old) { return try migrate(session) }
             let snapshot = try PayrollSnapshot.open(zip)
             try PayrollDatabase.write(snapshot,to:db,digest:digest)
             let format = try BackupFormat.readVersion(zip)
             let revision = LocalRevision(id:id,name:name,imported:Date(),digest:digest,bytes:Int64(size),version:format,databaseDigest:try Self.digest(db))
-            var previous = old.current
-            if let last = old.current, (try? Self.digest(archive(last.id))) != last.digest { previous = old.previous }
-            let next = LocalHistory(current:revision,previous:previous)
-            try commit(next)
+            guard try Self.digest(zip)==digest else{throw StoreProblem.damaged}
+            try saveReceipt(revision)
+            let next=LocalHistory(current:revision)
+            try publish(next,replacing:old)
             published = true
             try? fm.removeItem(at:marker)
-            if let stale = old.previous,stale.id != previous?.id { try? fm.removeItem(at:folder(stale.id)) }
             return LocalSession(snapshot:snapshot,history:next)
         }
     }
@@ -400,7 +501,7 @@ struct PayrollStore: Sendable {
         if (try? Self.digest(db)) == revision.databaseDigest {
             try Task.checkCancellation()
             let version=try PayrollDatabase.version(db)
-            if version==1 || version==2 {
+            if (1...3).contains(version) {
                 // Keep the published file untouched while SQLite edits the clone.
                 let fresh=folder(revision.id).appendingPathComponent(UUID().uuidString+".sqlite")
                 defer {try? fm.removeItem(at:fresh)}
@@ -415,7 +516,7 @@ struct PayrollStore: Sendable {
                 let snapshot=try PayrollDatabase.read(db,archive:zip,digest:revision.digest)
                 return LocalSession(snapshot:snapshot,history:updated,upgraded:true)
             }
-            guard version==3 else{throw StoreProblem.damaged}
+            guard version==4 else{throw StoreProblem.damaged}
             let snapshot=try PayrollDatabase.read(db,archive:zip,digest:revision.digest)
             return LocalSession(snapshot:snapshot,history:h)
         }
@@ -431,27 +532,51 @@ struct PayrollStore: Sendable {
         try commit(updated)
         return LocalSession(snapshot:snapshot,history:updated,rebuilt:true)
     }
+    private func publish(_ next:LocalHistory,replacing old:LocalHistory)throws{
+        let retired=[old.current,old.previous].compactMap{$0?.id}.filter{$0 != next.current?.id}
+        for id in retired where fm.fileExists(atPath:folder(id).path){
+            try Data().write(to:folder(id).appendingPathComponent(".retired"),options:.atomic)
+        }
+        try commit(next)
+        // The pointer is durable before removal. Any interrupted cleanup retries under the lock.
+        for id in retired{try? fm.removeItem(at:folder(id))}
+    }
+    private func migrate(_ loaded:LocalSession)throws->LocalSession{
+        guard loaded.history.previous != nil else{return loaded}
+        let next=LocalHistory(current:loaded.history.current)
+        try publish(next,replacing:loaded.history)
+        return LocalSession(snapshot:loaded.snapshot,history:next,rebuilt:loaded.rebuilt,upgraded:loaded.upgraded)
+    }
     func resume() throws -> LocalSession? {
         try locked {
             let h = try history()
             guard let revision = h.current else { return nil }
-            return try load(revision,history:h)
+            let result=try migrate(load(revision,history:h))
+            if let current=result.history.current {
+                // Backfill previous installations after verifying the archive.
+                try? saveReceipt(current)
+                for marker in [".staging",".retired"] {
+                    let url=folder(current.id).appendingPathComponent(marker)
+                    if fm.fileExists(atPath:url.path){try? fm.removeItem(at:url)}
+                }
+            }
+            return result
         }
     }
-    func restorePrevious(expected:UUID) throws -> LocalSession {
-        try locked {
-            let h = try history()
-            guard h.current?.id == expected,let other = h.previous else { throw StoreProblem.busy }
-            let next = LocalHistory(current:other,previous:h.current)
-            let result = try load(other,history:next)
-            if !result.rebuilt && !result.upgraded { try commit(next) }
-            return result
+    // Private report copies never leave the sandbox. On APFS copyItem can
+    // clone the immutable file; authenticate that copy before the worker opens it.
+    func reportCopy(_ revision:LocalRevision,to destination:URL)throws{
+        try locked{
+            let h=try history()
+            guard h.current==revision else{throw StoreProblem.busy}
+            try fm.copyItem(at:archive(revision.id),to:destination)
+            guard try Self.digest(destination)==revision.digest else{throw StoreProblem.damaged}
         }
     }
     func export(_ revision:LocalRevision,to destination:URL) throws {
         try locked {
             let h = try history()
-            guard h.current?.id == revision.id || h.previous?.id == revision.id else { throw StoreProblem.busy }
+            guard h.current?.id == revision.id else { throw StoreProblem.busy }
             let access = destination.startAccessingSecurityScopedResource()
             defer { if access { destination.stopAccessingSecurityScopedResource() } }
             guard !destination.resolvingSymlinksInPath().path.hasPrefix(root.resolvingSymlinksInPath().path+"/") else { throw StoreProblem.database }

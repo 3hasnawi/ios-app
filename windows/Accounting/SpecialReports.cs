@@ -17,7 +17,24 @@ public static class StandardReports
         catch (JsonException ex) { throw new InvalidDataException("تعذّر قراءة بنود أحد الرواتب؛ لم يُنشأ الكشف.", ex); }
     }
 
-    /// قائمة الاستقطاعات لجهة: ت، الرتبة، الاسم الكامل، المبلغ، رقم وتاريخ الاضبارة، ثم المجموع.
+    public static bool IsExecutionDirectorate(string agency)
+    {
+        var key = PayrollAnalysis.Normalize(agency);
+        return key.StartsWith("مديريه تنفيذ", StringComparison.Ordinal)
+            || key.StartsWith("مديريه التنفيذ", StringComparison.Ordinal);
+    }
+
+    public static ReportSheet FitAgencyReference(string agency, ReportSheet sheet)
+    {
+        if (IsExecutionDirectorate(agency)) return sheet;
+        return sheet with {
+            Columns = [sheet.Columns[0] with {Width=6}, sheet.Columns[1] with {Width=19},
+                       sheet.Columns[2] with {Width=48}, sheet.Columns[3] with {Width=23}],
+            Rows = sheet.Rows.Select(row => row[..4]).ToArray()
+        };
+    }
+
+    /// قائمة الاستقطاعات لجهة: ت، الرتبة، الاسم الكامل، المبلغ، رقم وتاريخ الاضبارة للمديريات فقط، ثم المجموع.
     /// عمود «جهة التنفيذ» حُذف بطلب المالك لأنه يتكرر بنفس القيمة واسم الجهة في العنوان؛ فيتسع عمود الاسم.
     /// الحالات غير المحتسبة (موقوف/هارب/محكوم) لا تدخل، والرتبة من القيد أو من راتب الشهر.
     public static ReportSheet EntityDeductions(BackupSnapshot source, string month, string entity)
@@ -26,11 +43,11 @@ public static class StandardReports
         if (rows.Length == 0) throw new InvalidDataException("لا توجد قيود محتسبة لهذه الجهة في الشهر المختار.");
         var ranks = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var employee in source.Employees.Where(e => e.Month == month)) ranks.TryAdd(Key(employee.Name), employee.Rank);
-        return new ReportSheet(ReportSheet.HeaderFor(source), $"قائمة الاستقطاعات لـ شهر {ReportSheet.Eastern(month)} - {entity}",
+        return FitAgencyReference(entity, new ReportSheet(ReportSheet.HeaderFor(source), $"قائمة الاستقطاعات لـ شهر {ReportSheet.Eastern(month)} - {entity}",
             [new("ت", 5, ReportColumnKind.Serial), new("الرتبة", 11, ReportColumnKind.Text), new("الاسم الكامل", 34, ReportColumnKind.Text),
              new("المبلغ", 14, ReportColumnKind.Amount), new("رقم وتاريخ الاضبارة", 32, ReportColumnKind.Text)],
             rows.Select((d, i) => new[] { (i + 1).ToString(CultureInfo.InvariantCulture), d.Rank.Length > 0 ? d.Rank : ranks.GetValueOrDefault(Key(d.Name), ""), d.Name, "", d.Note }).ToArray(),
-            rows.Select(d => d.Amount ?? 0m).ToArray(), ForcePortrait: true).Fitted();
+            rows.Select(d => d.Amount ?? 0m).ToArray(), ForcePortrait: true)).Fitted();
     }
 
     /// قائمة بند من بنود الرواتب: ت، الرتبة، الاسم الكامل، المبلغ، محل العمل (بترتيب ملف الرواتب).

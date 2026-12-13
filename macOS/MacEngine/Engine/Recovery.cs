@@ -14,7 +14,29 @@ static partial class MacLetters{
         void Action(string label,string command,string arg="",string mode="")=>page.Actions.Add(new Cmd(label,command,id,arg,mode));
         Page Save(RefundBatch value,bool final=false,bool remove=false){
             store.SaveRefund(value,store.Active,remove:remove,asDraft:!final&&!remove);
-            return Saved(store,dir,remove?"حُذفت الدفعة":final?"حُفظت دفعة الإعادة":"حُفظت المسودة");
+            var saved=Saved(store,dir,remove?"حُذفت الدفعة":final?"حُفظت دفعة الإعادة":"حُفظت المسودة");
+            if(final && !remove)saved.Marker=value.ArchiveId=="draft"?value.Id:value.ArchiveId??value.Id;
+            return saved;
+        }
+        if(op is "refundProfile" or "refundProfileSave"){
+            var source=store.PersonSnapshot(get("person"));
+            var activeDraft=draft??new RefundBatch(Guid.NewGuid().ToString().ToUpperInvariant(),"",day,payer.Name,payer.Iban,[],ArchiveId:"draft");
+            var period=activeDraft.People.FirstOrDefault()?.Month??month;
+            var matches=source.Employees.Where(e=>e.Month==period).ToArray();
+            Check(matches.Length==1,"تعذّر تحديد سجل راتب واحد لهذا المنتسب في شهر الدفعة.");
+            var person=RefundBatch.Employee(matches[0]);
+            Check(A.TransferPreparation.ValidIban(person.Iban),"راجع آيبان المنتسب في رواتب شهر "+period);
+            if(op=="refundProfileSave"){
+                return Save(activeDraft.SetSearchAmount(person,RefundBatch.ParseAmount(get("amount"))));
+            }
+            var prior=activeDraft.People.FirstOrDefault(p=>p.Iban==person.Iban);
+            page.Title=person.Name;
+            page.Info=period+" · "+person.Bank+" · …"+person.Iban[^4..];
+            page.Marker=period;
+            page.Fields.Add(new Field("amount","مبلغ الإعادة بالدينار",prior?.Amount.ToString(CultureInfo.InvariantCulture)??""));
+            if(!A.TransferPreparation.ValidSwift(person.Bic)||!person.Bic.StartsWith(person.Iban.Substring(4,4)+"IQ"))
+                page.Warnings.Add("راجع عمود الرفرنس في الرواتب قبل إصدار ملفات المصرف.");
+            return page;
         }
         if(op=="refunds"){
             if(draft==null){
@@ -33,18 +55,19 @@ static partial class MacLetters{
             Action("استرجاع كمسودة","refundRecover","","write");return page;
         }
         var batch=id==""?new RefundBatch(Guid.NewGuid().ToString().ToUpperInvariant(),"",day,payer.Name,payer.Iban,[],ArchiveId:"draft"):batches.Single(b=>b.ArchiveId==id);
-        bool edit=batch.ArchiveId=="draft";
+        bool draftMode=batch.ArchiveId=="draft";
+        bool edit=draftMode || op is "refundEdit" or "refundUpdate" or "refundMeta" or "refundSave";
         if(op=="refundRemove")return Save(batch,remove:true);
         if(op is "refundNew" or "refundMeta" or "refundSave"){
             Check(edit&&(id!=""||draft==null));
             if(op=="refundSave"){
                 Check(DateOnly.TryParseExact(get("date"),"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var date),"اكتب التاريخ بصيغة yyyy-MM-dd.");
-                return Save(batch with{Source=get("source"),Date=date,Payer=get("payer"),Account=A.TransferPreparation.NormalizeAccount(get("account"))});
+                return Save(batch with{Source=get("source"),Date=date,Payer=get("payer"),Account=A.TransferPreparation.NormalizeAccount(get("account"))},final:!draftMode);
             }
             page.Fields.Add(new Field("source","مصدر الإعادة",batch.Source));
             page.Fields.Add(new Field("date","تاريخ الإعادة",batch.Date.ToString("yyyy-MM-dd")));
             page.Fields.Add(new Field("payer","الدافع",batch.Payer));page.Fields.Add(new Field("account","آيبان الدافع",batch.Account));
-            Action("حفظ المسودة","refundSave","","write");return page;
+            Action(draftMode?"حفظ المسودة":"حفظ تعديلات الدفعة","refundSave","","write");return page;
         }
         if(edit){
             if(op=="refundFinal")return Save(batch,true);
@@ -74,15 +97,16 @@ static partial class MacLetters{
                         info["bank"]=get("bank");info["payrollBIC"]=new JsonObject{["value"]=new JsonObject{["_0"]=bic}};
                     }
                     batch.People[index]=person with{Amount=RefundBatch.ParseAmount(get("amount")),Bank=get("bank"),Bic=bic,BicState="value",Original=row};
-                    return Save(batch);
+                    return Save(batch,final:!draftMode);
                 }
                 page.Title=person.Name;page.Info=person.Iban;
                 page.Fields.Add(new Field("amount","المبلغ",person.Amount.ToString()));page.Fields.Add(new Field("bank","المصرف",person.Bank));page.Fields.Add(new Field("bic","SWIFT",person.Bic));
                 Action("تحديث","refundUpdate",key,"write");return page;
             }
             Action("بيانات المسودة","refundMeta");Action("إضافة منتسب","refundFind");
-            if(batch.People.Count>0)Action("تثبيت الدفعة","refundFinal","","write");
+            if(batch.People.Count>0)Action("حفظ وفتح ملفات الدفعة","refundFinal","","write");
         }
+        if(!draftMode)Action("تعديل الدفعة","refundMeta");
         page.Info=batch.Source+" · "+batch.Payer+" · "+batch.Account+" · "+Money(batch.People.Sum(p=>(decimal)p.Amount));
         if(batch.People.Count>0){
             if(op=="refundList"){
@@ -93,19 +117,34 @@ static partial class MacLetters{
             Action("الكشف","refundList");
             List<RefundBank> groups;
             try{groups=batch.Groups();}catch(InvalidDataException ex){page.Warnings.Add(ex.Message);groups=[];}
+            if(op=="refundBundle"){
+                Check(groups.Count>0,"راجع مصارف الدفعة قبل التصدير.");
+                var files=new Dictionary<string,byte[]>();
+                var sheet=batch.ListSheet(batch.Payer);
+                files.Add("قائمة منتسبي إعادة المبالغ.xlsx",A.XlsxReport.Generate(sheet));
+                files.Add("قائمة منتسبي إعادة المبالغ.pdf",A.ReportPdf.Generate([sheet],Fonts(),DateTime.Now));
+                foreach(var bank in groups)files.Add("إعادة مبالغ - "+bank.Code+".csv",batch.Csv(bank,day));
+                foreach(var recipients in groups.GroupBy(g=>g.Code=="RAFB")){
+                    var code=recipients.Key?"rafidain_group":"other_banks_group";
+                    var title="كتاب إعادة مبالغ - "+(recipients.Key?"الرافدين":"الرشيد والمصارف الأخرى")+".pdf";
+                    files.Add(title,batch.Letter(recipients.ToList(),batch.LetterStyle(recipients.Key,Builtin(s,code).Style()),DocumentFonts()));
+                }
+                return BundlePage(dir,"إعادة مبالغ "+batch.Date.ToString("yyyy-MM-dd"),files);
+            }
+            if(groups.Count>0)Action("تصدير جميع الملفات","refundBundle");
             foreach(var g in groups){
                 if(op=="refundCsv"&&key==g.Code)return FilePage(dir,"إعادة "+g.Code,"csv",batch.Csv(g,day));
                 page.Rows.Add(new Item(g.Name,g.Bic,Money(g.Total),new Cmd("CSV","refundCsv",id,g.Code)));
             }
             foreach(var set in groups.GroupBy(g=>g.Code=="RAFB")){
                 string name=set.Key?"الرافدين":"المصارف الأخرى",code=set.Key?"rafidain_group":"other_banks_group";
-                if(op=="refundLetter"&&key==code)return FilePage(dir,"إعادة "+name,"pdf",batch.Letter(set.ToList(),batch.LetterStyle(set.Key,Builtin(s,code).Style()),DocumentFonts()));
+                if(op=="refundLetter"&&key==code)return LetterFile(dir,"إعادة "+name,batch.Letter(set.ToList(),batch.LetterStyle(set.Key,Builtin(s,code).Style()),DocumentFonts()),code);
                 page.Rows.Add(new Item("كتاب "+name,"",Money(set.Sum(g=>(decimal)g.Total)),new Cmd("معاينة","refundLetter",id,code)));
             }
         }
         for(int i=0;i<batch.People.Count;i++){
             var p=batch.People[i];
-            page.Rows.Add(new Item(p.Name,p.Month+" · "+p.Iban+" · "+p.Bic,Money(p.Amount),edit?[new Cmd("تعديل","refundEdit",id,i.ToString()),new Cmd("إزالة","refundDrop",id,i.ToString(),"delete")]:[]));
+            page.Rows.Add(new Item(p.Name,p.Month+" · "+p.Iban+" · "+p.Bic,Money(p.Amount),draftMode?[new Cmd("تعديل","refundEdit",id,i.ToString()),new Cmd("إزالة","refundDrop",id,i.ToString(),"delete")]:[new Cmd("تعديل","refundEdit",id,i.ToString())]));
         }
         return page;
     }

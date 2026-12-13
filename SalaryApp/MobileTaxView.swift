@@ -152,14 +152,14 @@ struct MobileTaxView: View {
         let values = chosen.map(\.amounts) + [totals]
         let months = chosen.map { SalaryTrust.monthLabel($0.period) } + [tr("مجموع الفترة","Period total")]
         let labels = [tr("ت","No."),tr("الشهر","Month")] + headers
-        let columns = labels.enumerated().map { ReportSheet.Column(title:$0.element,width:$0.offset == 0 ? 5 : 20,kind:.text) }
+        let columns = labels.enumerated().map { ReportSheet.Column(title:$0.element,width:$0.offset == 0 ? max(6, Double(String(chosen.count).count) * 1.6 + 3) : 20,kind:.text) }
         let lines = values.indices.map { i in [i < chosen.count ? String(i+1) : "", months[i]] + values[i].map(formatted) }
         let header = UserDefaults.standard.string(forKey:ReportSheet.headerKey) ?? ReportSheet.defaultHeader
         let startMonth = SalaryTrust.monthLabel(first), endMonth = SalaryTrust.monthLabel(last)
         let period = first == last ? startMonth : tr("من \(startMonth) إلى \(endMonth)", "From \(startMonth) to \(endMonth)")
         let title = tr("شركة عراق الجوال عقد الاطعام المرقم 3 في 20/6/2022",
                        "Iraq Mobile Company Food Contract No. 3 dated 20/6/2022") + " · " + period
-        var report = ReportSheet(header:header,title:title,columns:columns,rows:lines,amounts:Array(repeating:0,count:lines.count),showTotal:false, wholeDinarWorkbookNumbers:true)
+        var report = ReportSheet(header:header,title:title,columns:columns,rows:lines,amounts:Array(repeating:0,count:lines.count),showTotal:false, highlightLastRow:true, wholeDinarWorkbookNumbers:true)
         for c in headers.indices { report.workbookNumbers[c+2] = values.map { NSDecimalNumber(decimal:$0[c]).doubleValue } }
         let sheet = report
         busy = true

@@ -9,8 +9,8 @@ static class GroupAgencyReportChecks
         var raf=A.TransferGroup.Rafidain;
         var other=A.TransferGroup.OtherBanks;
         A.TransferEntry Entry(string title,decimal amount,A.TransferGroup group)=>new("deduction|"+title,month,title,amount,1,0,null,group,null,false);
-        var first=Entry("جهة أولى",120,raf);
-        var second=Entry("جهة ثانية",80,raf);
+        var first=Entry("مديرية تنفيذ تجريبية",120,raf);
+        var second=Entry("مصرف تجريبي",80,raf);
         var third=Entry("جهة أخرى",45,other);
         A.Deduction Row(string title,int amount)=>new(month,"منتسب تجريبي",title,amount,"ملف ١","رقيب");
         A.BackupSnapshot source=new("","",0,[],[],[Row(first.Title,120),Row(second.Title,80),Row(third.Title,45),
@@ -36,7 +36,24 @@ static class GroupAgencyReportChecks
         }
         var longSection=new AgencyBookSection(first with{Amount=12000},Enumerable.Repeat(selected[1].Rows[0],100).ToArray());
         var printable=GroupAgencyReport.StatementFor("قسم تجريبي","تنفيذات مجمعة · كتاب الرافدين",[selected[0],longSection]);
+        if(printable.Sheets[0].Columns.Length!=4 || printable.Sheets[1].Columns.Length!=5 ||
+           printable.Sheets[1].Rows[^1][4] as string!="ملف ١" || selected[0].Rows[0].Reference!="ملف ١")
+            throw new Exception("Grouped agency reference visibility");
+        var mixed=Statement.Entities(new[]{first,second}.Select(e=>new Deduction(month,202611,"منتسب تجريبي","رقيب",e.Title,"ملف ١",e.Amount,"")),"قسم تجريبي",true);
+        var bank=mixed.Sheets.Single(s=>s.Name==second.Title);
+        if(!mixed.Sheets[0].ExecutionSummary || mixed.Sheets[0].Total!=200 || bank.ExecutionSummary ||
+           bank.Columns.Length!=4 || bank.Rows.Single().Length!=4 || bank.Total!=80 ||
+           mixed.Sheets.Single(s=>s.Name==first.Title).Rows.Single()[4] as string!="ملف ١")
+            throw new Exception("Agency details and summary must remain distinct");
         Directory.CreateDirectory(folder);
+        var workbook=Path.Combine(folder,"reference-columns.xlsx");
+        mixed.Excel(workbook);
+        using(var book=new ClosedXML.Excel.XLWorkbook(workbook)){
+            var detail=book.Worksheet(second.Title);
+            if(detail.Cell("C4").GetString()!="منتسب تجريبي" || detail.Cell("C5").HasFormula ||
+               detail.Cell("D5").GetDouble()!=80 || book.Worksheet(1).Cell("C6").GetDouble()!=2)
+                throw new Exception("Invalid detail or summary formulas");
+        }
         var html=printable.Html();
         if(html.Contains("المجموع العام") || html.Split("class='sum'").Length!=3)throw new Exception("Expected only two agency subtotals");
         File.WriteAllText(Path.Combine(folder,"group-agencies.html"),html);

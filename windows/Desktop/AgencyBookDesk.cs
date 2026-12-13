@@ -53,11 +53,14 @@ public partial class MainWindow
         root.Children.Add(split);CanvasArea.Children.Add(root);
         void Refresh(){
             var included=Selection();
+            list.Columns[4].Visibility=included.Any(s=>A.StandardReports.IsExecutionDirectorate(s.Entry.Title))
+                ? Visibility.Visible : Visibility.Collapsed;
             var lines=new List<AgencyPreviewLine>();
             foreach(var s in included){
                 lines.Add(new("","",s.Entry.Title,"","",true));
+                bool showReference=A.StandardReports.IsExecutionDirectorate(s.Entry.Title);
                 int i=0;
-                foreach(var row in s.Rows)lines.Add(new((++i).ToString(),row.Rank,row.Name,row.Amount is {} value?Arabic.Money(value):"غير متوفر",row.Reference));
+                foreach(var row in s.Rows)lines.Add(new((++i).ToString(),row.Rank,row.Name,row.Amount is {} value?Arabic.Money(value):"غير متوفر",showReference?row.Reference:""));
                 lines.Add(new("","","مجموع الجهة",Arabic.Money(s.DetailTotal),"",true));
             }
             list.ItemsSource=lines;

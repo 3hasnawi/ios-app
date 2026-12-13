@@ -2,14 +2,16 @@ import Foundation
 
 struct FinanceCommand:Decodable,Sendable {
     let title,op,id,key,mode:String
-    init(_ op:String,id:String=""){
-        self.op=op;self.id=id;key="";mode="";title=""
+    init(_ op:String,id:String="",key:String=""){
+        self.op=op;self.id=id;self.key=key;mode=["mergeAgency","mergeReference","foodSave"].contains(op) ? "write":"";title=""
     }
 }
 struct FinancePage:Decodable,Sendable {
     struct Field:Decodable,Sendable {let key,title,value:String;let options:[String]?}
-    struct Row:Decodable,Sendable {let title,detail,value:String;let commands:[FinanceCommand]}
+    struct Row:Decodable,Sendable {let title,detail,value:String;let commands:[FinanceCommand];var amounts:[String]?=nil}
     let title,info,file,marker:String
+    var letterKind:String?=nil
+    var letterId:UUID?=nil
     let landscape,changed:Bool
     let warnings:[String],actions:[FinanceCommand],fields:[Field],rows:[Row]
 }
@@ -46,10 +48,15 @@ struct FinanceCall:Sendable {
         var data,excel:Data?
     }
     func run(store:PayrollStore = .standard)throws->Reply {
-        if revision != nil,input==nil,["accounts","account","payer","csv","zero","zeroEdit","refunds","refundOpen","refundFind","refundEdit","refundPerson","refundMeta","refundNew","transfers","deferred","choose"].contains(command.op){
-            let request=["operation":"finance","month":month,"page":page,"op":command.op,"id":command.id,"key":command.key]
-            return try ReportSession.shared.request(request,revision:revision,store:store){data,_ in
+        if revision != nil || command.op=="audit",input==nil,["accounts","account","payer","csv","zero","zeroEdit","refunds","refundOpen","refundFind","differences","refundProfile","refundEdit","refundPerson","refundMeta","refundNew","transfers","deferred","choose","bank","bankOpen","trust","trustPerson","leave","tax","taxReport","audit"].contains(command.op){
+            let request=fields.merging(["operation":"finance","month":month,"page":page,"op":command.op,"id":command.id,"key":command.key]){_,fixed in fixed}
+            return try ReportSession.shared.request(request,revision:revision,store:store){data,root in
                 let result=try JSONDecoder().decode(FinancePage.self,from:data)
+                if command.op=="taxReport",!result.changed,result.file=="html"{
+                    let html=root.appendingPathComponent("out.html"),excel=root.appendingPathComponent("out.xlsx")
+                    defer{try? FileManager.default.removeItem(at:html);try? FileManager.default.removeItem(at:excel)}
+                    return Reply(page:result,data:try Data(contentsOf:html),excel:try Data(contentsOf:excel))
+                }
                 guard !result.changed,result.file.isEmpty else{throw StoreProblem.damaged}
                 return Reply(page:result)
             }
@@ -59,7 +66,10 @@ struct FinanceCall:Sendable {
         let root=copy.url.deletingLastPathComponent()
         func file(_ name:String)->URL {root.appendingPathComponent(name)}
         if let revision {try store.export(revision,to:file("base.zip"))}
-        else if !["accounts","csv"].contains(page){throw StoreProblem("افتح نسخة محفوظة أولاً.")}
+        else if page=="audit",command.op=="auditReport",let demo=Bundle.main.url(forResource:"valid",withExtension:"zip"){
+            try FileManager.default.copyItem(at:demo,to:file("base.zip"))
+        }
+        else if !["accounts","csv","trust","tax","leave"].contains(page){throw StoreProblem("افتح نسخة محفوظة أولاً.")}
         var body=fields
         if let input {
             for name in input.names {try FileManager.default.copyItem(at:input.root.appendingPathComponent(name),to:file(name))}

@@ -131,8 +131,8 @@ nonisolated enum EntityDeductionPDF {
         let tableWidth = page.width - side * 2
         let proportions: [CGFloat]?
         switch (sheet.executionHeading != nil, sheet.columns.count) {
-        case (true, 5): proportions = [5, 14, 33, 17, 31]
-        case (true, 4): proportions = [6, 48, 21, 25]
+        case (true, 5): proportions = sheet.entityDeduction ? [5, 14, 33, 17, 31] : [6, 15, 34, 18, 27]
+        case (true, 4): proportions = sheet.executionSummary ? [6, 48, 21, 25] : [6, 20, 50, 24]
         default: proportions = nil
         }
         let widths = sheet.fitMonthlyTrustRows ? try monthlyWidths(sheet, tableWidth: tableWidth) : PDFReportWriter.columnWidths(sheet, tableWidth: tableWidth, proportions: proportions)
@@ -190,35 +190,43 @@ nonisolated enum EntityDeductionPDF {
             layout.pages=[0..<sheet.rows.count]
             return layout
         }
-        layout.pages = try pageRanges(rowHeights, room: room, totalHeight: totalHeight)
+        layout.pages = try pageRanges(rowHeights, room: room, totalHeight: totalHeight, embeddedTotal: sheet.highlightLastRow)
         if sheet.deductionList && !forContinuousBook && layout.pages.count > 1 {
-            let compact = try compactDeductionLayout(layout, totalHeight: totalHeight)
+            let compact = try compactDeductionLayout(layout, totalHeight: totalHeight, embeddedTotal: sheet.highlightLastRow)
             if compact.pages.count < layout.pages.count { return compact }
         }
         return layout
     }
 
-    static func compactDeductionLayout(_ layout: Layout, totalHeight: CGFloat) throws -> Layout {
+    static func compactDeductionLayout(_ layout: Layout, totalHeight: CGFloat, embeddedTotal: Bool = false) throws -> Layout {
         var compact = layout
         // ننقص الحشوة فقط؛ ارتفاع الأسطر المقاسة وحجم الخط محفوظان.
         compact.rowHeights = layout.rowHeights.map { $0 - 2 }
         let room = layout.page.height - margin - layout.topMargin - 18 - layout.headerHeight - layout.titleHeight - layout.columnsHeight
-        compact.pages = try pageRanges(compact.rowHeights, room: room, totalHeight: totalHeight)
+        compact.pages = try pageRanges(compact.rowHeights, room: room, totalHeight: totalHeight, embeddedTotal: embeddedTotal)
         return compact
     }
 
-    private static func pageRanges(_ rowHeights: [CGFloat], room: CGFloat, totalHeight: CGFloat) throws -> [Range<Int>] {
-        guard rowHeights.allSatisfy({ $0 + totalHeight <= room }) else { throw invalid("أحد صفوف الكشف أطول من الصفحة؛ صدّر Excel.") }
-        var pages: [Range<Int>] = [], start = 0
-        while start < rowHeights.count {
-            var end = start, used: CGFloat = 0
-            while end < rowHeights.count && used + rowHeights[end] <= room { used += rowHeights[end]; end += 1 }
-            guard end > start else { throw invalid("تعذّر تقسيم كشف الاستقطاعات إلى صفحات.") }
-            if end == rowHeights.count && used + totalHeight > room { end -= 1 }
-            guard end > start else { throw invalid("تعذّر إظهار مجموع الكشف في الصفحة الأخيرة.") }
-            pages.append(start..<end); start = end
+    static func pageRanges(_ rowHeights: [CGFloat], room: CGFloat, totalHeight: CGFloat, embeddedTotal: Bool = false) throws -> [Range<Int>] {
+        // نحجز المجموع مع آخر قيد فقط، سواء أكان صفاً ضمن البيانات أم تذييلاً مستقلاً.
+        var pages: [Range<Int>] = []
+        var start = 0, index = 0
+        var used: CGFloat = 0
+        while index < rowHeights.count {
+            let pair = embeddedTotal && index == rowHeights.count - 2
+            let next = index + (pair ? 2 : 1)
+            let height = rowHeights[index] + (pair ? rowHeights[index + 1] : 0)
+            let needed = height + (next == rowHeights.count ? totalHeight : 0)
+            guard needed <= room else { throw invalid("أحد صفوف الكشف أو مجموعه أطول من الصفحة؛ صدّر Excel.") }
+            if used + needed > room {
+                pages.append(start..<index)
+                start = index
+                used = 0
+            }
+            used += height
+            index = next
         }
-        if pages.isEmpty { pages = [0..<0] }
+        pages.append(start..<index)
         return pages
     }
 
@@ -384,7 +392,7 @@ nonisolated enum EntityDeductionPDF {
         }
         if range.upperBound == sheet.rows.count, sheet.showTotal, sheet.amountColumn > 0 {
             let amount = sheet.amountColumn
-            let summary = sheet.executionHeading != nil && amount == sheet.columns.count - 1
+            let summary = sheet.executionSummary
             let labelEnd = summary ? amount - 1 : amount
             let label = (0..<labelEnd).map { cell($0, y, layout.columnsHeight) }.reduce(CGRect.null) { $0.union($1) }
             for c in sheet.columns.indices { light.setFill(); cg.fill(cell(c, y, layout.columnsHeight)) }

@@ -8,9 +8,9 @@ static partial class MacLetters {
     static byte[] Logo()=>WindowsReports.Logo();
     static A.ReportSheet SplitSheet(A.BackupSnapshot s,SplitPart part,bool held){
         var rows=held?part.Deferred:part.Current;
-        return new(A.ReportSheet.HeaderFor(s),part.Entity.Group.Title+" · "+part.Entity.Group.Month,
+        return A.StandardReports.FitAgencyReference(part.Entity.Group.Title,new(A.ReportSheet.HeaderFor(s),part.Entity.Group.Title+" · "+part.Entity.Group.Month,
             [new("ت",5,A.ReportColumnKind.Serial),new("الرتبة",15,A.ReportColumnKind.Text),new("الاسم الكامل",35,A.ReportColumnKind.Text),new("المبلغ",15,A.ReportColumnKind.Amount),new("رقم وتاريخ الاضبارة",28,A.ReportColumnKind.Text)],
-            rows.Select((r,i)=>new[]{(i+1).ToString(),r.Rank,r.Name,Arabic.Money(r.Amount),r.Note}).ToArray(),rows.Select(r=>r.Amount).ToArray());
+            rows.Select((r,i)=>new[]{(i+1).ToString(),r.Rank,r.Name,Arabic.Money(r.Amount),r.Note}).ToArray(),rows.Select(r=>r.Amount).ToArray()));
     }
     record IndividualBook(string Title,string Id,A.TransferEntry? Entry=null,A.LetterTemplate? Template=null)
     {

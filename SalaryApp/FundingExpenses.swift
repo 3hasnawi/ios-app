@@ -117,7 +117,7 @@ nonisolated struct FundingExpenses: Sendable, Equatable, Codable {
             .init(title: current.month + (currentArchive ? " (محفوظ)" : ""), width: 20, kind: .text),
             .init(title: "الفرق", width: 20, kind: .amount), .init(title: "الحالة", width: 15, kind: .text)]
         return ReportSheet(header: UserDefaults.standard.string(forKey: ReportSheet.headerKey) ?? ReportSheet.defaultHeader,
-                           title: title, columns: columns, rows: rows, amounts: differences, showTotal: false,
+                           title: title, columns: columns, rows: rows, amounts: differences, showTotal: false, highlightLastRow: true,
                            workbookNumbers: [1: oldAmounts, 2: newAmounts])
     }
 

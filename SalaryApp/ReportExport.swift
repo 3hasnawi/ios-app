@@ -31,6 +31,8 @@ nonisolated struct ReportSheet: Sendable {
     var auditLayout = false
     var deductionList = false
     var highlightLastRow = false
+    // قد يتكوّن كشف المصرف والخلاصة من أربعة أعمدة، لكن الخلاصة وحدها تجمع العدد.
+    var executionSummary = false
     var executionHeading: (title: String, month: String, count: Int)?
     /// Numeric source for additional currency columns displayed as formatted text in a PDF.
     var workbookNumbers: [Int: [Double?]] = [:]
@@ -68,7 +70,7 @@ nonisolated struct ReportSheet: Sendable {
             let width = min(48, max(Double(column.title.count) + 2, Double(longest) * factor + padding, column.kind == .serial ? 5 : 8))
             return Column(title: column.title, width: width.rounded(deductionList ? .up : .toNearestOrAwayFromZero), kind: column.kind)
         }
-        return ReportSheet(header: header, title: title, columns: fittedColumns, rows: rows, amounts: amounts, showTotal: showTotal, entityDeduction: entityDeduction, fitMonthlyTrustRows: fitMonthlyTrustRows, auditLayout: auditLayout, deductionList: deductionList, highlightLastRow: highlightLastRow, executionHeading: executionHeading, workbookNumbers: workbookNumbers, wholeDinarWorkbookNumbers: wholeDinarWorkbookNumbers, contractRoster: contractRoster, contractStatistics: contractStatistics, comparisonYears: comparisonYears, workbookMergedRanges: workbookMergedRanges)
+        return ReportSheet(header: header, title: title, columns: fittedColumns, rows: rows, amounts: amounts, showTotal: showTotal, entityDeduction: entityDeduction, fitMonthlyTrustRows: fitMonthlyTrustRows, auditLayout: auditLayout, deductionList: deductionList, highlightLastRow: highlightLastRow, executionSummary: executionSummary, executionHeading: executionHeading, workbookNumbers: workbookNumbers, wholeDinarWorkbookNumbers: wholeDinarWorkbookNumbers, contractRoster: contractRoster, contractStatistics: contractStatistics, comparisonYears: comparisonYears, workbookMergedRanges: workbookMergedRanges)
     }
 
     /// "ايلول 2026" ← "ايلول ٢٠٢٦" كما في النموذج.
@@ -98,18 +100,26 @@ nonisolated struct ReportSheet: Sendable {
         case .deductions:
             // لا نحذف الجهة إذا تضمن الكشف أكثر من فرع؛ يظل كل مصدر واضحاً.
             let singleEntity = !group.byEntity && rows.allSatisfy { $0.entity.isEmpty || $0.entity == group.title }
-            let columns: [Column] = [
+            // نصنّف كل جهة مرة واحدة حتى لو تكررت في آلاف القيود.
+            let agencies: Set<String> = singleEntity ? [group.title] : Set(rows.lazy.map { $0.entity.isEmpty ? group.title : $0.entity })
+            let directorates = agencies.filter { EntityCategory.of($0) == .directorates }
+            let showReference = !directorates.isEmpty
+            var columns: [Column] = [
                 Column(title: "ت", width: 5, kind: .serial),
                 Column(title: "الرتبة", width: 11, kind: .text),
                 Column(title: "الاسم الكامل", width: 34, kind: .text),
                 Column(title: "المبلغ", width: 14, kind: .amount),
-            ] + (!singleEntity ? [Column(title: "جهة التنفيذ", width: 28, kind: .text)] : []) + [
-                Column(title: "رقم وتاريخ الاضبارة", width: 32, kind: .text),
             ]
+            if !singleEntity { columns.append(Column(title: "جهة التنفيذ", width: 28, kind: .text)) }
+            if showReference { columns.append(Column(title: "رقم وتاريخ الاضبارة", width: 32, kind: .text)) }
             return ReportSheet(
                 header: header, title: "قائمة الاستقطاعات لـ شهر \(month) - \(group.title)", columns: columns,
                 rows: rows.enumerated().map { i, r in
-                    [String(i + 1), r.rank, r.name, ""] + (!singleEntity ? [r.entity.isEmpty ? group.title : r.entity] : []) + [r.note]
+                    let agency = r.entity.isEmpty ? group.title : r.entity
+                    var cells = [String(i + 1), r.rank, r.name, ""]
+                    if !singleEntity { cells.append(agency) }
+                    if showReference { cells.append(directorates.contains(agency) ? r.note : "") }
+                    return cells
                 }, amounts: rows.map(\.amount), entityDeduction: singleEntity, deductionList: true
             )
         case .payroll:
@@ -324,12 +334,12 @@ nonisolated enum XLSXWriter {
         guard sheet.executionHeading != nil else { return sheet.columns }
         var widths: [Double]
         switch sheet.columns.count {
-        case 4: widths = [6, 46, 19, 22]
-        case 5: widths = [6, 15, 34, 19, 32]
+        case 4: widths = sheet.executionSummary ? [6, 46, 19, 22] : [7, 21, 53, 25]
+        case 5: widths = sheet.entityDeduction ? [6, 15, 34, 19, 32] : [6, 15, 38, 19, 28]
         case 6: widths = [6, 15, 34, 19, 28, 32]
         default: return sheet.columns
         }
-        // fitted() measures the longest formatted amount, including the total.
+        widths[0] = max(widths[0], Double(String(sheet.rows.count).count) * 1.3 + 3)
         widths[sheet.amountColumn] = max(widths[sheet.amountColumn], sheet.columns[sheet.amountColumn].width)
         return zip(sheet.columns, widths).map { ReportSheet.Column(title: $0.title, width: $1, kind: $0.kind) }
     }
@@ -338,7 +348,7 @@ nonisolated enum XLSXWriter {
         let last = letter(sheet.columns.count - 1)
         let execution = sheet.executionHeading
         let compactGrid = execution != nil || sheet.auditLayout
-        let summary = execution != nil && sheet.columns.count == 4
+        let summary = sheet.executionSummary
         let columns = workbookColumns(sheet)
         var merges = ["A1:\(last)1"] + sheet.workbookMergedRanges
         let organization = execution == nil ? sheet.header : "قيادة شرطة محافظة الانبار / قسم الحسابات"
@@ -630,7 +640,8 @@ nonisolated enum PDFReportWriter {
             let need: CGFloat
             switch column.kind {
             case .serial:
-                need = max(measure(String(max(sheet.rows.count, 1)), sheet.deductionList ? 11.5 : 10), measure(column.title, 10.5)) + 14
+                let font = EntityDeductionPDF.dataFont(column, sheet: sheet)
+                need = max(measure(String(max(sheet.rows.count, 1)), font.pointSize), measure(column.title, 11)) + 14
             case .amount:
                 let largest = max(abs(sheet.total), sheet.amounts.map(abs).max() ?? 0)
                 let size: CGFloat = sheet.deductionList ? 11.5 : 11

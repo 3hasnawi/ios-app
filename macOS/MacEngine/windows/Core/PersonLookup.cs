@@ -19,11 +19,14 @@ internal sealed class PersonIndexWriter:IDisposable
         insert.CommandText="INSERT INTO profile_rows VALUES($person,$kind,$payload)";
         foreach(string key in new[]{"$person","$kind","$payload"})insert.Parameters.Add(new SqliteParameter(key,DBNull.Value));
     }
-    public void Payroll(JsonElement row){
+    internal static A.Employee ReadPayroll(JsonElement row){
         string Text(string k)=>row.GetProperty(k).GetString()!;
         byte[]? Bytes(string k)=>row.TryGetProperty(k,out var v)&&v.ValueKind!=JsonValueKind.Null?v.GetBytesFromBase64():null;
-        var pay=new A.Employee(Text("month"),Text("name"),Text("rank"),Text("workplace"),
+        return new A.Employee(Text("month"),Text("name"),Text("rank"),Text("workplace"),
             row.TryGetProperty("net",out var net)&&net.ValueKind!=JsonValueKind.Null?net.GetDecimal():null,Bytes("items"),Bytes("details"),null);
+    }
+    public void Payroll(JsonElement row){
+        var pay=ReadPayroll(row);
         Add(pay.Name,"pay",pay);
     }
     public void Leave(A.LeavePayment row)=>Add(row.Name,"leave",row);

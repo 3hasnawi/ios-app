@@ -21,8 +21,10 @@ public sealed partial class Store(string root)
     public const string BackupName="نسخة الرواتب.zip";
     public string Archive=>Path.Combine(Active??throw new InvalidOperationException("اختر نسخة أولاً."),BackupName);
     public void Import(string source,IProgress<string>? progress=null,CancellationToken token=default) => Install(source,progress,token, false,null,imported:true);
+    // Only for the isolated read-only Mac report session. All edit/import paths use the full index.
+    public void ImportForReports(string source) => Install(source,null,default,false,null,imported:true,reportsOnly:true);
     public void RestoreAtStartup(string source)=>Install(source,null,default,false,null,imported:true,startupRecovery:true);
-    private string Install(string source,IProgress<string>? progress,CancellationToken token,bool checkRevision,string? expected,bool restoring=false,WorkspaceValidation? verified=null,bool imported=false,Action<string>? changeSupportingFiles=null,BackupReader.RetainedIndex? retainedIndex=null,bool startupRecovery=false)
+    private string Install(string source,IProgress<string>? progress,CancellationToken token,bool checkRevision,string? expected,bool restoring=false,WorkspaceValidation? verified=null,bool imported=false,Action<string>? changeSupportingFiles=null,BackupReader.RetainedIndex? retainedIndex=null,bool startupRecovery=false,bool reportsOnly=false)
     {
         Directory.CreateDirectory(Root);
         using var lease=new FileStream(Path.Combine(Root,"import.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
@@ -70,7 +72,7 @@ public sealed partial class Store(string root)
                     if(Convert.ToInt32(schema.ExecuteScalar())==PersonIndexWriter.Version)previousIndex.BackupDatabase(db);
                     else retainedIndex=null;
                 }
-                BackupReader.Index(zip,db,progress,token,localLedger:!imported && !restoring,retained:retainedIndex);
+                BackupReader.Index(zip,db,progress,token,localLedger:!imported && !restoring,retained:retainedIndex,reportsOnly:reportsOnly);
             }
             File.WriteAllText(Path.Combine(stage,"archive.sha256"),digest);
             if((restoring || !checkRevision) && !unresolved && previous is {} before)CheckRestoredTransfers(Path.Combine(before,BackupName),zip);

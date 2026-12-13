@@ -31,20 +31,25 @@ struct WindowsReport:Sendable {
         return pieces.map{String($0.utf8.count)+"#"+$0}.joined()
     }
     @MainActor func document(_ output:Result,title:String)async throws->PersonDocument{
+        try Task.checkCancellation()
         let original:Data
         if let html=output.html {
             original=try await StatementPrinter(landscape:output.landscape==true).pdf(html)
         }else if let pdf=output.pdf {original=pdf}
         else{throw StoreProblem.damaged}
-        let fixed=["salary","annual"].contains(kind)
-        let footer=output.html==nil ? nil:(kind=="annual" ? "كشف الاستقطاعات":"( قيادة شرطة محافظة الانبار - قسم الحسابات )")
-        let job=Task.detached(priority:.userInitiated){
-            let text=try footer==nil ? original:PrintCopy.make(original,fixed:false,footer:footer)
-            let printData=try fixed ? PrintCopy.make(original,fixed:true,footer:footer):text
-            return (printData,text)
-        }
-        let (data,text)=try await withTaskCancellationHandler {try await job.value} onCancel:{job.cancel()}
-        return PersonDocument(title:title.replacingOccurrences(of:"/",with:"-"),data:data,png:nil,excel:output.excel,selectable:fixed ? text:nil,excelRequest:output.hasExcel==true && output.excel==nil ? self:nil)
+        let employeeStatement=["annual","personRange"].contains(kind)
+        // Keep the embedded glyphs and table rules in the default PDF and print job.
+        let data:Data
+        if output.html != nil{
+            let footer=employeeStatement ? "كشف الاستقطاعات":"( قيادة شرطة محافظة الانبار - قسم الحسابات )"
+            try Task.checkCancellation()
+            let job=Task.detached(priority:.userInitiated){
+                try PrintCopy.make(original,fixed:false,footer:footer)
+            }
+            data=try await withTaskCancellationHandler {try await job.value} onCancel:{job.cancel()}
+        }else{data=original}
+        return PersonDocument(title:title.replacingOccurrences(of:"/",with:"-"),data:data,png:nil,excel:output.excel,
+                              offersFixedCopy:employeeStatement || kind=="salary",excelRequest:output.hasExcel==true && output.excel==nil ? self:nil)
     }
 }
 
@@ -92,13 +97,14 @@ struct ContractReports:View {
     }
     private let entries=NSCache<NSString,Entry>()
     init(){entries.countLimit=8;entries.totalCostLimit=48*1024*1024}
+    func clear(){entries.removeAllObjects()}
     func get(_ input:WindowsReport)->PersonDocument? {
         guard let entry=entries.object(forKey:input.cacheKey as NSString),
               Int(entry.time.timeIntervalSince1970/60)==Int(Date().timeIntervalSince1970/60) else{return nil}
         return entry.document
     }
     func put(_ document:PersonDocument,_ input:WindowsReport){
-        let bytes=document.data.count+(document.selectable?.count ?? 0)
+        let bytes=document.data.count
         if bytes<=entries.totalCostLimit {entries.setObject(Entry(document),forKey:input.cacheKey as NSString,cost:bytes)}
     }
 }
@@ -140,14 +146,6 @@ struct ReportButton:View {
         .alert("تعذّر إعداد الكشف",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){
             Button("موافق"){}
         } message:{Text(error ?? "")}
-        .task(id:request.revision?.id) {
-            try? await Task.sleep(for:.milliseconds(160))
-            guard !Task.isCancelled else{return}
-            if !["salary","staff","fund","health","food"].contains(request.kind) {StatementPrinter.warm()}
-            let revision=request.revision
-            let task=Task.detached(priority:.utility){ReportSession.shared.prepare(revision)}
-            await withTaskCancellationHandler {await task.value} onCancel:{task.cancel()}
-        }
         .onDisappear {job?.cancel()}
     }
     private func start(_ input:WindowsReport){
@@ -160,11 +158,15 @@ struct ReportButton:View {
                 try Task.checkCancellation()
                 if let items=output.items {choices=items;return}
                 let label:String
-                if input.kind=="contractYear" {label="ضمان العقود · "+(title=="السنة كاملة" ? title:"الأشهر المعتمدة")}
+                if input.kind=="personRange"{label="كشف استقطاعات "+input.name}
+                else if input.kind=="homeDeductions"{label=input.name}
+                else if input.kind=="agencies" && !input.entity.isEmpty{label=input.entity}
+                else if input.kind=="contractYear" {label="ضمان العقود · "+(title=="السنة كاملة" ? title:"الأشهر المعتمدة")}
                 else if input.kind.hasPrefix("contract") {label="ضمان العقود · "+title}
                 else {label=title=="كشف الشهر الكامل" ? (Desk(rawValue:input.kind)?.title ?? title):title}
                 let period:String
                 switch input.kind {
+                case "bankReconciliation":period=input.month+" · "+input.compare
                 case "annual","contractYear":period=input.compare
                 case "contractStats":period=input.compare.isEmpty ? "كل السنوات":input.compare
                 default:period=input.month

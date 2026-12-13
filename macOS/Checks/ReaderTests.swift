@@ -18,6 +18,23 @@ enum ReaderTests {
         let agency = try snapshot.filter(month: snapshot.months[0], kind: .deduction, query: "الافق")
         precondition(agency.count == 6)
         let current = snapshot.months[0]
+        // PayrollAnalysis.Summarize and Groups count active rows and distinct people separately.
+        func cut(_ id:Int,_ name:String,_ value:Double?,_ note:String="") -> PayrollSnapshot.Row {
+            .init(id:id,name:name,rank:"",place:"جهة",note:note,amount:value,search:"")
+        }
+        let inactive="⟦حالة الاستقطاع:مُوقوف⟧"
+        let cuts=[cut(0,"أحمد علي",0.1),cut(1,"احمدعلي",0.2,inactive),cut(2,"مثال",nil,inactive),
+                  cut(3,"مثال",nil,"⟦حالة الاستقطاع:هارب⟧"),cut(4,"مثال",nil,"⟦حالة الاستقطاع:محكوم⟧")]
+        let totals=MonthStats.deductions(cuts)
+        precondition(totals.storedCount==5 && totals.count==2 && totals.missing==0 && totals.total==Decimal(3)/10)
+        let mixed=PayrollSnapshot(months:[current],records:[.deduction:[current:cuts]],extra:MacLibrary(),stats:[.deduction:[current:totals]])
+        let grouped=try mixed.report(.agencies,month:current,compare:"",query:"")
+        precondition(grouped.count==1 && grouped.first?.second=="1" && grouped.first?.value==totals.total)
+        let detail=try mixed.report(.deduction,month:current,compare:"",query:"")
+        let total=try DeskLine.reportTotal(detail,page:.deduction)
+        precondition(detail.count==5 && total==totals.total)
+        let incomplete=try DeskLine.reportTotal(detail+[DeskLine("","","",nil,note:"⟦حالة الاستقطاع:موقوف")],page:.deduction)
+        precondition(incomplete==nil)
         let bank = try snapshot.report(.bank,month:current,compare:"",query:"")
         precondition(bank.count == 2 && bank.first?.value == 580000)
         let books = try snapshot.report(.archive,month:current,compare:"",query:"")

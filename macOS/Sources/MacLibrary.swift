@@ -158,7 +158,7 @@ struct MacLibrary: Sendable {
             for (title,text) in zip(values["headers"] ?? [],values["values"] ?? []) where mappedTitle(title) != nil {
                 if text.isEmpty || text == "0" { fields[title] = 0 }
                 else if let v = Decimal(string:text,locale:AppSettings.locale), text.allSatisfy({ $0.isASCII && $0.isNumber }) { fields[title] = v }
-                else if let v = ArabicText.number(from:text) { fields[title] = Decimal(v) }
+                else if let v = ArabicText.number(from:text) { fields[title] = MonthStats.decimal(v) }
             }
         }
         if let data = r.items, let items = try? decoder.decode([String:Decimal].self,from:data) {
@@ -166,7 +166,7 @@ struct MacLibrary: Sendable {
         }
         if let data = r.details, let details = try? decoder.decode([String:String].self,from:data) {
             for (title,text) in details where fields[title] == nil && mappedTitle(title) != nil {
-                if let v = ArabicText.number(from:text) { fields[title] = Decimal(v) }
+                if let v = ArabicText.number(from:text) { fields[title] = MonthStats.decimal(v) }
             }
         }
         var seen = Set<Desk>()
@@ -370,7 +370,7 @@ struct MacLibrary: Sendable {
             for r in book.objects("taxMonths") {
                 let period = (r["period"] as? NSNumber)?.intValue ?? 0
                 let m = month(period/100,period%100)
-                for (field,title) in [("gross","الإجمالي"),("fund","الصندوق"),("bank","المصرف"),("tax","الضريبة"),("fiscal","المالي"),("judicial","القضائي"),("company","الشركة")] {
+                for (field,title) in [("gross","الإجمالي"),("fund","الصندوق"),("bank","المصرف"),("tax","الضريبة"),("fiscal","الطابع المالي"),("judicial","الطابع العدلي"),("company","الشركة")] {
                     add(.tax,m,DeskLine(title,m,"سجل الأمانات",r.n(field)))
                 }
             }
@@ -394,7 +394,11 @@ struct MacLibrary: Sendable {
                 let m = month((r["year"] as? NSNumber)?.intValue ?? 0,(r["month"] as? NSNumber)?.intValue ?? 0)
                 guard let n = r.n("amount") else { continue }
                 let paid = r["legacyPaid"] as? Bool == true ? n : r.objects("payments").compactMap { $0.n("amount") }.reduce(0,+)
-                add(.trust,m,DeskLine(r.s("name"),DeskLine.money(n),DeskLine.money(paid),n-paid,note:r.s("note")))
+                if r["reviewPending"] as? Bool == true {
+                    add(.trust,m,DeskLine(r.s("name"),DeskLine.money(n),"—",text:"للمراجعة",note:r.s("note")))
+                }else{
+                    add(.trust,m,DeskLine(r.s("name"),DeskLine.money(n),DeskLine.money(paid),n-paid,note:r.s("note")))
+                }
             }
         case "accumulatedLeavePaymentsV1":
             for r in book.objects("rows") {

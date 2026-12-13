@@ -13,11 +13,20 @@ import PDFKit
         config.defaultWebpagePreferences.allowsContentJavaScript=false
         return WKWebView(frame:CGRect(x:0,y:0,width:720,height:900),configuration:config)
     }
+    private static var expiry:Task<Void,Never>?
+    static func clearIdle(){
+        expiry?.cancel()
+        expiry=nil
+        idle?.stopLoading()
+        idle=nil
+    }
     private static func recycle(_ view:WKWebView){
+        clearIdle()
+        guard !ProcessInfo.processInfo.isLowPowerModeEnabled else{return}
         idle=view
-        Task { @MainActor [weak view] in
-            try? await Task.sleep(for:.seconds(120))
-            if idle === view {idle=nil}
+        expiry=Task { @MainActor in
+            do{try await Task.sleep(for:.seconds(30),tolerance:.seconds(3))}catch{return}
+            clearIdle()
         }
     }
     static func warm(){
@@ -30,6 +39,8 @@ import PDFKit
     init(landscape:Bool) {
         self.landscape=landscape
         web=Self.idle ?? Self.makeWeb()
+        Self.expiry?.cancel()
+        Self.expiry=nil
         Self.idle=nil
         web.frame=CGRect(x:0,y:0,width:landscape ? 1050:720,height:900)
         super.init()
@@ -37,11 +48,16 @@ import PDFKit
         web.navigationDelegate=self
     }
     func pdf(_ html:String) async throws -> Data {
-        let safe=html.replacingOccurrences(of:"<meta charset='utf-8'>",with:"<meta charset='utf-8'><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:\"><style>*{-webkit-print-color-adjust:exact}</style>")
+        try Task.checkCancellation()
+        // WebKit clips collapsed borders painted outside its printable rectangle.
+        // Inset before pagination so the PDF, preview and print share the same edges.
+        let margin="@media print{section{box-sizing:border-box;padding:4pt 4pt 2pt!important}}"
+        let safe=html.replacingOccurrences(of:"<meta charset='utf-8'>",with:"<meta charset='utf-8'><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:\"><style>*{-webkit-print-color-adjust:exact}\(margin)</style>")
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 completion=continuation
                 navigation=web.loadHTMLString(safe,baseURL:nil)
+                if navigation==nil {finish(.failure(CocoaError(.fileReadUnknown)))}
             }
         } onCancel: { Task { @MainActor in if self.target==nil {self.finish(.failure(CancellationError()))} } }
     }
