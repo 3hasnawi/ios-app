@@ -1542,8 +1542,18 @@ final class BackupManager {
         }
     }
 
-    /// اختبار المحاكي (-backupTest YES): نسخ ثم استرجاع ثم مقارنة الأعداد.
+    #if targetEnvironment(simulator)
+    // Replacing the container recreates RootView and cancels its .task.
+    // Keep one independent round trip per simulator launch.
+    private static var startedBackupTest = false
     func selfTest() async {
+        guard !Self.startedBackupTest else { return }
+        Self.startedBackupTest = true
+        await Task { await runBackupTest() }.value
+    }
+
+    /// اختبار المحاكي (-backupTest YES): نسخ ثم استرجاع ثم مقارنة الأعداد.
+    private func runBackupTest() async {
         func counts() -> String {
             let context = ModelContext(SharedModel.container)
             let e = (try? context.fetchCount(FetchDescriptor<Employee>())) ?? -1
@@ -1554,7 +1564,6 @@ final class BackupManager {
             return "employees=\(e) deductions=\(d) months=\(m) staff=\(s) accounts=\(a)"
         }
         let before = counts()
-        #if targetEnvironment(simulator)
         let previousTemplate = UserDefaults.standard.object(forKey: CustomTransferTemplate.settingsKey)
         let previousUnified = UserDefaults.standard.object(forKey: TransferLetterCustomizationStore.settingsKey)
         defer {
@@ -1583,7 +1592,6 @@ final class BackupManager {
             LaunchOptions.writeReport("backup=failed unifiedTemplateSetup=failed"); return
         }
         UserDefaults.standard.set(unifiedFixtureData, forKey: TransferLetterCustomizationStore.settingsKey)
-        #endif
         do {
             let old = Date(timeIntervalSince1970: 100), newer = Date(timeIntervalSince1970: 200)
             let restored = try PropertyListSerialization.data(fromPropertyList: "قيمة وهمية", format: .binary, options: 0)
@@ -1613,9 +1621,7 @@ final class BackupManager {
             let start = Date()
             let (url, testManifest) = try await makeBackup(title: "test")
             defer { BackupFormat.removeExport(url) }
-            #if targetEnvironment(simulator)
             guard [12, 15].contains(testManifest.version) && [10, 11, 12].contains(testManifest.dataVersion) else { LaunchOptions.writeReport("backup=failed unifiedTemplateVersion=failed"); return }
-            #endif
             let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.intValue ?? 0
             await open(url)
             guard let pending = pendingRestore else { LaunchOptions.writeReport("backup=failed open \(message ?? "")"); return }
@@ -1658,7 +1664,6 @@ final class BackupManager {
                 LaunchOptions.writeReport("backup=failed corruptReferenceGuard=failed")
                 return
             }
-            #if targetEnvironment(simulator)
             // قالب تالف يجب رفضه قبل استبدال البيانات، ثم استرجاع النسخة السليمة.
             var damagedTemplateSettings = try JSONDecoder().decode([String: Data].self, from: originalSettings)
             damagedTemplateSettings[CustomTransferTemplate.settingsKey] = try PropertyListSerialization.data(fromPropertyList: Data("invalid template".utf8), format: .binary, options: 0)
@@ -1686,23 +1691,27 @@ final class BackupManager {
             guard unifiedRejected, counts() == before else {
                 cancelRestore(); LaunchOptions.writeReport("backup=failed corruptUnifiedTemplateGuard=failed"); return
             }
-            #endif
+            UserDefaults.standard.removeObject(forKey: CustomTransferTemplate.settingsKey)
+            UserDefaults.standard.removeObject(forKey: TransferLetterCustomizationStore.settingsKey)
             confirmRestore()
             while isWorking || pendingRestore != nil { try? await Task.sleep(for: .milliseconds(200)) }
-            #if targetEnvironment(simulator)
+            guard SharedModel.container !== container, !SharedModel.health.restartRequired else {
+                LaunchOptions.writeReport("backup=failed installation=failed \(message ?? "")"); return
+            }
             guard UserDefaults.standard.data(forKey: CustomTransferTemplate.settingsKey) == fixtureTemplateData else {
                 LaunchOptions.writeReport("backup=failed customTemplateRestore=failed"); return
             }
             guard UserDefaults.standard.data(forKey: TransferLetterCustomizationStore.settingsKey) == unifiedFixtureData else {
                 LaunchOptions.writeReport("backup=failed unifiedTemplateRestore=failed"); return
             }
-            #endif
             let after = counts()
             LaunchOptions.writeReport("backup=\(before == after ? "ok" : "mismatch") corruptRestore=ok corruptReferenceGuard=ok letterPhrases=ok before[\(before)] after[\(after)] size=\(size) seconds=\(Int(Date().timeIntervalSince(start)))")
         } catch {
             LaunchOptions.writeReport("backup=failed \(error.localizedDescription)")
         }
     }
+
+    #endif
 
     func cancelRestore() {
         if let folder = pendingRestore?.folder { try? FileManager.default.removeItem(at: folder) }

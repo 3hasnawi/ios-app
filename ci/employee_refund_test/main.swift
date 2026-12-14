@@ -163,7 +163,7 @@ for (groups, settings) in [(raf.groups, letters.rafidain), (other, letters.other
     guard case .paragraph(let reference) = letter[1] else { fatalError("Missing reference") }
     precondition(reference.text.components(separatedBy: "\n").first == "العدد: ١\u{200F}/٢٢/ح/")
     guard case .table(let committee) = letter[letter.count - 2] else { fatalError("Missing signatures") }
-    precondition(committee.rows[0].count == 3 && committee.rows[0].allSatisfy { $0.hasSuffix(" / ١١ / ٢٠٢٦") })
+    precondition(committee.rows[0].count == 3 && committee.rows[0].prefix(2).allSatisfy { $0.hasSuffix(" / ١١ / ٢٠٢٦") } && committee.rows[0][2].hasSuffix(" / تشرين الثاني / ٢٠٢٦"))
     precondition(committee.rows[0][0].components(separatedBy: "\n")[1] == elongatedName)
     precondition(copies.text == expectedCopies)
 }

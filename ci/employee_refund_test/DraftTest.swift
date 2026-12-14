@@ -16,7 +16,7 @@ import PDFKit
             try t.validate()
             precondition([t, templates[0]].allSatisfy { $0.openingText == "افتتاحية تجريبية" && $0.closingText == "" })
             let cells = try CustomTransferTemplate.signatureCells([t.firstSigner,t.secondSigner,t.thirdSigner], date: " / ١ / ٢٠٢٦", overrideDate: t.committeeDate)
-            precondition(t.bodyKashida == .high && t.signatureHorizontalOffset == -10 && cells[0].isEmpty && cells[2].hasSuffix("\n٢٩ / ٢ / ٢٠٢٤") && templates[0].committeeDate == t.committeeDate && t.outgoingDate == "٤/١٢/٢٠٢٦" && templates[0].outgoingDate == t.outgoingDate)
+            precondition(t.bodyKashida == .high && t.signatureHorizontalOffset == -10 && cells[0].isEmpty && cells[2].hasSuffix("\n / ٢ / ٢٠٢٤") && templates[0].committeeDate == t.committeeDate && t.outgoingDate == "٤/١٢/٢٠٢٦" && templates[0].outgoingDate == t.outgoingDate)
             print("PASS Windows custom and built-in templates decoded by the iPhone model")
         }
         if let path = ProcessInfo.processInfo.environment["TRIAL_REFUND_SNAPSHOT"] {

@@ -77,7 +77,7 @@ extension MonthlyTransferApproval {
         }
         for template in try CustomTransferTemplate.decode(library) where template.transferLink != nil && names.contains(template.title) {
             try await collect(template.title) {
-                [try await CustomLetterDocument.make(template, month: month, monthName: figures.month, phase: .current)]
+                [try await CustomLetterDocument.make(styles.customHeading(template), month: month, monthName: figures.month, phase: .current)]
             }
         }
         for id in ["treasury_guarantee", "treasury_schools"] {

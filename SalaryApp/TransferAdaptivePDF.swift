@@ -458,7 +458,11 @@ nonisolated enum TransferAdaptivePDF {
                         UIColor.black.setStroke(); cg.stroke(rect, width: ReportTableStyle.borderWidth)
                     case .line(let item, let rect, let flush):
                         let displayed = item.justify ? stretchArabic(item.text, font: item.font, width: rect.width, mode: item.kashida) : item.text
-                        let text = NSAttributedString(string: displayed, attributes: [
+                        // Keep the thousands separator in the same Arabic numeric run for PDF text extraction.
+                        let rendered = displayed.contains(",") ? displayed.replacingOccurrences(
+                            of: "(?<=[٠-٩]),(?=[٠-٩]{3}(?![٠-٩]))", with: "٬", options: .regularExpression
+                        ) : displayed
+                        let text = NSAttributedString(string: rendered, attributes: [
                             NSAttributedString.Key(kCTFontAttributeName as String): item.font,
                             NSAttributedString.Key(kCTParagraphStyleAttributeName as String): rtl
                         ])

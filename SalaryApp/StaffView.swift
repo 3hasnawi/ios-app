@@ -165,9 +165,7 @@ struct RootView: View {
             #if targetEnvironment(simulator)
             await SmartShortcutSelfTest.runIfRequested()
             await StaffReportSelfTest.runIfRequested()
-            #endif
             if UserDefaults.standard.bool(forKey: "backupTest") { await BackupManager.shared.selfTest() }
-            #if targetEnvironment(simulator)
             if UserDefaults.standard.bool(forKey: "archiveSearchTest") {
                 let fixture = URL.documentsDirectory.appendingPathComponent("archive-search-fixture.pdf")
                 do {

@@ -75,7 +75,8 @@ nonisolated enum TransferWordGroupDraft {
     /// الصفات ثابتة كما ظهرت في النماذج الأصلية، والأسماء من تخصيص المستخدم.
     static func signatureCells(_ committee: [String], date: String, adaptivePDF: Bool, dates: [String]? = nil) -> [String] {
         guard committee.count == 3 else { return [] }
-        let signatureDates = (dates?.count == 3 ? dates : nil) ?? [date, date, date]
+        let rawDates = (dates?.count == 3 ? dates : nil) ?? [date, date, date]
+        let signatureDates = rawDates.enumerated().map { CustomTransferTemplate.committeeMonthYear($0.element, signer: $0.offset) }
         guard adaptivePDF else { return committee.enumerated().map { $0.element + "\n" + signatureDates[$0.offset] } }
         let names = committee.map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
         return [

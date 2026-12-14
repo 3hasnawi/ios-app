@@ -2,7 +2,13 @@ import SwiftUI
 import SwiftData
 import PDFKit
 
+private func customLetterStyle(_ data: Data, _ draft: CustomTransferTemplate, newLetter: Bool = false) -> CustomTransferTemplate {
+    let styles = (try? JSONDecoder().decode(TransferLetterCustomizationStore.self, from: data)) ?? TransferLetterCustomizationStore()
+    return styles.customHeading(draft, newLetter: newLetter)
+}
+
 struct CustomTransferTemplatesView: View {
+    @AppStorage(TransferLetterCustomizationStore.settingsKey) private var letterStyles = Data()
     let monthName: String
     @AppStorage(CustomTransferTemplate.settingsKey) private var savedData = Data()
     @State private var editing: CustomTransferTemplate?
@@ -12,7 +18,7 @@ struct CustomTransferTemplatesView: View {
     var body: some View {
         List {
             Section {
-                Button { editSnapshot = savedData; editing = CustomTransferTemplate() } label: {
+                Button { editSnapshot = savedData; editing = customLetterStyle(letterStyles, CustomTransferTemplate(), newLetter: true) } label: {
                     Label(tr("إضافة قالب كتاب", "Add letter template"), systemImage: "doc.badge.plus")
                 }.disabled(templates == nil)
                 if let templates {
@@ -331,6 +337,7 @@ struct CustomTransferTemplateEditor: View {
 struct CustomTransferLetterView: View {
     @State private var template: CustomTransferTemplate
     let monthName: String
+    @AppStorage(TransferLetterCustomizationStore.settingsKey) private var letterStyles = Data()
     @AppStorage(CustomTransferTemplate.settingsKey) private var savedTemplateData = Data()
     @State private var editTemplateFromPreview = false
     @State private var editDataSnapshot = Data()
@@ -362,7 +369,7 @@ struct CustomTransferLetterView: View {
         return "\(month.name)|\(String(describing: month.persistentModelID))|\(month.importedAt.timeIntervalSince1970)|\(bankCache.revision(for: month.name))"
     }
     private var request: Request {
-        Request(linkInputs: template.transferLink == nil ? [] : [splitData, transferAccounts, directoryData, categoryData], phase: phase, template: template, sourceKey: sourceKey,
+        Request(linkInputs: template.transferLink == nil ? [] : [splitData, transferAccounts, directoryData, categoryData], phase: phase, template: customLetterStyle(letterStyles, template), sourceKey: sourceKey,
                 unavailable: BackupManager.shared.isWorking || ImportCenter.shared.isBusy || StaffImportState.shared.isImporting)
     }
     var body: some View {
@@ -398,7 +405,7 @@ struct CustomTransferLetterView: View {
         .onDisappear { closePreview() }
         .sheet(isPresented: $editTemplateFromPreview) {
             NavigationStack {
-                CustomTransferTemplateEditor(template: template, monthName: monthName, phase: phase) { updated in
+                CustomTransferTemplateEditor(template: request.template, monthName: monthName, phase: phase) { updated in
                     let all = try CustomTransferTemplate.decode(savedTemplateData)
                     guard savedTemplateData == editDataSnapshot, !request.unavailable,
                           all.contains(template) else {

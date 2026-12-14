@@ -192,8 +192,9 @@ import CoreText
         return "contractGuarantee=ok people=2 share=2400.24 withholding=400 bank=2800 difference=-0.24 pdf=ok excel=ok statistics=ok opening2023=ok"
     }
 
-    static func run() async throws -> String {
-        func check(_ value: Bool, _ message: String) throws { if !value { throw Failure(errorDescription: message) } }
+    private static func check(_ value: Bool, _ message: String) throws { if !value { throw Failure(errorDescription: message) } }
+
+    private static func checkBankStatements() async throws {
         do {
             _ = try TransferHeaderFont.make(data: Data("invalid".utf8), style: .bold, size: 18)
             throw Failure(errorDescription: "invalid header font accepted")
@@ -392,6 +393,10 @@ import CoreText
         let ledger = BankReconciliation.Ledger(periods: [statement])
         let reconciliationLedger = try BankReconciliation.decode(JSONEncoder().encode(ledger))
         try check(reconciliationLedger.periods == [statement], "bank reconciliation storage roundtrip")
+    }
+
+    static func run() async throws -> String {
+        try await checkBankStatements()
         let issuanceNames = TransferIssuance.bookNames
         try check(issuanceNames.count == 11 && Set(issuanceNames).count == 11 &&
                   issuanceNames.contains(TransferCategory.rafidain.title) && issuanceNames.contains(TransferCategory.otherBanks.title), "issuance names match transfer groups")
@@ -416,12 +421,12 @@ import CoreText
             throw Failure(errorDescription: "invalid outgoing month accepted")
         } catch is Failure { throw Failure(errorDescription: "invalid outgoing month accepted") } catch { }
         let sharedDates = TransferWordGroupDraft.signatureCells(["عضو أول", "عضو ثان", "عضو ثالث"], date: outgoingDate, adaptivePDF: true)
-        try check(sharedDates.count == 3 && sharedDates.allSatisfy { $0.hasSuffix(outgoingDate) }, "numeric outgoing date for all signers")
+        try check(sharedDates.count == 3 && sharedDates.prefix(2).allSatisfy { $0.hasSuffix(outgoingDate) } && sharedDates[2].hasSuffix(" / تشرين الثاني / ٢٠٢٦"), "third signature names the month")
         for month in 1...12 {
             let date = " / \(month) / 2026"
             for pdf in [false, true] {
                 let cells = TransferWordGroupDraft.signatureCells(["أول", "ثان", "ثالث"], date: date, adaptivePDF: pdf)
-                try check(cells.count == 3 && cells.allSatisfy { $0.hasSuffix(date) }, "numeric month and leading slash for all signers")
+                try check(cells.count == 3 && cells.prefix(2).allSatisfy { $0.hasSuffix(date) } && cells[2].hasSuffix(" / \(CustomTransferTemplate.committeeMonths[month - 1]) / 2026"), "blank day and month by signer")
             }
         }
         try check(TransferWordGroupDraft.referenceText(number: "١", date: outgoingDate, adaptivePDF: true).contains(outgoingDate), "reference date uses outgoing month")
@@ -914,21 +919,24 @@ import CoreText
         } catch is Failure { throw Failure(errorDescription: "wrong transfer month accepted") }
         catch { }
         let otherItem = TransferEntity(group: group, account: other, category: .otherBanks, missingAmounts: 0)
-        let tableProof = try await TransferGroupTablePDF.makeChecked(entities: [item, secondItem], category: .rafidain, month: group.month)
-        let groupTable = tableProof.url
-        defer { try? FileManager.default.removeItem(at: groupTable.deletingLastPathComponent()) }
-        guard let groupTableDoc = PDFDocument(url: groupTable), let groupTableText = groupTableDoc.page(at: 0)?.string else { throw Failure(errorDescription: "group table PDF unreadable") }
-        try check(groupTableDoc.pageCount == 1 && groupTableText.contains("1800") && groupTableText.contains("3000"), "group table rendered values")
-        let fileProof = try TransferGroupCSVCheck.validate(data, entities: [item, secondItem], category: .rafidain, month: group.month, payer: "دافع وهمي", payerIBAN: iban)
-        let expectedProof = [TransferReconcileLine(sourceID: item.id, title: item.group.title, amount: 1200),
-                             TransferReconcileLine(sourceID: secondItem.id, title: secondItem.group.title, amount: 1800)]
-        try check(TransferReconciliation.check(expected: expectedProof, book: tableProof.lines, file: fileProof, target: .grouped).isEmpty, "group PDF and CSV reconciliation")
-        try check(!TransferReconciliation.check(expected: expectedProof, book: Array(tableProof.lines.dropLast()), file: fileProof, target: .grouped).isEmpty, "missing book row rejected")
-        do {
-            _ = try await TransferGroupTablePDF.make(entities: [item, item], category: .rafidain, month: group.month)
-            throw Failure(errorDescription: "duplicate group table source accepted")
-        } catch is Failure { throw Failure(errorDescription: "duplicate group table source accepted") }
-        catch { }
+        @MainActor func checkGroupTable() async throws {
+            let tableProof = try await TransferGroupTablePDF.makeChecked(entities: [item, secondItem], category: .rafidain, month: group.month)
+            let groupTable = tableProof.url
+            defer { try? FileManager.default.removeItem(at: groupTable.deletingLastPathComponent()) }
+            guard let groupTableDoc = PDFDocument(url: groupTable), let groupTableText = groupTableDoc.page(at: 0)?.string else { throw Failure(errorDescription: "group table PDF unreadable") }
+            try check(groupTableDoc.pageCount == 1 && groupTableText.contains("1800") && groupTableText.contains("3000"), "group table rendered values")
+            let fileProof = try TransferGroupCSVCheck.validate(data, entities: [item, secondItem], category: .rafidain, month: group.month, payer: "دافع وهمي", payerIBAN: iban)
+            let expectedProof = [TransferReconcileLine(sourceID: item.id, title: item.group.title, amount: 1200),
+                                 TransferReconcileLine(sourceID: secondItem.id, title: secondItem.group.title, amount: 1800)]
+            try check(TransferReconciliation.check(expected: expectedProof, book: tableProof.lines, file: fileProof, target: .grouped).isEmpty, "group PDF and CSV reconciliation")
+            try check(!TransferReconciliation.check(expected: expectedProof, book: Array(tableProof.lines.dropLast()), file: fileProof, target: .grouped).isEmpty, "missing book row rejected")
+            do {
+                _ = try await TransferGroupTablePDF.make(entities: [item, item], category: .rafidain, month: group.month)
+                throw Failure(errorDescription: "duplicate group table source accepted")
+            } catch is Failure { throw Failure(errorDescription: "duplicate group table source accepted") }
+            catch { }
+        }
+        try await checkGroupTable()
         let otherData = try TransferRules.csv([otherItem], category: .otherBanks, month: group.month, payer: "دافع وهمي", payerIBAN: iban)
         let otherFields = String(decoding: otherData, as: UTF8.self).components(separatedBy: "\r\n")[1].components(separatedBy: "|")
         try check(otherFields[0] == otherFields[1] + "200001", "other bank reference")
@@ -1064,7 +1072,9 @@ import CoreText
         do { _ = try CustomTransferTemplate.encode([invalidOffsetTemplate]); throw Failure(errorDescription: "out-of-range signature offset accepted") }
         catch is Failure { throw Failure(errorDescription: "out-of-range signature offset accepted") } catch { }
         let letterSignatures = try CustomTransferTemplate.signatureCells(["صفة أولى\nاسم أول\nمنصب أول", "صفة ثانية\nاسم ثان\nمنصب ثان", "صفة ثالثة\nاسم ثالث\nمنصب ثالث"], date: " / ١٠ / ٢٠٢٦")
-        try check(letterSignatures[0] == "صفة أولى\nاسم أول\nمنصب أول\n / ١٠ / ٢٠٢٦" && letterSignatures[2].hasSuffix(" / ١٠ / ٢٠٢٦"), "custom signature lines and automatic dates")
+        try check(letterSignatures[0] == "صفة أولى\nاسم أول\nمنصب أول\n / ١٠ / ٢٠٢٦" && letterSignatures[2].hasSuffix(" / تشرين الأول / ٢٠٢٦"), "custom signature lines and automatic dates")
+        let thirdOnly = try CustomTransferTemplate.signatureCells(["", "", "الثالث"], date: "٢٨ / ١١ / ٢٠٢٦")
+        try check(thirdOnly[2].hasSuffix("\n / تشرين الثاني / ٢٠٢٦"), "single third signer leaves day blank")
         let oneSignature = try CustomTransferTemplate.signatureCells(["صفة\nاسم واحد\nمنصب", "", ""], date: " / ١٠ / ٢٠٢٦")
         try check(oneSignature[0].isEmpty && oneSignature[1].isEmpty && oneSignature[2].contains("اسم واحد"), "single signature is placed in left column")
         let twoSignatures = try CustomTransferTemplate.signatureCells(["صفة\nاسم أول\nمنصب", "", "صفة\nاسم ثالث\nمنصب"], date: " / ١٠ / ٢٠٢٦")
@@ -1211,64 +1221,67 @@ import CoreText
         try context.save()
         let cashList = try await TransferCashListEngine(modelContainer: container).list(month: group.month)
         try check(actual.treasuryTotal == 900 && actual.foodCompany == 95254 && actual.contractTotal == 1400 && actual.payrollCash == 1000 && cashList.total == 1000 && cashList.employees.count == 1 && cashList.employees.allSatisfy({ $0.amount > 0 }), "payroll data integration")
-        let compactRows = (1...36).map { i in TransferCashEmployee(id: i, name: "منتسب وهمي \(i)", rank: "موظف", workplace: "قسم تجريبي", amount: 1000) }
-        let compactList = TransferCashList(month: group.month, employees: compactRows)
-        let compactPDF = try await TransferCashListPDF.make(compactList)
-        defer { try? FileManager.default.removeItem(at: compactPDF.deletingLastPathComponent()) }
-        try check(PDFDocument(url: compactPDF)?.pageCount == 1 && compactList.total == 36000, "compact cash list fits one page")
-        let longRow = TransferCashEmployee(id: 1, name: "اسم منتسب وهمي طويل لاختبار التفاف النص بالكامل", rank: "موظف", workplace: "دائرة وهمية طويلة لاختبار التفاف محل العمل داخل الجدول", amount: 1000)
-        let longCashPDF = try await TransferCashListPDF.make(TransferCashList(month: group.month, employees: [longRow]))
-        defer { try? FileManager.default.removeItem(at: longCashPDF.deletingLastPathComponent()) }
-        try check(PDFDocument(url: longCashPDF)?.pageCount == 1, "long cash list cells")
-        let syntheticRows = (1...80).map { i in TransferCashEmployee(id: i, name: "منتسب وهمي \(i)", rank: "موظف", workplace: "قسم تجريبي", amount: 1000) }
-        let syntheticList = TransferCashList(month: group.month, employees: syntheticRows)
-        let cashPDF = try await TransferCashListPDF.make(syntheticList)
-        defer { try? FileManager.default.removeItem(at: cashPDF.deletingLastPathComponent()) }
-        guard let pdf = PDFDocument(url: cashPDF) else { throw Failure(errorDescription: "cash list PDF unreadable") }
-        try check(pdf.pageCount >= 2 && syntheticList.total == 80000, "cash list PDF pagination")
-        let incompleteList = TransferCashList(month: group.month, employees: [TransferCashEmployee(id: 1, name: "موظف وهمي", rank: "", workplace: "قسم وهمي", amount: 1000)])
-        do {
-            _ = try await TransferCashListPDF.make(incompleteList)
-            throw Failure(errorDescription: "cash list missing rank accepted")
-        } catch is Failure { throw Failure(errorDescription: "cash list missing rank accepted") }
-        catch { }
-        let zeroCashList = TransferCashList(month: group.month, employees: [TransferCashEmployee(id: 1, name: "منتسب وهمي", rank: "موظف", workplace: "قسم وهمي", amount: 0)])
-        do {
-            _ = try await TransferCashListPDF.make(zeroCashList)
-            throw Failure(errorDescription: "zero cash row accepted")
-        } catch is Failure { throw Failure(errorDescription: "zero cash row accepted") }
-        catch { }
-        let fakeLetterURL = FileManager.default.temporaryDirectory.appendingPathComponent("cash-letter-test-\(UUID().uuidString).pdf")
-        defer { try? FileManager.default.removeItem(at: fakeLetterURL) }
-        let fakeLetterPDF = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 595, height: 842)).pdfData { context in
-            context.beginPage()
-            ("Synthetic letter" as NSString).draw(at: CGPoint(x: 40, y: 40), withAttributes: [.font: UIFont.systemFont(ofSize: 12)])
+        @MainActor func checkCashLists() async throws {
+            let compactRows = (1...36).map { i in TransferCashEmployee(id: i, name: "منتسب وهمي \(i)", rank: "موظف", workplace: "قسم تجريبي", amount: 1000) }
+            let compactList = TransferCashList(month: group.month, employees: compactRows)
+            let compactPDF = try await TransferCashListPDF.make(compactList)
+            defer { try? FileManager.default.removeItem(at: compactPDF.deletingLastPathComponent()) }
+            try check(PDFDocument(url: compactPDF)?.pageCount == 1 && compactList.total == 36000, "compact cash list fits one page")
+            let longRow = TransferCashEmployee(id: 1, name: "اسم منتسب وهمي طويل لاختبار التفاف النص بالكامل", rank: "موظف", workplace: "دائرة وهمية طويلة لاختبار التفاف محل العمل داخل الجدول", amount: 1000)
+            let longCashPDF = try await TransferCashListPDF.make(TransferCashList(month: group.month, employees: [longRow]))
+            defer { try? FileManager.default.removeItem(at: longCashPDF.deletingLastPathComponent()) }
+            try check(PDFDocument(url: longCashPDF)?.pageCount == 1, "long cash list cells")
+            let syntheticRows = (1...80).map { i in TransferCashEmployee(id: i, name: "منتسب وهمي \(i)", rank: "موظف", workplace: "قسم تجريبي", amount: 1000) }
+            let syntheticList = TransferCashList(month: group.month, employees: syntheticRows)
+            let cashPDF = try await TransferCashListPDF.make(syntheticList)
+            defer { try? FileManager.default.removeItem(at: cashPDF.deletingLastPathComponent()) }
+            guard let pdf = PDFDocument(url: cashPDF) else { throw Failure(errorDescription: "cash list PDF unreadable") }
+            try check(pdf.pageCount >= 2 && syntheticList.total == 80000, "cash list PDF pagination")
+            let incompleteList = TransferCashList(month: group.month, employees: [TransferCashEmployee(id: 1, name: "موظف وهمي", rank: "", workplace: "قسم وهمي", amount: 1000)])
+            do {
+                _ = try await TransferCashListPDF.make(incompleteList)
+                throw Failure(errorDescription: "cash list missing rank accepted")
+            } catch is Failure { throw Failure(errorDescription: "cash list missing rank accepted") }
+            catch { }
+            let zeroCashList = TransferCashList(month: group.month, employees: [TransferCashEmployee(id: 1, name: "منتسب وهمي", rank: "موظف", workplace: "قسم وهمي", amount: 0)])
+            do {
+                _ = try await TransferCashListPDF.make(zeroCashList)
+                throw Failure(errorDescription: "zero cash row accepted")
+            } catch is Failure { throw Failure(errorDescription: "zero cash row accepted") }
+            catch { }
+            let fakeLetterURL = FileManager.default.temporaryDirectory.appendingPathComponent("cash-letter-test-\(UUID().uuidString).pdf")
+            defer { try? FileManager.default.removeItem(at: fakeLetterURL) }
+            let fakeLetterPDF = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 595, height: 842)).pdfData { context in
+                context.beginPage()
+                ("Synthetic letter" as NSString).draw(at: CGPoint(x: 40, y: 40), withAttributes: [.font: UIFont.systemFont(ofSize: 12)])
+            }
+            try fakeLetterPDF.write(to: fakeLetterURL)
+            let combined = try await TransferCashLetterPackage.make(letter: fakeLetterURL, list: cashList, figures: actual)
+            defer { try? FileManager.default.removeItem(at: combined.deletingLastPathComponent()) }
+            try check(PDFDocument(url: combined)?.pageCount == 2, "cash letter appendix")
+            do {
+                _ = try await TransferCashLetterPackage.make(letter: fakeLetterURL, list: syntheticList, figures: actual)
+                throw Failure(errorDescription: "cash appendix total mismatch accepted")
+            } catch is Failure { throw Failure(errorDescription: "cash appendix total mismatch accepted") }
+            catch { }
+            var broken = values
+            broken[0] = "100 خطأ"
+            employee.rawColumnsData = PayrollColumnSnapshot.encode(headers: headers, values: broken)
+            try context.save()
+            do {
+                _ = try await TransferLetterFigureEngine(modelContainer: container).figures(month: group.month)
+                throw Failure(errorDescription: "invalid payroll cell accepted")
+            } catch is Failure { throw Failure(errorDescription: "invalid payroll cell accepted") }
+            catch { }
+            context.insert(Employee(month: group.month, name: "موظف غير مصنف وهمي", rank: "موظف", workplace: "قسم وهمي", netSalary: 300))
+            try context.save()
+            do {
+                _ = try await TransferCashListEngine(modelContainer: container).list(month: group.month)
+                throw Failure(errorDescription: "unknown payment accepted")
+            } catch is Failure { throw Failure(errorDescription: "unknown payment accepted") }
+            catch { }
         }
-        try fakeLetterPDF.write(to: fakeLetterURL)
-        let combined = try await TransferCashLetterPackage.make(letter: fakeLetterURL, list: cashList, figures: actual)
-        defer { try? FileManager.default.removeItem(at: combined.deletingLastPathComponent()) }
-        try check(PDFDocument(url: combined)?.pageCount == 2, "cash letter appendix")
-        do {
-            _ = try await TransferCashLetterPackage.make(letter: fakeLetterURL, list: syntheticList, figures: actual)
-            throw Failure(errorDescription: "cash appendix total mismatch accepted")
-        } catch is Failure { throw Failure(errorDescription: "cash appendix total mismatch accepted") }
-        catch { }
-        var broken = values
-        broken[0] = "100 خطأ"
-        employee.rawColumnsData = PayrollColumnSnapshot.encode(headers: headers, values: broken)
-        try context.save()
-        do {
-            _ = try await TransferLetterFigureEngine(modelContainer: container).figures(month: group.month)
-            throw Failure(errorDescription: "invalid payroll cell accepted")
-        } catch is Failure { throw Failure(errorDescription: "invalid payroll cell accepted") }
-        catch { }
-        context.insert(Employee(month: group.month, name: "موظف غير مصنف وهمي", rank: "موظف", workplace: "قسم وهمي", netSalary: 300))
-        try context.save()
-        do {
-            _ = try await TransferCashListEngine(modelContainer: container).list(month: group.month)
-            throw Failure(errorDescription: "unknown payment accepted")
-        } catch is Failure { throw Failure(errorDescription: "unknown payment accepted") }
-        catch { }
+        try await checkCashLists()
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("word-test-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root.appendingPathComponent("word"), withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -1448,104 +1461,107 @@ import CoreText
         let fakeCompanyArchive = try Archive(url: fakeCompanyPackage, accessMode: .create)
         try fakeCompanyArchive.addEntry(with: "manifest.json", relativeTo: root, compressionMethod: .deflate)
         for record in fakeCompanyRecords { try fakeCompanyArchive.addEntry(with: record.path, relativeTo: root, compressionMethod: .deflate) }
-        let companyOutput = try await TransferCompanyLetter.make(figures: figures, payerIBAN: iban, references: Data(contentsOf: fakeCompanyPackage))
-        defer { try? FileManager.default.removeItem(at: companyOutput.deletingLastPathComponent()) }
-        guard let companyDoc = PDFDocument(url: companyOutput), let outputText = companyDoc.page(at: 0)?.string else { throw Failure(errorDescription: "company PDF unreadable") }
-        let companyDigits = ArabicText.latinDigits(outputText).filter { $0.isASCII && $0.isNumber }
-        try check(companyDoc.pageCount == 1 && companyDigits.contains("95254") && !companyDigits.contains("100000"), "company PDF source and amount")
-        let fakeCashPDF = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 595.3, height: 841.9)).pdfData { context in
-            context.beginPage()
-            let regular = UIFont(name: "TimesNewRomanPSMT", size: 14.04) ?? ReportFont.regular(14.04)
-            let bold = UIFont(name: "TimesNewRomanPS-BoldMT", size: 16) ?? ReportFont.bold(16)
-            PDFText.draw("1/22", in: CGRect(x: 92.5, y: 151.6, width: 51.6, height: 22.2), font: ReportFont.bold(12), align: .right)
-            PDFText.draw("100,000", in: CGRect(x: 355.27, y: 317.344, width: 72.166, height: 15.654), font: ReportFont.bold(14.04), align: .right)
-            PDFText.draw("مبلغ وهمي", in: CGRect(x: 168.122, y: 317.54, width: 167.244, height: 15.543), font: regular, align: .right)
-            PDFText.draw("دينار", in: CGRect(x: 289.25, y: 333.62, width: 271.846, height: 15.543), font: regular, align: .right)
-            let boxes = [CGRect(x: 35.52, y: 180.605, width: 33.654, height: 16.725), CGRect(x: 40.2, y: 381.86, width: 31.52, height: 15.543), CGRect(x: 468.46, y: 666.76, width: 35.97, height: 17.667), CGRect(x: 312.05, y: 666.76, width: 35.99, height: 17.667), CGRect(x: 94.224, y: 666.656, width: 36.086, height: 17.796)]
-            let fonts = [ReportFont.bold(15), UIFont(name: "TimesNewRomanPS-BoldMT", size: 14.04) ?? ReportFont.bold(14.04), bold, bold, ReportFont.bold(16)]
-            for (box, font) in zip(boxes, fonts) { PDFText.draw("2026", in: box, font: font, align: .right) }
-            for box in [CGRect(x: 82.944, y: 178.268, width: 15.156, height: 21.654), CGRect(x: 512.86, y: 666.76, width: 17.97, height: 17.667), CGRect(x: 356.59, y: 666.76, width: 17.97, height: 17.667)] { PDFText.draw("10", in: box, font: bold, align: .right) }
-            PDFText.draw("شهر وهمي", in: CGRect(x: 85.704, y: 381.86, width: 66.351, height: 15.543), font: regular, align: .right)
-            PDFText.draw("شهر وهمي", in: CGRect(x: 143.308, y: 666.88, width: 63.563, height: 17.667), font: bold, align: .right)
-            PDFText.draw(iban, in: CGRect(x: 385.99, y: 349.70, width: 170.59, height: 15.55), font: ReportFont.regular(10), align: .right)
+        @MainActor func checkLetterOutput() async throws {
+            let companyOutput = try await TransferCompanyLetter.make(figures: figures, payerIBAN: iban, references: Data(contentsOf: fakeCompanyPackage))
+            defer { try? FileManager.default.removeItem(at: companyOutput.deletingLastPathComponent()) }
+            guard let companyDoc = PDFDocument(url: companyOutput), let outputText = companyDoc.page(at: 0)?.string else { throw Failure(errorDescription: "company PDF unreadable") }
+            let companyDigits = ArabicText.latinDigits(outputText).filter { $0.isASCII && $0.isNumber }
+            try check(companyDoc.pageCount == 1 && companyDigits.contains("95254") && !companyDigits.contains("100000"), "company PDF source and amount")
+            let fakeCashPDF = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 595.3, height: 841.9)).pdfData { context in
+                context.beginPage()
+                let regular = UIFont(name: "TimesNewRomanPSMT", size: 14.04) ?? ReportFont.regular(14.04)
+                let bold = UIFont(name: "TimesNewRomanPS-BoldMT", size: 16) ?? ReportFont.bold(16)
+                PDFText.draw("1/22", in: CGRect(x: 92.5, y: 151.6, width: 51.6, height: 22.2), font: ReportFont.bold(12), align: .right)
+                PDFText.draw("100,000", in: CGRect(x: 355.27, y: 317.344, width: 72.166, height: 15.654), font: ReportFont.bold(14.04), align: .right)
+                PDFText.draw("مبلغ وهمي", in: CGRect(x: 168.122, y: 317.54, width: 167.244, height: 15.543), font: regular, align: .right)
+                PDFText.draw("دينار", in: CGRect(x: 289.25, y: 333.62, width: 271.846, height: 15.543), font: regular, align: .right)
+                let boxes = [CGRect(x: 35.52, y: 180.605, width: 33.654, height: 16.725), CGRect(x: 40.2, y: 381.86, width: 31.52, height: 15.543), CGRect(x: 468.46, y: 666.76, width: 35.97, height: 17.667), CGRect(x: 312.05, y: 666.76, width: 35.99, height: 17.667), CGRect(x: 94.224, y: 666.656, width: 36.086, height: 17.796)]
+                let fonts = [ReportFont.bold(15), UIFont(name: "TimesNewRomanPS-BoldMT", size: 14.04) ?? ReportFont.bold(14.04), bold, bold, ReportFont.bold(16)]
+                for (box, font) in zip(boxes, fonts) { PDFText.draw("2026", in: box, font: font, align: .right) }
+                for box in [CGRect(x: 82.944, y: 178.268, width: 15.156, height: 21.654), CGRect(x: 512.86, y: 666.76, width: 17.97, height: 17.667), CGRect(x: 356.59, y: 666.76, width: 17.97, height: 17.667)] { PDFText.draw("10", in: box, font: bold, align: .right) }
+                PDFText.draw("شهر وهمي", in: CGRect(x: 85.704, y: 381.86, width: 66.351, height: 15.543), font: regular, align: .right)
+                PDFText.draw("شهر وهمي", in: CGRect(x: 143.308, y: 666.88, width: 63.563, height: 17.667), font: bold, align: .right)
+                PDFText.draw(iban, in: CGRect(x: 385.99, y: 349.70, width: 170.59, height: 15.55), font: ReportFont.regular(10), align: .right)
+            }
+            let fakeCashPath = "templates/cash_salary.pdf"
+            try fakeCashPDF.write(to: root.appendingPathComponent(fakeCashPath))
+            let fakeCashDigest = SHA256.hash(data: fakeCashPDF).map { String(format: "%02x", $0) }.joined()
+            let fakeCashRecords = fakeCompanyRecords.map { record in
+                record.id == "cash_salary" ? TransferReferenceManifest.Template(id: record.id, path: record.path, sha256: fakeCashDigest, pages: 1) : record
+            }
+            try JSONEncoder().encode(TransferReferenceManifest(version: 2, templates: fakeCashRecords)).write(to: root.appendingPathComponent("manifest.json"))
+            let fakeCashPackage = root.appendingPathComponent("fake-cash.zip")
+            let fakeCashArchive = try Archive(url: fakeCashPackage, accessMode: .create)
+            try fakeCashArchive.addEntry(with: "manifest.json", relativeTo: root, compressionMethod: .deflate)
+            for record in fakeCashRecords { try fakeCashArchive.addEntry(with: record.path, relativeTo: root, compressionMethod: .deflate) }
+            let cashLetter = try await TransferCashLetter.makeWithList(figures: actual, list: cashList, payerIBAN: iban, references: Data(contentsOf: fakeCashPackage))
+            defer { try? FileManager.default.removeItem(at: cashLetter.deletingLastPathComponent()) }
+            guard let cashLetterDoc = PDFDocument(url: cashLetter), let cashLetterText = cashLetterDoc.page(at: 0)?.string else { throw Failure(errorDescription: "cash letter unreadable") }
+            let cashDigits = ArabicText.latinDigits(cashLetterText).filter { $0.isASCII && $0.isNumber }
+            try check(cashLetterDoc.pageCount == 2 && cashDigits.contains("1000") && !cashDigits.contains("100000"), "cash letter and appendix")
+            let blankPDF = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 595.3, height: 841.9)).pdfData { context in
+                context.beginPage()
+                ("Static heading" as NSString).draw(at: CGPoint(x: 40, y: 40), withAttributes: [.font: UIFont.systemFont(ofSize: 12)])
+            }
+            let slot = TransferPDFTextSlot(rect: CGRect(x: 45, y: 100, width: 160, height: 28), fontName: ReportFont.regular(12).fontName, fontSize: 12, alignment: .right)
+            var invalidFontSlot = slot
+            invalidFontSlot.privateFontData = Data("invalid font".utf8)
+            invalidFontSlot.privateFontStyle = .bold
+            do {
+                _ = try await TransferPDFOverlay.make(blankReference: blankPDF, flows: [TransferPDFTextFlow(value: "ترويسة تجريبية", slots: [invalidFontSlot])])
+                throw Failure(errorDescription: "invalid private font accepted by PDF overlay")
+            } catch is Failure { throw Failure(errorDescription: "invalid private font accepted by PDF overlay") }
+            catch { }
+            let monthSlot = TransferPDFMonthSlot(rect: CGRect(x: 230, y: 100, width: 35, height: 30), month: 10, glyphs: digitGlyphs)
+            let composed = try await TransferPDFOverlay.make(blankReference: blankPDF, flows: [TransferPDFTextFlow(value: "123456", slots: [slot], verifyNumericOutput: true)], months: [monthSlot])
+            defer { try? FileManager.default.removeItem(at: composed.deletingLastPathComponent()) }
+            guard let composedDoc = PDFDocument(url: composed), let composedText = composedDoc.page(at: 0)?.string else { throw Failure(errorDescription: "composed PDF missing") }
+            try check(composedDoc.pageCount == 1 && composedText.contains("123456"), "PDF overlay")
+            try TransferPDFPageProof.verify(sources: [composedDoc], result: composed)
+            do {
+                _ = try await TransferPDFOverlay.make(blankReference: blankPDF, flows: [TransferPDFTextFlow(value: "123ABC", slots: [slot], verifyNumericOutput: true)])
+                throw Failure(errorDescription: "non-numeric amount accepted")
+            } catch is Failure { throw Failure(errorDescription: "non-numeric amount accepted") }
+            catch { }
+            do {
+                guard let other = PDFDocument(data: blankPDF) else { throw Failure(errorDescription: "blank PDF unreadable") }
+                try TransferPDFPageProof.verify(sources: [other], result: composed)
+                throw Failure(errorDescription: "changed merged page accepted")
+            } catch is Failure { throw Failure(errorDescription: "changed merged page accepted") }
+            catch { }
+            let occupiedPDF = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 595.3, height: 841.9)).pdfData { context in
+                context.beginPage()
+                ("OLD" as NSString).draw(at: CGPoint(x: 55, y: 104), withAttributes: [.font: UIFont.systemFont(ofSize: 12)])
+            }
+            do {
+                _ = try await TransferPDFOverlay.make(blankReference: occupiedPDF, flows: [TransferPDFTextFlow(value: "123456", slots: [slot])])
+                throw Failure(errorDescription: "old PDF field was not rejected")
+            } catch is Failure { throw Failure(errorDescription: "old PDF field was not rejected") }
+            catch { }
+            let occupiedHash = SHA256.hash(data: occupiedPDF).map { String(format: "%02x", $0) }.joined()
+            let preparedBackground = try await TransferPDFBackground.make(reference: occupiedPDF, sha256: occupiedHash, pageIndex: 0,
+                                                                           masks: [CGRect(x: 45, y: 100, width: 160, height: 28)])
+            guard let preparedDocument = PDFDocument(data: preparedBackground) else { throw Failure(errorDescription: "prepared background unreadable") }
+            try check(!(preparedDocument.page(at: 0)?.string ?? "").contains("OLD"), "old field survived in PDF text")
+            do {
+                _ = try await TransferPDFBackground.make(reference: occupiedPDF, sha256: String(repeating: "0", count: 64), pageIndex: 0,
+                                                          masks: [CGRect(x: 45, y: 100, width: 160, height: 28)])
+                throw Failure(errorDescription: "wrong template hash accepted")
+            } catch is Failure { throw Failure(errorDescription: "wrong template hash accepted") }
+            catch { }
+            do {
+                _ = try await TransferPDFOverlay.make(blankReference: blankPDF, flows: [TransferPDFTextFlow(value: String(repeating: "1234567890", count: 100), slots: [slot])])
+                throw Failure(errorDescription: "overflowing PDF field accepted")
+            } catch is Failure { throw Failure(errorDescription: "overflowing PDF field accepted") }
+            catch { }
+            do {
+                _ = try await TransferPDFOverlay.make(blankReference: blankPDF, flows: [TransferPDFTextFlow(value: String(repeating: "1234567890", count: 100), slots: [slot], fieldName: "حقل تجريبي")])
+                throw Failure(errorDescription: "labeled overflowing PDF field accepted")
+            } catch let failure as TransferPDFOverlay.Failure {
+                guard case .fieldDoesNotFit(let field) = failure, field == "حقل تجريبي" else { throw Failure(errorDescription: "wrong overflow diagnostic") }
+            }
         }
-        let fakeCashPath = "templates/cash_salary.pdf"
-        try fakeCashPDF.write(to: root.appendingPathComponent(fakeCashPath))
-        let fakeCashDigest = SHA256.hash(data: fakeCashPDF).map { String(format: "%02x", $0) }.joined()
-        let fakeCashRecords = fakeCompanyRecords.map { record in
-            record.id == "cash_salary" ? TransferReferenceManifest.Template(id: record.id, path: record.path, sha256: fakeCashDigest, pages: 1) : record
-        }
-        try JSONEncoder().encode(TransferReferenceManifest(version: 2, templates: fakeCashRecords)).write(to: root.appendingPathComponent("manifest.json"))
-        let fakeCashPackage = root.appendingPathComponent("fake-cash.zip")
-        let fakeCashArchive = try Archive(url: fakeCashPackage, accessMode: .create)
-        try fakeCashArchive.addEntry(with: "manifest.json", relativeTo: root, compressionMethod: .deflate)
-        for record in fakeCashRecords { try fakeCashArchive.addEntry(with: record.path, relativeTo: root, compressionMethod: .deflate) }
-        let cashLetter = try await TransferCashLetter.makeWithList(figures: actual, list: cashList, payerIBAN: iban, references: Data(contentsOf: fakeCashPackage))
-        defer { try? FileManager.default.removeItem(at: cashLetter.deletingLastPathComponent()) }
-        guard let cashLetterDoc = PDFDocument(url: cashLetter), let cashLetterText = cashLetterDoc.page(at: 0)?.string else { throw Failure(errorDescription: "cash letter unreadable") }
-        let cashDigits = ArabicText.latinDigits(cashLetterText).filter { $0.isASCII && $0.isNumber }
-        try check(cashLetterDoc.pageCount == 2 && cashDigits.contains("1000") && !cashDigits.contains("100000"), "cash letter and appendix")
-        let blankPDF = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 595.3, height: 841.9)).pdfData { context in
-            context.beginPage()
-            ("Static heading" as NSString).draw(at: CGPoint(x: 40, y: 40), withAttributes: [.font: UIFont.systemFont(ofSize: 12)])
-        }
-        let slot = TransferPDFTextSlot(rect: CGRect(x: 45, y: 100, width: 160, height: 28), fontName: ReportFont.regular(12).fontName, fontSize: 12, alignment: .right)
-        var invalidFontSlot = slot
-        invalidFontSlot.privateFontData = Data("invalid font".utf8)
-        invalidFontSlot.privateFontStyle = .bold
-        do {
-            _ = try await TransferPDFOverlay.make(blankReference: blankPDF, flows: [TransferPDFTextFlow(value: "ترويسة تجريبية", slots: [invalidFontSlot])])
-            throw Failure(errorDescription: "invalid private font accepted by PDF overlay")
-        } catch is Failure { throw Failure(errorDescription: "invalid private font accepted by PDF overlay") }
-        catch { }
-        let monthSlot = TransferPDFMonthSlot(rect: CGRect(x: 230, y: 100, width: 35, height: 30), month: 10, glyphs: digitGlyphs)
-        let composed = try await TransferPDFOverlay.make(blankReference: blankPDF, flows: [TransferPDFTextFlow(value: "123456", slots: [slot], verifyNumericOutput: true)], months: [monthSlot])
-        defer { try? FileManager.default.removeItem(at: composed.deletingLastPathComponent()) }
-        guard let composedDoc = PDFDocument(url: composed), let composedText = composedDoc.page(at: 0)?.string else { throw Failure(errorDescription: "composed PDF missing") }
-        try check(composedDoc.pageCount == 1 && composedText.contains("123456"), "PDF overlay")
-        try TransferPDFPageProof.verify(sources: [composedDoc], result: composed)
-        do {
-            _ = try await TransferPDFOverlay.make(blankReference: blankPDF, flows: [TransferPDFTextFlow(value: "123ABC", slots: [slot], verifyNumericOutput: true)])
-            throw Failure(errorDescription: "non-numeric amount accepted")
-        } catch is Failure { throw Failure(errorDescription: "non-numeric amount accepted") }
-        catch { }
-        do {
-            guard let other = PDFDocument(data: blankPDF) else { throw Failure(errorDescription: "blank PDF unreadable") }
-            try TransferPDFPageProof.verify(sources: [other], result: composed)
-            throw Failure(errorDescription: "changed merged page accepted")
-        } catch is Failure { throw Failure(errorDescription: "changed merged page accepted") }
-        catch { }
-        let occupiedPDF = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 595.3, height: 841.9)).pdfData { context in
-            context.beginPage()
-            ("OLD" as NSString).draw(at: CGPoint(x: 55, y: 104), withAttributes: [.font: UIFont.systemFont(ofSize: 12)])
-        }
-        do {
-            _ = try await TransferPDFOverlay.make(blankReference: occupiedPDF, flows: [TransferPDFTextFlow(value: "123456", slots: [slot])])
-            throw Failure(errorDescription: "old PDF field was not rejected")
-        } catch is Failure { throw Failure(errorDescription: "old PDF field was not rejected") }
-        catch { }
-        let occupiedHash = SHA256.hash(data: occupiedPDF).map { String(format: "%02x", $0) }.joined()
-        let preparedBackground = try await TransferPDFBackground.make(reference: occupiedPDF, sha256: occupiedHash, pageIndex: 0,
-                                                                       masks: [CGRect(x: 45, y: 100, width: 160, height: 28)])
-        guard let preparedDocument = PDFDocument(data: preparedBackground) else { throw Failure(errorDescription: "prepared background unreadable") }
-        try check(!(preparedDocument.page(at: 0)?.string ?? "").contains("OLD"), "old field survived in PDF text")
-        do {
-            _ = try await TransferPDFBackground.make(reference: occupiedPDF, sha256: String(repeating: "0", count: 64), pageIndex: 0,
-                                                      masks: [CGRect(x: 45, y: 100, width: 160, height: 28)])
-            throw Failure(errorDescription: "wrong template hash accepted")
-        } catch is Failure { throw Failure(errorDescription: "wrong template hash accepted") }
-        catch { }
-        do {
-            _ = try await TransferPDFOverlay.make(blankReference: blankPDF, flows: [TransferPDFTextFlow(value: String(repeating: "1234567890", count: 100), slots: [slot])])
-            throw Failure(errorDescription: "overflowing PDF field accepted")
-        } catch is Failure { throw Failure(errorDescription: "overflowing PDF field accepted") }
-        catch { }
-        do {
-            _ = try await TransferPDFOverlay.make(blankReference: blankPDF, flows: [TransferPDFTextFlow(value: String(repeating: "1234567890", count: 100), slots: [slot], fieldName: "حقل تجريبي")])
-            throw Failure(errorDescription: "labeled overflowing PDF field accepted")
-        } catch let failure as TransferPDFOverlay.Failure {
-            guard case .fieldDoesNotFit(let field) = failure, field == "حقل تجريبي" else { throw Failure(errorDescription: "wrong overflow diagnostic") }
-        }
+        try await checkLetterOutput()
         var badRecords = records
         badRecords[0] = .init(id: records[0].id, path: records[0].path, sha256: String(repeating: "0", count: 64), pages: records[0].pages)
         try JSONEncoder().encode(TransferReferenceManifest(version: 1, templates: badRecords)).write(to: root.appendingPathComponent("manifest.json"))

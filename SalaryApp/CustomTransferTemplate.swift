@@ -120,6 +120,17 @@ nonisolated struct CustomTransferTemplate: Codable, Identifiable, Equatable, Sen
         NSError(domain: "CustomTransferTemplate", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
     }
     /// القوالب القديمة تخزن الاسم فقط، أما الحقل الجديد فيحتوي الصفة والاسم والمنصب.
+    static let committeeMonths = ["كانون الثاني", "شباط", "آذار", "نيسان", "أيار", "حزيران", "تموز", "آب", "أيلول", "تشرين الأول", "تشرين الثاني", "كانون الأول"]
+
+    static func committeeMonthYear(_ date: String, signer: Int) -> String {
+        let parts = date.components(separatedBy: "/").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard parts.count == 3, let month = Int(ArabicText.latinDigits(parts[1])),
+              (1...12).contains(month), parts[2].count == 4 else { return date }
+        // يعتمد اسم الشهر على خانة التوقيع الأصلية، حتى عند إخفاء بقية الأعضاء.
+        let label = signer == 2 ? committeeMonths[month - 1] : parts[1]
+        return " / \(label) / \(parts[2])"
+    }
+
     static func signatureCells(_ signers: [String], date fallback: String, overrideDate: String? = nil) throws -> [String] {
         let date = try TransferLetterCustomValues.signatureDate(overrideDate, fallback: fallback, eastern: true)
         guard signers.count == 3 else { throw invalid("راجع حقول التواقيع.") }
@@ -134,7 +145,7 @@ nonisolated struct CustomTransferTemplate: Codable, Identifiable, Equatable, Sen
             guard parts.count == 3, parts.allSatisfy({ !$0.isEmpty }) else {
                 throw invalid("اكتب لكل عضو ثلاثة أسطر: العنوان الوظيفي، ثم الاسم، ثم المنصب.")
             }
-            return parts.joined(separator: "\n") + "\n" + date
+            return parts.joined(separator: "\n") + "\n" + committeeMonthYear(date, signer: index)
         }
         switch rendered.count {
         case 1: return ["", "", rendered[0]] // العمود الأخير على يسار صفحة الكتاب.

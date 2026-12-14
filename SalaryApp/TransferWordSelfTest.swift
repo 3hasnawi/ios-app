@@ -79,11 +79,11 @@ import CryptoKit
         var savedLetter = CustomTransferTemplate()
         savedLetter.source = .manual
         savedLetter.subject = "تحويل تجريبي"
-        savedLetter.body = "نرجو تحويل مبلغ 123456 إلى الحساب {{الحساب}}."
+        savedLetter.body = "نرجو تحويل مبلغ 123456 إلى الحساب {{الحساب}}. المبلغ الكلي ٨٧٬٦٥٤٬٣٢١ دينار."
         savedLetter.account = "023000000000031"
         let savedURL = try LetterTemplateQuickPreview.make(template: savedLetter, month: "تشرين الثاني 2026", includeAccount: true)
         defer { try? FileManager.default.removeItem(at: savedURL.deletingLastPathComponent()) }
-        try TransferAdaptivePDF.verify(savedURL, required: ["123456", savedLetter.account])
+        try TransferAdaptivePDF.verify(savedURL, required: ["123456", savedLetter.account, "87654321"])
         var defaults = TransferLetterCustomizationStore()
         defaults.common = .init(header: "ترويسة وهمية", fixedNumber: "عدد وهمي", foodContractReference: "عقد وهمي")
         for id in TransferReferencePack.expected.keys {

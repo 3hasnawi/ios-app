@@ -183,7 +183,7 @@ struct CreateEntityLetterButton: View {
             form.signatureVerticalOffset = style?.signatureVerticalOffset
             form.openingText = style?.openingText
             form.closingText = style?.closingText
-            editing = form
+            editing = settings.customHeading(form, newLetter: selected == nil)
         } catch { self.error = error.localizedDescription }
     }
 }
