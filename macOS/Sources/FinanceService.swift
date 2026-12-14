@@ -61,9 +61,9 @@ struct FinanceCall:Sendable {
                 return Reply(page:result)
             }
         }
-        let copy=try TemporaryBackup()
+        let copy=try ScratchSpace(.ledger, revision: revision?.id)
         defer {withExtendedLifetime(copy){}}
-        let root=copy.url.deletingLastPathComponent()
+        let root=copy.root
         func file(_ name:String)->URL {root.appendingPathComponent(name)}
         if let revision {try store.export(revision,to:file("base.zip"))}
         else if page=="audit",command.op=="auditReport",let demo=Bundle.main.url(forResource:"valid",withExtension:"zip"){

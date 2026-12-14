@@ -88,14 +88,14 @@ final class LetterSession:Sendable {
     }
     let month:String
     let revision:LocalRevision?
-    private let copy:TemporaryBackup
+    private let copy:ScratchSpace
     private let store:PayrollStore
     private let lock=NSLock()
     init(month:String,revision:LocalRevision?,store:PayrollStore = .standard)throws {
         self.month=month
         self.revision=revision
         self.store=store
-        copy=try TemporaryBackup()
+        copy=try ScratchSpace(.ledger, revision: revision?.id)
     }
     // Cached cards do not need a backup clone. Stage only the first operation
     // under the session lock, including after returning from a different page.
@@ -112,7 +112,7 @@ final class LetterSession:Sendable {
         lock.lock()
         defer {lock.unlock()}
         try Task.checkCancellation()
-        let root=copy.url.deletingLastPathComponent()
+        let root=copy.root
         try stage(root)
         let request=Request(month:month,action:action,kind:kind,template:draft?.cleaned,bookDigest:revision?.bookDigest)
         try JSONEncoder().encode(request).write(to:root.appendingPathComponent("request.json"),options:.atomic)

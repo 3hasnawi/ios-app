@@ -39,15 +39,15 @@ final class ReportSession:@unchecked Sendable {
     private final class Worker {
         let revision:LocalRevision?
         let storeRoot:URL
-        let copy:TemporaryBackup
+        let copy:ScratchSpace
         let process=Process()
         var started=false
         let input=Pipe(),output=Pipe()
-        var root:URL {copy.url.deletingLastPathComponent()}
+        var root:URL {copy.root}
         init(_ revision:LocalRevision?,store:PayrollStore)throws {
             self.revision=revision
             storeRoot=store.root
-            copy=try TemporaryBackup()
+            copy=try ScratchSpace(.ledger, revision: revision?.id)
             let base=root.appendingPathComponent("base.zip")
             if let revision {try store.reportCopy(revision,to:base)}
             else if let demo=Bundle.main.url(forResource:"valid",withExtension:"zip"){

@@ -19,9 +19,9 @@ struct ArchivedDocument:Identifiable,Decodable,Sendable {
 struct ArchiveWrite:Sendable {
     let revision:LocalRevision, action:String, id:UUID, title:String, month:String, entity:String, number:String, data:Data?
     func run(store:PayrollStore = .standard)throws -> LocalSession {
-        let copy=try TemporaryBackup()
+        let copy=try ScratchSpace(.ledger, revision: revision.id)
         defer{withExtendedLifetime(copy){}}
-        let root=copy.url.deletingLastPathComponent()
+        let root=copy.root
         try store.bookCopy(revision,to:root.appendingPathComponent("base.zip"))
         try data?.write(to:root.appendingPathComponent("input.pdf"))
         try JSONEncoder().encode(["operation":"archiveBook","bookDigest":revision.bookDigest ?? "","action":action,"id":id.uuidString,"title":title,"month":month,"entity":entity,"number":number]).write(to:root.appendingPathComponent("request.json"))

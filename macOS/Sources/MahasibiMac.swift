@@ -82,6 +82,12 @@ private final class PayrollFrame:NSWindow {
         }
     }
     func applicationDidFinishLaunching(_ notification:Notification) {
+        DispatchQueue.global(qos: .background).async {
+            ScratchSpace.recover(in: FileManager.default.temporaryDirectory) { id in
+                if let id { return PayrollStore.standard.archive(id) }
+                return Bundle.main.url(forResource: "valid", withExtension: "zip")
+            }
+        }
         let source=DispatchSource.makeMemoryPressureSource(eventMask:[.warning,.critical],queue:.main)
         source.setEventHandler{[weak self] in
             Task { @MainActor in self?.trim() }
@@ -114,6 +120,9 @@ private final class PayrollFrame:NSWindow {
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool {
         if !flag && !AppLock.shared.locked {window?.makeKeyAndOrderFront(nil)}
         return true
+    }
+    func applicationWillTerminate(_ notification: Notification) {
+        ReportSession.shared.closeIfIdle()
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {true}
 }
@@ -559,7 +568,6 @@ private struct PayrollWindow: View {
             guard event.object as? URL == store.root,let active=event.userInfo?["active"] as? Bool else{return}
             savingLocally=active
         }
-        .onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)){_ in ReportSession.shared.closeIfIdle()}
         .onDisappear { loading?.cancel(); wifi?.cancel(); received = nil; signIn?.cancel(); started = false; snapshot = nil; driveList = nil }
     }
 

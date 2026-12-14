@@ -15,7 +15,7 @@ struct MonthChange:Codable,Sendable {
 }
 
 struct MonthReview:Sendable {
-    let copy:TemporaryBackup
+    let copy:ScratchSpace
     let change:String
     let month:String
     let staff:Bool
@@ -92,8 +92,8 @@ enum MonthEngine {
     }
     static func prepare(_ update:MonthChange,input:URL?,base:LocalRevision?,before:PayrollSnapshot?,store:PayrollStore,tool:URL? = nil) throws -> MonthReview {
         try Task.checkCancellation()
-        let copy = try TemporaryBackup()
-        let root = copy.url.deletingLastPathComponent()
+        let copy = try ScratchSpace(.ledger, revision: base?.id)
+        let root = copy.root
         func file(_ name:String)->URL { root.appendingPathComponent(name) }
         if let input { _=try stage(input,root:root) }
         if let base { try store.export(base,to:file("base.zip")) }
@@ -212,8 +212,8 @@ extension MonthEngine {
         guard ImportFile.duplicates(files).isEmpty else{throw StoreProblem("تكرّر القسم للفترة نفسها. راجع الملفات المحددة.")}
         // Reference packs need an existing workspace, including on the first import.
         let ordered=files.filter{$0.part != "references"}+files.filter{$0.part=="references"}
-        let copy=try TemporaryBackup()
-        let root=copy.url.deletingLastPathComponent()
+        let copy=try ScratchSpace(.ledger, revision: base?.id)
+        let root=copy.root
         var changes=[MonthChange]()
         for (index,item) in ordered.enumerated() {
             try Task.checkCancellation()

@@ -46,9 +46,9 @@ struct ContractCall:Sendable {
     fileprivate struct Header:Decodable {let month:String}
     struct Preview:Decodable {let offer:ContractMonth.Offer?}
     func run(store:PayrollStore = .standard)throws->Reply {
-        let copy=try TemporaryBackup()
+        let copy=try ScratchSpace(.ledger, revision: revision?.id)
         defer { withExtendedLifetime(copy) {} }
-        let root=copy.url.deletingLastPathComponent()
+        let root=copy.root
         let base=root.appendingPathComponent("base.zip")
         if let revision {try store.export(revision,to:base)}
         else if action != "import" {

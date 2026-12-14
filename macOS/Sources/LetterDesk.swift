@@ -114,6 +114,10 @@ struct LetterDesk:View {
                 if !Task.isCancelled {requested=nil;newPending=false;loadError=error.localizedDescription}
             }
         }
+        .onDisappear { if edit == nil { session = nil } }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            session = nil
+        }
         .sheet(item:$edit){opening in
             let selection=opening.selection
             if let session,let library{

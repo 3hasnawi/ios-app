@@ -8,6 +8,7 @@ using A=SalaryDesktop.Core;
 Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 CultureInfo.CurrentCulture=CultureInfo.InvariantCulture;
 var dir=Path.GetFullPath(args.Single());
+using var workspaceLease=WorkspaceLease.Acquire(dir);
 string FileAt(string path)=>Path.Combine(dir,path);
 void Finish(object value)=>File.WriteAllBytes(FileAt("result.json"),JsonSerializer.SerializeToUtf8Bytes(value));
 bool deleting=false;
@@ -47,7 +48,18 @@ try {
         var ready=false;
         while(input.ReadByte()>=0){
             try{
-                if(!ready){ReportIndex.Open(store,FileAt("base.zip"));ready=true;}
+                if (!ready) {
+                    var staged = FileAt("base.zip");
+                    ReportIndex.Open(store, staged);
+                    ready = true;
+                    // A cold import copies the private input, a cache hit moves it.
+                    // The worker now reads only the imported store.
+                    if (workspaceLease != null) {
+                        try { File.Delete(staged); }
+                        catch (IOException) { }
+                        catch (UnauthorizedAccessException) { }
+                    }
+                }
                 request=JsonNode.Parse(File.ReadAllBytes(FileAt("request.json")))!;
                 var action=Get("action");
                 if(Get("operation")=="contractDesk" && action is "read" or "preview")

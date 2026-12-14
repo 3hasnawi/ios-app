@@ -86,8 +86,11 @@ import PDFKit
         info.rightMargin=info.leftMargin
         info.topMargin=landscape ? 18:28
         info.bottomMargin=32
-        let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".pdf")
-        target=url
+        let work: ScratchSpace
+        do { work = try ScratchSpace(.printPDF) }
+        catch { finish(.failure(error)); return }
+        target = work
+        let url = work.root.appendingPathComponent("statement.pdf")
         info.jobDisposition = .save
         info.dictionary()[NSPrintInfo.AttributeKey.jobSavingURL]=url
         let operation=web.printOperation(with:info)
@@ -96,14 +99,14 @@ import PDFKit
         operation.showsProgressPanel=false
         operation.runModal(for:window,delegate:self,didRun:#selector(done(_:success:context:)),contextInfo:nil)
     }
-    private var target:URL?
+    private var target:ScratchSpace?
     // NSPrintOperation may deliver its delegate callback on the print thread.
     @objc nonisolated private func done(_ op:NSPrintOperation,success:Bool,context:UnsafeMutableRawPointer?){
         DispatchQueue.main.async { self.completePrint(success) }
     }
     private func completePrint(_ success:Bool){
-        defer { if let target {try? FileManager.default.removeItem(at:target)} }
-        guard success,let url=target,let data=try? Data(contentsOf:url),let doc=PDFDocument(data:data),doc.pageCount>0 else{
+        defer { target = nil }
+        guard success,let work=target,let data=try? Data(contentsOf:work.root.appendingPathComponent("statement.pdf")),let doc=PDFDocument(data:data),doc.pageCount>0 else{
             finish(.failure(CocoaError(.fileWriteUnknown)));return
         }
         finish(.success(data))

@@ -50,9 +50,9 @@ struct PersonFile:Decodable,Sendable {
     let history:[Entry]
     let annual:[Annual]
     static func load(_ request:PersonRequest,store:PayrollStore = .standard) throws -> Self {
-        let copy = try TemporaryBackup()
+        let copy = try ScratchSpace(.ledger, revision: request.revision?.id)
         defer { withExtendedLifetime(copy) {} }
-        let root = copy.url.deletingLastPathComponent()
+        let root = copy.root
         let base = root.appendingPathComponent("base.zip")
         if let rev = request.revision { try store.export(rev,to:base) }
         else if let demo = Bundle.main.url(forResource:"valid",withExtension:"zip") { try FileManager.default.copyItem(at:demo,to:base) }
