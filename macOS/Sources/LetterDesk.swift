@@ -6,7 +6,12 @@ struct LetterDesk:View {
     let saved:(LocalSession,Bool)->Void
     @Binding var builtins:Bool
     @LocalState private var session:LetterSession?
-    @LocalState private var library:LetterLibrary?
+    let snapshot:PayrollSnapshot
+    @Binding var library:LetterLibrary?
+    @LocalState private var indexed:[DeskLine]?
+    private enum Intent { case preview,copy,delete }
+    @LocalState private var requested:(Int,Intent)?
+    @LocalState private var newPending=false
     private struct Opening:Identifiable {
         let selection:LetterSelection
         let preview:Bool
@@ -30,12 +35,11 @@ struct LetterDesk:View {
                     Text("القوالب الأساسية").tag(true)
                 }.pickerStyle(.segmented).labelsHidden().frame(maxWidth:320)
                 Spacer()
-                if busy {ProgressView().controlSize(.small)}
+                if busy || newPending || requested != nil {ProgressView().controlSize(.small)}
                 Button {
-                    guard var draft=library?.blank else{return}
-                    draft.id=UUID()
-                    present(draft,preview:false)
-                }label:{Label("كتاب جديد",systemImage:"plus")}.buttonStyle(.borderedProminent).disabled(library==nil)
+                    if let library,session != nil {create(library)}
+                    else {newPending=true;if loadError != nil {retry+=1}}
+                }label:{Label("كتاب جديد",systemImage:"plus")}.buttonStyle(.borderedProminent).disabled(newPending || requested != nil)
             }
             if let library {
                 let custom=library.custom.filter{matches([$0.title,$0.recipient,$0.subject,$0.number,$0.body].joined(separator:" "))}
@@ -67,6 +71,8 @@ struct LetterDesk:View {
                 ContentUnavailableView {
                     Label("تعذّر فتح مكتبة الكتب",systemImage:"doc.badge.ellipsis")
                 }description:{Text(loadError)}actions:{Button("إعادة المحاولة"){retry+=1}}
+            }else if !builtins,let indexed {
+                indexedCards(indexed)
             }else{ProgressView("جارٍ فتح القوالب…").frame(maxWidth:.infinity,maxHeight:.infinity)}
         }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
         .background {
@@ -78,12 +84,35 @@ struct LetterDesk:View {
         .task(id:retry){
             loadError=nil
             do{
-                let (work,books)=try await letterTask { [month,revision] in
-                    let work=try LetterSession(month:month,revision:revision)
-                    return (work,try work.list())
+                if library==nil,!builtins,indexed==nil,revision != nil {
+                    let entries=try? await letterTask { [snapshot] in try snapshot.lines(.custom,month:"") }
+                    try Task.checkCancellation()
+                    indexed=entries
                 }
-                if !Task.isCancelled {session=work;library=books}
-            }catch{if !Task.isCancelled {loadError=error.localizedDescription}}
+                let (work,books)=try await letterTask { [month,revision,library] in
+                    let work=try LetterSession(month:month,revision:revision)
+                    return (work,try library ?? work.list())
+                }
+                try Task.checkCancellation()
+                session=work
+                library=books
+                if newPending {newPending=false;create(books)}
+                else if let (i,intent)=requested {
+                    requested=nil
+                    // Never select by title alone. Two templates can have the same name.
+                    guard let indexed,indexed.indices.contains(i),books.custom.indices.contains(i),
+                          indexed[i].first==books.custom[i].title,indexed[i].third==books.custom[i].recipient,
+                          indexed[i].last==books.custom[i].subject,indexed[i].second==books.custom[i].number,
+                          indexed[i].note==books.custom[i].body else{
+                        failure="تغيّرت قائمة الكتب. اختر الكتاب مرة أخرى."
+                        return
+                    }
+                    act(intent,books.custom[i])
+                }
+                indexed=nil
+            }catch{
+                if !Task.isCancelled {requested=nil;newPending=false;loadError=error.localizedDescription}
+            }
         }
         .sheet(item:$edit){opening in
             let selection=opening.selection
@@ -100,16 +129,19 @@ struct LetterDesk:View {
         }message:{Text(failure ?? "")}
     }
     private func card(_ book:LetterDraft,label:String,builtin:Bool,activate:@escaping()->Void)->some View{
+        summary(label,book.recipient,book.subject,builtin:builtin,activate:activate){actions(book)}
+    }
+    private func summary<Actions:View>(_ label:String,_ recipient:String,_ subject:String,builtin:Bool,activate:@escaping()->Void,@ViewBuilder menu:@escaping()->Actions)->some View{
         VStack(alignment:.leading,spacing:10){
             HStack{
                 Image(systemName:builtin ? "building.columns":"doc.richtext").font(.title2).foregroundStyle(.teal)
                     .frame(width:34,height:34).background(.teal.opacity(0.1),in:RoundedRectangle(cornerRadius:9))
                 Text(label).font(.headline).lineLimit(2)
                 Spacer()
-                if !builtin {Menu{actions(book)}label:{Image(systemName:"ellipsis.circle")}.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("خيارات الكتاب")}
+                if !builtin {Menu{menu()}label:{Image(systemName:"ellipsis.circle")}.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("خيارات الكتاب")}
             }
-            Text(book.recipient).foregroundStyle(.secondary).lineLimit(1)
-            Text(book.subject).lineLimit(1)
+            Text(recipient).foregroundStyle(.secondary).lineLimit(1)
+            Text(subject).lineLimit(1)
             Divider()
             HStack {
                 Button(action:activate){Label("معاينة الكتاب",systemImage:"doc.viewfinder")}
@@ -118,11 +150,45 @@ struct LetterDesk:View {
         }.padding(15).background(.regularMaterial,in:RoundedRectangle(cornerRadius:15))
         .overlay(RoundedRectangle(cornerRadius:15).stroke(.quaternary)).contentShape(Rectangle()).onTapGesture(count:2,perform:activate)
     }
-    @ViewBuilder private func actions(_ book:LetterDraft)->some View{
-        Button("معاينة الكتاب"){present(book,preview:true)}
-        Button("نسخ الكتاب"){var copy=book;copy.id=UUID();copy.title+=" (نسخة)";present(copy,preview:false)}
+    @ViewBuilder private func indexedCards(_ rows:[DeskLine])->some View {
+        let indices=rows.indices.filter{i in
+            let row=rows[i]
+            return matches([row.first,row.third,row.last,row.second,row.note].joined(separator:" "))
+        }
+        if indices.isEmpty {
+            ContentUnavailableView(query.isEmpty ? "أنشئ أول كتاب مخصص":"لا توجد قوالب مطابقة",systemImage:"doc.badge.plus")
+        }else{
+            ScrollView {
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:275),spacing:14)],spacing:14){
+                    ForEach(indices,id:\.self){i in
+                        let row=rows[i]
+                        summary(row.first,row.third,row.last,builtin:false,activate:{requested=(i,.preview)}){
+                            options{requested=(i,$0)}
+                        }
+                        .contextMenu{options{requested=(i,$0)}}
+                    }
+                }.padding(4)
+            }.disabled(requested != nil || newPending)
+        }
+    }
+    private func create(_ books:LetterLibrary){
+        var draft=books.blank
+        draft.id=UUID()
+        present(draft,preview:false)
+    }
+    @ViewBuilder private func options(_ action:@escaping(Intent)->Void)->some View{
+        Button("معاينة الكتاب"){action(.preview)}
+        Button("نسخ الكتاب"){action(.copy)}
         Divider()
-        Button("حذف الكتاب",role:.destructive){pending=book}.disabled(revision==nil)
+        Button("حذف الكتاب",role:.destructive){action(.delete)}.disabled(revision==nil)
+    }
+    private func actions(_ book:LetterDraft)->some View {options{act($0,book)}}
+    private func act(_ intent:Intent,_ book:LetterDraft){
+        switch intent {
+        case .preview:present(book,preview:true)
+        case .copy:var copy=book;copy.id=UUID();copy.title+=" (نسخة)";present(copy,preview:false)
+        case .delete:pending=book
+        }
     }
     private func present(_ book:LetterDraft,preview:Bool){edit=Opening(selection:LetterSelection(draft:book),preview:preview)}
     private func open(_ kind:String){

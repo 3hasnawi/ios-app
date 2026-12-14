@@ -832,6 +832,8 @@ private struct PayrollBrowser: View {
     // PayrollBrowser is recreated with each installed revision.
     @LocalState private var bankViews=BankViews()
     @LocalState private var archiveCatalog=ArchiveCatalog()
+    // Scoped to the active revision. Rebuilding PayrollBrowser drops this cache.
+    @LocalState private var letterLibrary:LetterLibrary?
     @LocalState private var recentReports=[Desk:(Request,[DeskLine],String?)]()
     @LocalState private var loaded: Request?
     @LocalState private var preview: PreviewRequest?
@@ -1205,7 +1207,7 @@ private struct PayrollBrowser: View {
                         person=PersonRequest(name:name,month:period,page:page,revision:revision)
                     }).id(page)
             } else if page == .custom {
-                LetterDesk(revision:revision,month:month,query:query,saved:{next,builtin in bookSaved(next,month,builtin)},builtins:$standardBooks).id(month)
+                LetterDesk(revision:revision,month:month,query:query,saved:{next,builtin in bookSaved(next,month,builtin)},builtins:$standardBooks,snapshot:snapshot,library:$letterLibrary).id(month)
             } else {
             HStack {
                 if page == .accounts {
@@ -1305,7 +1307,7 @@ private struct PayrollBrowser: View {
             Button("تعديل الحساب…",systemImage:"pencil"){editAccount(line)}
         }
         Button(page == .accounts ? "تفاصيل الحساب":"تفاصيل القيد"){showDetails(line)}
-        if let pdf=line.pdf{Button("معاينة الكتاب"){preview=PreviewRequest(pdf:pdf,title:line.first)}}
+        if let pdf=line.pdf{Button("معاينة الكتاب"){preview=PreviewRequest(pdf:pdf,title:line.first,actualSize:page == .transfers)}}
         if canOpenPerson {Button("ملف المنتسب"){openPerson(line)}}
         Divider()
         if page == .accounts && !line.last.isEmpty && line.last != "—" {
@@ -1392,7 +1394,7 @@ private struct PayrollBrowser: View {
                                     .onTapGesture {ledgerFocus=true;selection=line.id}
                                     .simultaneousGesture(TapGesture(count:2).onEnded {
                                         if page == .accounts {editAccount(line)}
-                                        else if let pdf=line.pdf {preview=PreviewRequest(pdf:pdf,title:line.first)}
+                                        else if let pdf=line.pdf {preview=PreviewRequest(pdf:pdf,title:line.first,actualSize:page == .transfers)}
                                         else {openPerson(line)}
                                     })
                                     .contextMenu {rowMenu(line)}
@@ -1430,7 +1432,7 @@ private struct PayrollBrowser: View {
                     Text(page == .transfers && line.pdf != nil ? "تفاصيل الكتاب":"تفاصيل القيد").font(.headline)
                     Spacer()
                     if let pdf = line.pdf {
-                        Button("معاينة الكتاب") { preview = PreviewRequest(pdf:pdf,title:line.first) }.keyboardShortcut(.defaultAction)
+                        Button("معاينة الكتاب") { preview = PreviewRequest(pdf:pdf,title:line.first,actualSize:page == .transfers) }.keyboardShortcut(.defaultAction)
                     }
                     Button { inspectedID = nil } label: { Image(systemName:"xmark.circle") }.buttonStyle(.plain).help("إغلاق التفاصيل").accessibilityLabel("إغلاق التفاصيل")
                 }
@@ -1483,6 +1485,7 @@ private struct PreviewRequest: Identifiable {
     let id = UUID()
     let pdf: DeskPDF
     let title:String
+    let actualSize:Bool
 }
 private struct PDFSheet: View {
     @Environment(\.dismiss) private var dismiss
@@ -1501,7 +1504,7 @@ private struct PDFSheet: View {
         }.task(id:request.id) {
             let data=try? await letterTask { [pdf=request.pdf] in try pdf.read() }
             guard !Task.isCancelled else{return}
-            item=PersonDocument(title:request.title,data:data ?? Data(),png:nil)
+            item=PersonDocument(title:request.title,data:data ?? Data(),png:nil,printAtActualSize:request.actualSize)
         }
     }
 }

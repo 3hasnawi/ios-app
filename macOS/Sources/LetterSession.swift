@@ -84,6 +84,7 @@ final class LetterSession:Sendable {
         let operation="letters"
         let month,action,kind:String
         let template:LetterDraft?
+        let bookDigest:String?
     }
     let month:String
     let revision:LocalRevision?
@@ -95,8 +96,15 @@ final class LetterSession:Sendable {
         self.revision=revision
         self.store=store
         copy=try TemporaryBackup()
-        let url=copy.url.deletingLastPathComponent().appendingPathComponent("base.zip")
-        if let revision {try store.export(revision,to:url)}
+    }
+    // Cached cards do not need a backup clone. Stage only the first operation
+    // under the session lock, including after returning from a different page.
+    private func stage(_ root:URL)throws {
+        let url=root.appendingPathComponent("base.zip")
+        if FileManager.default.fileExists(atPath:root.appendingPathComponent("scratch/current").path) {return}
+        if FileManager.default.fileExists(atPath:url.path) {try FileManager.default.removeItem(at:url)}
+        try? FileManager.default.removeItem(at:url.appendingPathExtension("hashes"))
+        if let revision {try store.bookCopy(revision,to:url)}
         else if let demo=Bundle.main.url(forResource:"valid",withExtension:"zip"){try FileManager.default.copyItem(at:demo,to:url)}
         else {throw StoreProblem.damaged}
     }
@@ -105,7 +113,8 @@ final class LetterSession:Sendable {
         defer {lock.unlock()}
         try Task.checkCancellation()
         let root=copy.url.deletingLastPathComponent()
-        let request=Request(month:month,action:action,kind:kind,template:draft?.cleaned)
+        try stage(root)
+        let request=Request(month:month,action:action,kind:kind,template:draft?.cleaned,bookDigest:revision?.bookDigest)
         try JSONEncoder().encode(request).write(to:root.appendingPathComponent("request.json"),options:.atomic)
         let result=root.appendingPathComponent("result.json")
         if FileManager.default.fileExists(atPath:result.path){try FileManager.default.removeItem(at:result)}
@@ -123,9 +132,9 @@ final class LetterSession:Sendable {
         guard let revision else {throw StoreProblem("افتح نسخة محفوظة أولاً. بيانات التجربة للمعاينة.")}
         // Isolate writes from cancelled previews and from retries after a failed install.
         let transaction=try LetterSession(month:month,revision:revision,store:store)
-        _=try transaction.call(delete ? "delete":"save",kind:kind,draft:draft)
-        try Task.checkCancellation()
-        return try store.install(transaction.copy.url,name:"قوالب الكتب · "+month,expected:revision.id)
+        return try store.editBook(transaction.copy.url,name:"قوالب الكتب · "+month,revision:revision,page:.custom){
+            _=try transaction.call(delete ? "delete":"save",kind:kind,draft:draft)
+        }
     }
 }
 func letterTask<T:Sendable>(_ work:@escaping @Sendable () throws->T)async throws->T {

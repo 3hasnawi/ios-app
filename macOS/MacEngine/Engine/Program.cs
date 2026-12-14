@@ -68,6 +68,8 @@ try {
         }
         return 0;
     }
+    if(operation is "letters" or "archiveBook" && Get("bookDigest").Length==64)
+        store.OpenBookCopy(FileAt("base.zip"),Get("bookDigest"));
     if(operation=="letters"){
         if(store.Active==null)store.Import(FileAt("base.zip"));
         var reply=MacLetters.Run(store,request,dir,label);
@@ -76,7 +78,7 @@ try {
     }
     if((operation!="contractDesk" || store.Active==null) && File.Exists(FileAt("base.zip")))store.Import(FileAt("base.zip"));
     if(operation=="archiveBook"){
-        var source=store.Snapshot();
+        var source=store.BookSnapshot();
         var action=Get("action");
         var data=File.Exists(FileAt("input.pdf"))?File.ReadAllBytes(FileAt("input.pdf")):null;
         if(action=="create"&&data!=null)
@@ -85,7 +87,7 @@ try {
             store.EditBook(store.Active!,Guid.Parse(Get("id")),Get("title"),label,Get("entity"),Get("number"),data);
         else if(action=="delete")store.DeleteArchiveBook(source,Guid.Parse(Get("id")));
         else throw new InvalidDataException("اختر ملف الكتاب.");
-        File.Copy(store.Archive,FileAt("backup.zip"));
+        store.ExportBookCopy(FileAt("backup.zip"));
         Finish(new{change="تحديث الأرشيف"});return 0;
     }
     if(operation=="finance"){

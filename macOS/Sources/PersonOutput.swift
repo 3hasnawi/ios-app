@@ -91,19 +91,82 @@ struct PersonDocument:Identifiable {
     var excel:Data?=nil
     var offersFixedCopy=false
     var excelRequest:WindowsReport?=nil
+    var printAtActualSize=false
 }
 struct DocumentPrintButton:View {
     let document:PDFDocument?
     var compact=false
+    var actualSize=false
     @State private var failed=false
-    static func operation(_ document:PDFDocument,info:NSPrintInfo)->NSPrintOperation? {
+    // نفحص أسفل الصفحة الأولى فقط. عند ضيق الهامش ننقل التذييل داخل فراغ
+    // قائم بعد التواقيع ونرسم الأصل متجهاً، من دون تغيير ملف الكتاب أو مقياسه.
+    static func printableLetter(_ source:PDFDocument,bottom:CGFloat)->PDFDocument? {
+        guard let first=source.page(at:0),let page=first.pageRef else{return nil}
+        let box=page.getBoxRect(.mediaBox)
+        guard first.rotation==0,box.origin == .zero,abs(box.width-595)<2,abs(box.height-842)<2 else{return source}
+        let depth=160, width=Int(box.width)
+        guard let scan=CGContext(data:nil,width:width,height:depth,bitsPerComponent:8,bytesPerRow:width,
+                                 space:CGColorSpaceCreateDeviceGray(),bitmapInfo:CGImageAlphaInfo.none.rawValue),
+              let data=scan.data else{return nil}
+        scan.setFillColor(gray:1,alpha:1)
+        scan.fill(box)
+        scan.drawPDFPage(page)
+        let pixels=data.assumingMemoryBound(to:UInt8.self)
+        func ink(_ y:Int)->Bool {
+            let row=pixels.advanced(by:(depth-1-y)*scan.bytesPerRow)
+            return UnsafeBufferPointer(start:row,count:width).contains{$0<245}
+        }
+        guard let last=(0..<depth).first(where:ink) else{return source}
+        let shift=Int(ceil(bottom))+3-last
+        guard shift>0 else{return source}
+        var gap=0,split=0
+        for y in last..<depth {
+            gap=ink(y) ? 0 : gap+1
+            if gap>=shift+8 {split=y-3;break}
+        }
+        guard split>0 else{return nil}
+        let buffer=NSMutableData()
+        var bounds=box
+        guard let consumer=CGDataConsumer(data:buffer),
+              let pdf=CGContext(consumer:consumer,mediaBox:&bounds,nil) else{return nil}
+        pdf.beginPDFPage(nil)
+        let cut=CGFloat(split)
+        pdf.saveGState()
+        pdf.clip(to:CGRect(x:0,y:cut,width:box.width,height:box.height-cut))
+        pdf.drawPDFPage(page)
+        pdf.restoreGState()
+        pdf.clip(to:CGRect(x:0,y:0,width:box.width,height:cut))
+        pdf.translateBy(x:0,y:CGFloat(shift))
+        pdf.drawPDFPage(page)
+        pdf.endPDFPage()
+        pdf.closePDF()
+        guard let result=PDFDocument(data:buffer as Data),result.pageCount==1 else{return nil}
+        for index in 1..<source.pageCount {
+            guard let copy=source.page(at:index)?.copy() as? PDFPage else{return nil}
+            result.insert(copy,at:index)
+        }
+        return result
+    }
+    static func operation(_ document:PDFDocument,info:NSPrintInfo,actualSize:Bool=false)->NSPrintOperation? {
         guard document.pageCount>0,document.allowsPrinting else{return nil}
+        // هوامش الكتب مضمّنة بالصفحة، وملاءمة الورقة تصغّر الشعار والنص مرة ثانية.
+        if actualSize {
+            info.scalingFactor=1
+            info.orientation = .portrait
+            let bottom=info.imageablePageBounds.minY
+            if abs(info.paperSize.width-595)>2 || abs(info.paperSize.height-842)>2 {
+                info.paperSize=NSSize(width:595.28,height:841.89)
+            }
+            if let letter=printableLetter(document,bottom:max(bottom,info.imageablePageBounds.minY)) {
+                return letter.printOperation(for:info,scalingMode:.pageScaleNone,autoRotate:true)
+            }
+        }
         return document.printOperation(for:info,scalingMode:.pageScaleToFit,autoRotate:true)
     }
     var body:some View {
         Button {
             guard let document,let info=NSPrintInfo.shared.copy() as? NSPrintInfo,
-                  let operation=Self.operation(document,info:info) else {failed=true;return}
+                  let operation=Self.operation(document,info:info,actualSize:actualSize) else {failed=true;return}
             operation.showsPrintPanel=true
             operation.showsProgressPanel=true
             operation.run()
@@ -183,7 +246,7 @@ struct PersonPreview:View {
                     Button("حفظ PDF") { save(item.data,.pdf) }.disabled(document == nil)
                 }
                 if let shareURL { ShareLink(item:shareURL) { Image(systemName:"square.and.arrow.up") }.help("مشاركة PDF") }
-                DocumentPrintButton(document:document)
+                DocumentPrintButton(document:document,actualSize:item.printAtActualSize)
                 if let editTemplate {
                     Button(editTitle,action:editTemplate)
                     Button {if let closeLetter {closeLetter()} else {dismiss()}} label:{Image(systemName:"xmark")}

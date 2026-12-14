@@ -129,7 +129,8 @@ struct FinanceDesk:View {
                 var output=WindowsReport.Result()
                 output.landscape=page.landscape;output.excel=result.excel
                 if page.file=="html"{output.html=String(data:data,encoding:.utf8)}else{output.pdf=data}
-                let document=try await WindowsReport(kind:"finance",month:month,revision:revision).document(output,title:page.title)
+                var document=try await WindowsReport(kind:"finance",month:month,revision:revision).document(output,title:page.title)
+                document.printAtActualSize = page.letterKind != nil || (command.op=="original" && page.file=="pdf")
                 letter=page.letterKind == nil ? nil:page
                 preview=document
                 if command.op=="book",command.key=="pdf",let first=values.keys.first(where:{$0.hasSuffix("first")}){

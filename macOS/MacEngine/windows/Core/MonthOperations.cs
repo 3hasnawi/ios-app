@@ -140,7 +140,7 @@ public sealed partial class Store
             using var document=UglyToad.PdfPig.PdfDocument.Open(expandedPdf);
             pageCount=document.NumberOfPages;
         }
-        var knownMonths=Months().Select(m=>m.Name).ToHashSet();
+        var knownMonths=bookWorkspace ? BookSnapshot().Months.Select(m=>m.Name).ToHashSet() : Months().Select(m=>m.Name).ToHashSet();
         void Edit(JsonArray index){
             var row=index.OfType<JsonObject>().SingleOrDefault(r=>Guid.TryParse((string?)r["id"],out var key)&&key==id)
                 ??throw new InvalidDataException("الكتاب غير موجود في الأرشيف.");

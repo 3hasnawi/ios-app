@@ -142,20 +142,14 @@ struct PayrollSnapshot: Sendable {
         return year * 100 + (index.map { $0 + 1 } ?? numbers.first { (1...12).contains($0) } ?? 0)
     }
 
-    static func open(_ url: URL) throws -> Self {
-        try Task.checkCancellation()
-        let access = url.startAccessingSecurityScopedResource()
-        defer { if access { url.stopAccessingSecurityScopedResource() } }
-        let archive = try Archive(url: url, accessMode: .read)
-        let index = try CheckedArchive.Index(archive, backupURL: url)
-        let decoder = JSONDecoder()
-        func entry(_ path: String) throws -> Entry {
-            guard let item = index[path] else { throw BackupError.notBackup }
+    static func validatedManifest(_ archive:Archive,_ index:CheckedArchive.Index)throws -> BackupFormat.Manifest {
+        let decoder=JSONDecoder()
+        func entry(_ path:String)throws->Entry {
+            guard let item=index[path] else{throw BackupError.notBackup}
             return item
         }
         let manifest = try decoder.decode(BackupFormat.Manifest.self, from:
             CheckedArchive.data(entry("manifest.json"), from: archive, limit: 8 * 1024 * 1024))
-        let compact = manifest.version >= 12
         try manifest.validateFormat()
         guard manifest.hasData else { throw BackupError.empty }
         guard manifest.version < 2 || manifest.accounts != nil,
@@ -188,6 +182,22 @@ struct PayrollSnapshot: Sendable {
         guard manifest.employees <= 1_500_000, manifest.deductions <= 1_500_000 - manifest.employees,
               manifest.months.count <= 2400 else { throw CheckedArchive.Failure.tooLarge }
         _ = try CheckedArchive.total(index.entries, limit: 32 * 1024 * 1024 * 1024)
+        return manifest
+    }
+
+    static func open(_ url: URL) throws -> Self {
+        try Task.checkCancellation()
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        let archive = try Archive(url: url, accessMode: .read)
+        let index = try CheckedArchive.Index(archive, backupURL: url)
+        let decoder = JSONDecoder()
+        func entry(_ path: String) throws -> Entry {
+            guard let item = index[path] else { throw BackupError.notBackup }
+            return item
+        }
+        let manifest = try validatedManifest(archive,index)
+        let compact = manifest.version >= 12
         let fm = FileManager.default
         let dir = fm.temporaryDirectory.appendingPathComponent("viewer-" + UUID().uuidString, isDirectory: true)
         try fm.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])

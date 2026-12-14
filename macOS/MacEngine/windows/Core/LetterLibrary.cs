@@ -24,6 +24,18 @@ public sealed partial class Store
         var monthly=ReadSnapshot([month],null,source.SourcePath);
         return A.TransferPreparation.Prepare(monthly,month);
     }
+    // ننقل الكشيدة من نص الترويسة نفسه ونترك الترويسات المكتوبة يدوياً دون تغيير.
+    static readonly string LegacyHeading = new A.LetterTemplate().Header;
+    const string StandardHeading = "جمهورية العراق\nوزارة الــداخليــة\nوكالة الــوزارة لشؤون الشرطــــة\nقــيادة شرطــة محافظــــة الانبار\nقسم الحسابات";
+    public static A.LetterTemplate CustomLetterHeading(A.BackupSnapshot source,A.LetterTemplate draft){
+        if(draft.Header.ReplaceLineEndings("\n").Trim()!=LegacyHeading)return draft;
+        var group=A.GroupLetterSettingsReader.Read(source,"other_banks_group");
+        var header=string.IsNullOrWhiteSpace(group.Header)?StandardHeading:group.Header;
+        var sizes=draft.FontSizes;
+        if(group.Template?.FontSizes?.TryGetValue("header",out int points)==true && sizes?.ContainsKey("header")!=true)
+            sizes=new Dictionary<string,int>(sizes??new()){["header"]=points};
+        return draft with{Header=header,FontSizes=sizes};
+    }
     public static List<A.LetterTemplate> LetterLibrary(A.BackupSnapshot s){
         var data=LetterData(s,LibraryKey);
         if(data.Count==0)return [];
@@ -31,7 +43,7 @@ public sealed partial class Store
         var result=array.Deserialize<List<A.LetterTemplate>>(A.LetterTemplate.Json)??throw new InvalidDataException();
         foreach(var t in result)t.Validate(false);
         if(result.Select(t=>t.Id).Distinct().Count()!=result.Count)throw new InvalidDataException("معرّف قالب مكرر.");
-        return result;
+        return result.ConvertAll(t=>CustomLetterHeading(s,t));
     }
     public A.BackupSnapshot SaveLetterTemplate(A.BackupSnapshot s,string? book,A.LetterTemplate t,bool remove=false, A.IndividualAccountOverride? account=null){
         var key=book==null?LibraryKey:BuiltinKey;
@@ -71,7 +83,7 @@ public sealed partial class Store
         var plist=Plist(new NSData(payload));
         var revision=SaveUnindexedSettings(s,new Dictionary<string,byte[]>{{key,plist}},m=>m["contentVersion"]=Math.Max((int?)m["contentVersion"]??5,book==null?9:10));
         // تعديل القالب لا يغير صفوف الشهر التي قرأها العارض مسبقاً.
-        return ReadSnapshot([],null,Path.Combine(revision,BackupName)) with{Employees=s.Employees,Deductions=s.Deductions};
+        return ReadSnapshot([],null,Path.Combine(revision,BackupName),booksOnly:bookWorkspace) with{Employees=s.Employees,Deductions=s.Deductions};
     }
     static void MergeTemplate(JsonObject target,JsonObject source){
         foreach(var prop in typeof(A.LetterTemplate).GetProperties()){

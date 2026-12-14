@@ -203,7 +203,7 @@ struct MacLibrary: Sendable {
     }
 
     mutating func load(_ url:URL, _ archive:Archive, _ index:CheckedArchive.Index,
-                       _ hashes:[String:Data], _ manifest: BackupFormat.Manifest,transfersOnly:Bool=false) throws {
+                       _ hashes:[String:Data], _ manifest: BackupFormat.Manifest,transfersOnly:Bool=false,bookPage:Desk?=nil,verifiedPDFs:[String:(Data,Decimal)]=[:]) throws {
         let months = manifest.months
         let separate = manifest.version == 15 || (manifest.version >= 16 && manifest.salaryTrustEntries != nil)
         guard separate == (index["salary-trust.plist"] != nil),
@@ -224,6 +224,8 @@ struct MacLibrary: Sendable {
         }
         func json(_ bytes:Data) throws -> Any { try JSONSerialization.jsonObject(with:bytes) }
         for path in ["accounts.jsonl","staff.jsonl","refunds.jsonl","books/index.json","settings.json","salary-trust.plist","ledger-parts.json"] where index[path] != nil {
+            if bookPage == .archive && path != "books/index.json" {continue}
+            if bookPage == .custom && path != "settings.json" && path != "ledger-parts.json" {continue}
             if transfersOnly && path != "settings.json" && path != "ledger-parts.json" {continue}
             do {
                 try Task.checkCancellation()
@@ -266,15 +268,20 @@ struct MacLibrary: Sendable {
                         guard let id = UUID(uuidString:book.s("id")) else { throw BackupError.notBackup }
                         let name = "books/"+id.uuidString+".pdf"
                         guard seen.insert(id).inserted, let item = index[name], (1...60_000_000).contains(item.uncompressedSize) else { throw BackupError.notBackup }
-                        let pdf = try data(name,limit:60_000_000)
                         guard !book.s("title").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
-                              !book.s("month").isEmpty, let provider = CGDataProvider(data:pdf as CFData),let document = CGPDFDocument(provider),
-                              let pages = book["pages"] as? Int, pages > 0, document.numberOfPages == pages else { throw BackupError.notBackup }
+                              !book.s("month").isEmpty,let pages=book["pages"] as? Int,pages>0 else {throw BackupError.notBackup}
+                        // Only a matching PDF fingerprint and page count can reuse validation.
+                        if verifiedPDFs[name]?.0 != hashes[name] || verifiedPDFs[name]?.1 != Decimal(pages) {
+                            let pdf=try data(name,limit:60_000_000)
+                            guard let provider=CGDataProvider(data:pdf as CFData),let document=CGPDFDocument(provider),
+                                  document.numberOfPages==pages else {throw BackupError.notBackup}
+                        }
                         add(.archive,book.s("month"),DeskLine(book.s("title"),book.s("month"),book.s("entity"),book.n("pages"),pdf:.file(url,name,hashes[name])))
                     }
                 } else if path == "ledger-parts.json" {
                     guard let parts = try json(data(path)) as? [Object] else { throw BackupError.notBackup }
                     for (i,part) in parts.enumerated() where ["setting","settlement"].contains(part.s("kind")) {
+                        if bookPage == .custom && (part.s("kind") != "setting" || part.s("key") != "customTransferTemplatesV1") {continue}
                         if transfersOnly && (part.s("kind") != "setting" || part.s("key") != "monthlyTransferApprovalsV1") {continue}
                         let size = (part["size"] as? NSNumber)?.intValue ?? 0
                         guard (1...128_000_000).contains(size) else { throw CheckedArchive.Failure.tooLarge }
@@ -299,6 +306,12 @@ struct MacLibrary: Sendable {
                         if let bytes=selected.monthlyTransferApprovalsV1 {try setting("monthlyTransferApprovalsV1",bytes)}
                         continue
                     }
+                    if bookPage == .custom {
+                        struct Templates:Decodable {let customTransferTemplatesV1:Data?}
+                        let settings=try JSONDecoder().decode(Templates.self,from:data(path))
+                        if let bytes=settings.customTransferTemplatesV1 {try setting("customTransferTemplatesV1",bytes)}
+                        continue
+                    }
                     for (key,bytes) in try JSONDecoder().decode([String:Data].self,from:data(path)) {
                         do { try setting(key,bytes) } catch {
                             if key == "salaryTrustLedgerV1" || key == "monthlyTransferApprovalsV1" { throw error }
@@ -308,6 +321,7 @@ struct MacLibrary: Sendable {
             } catch is CancellationError { throw CancellationError() }
             catch { throw BackupError.notBackup }
         }
+        if bookPage != nil {return}
         if transfersOnly {
             guard approvalCount==manifest.approvalCount else{throw BackupError.notBackup}
             return

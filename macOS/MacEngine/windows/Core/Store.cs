@@ -20,6 +20,38 @@ public sealed partial class Store(string root)
     }
     public const string BackupName="نسخة الرواتب.zip";
     public string Archive=>Path.Combine(Active??throw new InvalidOperationException("اختر نسخة أولاً."),BackupName);
+    // Only the macOS helper's disposable book workspace, never a general import.
+    bool bookWorkspace;
+    public void ExportBookCopy(string destination){
+        if(!bookWorkspace){File.Copy(Archive,destination,true);return;}
+        var folder=Active!;
+        // These receipts stay inside the private transaction, never in the ZIP.
+        File.Copy(Path.Combine(folder,SupportingHashFile),destination+".hashes");
+        File.Copy(Path.Combine(folder,"archive.sha256"),destination+".sha256");
+        File.Move(Archive,destination);
+    }
+    public void OpenBookCopy(string source,string expected){
+        if(expected.Length!=64)throw new InvalidOperationException();
+        if(Active is {} current){
+            if(!File.ReadAllText(Path.Combine(current,"archive.sha256")).Equals(expected,StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("أعد فتح الكتب.");
+            bookWorkspace=true;
+            return;
+        }
+        using(var stream=File.OpenRead(source)){
+            var hash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
+            if(!hash.Equals(expected,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("تغيّرت نسخة الكتب.");
+        }
+        var id=Guid.NewGuid().ToString("N");
+        var folder=Path.Combine(Root,id);
+        Directory.CreateDirectory(folder);
+        File.Move(source,Path.Combine(folder,BackupName));
+        // SupportingHashes validates this optional cache against the manifest.
+        if(File.Exists(source+".hashes"))File.Move(source+".hashes",Path.Combine(folder,SupportingHashFile));
+        File.WriteAllText(Path.Combine(folder,"archive.sha256"),expected.ToUpperInvariant());
+        File.WriteAllText(Pointer,id);
+        bookWorkspace=true;
+    }
     public void Import(string source,IProgress<string>? progress=null,CancellationToken token=default) => Install(source,progress,token, false,null,imported:true);
     // Only for the isolated read-only Mac report session. All edit/import paths use the full index.
     public void ImportForReports(string source) => Install(source,null,default,false,null,imported:true,reportsOnly:true);
@@ -35,6 +67,14 @@ public sealed partial class Store(string root)
         if(startupRecovery && previous!=null && !File.Exists(Path.Combine(previous,BackupName)))unresolved=true;
         if(checkRevision && previous!=expected)throw new InvalidOperationException("تغيرت النسخة. أعد فتح البيانات قبل الحفظ.");
         var id=Guid.NewGuid().ToString("N");
+        // The caller supplied a disposable, independently verified clone.
+        // A failed edit discards the whole workspace. Swift alone publishes it.
+        if(bookWorkspace && changeSupportingFiles!=null && expected!=null && source==Archive){
+            changeSupportingFiles(source);
+            using var changed=File.OpenRead(source);
+            File.WriteAllText(Path.Combine(expected,"archive.sha256"),Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(changed)));
+            return expected;
+        }
         string stage=Path.Combine(Root,id),next=Path.Combine(Root,"current."+id);
         Directory.CreateDirectory(stage);
         bool committed=false;

@@ -181,7 +181,7 @@ struct LetterEditor:View {
             rendered=book
             let name=book.title.isEmpty ? "كتاب":book.title
             let title=String(name.prefix(60)).replacingOccurrences(of:"/",with:"-").replacingOccurrences(of:":",with:"-")
-            preview=PersonDocument(title:title,data:pdf,png:nil)
+            preview=PersonDocument(title:title,data:pdf,png:nil,printAtActualSize:true)
         } catch {
             guard !Task.isCancelled,book==draft else{return}
             status=error.localizedDescription;rendered=book;document=nil;preview=nil

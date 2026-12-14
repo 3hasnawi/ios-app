@@ -154,6 +154,95 @@ enum PayrollDatabase {
         guard let header,header.digest==digest else{throw StoreProblem.damaged}
         return header
     }
+    // Only private book transactions may retain the verified payroll index.
+    // External restores always take the normal full import path.
+    static func updateBooks(_ db:URL,previous:LocalRevision,base:URL,zip:URL,digest:String,receipt:URL,page:Desk)throws {
+        let old=try Archive(url:base,accessMode:.read)
+        let prior=try CheckedArchive.Index(old,backupURL:base)
+        let before=try PayrollSnapshot.validatedManifest(old,prior)
+        let archive=try Archive(url:zip,accessMode:.read)
+        let index=try CheckedArchive.Index(archive,backupURL:zip)
+        let manifest=try PayrollSnapshot.validatedManifest(archive,index)
+        guard manifest.version==17, before.version==17,manifest.months==before.months,
+              manifest.employees==before.employees,manifest.deductions==before.deductions,
+              manifest.staff==before.staff,manifest.payrollDigest==before.payrollDigest,
+              page == .archive || page == .custom else{throw StoreProblem.damaged}
+        func changed(_ path:String)->Bool {
+            if path=="manifest.json" {return true}
+            if page == .archive {return path.hasPrefix("books/")}
+            return path=="settings.json" || path=="ledger-parts.json" || path.hasPrefix("ledger-part-")
+        }
+        // The helper checks the base SHA before patching, reuses only unchanged
+        // entries and supplies hashes bound to the new manifest. The caller
+        // independently verifies the entire staged ZIP against its receipt.
+        let fingerprints=try JSONDecoder().decode([String:Data].self,from:Data(contentsOf:receipt))
+        var support=SHA256()
+        guard prior.entries.allSatisfy({changed($0.path) || index[$0.path] != nil}) else{throw StoreProblem.damaged}
+        for item in index.entries.sorted(by:{$0.path<$1.path}) where item.path != "manifest.json" {
+            let name=item.path
+            if !changed(name) {
+                guard let original=prior[name],original.uncompressedSize==item.uncompressedSize,
+                      original.checksum==item.checksum else{throw StoreProblem.damaged}
+            }
+            if name=="employees.jsonl" {continue}
+            guard let value=fingerprints[name],value.count==32 else{throw StoreProblem.damaged}
+            support.update(data:Data(name.utf8))
+            support.update(data:Data([0]))
+            support.update(data:value)
+        }
+        guard Data(support.finalize())==manifest.supportingDigest else{throw StoreProblem.damaged}
+        let sql=try SQL(db,create:true)
+        let previousHeader=try metadata(sql,digest:previous.digest)
+        var verifiedPDFs=[String:(Data,Decimal)]()
+        if page == .archive {
+            let decoder=JSONDecoder()
+            try sql.read("SELECT payload FROM reports WHERE page='archive'"){row in
+                let line=try decoder.decode(DeskLine.self,from:row.data(0))
+                if case let .file(_,path,hash?)=line.pdf,let pages=line.value {
+                    verifiedPDFs[path]=(hash,pages)
+                }
+            }
+        }
+        var library=MacLibrary()
+        try library.load(zip,archive,index,fingerprints,manifest,bookPage:page,verifiedPDFs:verifiedPDFs)
+        try sql.run("PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL; BEGIN IMMEDIATE")
+        do {
+            let remove=try sql.statement("DELETE FROM reports WHERE page=?")
+            try remove.put(1,page.rawValue)
+            try remove.finish()
+            var count=previousHeader.lines-Int(sqlite3_changes(sql.db))
+            let encoder=JSONEncoder()
+            let insert=try sql.statement("INSERT INTO reports VALUES(?,?,?)")
+            for (month,rows) in library.pages[page] ?? [:] {
+                for row in rows {
+                    try Task.checkCancellation()
+                    try insert.put(1,page.rawValue)
+                    try insert.put(2,month)
+                    try insert.put(3,encoder.encode(row))
+                    try insert.finish()
+                    count+=1
+                }
+            }
+            guard count<=1_500_000 else{throw StoreProblem.damaged}
+            var months=previousHeader.months
+            if page == .archive {
+                var all=Set(manifest.months)
+                try sql.read("SELECT DISTINCT month FROM reports WHERE month<>''"){all.insert(try $0.text(0))}
+                months=all.sorted{
+                    let a=PayrollSnapshot.period($0), b=PayrollSnapshot.period($1)
+                    return a==b ? $0<$1 : a>b
+                }
+            }
+            let header=Header(digest:digest,months:months,warnings:previousHeader.warnings,
+                              rows:previousHeader.rows,lines:count,stats:previousHeader.stats,agencies:previousHeader.agencies)
+            let update=try sql.statement("UPDATE metadata SET payload=?")
+            try update.put(1,encoder.encode(header))
+            try update.finish()
+            try Task.checkCancellation()
+            try sql.run("COMMIT")
+        } catch {try? sql.run("ROLLBACK");throw error}
+    }
+
     static func version(_ url:URL)throws->Int32 {
         let sql=try SQL(url,create:false)
         var v:Int32=0
@@ -299,6 +388,7 @@ struct LocalRevision: Codable, Sendable, Identifiable, Equatable {
     let digest:String
     let bytes:Int64
     let version:Int
+    var bookDigest:String? { version == 17 ? digest:nil }
     var databaseDigest:String
     var label:String { imported.formatted(date:.abbreviated,time:.shortened) + " · " + ByteCountFormatter.string(fromByteCount:bytes,countStyle:.file) }
 }
@@ -459,7 +549,46 @@ struct PayrollStore: Sendable {
     }
 
     static let writing=Notification.Name("Mahasibi.storeWriting")
-    func install(_ source:URL,name:String,expected:UUID?) throws -> LocalSession {
+    // On APFS a clone shares unchanged pages without sharing writable files.
+    private func cloneForBook(_ source:URL,to target:URL)throws {
+        if clonefile(source.path,target.path,0) != 0 {try fm.copyItem(at:source,to:target)}
+    }
+
+    // Check the disposable database clone while the helper prepares the ZIP.
+    // Publication still requires both receipts and the same live revision.
+    func editBook(_ output:URL,name:String,revision:LocalRevision,page:Desk,change:()throws->Void)throws->LocalSession {
+        guard revision.bookDigest != nil else {
+            try change()
+            try Task.checkCancellation()
+            return try install(output,name:name,expected:revision.id)
+        }
+        let temp=output.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
+        let ready=temp.appendingPathExtension("verified")
+        let group=DispatchGroup()
+        DispatchQueue.global(qos:.userInitiated).async(group:group) {
+            do {
+                try cloneForBook(database(revision.id),to:temp)
+                guard try Self.digest(temp)==revision.databaseDigest,
+                      try PayrollDatabase.version(temp)==4 else{return}
+                try fm.moveItem(at:temp,to:ready)
+            } catch { /* The normal import path can rebuild a missing index. */ }
+        }
+        defer {
+            group.wait()
+            try? fm.removeItem(at:temp)
+            try? fm.removeItem(at:ready)
+        }
+        try change()
+        group.wait()
+        try Task.checkCancellation()
+        let verified=fm.fileExists(atPath:ready.path) ? ready:nil
+        return try install(output,name:name,expected:revision.id,bookPage:page,verifiedIndex:verified)
+    }
+
+    func install(_ source:URL,name:String,expected:UUID?,bookPage:Desk?=nil) throws -> LocalSession {
+        try install(source,name:name,expected:expected,bookPage:bookPage,verifiedIndex:nil)
+    }
+    private func install(_ source:URL,name:String,expected:UUID?,bookPage:Desk?,verifiedIndex:URL?) throws -> LocalSession {
         try locked {
             NotificationCenter.default.post(name:Self.writing,object:root,userInfo:["active":true])
             defer{NotificationCenter.default.post(name:Self.writing,object:root,userInfo:["active":false])}
@@ -477,15 +606,36 @@ struct PayrollStore: Sendable {
             defer { if !published { try? fm.removeItem(at:dir) } }
             let marker = dir.appendingPathComponent(".staging")
             try Data().write(to:marker)
-            let digest = try Self.digest(source,copyTo:zip)
+            let digest:String
+            let bookReceipt = bookPage != nil && old.current?.bookDigest != nil
+            if bookReceipt {
+                let expectedHash=try String(contentsOf:source.appendingPathExtension("sha256"),encoding:.utf8).lowercased()
+                try cloneForBook(source,to:zip)
+                // This is a private immutable clone. Check it against the worker's
+                // receipt once, before parsing. Only the SQLite clone changes below.
+                digest=try Self.digest(zip)
+                guard digest==expectedHash else{throw StoreProblem.damaged}
+            } else {
+                digest=try Self.digest(source,copyTo:zip)
+            }
             guard try zip.resourceValues(forKeys:[.fileSizeKey]).fileSize == size else { throw BackupError.notBackup }
             if let current = old.current, current.digest == digest,
                let session = try? load(current,history:old) { return try migrate(session) }
-            let snapshot = try PayrollSnapshot.open(zip)
-            try PayrollDatabase.write(snapshot,to:db,digest:digest)
             let format = try BackupFormat.readVersion(zip)
+            let snapshot:PayrollSnapshot
+            if let page=bookPage,let current=old.current,current.bookDigest != nil,format==17,
+               let verifiedIndex {
+                try fm.moveItem(at:verifiedIndex,to:db)
+                try PayrollDatabase.updateBooks(db,previous:current,base:archive(current.id),zip:zip,digest:digest,receipt:source.appendingPathExtension("hashes"),page:page)
+                snapshot=try PayrollDatabase.read(db,archive:zip,digest:digest)
+                try? fm.copyItem(at:source.appendingPathExtension("hashes"),to:zip.appendingPathExtension("hashes"))
+            } else {
+                snapshot=try PayrollSnapshot.open(zip)
+                try PayrollDatabase.write(snapshot,to:db,digest:digest)
+            }
             let revision = LocalRevision(id:id,name:name,imported:Date(),digest:digest,bytes:Int64(size),version:format,databaseDigest:try Self.digest(db))
-            guard try Self.digest(zip)==digest else{throw StoreProblem.damaged}
+            if !bookReceipt {guard try Self.digest(zip)==digest else{throw StoreProblem.damaged}}
+            try Task.checkCancellation()
             try saveReceipt(revision)
             let next=LocalHistory(current:revision)
             try publish(next,replacing:old)
@@ -563,6 +713,20 @@ struct PayrollStore: Sendable {
             return result
         }
     }
+    // The book helper checks the exact digest before opening this private copy.
+    func bookCopy(_ revision:LocalRevision,to destination:URL)throws{
+        guard revision.bookDigest != nil else {return try reportCopy(revision,to:destination)}
+        try locked {
+            guard try history().current==revision else {throw StoreProblem.busy}
+            let url=archive(revision.id)
+            try cloneForBook(url,to:destination)
+            let cache=url.appendingPathExtension("hashes")
+            if let size=try? cache.resourceValues(forKeys:[.fileSizeKey]).fileSize,size<=8<<20 {
+                try? fm.copyItem(at:cache,to:destination.appendingPathExtension("hashes"))
+            }
+        }
+    }
+
     // Private report copies never leave the sandbox. On APFS copyItem can
     // clone the immutable file; authenticate that copy before the worker opens it.
     func reportCopy(_ revision:LocalRevision,to destination:URL)throws{

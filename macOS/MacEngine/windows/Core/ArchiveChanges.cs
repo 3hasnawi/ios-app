@@ -20,9 +20,9 @@ public sealed partial class Store
         using var stream=entry.Open();return JsonSerializer.Deserialize<T>(stream,IosJson);
     }
     static Dictionary<string,byte[]> ReadSettings(ZipArchive zip,CancellationToken token=default)=>BackupSettings.Read(zip,ReadJson<JsonElement>(zip,"manifest.json"),token);
-    static Dictionary<string,byte[]> ReadLedgerSettings(ZipArchive? source,int version,CancellationToken token=default)
+    static Dictionary<string,byte[]> ReadLedgerSettings(ZipArchive? source,int version,CancellationToken token=default,bool booksOnly=false)
     {
-        var settings=source==null?new Dictionary<string,byte[]>():ReadSettings(source,token);
+        var settings=source==null?new Dictionary<string,byte[]>():BackupSettings.Read(source,ReadJson<JsonElement>(source,"manifest.json"),token,booksOnly);
         token.ThrowIfCancellationRequested();
         if(source!=null && BackupReader.ReadTrust(source,version,settings.GetValueOrDefault(A.SalaryTrust.SettingsKey)) is {} trust)
             settings[A.SalaryTrust.SettingsKey]=trust;
@@ -87,7 +87,8 @@ public sealed partial class Store
         return list;
     }
     public A.BackupSnapshot PersonSnapshot(string name)=>ReadSnapshot([],A.PersonProfiles.Key(name));
-    A.BackupSnapshot ReadSnapshot(string[] periods,string? person,string? path=null,CancellationToken token=default)
+    public A.BackupSnapshot BookSnapshot()=>ReadSnapshot([],null,booksOnly:bookWorkspace);
+    A.BackupSnapshot ReadSnapshot(string[] periods,string? person,string? path=null,CancellationToken token=default,bool booksOnly=false)
     {
         token.ThrowIfCancellationRequested();
         var file=path??Archive;using var zip=ZipFile.OpenRead(file);
@@ -102,7 +103,7 @@ public sealed partial class Store
         Records(zip,"accounts.jsonl",r=>accounts.Add(r.Deserialize<A.ExecutionAccount>(IosJson)!),token);
         Records(zip,"months.jsonl",r=>months.Add(r.Deserialize<A.PayrollMonth>(IosJson)!),token);
         return new(file,File.ReadAllText(Path.Combine(Path.GetDirectoryName(file)!,"archive.sha256")),manifest["version"]!.GetValue<int>(),months,emps,deductions,
-            manifest["staff"]!.GetValue<int>(),accounts,ReadJson<List<A.ArchiveBook>>(zip,"books/index.json")??[],ReadLedgerSettings(zip,(int)manifest["version"]!,token));
+            manifest["staff"]!.GetValue<int>(),accounts,ReadJson<List<A.ArchiveBook>>(zip,"books/index.json")??[],ReadLedgerSettings(zip,(int)manifest["version"]!,token,booksOnly));
     }
     public A.PayrollImportPreview PreviewExcel(string file,string month,ImportData parts=ImportData.Salaries|ImportData.Deductions)
     {
@@ -238,7 +239,7 @@ public sealed partial class Store
             if(!segmented && !updates.ContainsKey(BackupSettings.Index) && JsonSerializer.SerializeToUtf8Bytes(manifest,IosJson).Length>=990_000)
                 updates[BackupSettings.Index]="[]"u8.ToArray();
             if(segmented || updates.ContainsKey(BackupSettings.Index))manifest["version"]=BackupSettings.Version;
-            if(updates.ContainsKey("settings.json")){
+            if(updates.ContainsKey("settings.json") && (!segmented || updates.ContainsKey(BackupSettings.Index))){
                 foreach(var e in source.Entries.Where(e=>e.FullName.StartsWith(BackupSettings.Prefix,StringComparison.Ordinal)))
                     if(!updates.ContainsKey(e.FullName))removed.Add(e.FullName);
             }
@@ -314,7 +315,10 @@ public sealed partial class Store
             return Rewrite(revision,null,changes,changeManifest,accounts:accounts);
         return Install(source.SourcePath,null,default,true,revision,changeSupportingFiles:path=>
             PatchSupportingEntries(path,(archive,manifest,updates)=>{
-                if(changes.Count>0 || source.SettingsPlists.Keys.Any(DeviceKeys.Contains)){
+                if(bookWorkspace && changes.Count==1 && changes.Keys.Single() is (LibraryKey or BuiltinKey)
+                    && BackupSettings.InlineBook(archive,changes,DeviceKeys) is {} compact){
+                    updates.Add("settings.json",compact);
+                }else if(changes.Count>0 || source.SettingsPlists.Keys.Any(DeviceKeys.Contains)){
                     var settings=ReadSettings(archive);
                     foreach(var key in DeviceKeys)settings.Remove(key);
                     foreach(var (key,value) in changes){

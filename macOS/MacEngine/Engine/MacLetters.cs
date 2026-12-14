@@ -58,12 +58,15 @@ static partial class MacLetters {
             return new {success=true};
         }
         bool resolveEntity=(action is "open" or "save") && (kind is "ramadi" or "water" or "housing");
-        var s=resolveEntity ? store.Snapshot(month) : store.Snapshot();
+        // Only list/manual edits can omit approvals. Linked previews and
+        // beneficiary resolution continue to use the full accounting context.
+        var s=resolveEntity ? store.Snapshot(month) :
+            (custom || action=="list") ? store.BookSnapshot() : store.Snapshot();
         if(action=="list"){
             var builtin=BookTitles.Select(pair=>new {kind=pair.Key,label=pair.Value,template=Builtin(s,pair.Key)});
             var accounts=s.Accounts.SelectMany(a=>new[]{a.Iban,a.LocalAccount}.Where(n=>!string.IsNullOrWhiteSpace(n)).Distinct()
                 .Select(n=>new {label=a.Entity+" · "+a.Branch+" · "+n,number=n}));
-            return new {custom=Store.LetterLibrary(s),builtin,accounts,blank=new A.LetterTemplate{Title="كتاب مخصص"}};
+            return new {custom=Store.LetterLibrary(s),builtin,accounts,blank=Store.CustomLetterHeading(s,new A.LetterTemplate{Title="كتاب مخصص"})};
         }
         if(action=="open"){
             var original=Builtin(s,kind);
@@ -95,7 +98,7 @@ static partial class MacLetters {
         }
         var saved=store.SaveLetterTemplate(s,custom?null:kind,t,action=="delete",update);
         if(custom && Store.LetterLibrary(saved).Any(b=>b.Id==t.Id)!=(action=="save"))throw new InvalidDataException("تعذّر التحقق من حفظ القالب.");
-        File.Copy(store.Archive,Path.Combine(dir,"backup.zip"),true);
+        store.ExportBookCopy(Path.Combine(dir,"backup.zip"));
         return new {success=true};
     }
 }

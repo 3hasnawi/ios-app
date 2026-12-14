@@ -22,12 +22,12 @@ struct ArchiveWrite:Sendable {
         let copy=try TemporaryBackup()
         defer{withExtendedLifetime(copy){}}
         let root=copy.url.deletingLastPathComponent()
-        try store.export(revision,to:root.appendingPathComponent("base.zip"))
+        try store.bookCopy(revision,to:root.appendingPathComponent("base.zip"))
         try data?.write(to:root.appendingPathComponent("input.pdf"))
-        try JSONEncoder().encode(["operation":"archiveBook","action":action,"id":id.uuidString,"title":title,"month":month,"entity":entity,"number":number]).write(to:root.appendingPathComponent("request.json"))
-        _=try MonthEngine.execute(root)
-        try Task.checkCancellation()
-        return try store.install(copy.url,name:"الأرشيف · "+title,expected:revision.id)
+        try JSONEncoder().encode(["operation":"archiveBook","bookDigest":revision.bookDigest ?? "","action":action,"id":id.uuidString,"title":title,"month":month,"entity":entity,"number":number]).write(to:root.appendingPathComponent("request.json"))
+        return try store.editBook(copy.url,name:"الأرشيف · "+title,revision:revision,page:.archive){
+            _=try MonthEngine.execute(root)
+        }
     }
 }
 

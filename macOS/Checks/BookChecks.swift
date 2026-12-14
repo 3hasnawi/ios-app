@@ -1,0 +1,80 @@
+// Compile with the macOS reader, book services and the embedded MacLedger.
+// Pass the v17.zip fixture produced by variants.py. Never open a live library.
+import Foundation
+@main enum BookChecks {
+ static func main() {
+  setbuf(stdout,nil)
+  do{try run()}catch{print("FAIL",error.localizedDescription);exit(1)}
+ }
+ static func run()throws {
+  let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer{try? FileManager.default.removeItem(at:root)}
+  let fixture=URL(fileURLWithPath:CommandLine.arguments[1])
+  let db=PayrollStore(root:root)
+  let start=try db.install(fixture,name:"Test",expected:nil)
+  func revision() throws ->LocalRevision{try db.history().current!}
+  func session()throws->LetterSession{try LetterSession(month:month,revision:revision(),store:db)}
+  let month="تشرين الثاني 2026"
+  func timed<T>(_ label:String,_ f:()throws->T)throws->T{
+   let t=Date();let v=try f();print(label,Date().timeIntervalSince(t));return v
+  }
+  let work=try session()
+  let library=try timed("list"){try work.list()}
+  var book=library.blank
+  book.id=UUID();book.title="تجربة آلية";book.body="الرجاء الاطلاع";book.subject="تجربة";book.recipient="قسم الحسابات"
+  let pdf=try work.preview(book,kind:"custom")
+  guard pdf.starts(with:Data("%PDF".utf8)) else{throw StoreProblem.damaged}
+  let count=library.custom.count
+  for i in 0...2 {
+   if i==1 {book.title="اختبار التعديل"}
+   let editor=try session()
+   let next=try timed("template \(i)"){try editor.commit(book,kind:"custom",delete:i==2)}
+   let rows=try next.snapshot.lines(.custom,month:"")
+   guard rows.count==count+(i==2 ? 0:1),rows.contains(where:{$0.first==book.title}) == (i != 2) else{throw StoreProblem.damaged}
+   if i==0 {
+    do {_=try work.commit(book,kind:"custom");throw CancellationError()}catch is StoreProblem {print("PASS stale")}
+   }
+  }
+  let reloaded=try session().list()
+  guard reloaded.custom.count==count else{throw StoreProblem.damaged}
+  func index()throws->ArchiveIndex {try ArchiveIndex(db.archive(revision().id))}
+  let prior=try index().books.count
+  var id=UUID()
+  for act in ["create","edit","delete"] {
+   let title="QA-"+act
+   let job=ArchiveWrite(revision:try revision(),action:act,id:id,title:title,month:month,entity:"",number:"",data:act=="create" ? pdf:nil)
+   let next=try timed(act){try job.run(store:db)}
+   let idx=try index()
+   let rows=try next.snapshot.lines(.archive,month:month)
+   guard idx.books.count==prior+(act=="delete" ? 0:1) else{throw StoreProblem.damaged}
+   if act != "delete" {
+    guard let item=idx.books.first(where:{$0.title==title}),try idx.read(item)==pdf,rows.contains(where:{$0.first==title}) else{throw StoreProblem.damaged}
+    id=item.id
+   }else{guard !idx.books.contains(where:{$0.id==id}),!rows.contains(where:{$0.first=="QA-edit"}) else{throw StoreProblem.damaged}}
+  }
+  let builtIn=try session().open("cash_salary")
+  var draft=builtIn.draft
+  draft.subject="تجربة تعديل القالب";draft.firstSigner="المحاسب\nتجربة\nقسم الحسابات"
+  _=try session().commit(draft,kind:builtIn.kind)
+  guard try session().open(builtIn.kind).draft.subject==draft.subject else{throw StoreProblem.damaged}
+  let last=try db.resume()!
+  guard !last.rebuilt && last.snapshot.months==start.snapshot.months else{throw StoreProblem.damaged}
+  let saved=try revision()
+  let url=db.archive(saved.id)
+  let full=try PayrollSnapshot.open(url)
+  for month in full.months {
+   for page in [Desk.salary,.deduction,.custom,.archive] {
+    let expected=try full.report(page,month:month,compare:"",query:"")
+    let actual=try last.snapshot.report(page,month:month,compare:"",query:"")
+    guard actual.map(\.first)==expected.map(\.first),actual.map(\.value)==expected.map(\.value) else{throw StoreProblem.damaged}
+   }
+  }
+  let broken=root.appendingPathComponent("broken.zip")
+  try FileManager.default.copyItem(at:url,to:broken)
+  try Data("invalid".utf8).write(to:broken.appendingPathExtension("sha256"))
+  do {_=try db.install(broken,name:"invalid",expected:saved.id,bookPage:.archive);throw CancellationError()}
+  catch is StoreProblem {}
+  guard try revision()==saved else{throw StoreProblem.damaged}
+  print("PASS incremental books, full reimport and rejected damaged receipt")
+ }
+}
