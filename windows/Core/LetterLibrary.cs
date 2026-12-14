@@ -24,6 +24,18 @@ public sealed partial class Store
         var monthly=ReadSnapshot([month],null,source.SourcePath);
         return A.TransferPreparation.Prepare(monthly,month);
     }
+    // ننقل الكشيدة من نص الترويسة نفسه ونترك الترويسات المكتوبة يدوياً دون تغيير.
+    static readonly string LegacyHeading = new A.LetterTemplate().Header;
+    const string StandardHeading = "جمهورية العراق\nوزارة الــداخليــة\nوكالة الــوزارة لشؤون الشرطــــة\nقــيادة شرطــة محافظــــة الانبار\nقسم الحسابات";
+    public static A.LetterTemplate CustomLetterHeading(A.BackupSnapshot source,A.LetterTemplate draft){
+        if(draft.Header.ReplaceLineEndings("\n").Trim()!=LegacyHeading)return draft;
+        var group=A.GroupLetterSettingsReader.Read(source,"other_banks_group");
+        var header=string.IsNullOrWhiteSpace(group.Header)?StandardHeading:group.Header;
+        var sizes=draft.FontSizes;
+        if(group.Template?.FontSizes?.TryGetValue("header",out int points)==true && sizes?.ContainsKey("header")!=true)
+            sizes=new Dictionary<string,int>(sizes??new()){["header"]=points};
+        return draft with{Header=header,FontSizes=sizes};
+    }
     public static List<A.LetterTemplate> LetterLibrary(A.BackupSnapshot s){
         var data=LetterData(s,LibraryKey);
         if(data.Count==0)return [];
@@ -31,7 +43,7 @@ public sealed partial class Store
         var result=array.Deserialize<List<A.LetterTemplate>>(A.LetterTemplate.Json)??throw new InvalidDataException();
         foreach(var t in result)t.Validate(false);
         if(result.Select(t=>t.Id).Distinct().Count()!=result.Count)throw new InvalidDataException("معرّف قالب مكرر.");
-        return result;
+        return result.ConvertAll(t=>CustomLetterHeading(s,t));
     }
     public A.BackupSnapshot SaveLetterTemplate(A.BackupSnapshot s,string? book,A.LetterTemplate t,bool remove=false, A.IndividualAccountOverride? account=null){
         var key=book==null?LibraryKey:BuiltinKey;

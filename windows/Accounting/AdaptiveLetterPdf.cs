@@ -556,6 +556,15 @@ public static class AdaptiveLetterPdf
     public static string Grouped(long amount) => amount.ToString("#,0", CultureInfo.InvariantCulture);
     public static string MonthName(int month) => MonthNamesList[month - 1];
     public static string ReferenceText(string number, string date) => $"العدد: {Eastern(number)}\nالتاريخ:{new string('\u00A0', 14)}{date}";
+    private static string CommitteeMonthYear(string date,bool namedMonth)
+    {
+        var parts=date.Split('/',StringSplitOptions.TrimEntries);
+        if(parts.Length!=3 || !int.TryParse(TransferPreparation.NormalizeAccount(parts[1]),
+            NumberStyles.None,CultureInfo.InvariantCulture,out var month) || month is <1 or >12)return date;
+        // يبقى اليوم فارغاً للتوقيع اليدوي حتى عند إدخال تاريخ كامل.
+        var label=namedMonth?MonthName(month):parts[1];
+        return $" / {label} / {parts[2]}";
+    }
     public static string[] SignatureCells(GroupLetterSettings settings, string date)
     {
         string[] roles=["معاون مدير تدقيق","العميد","لواء الشرطة الحقوقي"], jobs=["المصروفات","مدير الحسابات","قائد شرطة محافظة الأنبار"];
@@ -567,7 +576,9 @@ public static class AdaptiveLetterPdf
             var parts=fields[i].ReplaceLineEndings("\n").Trim().Split('\n',StringSplitOptions.TrimEntries);
             if(parts.Length==1)parts=[roles[i],parts[0],jobs[i]];
             if(parts.Length!=3||parts.Any(string.IsNullOrWhiteSpace))throw new InvalidDataException("أدخل العنوان الوظيفي والاسم والمنصب في ثلاثة أسطر لكل توقيع.");
-            rows.Add(string.Join('\n',parts)+"\n"+date);
+            // نربط اسم الشهر بصاحب التوقيع الثالث حتى عند إخفاء بقية التواقيع.
+            var signatureDate=CommitteeMonthYear(date,namedMonth:i==2);
+            rows.Add(string.Join('\n',parts)+"\n"+signatureDate);
         }
         return rows.Count switch{1=>["","",rows[0]],2=>[rows[0],"",rows[1]],3=>rows.ToArray(),_=>throw new InvalidDataException("أدخل توقيعاً واحداً على الأقل.")};
     }

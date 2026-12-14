@@ -58,7 +58,7 @@ public partial class MainWindow
                 }
             }catch(Exception ex){Error(ex);}
         }
-        var create=ButtonFor("إنشاء كتاب مخصص",()=>EditTransferTemplate(s,month,"custom",new A.LetterTemplate{Title="كتاب مخصص"}),FluentIcons.Add,true);
+        var create=ButtonFor("إنشاء كتاب مخصص",()=>EditTransferTemplate(s,month,"custom",Store.CustomLetterHeading(s,new A.LetterTemplate{Title="كتاب مخصص"})),FluentIcons.Add,true);
         AddBatchAction(TransferActions,create,"كتاب جديد");
         var menu=new ContextMenu();
         menu.Opened+=(_,_)=>{

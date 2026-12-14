@@ -572,7 +572,13 @@ static class AccountingTests
         check(A.LetterDates.Resolve(automatic,december)==new A.LetterDates(" / ١٢ / ٢٠٢٦"," / ١٢ / ٢٠٢٦") && A.LetterDates.BodyKey("تشرين الثاني 2026",null)==202611,"Baghdad December issue for November data");
         check(A.LetterDates.Resolve(savedTemplate.Style(),december)==new A.LetterDates("٤ / ١٢ / ٢٠٢٦","٢٩ / ٢ / ٢٠٢٤") && A.LetterDates.BodyKey("تشرين الثاني 2026","١/٢٠٢٧")==202701,"independent printed dates and saved overrides");
         check(savedTemplate.Id==custom.Id&&savedTemplate.FontSizes!["body"]==13&&A.AdaptiveLetterPdf.SignatureCells(savedTemplate.Style()," / ١ / ٢٠٢٦")[2].StartsWith("صفة"),"saved custom layout and left single signature");
-        check(A.AdaptiveLetterPdf.SignatureCells(savedTemplate.Style()," / ١ / ٢٠٢٦")[2].EndsWith("\n٢٩ / ٢ / ٢٠٢٤"),"manual date survives custom template save");
+        check(A.AdaptiveLetterPdf.SignatureCells(savedTemplate.Style()," / ١ / ٢٠٢٦")[2].EndsWith("\n / ٢ / ٢٠٢٤"),"single first signer keeps the numeric month with a blank day");
+        var thirdOnly=custom with{ThirdSigner=custom.FirstSigner,FirstSigner=""};
+        check(A.AdaptiveLetterPdf.SignatureCells(thirdOnly.Style(),"")[2].EndsWith("\n / شباط / ٢٠٢٤"),"third signer alone has a named month");
+        var allSigners=thirdOnly with{FirstSigner="أول",SecondSigner="ثان",CommitteeDate="28/11/2026"};
+        var cellsForMonth=A.AdaptiveLetterPdf.SignatureCells(allSigners.Style(),"");
+        check(cellsForMonth.Take(2).All(x=>x.EndsWith(" / ١١ / ٢٠٢٦"))&&cellsForMonth[2].EndsWith(" / تشرين الثاني / ٢٠٢٦"),"committee date by signer");
+        check(Store.CustomLetterHeading(snap,custom with{Header="ترويسة خاصة"}).Header=="ترويسة خاصة","preserve manual headers");
         check((custom with{CommitteeDate="١٢/٢٠٢٦"}).SignatureDate("")==" / ١٢ / ٢٠٢٦","blank signing day");
         try{(custom with{CommitteeDate="29/2/2025"}).Validate(false);throw new Exception("invalid signing day accepted");}catch(InvalidDataException){}
         var linkPlan=s.LetterTransfers(snap,month);

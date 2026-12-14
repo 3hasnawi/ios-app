@@ -577,7 +577,7 @@ public partial class MainWindow
         var style=formats[picker.SelectedIndex];
         var book=new A.LetterTemplate{
             Title=entry.Title,Recipient=account.Branch,Body=A.LetterTemplate.LinkedBody,Account=number,
-            TransferLink=new(account.Entity,account.Branch,entry.Id),Header=style.Header,Number=standard.Number,
+            TransferLink=new(account.Entity,account.Branch,entry.Id),Header=picker.SelectedIndex==0?Store.CustomLetterHeading(source,new A.LetterTemplate()).Header:style.Header,Number=standard.Number,
             FirstSigner=style.FirstSigner,SecondSigner=style.SecondSigner,ThirdSigner=style.ThirdSigner,
             Footer=defaults?.Copies??standard.Footer,Attachments=defaults?.Attachments,
             BodyAlignment=style.BodyAlignment,BodySpacing=style.BodySpacing,BodyKashida=style.BodyKashida,BodyBold=style.BodyBold,
