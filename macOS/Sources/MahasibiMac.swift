@@ -14,6 +14,10 @@ struct MahasibiMac: App {
     var body:some Scene {
         Settings { EmptyView() }
             .commands {
+                CommandGroup(after:.appInfo) {
+                    Button("فحص التحديثات…"){MacUpdates.shared.check()}
+                        .disabled(security.locked)
+                }
                 CommandGroup(replacing:.appSettings) {}
                 CommandMenu("الأقسام"){
                     ForEach(DeskSidebar.sections.indices,id: \.self){i in
@@ -37,7 +41,7 @@ struct MahasibiMac: App {
 
 // AppKit normally mirrors the title bar with the system language, independently
 // of SwiftUI's layout direction. Keep the standard controls and their behavior.
-private final class PayrollFrame:NSWindow {
+final class PayrollFrame:NSWindow {
     // Leave keyboard shortcuts to the active editor when a sheet is open.
     override func performKeyEquivalent(with event:NSEvent)->Bool {
         if isKeyWindow,attachedSheet==nil,NSApp.modalWindow==nil,
@@ -94,10 +98,10 @@ private final class PayrollFrame:NSWindow {
         }
         pressure=source
         source.resume()
-        Task{await MacUpdates.shared.launch()}
         AppLock.shared.start{[weak self] in self?.openWorkspace()}
     }
     private func openWorkspace(){
+        MacUpdates.shared.launch()
         let screen=NSScreen.main?.visibleFrame.size ?? NSSize(width:1280,height:850)
         let size=NSSize(width:min(1440,screen.width*0.96),height:min(1000,screen.height*0.95))
         let frame=PayrollFrame(contentRect:NSRect(origin:.zero,size:size),
@@ -471,6 +475,9 @@ private struct PayrollWindow: View {
         .preferredColorScheme(theme == 1 ? .light : theme == 2 ? .dark : nil)
         .environment(\.transferContext,transferContext)
         .environment(\.windowActivity,windowWork)
+        .onChange(of:loading != nil || savingLocally || quickBackup != nil || !windowWork.jobs.isEmpty,initial:true){_,busy in
+            MacUpdates.shared.workspaceBusy=busy
+        }
         .progressViewStyle(WorkProgressStyle(activity:windowWork))
         .disabled(loading != nil && (!backgroundAllowed || showProgress))
         .overlay {

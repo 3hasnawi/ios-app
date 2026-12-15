@@ -440,78 +440,19 @@ private struct StorageDetails:View {
     }
 }
 
-struct MacRelease:Decodable {
-    struct Asset:Decodable{let name:String;let size:Int64}
-    let tag_name:String,prerelease:Bool,draft:Bool,assets:[Asset]
-    var version:String{String(tag_name.dropFirst("macos-v".count))}
-    private static func parts(_ s:String)->[Int]?{
-        let pieces=s.split(separator:".",omittingEmptySubsequences:false)
-        let numbers=pieces.compactMap{Int($0)}
-        guard (2...3).contains(numbers.count),numbers.allSatisfy({$0>=0}),
-              numbers.map({String($0)}).joined(separator:".")==s else{return nil}
-        return numbers.count==2 ? numbers+[0]:numbers
-    }
-    static func newest(_ data:Data,installed:String)throws->String?{
-        guard let current=parts(installed) else{throw URLError(.cannotParseResponse)}
-        var best=current,result:String?
-        for release in try JSONDecoder().decode([Self].self,from:data){
-            guard !release.prerelease,!release.draft,release.tag_name.hasPrefix("macos-v"),
-                  let next=parts(release.version),best.lexicographicallyPrecedes(next),
-                  release.assets.contains(where:{$0.name=="MahasibiMac.dmg" && $0.size>0}) else{continue}
-            best=next;result=release.version
-        }
-        return result
-    }
-}
-
-@MainActor final class MacUpdates:ObservableObject{
-    static let shared=MacUpdates()
-    @Published var message=""
-    @Published var available:String?
-    @Published var checking=false
-    func check(automatic:Bool)async{
-        let defaults=UserDefaults.standard
-        let last=defaults.double(forKey:"macLastCheck")
-        guard !checking,let installed=Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String else{return}
-        if automatic,Date().timeIntervalSince1970-last<86400{return}
-        checking=true
-        defer{checking=false}
-        do{
-            var request=URLRequest(url:URL(string:"https://api.github.com/repos/3hasnawi/ios-app/releases?per_page=100")!,timeoutInterval:20)
-            request.setValue("MahasibiMac/"+installed,forHTTPHeaderField:"User-Agent")
-            let session=URLSession(configuration:.ephemeral)
-            defer{session.finishTasksAndInvalidate()}
-            let (data,response)=try await session.data(for:request)
-            guard (response as? HTTPURLResponse)?.statusCode==200,data.count<=8*1024*1024 else{throw URLError(.badServerResponse)}
-            available=try MacRelease.newest(data,installed:installed)
-            defaults.set(Date().timeIntervalSince1970,forKey:"macLastCheck")
-            defaults.set(available ?? "",forKey:"macAvailable")
-            defaults.set(installed,forKey:"macCheckedVersion")
-            message=available==nil ? "لا يوجد إصدار ماك أحدث منشور.":""
-        }catch{if !Task.isCancelled{message="تعذّر فحص الإصدارات المنشورة. حاول لاحقاً."}}
-    }
-    func launch() async{
-        let defaults=UserDefaults.standard
-        if defaults.string(forKey:"macCheckedVersion")==Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String{
-            if let saved=defaults.string(forKey:"macAvailable"),!saved.isEmpty{available=saved}
-        }else{defaults.removeObject(forKey:"macLastCheck")}
-        if defaults.bool(forKey:"autoCheckMac"){await check(automatic:true)}
-    }
-}
-private struct UpdateSettings:View{
-    @ObservedObject var updates=MacUpdates.shared
+private struct UpdateSettings:View {
     @AppStorage("autoCheckMac") private var automatic=false
-    var body:some View{
-        Toggle("فحص تحديثات الماك عند التشغيل مرة باليوم",isOn:$automatic)
-            .onChange(of:automatic){_,on in if on{Task{await updates.check(automatic:true)}}}
-        HStack{
-            Button("فحص التحديثات الآن"){Task{await updates.check(automatic:false)}}.disabled(updates.checking)
-            if updates.checking{ProgressView().controlSize(.small)}
-            if let version=updates.available,let url=URL(string:"https://github.com/3hasnawi/ios-app/releases/tag/macos-v"+version){
-                Link("عرض إصدار \(version) على GitHub",destination:url)
-            }
+    @Environment(\.dismiss) private var dismiss
+    var body:some View {
+        Toggle("فحص التحديثات تلقائياً كل يوم",isOn:$automatic)
+            .onChange(of:automatic){_,on in MacUpdates.shared.setAutomatic(on)}
+        Button {
+            dismiss()
+            MacUpdates.shared.check()
+        } label: {
+            Label("فحص التحديثات الآن",systemImage:"arrow.down.circle")
         }
-        if !updates.message.isEmpty{Text(updates.message).foregroundStyle(.secondary)}
-        Text("يبحث في إصدارات GitHub العامة دون إرسال ملفاتك. اختر فتح صفحة الإصدار للتنزيل والتثبيت يدوياً.").font(.caption)
+        Text("بعد موافقتك، ينزّل محاسبي التحديث ويتحقق من توقيعه. احفظ عملك قبل اختيار التثبيت وإعادة التشغيل.")
+            .font(.caption).foregroundStyle(.secondary)
     }
 }
