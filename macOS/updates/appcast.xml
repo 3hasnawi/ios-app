@@ -4,8 +4,15 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
   <channel>
     <title>محاسبي</title>
     <sparkle:bundleIdentifier>com.example.SalaryApp.mac</sparkle:bundleIdentifier>
+    <item>
+      <title>محاسبي 1.0.4</title>
+      <sparkle:version>31</sparkle:version>
+      <sparkle:shortVersionString>1.0.4</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://github.com/3hasnawi/ios-app/releases/download/macos-v1.0.4/MahasibiMac.dmg" sparkle:edSignature="OYdCN3x9WigifD1rw2Vg4g/OIr0wgNKPZgteTp1AApeOkQS7sLItx4H54dZPjBXU4ID7V4n3MCg6+Mxo3VxODg==" length="65283792" type="application/octet-stream"></enclosure>
+    </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: Bj3KaNxZwOSco3ExrvKejHmXh4U+Y2k/gpEAJkOoaoeUvbQQfIcr4TaNn6V1DsIyVfkY4qqy1n8jT4wS6BlFCQ==
-length: 525
+edSignature: woBowAVuQQRi8k0VrEtIGIKWPD0oydTkgkofmLZIBswTzwBp1gm8vpvdwIlUGP/FAih5ZqSGy8m5Jrlk5S+JCw==
+length: 1053
 -->
