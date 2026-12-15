@@ -16,7 +16,12 @@ try {
     var request=JsonNode.Parse(File.ReadAllBytes(FileAt("request.json")))!;
     string Get(string key)=>request[key]?.GetValue<string>()?.Trim()??"";
     var operation=Get("operation");var label=Get("month");
-    if(operation=="profile"){
+    if(operation=="letterLayout" && Get("action")=="preview"){
+        // Manual layouts do not require any archive, even on first use.
+        Finish(MacLetters.Run(store:new Store(FileAt("scratch")),request:request,dir:dir,month:label));
+        return 0;
+    }
+    if(operation=="profile"&&!File.Exists(FileAt("report-session"))){
         var result=Store.Profile(FileAt("base.zip"),Get("name"));
         File.WriteAllBytes(FileAt("result.json"),JsonSerializer.SerializeToUtf8Bytes(result,new JsonSerializerOptions{PropertyNamingPolicy=JsonNamingPolicy.CamelCase}));
         return 0;
@@ -45,6 +50,7 @@ try {
         // Each command is serialized and has a single completion byte on stdout.
         using var input=Console.OpenStandardInput();
         using var output=Console.OpenStandardOutput();
+        var trust=new MacLetters.TrustReader(store);
         var ready=false;
         while(input.ReadByte()>=0){
             try{
@@ -62,10 +68,13 @@ try {
                 }
                 request=JsonNode.Parse(File.ReadAllBytes(FileAt("request.json")))!;
                 var action=Get("action");
-                if(Get("operation")=="contractDesk" && action is "read" or "preview")
+                var op=Get("op");
+                if(Get("operation")=="profile")
+                    File.WriteAllBytes(FileAt("result.json"),JsonSerializer.SerializeToUtf8Bytes(Store.Profile(store.Archive,Get("name")),new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+                else if(Get("operation")=="contractDesk" && action is "read" or "preview" or "bankRead")
                     Finish(MacContracts.Run(store,dir,Get("month"),Get));
-                else if(Get("operation")=="finance" && Get("op") is "accounts" or "account" or "payer" or "csv" or "zero" or "zeroEdit" or "refunds" or "refundOpen" or "refundFind" or "differences" or "refundProfile" or "refundEdit" or "refundPerson" or "refundMeta" or "refundNew" or "transfers" or "deferred" or "choose" or "bank" or "bankOpen" or "trust" or "trustPerson" or "leave" or "tax" or "taxReport" or "audit"){
-                    var page=MacLetters.Finance(store,dir,Get("month"),Get);
+                else if(Get("operation")=="finance" && ReadOnlyFinance(op,Get("key"))){
+                    var page=MacLetters.TrustReader.Handles(op) ? trust.Read(dir,Get("month"),Get) : MacLetters.Finance(store,dir,Get("month"),Get);
                     File.WriteAllBytes(FileAt("result.json"),JsonSerializer.SerializeToUtf8Bytes(page,new JsonSerializerOptions(JsonSerializerDefaults.Web)));
                 }
                 else if(Get("operation")=="report")
@@ -248,3 +257,15 @@ try {
     return 1;
 }
 return 0;
+
+// Keep writes and user-supplied workbooks outside the shared report worker.
+static bool ReadOnlyFinance(string op,string key)=>MacLetters.TrustReader.Handles(op) || op switch {
+    "group"=>key=="",
+    "book"=>key is "" or "pdf",
+    "accounts" or "account" or "payer" or "csv" or "zero" or "zeroEdit" or "refunds" or "refundOpen" or
+    "refundFind" or "differences" or "refundProfile" or "refundEdit" or "refundPerson" or "refundMeta" or "refundNew" or
+    "transfers" or "deferred" or "choose" or "bank" or "bankOpen" or "leave" or "tax" or "audit" or
+    "trustPreview" or "trustBooks" or "taxReport" or "auditReport" or "bankReport" or "zeroReport" or
+    "csvReport" or "refundList" or "refundLetter" or "original"=>true,
+    _=>false
+};

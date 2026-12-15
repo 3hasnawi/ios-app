@@ -73,7 +73,11 @@ public static class SalaryReview
         lock (cache) cache[month] = (staff, result);
         return result;
     }
-    private static SalaryReviewResult Compute(BackupSnapshot source, string month, IReadOnlyList<StaffMember>? staff)
+    // Home only needs the original rows. Diagnosis builds the drill-down for the audit screen.
+    public static SalaryReviewResult Overview(BackupSnapshot source,string month,IReadOnlyList<StaffMember> staff)
+        => Compute(source,month,staff,summary:true);
+
+    private static SalaryReviewResult Compute(BackupSnapshot source, string month, IReadOnlyList<StaffMember>? staff,bool summary=false)
     {
         var key = MonthNames.SortKey(month);
         if (key == 0 || !source.Months.Any(m => m.Name == month)) throw new InvalidDataException("اختر شهراً محفوظاً صالحاً للتدقيق.");
@@ -84,7 +88,25 @@ public static class SalaryReview
         var currentGroups = current.GroupBy(e => Key(e.Name)).ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal);
         foreach (var group in currentGroups.Values.Where(g => g.Length > 1)) rows.Add(new("أسماء مكررة", group[0].Name, $"الاسم موجود {group.Length} مرات؛ تحقق من الهوية.", null, null));
         foreach (var person in current.Where(e => e.Net is null)) rows.Add(new("صافي ناقص", person.Name, "صافي الراتب غير موجود.", null, null));
-        var details = current.Select(e => (Employee: e, Data: Details(e))).ToArray();
+        var comparisonFields = new[]{new[]{"عدد الاطفال","عدد الأطفال"},new[]{"مخصصات الأطفال","الاطفال"},new[]{"الحالة الزوجية","الحالة الاجتماعية"},new[]{"مخصصات الزوجية","الزوجية"},new[]{"اسم الشهادة","اسم الشهدة","التحصيل الدراسي"},new[]{"مخصصات الشهادة","الشهادة"}};
+        // Preserve the original order and spelling for exact and normalized lookup.
+        var required = comparisonFields.SelectMany(x=>x).Concat(new[]{"الاستحقاق","مجموع الاستقطاعات","الرعاية الصحية","IBAN","توطين المصرف","الرقم الوظيفي","الرقم الموحد"})
+            .Select(PayrollAnalysis.Normalize).ToHashSet(StringComparer.Ordinal);
+        var keep = new Dictionary<string,bool>(StringComparer.Ordinal);
+        Dictionary<string,string> ReviewData(Employee e){
+            var data=Details(e);
+            if(!summary)return data;
+            var compact=new Dictionary<string,string>(StringComparer.Ordinal);
+            foreach(var (header,text) in data){
+                if(!keep.TryGetValue(header,out var needed)){
+                    needed=required.Contains(PayrollAnalysis.Normalize(header));
+                    if(keep.Count<2048)keep[header]=needed;
+                }
+                if(needed)compact.Add(header,text);
+            }
+            return compact;
+        }
+        var details = current.Select(e => (Employee: e, Data: ReviewData(e))).ToArray();
         string Iban(Dictionary<string, string> d) => TransferPreparation.NormalizeAccount(d.GetValueOrDefault("IBAN") ?? "");
         var withIban = details.Where(x => Iban(x.Data).Length > 0).ToArray();
         foreach (var row in withIban.Where(x => !TransferPreparation.ValidIban(Iban(x.Data)))) rows.Add(new("IBAN يحتاج مراجعة", row.Employee.Name, "رقم الحساب غير صالح وفق فحص IBAN العراقي.", null, row.Employee.Net) { ComparedField=("", Iban(row.Data)), FieldNote="رقم حساب غير صالح" });
@@ -138,6 +160,8 @@ public static class SalaryReview
                 var oldGroups = old.GroupBy(e => Key(e.Name)).ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal);
                 var ambiguousKeys = oldGroups.Where(x => x.Value.Length != 1).Select(x => x.Key).Concat(currentGroups.Where(x => x.Value.Length != 1).Select(x => x.Key)).ToHashSet(StringComparer.Ordinal);
                 ambiguous = ambiguousKeys.Count;
+                var byEmployee = new Dictionary<Employee,Dictionary<string,string>>(ReferenceEqualityComparer.Instance);
+                foreach(var pair in details)byEmployee[pair.Employee]=pair.Data;
                 foreach (var (personKey, list) in currentGroups.Where(p => !ambiguousKeys.Contains(p.Key)))
                 {
                     var after = list[0];
@@ -146,12 +170,12 @@ public static class SalaryReview
                     if (before.Net is not null && after.Net is not null && before.Net != after.Net) rows.Add(new("تغيّر الصافي", after.Name, "راجع سبب تغير صافي الراتب.", before.Net, after.Net));
                     if (!string.IsNullOrWhiteSpace(before.Rank) && !string.IsNullOrWhiteSpace(after.Rank) && Rank(before.Rank) != Rank(after.Rank)) rows.Add(new("تغيّرت الرتبة", after.Name, before.Rank + " ← " + after.Rank, before.Net, after.Net) { ComparedField=(before.Rank, after.Rank) });
                     if (!string.IsNullOrWhiteSpace(before.Workplace) && !string.IsNullOrWhiteSpace(after.Workplace) && PayrollAnalysis.Normalize(before.Workplace) != PayrollAnalysis.Normalize(after.Workplace)) rows.Add(new("تغيّر محل العمل", after.Name, before.Workplace + " ← " + after.Workplace, before.Net, after.Net) { ComparedField=(before.Workplace, after.Workplace) });
-                    var previousDetails=Details(before);var currentDetails=Details(after);
+                    var previousDetails=ReviewData(before);var currentDetails=byEmployee[after];
                     var oldIban=Iban(previousDetails);var newIban=Iban(currentDetails);
                     var oldBank=previousDetails.GetValueOrDefault("توطين المصرف","");var newBank=currentDetails.GetValueOrDefault("توطين المصرف","");
                     if(oldIban!=newIban||PayrollAnalysis.Normalize(oldBank)!=PayrollAnalysis.Normalize(newBank))
                         rows.Add(new("تغيّر الحساب",after.Name,$"السابق {oldBank} {oldIban} — الجديد {newBank} {newIban}",null,null) { ComparedField=((oldBank+" "+oldIban).Trim(), (newBank+" "+newIban).Trim()) });
-                    foreach(var fields in new[]{new[]{"عدد الاطفال","عدد الأطفال"},new[]{"مخصصات الأطفال","الاطفال"},new[]{"الحالة الزوجية","الحالة الاجتماعية"},new[]{"مخصصات الزوجية","الزوجية"},new[]{"اسم الشهادة","اسم الشهدة","التحصيل الدراسي"},new[]{"مخصصات الشهادة","الشهادة"}}){
+                    foreach(var fields in comparisonFields){
                         string? Read(Dictionary<string,string> data){
                             foreach(var label in fields)if(data.TryGetValue(label,out var value))return value;
                             return data.FirstOrDefault(x=>fields.Any(f=>PayrollAnalysis.Normalize(f)==PayrollAnalysis.Normalize(x.Key))).Value;

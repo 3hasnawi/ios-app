@@ -32,7 +32,7 @@ static partial class MacLetters {
         string? bank=null,priorPay=null;
         var ranks=new List<object>();
         if(store.HasPayroll(month)){
-            var prior=store.Snapshot().Months.FirstOrDefault(m=>A.MonthNames.SortKey(m.Name)==A.MonthNames.Previous(month))?.Name??"";
+            var prior=store.Months().FirstOrDefault(m=>A.MonthNames.SortKey(m.Name)==A.MonthNames.Previous(month))?.Name??"";
             var source=store.Snapshot(month,prior);
             foreach(var group in source.Employees.Where(e=>e.Month==month).GroupBy(e=>e.Rank.Trim())
                     .OrderBy(g=>A.RankOrder.Rank(g.Key)).ThenBy(g=>g.Key,StringComparer.Ordinal))
@@ -40,7 +40,7 @@ static partial class MacLetters {
             try{
                 bank=Arabic.Money(A.BankStatementCalculator.Calculate(source,month).BankTotal);
             }catch(InvalidDataException){alerts.Add(new("salary","تعذّر حساب مجموع كشف البنك",1,null,"bank"));}
-            var audit=A.SalaryReview.Prepare(source,month,Store.AuditStaff(source));
+            var audit=A.SalaryReview.Overview(source,month,Store.AuditStaff(source));
             priorPay=audit.PreviousMonth;
             if(audit.EmployeeCount==0 || priorPay==null)
                 alerts.Add(new("salary","تدقيق الرواتب غير مكتمل",1,null,"audit",audit.ComparisonNote??"لا تتوفر رواتب الشهر السابق للمقارنة."));

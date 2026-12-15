@@ -8,7 +8,7 @@ struct FinanceCommand:Decodable,Sendable {
 }
 struct FinancePage:Decodable,Sendable {
     struct Field:Decodable,Sendable {let key,title,value:String;let options:[String]?}
-    struct Row:Decodable,Sendable {let title,detail,value:String;let commands:[FinanceCommand];var amounts:[String]?=nil}
+    struct Row:Decodable,Sendable {let title,detail,value:String;let commands:[FinanceCommand];var amounts:[String]?=nil;var trust:TrustBalance?=nil}
     let title,info,file,marker:String
     var letterKind:String?=nil
     var letterId:UUID?=nil
@@ -48,17 +48,12 @@ struct FinanceCall:Sendable {
         var data,excel:Data?
     }
     func run(store:PayrollStore = .standard)throws->Reply {
-        if revision != nil || command.op=="audit",input==nil,["accounts","account","payer","csv","zero","zeroEdit","refunds","refundOpen","refundFind","differences","refundProfile","refundEdit","refundPerson","refundMeta","refundNew","transfers","deferred","choose","bank","bankOpen","trust","trustPerson","leave","tax","taxReport","audit"].contains(command.op){
+        if revision != nil || command.op=="audit" || command.op=="auditReport",input==nil,usesReportWorker {
             let request=fields.merging(["operation":"finance","month":month,"page":page,"op":command.op,"id":command.id,"key":command.key]){_,fixed in fixed}
             return try ReportSession.shared.request(request,revision:revision,store:store){data,root in
                 let result=try JSONDecoder().decode(FinancePage.self,from:data)
-                if command.op=="taxReport",!result.changed,result.file=="html"{
-                    let html=root.appendingPathComponent("out.html"),excel=root.appendingPathComponent("out.xlsx")
-                    defer{try? FileManager.default.removeItem(at:html);try? FileManager.default.removeItem(at:excel)}
-                    return Reply(page:result,data:try Data(contentsOf:html),excel:try Data(contentsOf:excel))
-                }
-                guard !result.changed,result.file.isEmpty else{throw StoreProblem.damaged}
-                return Reply(page:result)
+                guard !result.changed else{throw StoreProblem.damaged}
+                return try reply(result,root:root)
             }
         }
         let copy=try ScratchSpace(.ledger, revision: revision?.id)
@@ -80,18 +75,35 @@ struct FinanceCall:Sendable {
         try JSONEncoder().encode(body).write(to:file("request.json"))
         let result=try JSONDecoder().decode(FinancePage.self,from:MonthEngine.execute(root))
         try Task.checkCancellation()
-        var reply=Reply(page:result)
         if result.changed{
             guard ["write","delete"].contains(command.mode) || command.op=="prepared" else{throw StoreProblem.damaged}
-            reply.session=try store.install(copy.url,name:result.title,expected:revision?.id)
-        }else if !result.file.isEmpty {
-            guard ["pdf","html","xlsx","zip","csv"].contains(result.file) else{throw StoreProblem.damaged}
-            reply.data=try Data(contentsOf:file("out."+result.file))
-            if result.file != "xlsx",FileManager.default.fileExists(atPath:file("out.xlsx").path){
-                reply.excel=try Data(contentsOf:file("out.xlsx"))
-            }
+            return Reply(page:result,session:try store.install(copy.url,name:result.title,expected:revision?.id))
         }
-        return reply
+        return try reply(result,root:root)
+    }
+    // Mirrors ReadOnlyFinance. Imports, saves and preparation markers require isolated transactions.
+    private var usesReportWorker:Bool {
+        switch command.op {
+        case "group":return command.key.isEmpty
+        case "book":return command.key.isEmpty || command.key=="pdf"
+        case "accounts","account","payer","csv","zero","zeroEdit","refunds","refundOpen","refundFind","differences",
+             "refundProfile","refundEdit","refundPerson","refundMeta","refundNew","transfers","deferred","choose",
+             "bank","bankOpen","trust","trustPerson","leave","tax","audit","trustSelected","trustMonths","trustReport",
+             "trustPersonReport","trustMonthly","trustPreview","trustBooks","taxReport","auditReport","bankReport",
+             "zeroReport","csvReport","refundList","refundLetter","original":return true
+        default:return false
+        }
+    }
+    private func reply(_ result:FinancePage,root:URL)throws->Reply {
+        guard !result.file.isEmpty else{return Reply(page:result)}
+        guard ["pdf","html","xlsx","zip","csv"].contains(result.file) else{throw StoreProblem.damaged}
+        let data=try Data(contentsOf:root.appendingPathComponent("out."+result.file))
+        var excel:Data?
+        let sheet=root.appendingPathComponent("out.xlsx")
+        if result.file != "xlsx",FileManager.default.fileExists(atPath:sheet.path){
+            excel=try Data(contentsOf:sheet)
+        }
+        return Reply(page:result,data:data,excel:excel)
     }
 }
 

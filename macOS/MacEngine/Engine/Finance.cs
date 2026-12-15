@@ -98,7 +98,7 @@ static partial class MacLetters {
             return Saved(store,dir,op=="mergeAgency"?"توحيد جهة التنفيذ":"توحيد رقم الإضبارة");
         }
         if(new[]{"bank","trust","audit","tax","leave"}.Any(prefix=>op.StartsWith(prefix,StringComparison.Ordinal)))return new LedgerDesk(store,dir,month,get).Open();
-        var s=store.Active==null?null:store.Snapshot(month);
+        var s=store.Active==null?null:op is "original" or "csvReport" or "zeroReport" ? store.Snapshot():store.Snapshot(month);
         if(op=="foodSave"){
             if(s==null)throw new InvalidDataException("افتح نسخة محفوظة أولاً.");
             var groups=A.FoodContractReport.RowsForMonth(s,month);

@@ -1,4 +1,31 @@
 import SwiftUI
+import CryptoKit
+
+// Keep only the latest small dashboard response in the revision directory.
+// Archive exports never include this file. Bump the schema when review rules change.
+struct OverviewCache {
+    let url:URL
+    let key:Data
+    private let limit=512*1024
+    init(archive:URL,revision:LocalRevision,month:String){
+        url=archive.deletingLastPathComponent().appendingPathComponent("dashboard.cache")
+        let build=Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? ""
+        key=Data("dashboard-v1|\(build)|\(revision.id)|\(revision.digest)|\(month)|".utf8)
+    }
+    func read()->Data? {
+        guard let info=try? url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey]),
+              info.isRegularFile==true,info.isSymbolicLink != true,let size=info.fileSize,size>32,size<=limit+32,
+              let bytes=try? Data(contentsOf:url),bytes.count==size else{return nil}
+        let body=Data(bytes.dropFirst(32))
+        guard bytes.prefix(32).elementsEqual(SHA256.hash(data:key+body)) else{return nil}
+        return body
+    }
+    func save(_ bytes:Data){
+        guard bytes.count<=limit,!Task.isCancelled else{return}
+        let file=Data(SHA256.hash(data:key+bytes))+bytes
+        try? file.write(to:url,options:.atomic)
+    }
+}
 
 struct MonthlyOverview:Decodable,Sendable {
     struct Rank:Decodable,Sendable {let category,title:String;let count:Int}
@@ -16,10 +43,22 @@ struct MonthlyOverview:Decodable,Sendable {
     }
     let month:String,previous:String?,priorPay:String?,bank:String?
     let ranks:[Rank],alerts:[Review],blocked:Bool
+    var revisionID:UUID?=nil
     static func load(month:String,revision:LocalRevision?,store:PayrollStore = .standard)throws->Self{
-        try ReportSession.shared.request(["operation":"report","kind":"dashboard","month":month],revision:revision,store:store){bytes,_ in
-            let result=try JSONDecoder().decode(Self.self,from:bytes)
+        try Task.checkCancellation()
+        let cache=revision.map{OverviewCache(archive:store.archive($0.id),revision:$0,month:month)}
+        func decode(_ bytes:Data)throws->Self {
+            var result=try JSONDecoder().decode(Self.self,from:bytes)
             guard result.month==month else{throw StoreProblem.damaged}
+            result.revisionID=revision?.id
+            return result
+        }
+        if let revision,let bytes=cache?.read(),let result=try? decode(bytes),try store.history().current==revision{
+            return result
+        }
+        return try ReportSession.shared.request(["operation":"report","kind":"dashboard","month":month],revision:revision,store:store){bytes,_ in
+            let result=try decode(bytes)
+            if let revision,try store.history().current==revision{cache?.save(bytes)}
             return result
         }
     }
@@ -35,7 +74,7 @@ struct HomeOverview:View {
     @LocalState private var retry=0
     @LocalState private var selected:MonthlyOverview.Review?
     @AppStorage("deskEastern") private var eastern=false
-    private var data:MonthlyOverview?{cached?.month==month ? cached:nil}
+    private var data:MonthlyOverview?{cached?.month==month && cached?.revisionID==revision?.id ? cached:nil}
     private var loading:Bool{data==nil && error.isEmpty}
     private func metric(_ title:String,_ value:String,_ caption:String,_ section:Desk,_ tint:Color)->some View{
         Button{open(section,"")}label:{
@@ -74,13 +113,12 @@ struct HomeOverview:View {
             }.buttonStyle(.link)
             if let data,!data.ranks.isEmpty{rankStrip(data)}
         }
-        .task(id:retry){
+        .task(id:(revision?.id.uuidString ?? "demo")+month+String(retry)){
             guard data==nil else{return}
             let source=revision,period=month
             error=""
             guard !period.isEmpty else{error="اختر شهر العمل لعرض الحالات.";return}
             do{
-                try await Task.sleep(for:.milliseconds(150))
                 let result=try await letterTask{try MonthlyOverview.load(month:period,revision:source)}
                 if !Task.isCancelled{cached=result}
             }catch{if !Task.isCancelled{self.error=error.localizedDescription}}

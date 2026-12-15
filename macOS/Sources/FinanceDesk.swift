@@ -61,17 +61,27 @@ struct FinanceDesk:View {
     @LocalState private var preview:PersonDocument?
     @LocalState private var letter:FinancePage?
     @LocalState private var templateSaved=false
-    private var revision:LocalRevision? {latest?.history.current ?? original}
+    private struct TrustRoute:Identifiable {
+        let command:FinanceCommand
+        var id:String {command.id}
+    }
+    @LocalState private var trustPerson:TrustRoute?
+    @LocalState private var personSession:LocalSession?
+    @LocalState private var trustRevision:LocalRevision?
+    @LocalState private var trustFilters:[String:String]=[:]
+    @LocalState private var trustSearch=""
+    private var revision:LocalRevision? {trustRevision ?? latest?.history.current ?? original}
     private var home:FinanceCommand {FinanceCommand(section.rawValue)}
     private func show(_ page:FinancePage){
         screen=page;query="";error=""
         values=Dictionary(uniqueKeysWithValues:page.fields.map{($0.key,$0.value)})
     }
     private func select(_ command:FinanceCommand,detail:String=""){
+        if command.op=="trustPerson" {trustPerson=TrustRoute(command:command);return}
         if ["write","delete","repeat"].contains(command.mode) || (command.op=="csvExport" && screen?.warnings.isEmpty==false) {
             pending=command
             let summary=screen?.fields.compactMap{f in values[f.key].flatMap{$0.isEmpty ? nil:f.title+"  "+$0}}.prefix(10).joined(separator:"\n")
-            context=([month,screen?.title,detail,screen?.info,screen?.warnings.first,section.hasLedger ? summary:nil].compactMap{$0}.filter{!$0.isEmpty}).joined(separator:"\n")
+            context=([section == .trust ? "":month,screen?.title,detail,screen?.info,screen?.warnings.first,section.hasLedger ? summary:nil].compactMap{$0}.filter{!$0.isEmpty}).joined(separator:"\n")
             asking=true
         }else{start(command)}
     }
@@ -82,7 +92,10 @@ struct FinanceDesk:View {
             defer{busy=false}
             do {
                 try await perform(command)
-            }catch{self.error=error.localizedDescription}
+            }catch{
+                if command.op=="trust"{values=trustFilters}
+                self.error=error.localizedDescription
+            }
         }
     }
     private func perform(_ command:FinanceCommand)async throws{
@@ -96,6 +109,7 @@ struct FinanceDesk:View {
             input=try await letterTask{try FinanceInput(urls,csv:csv)}
         }
         var fields=reviewed.merging(values){_,new in new}
+        if command.op=="trust",screen==nil {fields=trustFilters}
         if section == .audit && screen==nil && !initialCategory.isEmpty{fields["category"]=initialCategory}
         if command.op=="exportAccounts",let screen{
             let indices=accountTool=="exportAccounts" ? try screen.accountIndices(accountNames):visible(screen)
@@ -106,9 +120,15 @@ struct FinanceDesk:View {
         let result=try await letterTask{try call.run()}
         let page=result.page
         if let session=result.session{
+            if section == .trust{trustRevision=session.history.current}
             latest=session;notice=page.title
             if embedded && section == .tax{return}
             stack=[];previousValues=[];input=nil;screen=nil;values=[:];reviewed=[:]
+            if initialCommand?.op=="trustPerson" {
+                guard !page.marker.isEmpty else{dismiss();return}
+                try await perform(FinanceCommand("trustPerson",id:page.marker))
+                return
+            }
             if section == .accounts,!accountTool.isEmpty {dismiss();return}
             if section == .bank,initialCommand != nil{
                 guard !page.marker.isEmpty,initialCommand?.op != "bankSettings" else{dismiss();return}
@@ -116,8 +136,9 @@ struct FinanceDesk:View {
                 return
             }
             try await perform(home)
-            if !page.marker.isEmpty && (section == .bank || section == .trust){
-                try await perform(FinanceCommand(section == .bank ? "bankOpen":"trustPerson",id:page.marker))
+            if section == .trust,!page.marker.isEmpty {trustPerson=TrustRoute(command:FinanceCommand("trustPerson",id:page.marker))}
+            if !page.marker.isEmpty && section == .bank{
+                try await perform(FinanceCommand("bankOpen",id:page.marker))
             }
             if section == .refunds && !page.marker.isEmpty{
                 try await perform(FinanceCommand("refundOpen",id:page.marker))
@@ -161,6 +182,7 @@ struct FinanceDesk:View {
             if command.op==section.rawValue { input=nil }
             if let screen,command.op != section.rawValue,accountTool != "importAccounts",!(command.op=="book" && screen.title==page.title){stack.append(screen);if section.hasLedger{previousValues.append(values)}}
             show(page)
+            if command.op=="trust"{trustFilters=values}
             if command.op=="accounts",!accountTool.isEmpty {
                 if accountTool=="print" {
                     let indices=try page.accountIndices(accountNames)
@@ -272,25 +294,27 @@ struct FinanceDesk:View {
     }
     var body:some View{
         VStack(alignment:.leading,spacing:14){
-            HStack{
-                if !stack.isEmpty{
-                    Button("رجوع"){
-                        let editing=values.keys.contains{$0.hasPrefix("edit")}
-                        if let previous=stack.popLast(){show(previous);if let fields=previousValues.popLast(){values=fields}}
-                        if editing{values=csvHeader}
-                        if section == .csv && stack.isEmpty{reviewed=[:];csvHeader=[:]}
-                        if stack.isEmpty{input=nil}
+            if !(embedded && section == .trust && stack.isEmpty && screen != nil) {
+                HStack{
+                    if !stack.isEmpty{
+                        Button("رجوع"){
+                            let editing=values.keys.contains{$0.hasPrefix("edit")}
+                            if let previous=stack.popLast(){show(previous);if let fields=previousValues.popLast(){values=fields}}
+                            if editing{values=csvHeader}
+                            if section == .csv && stack.isEmpty{reviewed=[:];csvHeader=[:]}
+                            if stack.isEmpty{input=nil}
+                        }
                     }
+                    if embedded && section == .tax && stack.isEmpty{
+                        Label("سجل عقد الإطعام",systemImage:"percent").font(.headline).foregroundStyle(.purple)
+                    }else{Text(screen?.title ?? section.title).font(.title2.bold())}
+                    if section != .trust && !month.isEmpty{Text(month).foregroundStyle(.secondary)}
+                    Spacer()
+                    if busy{ProgressView().controlSize(.small)}
+                    if !embedded{Button("إغلاق"){dismiss()}.keyboardShortcut(.cancelAction)}
                 }
-                if embedded && section == .tax && stack.isEmpty{
-                    Label("سجل عقد الإطعام",systemImage:"percent").font(.headline).foregroundStyle(.purple)
-                }else{Text(screen?.title ?? section.title).font(.title2.bold())}
-                if !month.isEmpty{Text(month).foregroundStyle(.secondary)}
-                Spacer()
-                if busy{ProgressView().controlSize(.small)}
-                if !embedded{Button("إغلاق"){dismiss()}.keyboardShortcut(.cancelAction)}
+                Divider()
             }
-            Divider()
             if !notice.isEmpty || !error.isEmpty {
                 FittingScrollPanel(limit:70) {
                     if !notice.isEmpty{Label(notice,systemImage:"checkmark.circle.fill").foregroundStyle(.green)}
@@ -303,6 +327,8 @@ struct FinanceDesk:View {
                     Spacer()
                 }else if section == .tax{
                     MobileTaxPanel(page:screen,values:$values){select($0)}
+                }else if section == .trust && screen.actions.contains(where:{$0.op=="trustImport" || $0.op=="trustPersonReport"}){
+                    TrustPanel(page:screen,filters:$values,search:$trustSearch,month:month){cmd,detail in select(cmd,detail:detail)}
                 }else if section.hasLedger{
                     LedgerPanel(section:section,page:screen,values:$values,query:$query,profile:profile,perform:{cmd,detail in select(cmd,detail:detail)},printRows:{indices in
                         busy=true;error=""
@@ -324,8 +350,23 @@ struct FinanceDesk:View {
             }
         }
         .padding(20).frame(minWidth:embedded ? 0:720,idealWidth:section == .tax ? 980:890,minHeight:embedded ? 0:460,idealHeight:615)
+        .overlay{if busy && section == .trust && embedded && stack.isEmpty && screen != nil{
+            ProgressView().controlSize(.small).padding(12).background(.regularMaterial,in:Circle())
+        }}
         .disabled(busy).interactiveDismissDisabled(busy)
         .onAppear{if screen==nil{start(initialCommand ?? home)}}
+        .sheet(item:$trustPerson,onDismiss:{
+            if let session=personSession{
+                personSession=nil
+                trustRevision=session.history.current
+                latest=session
+                values=trustFilters
+                start(home)
+            }
+        }){route in
+            FinanceDesk(section:.trust,month:month,original:revision,latest:$personSession,initialCommand:route.command)
+                .environment(\.layoutDirection,.rightToLeft)
+        }
         .sheet(item:$preview,onDismiss:{
             letter=nil
             if accountTool=="print" || templateSaved {dismiss()}

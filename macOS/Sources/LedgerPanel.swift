@@ -20,16 +20,6 @@ struct LedgerPanel:View {
     @Binding var values:[String:String]
     @Binding var query:String
     var profile:((String)->Void)?=nil
-    @LocalState private var selection:Set<Int>=[]
-    private var multi:Bool {
-        section == .trust && (filters || page.actions.contains{$0.op=="trustPersonReport"})
-    }
-    private func printSelection(_ indices:[Int]) {
-        let keys=indices.filter{selection.contains($0)}.compactMap{i in page.rows[i].commands.first?.id}
-        guard !keys.isEmpty,let json=try? JSONEncoder().encode(keys) else{return}
-        let person=page.actions.first{$0.op=="trustPersonReport"}?.id ?? ""
-        perform(FinanceCommand(filters ? "trustSelected":"trustMonths",id:person,key:String(decoding:json,as:UTF8.self)),"")
-    }
     let perform:(FinanceCommand,String)->Void
     let printRows:([Int])->Void
     @LocalState private var expanded=false
@@ -171,7 +161,7 @@ struct LedgerPanel:View {
                     }.frame(maxWidth:.infinity,alignment:.leading)}.frame(maxHeight:88)
                 }label:{Label(page.warnings.count==1 ? page.warnings[0]:"ملاحظات المراجعة · "+String(page.warnings.count),systemImage:"exclamationmark.triangle").foregroundStyle(Color.reviewWarning)}
             }
-            if !page.rows.isEmpty {
+            if !page.rows.isEmpty && !page.actions.contains(where:{$0.op=="trustPaySave"}) {
                 HStack {
                     if !filters {
                         TextField("بحث في السجلات",text:$query).textFieldStyle(.roundedBorder).focused($searching).frame(maxWidth:320)
@@ -179,24 +169,20 @@ struct LedgerPanel:View {
                     }
                     Text("\(indices.count) سجل").font(.callout).foregroundStyle(.secondary)
                     Spacer()
-                    if multi {
-                        Button("كشف المحدد"){printSelection(indices)}.disabled(selection.isDisjoint(with:indices) || filtered)
-                    }
                     Button {
-                        if multi && !selection.isDisjoint(with:indices){printSelection(indices)}
-                        else if query.isEmpty,let report=commands.first(where:{["bankReport","taxReport","trustReport","trustPersonReport","auditReport"].contains($0.op)}){perform(report,"")}
+                        if query.isEmpty,let report=commands.first(where:{["bankReport","taxReport","auditReport"].contains($0.op)}){perform(report,"")}
                         else{printRows(indices)}
                     } label:{Label("طباعة",systemImage:"printer")}
                         .keyboardShortcut("p").disabled(indices.isEmpty || filtered)
                 }
             }
-            List(selection:multi ? $selection:nil){
+            List{
                 if !filters && !page.fields.isEmpty {form.listRowSeparator(.hidden).listRowBackground(Color.clear)}
                 ForEach(indices,id:\.self){i in record(page.rows[i]).tag(i)}
                 if indices.isEmpty && (filters || page.fields.isEmpty){
                     Text(query.isEmpty ? "لا توجد سجلات مطابقة":"لا توجد نتائج").foregroundStyle(.secondary).padding()
                 }
-            }.onChange(of:page.info){_,_ in selection=[]}.listStyle(.inset).clipShape(RoundedRectangle(cornerRadius:12)).disabled(filtered)
+            }.listStyle(.inset).clipShape(RoundedRectangle(cornerRadius:12)).disabled(filtered)
             .workspaceBounds()
             if !filters && !page.fields.isEmpty{
                 HStack{Spacer();toolbar(commands)}

@@ -970,7 +970,7 @@ private struct PayrollBrowser: View {
             if page == .accounts,revision != nil {accountActions}
             if [.deduction,.history,.individual].contains(page) {
                 deductionTabs
-            }else if page != .home && page != .settings && page != .audit && page != .tax && page != .accounts {
+            }else if page != .home && page != .settings && page != .audit && page != .tax && (page != .trust || revision == nil) && page != .accounts {
                 HStack(spacing:6) {
                     Image(systemName:"magnifyingglass").foregroundStyle(.secondary)
                     TextField(page == .individual ? "اسم المنتسب" : page == .directory ? "بحث في الكشوف" : page == .archive ? "بحث في الكتب والصور" : "بحث في السجلات",text:$query)
@@ -984,7 +984,7 @@ private struct PayrollBrowser: View {
                     .frame(minWidth:115,maxWidth:300).background(surface,in:Capsule())
                     .background(Button("بحث"){searching = true}.keyboardShortcut("f").hidden())
             }
-            if page != .deduction && page != .contracts && !(page == .archive && revision != nil) && (!page.global || page == .custom) && !snapshot.months.isEmpty {
+            if (page != .trust || revision == nil) && page != .deduction && page != .contracts && !(page == .archive && revision != nil) && (!page.global || page == .custom) && !snapshot.months.isEmpty {
                 Picker("الشهر",selection:$month) {
                     ForEach(snapshot.months,id:\.self) { Text($0).tag($0) }
                 }.labelsHidden().frame(width:172).accessibilityLabel("شهر العمل")
@@ -1009,6 +1009,11 @@ private struct PayrollBrowser: View {
                     if page == .home { home }
                     else if page == .directory { directory }
                     else if page == .settings { settings }
+                    else if page == .trust,let revision {
+                        FinanceDesk(section:.trust,month:month,original:revision,latest:Binding(get:{nil},set:{next in
+                            if let next{contractSaved(next,month,.trust)}
+                        }),embedded:true)
+                    }
                     else if page == .tax {
                         FinanceDesk(section:.tax,month:month,original:revision,latest:Binding(get:{nil},set:{next in
                             if let next{contractSaved(next,month,.tax)}
@@ -1089,7 +1094,7 @@ private struct PayrollBrowser: View {
         guard !Task.isCancelled,req==request else{return}
         selection = nil
         inspectedID = nil
-        if [.deduction,.history,.individual,.audit].contains(req.page) || (req.page == .archive && revision != nil) || [.home,.directory,.settings,.custom,.contracts,.bank,.food,.tax].contains(req.page) { rows = []; loaded = nil; return }
+        if [.deduction,.history,.individual,.audit].contains(req.page) || ([Desk.archive,.trust].contains(req.page) && revision != nil) || [.home,.directory,.settings,.custom,.contracts,.bank,.food,.tax].contains(req.page) { rows = []; loaded = nil; return }
         if let cached=recentReports[req.page],cached.0==req{
             rows=cached.1;total=cached.2;loaded=req;reportFailure=nil
             return

@@ -46,6 +46,9 @@ struct ContractCall:Sendable {
     fileprivate struct Header:Decodable {let month:String}
     struct Preview:Decodable {let offer:ContractMonth.Offer?}
     func run(store:PayrollStore = .standard)throws->Reply {
+        if ["read","preview","bankRead"].contains(action), input==nil {
+            return try ContractReader().read(self,store:store)
+        }
         let copy=try ScratchSpace(.ledger, revision: revision?.id)
         defer { withExtendedLifetime(copy) {} }
         let root=copy.root
@@ -84,7 +87,7 @@ struct ContractCall:Sendable {
 
 struct ContractReader:Sendable {
     func read(_ call:ContractCall,store:PayrollStore = .standard)throws->ContractCall.Reply {
-        guard call.action=="read" || call.action=="preview" else {throw StoreProblem.damaged}
+        guard ["read","preview","bankRead"].contains(call.action) else {throw StoreProblem.damaged}
         var fields=call.fields
         fields["operation"]="contractDesk"
         fields["action"]=call.action

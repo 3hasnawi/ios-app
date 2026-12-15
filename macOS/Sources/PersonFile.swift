@@ -50,14 +50,8 @@ struct PersonFile:Decodable,Sendable {
     let history:[Entry]
     let annual:[Annual]
     static func load(_ request:PersonRequest,store:PayrollStore = .standard) throws -> Self {
-        let copy = try ScratchSpace(.ledger, revision: request.revision?.id)
-        defer { withExtendedLifetime(copy) {} }
-        let root = copy.root
-        let base = root.appendingPathComponent("base.zip")
-        if let rev = request.revision { try store.export(rev,to:base) }
-        else if let demo = Bundle.main.url(forResource:"valid",withExtension:"zip") { try FileManager.default.copyItem(at:demo,to:base) }
-        else { throw StoreProblem.damaged }
-        try JSONEncoder().encode(["operation":"profile","name":request.name]).write(to:root.appendingPathComponent("request.json"))
-        return try JSONDecoder().decode(Self.self,from:MonthEngine.execute(root))
+        try ReportSession.shared.request(["operation":"profile","name":request.name],revision:request.revision,store:store){data,_ in
+            try JSONDecoder().decode(Self.self,from:data)
+        }
     }
 }

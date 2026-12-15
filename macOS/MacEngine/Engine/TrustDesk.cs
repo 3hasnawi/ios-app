@@ -3,16 +3,33 @@ using AnbarPayroll;
 using System.Text.Json;
 
 static partial class MacLetters {
+    // One reader per immutable report worker. Do not retain unrelated settings,
+    // payroll rows, account directories or archive metadata between previews.
+    public sealed class TrustReader(Store store) {
+        A.SalaryTrustLedger? ledger;
+        string? header;
+        public static bool Handles(string op)=>op is "trust" or "trustPerson" or "trustSelected" or "trustMonths"
+            or "trustReport" or "trustPersonReport" or "trustMonthly";
+        public Page Read(string dir,string month,Func<string,string> get){
+            Check(Handles(get("op")));
+            if(ledger==null){
+                var snapshot=store.Snapshot();
+                header=A.ReportSheet.HeaderFor(snapshot);
+                ledger=A.SalaryTrust.ReadFromBackup(snapshot);
+            }
+            return new LedgerDesk(store,dir,month,get).Trust(null,ledger,header);
+        }
+    }
     sealed partial class LedgerDesk {
-        Page Trust(A.BackupSnapshot? source){
-            var ledger=source==null?A.SalaryTrust.Empty:A.SalaryTrust.ReadFromBackup(source);
+        public Page Trust(A.BackupSnapshot? source,A.SalaryTrustLedger? cached=null,string? reportHeader=null){
+            var ledger=cached??(source==null?A.SalaryTrust.Empty:A.SalaryTrust.ReadFromBackup(source));
             var entries=ledger.Entries;
             string Period(A.SalaryTrustEntry e)=>A.SalaryTrust.MonthLabel(e.Year,e.Month);
             string Person(A.SalaryTrustEntry e)=>A.PersonProfiles.Key(e.Name);
             string Summary(A.SalaryTrustEntry e)=>A.SalaryTrust.PaymentStatus(e)+" · الاستحقاق "+Money(e.Amount)+" · المصروف "+Money(A.SalaryTrust.Paid(e));
             string Balance(A.SalaryTrustEntry e)=>e.ReviewPending?"للمراجعة":"المتبقي "+Money(A.SalaryTrust.Remaining(e));
             Page Report(IReadOnlyList<A.SalaryTrustEntry> list,string period,string state,string search,bool full=false){
-                var sheet=A.SalaryTrustReports.Sheet(ledger,list,Header(source),period,state,search);
+                var sheet=A.SalaryTrustReports.Sheet(ledger,list,reportHeader??Header(source),period,state,search);
                 var excel=A.SalaryTrustReports.Excel(sheet,list,full,source?.Books);
                 if(full)return FilePage(dir,"جميع الأمانات","xlsx",excel);
                 File.WriteAllBytes(Path.Combine(dir,"out.xlsx"),excel);
@@ -36,7 +53,7 @@ static partial class MacLetters {
             if(op is "trust" or "trustReport" or "trustMonthly" or "trustExcel" or "trustSelected"){
                 Action("استيراد Excel","trustImport","","","pick");
                 Action("إضافة قيد","trustNew");
-                if(source!=null&&Arabic.Period(month)>=A.SalaryTrust.FirstCashMonth)Action("رواتب الكاش","trustCash");
+                if((source!=null||cached!=null)&&Arabic.Period(month)>=A.SalaryTrust.FirstCashMonth)Action("رواتب الكاش","trustCash");
                 if(entries.Count==0){page.Info="أضف قيداً أو استورد سجل الأمانات.";return page;}
                 var periods=entries.Select(e=>e.Year*100+e.Month).Distinct().OrderDescending().ToArray();
                 var label=Filter("period","الشهر",["كل الأشهر",..periods.Select(Label)]);
@@ -44,24 +61,30 @@ static partial class MacLetters {
                 var search=V("search");Form("search","اسم المنتسب",search);
                 int period=periods.FirstOrDefault(k=>Label(k)==label);
                 var filter=A.SalaryTrust.Filters.Single(f=>f.Title==state).Filter;
-                var shown=A.SalaryTrustReports.Filtered(entries,period,filter,search);
                 if(op=="trustSelected"){
                     var keys=JsonSerializer.Deserialize<HashSet<string>>(key)!;
-                    var selected=shown.Where(e=>keys.Contains(Person(e))).ToArray();
+                    var selected=A.SalaryTrustReports.Filtered(entries.Where(e=>keys.Contains(Person(e))),period,filter,search);
+                    Check(selected.Select(Person).Distinct().Count()==keys.Count);
                     return Report(selected,label,state,"القيود المحددة");
                 }
                 if(op=="trustMonthly"){
                     Check(period>0,"اختر شهراً محدداً للكشف الشهري.");
-                    var sheet=A.SalaryTrustReports.MonthlySheet(ledger,period/100,period%100,Header(source));
+                    var sheet=A.SalaryTrustReports.MonthlySheet(ledger,period/100,period%100,reportHeader??Header(source));
                     return FilePage(dir,"كشف أمانات "+label,"pdf",A.ReportPdf.Generate([sheet],Fonts(),DateTime.Now));
                 }
+                var shown=A.SalaryTrustReports.Filtered(entries,period,filter,search);
                 if(op=="trustReport")return Report(shown,label,state,search);
                 if(op=="trustExcel")return Report(A.SalaryTrustReports.Filtered(entries,0,A.SalaryTrustFilter.All,""),"كل الأشهر","كل الحالات","",true);
                 Action("عرض النتائج","trust");Action("كشف التصفية","trustReport");Action("كشف شهري","trustMonthly");Action("Excel للكل","trustExcel");
                 page.Info=$"القيود {shown.Count} · للمراجعة {shown.Count(e=>e.ReviewPending)} · المتبقي المؤكد "+Money(A.SalaryTrust.Outstanding(shown));
-                foreach(var g in shown.GroupBy(Person)){
-                    Row(g.First().Name,g.Count()+" شهر · الاستحقاق "+Money(g.Sum(e=>e.Amount))+" · المصروف "+Money(g.Sum(A.SalaryTrust.Paid))+(g.Any(e=>e.ReviewPending)?" · للمراجعة":""),
-                        Money(A.SalaryTrust.Outstanding(g)),new Cmd("كل الأشهر","trustPerson",g.Key));
+                foreach(var g in shown.GroupBy(Person).OrderBy(g=>g.Key,StringComparer.Create(new System.Globalization.CultureInfo("ar-IQ"),false))){
+                    var confirmed=g.Where(e=>!e.ReviewPending).ToArray();
+                    page.Rows.Add(new {
+                        Title=g.First().Name,Detail="",Value=Money(A.SalaryTrust.Outstanding(g)),
+                        Commands=new[]{new Cmd("كل الأشهر","trustPerson",g.Key)},
+                        Trust=new { Count=g.Count(), Amount=confirmed.Sum(e=>e.Amount), Paid=confirmed.Sum(A.SalaryTrust.Paid),
+                            Review=g.Count()-confirmed.Length, ReviewAmount=g.Where(e=>e.ReviewPending).Sum(e=>e.Amount) }
+                    });
                 }
                 return page;
             }
@@ -78,12 +101,12 @@ static partial class MacLetters {
                 Form("number","رقم الشهر",period>0?(period%100).ToString():"",Enumerable.Range(1,12).Select(x=>x.ToString()).ToArray());
                 Form("amount","الاستحقاق");Form("state","الحالة");Form("note","الملاحظات");Write("حفظ الأمانة","trustCreate");return page;
             }
-            var s=source??throw new InvalidDataException("افتح نسخة محفوظة.");
+            A.BackupSnapshot RequiredSource()=>source??throw new InvalidDataException("افتح نسخة محفوظة.");
             if(op is "trustCash" or "trustCashSave"){
-                var next=A.SalaryTrust.AddPayrollCash(ledger,Arabic.Period(month),s.Employees);
+                var next=A.SalaryTrust.AddPayrollCash(ledger,Arabic.Period(month),RequiredSource().Employees);
                 var added=next.Entries.Skip(entries.Count).ToArray();
                 Check(added.Length>0,"لا توجد رواتب كاش جديدة في هذا الشهر.");
-                if(op=="trustCashSave"){store.AddSavedTrustCash(s,month);return Done("أُضيفت رواتب الكاش");}
+                if(op=="trustCashSave"){store.AddSavedTrustCash(RequiredSource(),month);return Done("أُضيفت رواتب الكاش");}
                 page.Title="رواتب الكاش · "+month;page.Info=added.Length+" قيد جديد";
                 foreach(var e in added)Row(e.Name,e.Workplace,Money(e.Amount));
                 Write("إضافة إلى الأمانات","trustCashSave");return page;
@@ -103,44 +126,56 @@ static partial class MacLetters {
                     if(A.SalaryTrust.Outstanding(list)>0){
                         Action("صرف متعدد","trustPay",id);Action("صرف كامل المتبقي","trustReview",id,"all");
                     }
-                    foreach(var e in list)Row(Period(e),Summary(e)+"\n"+A.SalaryTrust.PaymentDates(e)+" "+e.CaseStatus,Balance(e),
-                        new Cmd("القيد والصرف","trustEdit",e.Id),new Cmd("الكتب","trustBooks",e.Id),new Cmd("حذف","trustDelete",e.Id,"","delete"));
+                    foreach(var e in list)page.Rows.Add(new {
+                        Title=Period(e),Detail=string.Join(" · ",new[]{A.SalaryTrust.PaymentDates(e),e.CaseStatus,e.Note}.Where(x=>!string.IsNullOrWhiteSpace(x))),
+                        Value=Balance(e),Commands=new[]{new Cmd("تعديل","trustEdit",e.Id),new Cmd("الكتب","trustBooks",e.Id),new Cmd("حذف","trustDelete",e.Id,"","delete")},
+                        Trust=new { Count=1,Amount=e.ReviewPending?0:e.Amount,Paid=A.SalaryTrust.Paid(e),
+                            Review=e.ReviewPending?1:0,ReviewAmount=e.ReviewPending?e.Amount:0 }
+                    });
                     return page;
                 }
                 if(op=="trustPaySave"){
                     var amounts=JsonSerializer.Deserialize<Dictionary<string,long>>(key)!;
-                    store.PayTrustMonths(s,id,amounts);return Done("حُفظت دفعات الأشهر",id);
+                    store.PayTrustMonths(RequiredSource(),id,amounts);return Done("حُفظت دفعات الأشهر",id);
                 }
+                var selectedIds=op=="trustReview" && key!="" && key!="all"
+                    ? JsonSerializer.Deserialize<HashSet<string>>(key) ?? throw new InvalidDataException("راجع اختيار الأشهر.") : null;
                 var reviewed=new Dictionary<string,long>();
                 foreach(var e in list.Where(x=>!x.ReviewPending&&A.SalaryTrust.Remaining(x)>0)){
                     var remaining=A.SalaryTrust.Remaining(e);
                     if(op=="trustPay"){Form("pay"+e.Id,Period(e)+" · "+Money(remaining));continue;}
-                    if(key!="all"&&V("pay"+e.Id)=="")continue;
-                    long amount=key=="all"?remaining:Whole("pay"+e.Id);
+                    if(selectedIds!=null && !selectedIds.Contains(e.Id))continue;
+                    if(selectedIds==null&&key!="all"&&V("pay"+e.Id)=="")continue;
+                    long amount=selectedIds!=null||key=="all"?remaining:Whole("pay"+e.Id);
                     Check(amount<=remaining,"المبلغ يتجاوز رصيد "+Period(e));
                     reviewed.Add(e.Id,amount);Row(Period(e),"بعد الصرف "+Money(remaining-amount),Money(amount));
                 }
                 if(op=="trustPay"){Action("مراجعة الصرف","trustReview",id);return page;}
+                Check(selectedIds==null||reviewed.Count==selectedIds.Count,"تغيّر رصيد أحد الأشهر. راجع الاختيار.");
                 Check(reviewed.Count>0,"أدخل مبلغ صرف واحداً على الأقل.");
                 page.Info="صرف "+Money(reviewed.Values.Sum())+" دينار · "+reviewed.Count+" شهر";
                 Write("تثبيت الصرف","trustPaySave",id,JsonSerializer.Serialize(reviewed));return page;
             }
+            var s=RequiredSource();
             var entry=entries.Single(e=>e.Id==id);
             page.Title=entry.Name+" · "+Period(entry);page.Info=Summary(entry)+" · "+Balance(entry);
             if(op=="trustDelete"){store.DeleteTrustEntry(s,id);return Done("حُذف القيد",entries.Count(e=>Person(e)==Person(entry))>1?Person(entry):"");}
             if(op=="trustSave"){
-                var changed=entry with{CaseStatus=V("state"),Note=V("note")};
+                long revised=V("amount")==""?entry.Amount:Whole("amount");
+                Check(revised>=A.SalaryTrust.Paid(entry)&&(!entry.LegacyPaid||revised==entry.Amount),"راجع الاستحقاق والدفعات السابقة.");
+                var changed=entry with{Amount=revised,CaseStatus=V("state"),Note=V("note")};
                 if(entry.ReviewPending&&V("resolution") is "اعتماد غير مصروف" or "اعتماد مصروف بالكامل")
                     changed=changed with{ReviewPending=false,LegacyPaid=V("resolution")=="اعتماد مصروف بالكامل"};
                 if(V("payment")!=""){
-                    var amount=Whole("payment");Check(!entry.ReviewPending&&amount<=A.SalaryTrust.Remaining(entry),"المبلغ يتجاوز الرصيد المتاح.");
+                    var amount=Whole("payment");Check(!entry.ReviewPending&&amount<=A.SalaryTrust.Remaining(changed),"المبلغ يتجاوز الرصيد المتاح.");
                     var payment=new A.SalaryTrustPayment(Guid.NewGuid().ToString(),amount,V("book"),Arabic.Digits(V("bookDate")),V("memo"));
                     changed=changed with{Payments=entry.Payments.Append(payment).ToArray()};
                 }else Check(V("book")+V("bookDate")+V("memo")=="","أدخل مبلغ الصرف.");
                 store.EditTrust(s,changed);return Done("حُفظ قيد الأمانة",Person(entry));
             }
             if(op=="trustEdit"){
-                Form("state","الحالة",entry.CaseStatus);Form("note","ملاحظات القيد",entry.Note);
+                if(!entry.LegacyPaid)Form("amount","الاستحقاق بالدينار",entry.Amount.ToString());
+                Form("state","وصف الحالة",entry.CaseStatus);Form("note","ملاحظات القيد",entry.Note);
                 if(entry.ReviewPending)Form("resolution","حسم المراجعة","يبقى للمراجعة",["يبقى للمراجعة","اعتماد غير مصروف","اعتماد مصروف بالكامل"]);
                 else if(A.SalaryTrust.Remaining(entry)>0){
                     Form("payment","مبلغ الصرف");Form("book","رقم الكتاب");Form("bookDate","تاريخ الكتاب");Form("memo","ملاحظات الصرف");

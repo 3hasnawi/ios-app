@@ -27,7 +27,7 @@ static partial class MacLetters {
         }
         public Page Open(){
             if(op.StartsWith("audit"))return Audit();
-            var source=store.Active==null?null:store.Snapshot(month);
+            var source=store.Active==null?null:op is "trustPreview" or "trustBooks" or "bankReport" ? store.Snapshot():store.Snapshot(month);
             if(op.StartsWith("leave"))return Leave(source);
             if(op.StartsWith("tax"))return Tax(source);
             if(op.StartsWith("trust"))return Trust(source);
@@ -145,7 +145,7 @@ static partial class MacLetters {
     };
         Page Audit(){
             Check(store.Active!=null&&month!="","اختر شهر الرواتب.");
-            var prev=store.Snapshot().Months.FirstOrDefault(m=>A.MonthNames.SortKey(m.Name)==A.MonthNames.Previous(month))?.Name??"";
+            var prev=store.Months().FirstOrDefault(m=>A.MonthNames.SortKey(m.Name)==A.MonthNames.Previous(month))?.Name??"";
             var s=store.Snapshot(month,prev);
             var result=A.SalaryReview.Prepare(s,month,Store.AuditStaff(s));
             var all=result.Rows.OrderByDescending(r=>A.SalaryReviewDiagnosis.Severe.Contains(r.Kind)).ToArray();

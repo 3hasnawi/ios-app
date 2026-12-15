@@ -72,8 +72,12 @@ final class ReportSession:@unchecked Sendable {
             try? input.fileHandleForWriting.close()
             if started && process.isRunning {process.terminate();process.waitUntilExit()}
         }
+        private static let financeOutputs=["out.pdf","out.xlsx","out.html","out.csv","out.zip"]
+        func discardOutputs(){
+            for name in Self.financeOutputs {try? FileManager.default.removeItem(at:root.appendingPathComponent(name))}
+        }
         func send(_ fields:[String:String])throws->Data {
-            for name in ["result.json","report.html","report.pdf","report.xlsx","backup.zip"] {
+            for name in ["result.json","report.html","report.pdf","report.xlsx","backup.zip"]+Self.financeOutputs {
                 let url=root.appendingPathComponent(name)
                 if FileManager.default.fileExists(atPath:url.path){try FileManager.default.removeItem(at:url)}
             }
@@ -115,6 +119,7 @@ final class ReportSession:@unchecked Sendable {
         let current=try worker ?? Worker(revision,store:store)
         let bytes:Data
         do {bytes=try current.send(fields)} catch {worker=nil;throw error}
+        defer {if fields["operation"]=="finance"{current.discardOutputs()}}
         if let error=try JSONDecoder().decode(Reply.self,from:bytes).error {throw StoreProblem(error)}
         worker=current
         defer {

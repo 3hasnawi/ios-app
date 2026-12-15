@@ -81,7 +81,7 @@ struct LetterSelection:Identifiable,Sendable {
 final class LetterSession:Sendable {
     struct Opened:Decodable {let template:LetterDraft;let accountEnabled:Bool}
     struct Request:Encodable {
-        let operation="letters"
+        var operation="letters"
         let month,action,kind:String
         let template:LetterDraft?
         let bookDigest:String?
@@ -113,8 +113,11 @@ final class LetterSession:Sendable {
         defer {lock.unlock()}
         try Task.checkCancellation()
         let root=copy.root
-        try stage(root)
-        let request=Request(month:month,action:action,kind:kind,template:draft?.cleaned,bookDigest:revision?.bookDigest)
+        var request=Request(month:month,action:action,kind:kind,template:draft?.cleaned,bookDigest:revision?.bookDigest)
+        if action=="preview",let draft=request.template,
+           kind != "custom" || (draft.transferLink==nil && ["manual","none"].contains(draft.source)){
+            request.operation="letterLayout"
+        }else{try stage(root)}
         try JSONEncoder().encode(request).write(to:root.appendingPathComponent("request.json"),options:.atomic)
         let result=root.appendingPathComponent("result.json")
         if FileManager.default.fileExists(atPath:result.path){try FileManager.default.removeItem(at:result)}
