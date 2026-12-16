@@ -73,6 +73,8 @@ assert len(partial["rows"]) == 1 and partial["rows"][0]["trust"]["amount"] == 30
 sheet = call("trustSelected", key=json.dumps([person]), status="غير مصروف", period=rows[1]["title"])
 def cells(data):
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        styles = archive.read("xl/styles.xml").upper()
+        assert b"FF4A6259" in styles and b"FF1F4E79" not in styles
         xml = ET.fromstring(archive.read("xl/worksheets/sheet1.xml"))
         return {cell.get("r"): "".join(cell.itertext()) for cell in xml.findall(".//{*}c")}
 start = time.perf_counter()

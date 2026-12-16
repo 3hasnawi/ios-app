@@ -17,6 +17,7 @@ static partial class MacLetters {
         public List<object> Fields{get;}=[];
         public List<object> Rows{get;}=[];
         public string File{get;set;}="";
+        public object? RefundBatch{get;set;}
         public string? LetterKind{get;set;}
         public Guid? LetterId{get;set;}
         public string Marker{get;set;}="";
@@ -98,6 +99,7 @@ static partial class MacLetters {
             return Saved(store,dir,op=="mergeAgency"?"توحيد جهة التنفيذ":"توحيد رقم الإضبارة");
         }
         if(new[]{"bank","trust","audit","tax","leave"}.Any(prefix=>op.StartsWith(prefix,StringComparison.Ordinal)))return new LedgerDesk(store,dir,month,get).Open();
+        if(op=="refunds")return RefundRegister(store);
         var s=store.Active==null?null:op is "original" or "csvReport" or "zeroReport" ? store.Snapshot():store.Snapshot(month);
         if(op=="foodSave"){
             if(s==null)throw new InvalidDataException("افتح نسخة محفوظة أولاً.");

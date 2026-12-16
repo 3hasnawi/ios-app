@@ -9,12 +9,21 @@ struct FinanceCommand:Decodable,Sendable {
 struct FinancePage:Decodable,Sendable {
     struct Field:Decodable,Sendable {let key,title,value:String;let options:[String]?}
     struct LeaveFields:Decodable,Sendable {let rank,month,note:String;let year:Int}
+    struct RefundDetail:Decodable,Sendable {
+        struct Bank:Decodable,Sendable {let name,bic,total:String;let count:Int}
+        let date,source,payer,account,total:String
+        let count:Int
+        let banks:[Bank]
+    }
+    var refundBatch:RefundDetail?=nil
+    struct Refund:Decodable,Sendable {let date,source,payrollMonth,names:String}
     struct Row:Decodable,Sendable {
         let title,detail,value:String
         let commands:[FinanceCommand]
         var amounts:[String]?=nil
         var trust:TrustBalance?=nil
         var leave:LeaveFields?=nil
+        var refund:Refund?=nil
     }
     let title,info,file,marker:String
     var letterKind:String?=nil
@@ -125,11 +134,11 @@ extension FinancePage {
         <!DOCTYPE html><html dir="rtl" lang="ar"><meta charset="utf-8">
         <style>
         @page{size:A4 landscape;margin:18pt 22pt 32pt}
-        body{font:12pt 'Times New Roman';color:#111;margin:0}
-        h2,p{text-align:center;margin:0 0 7pt}
+        body{font:bold 11.5pt Arial;color:#182923;margin:0}
+        h2,p{text-align:right;margin:0 0 7pt}h2{border-top:1.5pt solid #264b40;padding-top:6pt;color:#193c32;font-size:18pt}
         table{width:100%;border-collapse:collapse;table-layout:fixed}
-        th,td{padding:4pt;border:0.7pt solid #333;overflow-wrap:anywhere}
-        th{background:#eee} thead{display:table-header-group}
+        th,td{padding:2pt 4pt;height:20pt;border:1pt solid #4a6259;overflow-wrap:anywhere}
+        th{background:#e4eee9;color:#18382d}tbody tr:nth-child(even){background:#f6f8f7} thead{display:table-header-group}
         tr{break-inside:avoid}td:first-child,td:last-child{text-align:center}
         </style><body><h2>\(safe(title)) · \(safe(month))\(caption)</h2>
         """

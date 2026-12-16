@@ -11,7 +11,7 @@ public static class SalaryTrustPdf
 {
     private static readonly float[] Widths = [24,120,65,70,70,85,80,80,120,72];
     private const float PageW = 842, PageH = 595, Margin = 28, Bottom = 560, Content = 786;
-    private static readonly SKColor Dark = new(31, 79, 120), HeadFill = new(235, 235, 235), Line = new(90, 90, 90), Zebra = new(243, 247, 251);
+    private static readonly SKColor HeadFill = ReportTableStyle.Heading, Line = ReportTableStyle.Border, Zebra = ReportTableStyle.Alternate;
     private static readonly int[] NumberColumns = [0, 5, 6, 7];
 
     private sealed record Placement(int Page, int Row, float Y, float Height);
@@ -20,9 +20,9 @@ public static class SalaryTrustPdf
     {
         if (sheet.Columns.Count != Widths.Length || sheet.Rows.Count == 0 || sheet.Rows.Any(r => r.Length != Widths.Length)) throw new InvalidDataException("الكشف فارغ أو غير صالح.");
         using var canvas = new ReportCanvas(assets, stamp);
-        using var headerPaint = canvas.Paint(12, true); using var titlePaint = canvas.Paint(12, true, SKColors.White);
+        using var headerPaint = canvas.Paint(10, true, ReportTableStyle.Ink); using var titlePaint = canvas.Paint(18, true, ReportTableStyle.Title);
         // الأسماء بخط عريض 11 والبقية 10، وصف لا يقل عن 24 مع تظليل متناوب (وضوح الأسماء بطلب المالك).
-        using var columnPaint = canvas.Paint(10.5f, true); using var cellPaint = canvas.Paint(10, false); using var namePaint = canvas.Paint(11, true);
+        using var columnPaint = canvas.Paint(10.5f, true, ReportTableStyle.HeadingInk); using var cellPaint = canvas.Paint(10, false); using var namePaint = canvas.Paint(11, true);
         SKPaint PaintFor(int column) => column == 1 ? namePaint : cellPaint;
         var x = new float[Widths.Length]; var right = PageW - Margin;
         for (int c = 0; c < Widths.Length; c++) { right -= Widths[c]; x[c] = right; }
@@ -58,10 +58,9 @@ public static class SalaryTrustPdf
         for (int p = 0; p < pages; p++)
         {
             canvas.BeginPage(true);
-            Lines(headerPaint, headerLines, Margin, Content, Margin, top - Margin - 4, ReportCanvas.Align.Center);
-            var titleRect = SKRect.Create(Margin, top, Content, titleHeight);
-            canvas.Fill(titleRect, Dark);
-            Lines(titlePaint, titleLines, Margin, Content, top, titleHeight, ReportCanvas.Align.Center);
+            Lines(headerPaint, headerLines, Margin, Content, Margin, top - Margin - 4, ReportCanvas.Align.Right);
+            canvas.Fill(SKRect.Create(Margin, top-1, Content, 1.5f), ReportTableStyle.Rule);
+            Lines(titlePaint, titleLines, Margin, Content, top, titleHeight, ReportCanvas.Align.Right);
             for (int c = 0; c < Widths.Length; c++)
             {
                 var cell = SKRect.Create(x[c], tableTop, Widths[c], headHeight);

@@ -4,6 +4,28 @@ using System.Text.Json.Nodes;
 using System.Globalization;
 
 static partial class MacLetters{
+    // The register belongs to the archive. A payroll snapshot is only needed for detail actions.
+    static Page RefundRegister(Store store){
+        var page=new Page{Title="إعادة المبالغ"};
+        var batches=store.Refunds();
+        if(!batches.Any(b=>b.ArchiveId=="draft")){
+            page.Actions.Add(new Cmd("مسودة جديدة","refundNew"));
+            page.Actions.Add(new Cmd("استرجاع CSV","refundRead",Mode:"recover"));
+        }
+        foreach(var b in batches.OrderByDescending(x=>x.Date).ThenByDescending(x=>x.ArchiveId=="draft")){
+            var date=b.Date.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
+            var source=string.IsNullOrWhiteSpace(b.Source)?"إعادة مبالغ":b.Source;
+            page.Rows.Add(new {
+                Title=(b.ArchiveId=="draft"?"مسودة · ":"")+source+" · "+date,
+                Detail=(string.IsNullOrWhiteSpace(b.Payer)?"":b.Payer+" · ")+b.People.Count+" مستفيد",
+                Value=Money(b.People.Sum(p=>(decimal)p.Amount)),
+                Commands=new[]{new Cmd("فتح","refundOpen",b.ArchiveId!)},
+                Refund=new {Date=date,Source=source,PayrollMonth=b.People.FirstOrDefault()?.Month??"",
+                    Names=string.Join("\n",b.People.Select(p=>p.Name))}
+            });
+        }
+        return page;
+    }
     static Page Recovery(Store store,A.BackupSnapshot s,string dir,string month,Func<string,string> get){
         var page=new Page{Title="إعادة المبالغ"};
         string op=get("op"),id=get("id"),key=get("key");
@@ -36,14 +58,6 @@ static partial class MacLetters{
             page.Fields.Add(new Field("amount","مبلغ الإعادة بالدينار",prior?.Amount.ToString(CultureInfo.InvariantCulture)??""));
             if(!A.TransferPreparation.ValidSwift(person.Bic)||!person.Bic.StartsWith(person.Iban.Substring(4,4)+"IQ"))
                 page.Warnings.Add("راجع عمود الرفرنس في الرواتب قبل إصدار ملفات المصرف.");
-            return page;
-        }
-        if(op=="refunds"){
-            if(draft==null){
-                Action("مسودة جديدة","refundNew");Action("استرجاع CSV","refundRead","","recover");
-            }
-            foreach(var b in batches.OrderByDescending(x=>x.ArchiveId=="draft").ThenByDescending(x=>x.Date))
-                page.Rows.Add(new Item((b.ArchiveId=="draft"?"مسودة · ":"")+b.Source+" · "+b.Date.ToString("yyyy-MM-dd"),b.Payer+" · "+b.People.Count+" مستفيد",Money(b.People.Sum(p=>(decimal)p.Amount)),new Cmd("فتح","refundOpen",b.ArchiveId!),new Cmd("حذف","refundRemove",b.ArchiveId!,"","delete")));
             return page;
         }
         if(op is "refundRead" or "refundRecover"){
@@ -107,20 +121,21 @@ static partial class MacLetters{
             if(batch.People.Count>0)Action("حفظ وفتح ملفات الدفعة","refundFinal","","write");
         }
         if(!draftMode)Action("تعديل الدفعة","refundMeta");
-        page.Info=batch.Source+" · "+batch.Payer+" · "+batch.Account+" · "+Money(batch.People.Sum(p=>(decimal)p.Amount));
+        page.Info=batch.Date.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)+" · "+batch.Source+" · "+batch.Payer+" · "+batch.Account+" · "+Money(batch.People.Sum(p=>(decimal)p.Amount));
+        List<RefundBank> groups=[];
         if(batch.People.Count>0){
+            try{groups=batch.Groups();}catch(InvalidDataException ex){page.Warnings.Add(ex.Message);}
             if(op=="refundList"){
-                var sheet=batch.ListSheet(batch.Payer);
+                Check(groups.Count>0,"راجع بيانات الدفعة قبل إصدار الكشف.");
+                var sheet=batch.ListSheet(batch.Payer,groups);
                 File.WriteAllBytes(Path.Combine(dir,"out.xlsx"),A.XlsxReport.Generate(sheet));
                 return FilePage(dir,"كشف الإعادة","pdf",A.ReportPdf.Generate([sheet],Fonts(),DateTime.Now));
             }
-            Action("الكشف","refundList");
-            List<RefundBank> groups;
-            try{groups=batch.Groups();}catch(InvalidDataException ex){page.Warnings.Add(ex.Message);groups=[];}
+            if(groups.Count>0)Action("معاينة الكشف","refundList");
             if(op=="refundBundle"){
                 Check(groups.Count>0,"راجع مصارف الدفعة قبل التصدير.");
                 var files=new Dictionary<string,byte[]>();
-                var sheet=batch.ListSheet(batch.Payer);
+                var sheet=batch.ListSheet(batch.Payer,groups);
                 files.Add("قائمة منتسبي إعادة المبالغ.xlsx",A.XlsxReport.Generate(sheet));
                 files.Add("قائمة منتسبي إعادة المبالغ.pdf",A.ReportPdf.Generate([sheet],Fonts(),DateTime.Now));
                 foreach(var bank in groups)files.Add("إعادة مبالغ - "+bank.Code+".csv",batch.Csv(bank,day));
@@ -142,6 +157,12 @@ static partial class MacLetters{
                 page.Rows.Add(new Item("كتاب "+name,"",Money(set.Sum(g=>(decimal)g.Total)),new Cmd("معاينة","refundLetter",id,code)));
             }
         }
+        page.RefundBatch=new{
+            Date=batch.Date.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),batch.Source,batch.Payer,batch.Account,
+            Total=Money(batch.People.Sum(p=>(decimal)p.Amount)),Count=batch.People.Count,
+            Banks=groups.Select(g=>new{g.Name,g.Bic,Count=g.People.Count,Total=Money(g.Total)})
+        };
+        Action(draftMode?"حذف المسودة":"حذف الدفعة","refundRemove","","delete");
         for(int i=0;i<batch.People.Count;i++){
             var p=batch.People[i];
             page.Rows.Add(new Item(p.Name,p.Month+" · "+p.Iban+" · "+p.Bic,Money(p.Amount),draftMode?[new Cmd("تعديل","refundEdit",id,i.ToString()),new Cmd("إزالة","refundDrop",id,i.ToString(),"delete")]:[new Cmd("تعديل","refundEdit",id,i.ToString())]));

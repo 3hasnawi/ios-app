@@ -32,6 +32,11 @@ def session(backup, test):
                     assert (root/"out.pdf").read_bytes().startswith(b"%PDF")
                 if result.get("file")=="html":
                     assert (root/"out.html").stat().st_size and (root/"out.xlsx").is_file()
+                    html = (root/"out.html").read_text().lower()
+                    assert "#4a6259" in html and "#1f4f78" not in html and "#deebf7" not in html
+                    with zipfile.ZipFile(root/"out.xlsx") as book:
+                        styles = book.read("xl/styles.xml").upper()
+                        assert b"4A6259" in styles and b"1F4F78" not in styles
                 return result
             try:
                 test(call,root)

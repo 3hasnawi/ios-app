@@ -1019,7 +1019,7 @@ private struct PayrollBrowser: View {
     private var workSearch: some View {
         HStack(spacing:6) {
             Image(systemName:"magnifyingglass").foregroundStyle(.secondary)
-            TextField(page == .directory ? "بحث في الكشوف" : page == .archive ? "بحث في الكتب والصور" : "بحث في السجلات",text:$query)
+            TextField(page == .directory ? "بحث في الكشوف" : page == .archive ? "بحث في الكتب والصور" : page == .refunds ? "بحث بالمصدر أو المستفيد أو التاريخ" : "بحث في السجلات",text:$query)
                 .textFieldStyle(.plain).focused($searching)
                 .onExitCommand { if query.isEmpty {searching=false} else {query=""} }
             if !query.isEmpty {
@@ -1056,7 +1056,7 @@ private struct PayrollBrowser: View {
             if page != .deduction && page != .home && page != .settings && page != .audit && page != .tax && page != .leave && (page != .trust || revision == nil) && page != .accounts {
                 workSearch
             }
-            if page != .leave && (page != .trust || revision == nil) && page != .deduction && page != .contracts && !(page == .archive && revision != nil) && (!page.global || page == .custom) && !snapshot.months.isEmpty {
+            if page != .refunds && page != .leave && (page != .trust || revision == nil) && page != .deduction && page != .contracts && !(page == .archive && revision != nil) && (!page.global || page == .custom) && !snapshot.months.isEmpty {
                 workMonthPicker
             }
         }.padding(.horizontal,16).padding(.top,10).padding(.bottom,6)
@@ -1183,7 +1183,7 @@ private struct PayrollBrowser: View {
         guard !Task.isCancelled,req==request else{return}
         selection = nil
         inspectedID = nil
-        if [.deduction,.history,.individual,.audit].contains(req.page) || ([Desk.archive,.trust].contains(req.page) && revision != nil) || [.home,.directory,.settings,.custom,.contracts,.bank,.food,.tax,.leave].contains(req.page) { rows = []; loaded = nil; return }
+        if [.deduction,.history,.individual,.audit,.refunds].contains(req.page) || ([Desk.archive,.trust].contains(req.page) && revision != nil) || [.home,.directory,.settings,.custom,.contracts,.bank,.food,.tax,.leave].contains(req.page) { rows = []; loaded = nil; return }
         if let cached=recentReports[req.page],cached.0==req{
             rows=cached.1;total=cached.2;loaded=req;reportFailure=nil
             return
@@ -1211,7 +1211,7 @@ private struct PayrollBrowser: View {
         }
         guard !Task.isCancelled, req == request else { return }
         reportFailure=nil
-        if req.query.isEmpty && req.rank.isEmpty && [.transfers,.deferred,.refunds,.accounts].contains(req.page){
+        if req.query.isEmpty && req.rank.isEmpty && [.transfers,.deferred,.accounts].contains(req.page){
             recentReports[req.page]=(req,result.0,result.1)
         }
         rows = result.0
@@ -1305,6 +1305,14 @@ private struct PayrollBrowser: View {
                     saved:{next in contractSaved(next,month,page)},profile:{name,period in
                         person=PersonRequest(name:name,month:period,page:page,revision:revision)
                     }).id(revision?.id)
+            } else if page == .refunds {
+                if let revision {
+                    RefundRegister(revision:revision,months:snapshot.months.filter{snapshot.stats[.salary]?[$0] != nil},query:query) { session in
+                        contractSaved(session,month,.refunds)
+                    }.id(revision.id)
+                } else {
+                    ContentUnavailableView("افتح نسخة محفوظة لعرض دفعات الإعادة",systemImage:"tray")
+                }
             } else if page == .custom {
                 LetterDesk(revision:revision,month:month,query:query,saved:{next,builtin in bookSaved(next,month,builtin)},builtins:$standardBooks,snapshot:snapshot,library:$letterLibrary).id(month)
             } else {
@@ -1322,7 +1330,7 @@ private struct PayrollBrowser: View {
                     }.padding(10).frame(maxWidth:380).background { DeskGlass(shape: Capsule(style: .circular)) }
                      .background(Button("بحث"){searching=true}.keyboardShortcut("f").hidden())
                 }
-                if [.csv,.zero,.transfers,.deferred,.refunds,.trust].contains(page),let revision,page.global || !month.isEmpty || page.hasLedger {
+                if [.csv,.zero,.transfers,.deferred,.trust].contains(page),let revision,page.global || !month.isEmpty || page.hasLedger {
                     FinanceButton(page:page,month:month,revision:revision,saved:contractSaved).id(page.rawValue+month)
                 }
                 if [.funding,.variance,.command,.health,.fund].contains(page),!month.isEmpty,page != .variance || !compare.isEmpty {

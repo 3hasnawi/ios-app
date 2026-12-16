@@ -62,7 +62,7 @@ public static class StaffReportPdf
         using var page=new ReportCanvas(assets,stamp);
         page.BeginPage(false);
         const float margin=28,width=539,top=170;
-        var border=new SKColor(198,198,198);
+        var border=ReportTableStyle.Border;
         const string overflow="بيانات الملاك لا تتسع في صفحة واحدة بخط مقروء.";
         List<string> Lines(SKPaint paint,string value,float room)=>value.Split('\n').SelectMany(line=>page.Lines(paint,line,room-10)).ToList();
         void Text(SKPaint paint,string value,SKRect rect,ReportCanvas.Align align=ReportCanvas.Align.Right){
@@ -85,9 +85,9 @@ public static class StaffReportPdf
         if(emblem!=null)page.Canvas.DrawBitmap(emblem,SKRect.Create(275.5f,24,44,44));
         Header("وزارة الداخلية\nقيادة شرطة محافظة الأنبار",SKRect.Create(335,24,230,48),10,true);
         Header("تقرير الملاك\nالتاريخ: "+stamp.ToString("MM/dd/yyyy",CultureInfo.InvariantCulture),SKRect.Create(margin,24,165,44),9,false,ReportCanvas.Align.Left);
-        page.Fill(SKRect.Create(margin,78,width,.7f),SKColors.DarkGray);
+        page.Fill(SKRect.Create(margin,78,width,.7f),ReportTableStyle.Rule);
         Header("بيان معلومات المنتسب",SKRect.Create(margin,83,width,25),15,true,ReportCanvas.Align.Center);
-        page.Stroke(SKRect.Create(margin,112,width,48),SKColors.DarkGray,1);
+        page.Stroke(SKRect.Create(margin,112,width,48),ReportTableStyle.Rule,1);
         Header(member.Name,SKRect.Create(156,113,width-132,24),12,true);
         Header(string.Join(" · ",new[]{member.Rank,member.Workplace}.Where(s=>!string.IsNullOrWhiteSpace(s))),SKRect.Create(156,138,width-132,16),12,false);
         Header(member.Status,SKRect.Create(32,120,120,30),12,false,ReportCanvas.Align.Center);
@@ -96,7 +96,7 @@ public static class StaffReportPdf
             float y=top;
             foreach(var section in sections){
                 var title=SKRect.Create(margin,y,width,22);
-                if(draw){page.Fill(title,new SKColor(240,240,240));Text(bold,section.Title,title);}
+                if(draw){page.Fill(title,ReportTableStyle.Heading);Text(bold,section.Title,title);}
                 y+=22;
                 int columns=section.Title=="السجل والملاحظات"?1:2;
                 float cell=width/columns,label=cell*.38f;

@@ -91,7 +91,7 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
     public string Html()
     {
         var b=new StringBuilder("<!doctype html><html dir='rtl' lang='ar'><meta charset='utf-8'><style>");
-        b.Append("body{background:#e9eeec;margin:0;color:#172b26;font:12pt Arial}section{box-sizing:border-box;background:white;max-width:900px;margin:18px auto;padding:25px;break-after:page}section:last-child{break-after:auto}table{border-collapse:collapse;width:100%}th,td{box-sizing:border-box;border:1pt solid #9cb8d4;text-align:center;padding:2pt 4pt;font:bold 11.5pt Arial;height:20pt}th,.sum{background:#deebf7}tbody tr:nth-child(even){background:#f3f7fb}.agency{color:#000;table-layout:fixed}.agency th{height:24pt;font-size:11pt}.agency th.org{height:24pt;font-size:14pt}.agency th.title{height:30pt;font-size:14pt}.agency tr:not(.sum) td:nth-child(2),.agency tr:not(.sum) td:nth-child(3),.agency tr:not(.sum) td:nth-child(5){text-align:right}.agency td{line-height:14pt}.agency tbody tr.sum{height:24pt;background:#deebf7}.org{background:white;border:0;font-size:14pt}.title{background:#1f4f78;color:white;font-size:14pt}p{margin:5pt}thead{display:table-header-group}tr{break-inside:avoid}td{overflow-wrap:anywhere}td.num{white-space:nowrap;direction:ltr;overflow-wrap:normal;font-variant-numeric:tabular-nums}@page{size:A4 ");
+        b.Append("body{background:#e9eeec;margin:0;color:#172b26;font:12pt Arial}section{box-sizing:border-box;background:white;max-width:900px;margin:18px auto;padding:25px;break-after:page}section:last-child{break-after:auto}table{border-collapse:collapse;width:100%}th,td{box-sizing:border-box;border:1pt solid #4a6259;text-align:center;padding:2pt 4pt;font:bold 11.5pt Arial;height:20pt}th{background:#e4eee9;color:#18382d}tbody tr.sum td{background:#dfeae4;color:#173c2f}tbody tr:nth-child(even){background:#f6f8f7}.agency{color:#000;table-layout:fixed}.agency th{height:24pt;font-size:11pt}.agency th.org{height:24pt}.agency th.title{height:30pt}.agency tr:not(.sum) td:nth-child(2),.agency tr:not(.sum) td:nth-child(3),.agency tr:not(.sum) td:nth-child(5){text-align:right}.agency td{line-height:14pt}.agency tbody tr.sum{height:24pt;background:#dfeae4}th.org{background:white;border:0;border-bottom:1.5pt solid #264b40;font-size:10pt;text-align:right}th.title{border:0;background:white;color:#193c32;text-align:right;font-size:18pt;padding:6pt 0}p{margin:5pt}thead{display:table-header-group}tr{break-inside:avoid}td{overflow-wrap:anywhere}td.num{white-space:nowrap;direction:ltr;overflow-wrap:normal;font-variant-numeric:tabular-nums}@page{size:A4 ");
         b.Append(!Landscape?"portrait;margin:28pt 28pt 32pt":"landscape;margin:18pt 22pt 32pt");
         string footer=Person==""?"( قيادة شرطة محافظة الانبار - قسم الحسابات )":"كشف الاستقطاعات";
         var stamp=Arabic.Eastern(DateTime.Now.ToString("yyyy/MM/dd HH:mm",CultureInfo.InvariantCulture));
@@ -146,7 +146,7 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
             .record-block table{table-layout:fixed}
             .record-block th{overflow-wrap:anywhere}
             .record-block table:not(.agency) td.num{white-space:normal;overflow-wrap:anywhere}
-            .record-block tbody tr.alternate:not(.sum){background:#f3f7fb}
+            .record-block tbody tr.alternate:not(.sum){background:#f6f8f7}
             .record-block .execution tbody tr.alternate:not(.sum),.record-block .agency tbody tr.alternate:not(.sum){background:#f6f8f7}
             """);
         b.Append("td.sequence{white-space:nowrap;overflow-wrap:normal;direction:ltr;font-variant-numeric:tabular-nums;text-align:center}");
@@ -384,8 +384,16 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
             if(s.Annual){Heading(row+1,(Partial?"مجموع القيود المتوفرة":"المجموع الكلي للاستقطاعات")+"　"+Arabic.Money(Sheets.Sum(a=>a.Total)));}
             var used=w.RangeUsed()!;used.Style.Font.FontName="Arial";used.Style.Font.FontSize=s.Annual?12:11.5;used.Style.Font.Bold=true;used.Style.Alignment.WrapText=true;used.Style.Alignment.Vertical=XLAlignmentVerticalValues.Center;
             w.Range(head,1,row,width).Style.Border.InsideBorder=XLBorderStyleValues.Thin;w.Range(head,1,row,width).Style.Border.OutsideBorder=XLBorderStyleValues.Thin;
-            w.Range(2,1,2,width).Style.Fill.BackgroundColor=XLColor.FromHtml("#1F4F78");w.Range(2,1,2,width).Style.Font.FontColor=XLColor.White;
-            w.Range(head,1,head,width).Style.Fill.BackgroundColor=XLColor.FromHtml("#DEEBF7");w.Column(s.AmountColumn+1).Style.NumberFormat.Format="#,##0.###############";
+            var table=w.Range(head,1,row,width);
+            table.Style.Border.InsideBorderColor=table.Style.Border.OutsideBorderColor=XLColor.FromHtml("#4A6259");
+            var titleRow=w.Range(2,1,2,width);
+            titleRow.Style.Fill.BackgroundColor=XLColor.White;
+            titleRow.Style.Font.FontColor=XLColor.FromHtml("#193C32");
+            titleRow.Style.Alignment.Horizontal=XLAlignmentHorizontalValues.Right;
+            w.Range(1,1,1,width).Style.Border.BottomBorder=XLBorderStyleValues.Medium;
+            w.Range(1,1,1,width).Style.Border.BottomBorderColor=XLColor.FromHtml("#264B40");
+            if(s.ShowTotal)w.Range(row,1,row,width).Style.Fill.BackgroundColor=XLColor.FromHtml("#DFEAE4");
+            w.Range(head,1,head,width).Style.Fill.BackgroundColor=XLColor.FromHtml("#E4EEE9");w.Column(s.AmountColumn+1).Style.NumberFormat.Format="#,##0.###############";
             for(int j=1;j<=width;j++)w.Column(j).Width=s.Annual?34:j==1?7:j==3||j==5?39:20;
             if(execution){
                 double[] widths=summary?[6,46,19,22]:width==4?[7,21,53,25]:[6,15,34,19,32];
@@ -445,7 +453,7 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
             if(s.Name=="فروقات المصروفات" && width==5 && s.Columns[0]=="الجهة أو البند"){
                 w.Column(1).Width=42;w.Columns(2,4).Width=23;w.Column(5).Width=18;
                 w.Columns(2,4).Style.NumberFormat.Format="#,##0";
-                w.Range(row,1,row,width).Style.Fill.BackgroundColor=XLColor.FromHtml("#DEEBF7");
+                w.Range(row,1,row,width).Style.Fill.BackgroundColor=XLColor.FromHtml("#E4EEE9");
             }
             if(WideTable && s.CompactWidths==null){w.Columns(3,width).Style.NumberFormat.Format="#,##0.############";w.Columns(2,width).Width=23;}
             if(s.CompactWidths is {} compactWidths){

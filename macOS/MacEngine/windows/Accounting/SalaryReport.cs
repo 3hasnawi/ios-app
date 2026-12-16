@@ -129,7 +129,7 @@ public static class SalaryReports
 /// صفحة A4 لكل شهر بنفس رسم تقرير الآيفون، مع العلامة المائية والتذييل المعتمدين.
 public static class SalaryReportPdf
 {
-    private static readonly SKColor LineColor = new(140, 153, 173), Head = new(219, 230, 245), Soft = new(237, 242, 250);
+    private static readonly SKColor LineColor = ReportTableStyle.Border, Head = ReportTableStyle.Heading, Soft = ReportTableStyle.Total;
     private const float PageW = 595, Margin = 30;
 
     private static string Digits(string text) => ReportSheet.Eastern(text);

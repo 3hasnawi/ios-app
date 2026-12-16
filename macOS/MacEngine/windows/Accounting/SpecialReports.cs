@@ -127,7 +127,7 @@ public static class FundReport
     }
     private const string Styles = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><numFmts count=\"1\"><numFmt numFmtId=\"164\" formatCode=\"#,##0\"/></numFmts>" +
         "<fonts count=\"3\"><font><sz val=\"12\"/><name val=\"Arial\"/></font><font><b/><sz val=\"15\"/><name val=\"Arial\"/></font><font><b/><sz val=\"14\"/><name val=\"Arial\"/></font></fonts>" +
-        "<fills count=\"4\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill><fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFBFBFBF\"/><bgColor indexed=\"64\"/></patternFill></fill><fill><patternFill patternType=\"solid\"><fgColor rgb=\"FF92D050\"/><bgColor indexed=\"64\"/></patternFill></fill></fills>" +
+        "<fills count=\"4\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill><fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFE4EEE9\"/><bgColor indexed=\"64\"/></patternFill></fill><fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFDFEAE4\"/><bgColor indexed=\"64\"/></patternFill></fill></fills>" +
         SpecialXlsx.BlackBorders + "<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs><cellXfs count=\"10\">" +
         "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>" +
         "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\" applyAlignment=\"1\"><alignment horizontal=\"right\" vertical=\"center\" readingOrder=\"2\"/></xf>" +
@@ -148,12 +148,12 @@ public static class FundReport
         const float margin = 36, h = 30; float width = 595 - margin * 2;
         float[] ratios = [5, 16, 14, 24, 22, 24]; var widths = ratios.Select(r => r / ratios.Sum() * width).ToArray();
         var xs = new float[6]; var x = 595 - margin; for (int i = 0; i < 6; i++) { x -= widths[i]; xs[i] = x; }
-        SKColor gray = new(191, 191, 191), green = new(146, 209, 80);
+        SKColor gray = ReportTableStyle.Heading, green = ReportTableStyle.Total;
         using var titlePaint = canvas.Paint(15, true); using var bold = canvas.Paint(13, true); using var head = canvas.Paint(12.5f, true); using var big = canvas.Paint(14, true);
         var lines = canvas.Lines(titlePaint, title, width - 8);
         for (int i = 0; i < Math.Min(2, lines.Count); i++) canvas.Text(titlePaint, lines[i], margin, 595 - margin, margin + 18 + i * 20, ReportCanvas.Align.Right);
         var y = margin + 58f;
-        SKRect Cell(int c, SKColor? fill = null) { var r = SKRect.Create(xs[c], y, widths[c], h); if (fill is { } f) canvas.Fill(r, f); canvas.Stroke(r, SKColors.Black, ReportTableStyle.BorderWidth); return r; }
+        SKRect Cell(int c, SKColor? fill = null) { var r = SKRect.Create(xs[c], y, widths[c], h); if (fill is { } f) canvas.Fill(r, f); canvas.Stroke(r, ReportTableStyle.Border, ReportTableStyle.BorderWidth); return r; }
         void Draw(SKPaint paint, string text, SKRect r) => canvas.Text(paint, text, r.Left, r.Right, r.Top + h / 2 + paint.TextSize / 2.8f, ReportCanvas.Align.Center, true);
         string[] headers = ["ت", "الرتبة", "العدد", "دعم النشاط الاجتماعي", "المجموع", "الملاحظات"];
         for (int c = 0; c < 6; c++) Draw(head, headers[c], Cell(c, gray));
@@ -164,7 +164,7 @@ public static class FundReport
             Draw(bold, SpecialXlsx.EasternNumber(rows[i].Category.Rate), Cell(3)); Draw(bold, SpecialXlsx.EasternNumber(rows[i].Total), Cell(4)); Cell(5);
         }
         y += h;
-        var label = SKRect.Union(Cell(0, gray), Cell(1, gray)); canvas.Fill(label, gray); canvas.Stroke(label, SKColors.Black, ReportTableStyle.BorderWidth); Draw(bold, "المجموع", label);
+        var label = SKRect.Union(Cell(0, gray), Cell(1, gray)); canvas.Fill(label, gray); canvas.Stroke(label, ReportTableStyle.Border, ReportTableStyle.BorderWidth); Draw(bold, "المجموع", label);
         Draw(bold, SpecialXlsx.EasternNumber(rows.Sum(r => r.Count)), Cell(2, gray)); Cell(3, gray); Draw(big, SpecialXlsx.EasternNumber(rows.Sum(r => r.Total)), Cell(4, green)); Cell(5);
         canvas.EndPage(1, 1);
         return canvas.Finish();
@@ -308,7 +308,7 @@ public static class FoodContractReport
     }
     private static string Styles(int leaveSize) => "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><numFmts count=\"1\"><numFmt numFmtId=\"164\" formatCode=\"#,##0\"/></numFmts>" +
         $"<fonts count=\"4\"><font><sz val=\"12\"/><name val=\"Arial\"/></font><font><b/><sz val=\"13\"/><name val=\"Arial\"/></font><font><b/><sz val=\"12\"/><name val=\"Arial\"/></font><font><b/><sz val=\"{leaveSize}\"/><name val=\"Arial\"/></font></fonts>" +
-        "<fills count=\"5\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill><fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFE8EFEB\"/><bgColor indexed=\"64\"/></patternFill></fill><fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFE5EEE8\"/><bgColor indexed=\"64\"/></patternFill></fill><fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFF2F2F2\"/><bgColor indexed=\"64\"/></patternFill></fill></fills>" +
+        "<fills count=\"5\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill><fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFE4EEE9\"/><bgColor indexed=\"64\"/></patternFill></fill><fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFDFEAE4\"/><bgColor indexed=\"64\"/></patternFill></fill><fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFF2F2F2\"/><bgColor indexed=\"64\"/></patternFill></fill></fills>" +
         SpecialXlsx.BlackBorders + "<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs><cellXfs count=\"11\">" +
         "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>" +
         "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\" readingOrder=\"2\"/></xf>" +
@@ -329,7 +329,7 @@ public static class FoodContractReport
         const float margin = 40, rowH = 21, pageH = 842; float width = 595 - margin * 2;
         float[] ratios = [4, 11, 13, 18, 54]; var widths = ratios.Select(r => r / ratios.Sum() * width).ToArray();
         var xs = new float[widths.Length]; var x = 595 - margin; for (int i = 0; i < widths.Length; i++) { x -= widths[i]; xs[i] = x; }
-        SKColor gray = new(232, 239, 235), accent = new(229, 238, 232), lineColor = new(82, 103, 100);
+        SKColor gray = ReportTableStyle.Heading, accent = ReportTableStyle.Total, lineColor = ReportTableStyle.Border;
         using var bold = canvas.Paint(12, true); using var titlePaint = canvas.Paint(25, true); using var label = canvas.Paint(15, true);
         using var small = canvas.Paint(10.5f, true);
         var count = rows.Sum(r => r.Count); var total = rows.Sum(r => r.Total); var split = new Split(total);
@@ -519,7 +519,7 @@ public static class HealthCareReport
     }
     private const string Styles = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">" +
         "<fonts count=\"3\"><font><sz val=\"12\"/><name val=\"Arial\"/></font><font><b/><sz val=\"16\"/><name val=\"Arial\"/></font><font><b/><sz val=\"12\"/><name val=\"Arial\"/></font></fonts>" +
-        "<fills count=\"5\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill><fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFFFFF00\"/><bgColor indexed=\"64\"/></patternFill></fill><fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFD9D9D9\"/><bgColor indexed=\"64\"/></patternFill></fill><fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFFF7C80\"/><bgColor indexed=\"64\"/></patternFill></fill></fills>" +
+        "<fills count=\"5\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill><fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFFFFFFF\"/><bgColor indexed=\"64\"/></patternFill></fill><fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFE4EEE9\"/><bgColor indexed=\"64\"/></patternFill></fill><fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFFF7C80\"/><bgColor indexed=\"64\"/></patternFill></fill></fills>" +
         SpecialXlsx.BlackBorders + "<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs><cellXfs count=\"6\">" +
         "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>" +
         "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"2\" borderId=\"1\" xfId=\"0\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\" readingOrder=\"2\"/></xf>" +
@@ -535,7 +535,7 @@ public static class HealthCareReport
     {
         using var canvas = new ReportCanvas(assets, stamp);
         const float margin = 32, headH = 22, minRow = 24, pageH = 842; float width = 595 - margin * 2;
-        SKColor yellow = new(255, 255, 0), gray = new(217, 217, 217), red = new(255, 125, 128), zebra = new(244, 244, 244);
+        SKColor gray = ReportTableStyle.Heading, red = new(255, 125, 128), zebra = ReportTableStyle.Alternate;
         using var bold = canvas.Paint(10.5f, true); using var titlePaint = canvas.Paint(13, true); using var name = canvas.Paint(11.5f, true);
         float tableTop = margin + 34 + headH, bottom = pageH - margin - 16;
         (float[] Widths, float[] Xs) Columns(bool others)
@@ -563,12 +563,12 @@ public static class HealthCareReport
             foreach (var (first, end) in layout.Pages)
             {
                 canvas.BeginPage(false);
-                var titleRect = SKRect.Create(margin, margin, width, 30); canvas.Fill(titleRect, yellow); canvas.Stroke(titleRect, SKColors.Black, ReportTableStyle.BorderWidth);
-                canvas.Text(titlePaint, others ? othersTitle : subscribersTitle, titleRect.Left, titleRect.Right, titleRect.Top + 20, ReportCanvas.Align.Center);
+                var titleRect = SKRect.Create(margin, margin, width, 30); canvas.Fill(SKRect.Create(margin, margin, width, 1.5f), ReportTableStyle.Rule);
+                canvas.Text(titlePaint, others ? othersTitle : subscribersTitle, titleRect.Left, titleRect.Right, titleRect.Top + 20, ReportCanvas.Align.Right);
                 var y = titleRect.Bottom + 4;
                 for (int c = 0; c < headers.Length; c++)
                 {
-                    var r = SKRect.Create(xs[c], y, widths[c], headH); canvas.Fill(r, gray); canvas.Stroke(r, SKColors.Black, ReportTableStyle.BorderWidth);
+                    var r = SKRect.Create(xs[c], y, widths[c], headH); canvas.Fill(r, gray); canvas.Stroke(r, ReportTableStyle.Border, ReportTableStyle.BorderWidth);
                     canvas.Text(bold, headers[c], r.Left, r.Right, r.Top + 15, ReportCanvas.Align.Center);
                 }
                 y += headH;
@@ -582,7 +582,7 @@ public static class HealthCareReport
                     {
                         var r = SKRect.Create(xs[c], y, widths[c], h);
                         if (c == 4 && !IsExact(row.Amount)) canvas.Fill(r, red);
-                        canvas.Stroke(r, SKColors.Black, ReportTableStyle.BorderWidth);
+                        canvas.Stroke(r, ReportTableStyle.Border, ReportTableStyle.BorderWidth);
                         if (c == 2)
                         {
                             var lines = layout.Names[i]; var start = r.Top + (h - lines.Count * name.FontSpacing) / 2 - name.FontMetrics.Ascent;
@@ -630,7 +630,7 @@ public static class RankOrder
 
 internal static class SpecialXlsx
 {
-    internal const string BlackBorders = "<borders count=\"2\"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style=\"thin\"><color rgb=\"FF000000\"/></left><right style=\"thin\"><color rgb=\"FF000000\"/></right><top style=\"thin\"><color rgb=\"FF000000\"/></top><bottom style=\"thin\"><color rgb=\"FF000000\"/></bottom><diagonal/></border></borders>";
+    internal const string BlackBorders = "<borders count=\"2\"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style=\"thin\"><color rgb=\"FF4A6259\"/></left><right style=\"thin\"><color rgb=\"FF4A6259\"/></right><top style=\"thin\"><color rgb=\"FF4A6259\"/></top><bottom style=\"thin\"><color rgb=\"FF4A6259\"/></bottom><diagonal/></border></borders>";
     /// أرقام هندية بفاصل الآلاف العربي، كما في الكشوف الخاصة.
     internal static string EasternNumber(decimal value) => ReportSheet.Eastern(value.ToString("#,0.##", CultureInfo.GetCultureInfo("en-US"))).Replace(',', '٬').Replace('.', '٫');
     internal static string EasternNumber(int value) => EasternNumber((decimal)value);

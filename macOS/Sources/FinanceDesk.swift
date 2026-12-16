@@ -37,6 +37,9 @@ struct FinanceDesk:View {
     let section:Desk,month:String,original:LocalRevision?
     @Binding var latest:LocalSession?
     var initialCommand:FinanceCommand?=nil
+    var refundMonths:[String]=[]
+    @LocalState private var refundTab=0
+    @LocalState private var refundPeriod=""
     var accountTool=""
     var accountNames:Set<String>=[]
     var accountQuery=""
@@ -87,7 +90,7 @@ struct FinanceDesk:View {
         if ["write","delete","repeat"].contains(command.mode) || (command.op=="csvExport" && screen?.warnings.isEmpty==false) {
             pending=command
             let summary=screen?.fields.compactMap{f in values[f.key].flatMap{$0.isEmpty ? nil:f.title+"  "+$0}}.prefix(10).joined(separator:"\n")
-            context=([section == .trust ? "":month,screen?.title,detail,screen?.info,screen?.warnings.first,section.hasLedger ? summary:nil].compactMap{$0}.filter{!$0.isEmpty}).joined(separator:"\n")
+            context=([section == .trust || section == .refunds ? "":month,screen?.title,detail,screen?.info,screen?.warnings.first,section.hasLedger ? summary:nil].compactMap{$0}.filter{!$0.isEmpty}).joined(separator:"\n")
             asking=true
         }else{start(command)}
     }
@@ -110,7 +113,7 @@ struct FinanceDesk:View {
             let panel=NSOpenPanel()
             panel.allowedContentTypes=csv ? [.commaSeparatedText]:[UTType(filenameExtension:"xlsx") ?? .spreadsheet]
             panel.allowsMultipleSelection=csv;panel.canChooseDirectories=false
-            guard panel.runModal() == .OK else{if accountTool=="importAccounts"{dismiss()};return}
+            guard panel.runModal() == .OK else{if accountTool=="importAccounts" || initialCommand?.op=="refundRead"{dismiss()};return}
             let urls=panel.urls
             input=try await letterTask{try FinanceInput(urls,csv:csv)}
         }
@@ -122,7 +125,8 @@ struct FinanceDesk:View {
             guard !indices.isEmpty else{throw StoreProblem("لا توجد حسابات مطابقة للتصدير.")}
             fields["visibleRows"]=String(decoding:try JSONEncoder().encode(indices),as:UTF8.self)
         }
-        let call=FinanceCall(revision:revision,month:month,page:section.rawValue,command:command,fields:fields,input:input)
+        let period=section == .refunds && !refundPeriod.isEmpty ? refundPeriod : month
+        let call=FinanceCall(revision:revision,month:period,page:section.rawValue,command:command,fields:fields,input:input)
         let result=try await letterTask{try call.run()}
         let page=result.page
         if let session=result.session{
@@ -130,6 +134,12 @@ struct FinanceDesk:View {
             latest=session;notice=page.title
             if embedded && (section == .tax || section == .leave){return}
             stack=[];previousValues=[];input=nil;screen=nil;values=[:];reviewed=[:]
+            if section == .refunds,initialCommand != nil {
+                if command.op=="refundRemove" {dismiss();return}
+                let id=page.marker.isEmpty ? "draft":page.marker
+                try await perform(FinanceCommand("refundOpen",id:id))
+                return
+            }
             if initialCommand?.op=="trustPerson" {
                 guard !page.marker.isEmpty else{dismiss();return}
                 try await perform(FinanceCommand("trustPerson",id:page.marker))
@@ -313,9 +323,20 @@ struct FinanceDesk:View {
                     }
                     if embedded && section == .tax && stack.isEmpty{
                         Label("سجل عقد الإطعام",systemImage:"percent").font(.headline).foregroundStyle(DeskPalette.violet)
+                    }else if let batch=screen?.refundBatch{
+                        Label(batch.date,systemImage:"calendar").font(.headline).monospacedDigit()
                     }else{Text(screen?.title ?? section.title).font(.title2.bold())}
-                    if section != .trust && !month.isEmpty{Text(month).foregroundStyle(.secondary)}
+                    if section == .refunds {
+                        if screen?.actions.contains(where:{$0.op=="refundFind"}) == true && !refundMonths.isEmpty {
+                            DeskChoice("شهر رواتب الإضافة",selection:Binding(get:{refundPeriod.isEmpty ? month:refundPeriod},set:{refundPeriod=$0})){
+                                ForEach(refundMonths,id:\.self){Text($0).tag($0)}
+                            }.fixedSize()
+                        }
+                    } else if section != .trust && !month.isEmpty{Text(month).foregroundStyle(.secondary)}
                     Spacer()
+                    if let screen,screen.refundBatch != nil{
+                        buttons(screen.actions.filter{["refundMeta","refundRemove"].contains($0.op)})
+                    }
                     if busy{ProgressView().controlSize(.small)}
                     if !embedded{Button("إغلاق"){dismiss()}.keyboardShortcut(.cancelAction)}
                 }
@@ -331,6 +352,8 @@ struct FinanceDesk:View {
                 if !accountTool.isEmpty && screen.actions.contains(where:{$0.op=="importAccounts"}) {
                     if !busy && !error.isEmpty { Button("إعادة المحاولة"){start(home)} }
                     Spacer()
+                }else if let batch=screen.refundBatch{
+                    RefundBatchPanel(page:screen,batch:batch,tab:$refundTab){cmd,detail in select(cmd,detail:detail)}
                 }else if section == .tax{
                     MobileTaxPanel(page:screen,values:$values){select($0)}
                 }else if section == .trust && screen.actions.contains(where:{$0.op=="trustImport" || $0.op=="trustPersonReport"}){
