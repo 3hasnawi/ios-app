@@ -5,14 +5,14 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <title>محاسبي</title>
     <sparkle:bundleIdentifier>com.example.SalaryApp.mac</sparkle:bundleIdentifier>
     <item>
-      <title>محاسبي 1.0.4</title>
-      <sparkle:version>31</sparkle:version>
-      <sparkle:shortVersionString>1.0.4</sparkle:shortVersionString>
+      <title>محاسبي 1.0.6</title>
+      <sparkle:version>33</sparkle:version>
+      <sparkle:shortVersionString>1.0.6</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-      <enclosure url="https://github.com/3hasnawi/ios-app/releases/download/macos-v1.0.4/MahasibiMac.dmg" sparkle:edSignature="OYdCN3x9WigifD1rw2Vg4g/OIr0wgNKPZgteTp1AApeOkQS7sLItx4H54dZPjBXU4ID7V4n3MCg6+Mxo3VxODg==" length="65283792" type="application/octet-stream"></enclosure>
+      <enclosure url="https://github.com/3hasnawi/ios-app/releases/download/macos-v1.0.6/MahasibiMac.dmg" sparkle:edSignature="QxnK9Nvry4ROuUerjDPt/IySvcRvDL6sJSYCxnpIHldjrw7r5Ja70SfSwcHkRY3mSICmTHh0H0vvku2EVppRAg==" length="65666057" type="application/octet-stream"></enclosure>
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: woBowAVuQQRi8k0VrEtIGIKWPD0oydTkgkofmLZIBswTzwBp1gm8vpvdwIlUGP/FAih5ZqSGy8m5Jrlk5S+JCw==
+edSignature: xfsukYUcGKi2fZ5HIvGZz+P97Q9vWyn4lLZ//JlvWqLqHELDp8cZUW1H8gUf6UTJEk77yymtV5x/xTw429EjCA==
 length: 1053
 -->
