@@ -42,7 +42,15 @@ enum ReaderTests {
         precondition(pdf?.starts(with: Data("%PDF".utf8)) == true)
         let groups = try snapshot.report(.agencies,month:current,compare:"",query:"")
         precondition(groups.count == 2 && groups.compactMap(\.value).reduce(0,+) == 580000)
-        precondition(Desk.reports.count == 19 && Set(Desk.reports).count == 19)
+        let expectedReports: Set<Desk> = [
+            .deduction, .bank, .transfers, .audit, .trust, .funding, .variance,
+            .contracts, .command, .health, .fund, .grouped, .food, .tax, .leave, .zero, .csv
+        ]
+        precondition(Set(Desk.reports) == expectedReports, "Unexpected report destinations")
+        precondition(Desk.reports.count == expectedReports.count, "Duplicate report destination")
+        for shortcut in [Desk.agencies, .individual, .history] {
+            precondition(shortcut.registerDestination == .deduction, "Legacy deduction shortcut: \(shortcut)")
+        }
         for page in Desk.allCases {
             _ = try snapshot.report(page,month:current,compare:snapshot.months[1],query:"")
         }
