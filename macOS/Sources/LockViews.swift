@@ -1,52 +1,76 @@
 import SwiftUI
 
-private struct LockBadge:View {
-    let symbol:String
-    var body:some View{
-        Image(systemName:symbol).font(.system(size:29,weight:.medium))
-            .foregroundStyle(.white).frame(width:62,height:62)
-            .background(DeskPalette.action,in:RoundedRectangle(cornerRadius:17))
-    }
-}
-
 struct UnlockPanel:View {
+    static let size=CGSize(width:336,height:332)
     @ObservedObject var lock:AppLock
     @SwiftUI.State private var pin=""
+    @SwiftUI.State private var remaining=0
     @FocusState private var focus:Bool
     @AppStorage("deskTheme") private var theme=0
+    @Environment(\.colorScheme) private var scheme
+
     var body:some View{
-        VStack(spacing:12){
-            LockBadge(symbol:"lock.fill")
-            Text("محاسبي مقفل").font(.title2.bold())
+        let shape=RoundedRectangle(cornerRadius:28,style:.continuous)
+        VStack(spacing:0){
+            Image(systemName:"lock.fill")
+                .font(.system(size:24,weight:.medium))
+                .foregroundStyle(.white)
+                .frame(width:56,height:56)
+                .background(DeskPalette.action,in:Circle())
+                .overlay(Circle().strokeBorder(.white.opacity(0.28)))
+                .shadow(color:DeskPalette.teal.opacity(0.2),radius:7,y:4)
+                .accessibilityHidden(true)
+            Text("محاسبي مقفل").font(.system(size:21,weight:.bold)).padding(.top,12)
             if lock.storageError{
-                Text(LockIssue.storage.localizedDescription).multilineTextAlignment(.center)
-                Button("إعادة المحاولة"){lock.reload()}
+                Text(LockIssue.storage.localizedDescription)
+                    .multilineTextAlignment(.center).frame(height:94)
+                Button("إعادة المحاولة"){lock.reload()} .controlSize(.large).deskButtons(primary:true)
             }else{
+                let warning=remaining>0 || !lock.message.isEmpty
+                Text(remaining>0 ? "أعد المحاولة بعد \(remaining) ثانية":lock.message.isEmpty ? "أدخل رمز التطبيق المكوّن من ٤ أرقام":lock.message)
+                    .font(.callout).multilineTextAlignment(.center)
+                    .foregroundStyle(warning ? DeskPalette.rose:Color.secondary)
+                    .frame(height:40)
                 SecureField("رمز التطبيق",text:$pin)
                     .multilineTextAlignment(.center).font(.title3.monospacedDigit())
-                    .textFieldStyle(.roundedBorder).controlSize(.large).frame(width:205)
+                    .textFieldStyle(.plain).padding(.horizontal,12).frame(height:41)
+                    .background(DeskPalette.field,in:Capsule())
+                    .overlay(Capsule().strokeBorder(focus ? DeskPalette.teal:Color.secondary.opacity(0.3),lineWidth:focus ? 1.6:1))
+                    .clipShape(Capsule())
                     .focused($focus).onSubmit{submit()}.disabled(lock.busy)
-                TimelineView(.periodic(from:.now,by:1)){time in
-                    let remaining=lock.record?.remaining(time.date) ?? 0
-                    Text(remaining>0 ? "أعد المحاولة بعد \(remaining) ثانية":lock.message.isEmpty ? "أدخل الرمز المكوّن من ٤ أرقام":lock.message)
-                        .font(.callout).foregroundStyle(remaining>0 || !lock.message.isEmpty ? Color.reviewWarning:Color.secondary)
-                    HStack{
-                        if lock.record?.touch==true && lock.biometricAvailable{
-                            Button{pin="";Task{await lock.touchID();focus=true}}label:{Label("Touch ID",systemImage:"touchid")}
-                        }
-                        Button("فتح التطبيق"){submit()}.deskButtons(primary:true).disabled(remaining>0 || pin.isEmpty)
-                    }.controlSize(.large).disabled(lock.busy)
-                }
+                HStack(spacing:10){
+                    Button{submit()}label:{
+                        Text(lock.busy ? "جارٍ التحقق…":"فتح التطبيق").frame(maxWidth:.infinity,minHeight:40)
+                    }.deskButtons(primary:true).disabled(remaining>0 || pin.isEmpty)
+                    if lock.record?.touch==true && lock.biometricAvailable{
+                        Button{pin="";Task{await lock.touchID();focus=true}}label:{
+                            Image(systemName:"touchid").font(.title2).frame(height:40)
+                        }.help("فتح بالبصمة").accessibilityLabel("فتح بالبصمة")
+                    }
+                }.controlSize(.large).disabled(lock.busy).padding(.top,12)
             }
-            Button("إنهاء محاسبي"){NSApp.terminate(nil)}.deskButtons().controlSize(.small).foregroundStyle(.secondary)
-        }.padding(22).frame(width:408,height:340)
-        .background(DeskPalette.paper)
+            Button("إنهاء محاسبي"){NSApp.terminate(nil)}
+                .buttonStyle(.plain).font(.callout).foregroundStyle(.secondary).padding(.top,16)
+        }
+        .padding(.horizontal,32)
+        .frame(width:Self.size.width,height:Self.size.height)
+        .background(DeskPalette.card.opacity(scheme == .dark ? 0.84:0.76),in:shape)
+        .background(.regularMaterial,in:shape)
+        .overlay(shape.strokeBorder(.white.opacity(scheme == .dark ? 0.18:0.75)))
+        .clipShape(shape)
         .preferredColorScheme(theme==1 ? .light:theme==2 ? .dark:nil)
         .onAppear{focus=true}
+        .task(id:lock.record?.retryAfter){
+            while !Task.isCancelled {
+                remaining=lock.record?.remaining(Date()) ?? 0
+                if remaining==0{return}
+                try? await Task.sleep(for:.seconds(1))
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.didResignActiveNotification)){_ in pin=""}
     }
     private func submit(){
-        guard !pin.isEmpty,!lock.busy else{return}
+        guard !pin.isEmpty,!lock.busy,lock.record?.remaining(Date())==0 else{return}
         let value=pin;pin=""
         Task{await lock.enter(value);focus=true}
     }

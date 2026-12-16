@@ -53,7 +53,6 @@ struct DeskSidebar:View {
         .frame(maxWidth:.infinity,maxHeight:.infinity)
         .background { DeskPalette.rail.ignoresSafeArea() }
         .animation(reduceMotion ? nil:.easeInOut(duration:0.2),value:selected)
-        .navigationTitle("محاسبي")
     }
     private func row(_ desk:Desk)->some View{
         let chosen=selected==desk

@@ -122,6 +122,8 @@ final class PayrollFrame:NSWindow {
             styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
         frame.isReleasedWhenClosed=false
         frame.title="محاسبي"
+        // Keep the window menu title, but reserve the leading edge for AppKit.
+        frame.titleVisibility = .hidden
         let root=PayrollWindow().deskButtons().menuStyle(.button).tint(DeskPalette.accent)
             .environment(\.layoutDirection,.rightToLeft)
             .environment(\.locale,Locale(identifier:"ar_IQ"))
@@ -132,6 +134,7 @@ final class PayrollFrame:NSWindow {
         frame.center()
         frame.setFrameAutosaveName("MahasibiPayroll")
         window=frame
+        AppLock.shared.workspace=frame
         frame.makeKeyAndOrderFront(nil)
         NSApp.activate()
     }
@@ -147,10 +150,13 @@ final class PayrollFrame:NSWindow {
 
 private struct SidebarControl:NSViewRepresentable {
     let collapsed:Bool
+    let demoMode:Bool
     let toggle:()->Void
     func makeNSView(context:Context)->Anchor {Anchor()}
     func updateNSView(_ view:Anchor,context:Context){
         view.toggle=toggle
+        view.status.stringValue=demoMode ? "بيانات تجريبية مؤقتة" : "محفوظة على الماك"
+        view.status.textColor=demoMode ? .labelColor : .secondaryLabelColor
         let label=collapsed ? "إظهار الشريط الجانبي":"إخفاء الشريط الجانبي"
         view.button.toolTip=label
         view.button.setAccessibilityLabel(label)
@@ -160,16 +166,25 @@ private struct SidebarControl:NSViewRepresentable {
     final class Anchor:NSView {
         var toggle:(()->Void)?
         let button=NSButton()
+        let status=NSTextField(labelWithString:"")
         private let accessory=NSTitlebarAccessoryViewController()
         private weak var owner:NSWindow?
         override init(frame:NSRect){
             super.init(frame:frame)
-            let holder=NSView(frame:NSRect(x:0,y:0,width:52,height:30))
+            let holder=NSView(frame:NSRect(x:0,y:0,width:196,height:30))
+            status.frame=NSRect(x:0,y:7,width:142,height:16)
+            status.font = .systemFont(ofSize:12,weight:.medium)
+            status.alignment = .right
+            status.baseWritingDirection = .rightToLeft
+            status.lineBreakMode = .byTruncatingTail
+            status.maximumNumberOfLines=1
+            status.autoresizingMask=[.minYMargin,.maxYMargin]
+            holder.addSubview(status)
             button.image=NSImage(systemSymbolName:"sidebar.right",accessibilityDescription:nil)
             button.imagePosition = .imageOnly
             button.bezelStyle = .accessoryBarAction
             button.isBordered=true
-            button.frame=NSRect(x:6,y:1,width:34,height:28)
+            button.frame=NSRect(x:150,y:1,width:34,height:28)
             button.autoresizingMask=[.minYMargin,.maxYMargin]
             button.target=self
             button.action=#selector(pressed)
@@ -426,7 +441,7 @@ private struct PayrollWindow: View {
     var body: some View {
         Group {
             if let snapshot {
-                PayrollBrowser(snapshot:snapshot,revision:demoMode ? nil : history.current,preferred:targetMonth,staff:showStaff,books:targetBooks,contractTarget:contractTarget,bankTab:$bankTab,manage:{managing=true},backupTools:AnyView(HStack{storageMenu;importMenu}),openSettings:{preferences=$0},contractSaved:contractSaved) { next,month,builtin in
+                PayrollBrowser(snapshot:snapshot,demoMode:demoMode,revision:demoMode ? nil : history.current,preferred:targetMonth,staff:showStaff,books:targetBooks,contractTarget:contractTarget,bankTab:$bankTab,manage:{managing=true},backupTools:AnyView(HStack{storageMenu;importMenu}),openSettings:{preferences=$0},contractSaved:contractSaved) { next,month,builtin in
                         apply(next)
                         targetMonth=month
                         targetBooks=builtin
@@ -523,7 +538,6 @@ private struct PayrollWindow: View {
                 }
             }
         }
-        .navigationSubtitle(demoMode ? "بيانات تجريبية مؤقتة" : snapshot == nil ? "محاسبي" : "محفوظة على الماك")
         .onAppear { if !started { started = true; resume() } }
         .alert("استيراد نسخة جديدة؟",isPresented:Binding(get:{ pending != nil },set:{ if !$0 { pending = nil } }),presenting:pending) { action in
             Button("استيراد") { action() }
@@ -870,6 +884,7 @@ private struct WorkMonthMenu: View {
 }
 
 private struct PayrollBrowser: View {
+    let demoMode:Bool
     let snapshot: PayrollSnapshot
     @AppStorage("deskTheme") private var theme = 0
     private var tableStyle=DeskTableStyle()
@@ -931,7 +946,8 @@ private struct PayrollBrowser: View {
     let backupTools:AnyView
     let openSettings:((SettingsShortcut)->Void)?
     let bookSaved:(LocalSession,String,Bool)->Void
-    init(snapshot: PayrollSnapshot,revision:LocalRevision?,preferred:String,staff:Bool,books:Bool?,contractTarget:Desk?,bankTab:Binding<BankStatement.Tab>,manage:@escaping ()->Void,backupTools:AnyView,openSettings:((SettingsShortcut)->Void)?=nil,contractSaved:@escaping(LocalSession,String,Desk)->Void,bookSaved:@escaping(LocalSession,String,Bool)->Void) {
+    init(snapshot: PayrollSnapshot,demoMode:Bool,revision:LocalRevision?,preferred:String,staff:Bool,books:Bool?,contractTarget:Desk?,bankTab:Binding<BankStatement.Tab>,manage:@escaping ()->Void,backupTools:AnyView,openSettings:((SettingsShortcut)->Void)?=nil,contractSaved:@escaping(LocalSession,String,Desk)->Void,bookSaved:@escaping(LocalSession,String,Bool)->Void) {
+        self.demoMode=demoMode
         self._bankTab=bankTab
         self.manage=manage
         self.backupTools=backupTools
@@ -1103,7 +1119,6 @@ private struct PayrollBrowser: View {
             }
             .animation(reduceMotion ? nil : .easeOut(duration:0.16),value:sectionPage)
             .background(background)
-            .navigationTitle(page.title)
             .background {
                 Group {
                     Button("الرئيسية") { navigate(.home) }.keyboardShortcut("1")
@@ -1113,7 +1128,7 @@ private struct PayrollBrowser: View {
             }
         }
         .background {
-            SidebarControl(collapsed:columns == .detailOnly) {
+            SidebarControl(collapsed:columns == .detailOnly,demoMode:demoMode) {
                 withAnimation(reduceMotion ? nil : .easeInOut(duration:0.18)) {
                     columns = columns == .detailOnly ? .all : .detailOnly
                 }
