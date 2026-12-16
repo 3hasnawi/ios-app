@@ -6,6 +6,7 @@ dest=$2
 test -f "$app/Contents/Info.plist"
 test ! -e "$dest"
 codesign --verify --strict --deep "$app"
+bash "$(dirname "$0")/check-launch.sh" "$app"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/content"

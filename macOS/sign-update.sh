@@ -21,6 +21,7 @@ hdiutil attach -quiet -readonly -nobrowse -mountpoint "$mount" "$dmg"
 attached=yes
 app="$mount/محاسبي.app"
 codesign --verify --strict --deep "$app"
+bash "$(dirname "$0")/check-launch.sh" "$app"
 codesign -d --entitlements - --xml "$app" >"$tmp/rights" 2>/dev/null
 test -d "$app/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices/Installer.xpc"
 info() { plutil -extract "$1" raw "$app/Contents/Info.plist"; }

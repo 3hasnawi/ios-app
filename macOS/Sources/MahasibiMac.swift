@@ -10,6 +10,15 @@ private extension Notification.Name {
 }
 @main
 struct MahasibiMac: App {
+    init() {
+        // Exercise dyld and the signed framework before opening a payroll workspace.
+        if CommandLine.arguments == [CommandLine.arguments[0], "--check-release-launch"] {
+            guard NSClassFromString("SPUUpdater") != nil else { exit(1) }
+            print("MahasibiMac-launch-ok")
+            exit(0)
+        }
+    }
+
     @NSApplicationDelegateAdaptor(PayrollAppDelegate.self) private var delegate
     @StateObject private var security=AppLock.shared
     var body:some Scene {
