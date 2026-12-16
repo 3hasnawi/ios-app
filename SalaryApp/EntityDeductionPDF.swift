@@ -14,6 +14,7 @@ nonisolated enum EntityDeductionPDF {
         var rowHeights: [CGFloat]
         var pages: [Range<Int>]
     }
+    private static let refundGap: CGFloat = 12
     private static let margin: CGFloat = 28
     private static let nameFont = ReportFont.bold(11.5)
     private static let textFont = ReportFont.regular(10.5)
@@ -32,7 +33,7 @@ nonisolated enum EntityDeductionPDF {
     }
 
     private static func isAccountIdentifier(_ column: Int, in sheet: ReportSheet) -> Bool {
-        sheet.accountZeroLayout && (column == 4 || column == 7)
+        (sheet.accountZeroLayout && (column == 4 || column == 7)) || (sheet.refundBankCount > 0 && column == 3)
     }
 
     private static func invalid(_ message: String) -> NSError {
@@ -160,10 +161,11 @@ nonisolated enum EntityDeductionPDF {
         guard room > 48 else { throw invalid("عنوان الكشف طويل جداً لصفحة A4.") }
         let textHeights: [CGFloat] = try sheet.rows.enumerated().map { index, row in
             if index.isMultiple(of: 256) { try Task.checkCancellation() }
+            if sheet.refundDivider(index) { return columnsHeight + refundGap - 8 }
             var height: CGFloat = 0
             for c in sheet.columns.indices {
                 let column = sheet.columns[c]
-                let value: String = switch column.kind { case .serial: String(index + 1); case .amount: money(sheet.amounts[index]); case .text: row[c] }
+                let value: String = switch column.kind { case .serial: String(sheet.serialNumber(index)); case .amount: index < sheet.refundBankCount ? row[c] : money(sheet.amounts[index]); case .text: row[c] }
                 let font = dataFont(column, sheet: sheet)
                 let count = isAccountIdentifier(c, in: sheet) ? 1 : try lines(value, width: widths[c] - 8, font: font)
                 if column.kind != .text && count > 1 { throw invalid("مبلغ أو تسلسل لا يتسع في الكشف؛ صدّر Excel.") }
@@ -190,7 +192,7 @@ nonisolated enum EntityDeductionPDF {
             layout.pages=[0..<sheet.rows.count]
             return layout
         }
-        layout.pages = try pageRanges(rowHeights, room: room, totalHeight: totalHeight, embeddedTotal: sheet.highlightLastRow)
+        layout.pages = try pageRanges(rowHeights, room: room, totalHeight: totalHeight, embeddedTotal: sheet.highlightLastRow, divider: sheet.refundBankCount)
         if sheet.deductionList && !forContinuousBook && layout.pages.count > 1 {
             let compact = try compactDeductionLayout(layout, totalHeight: totalHeight, embeddedTotal: sheet.highlightLastRow)
             if compact.pages.count < layout.pages.count { return compact }
@@ -207,13 +209,13 @@ nonisolated enum EntityDeductionPDF {
         return compact
     }
 
-    static func pageRanges(_ rowHeights: [CGFloat], room: CGFloat, totalHeight: CGFloat, embeddedTotal: Bool = false) throws -> [Range<Int>] {
+    static func pageRanges(_ rowHeights: [CGFloat], room: CGFloat, totalHeight: CGFloat, embeddedTotal: Bool = false, divider: Int = 0) throws -> [Range<Int>] {
         // نحجز المجموع مع آخر قيد فقط، سواء أكان صفاً ضمن البيانات أم تذييلاً مستقلاً.
         var pages: [Range<Int>] = []
         var start = 0, index = 0
         var used: CGFloat = 0
         while index < rowHeights.count {
-            let pair = embeddedTotal && index == rowHeights.count - 2
+            let pair = (embeddedTotal && index == rowHeights.count - 2) || (divider > 0 && index == divider && index + 1 < rowHeights.count)
             let next = index + (pair ? 2 : 1)
             let height = rowHeights[index] + (pair ? rowHeights[index + 1] : 0)
             let needed = height + (next == rowHeights.count ? totalHeight : 0)
@@ -353,7 +355,7 @@ nonisolated enum EntityDeductionPDF {
         }
         for c in sheet.columns.indices {
             if sheet.comparisonYears.isEmpty || c==0 {
-                heading(cell(c,columnsY,layout.columnsHeight),sheet.columns[c].title)
+                heading(cell(c,columnsY,layout.columnsHeight),range.lowerBound < sheet.refundBankCount ? sheet.refundHeadings[c] : sheet.columns[c].title)
             }else{
                 let half=layout.columnsHeight/2
                 if !c.isMultiple(of:2) {
@@ -366,14 +368,21 @@ nonisolated enum EntityDeductionPDF {
         var y = columnsY + layout.columnsHeight
         for index in range {
             let height = layout.rowHeights[index]
+            if sheet.refundDivider(index) {
+                if index != range.lowerBound {
+                    for c in sheet.columns.indices { heading(cell(c,y + refundGap,height - refundGap),sheet.columns[c].title) }
+                    y += height
+                }
+                continue
+            }
             for c in sheet.columns.indices {
                 let rect = cell(c, y, height)
                 if sheet.highlightLastRow && index == sheet.rows.count - 1 { light.setFill(); cg.fill(rect) }
-                else if index % 2 == 1 { zebra.setFill(); cg.fill(rect) }
+                else if sheet.serialNumber(index).isMultiple(of: 2) { zebra.setFill(); cg.fill(rect) }
                 line.setStroke(); cg.stroke(rect, width: borderWidth)
                 switch sheet.columns[c].kind {
-                case .serial: text(sheet.contractRoster ? sheet.rows[index][c] : String(index + 1), rect, dataFont(sheet.columns[c], sheet: sheet))
-                case .amount: text(money(sheet.amounts[index]), rect, dataFont(sheet.columns[c], sheet: sheet))
+                case .serial: text(sheet.contractRoster ? sheet.rows[index][c] : String(sheet.serialNumber(index)), rect, dataFont(sheet.columns[c], sheet: sheet))
+                case .amount: text(index < sheet.refundBankCount ? sheet.rows[index][c] : money(sheet.amounts[index]), rect, dataFont(sheet.columns[c], sheet: sheet))
                 case .text:
                     let value = sheet.rows[index][c]
                     let font = dataFont(sheet.columns[c], sheet: sheet)

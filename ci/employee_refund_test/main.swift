@@ -63,7 +63,12 @@ for group in batch.groups {
 }
 precondition(expectedAmounts.isEmpty && csvSum == batch.total && offset == 4)
 precondition((try? plan([entries[0], entry("RSHD", 2, "")])) == nil)
-for (sample, count) in [(entries, 6), ([entries[0]], 3), ([entries[1],entries[3]], 3)] {
+let refundSheet = EmployeeRefundExport.roster(batch, date: "2026/01/01")
+precondition(refundSheet.auditLayout && refundSheet.refundBankCount == 3)
+precondition(refundSheet.rows.count == 8 && refundSheet.total == Double(batch.total))
+precondition(refundSheet.rows[3][1] == "اسم المنتسب" && refundSheet.serialNumber(4) == 1)
+precondition(refundSheet.rows.prefix(3).compactMap { Int($0[3]) }.reduce(0,+) == 4)
+for (sample, count) in [(entries, 7), ([entries[0]], 4), ([entries[1],entries[3]], 4)] {
     let urls = try EmployeeRefundExport.make(try plan(sample), date: Date(), letters: .init())
     precondition(urls.count == count && Set(urls.map(\.lastPathComponent)).count == count)
     try FileManager.default.removeItem(at: urls[0].deletingLastPathComponent())
@@ -211,6 +216,14 @@ for bankCount in [1, 4] {
         if url.pathExtension == "csv" {
             let csv = try String(contentsOf: url, encoding: .utf8)
             precondition(csv.contains("|20261201|"))
+            continue
+        }
+        if url.pathExtension == "xlsx" {
+            let xml = try String(contentsOf: url, encoding: .utf8)
+            precondition(xml.contains("ملخص المصارف") && xml.contains("اسم المنتسب"))
+            let firstDetail = bankCount + 1 + 6
+            precondition(xml.contains("SUM(C\(firstDetail):C\(firstDetail+sample.count-1))"))
+            for entry in sample { precondition(xml.contains(entry.person.iban)) }
             continue
         }
         let pdf = PDFDocument(url: url)!

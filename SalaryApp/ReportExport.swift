@@ -41,6 +41,13 @@ nonisolated struct ReportSheet: Sendable {
     var contractStatistics = false
     var comparisonYears:[Int] = []
     var workbookMergedRanges: [String] = []
+    // صفوف ملخص دفعة الإعادة لا تدخل في مجموع المنتسبين.
+    var refundBankCount = 0
+    var refundHeadings: [String] { ["ت", "ملخص المصارف", "المبلغ", "عدد المنتسبين", "SWIFT"] }
+    func refundDivider(_ index: Int) -> Bool { refundBankCount > 0 && index == refundBankCount }
+    func serialNumber(_ index: Int) -> Int {
+        refundBankCount > 0 && index > refundBankCount ? index - refundBankCount : index + 1
+    }
     var total: Double { amounts.reduce(0, +) }
     var amountColumn: Int { columns.firstIndex { $0.kind == .amount } ?? 0 }
     /// A4 بالعرض إذا كان مجموع عرض الأعمدة أكبر مما تتسعه الصفحة بالطول.
@@ -70,7 +77,7 @@ nonisolated struct ReportSheet: Sendable {
             let width = min(48, max(Double(column.title.count) + 2, Double(longest) * factor + padding, column.kind == .serial ? 5 : 8))
             return Column(title: column.title, width: width.rounded(deductionList ? .up : .toNearestOrAwayFromZero), kind: column.kind)
         }
-        return ReportSheet(header: header, title: title, columns: fittedColumns, rows: rows, amounts: amounts, showTotal: showTotal, entityDeduction: entityDeduction, fitMonthlyTrustRows: fitMonthlyTrustRows, auditLayout: auditLayout, deductionList: deductionList, highlightLastRow: highlightLastRow, executionSummary: executionSummary, executionHeading: executionHeading, workbookNumbers: workbookNumbers, wholeDinarWorkbookNumbers: wholeDinarWorkbookNumbers, contractRoster: contractRoster, contractStatistics: contractStatistics, comparisonYears: comparisonYears, workbookMergedRanges: workbookMergedRanges)
+        return ReportSheet(header: header, title: title, columns: fittedColumns, rows: rows, amounts: amounts, showTotal: showTotal, entityDeduction: entityDeduction, fitMonthlyTrustRows: fitMonthlyTrustRows, auditLayout: auditLayout, deductionList: deductionList, highlightLastRow: highlightLastRow, executionSummary: executionSummary, executionHeading: executionHeading, workbookNumbers: workbookNumbers, wholeDinarWorkbookNumbers: wholeDinarWorkbookNumbers, contractRoster: contractRoster, contractStatistics: contractStatistics, comparisonYears: comparisonYears, workbookMergedRanges: workbookMergedRanges, refundBankCount: refundBankCount)
     }
 
     /// "ايلول 2026" ← "ايلول ٢٠٢٦" كما في النموذج.
@@ -153,7 +160,7 @@ nonisolated enum XLSXWriter {
     /// يكتب ملف xlsx بالتنسيق (اتجاه من اليمين، ألوان، حدود، دمج، معادلة المجموع).
     static func write(_ sheet: ReportSheet, to url: URL, employeeStatement: Bool = false) throws {
         try validate(sheet)
-        try package(worksheet: worksheet(sheet, employeeStatement: employeeStatement), styles: workbookStyles(compact: employeeStatement, execution: sheet.executionHeading != nil || sheet.auditLayout), printTitles: "$1:$3", to: url)
+        try package(worksheet: worksheet(sheet, employeeStatement: employeeStatement), styles: workbookStyles(compact: employeeStatement, execution: sheet.executionHeading != nil || sheet.auditLayout), printTitles: sheet.refundBankCount > 0 ? "$1:$2" : "$1:$3", to: url)
     }
 
     /// ملف بعدة كشوف بالشكل المعتمد: كل كشف في ورقة باسمه، ورأس الكشف يتكرر عند الطباعة.
@@ -381,19 +388,27 @@ nonisolated enum XLSXWriter {
         }
         rows += "<row r=\"\(headingsRow)\" ht=\"\(execution == nil ? 22 : 24)\" customHeight=\"1\">" + columns.enumerated().map { c, column in
             if !sheet.comparisonYears.isEmpty && c==0 { return "" }
-            let title = sheet.comparisonYears.isEmpty ? column.title : (c.isMultiple(of:2) ? "المسدّد ١٧٪" : "عدد العقود")
+            let title = sheet.refundBankCount > 0 ? sheet.refundHeadings[c] : sheet.comparisonYears.isEmpty ? column.title : (c.isMultiple(of:2) ? "المسدّد ١٧٪" : "عدد العقود")
             return textCell("\(letter(c))\(headingsRow)", title, style: !compactGrid ? 3 : ExecutionStyle.heading.rawValue)
         }.joined() + "</row>"
         for (i, values) in sheet.rows.enumerated() {
-            let r = i + headingsRow + 1
+            let r = i + headingsRow + 1 + (sheet.refundBankCount > 0 && i >= sheet.refundBankCount ? 1 : 0)
             let lastTotal = sheet.highlightLastRow && i == sheet.rows.count - 1
             var cells = ""
             for (c, column) in sheet.columns.enumerated() {
                 let ref = "\(letter(c))\(r)"
                 if compactGrid {
-                    let striped = !i.isMultiple(of: 2)
+                    if sheet.refundDivider(i) {
+                        cells += textCell(ref, column.title, style: ExecutionStyle.heading.rawValue)
+                        continue
+                    }
+                    let striped = sheet.serialNumber(i).isMultiple(of: 2)
+                    if i < sheet.refundBankCount && column.kind == .amount {
+                        cells += textCell(ref, values[c], style: (striped ? ExecutionStyle.textStripe : .text).rawValue)
+                        continue
+                    }
                     if (column.kind == .serial && !(sheet.contractRoster && lastTotal)) || (summary && c == 2) {
-                        let count = column.kind == .serial ? i + 1 : Int(values[c])
+                        let count = column.kind == .serial ? sheet.serialNumber(i) : Int(values[c])
                         if let count {
                             cells += "<c r=\"\(ref)\" s=\"\((striped ? ExecutionStyle.integerStripe : .integer).rawValue)\"><v>\(count)</v></c>"
                             continue
@@ -439,7 +454,7 @@ nonisolated enum XLSXWriter {
             rows += "<row r=\"\(r)\" ht=\"\(height)\" customHeight=\"1\">\(cells)</row>"
         }
         // سطر المجموع: "المجموع" في الأعمدة قبل المبلغ، والمبلغ بمعادلة SUM.
-        let totalRow = sheet.rows.count + 4
+        let totalRow = sheet.rows.count + 4 + (sheet.refundBankCount > 0 ? 1 : 0)
         let amountCol = sheet.amountColumn
         var totalCells = ""
         for c in 0..<sheet.columns.count {
@@ -448,7 +463,8 @@ nonisolated enum XLSXWriter {
                 totalCells += textCell(ref, summary ? "المجموع الكلي" : execution != nil ? "مجموع الاستقطاعات" : "المجموع", style: !compactGrid ? 7 : ExecutionStyle.totalLabel.rawValue)
             } else if c == amountCol {
                 let col = letter(amountCol)
-                let formula = sheet.rows.isEmpty ? "0" : "SUM(\(col)4:\(col)\(totalRow - 1))"
+                let firstDetail = sheet.refundBankCount > 0 ? sheet.refundBankCount + 6 : 4
+                let formula = sheet.rows.isEmpty ? "0" : "SUM(\(col)\(firstDetail):\(col)\(totalRow - 1))"
                 let style = !compactGrid ? 8 : (sheet.total.rounded() == sheet.total ? ExecutionStyle.totalInteger : .totalDecimal).rawValue
                 totalCells += "<c r=\"\(ref)\" s=\"\(style)\"><f>\(formula)</f><v>\(number(sheet.total))</v></c>"
             } else if let heading = execution {

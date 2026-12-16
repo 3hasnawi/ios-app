@@ -73,6 +73,11 @@ nonisolated enum EmployeeRefundExport {
             let sheet = roster(batch, on: date)
             try PDFReportWriter.write(sheet, to: rosterURL)
             urls.append(rosterURL)
+            if only == nil {
+                let workbook = rosterURL.deletingPathExtension().appendingPathExtension("xlsx")
+                try XLSXWriter.write(sheet, to: workbook)
+                urls.append(workbook)
+            }
             return urls
         } catch {
             try? FileManager.default.removeItem(at: folder)
@@ -88,19 +93,25 @@ nonisolated enum EmployeeRefundExport {
     }
 
     static func roster(_ batch: EmployeeRefund.Batch, date: String) -> ReportSheet {
-        var rows: [[String]] = [], amounts: [Double] = []
+        var rows: [[String]] = batch.groups.enumerated().map { index, group in
+            [String(index + 1), group.bank.name, group.total.formatted(.number.locale(Locale(identifier: "en_US"))),
+             String(group.payments.count), group.bank.bic]
+        }
+        rows.append(["ت", "اسم المنتسب", "المبلغ", "آيبان المنتسب", "المصرف"])
+        var amounts = Array(repeating: 0.0, count: rows.count)
         for group in batch.groups {
             let bank = group.isRafidain ? "مصرف الرافدين" : group.bank.name
             for person in group.payments {
-                rows.append([String(rows.count + 1), person.name, "", person.iban, bank])
+                rows.append([String(rows.count - batch.groups.count), person.name, "", person.iban, bank])
                 amounts.append(Double(person.amount))
             }
         }
-        let title = ["قائمة منتسبي إعادة المبالغ", date, batch.source].filter { !$0.isEmpty }.joined(separator: " — ")
+        let title = ["كشف إعادة المبالغ", date, batch.source].filter { !$0.isEmpty }.joined(separator: " — ")
         return ReportSheet(header: batch.payer, title: title,
                            columns: [.init(title: "ت", width: 5, kind: .serial), .init(title: "اسم المنتسب", width: 32, kind: .text),
-                                     .init(title: "المبلغ", width: 16, kind: .amount), .init(title: "رقم الحساب (IBAN)", width: 33, kind: .text),
-                                     .init(title: "المصرف", width: 26, kind: .text)], rows: rows, amounts: amounts)
+                                     .init(title: "المبلغ", width: 16, kind: .amount), .init(title: "آيبان المنتسب", width: 35, kind: .text),
+                                     .init(title: "المصرف", width: 30, kind: .text)], rows: rows, amounts: amounts,
+                           auditLayout: true, refundBankCount: batch.groups.count)
     }
     static func letter(_ groups: [EmployeeRefund.Group], batch: EmployeeRefund.Batch,
                                     letters: RefundLetterSettings, date: String, committeeDate: String? = nil) throws -> [TransferWordDocument.Block] {

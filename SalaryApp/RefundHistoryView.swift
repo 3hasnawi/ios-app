@@ -3,6 +3,7 @@ import SwiftData
 
 struct RefundHistoryView: View {
     let storage: RefundStorage
+    var creationMonth: String? = nil
     @Query(sort: [SortDescriptor(\PayrollMonth.sortKey, order: .reverse)]) private var months: [PayrollMonth]
     @State private var records: [RefundStorage.Archived] = []
     @State private var editor: RefundDraft?
@@ -12,34 +13,23 @@ struct RefundHistoryView: View {
 
     var body: some View {
         List {
+            if let creationMonth {
+                NavigationLink { EmployeeRefundView(month: creationMonth) } label: {
+                    Label(tr("دفعة جديدة", "New batch"), systemImage: "plus.circle")
+                }
+            }
             if let error { Text(error).foregroundStyle(.red) }
             else if records.isEmpty { Text(tr("لا توجد دفعات محفوظة.", "No saved batches.")) }
-            ForEach(records) { record in
-                NavigationLink {
-                    RefundArchivedDetail(record: record, storage: storage) { updated in
-                        if let index = records.firstIndex(where: { $0.id == updated.id }) { records[index] = updated }
+            let grouped = Dictionary(grouping: records, by: startOfMonth)
+            ForEach(grouped.keys.sorted(by: >), id: \.self) { period in
+                Section(period.formatted(.dateTime.month(.wide).year())) {
+                    ForEach(grouped[period] ?? []) { record in
+                        historyRow(record)
                     }
-                } label: {
-                    VStack(alignment: .leading) {
-                        Text(record.snapshot.date, format: .dateTime.year().month().day())
-                        Text([record.snapshot.source, record.snapshot.payrollMonths,
-                              record.snapshot.enteredTotal.map { Money.format(Double($0)) } ?? "",
-                              tr("عدد المنتسبين", "Employees") + " " + String(record.snapshot.rows.count)]
-                            .filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                .accessibilityIdentifier("refundHistoryRow")
-                .floatingContextMenu {
-                    ContextAction(tr("تعديل الدفعة", "Edit batch"), systemImage: "pencil") {
-                        editor = RefundDraft(storage: storage, editing: record)
-                    }.accessibilityIdentifier("editSavedRefund")
-                    ContextAction(role: .destructive) { pendingDelete = record } label: {
-                        Label(tr("حذف الدفعة", "Delete batch"), systemImage: "trash")
-                    }.accessibilityIdentifier("deleteSavedRefund")
                 }
             }
         }
-        .navigationTitle(tr("الدفعات المحفوظة", "Saved batches"))
+        .navigationTitle(creationMonth == nil ? tr("الدفعات المحفوظة", "Saved batches") : tr("إعادة المبالغ", "Employee refunds"))
         .disabled(deleting)
         .task {
             do { records = try await Task.detached { [storage] in try storage.archived() }.value }
@@ -75,11 +65,46 @@ struct RefundHistoryView: View {
             Text(tr("سيُحذف سجل الدفعة المؤرخة", "Permanently delete the batch dated") + " " + record.snapshot.date.formatted(date: .numeric, time: .omitted) + "؟")
         }
     }
+    private func startOfMonth(_ item: RefundStorage.Archived) -> Date {
+        Calendar.current.dateInterval(of: .month, for: item.snapshot.date)?.start ?? item.snapshot.date
+    }
+    private func historyRow(_ record: RefundStorage.Archived) -> some View {
+        NavigationLink {
+            RefundArchivedDetail(record: record, storage: storage, onDelete: {
+                records.removeAll { $0.id == record.id }
+            }) { updated in
+                if let index = records.firstIndex(where: { $0.id == updated.id }) { records[index] = updated; records.sort(by: RefundStorage.Archived.newestFirst) }
+            }
+        } label: {
+            VStack(alignment: .leading) {
+                Text(record.snapshot.date, format: .dateTime.year().month().day())
+                Text([record.snapshot.source, record.snapshot.payrollMonths,
+                      record.snapshot.enteredTotal.map { Money.format(Double($0)) } ?? "",
+                      tr("عدد المنتسبين", "Employees") + " " + String(record.snapshot.rows.count)]
+                    .filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityIdentifier("refundHistoryRow")
+        .floatingContextMenu {
+            ContextAction(tr("تعديل الدفعة", "Edit batch"), systemImage: "pencil") {
+                editor = RefundDraft(storage: storage, editing: record)
+            }.accessibilityIdentifier("editSavedRefund")
+            ContextAction(role: .destructive) { pendingDelete = record } label: {
+                Label(tr("حذف الدفعة", "Delete batch"), systemImage: "trash")
+            }.accessibilityIdentifier("deleteSavedRefund")
+        }
+    }
 }
 
 struct RefundArchivedDetail: View {
-    let record: RefundStorage.Archived
+    @State var record: RefundStorage.Archived
     let storage: RefundStorage
+    let onDelete: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Query(sort: [SortDescriptor(\PayrollMonth.sortKey, order: .reverse)]) private var months: [PayrollMonth]
+    @State private var editor: RefundDraft?
+    @State private var confirming = false
+    @State private var tab = 0
     let onSaved: (RefundStorage.Archived) -> Void
     private var snapshot: RefundSnapshot { record.snapshot }
     @State private var previewBank: Bool?
@@ -93,7 +118,8 @@ struct RefundArchivedDetail: View {
         Task {
             defer { exporting = false }
             do {
-                let urls = try await PDFWork.run { try EmployeeRefundExport.make(batch, date: snapshot.date, letters: snapshot.letters, only: choice) }
+                let current = snapshot
+                let urls = try await PDFWork.run { try EmployeeRefundExport.make(batch, date: current.date, letters: current.letters, only: choice) }
                 guard let first = urls.first else { return }
                 let folder = first.deletingLastPathComponent()
                 if previewPDF {
@@ -124,7 +150,6 @@ struct RefundArchivedDetail: View {
                     }
                 }
             }
-            Button(tr("قائمة منتسبي إعادة المبالغ", "Refund roster"), systemImage: "doc.text.magnifyingglass") { output(batch, .roster, previewPDF: true) }
             Button(tr("تصدير جميع الملفات", "Export all files"), systemImage: "square.and.arrow.up") { output(batch) }
         }
     }
@@ -134,41 +159,115 @@ struct RefundArchivedDetail: View {
             LabeledContent(tr("تاريخ الدفعة", "Batch date")) { Text(snapshot.date, format: .dateTime.year().month().day()) }
             if !snapshot.source.isEmpty { LabeledContent(tr("جهة الإعادة", "Refund source"), value: snapshot.source) }
             LabeledContent(tr("شهر الرواتب", "Payroll month"), value: snapshot.payrollMonths)
-            if let batch = try? snapshot.plan() {
+            let plan = try? snapshot.plan()
+            if let batch = plan {
                 LabeledContent(tr("المجموع الكلي", "Grand total"), value: Money.format(Double(batch.total)))
-                Section(tr("كتب الدفعة", "Batch letters")) {
-                    ForEach([true, false], id: \.self) { raf in
-                        if batch.groups.contains(where: { $0.isRafidain == raf }) {
-                            Button(raf ? tr("كتاب الرافدين", "Rafidain letter") : tr("كتاب الرشيد والمصارف الأخرى", "Other banks letter"), systemImage: "doc.text.magnifyingglass") {
-                                output(batch, .letter(rafidain: raf), previewPDF: true)
+                Picker(tr("تفاصيل الدفعة", "Batch details"), selection: $tab) {
+                    Text(tr("مصارف الدفعة", "Banks")).tag(0)
+                    Text(tr("الكشف", "Statement")).tag(1)
+                    Text(tr("الكتب وCSV", "Letters & CSV")).tag(2)
+                }.pickerStyle(.segmented).accessibilityIdentifier("refundTabs")
+                if tab == 1 {
+                    Button(tr("معاينة الكشف وطباعته", "Preview and print"), systemImage: "printer") {
+                        output(batch, .roster, previewPDF: true)
+                    }
+                }
+                if tab != 2 {
+                    Section(tr("ملخص المصارف", "Bank summary")) {
+                        ForEach(batch.groups, id: \.code) { group in
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(group.bank.name).font(.headline)
+                                LabeledContent(tr("عدد المنتسبين", "Employees") + " " + String(group.payments.count),
+                                               value: Money.format(Double(group.total))).monospacedDigit()
+                                Text(group.bank.bic).font(.caption.monospaced()).foregroundStyle(.secondary)
                             }
                         }
                     }
+                } else {
+                    Section(tr("كتب الدفعة", "Batch letters")) {
+                        ForEach([true, false], id: \.self) { raf in
+                            if batch.groups.contains(where: { $0.isRafidain == raf }) {
+                                Button(raf ? tr("كتاب الرافدين", "Rafidain letter") : tr("كتاب الرشيد والمصارف الأخرى", "Other banks letter"), systemImage: "doc.text.magnifyingglass") {
+                                    output(batch, .letter(rafidain: raf), previewPDF: true)
+                                }
+                            }
+                        }
+                    }
+                    bankFiles(batch)
                 }
-                bankFiles(batch)
             } else {
                 Text(tr("راجع بيانات الدفعة من خيار التعديل لتجهيز ملفاتها.", "Review the saved batch details to generate its files.")).foregroundStyle(.secondary)
             }
-            Section(tr("المنتسبون", "Employees")) {
-                ForEach(snapshot.rows) { row in
-                    VStack(alignment: .leading, spacing: 4) {
-                        LabeledContent(row.candidate.person.name, value: Money.format(Double(EmployeeRefund.amount(row.amount) ?? 0)))
-                        Text(row.candidate.person.bank).font(.caption)
-                        Text(row.candidate.person.iban).font(.caption.monospaced()).privacySensitive()
-                    }
-                }
-            }
+            if tab == 1 || plan == nil { RefundPeople(rows: snapshot.rows) }
             if let error { Text(error).foregroundStyle(.red) }
         }
+        .toolbar {
+            Menu {
+                Button(tr("تعديل الدفعة", "Edit batch"), systemImage: "pencil") {
+                    editor = RefundDraft(storage: storage, editing: record)
+                }
+                Button(tr("حذف الدفعة", "Delete batch"), systemImage: "trash", role: .destructive) { confirming = true }
+            } label: { Label(tr("خيارات الدفعة", "Batch options"), systemImage: "ellipsis.circle") }
+        }
         .disabled(exporting)
+        .sheet(item: $editor) { session in
+            NavigationStack {
+                EmployeeRefundView(editing: session, months: months.filter { $0.employeeCount > 0 }.map(\.name)) {
+                    record = $0
+                    onSaved($0)
+                }
+            }
+        }
+        .alert(tr("حذف الدفعة المحفوظة؟", "Delete saved batch?"), isPresented: $confirming) {
+            Button(tr("إلغاء", "Cancel"), role: .cancel) {}
+            Button(tr("حذف الدفعة", "Delete batch"), role: .destructive) {
+                exporting = true
+                Task {
+                    defer { exporting = false }
+                    do {
+                        await WorkspaceSync.shared.rememberPoint("delete")
+                        try await Task.detached { [storage, record] in try storage.delete(record) }.value
+                        BackupManager.shared.markChanged()
+                        dismiss()
+                        onDelete()
+                    } catch { self.error = error.localizedDescription }
+                }
+            }
+        } message: { Text(snapshot.date, format: .dateTime.year().month().day()) }
         .sheet(item: $preview, onDismiss: {
             if let folder = previewFolder { try? FileManager.default.removeItem(at: folder); previewFolder = nil }
         }) { file in
             if let raf = previewBank {
-                RefundBookPreview(file: file, record: record, rafidain: raf, storage: storage, onSaved: onSaved)
+                RefundBookPreview(file: file, record: record, rafidain: raf, storage: storage) { record = $0; onSaved($0) }
             } else { StatementPreview(file: file) }
         }
         .navigationTitle(tr("تفاصيل الدفعة", "Batch details"))
+    }
+}
+
+private struct RefundPeople: View {
+    let rows: [RefundDraftRow]
+    @State private var search = ""
+    var body: some View {
+        let key = ArabicText.matchKey(search)
+        let matches = rows.filter { row in
+            let person = row.candidate.person
+            return key.isEmpty || ArabicText.matchKey(person.name + " " + person.iban).contains(key)
+        }
+        Section(tr("المنتسبون", "Employees")) {
+            TextField(tr("بحث بالاسم أو الآيبان", "Search name or IBAN"), text: $search)
+            if !key.isEmpty {
+                Text(tr("البحث يصفّي العرض فقط. يشمل الكشف كامل الدفعة.", "Search filters this view only. The report includes the entire batch."))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            ForEach(matches) { row in
+                VStack(alignment: .leading, spacing: 4) {
+                    LabeledContent(row.candidate.person.name, value: Money.format(Double(EmployeeRefund.amount(row.amount) ?? 0)))
+                    Text(row.candidate.person.bank).font(.caption)
+                    Text(row.candidate.person.iban).font(.caption.monospaced()).privacySensitive()
+                }
+            }
+        }
     }
 }
 

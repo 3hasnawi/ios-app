@@ -34,6 +34,24 @@ with tempfile.TemporaryDirectory() as tmp:
         output.write((app / "CustomTransferTemplate.swift").read_text() + "\n")
         output.write("extension TransferWordGroupDraft {\n" + section("TransferWordGroupDraft.swift", "    static func signatureCells(", "    static func bodyValues(")
                      + section("TransferWordGroupDraft.swift", "    static func referenceText(", "    /// تبقى مساحة") + "}\n")
+    # Exercise the same workbook cells without the app's ZIPFoundation dependency.
+    with common.open("a") as output:
+        output.write("import Foundation\nnonisolated enum XLSXWriter {\n")
+        output.write(section("ReportExport.swift", "    static func validate(_ sheet:", "    /// ملف بعدة أوراق"))
+        output.write(section("ReportExport.swift", "    static func letter(_ index:", "    private static let contentTypes"))
+        output.write("""
+    static func write(_ sheet: ReportSheet, to url: URL) throws {
+        try validate(sheet)
+        let xml = worksheet(sheet)
+        precondition(xml.contains("ملخص المصارف") && xml.contains("اسم المنتسب"))
+        let gap = 4 + sheet.refundBankCount
+        precondition(!xml.contains(#"<row r="\\#(gap)""#))
+        let last = sheet.rows.count + 4
+        precondition(xml.contains("<f>SUM(C\\(gap + 2):C\\(last))</f>"))
+        try Data(xml.utf8).write(to: url)
+    }
+}
+""")
     renderer = work / "Renderer.swift"
     # The macOS CLI has no iOS file-protection class. Keep the real PDFKit checks.
     render_source = (app / "TransferAdaptivePDF.swift").read_text().replace("import UIKit", "import AppKit")
