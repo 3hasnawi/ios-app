@@ -99,6 +99,38 @@ struct PayrollSnapshot: Sendable {
     var fetchRows: (@Sendable (Kind,String,String,String?) throws -> [Row])?
     var fetchLines: (@Sendable (Desk,String) throws -> [DeskLine])?
 
+    // A narrow projection for quick search. Never materialize the entire payroll history.
+    typealias PersonSeed = (source:Desk,name:String,rank:String,place:String,status:String,leave:[DeskLine])
+    var fetchPersonLookups: (@Sendable () throws -> [String:Set<PersonLookup>])?
+    var fetchPersonSeeds: (@Sendable () throws -> [PersonSeed])?
+
+    func personSeeds() throws -> [PersonSeed] {
+        if let fetchPersonSeeds {return try fetchPersonSeeds()}
+        var result=[PersonSeed]()
+        var seen=[Desk:Set<String>]()
+        for source in [Desk.people,.salary,.deduction,.trust] {
+            for label in source.global ? [""] : months {
+                try Task.checkCancellation()
+                if source == .salary || source == .deduction {
+                    for row in records[source == .salary ? .salary:.deduction]?[label] ?? [] {
+                        if seen[source,default:[]].insert(row.name).inserted {
+                            result.append((source,row.name,row.rank,source == .salary ? row.place:"","",[]))
+                        }
+                    }
+                } else {
+                    for row in try lines(source,month:label) {
+                        result.append((source,row.first,source == .people ? row.second:"",source == .people ? row.third:"",source == .people ? row.last:"",[]))
+                    }
+                }
+            }
+        }
+        for rows in (extra.pages[.leave] ?? [:]).values {
+            try Task.checkCancellation()
+            for row in rows { result.append((.leave,row.first,row.second,"","",[row])) }
+        }
+        return result
+    }
+
     var fetchContractPeriods: (@Sendable () throws -> Set<Int>)?
 
     func approvedContractPeriods() throws -> Set<Int> {

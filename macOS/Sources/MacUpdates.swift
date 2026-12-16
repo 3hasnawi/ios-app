@@ -6,14 +6,15 @@ final class MacUpdates: NSObject, SPUUpdaterDelegate {
     static let shared = MacUpdates()
     var workspaceBusy = false
     private var started = false
-    private lazy var controller = SPUStandardUpdaterController(
-        startingUpdater: false, updaterDelegate: self, userDriverDelegate: nil
+    private let driver = ArabicUpdateDriver()
+    private lazy var updater = SPUUpdater(
+        hostBundle: .main, applicationBundle: .main, userDriver: driver, delegate: self
     )
 
     func launch() {
         guard !started else { return }
         do {
-            try controller.updater.start()
+            try updater.start()
             started = true
             setAutomatic(UserDefaults.standard.bool(forKey: "autoCheckMac"))
         } catch {
@@ -22,8 +23,8 @@ final class MacUpdates: NSObject, SPUUpdaterDelegate {
     }
 
     func setAutomatic(_ enabled: Bool) {
-        if started, controller.updater.automaticallyChecksForUpdates != enabled {
-            controller.updater.automaticallyChecksForUpdates = enabled
+        if started, updater.automaticallyChecksForUpdates != enabled {
+            updater.automaticallyChecksForUpdates = enabled
         }
     }
 
@@ -33,10 +34,11 @@ final class MacUpdates: NSObject, SPUUpdaterDelegate {
             let alert = NSAlert()
             alert.messageText = "تعذّر تشغيل خدمة التحديث"
             alert.informativeText = "تأكد من تشغيل محاسبي من مجلد التطبيقات ثم أعد المحاولة."
+            alert.addButton(withTitle: "تم")
             alert.runModal()
             return
         }
-        controller.checkForUpdates(nil)
+        if !driver.bringForward(), updater.canCheckForUpdates { updater.checkForUpdates() }
     }
 
     private var shouldWait: Bool {

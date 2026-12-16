@@ -7,10 +7,16 @@ enum Desk: String, CaseIterable, Identifiable, Sendable {
     case health, fund, grouped, food, tax, leave, zero, csv
     case deferred, refunds, custom, settings
     var id: String { rawValue }
-    static let reports: [Self] = [.agencies,.individual,.history,.bank,.transfers,.audit,.trust,.funding,
+    static let reports: [Self] = [.deduction,.bank,.transfers,.audit,.trust,.funding,
         .variance,.contracts,.command,.health,.fund,.grouped,.food,.tax,.leave,.zero,.csv]
     static let transferPages: [Self] = [.transfers,.deferred,.refunds,.custom]
-    static let deductionPages: [Self] = [.deduction,.agencies,.individual,.history]
+    // Preserve shortcuts saved before the register was unified.
+    var registerDestination: Self {
+        switch self {
+        case .agencies, .individual, .history: .deduction
+        default: self
+        }
+    }
     static let defaults: [Self] = [.contracts,.transfers,.bank,.audit]
     var global: Bool { [.accounts,.people,.custom,.csv,.zero,.history,.individual,.settings,.directory].contains(self) }
     var columns: [String] {

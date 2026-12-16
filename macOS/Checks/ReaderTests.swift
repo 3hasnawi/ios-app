@@ -58,7 +58,13 @@ enum ReaderTests {
             let result = try PayrollSnapshot.open(file(name))
             precondition(result.records[.deduction]?.count == 4)
             if name == "approved" { precondition(result.extra.pages[.transfers]?[current]?.count == 2) }
-            if name == "separate-trust" { precondition(result.extra.pages[.trust]?[current]?.first?.value == 4800) }
+            if name == "separate-trust" {
+                precondition(result.extra.pages[.trust]?[current]?.first?.value == 4800)
+                let names = try result.personSeeds()
+                precondition(names.contains { $0.source == .trust && $0.name == "اسم أمانة تجريبي" })
+                let sources = Set(names.filter { $0.name == salaries[0].name }.map(\.source))
+                precondition(sources.isSuperset(of: [.salary,.deduction]))
+            }
         }
         let cancelled = Task {
             while !Task.isCancelled { await Task.yield() }

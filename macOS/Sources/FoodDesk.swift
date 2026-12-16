@@ -54,14 +54,11 @@ struct FoodDesk:View {
     var body:some View {
         VStack(spacing:12){
             HStack {
-                Picker("العرض",selection:$detail){
-                    Text("ملخص الكشف").tag(false)
-                    Text("المنتسبون").tag(true)
-                }.labelsHidden().pickerStyle(.segmented).frame(maxWidth:290)
+                DeskTabs("العرض", selection: $detail, options: [(false,"ملخص الكشف"), (true,"المنتسبون")]).frame(maxWidth:290)
                 .disabled(data?.groups.isEmpty != false)
                 Spacer()
                 Button{tax=true}label:{Label("أمانات ضريبية",systemImage:"percent")}
-                    .tint(.purple)
+                    .tint(DeskPalette.violet)
             }
             if let data,let group=data.groups.first(where:{$0.id==amount}) ?? data.groups.first{
                 metrics(data,group)
@@ -120,19 +117,19 @@ struct FoodDesk:View {
     private func metrics(_ d:FoodOverview,_ g:FoodOverview.Category)->some View{
         HStack(spacing:12){
             if detail {
-                Picker("مبلغ الاستقطاع",selection:$amount){
+                DeskChoice("مبلغ الاستقطاع", display: style.display(g.amount), selection:$amount){
                     ForEach(d.groups){Text(style.display($0.amount)).tag($0.id)}
                 }.frame(maxWidth:250)
                 metric("المشتركون",String(g.people.count),.primary)
-                metric("المجموع · د.ع",g.total,.teal)
+                metric("المجموع · د.ع",g.total,DeskPalette.teal)
             }else{
                 metric("المشتركون",String(d.count),.primary)
                 metric("الاستقطاع · د.ع",d.total,.primary)
                 metric("صندوق الشهداء ٣٪",d.fund,.primary)
-                metric("الضريبة ١٫٨٪",d.tax,.purple).help("من المتبقي بعد حصة الصندوق")
-                metric("صافي الشركة",d.company,.teal)
+                metric("الضريبة ١٫٨٪",d.tax,DeskPalette.violet).help("من المتبقي بعد حصة الصندوق")
+                metric("صافي الشركة",d.company,DeskPalette.teal)
             }
-        }.padding(14).background(.background,in:RoundedRectangle(cornerRadius:14))
+        }.padding(14).background(DeskPalette.card,in:RoundedRectangle(cornerRadius:14))
     }
     private func commands(_ g:FoodOverview.Category)->some View{
         HStack {
@@ -144,7 +141,7 @@ struct FoodDesk:View {
             if job != nil{ProgressView().controlSize(.small)}
             Button("تصدير Excel"){output(g,excel:true)}
             Button{output(g,excel:false)}label:{Label("معاينة الكشف",systemImage:"doc.text.magnifyingglass")}
-                .buttonStyle(.borderedProminent)
+                .deskButtons(primary:true)
         }.help("يشمل الكشف جميع الصفوف قبل تصفية البحث")
     }
     private func output(_ group:FoodOverview.Category,excel:Bool){
@@ -202,7 +199,7 @@ struct FoodDesk:View {
                         .frame(maxWidth:.infinity,alignment:.leading).padding(10).textSelection(.enabled)
                 }
             }
-        }.background(.background,in:RoundedRectangle(cornerRadius:12)).clipShape(RoundedRectangle(cornerRadius:12))
+        }.background(DeskPalette.card,in:RoundedRectangle(cornerRadius:12)).clipShape(RoundedRectangle(cornerRadius:12))
     }
     private func summaryLine(_ amount:String,_ count:String,_ total:String,_ note:String)->some View{
         HStack(spacing:10){
@@ -234,7 +231,7 @@ struct FoodDesk:View {
                     if indices.isEmpty{ContentUnavailableView.search(text:query)}
                 }
             }.id(group.id)
-        }.background(.background,in:RoundedRectangle(cornerRadius:12)).clipShape(RoundedRectangle(cornerRadius:12))
+        }.background(DeskPalette.card,in:RoundedRectangle(cornerRadius:12)).clipShape(RoundedRectangle(cornerRadius:12))
     }
     private func subscriberLine(_ name:String,_ place:String,_ note:String,_ amount:String)->some View{
         HStack(spacing:10){
@@ -304,7 +301,7 @@ struct FoodNotes:View{
                 }
                 Spacer()
                 Button("إلغاء"){dismiss()}.keyboardShortcut(.cancelAction)
-                Button("حفظ"){save()}.keyboardShortcut("s").buttonStyle(.borderedProminent)
+                Button("حفظ"){save()}.keyboardShortcut("s").deskButtons(primary:true)
                     .disabled(draft==FoodOverview.Draft(data))
             }.padding(16)
             Divider()
@@ -314,7 +311,7 @@ struct FoodNotes:View{
                         .labelsHidden().lineLimit(2...8).font(.system(size:CGFloat(draft.size)))
                     HStack{
                         Text("حجم الخط")
-                        Picker("حجم الخط",selection:$draft.size){
+                        DeskChoice("حجم الخط", display: "\(draft.size) نقطة", showTitle: false, selection:$draft.size){
                             ForEach(data.minSize...data.maxSize,id:\.self){Text("\($0) نقطة").tag($0)}
                         }.labelsHidden().frame(width:104)
                         Spacer()
@@ -370,13 +367,13 @@ struct MobileTaxPanel:View{
             Text(title).frame(width:110,alignment:.leading)
             ForEach(cells.indices,id:\.self){i in
                 Text(style.display(cells[i])).monospacedDigit()
-                    .foregroundStyle(i==6 ? Color.purple:Color.primary)
+                    .foregroundStyle(i==6 ? DeskPalette.violet:Color.primary)
                     .frame(width:width-6,alignment:.trailing).padding(.leading,6)
                     .help(cells[i])
             }
         }.lineLimit(1).minimumScaleFactor(0.7).font(style.font.weight(bold ? .semibold:.regular))
             .padding(.vertical,style.rowInset+3).padding(.horizontal,12)
-            .background(bold ? Color.purple.opacity(0.09):Color.clear)
+            .background(bold ? DeskPalette.violet.opacity(0.09):Color.clear)
     }
     private func options(_ field:FinancePage.Field)->[String]{
         let choices=field.options ?? [],year=values["year"] ?? "كل السنوات"
@@ -390,7 +387,7 @@ struct MobileTaxPanel:View{
                     let cmd=page.actions[i]
                     if cmd.op=="taxReport" || cmd.op=="taxSave"{
                         Button{perform(cmd)}label:{Label(cmd.title,systemImage:cmd.op=="taxReport" ? "doc.text.magnifyingglass":"checkmark")}
-                            .buttonStyle(.borderedProminent).disabled(pending)
+                            .deskButtons(primary:true).disabled(pending)
                     }else if cmd.op=="taxImport"{
                         Button{perform(cmd)}label:{Label(cmd.title,systemImage:"square.and.arrow.down")}
                     }
@@ -403,7 +400,7 @@ struct MobileTaxPanel:View{
                     ForEach(page.fields,id:\.key){field in
                         VStack(alignment:.leading,spacing:4){
                             Text(field.title).font(.caption).foregroundStyle(.secondary)
-                            Picker(field.title,selection:Binding(get:{values[field.key] ?? field.value},set:{v in
+                            DeskChoice(field.title, showTitle: false, selection:Binding(get:{values[field.key] ?? field.value},set:{v in
                                 values[field.key]=v
                                 if field.key=="year"{values["from"]="البداية";values["to"]="النهاية"}
                             })){
@@ -446,10 +443,10 @@ struct MobileTaxPanel:View{
                             }
                         }.frame(minWidth:area.size.width)
                     }
-                }.background(.background,in:RoundedRectangle(cornerRadius:12))
+                }.background(DeskPalette.card,in:RoundedRectangle(cornerRadius:12))
                     .clipShape(RoundedRectangle(cornerRadius:12)).opacity(pending ? 0.5:1)
             }
-        }.tint(.purple)
+        }.tint(DeskPalette.violet)
         .background{
             if let cmd=page.actions.first(where:{$0.op=="taxReport"}){
                 Button("طباعة"){perform(cmd)}.keyboardShortcut("p").disabled(pending).hidden()

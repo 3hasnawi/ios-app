@@ -66,8 +66,8 @@ struct RegisterDialog:View {
         VStack(alignment:.leading,spacing:0){
             HStack(spacing:13){
                 Image(systemName:isStatement ? "doc.text.magnifyingglass":"arrow.triangle.merge")
-                    .font(.system(size:23,weight:.medium)).foregroundStyle(Color.accentColor)
-                    .frame(width:46,height:46).background(Color.accentColor.opacity(0.13),in:RoundedRectangle(cornerRadius:13))
+                    .font(.system(size:23,weight:.medium)).foregroundStyle(DeskPalette.accent)
+                    .frame(width:46,height:46).background(DeskPalette.accent.opacity(0.13),in:RoundedRectangle(cornerRadius:13))
                 VStack(alignment:.leading,spacing:4){
                     Text(action.title).font(.callout.weight(.medium)).foregroundStyle(.secondary)
                     Text(isAgency ? row.agency:row.person).font(.system(size:19,weight:.semibold))
@@ -94,21 +94,21 @@ struct RegisterDialog:View {
                 Spacer()
                 if isStatement{
                     ReportButton(title:"معاينة وطباعة",request:request)
-                        .id(request.cacheKey).buttonStyle(.borderedProminent).disabled(!valid)
+                        .id(request.cacheKey).deskButtons(primary:true).disabled(!valid)
                         .keyboardShortcut("p",modifiers:.command)
                 }else if let revision{
                     if busy{ProgressView().controlSize(.small)}
                     if let preview{
                         Button("رجوع"){self.preview=nil;error=""}.disabled(busy)
                         Button("تأكيد التوحيد"){submit(revision,preview.target,save:true)}
-                            .buttonStyle(.borderedProminent).disabled(busy)
+                            .deskButtons(primary:true).disabled(busy)
                     }else{
                         Button("مراجعة التغيير"){submit(revision,target,save:false)}
-                            .buttonStyle(.borderedProminent).disabled(busy || target.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                            .deskButtons(primary:true).disabled(busy || target.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                     }
                 }
             }.controlSize(.large).padding(.horizontal,24).padding(.vertical,15)
-        }.frame(width:560).background(Color(nsColor:.windowBackgroundColor)).interactiveDismissDisabled(busy)
+        }.frame(width:560).background(DeskPalette.paper).interactiveDismissDisabled(busy)
         .onAppear{
             agency=row.agency;range.reference=row.reference
             initialized=true
@@ -151,7 +151,7 @@ struct RegisterDialog:View {
     private func period(_ title:String,_ choice:Binding<Int>,_ periods:[RegisterAction.Options.Period])->some View{
         VStack(alignment:.leading,spacing:7){
             Text(title).font(.callout.weight(.medium)).foregroundStyle(.secondary).frame(maxWidth:.infinity)
-            Picker(title,selection:choice){
+            DeskChoice(title, display: periods.first(where:{$0.key==choice.wrappedValue}).map { display($0.title) } ?? "—", showTitle: false, selection:choice){
                 if choice.wrappedValue==0{Text("—").tag(0)}
                 ForEach(periods,id:\.key){Text(display($0.title)).tag($0.key)}
             }.labelsHidden().controlSize(.large).frame(width:225)
@@ -169,7 +169,7 @@ struct RegisterDialog:View {
                           items:["كل الإضبارات"]+options.references){value in
                         range = .init(reference:value=="كل الإضبارات" ? "":value)
                     }
-                }.background(.background,in:RoundedRectangle(cornerRadius:12))
+                }.background(DeskPalette.card,in:RoundedRectangle(cornerRadius:12))
                     .overlay(RoundedRectangle(cornerRadius:12).stroke(.quaternary))
                 HStack(alignment:.bottom,spacing:12){
                     period("بداية الفترة",$range.start,options.periods)
@@ -196,7 +196,7 @@ struct RegisterDialog:View {
                     }else if loadedKey==request.cacheKey{Text("لا توجد قيود مؤرخة ضمن هذه الفترة.")}
                     else if error.isEmpty{ProgressView().controlSize(.small)}
                 }.padding(.horizontal,16).frame(maxWidth:.infinity,minHeight:82,alignment:.leading)
-                    .background(Color.accentColor.opacity(0.10),in:RoundedRectangle(cornerRadius:12))
+                    .background(DeskPalette.accent.opacity(0.10),in:RoundedRectangle(cornerRadius:12))
             }else if error.isEmpty{ProgressView().frame(maxWidth:.infinity,minHeight:270)}
         }
     }
@@ -206,7 +206,7 @@ struct RegisterDialog:View {
             Text(isAgency ? "يشمل التغيير جميع منتسبي هذه الجهة في كل الأشهر المحفوظة.":"يشمل التغيير الإضبارة المحددة لهذا المنتسب لدى هذه الجهة في كل الأشهر المحفوظة.").foregroundStyle(.secondary)
             if let preview{
                 LabeledContent("القيمة المعتمدة",value:preview.target).font(.headline)
-                    .padding(14).background(Color.accentColor.opacity(0.1),in:RoundedRectangle(cornerRadius:10))
+                    .padding(14).background(DeskPalette.accent.opacity(0.1),in:RoundedRectangle(cornerRadius:10))
                 Text("سيتغير \(preview.count) قيد في \(preview.months) شهر. تبقى المبالغ كما هي.")
             }else{
                 HStack{

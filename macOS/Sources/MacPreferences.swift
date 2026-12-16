@@ -62,10 +62,10 @@ enum SettingsShortcut:String,CaseIterable,Identifiable {
     }
     var tint:Color {
         switch self {
-        case .backup:.blue
-        case .appearance:.purple
-        case .storage:.indigo
-        case .security:.teal
+        case .backup:DeskPalette.blue
+        case .appearance:DeskPalette.violet
+        case .storage:DeskPalette.violet
+        case .security:DeskPalette.teal
         case .updates:.green
         case .all:.secondary
         }
@@ -82,7 +82,7 @@ enum SettingsShortcut:String,CaseIterable,Identifiable {
     func badge(_ size:CGFloat)->some View {
         Image(systemName:symbol).font(.system(size:size*0.53,weight:.semibold))
             .foregroundStyle(.white).frame(width:size,height:size)
-            .background(tint.gradient,in:RoundedRectangle(cornerRadius:size*0.25,style:.continuous))
+            .background(DeskPalette.action,in:RoundedRectangle(cornerRadius:size*0.25,style:.continuous))
             .accessibilityHidden(true)
     }
 }
@@ -107,7 +107,7 @@ struct SettingsPanel:View {
                         item.badge(25)
                         Text(item.title).font(.body.weight(selection==item ? .semibold:.regular))
                         Spacer(minLength:0)
-                    }.padding(8).background(selection==item ? item.tint.opacity(0.15):.clear,in:RoundedRectangle(cornerRadius:9))
+                    }.padding(8).background { if selection==item { DeskGlass(shape: RoundedRectangle(cornerRadius:12), color:item.tint, strength:0.15) } }
                     .contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityAddTraits(selection==item ? .isSelected:[])
                 .onMoveCommand {direction in
@@ -134,12 +134,12 @@ struct SettingsPanel:View {
     }
     private var transferTools:some View {
         VStack(spacing:8) {
-            channel("OneDrive","cloud.fill",.blue,.upload,.cloud,"رفع")
+            channel("OneDrive","cloud.fill",DeskPalette.blue,.upload,.cloud,"رفع")
             Divider()
-            channel("ملف محلي","folder.fill",.indigo,.export,.local,"تصدير")
+            channel("ملف محلي","folder.fill",DeskPalette.violet,.export,.local,"تصدير")
             Divider()
-            channel("الواي فاي","wifi",.teal,.send,.receive,"إرسال")
-        }.buttonStyle(.bordered)
+            channel("الواي فاي","wifi",DeskPalette.teal,.send,.receive,"إرسال")
+        }.deskButtons()
     }
     var body:some View {
         HStack(spacing:0){
@@ -152,12 +152,12 @@ struct SettingsPanel:View {
                         Text(shortcut == .all ? "كل الإعدادات":"إعدادات محاسبي").font(.callout).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("تم"){dismiss()}.keyboardShortcut(.cancelAction).buttonStyle(.borderedProminent)
+                    Button("تم"){dismiss()}.keyboardShortcut(.cancelAction).deskButtons(primary:true)
                 }.padding(.horizontal,20).padding(.vertical,14)
                 Divider()
                 MacPreferences(snapshot:snapshot,revision:revision,lock:.shared,tools:AnyView(transferTools),pane:pane,
                                importData:{perform(.manage)},reconnect:{perform(.reconnect)}).id(pane)
-            }.background(Color(nsColor:.windowBackgroundColor))
+            }.background(DeskPalette.paper)
         }.frame(width:shortcut == .all ? 760:550,height:shortcut.height)
          .environment(\.layoutDirection,.rightToLeft)
     }
@@ -188,30 +188,26 @@ struct MacPreferences:View {
                             LabeledContent("حجم النسخة",value:ByteCountFormatter.string(fromByteCount:revision.bytes,countStyle:.file))
                             LabeledContent("آخر حفظ محلي",value:revision.imported.formatted(.dateTime.day().month(.abbreviated).year().hour().minute().locale(Locale(identifier:"ar_IQ"))))
                         } else {Text("استورد نسخة لبدء العمل وتفعيل الرفع.").foregroundStyle(.secondary)}
-                        Button("إعادة ربط حساب OneDrive…") {reconnect?()}.buttonStyle(.link)
+                        Button("إعادة ربط حساب OneDrive…") {reconnect?()}.deskButtons().controlSize(.small)
                     }
                 }
             }
             if shows(.security){SecuritySection(lock:lock)}
             if shows(.appearance) {
                 Section("عام"){
-                    Picker("صفحة البداية عند فتح البيانات",selection:$start){
+                    DeskChoice("صفحة البداية عند فتح البيانات", display: Desk(rawValue:start)?.title ?? "الرئيسية", selection:$start){
                         ForEach(TableAppearance.pages){p in Label(p.title,systemImage:p.icon).tag(p.rawValue)}
                     }
-                    Picker("ألوان التطبيق",selection:$theme){
-                        Text("تلقائي").tag(0);Text("فاتح").tag(1);Text("داكن").tag(2)
-                    }.pickerStyle(.segmented)
+                    LabeledContent("ألوان التطبيق") { DeskTabs("ألوان التطبيق", selection: $theme, options: [(0,"تلقائي"), (1,"فاتح"), (2,"داكن")]) }
                     Button("استعادة الكشوف المثبّتة الافتراضية"){pinned=Desk.defaults.map(\.rawValue).joined(separator:",")}
                 }
                 Section("جداول السجلات"){
-                    Picker("الخط",selection:$family){
+                    DeskChoice("الخط", display: family=="system" ? "خط النظام" : family, selection:$family){
                         Text("خط النظام").tag("system")
                         Text("Arial").tag("Arial")
                     }
                     Stepper("حجم الخط  \(size)",value:$size,in:12...17)
-                    Picker("شكل الأرقام",selection:$eastern){
-                        Text("123").tag(false);Text("١٢٣").tag(true)
-                    }.pickerStyle(.segmented)
+                    LabeledContent("شكل الأرقام") { DeskTabs("شكل الأرقام", selection: $eastern, options: [(false,"123"), (true,"١٢٣")]) }
                     Toggle("صفوف متقاربة",isOn:$dense)
                     HStack{
                         Text("صافي الراتب")
@@ -226,7 +222,7 @@ struct MacPreferences:View {
                     Section {
                         HStack {
                             Button(action:importData){Label("استيراد بيانات",systemImage:"square.and.arrow.down")}
-                                .buttonStyle(.borderedProminent).controlSize(.large)
+                                .deskButtons(primary:true).controlSize(.large)
                             Spacer()
                             Text("⌘I").foregroundStyle(.secondary).environment(\.layoutDirection,.leftToRight)
                         }
@@ -339,12 +335,12 @@ private struct StorageDetails:View {
         value==0 ? "0 KB":ByteCountFormatter.string(fromByteCount:value,countStyle:.file)
     }
     private func slices(_ data:StorageBreakdown)->[Slice] {
-        let main=[("الرواتب",Color.blue),("الاستقطاعات",Color.orange),("الملاك",Color.teal),("أرشيف الكتب",Color.purple)]
+        let main=[("الرواتب",DeskPalette.storage[0]),("الاستقطاعات",DeskPalette.storage[1]),("الملاك",DeskPalette.storage[2]),("أرشيف الكتب",DeskPalette.storage[3])]
         var result=main.map{Slice(id:$0.0,size:data.entries[$0.0] ?? 0,color:$0.1)}
         let rest=data.archiveBytes-result.reduce(Int64(0)){$0+$1.size}
         if !zipOnly {
-            result.append(Slice(id:"قاعدة البيانات",size:data.database,color:.indigo))
-            result.append(Slice(id:"الفهرس المحلي",size:data.index+data.ocr,color:.pink))
+            result.append(Slice(id:"قاعدة البيانات",size:data.database,color:DeskPalette.storage[4]))
+            result.append(Slice(id:"الفهرس المحلي",size:data.index+data.ocr,color:DeskPalette.storage[5]))
         }
         result.append(Slice(id:"أخرى",size:rest+(zipOnly ? 0:data.metadata),color:.gray))
         return result
@@ -395,10 +391,7 @@ private struct StorageDetails:View {
     var body:some View {
         VStack(alignment:.leading,spacing:10){
             HStack {
-                Picker("نطاق المساحة",selection:$zipOnly){
-                    Text("على الماك").tag(false)
-                    Text("داخل النسخة").tag(true)
-                }.pickerStyle(.segmented).labelsHidden().frame(maxWidth:245).onChange(of:zipOnly){selected=nil}
+                DeskTabs("نطاق المساحة", selection: $zipOnly, options: [(false,"على الماك"), (true,"داخل النسخة")]).frame(maxWidth:245).onChange(of:zipOnly){selected=nil}
                 Spacer()
                 Button{retry+=1}label:{Image(systemName:"arrow.clockwise")}.buttonStyle(.borderless)
                     .accessibilityLabel("تحديث المساحة").help("تحديث المساحة")

@@ -18,16 +18,13 @@ struct WiFiSetup: View {
             } else {
                 Text("ستتمكن من مراجعة تفاصيل النسخة قبل استيرادها.").foregroundStyle(.secondary)
             }
-            Picker("طريقة الاقتران",selection:$windows) {
-                Text("عرض رمز للآيفون أو الماك").tag(false)
-                Text("قراءة رمز ويندوز أو الماك").tag(true)
-            }.pickerStyle(.segmented).labelsHidden()
+            DeskTabs("طريقة الاقتران", selection: $windows, options: [(false,"عرض رمز للآيفون أو الماك"), (true,"قراءة رمز ويندوز أو الماك")])
             Text("وصّل الجهازين بنفس الشبكة المحلية.").font(.headline)
             if windows {
                 Text(source == nil ? "على ويندوز اختر رفع نسخة عبر الواي فاي. على ماك آخر اختر الإرسال ثم عرض رمز." : "على ويندوز اختر استيراد نسخة عبر الواي فاي. على ماك آخر اختر الاستلام ثم عرض رمز.")
                 Button("اختيار صورة رمز QR…") { pick() }
                 if let invitation {
-                    Label("الجهاز " + String(invitation.split(separator:"|")[1].split(separator:":")[0]),systemImage:"checkmark.shield").foregroundStyle(.teal)
+                    Label("الجهاز " + String(invitation.split(separator:"|")[1].split(separator:":")[0]),systemImage:"checkmark.shield").foregroundStyle(DeskPalette.teal)
                 }
                 if let failure { Text(failure).foregroundStyle(.red) }
                 Text("استخدم صورة الرمز المؤقت من جهازك فقط واحذف الصورة بعد الاقتران.").font(.callout).foregroundStyle(.secondary)
@@ -36,7 +33,7 @@ struct WiFiSetup: View {
                 HStack {
                     if addresses.isEmpty { Text("لا يوجد اتصال محلي متاح.").foregroundStyle(Color.reviewWarning) }
                     else {
-                        Picker("عنوان الماك",selection:$ip) {
+                        DeskChoice("عنوان الماك", selection:$ip) {
                             ForEach(addresses,id:\.self) { Text($0).tag($0) }
                         }
                     }
@@ -123,8 +120,8 @@ struct QuickBackupSheet:View {
                     .buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel("إغلاق")
             }
             HStack(spacing:12){
-                option(incoming ? .cloud:.upload,"OneDrive",incoming ? "اختيار نسخة للتنزيل":"رفع إلى السحابة",incoming ? "icloud.and.arrow.down.fill":"icloud.and.arrow.up.fill",.blue)
-                option(incoming ? .receive:.send,"الواي فاي","عرض رمز QR","qrcode",.teal)
+                option(incoming ? .cloud:.upload,"OneDrive",incoming ? "اختيار نسخة للتنزيل":"رفع إلى السحابة",incoming ? "icloud.and.arrow.down.fill":"icloud.and.arrow.up.fill",DeskPalette.blue)
+                option(incoming ? .receive:.send,"الواي فاي","عرض رمز QR","qrcode",DeskPalette.teal)
             }
             Text(label).font(.callout).monospacedDigit().foregroundStyle(.secondary)
         }
@@ -134,12 +131,12 @@ struct QuickBackupSheet:View {
         Button{choose(action)}label:{
             VStack(spacing:5){
                 Image(systemName:symbol).font(.system(size:23,weight:.medium)).foregroundStyle(.white)
-                    .frame(width:44,height:44).background(color.gradient,in:RoundedRectangle(cornerRadius:12))
+                    .frame(width:44,height:44).background(DeskPalette.action,in:RoundedRectangle(cornerRadius:12))
                     .padding(.bottom,4)
                 Text(title).font(.headline)
                 Text(hint).font(.callout).foregroundStyle(.secondary)
             }.frame(maxWidth:.infinity).padding(.vertical,15)
-                .background(color.opacity(hovered==action ? 0.14:0.055),in:RoundedRectangle(cornerRadius:15))
+                .background { DeskGlass(shape: RoundedRectangle(cornerRadius:15), color:color, strength:hovered==action ? 0.14:0.055) }
                 .overlay{RoundedRectangle(cornerRadius:15).stroke(color.opacity(hovered==action ? 0.6:0.18))}
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).onHover{inside in

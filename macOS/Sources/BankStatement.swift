@@ -93,9 +93,7 @@ struct BankStatement:View {
     private var current:BankScreen?{statement?.month==month ? statement:nil}
     private var phase:String{tab == .statement ? "bankMonthly":scope.group==nil ? "bankPeriods":"bankMovements"}
     private var tabs:some View{
-        Picker("كشف البنك",selection:$tab){
-            ForEach(Tab.allCases,id:\.self){option in Text(option.rawValue).tag(option)}
-        }.pickerStyle(.segmented).labelsHidden().frame(width:285)
+        DeskTabs("كشف البنك", selection: $tab, options: Tab.allCases.map { ($0, $0.rawValue) }).frame(width:285)
     }
     @ViewBuilder private var actions:some View{
         if tab == .statement{
@@ -106,14 +104,14 @@ struct BankStatement:View {
                 Label("إعدادات الكشف",systemImage:"gearshape")
             }.disabled(revision==nil).help(revision==nil ? "افتح نسخة محفوظة لتعديل الإعدادات":"إعدادات الكشف")
             ReportButton(title:"معاينة الكشف",request:.init(kind:"bank",month:month,revision:revision))
-                .id(month).buttonStyle(.borderedProminent).disabled(current?.total==nil)
+                .id(month).deskButtons(primary:true).disabled(current?.total==nil)
         }else{
-            Picker("عرض المطابقة",selection:$scope){
+            DeskChoice("عرض المطابقة", display: scope.rawValue, showTitle: false, selection:$scope){
                 ForEach(Scope.allCases,id:\.self){item in Text(item.rawValue).tag(item)}
             }.labelsHidden().frame(width:145)
             Button{editor=Editor(command:.init("bankPeriod"),month:month)}label:{
                 Label("فترة جديدة",systemImage:"plus")
-            }.buttonStyle(.borderedProminent).disabled(revision==nil)
+            }.deskButtons(primary:true).disabled(revision==nil)
         }
     }
     var body:some View{
@@ -169,13 +167,12 @@ struct BankFigures:View {
     private var style=DeskTableStyle()
     let data:BankScreen,query:String
     var group=BankScreen.Group.statement
-    @Environment(\.colorScheme) private var scheme
-    private var accent:Color{scheme == .dark ? .teal:Color(red:0.0,green:0.37,blue:0.41)}
+    private var accent:Color{DeskPalette.teal}
     private func metric(_ name:String,_ value:String)->some View{
         VStack(alignment:.leading,spacing:6){
             Text(name).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
             Text(style.display(value)).font(.title3.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.65).textSelection(.enabled)
-        }.frame(maxWidth:.infinity,alignment:.leading).padding(10).background(.background,in:RoundedRectangle(cornerRadius:11))
+        }.frame(maxWidth:.infinity,alignment:.leading).padding(10).background(DeskPalette.card,in:RoundedRectangle(cornerRadius:11))
     }
     var body:some View {
         let lines=data.filtered(group,query)
@@ -217,12 +214,12 @@ struct BankFigures:View {
                                         }
                                     }
                                     .fontWeight(row.section=="الإجمالي" ? .bold:.regular)
-                                    .background(row.section=="الإجمالي" ? Color.teal.opacity(0.1):Color.clear)
+                                    .background(row.section=="الإجمالي" ? DeskPalette.teal.opacity(0.1):Color.clear)
                                 Divider()
                             }
                         }
                     }.id(group.rawValue+query)
-                }.background(.background,in:RoundedRectangle(cornerRadius:11)).clipShape(RoundedRectangle(cornerRadius:11))
+                }.background(DeskPalette.card,in:RoundedRectangle(cornerRadius:11)).clipShape(RoundedRectangle(cornerRadius:11))
             }
         }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
     }
@@ -273,7 +270,6 @@ struct BankPeriods:Decodable,Sendable {
 struct BankPeriodResults:View {
     let periods:[BankPeriods.Period],revision:LocalRevision?,filtered:Bool
     var open:((BankPeriods.Period)->Void)?=nil
-    @Environment(\.colorScheme) private var scheme
     var body:some View {
         if periods.isEmpty {
             ContentUnavailableView(filtered ? "لا توجد فترات تطابق البحث أو الشهر":"لا توجد فترات مطابقة محفوظة",systemImage:"calendar",description:Text(filtered ? "اختر كل الفترات وامسح البحث لعرض السجل.":"اختر «فترة جديدة» لإضافة الحركات ومراجعتها قبل الاعتماد."))
@@ -286,14 +282,14 @@ struct BankPeriodResults:View {
                             HStack{
                                 Text(period.month).font(.headline)
                                 if let date=period.confirmed{
-                                    Label("معتمدة · "+date,systemImage:"checkmark.seal.fill").foregroundStyle(scheme == .dark ? Color.teal:Color(red:0,green:0.37,blue:0.41)).font(.callout)
+                                    Label("معتمدة · "+date,systemImage:"checkmark.seal.fill").foregroundStyle(DeskPalette.teal).font(.callout)
                                 }else{Text("قيد المطابقة").foregroundStyle(.secondary)}
                                 Spacer()
                                 if let open,revision != nil{
                                     Button("فتح الفترة"){open(period)}
                                 }
                                 if period.count>0 {
-                                    ReportButton(title:"معاينة الكشف",request:period.report(revision)).buttonStyle(.borderedProminent)
+                                    ReportButton(title:"معاينة الكشف",request:period.report(revision)).deskButtons(primary:true)
                                 }else{Text("أضف حركة لعرض الكشف").foregroundStyle(.secondary)}
                             }
                             HStack{
@@ -308,7 +304,7 @@ struct BankPeriodResults:View {
                                 figure("المدين",period.debits)
                                 figure("الختامي",period.balance)
                             }
-                        }.padding(14).background(.background,in:RoundedRectangle(cornerRadius:12)).overlay(RoundedRectangle(cornerRadius:12).stroke(.quaternary))
+                        }.padding(14).background(DeskPalette.card,in:RoundedRectangle(cornerRadius:12)).overlay(RoundedRectangle(cornerRadius:12).stroke(.quaternary))
                     }
                 }
             }

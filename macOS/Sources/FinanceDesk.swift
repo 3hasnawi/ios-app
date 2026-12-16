@@ -11,7 +11,7 @@ struct FinanceButton:View {
         case .bank:"المطابقة البنكية"
         case .trust:"إدارة الأمانات"
         case .tax:"السجل الضريبي"
-        case .leave:"إدارة الإجازات"
+        case .leave:"الإجازات المتراكمة"
         case .accounts:"إدارة الحسابات"
         case .deferred:"فصل العقود"
         case .refunds:"إدارة الإعادات"
@@ -22,7 +22,7 @@ struct FinanceButton:View {
     }
     var body:some View {
         Button {open=true} label:{Label(label,systemImage:"square.and.pencil")}
-            .buttonStyle(.borderedProminent)
+            .deskButtons(primary:true)
             .sheet(isPresented:$open,onDismiss:{
                 if let latest {self.latest=nil;saved(latest,month,page)}
             }){
@@ -70,10 +70,16 @@ struct FinanceDesk:View {
     @LocalState private var trustRevision:LocalRevision?
     @LocalState private var trustFilters:[String:String]=[:]
     @LocalState private var trustSearch=""
+    @LocalState private var leaveSearch=""
     private var revision:LocalRevision? {trustRevision ?? latest?.history.current ?? original}
     private var home:FinanceCommand {FinanceCommand(section.rawValue)}
     private func show(_ page:FinancePage){
-        screen=page;query="";error=""
+        let screenBeforeLeaveEdit = screen?.actions.contains(where:{$0.op=="leaveImport"}) == true
+        screen=page;error=""
+        if section == .leave {
+            if page.actions.contains(where:{$0.op=="leaveImport"}) {query=leaveSearch}
+            else {if screenBeforeLeaveEdit {leaveSearch=query};query=""}
+        } else {query=""}
         values=Dictionary(uniqueKeysWithValues:page.fields.map{($0.key,$0.value)})
     }
     private func select(_ command:FinanceCommand,detail:String=""){
@@ -122,7 +128,7 @@ struct FinanceDesk:View {
         if let session=result.session{
             if section == .trust{trustRevision=session.history.current}
             latest=session;notice=page.title
-            if embedded && section == .tax{return}
+            if embedded && (section == .tax || section == .leave){return}
             stack=[];previousValues=[];input=nil;screen=nil;values=[:];reviewed=[:]
             if initialCommand?.op=="trustPerson" {
                 guard !page.marker.isEmpty else{dismiss();return}
@@ -201,7 +207,7 @@ struct FinanceDesk:View {
         ForEach(actions.indices,id:\.self){i in
             let cmd=actions[i]
             Button(cmd.title,role:cmd.mode=="delete" ? .destructive:nil){select(cmd,detail:detail)}
-                .fixedSize().tint(cmd.mode=="delete" ? .red:.accentColor)
+                .fixedSize().tint(cmd.mode=="delete" ? .red:DeskPalette.accent)
         }
     }
     private func field(_ item:FinancePage.Field)->some View{
@@ -209,7 +215,7 @@ struct FinanceDesk:View {
         return HStack {
             Text(item.title).frame(width:185,alignment:.leading)
             if let options=item.options {
-                Picker(item.title,selection:binding){
+                DeskChoice(item.title, display: binding.wrappedValue.isEmpty ? "اختر البند" : binding.wrappedValue, showTitle: false, selection:binding){
                     Text("اختر البند").tag("")
                     ForEach(options,id:\.self){Text($0).tag($0)}
                 }.labelsHidden()
@@ -294,7 +300,7 @@ struct FinanceDesk:View {
     }
     var body:some View{
         VStack(alignment:.leading,spacing:14){
-            if !(embedded && section == .trust && stack.isEmpty && screen != nil) {
+            if !(embedded && (section == .trust || section == .leave) && stack.isEmpty && screen != nil) {
                 HStack{
                     if !stack.isEmpty{
                         Button("رجوع"){
@@ -306,7 +312,7 @@ struct FinanceDesk:View {
                         }
                     }
                     if embedded && section == .tax && stack.isEmpty{
-                        Label("سجل عقد الإطعام",systemImage:"percent").font(.headline).foregroundStyle(.purple)
+                        Label("سجل عقد الإطعام",systemImage:"percent").font(.headline).foregroundStyle(DeskPalette.violet)
                     }else{Text(screen?.title ?? section.title).font(.title2.bold())}
                     if section != .trust && !month.isEmpty{Text(month).foregroundStyle(.secondary)}
                     Spacer()
@@ -350,7 +356,7 @@ struct FinanceDesk:View {
             }
         }
         .padding(20).frame(minWidth:embedded ? 0:720,idealWidth:section == .tax ? 980:890,minHeight:embedded ? 0:460,idealHeight:615)
-        .overlay{if busy && section == .trust && embedded && stack.isEmpty && screen != nil{
+        .overlay{if busy && (section == .trust || section == .leave) && embedded && stack.isEmpty && screen != nil{
             ProgressView().controlSize(.small).padding(12).background(.regularMaterial,in:Circle())
         }}
         .disabled(busy).interactiveDismissDisabled(busy)

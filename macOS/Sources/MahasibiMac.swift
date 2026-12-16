@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 import PDFKit
 
 private extension Notification.Name {
+    static let findPerson=Notification.Name("Mahasibi.findPerson")
     static let quickBackup=Notification.Name("Mahasibi.quickBackup")
     static let goToDesk=Notification.Name("Mahasibi.goToDesk")
     static let trimPayrollCaches=Notification.Name("Mahasibi.trimPayrollCaches")
@@ -47,6 +48,10 @@ final class PayrollFrame:NSWindow {
         if isKeyWindow,attachedSheet==nil,NSApp.modalWindow==nil,
            event.modifierFlags.intersection([.command,.shift,.option,.control]) == .command {
             let key=event.charactersIgnoringModifiers?.lowercased()
+            if key=="f" || (event.keyCode==3 && key?.first?.isASCII != true) {
+                if !event.isARepeat {NotificationCenter.default.post(name:.findPerson,object:self)}
+                return true
+            }
             let incoming:Bool
             switch key {
             case "o":incoming=true
@@ -108,7 +113,7 @@ final class PayrollFrame:NSWindow {
             styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
         frame.isReleasedWhenClosed=false
         frame.title="محاسبي"
-        let root=PayrollWindow()
+        let root=PayrollWindow().deskButtons().menuStyle(.button).tint(DeskPalette.accent)
             .environment(\.layoutDirection,.rightToLeft)
             .environment(\.locale,Locale(identifier:"ar_IQ"))
             .frame(minWidth:870,minHeight:580)
@@ -154,7 +159,7 @@ private struct SidebarControl:NSViewRepresentable {
             button.image=NSImage(systemSymbolName:"sidebar.right",accessibilityDescription:nil)
             button.imagePosition = .imageOnly
             button.bezelStyle = .accessoryBarAction
-            button.isBordered=false
+            button.isBordered=true
             button.frame=NSRect(x:6,y:1,width:34,height:28)
             button.autoresizingMask=[.minYMargin,.maxYMargin]
             button.target=self
@@ -205,10 +210,10 @@ struct TransferPanel: View {
                 Label(heading,systemImage:wifiSend != nil ? "wifi" : uploading ? "icloud.and.arrow.up" : reading.checked == nil ? "icloud.and.arrow.down" : "checkmark.circle.fill")
                     .font(.headline)
                 Spacer()
-                Text(String(reading.percent)+"٪").font(.title2.bold()).foregroundStyle(.teal)
+                Text(String(reading.percent)+"٪").font(.title2.bold()).foregroundStyle(DeskPalette.teal)
             }
             ProgressView(value:Double(reading.received),total:Double(reading.total))
-                .progressViewStyle(.linear).tint(.teal).accessibilityLabel("نسبة النقل")
+                .progressViewStyle(.linear).tint(DeskPalette.teal).accessibilityLabel("نسبة النقل")
             HStack {
                 Text((uploading ? "تم رفع " : wifiSend == nil ? "تم تنزيل " : wifiSend == true ? "تم إرسال " : "تم استلام ")+Self.bytes(reading.received)+" من "+Self.bytes(reading.total))
                 Spacer()
@@ -220,7 +225,7 @@ struct TransferPanel: View {
                     .progressViewStyle(.linear)
             }
         }.monospacedDigit().frame(width:430).padding(22)
-        .background(.background,in:RoundedRectangle(cornerRadius:18))
+        .background(DeskPalette.card,in:RoundedRectangle(cornerRadius:18))
     }
 }
 
@@ -405,7 +410,7 @@ private struct PayrollWindow: View {
         .fixedSize()
         .disabled(loading != nil)
         .help("اختر مصدر النسخة أو اسحب ملف ZIP إلى هنا")
-        .overlay(RoundedRectangle(cornerRadius:6).stroke(hoveringZIP ? Color.accentColor : .clear,lineWidth:2))
+        .overlay(RoundedRectangle(cornerRadius:6).stroke(hoveringZIP ? DeskPalette.accent : .clear,lineWidth:2))
         .dropDestination(for:URL.self,action:acceptBackup,isTargeted:{hoveringZIP=$0})
     }
 
@@ -426,13 +431,13 @@ private struct PayrollWindow: View {
                     .dropDestination(for:URL.self,action:acceptBackup,isTargeted:{hoveringZIP=$0})
                     .overlay {
                         if hoveringZIP {
-                            RoundedRectangle(cornerRadius:10).stroke(Color.accentColor,lineWidth:3).allowsHitTesting(false)
+                            RoundedRectangle(cornerRadius:10).stroke(DeskPalette.accent,lineWidth:3).allowsHitTesting(false)
                         }
                     }
             } else {
                 ScrollView { VStack(spacing:16) {
                     Image(systemName:"books.vertical.fill").font(.system(size:46,weight:.medium))
-                        .foregroundStyle(.teal.gradient)
+                        .foregroundStyle(DeskPalette.teal.gradient)
                     Text("محاسبي").font(.system(size:34,weight:.bold))
                     Text("تُحفظ النسخة على الماك وتُفتح تلقائياً عند التشغيل").font(.title3).foregroundStyle(.secondary)
                     if let current = history.current {
@@ -461,7 +466,7 @@ private struct PayrollWindow: View {
                     }
                     Button{preferences = .all}label:{Label("الإعدادات والحماية",systemImage:"gearshape")}.keyboardShortcut(",")
                     if let demo = Bundle.main.url(forResource:"valid",withExtension:"zip") {
-                        Button("تجربة بيانات وهمية") { preview(demo) }.buttonStyle(.link)
+                        Button("تجربة بيانات وهمية") { preview(demo) }.deskButtons().controlSize(.small)
                     }
                 }.padding(26).frame(maxWidth:.infinity) }.scrollBounceBehavior(.basedOnSize)
             }
@@ -472,6 +477,7 @@ private struct PayrollWindow: View {
                 preferences=nil
             }
         }
+        .background(DeskPalette.paper)
         .preferredColorScheme(theme == 1 ? .light : theme == 2 ? .dark : nil)
         .environment(\.transferContext,transferContext)
         .environment(\.windowActivity,windowWork)
@@ -498,7 +504,7 @@ private struct PayrollWindow: View {
                         if resumable{Text("اختر النسخة نفسها لاحقاً لإكمال التنزيل.").foregroundStyle(.secondary)}
                         HStack{
                             if backgroundAllowed{
-                                Button("متابعة بالخلفية"){showProgress=false}.buttonStyle(.borderedProminent)
+                                Button("متابعة بالخلفية"){showProgress=false}.deskButtons(primary:true)
                             }
                             if !committing{
                                 Button(resumable ? "إيقاف مؤقت":"إلغاء",action:cancelOperation).keyboardShortcut(.cancelAction)
@@ -823,12 +829,42 @@ private struct BadgeIcon: View {
     }
 }
 
+private struct WorkMonthMenu: View {
+    let months: [String]
+    @Binding var month: String
+
+    var body: some View {
+        Menu {
+            Picker("شهر العمل", selection: $month) {
+                ForEach(months, id: \.self) { Text($0).tag($0) }
+            }.pickerStyle(.inline)
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: "calendar").font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(DeskPalette.accent)
+                Text(month.isEmpty ? "اختر الشهر" : month)
+                    .font(.system(size: 13, weight: .semibold)).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.85)
+                    .frame(maxWidth: .infinity)
+                Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 12)
+            .frame(width: 172, height: 32)
+            .contentShape(Capsule())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .background { DeskGlass(shape: Capsule(style: .circular)) }
+        .accessibilityLabel("شهر العمل").accessibilityValue(month)
+        .help("تغيير شهر العمل")
+    }
+}
+
 private struct PayrollBrowser: View {
     let snapshot: PayrollSnapshot
     @AppStorage("deskTheme") private var theme = 0
     private var tableStyle=DeskTableStyle()
     @AppStorage("deskPins") private var pinned = Desk.defaults.map(\.rawValue).joined(separator:",")
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @LocalState private var month: String
     @LocalState private var compare: String
@@ -855,8 +891,8 @@ private struct PayrollBrowser: View {
     private struct Request: Equatable { let page:Desk, month:String, compare:String, query:String, rank:String, retry:Int }
     private var request: Request { Request(page:page,month:month,compare:compare,query:query,rank:rankFilter,retry:retryReport) }
     private var pins: [Desk] { HomePins.decode(pinned) }
-    private var background: Color { scheme == .dark ? Color(red:0.084,green:0.097,blue:0.11) : Color(red:0.945,green:0.953,blue:0.962) }
-    private var surface: Color { scheme == .dark ? Color(red:0.128,green:0.145,blue:0.16) : Color(white:0.986) }
+    private var background: Color { DeskPalette.paper }
+    private var surface: Color { DeskPalette.surface }
     private var selected: DeskLine? {
         guard let selection, inspectedID == selection, loaded == request else { return nil }
         if rows.indices.contains(selection), rows[selection].id == selection { return rows[selection] }
@@ -864,6 +900,13 @@ private struct PayrollBrowser: View {
     }
     let revision:LocalRevision?
     @LocalState private var person:PersonRequest?
+    @LocalState private var findingPerson=false
+    @LocalState private var personDirectory:[PersonMatch]?
+    private func togglePersonSearch(){
+        guard !AppLock.shared.locked,NSApp.modalWindow==nil,NSApp.keyWindow?.attachedSheet==nil else{return}
+        searching=false
+        findingPerson.toggle()
+    }
     private var canOpenPerson:Bool { [.salary,.people].contains(page) }
     private func openPerson(_ line:DeskLine) {
         guard canOpenPerson, !line.first.isEmpty else { return }
@@ -873,6 +916,7 @@ private struct PayrollBrowser: View {
     @LocalState private var overview:MonthlyOverview?
     @LocalState private var rankFilter=""
     @LocalState private var auditCategory=""
+    private let deductionPeriods:DeductionRegister.Periods
     @Binding var bankTab:BankStatement.Tab
     let manage:()->Void
     let backupTools:AnyView
@@ -886,16 +930,19 @@ private struct PayrollBrowser: View {
         self.contractSaved=contractSaved
         self.bookSaved=bookSaved
         _standardBooks=State(initialValue:books ?? false)
+        deductionPeriods = .init(snapshot.stats[.deduction] ?? [:])
         self.revision = revision
         self.snapshot = snapshot
-        _page = State(initialValue:contractTarget ?? (books != nil ? .custom : (staff ? .people : TableAppearance.initial)))
+        _page = State(initialValue:(contractTarget ?? (books != nil ? .custom : (staff ? .people : TableAppearance.initial))).registerDestination)
         let latest = snapshot.months.contains(preferred) ? preferred : snapshot.months.first { snapshot.stats[.salary]?[$0] != nil || snapshot.stats[.deduction]?[$0] != nil } ?? snapshot.months.first ?? ""
         _month = State(initialValue:latest)
         _contractMonth = State(initialValue:contractTarget == .contracts ? preferred:"")
         _compare = State(initialValue:snapshot.months.first { $0 != latest } ?? "")
     }
 
-    private func navigate(_ dest:Desk) {
+    private func navigate(_ destination:Desk) {
+        let dest = destination.registerDestination
+        findingPerson=false
         if dest == .settings,let openSettings {openSettings(.all);return}
         if dest != .bank{bankTab = .statement}
         rankFilter=""
@@ -914,16 +961,7 @@ private struct PayrollBrowser: View {
     }
     private var sectionPage:Desk{DeskSidebar.parent(page)}
     private var sidebar:some View{
-        DeskSidebar(selected:sectionPage,navigate:navigate,openSettings:openSettings)
-    }
-    private var homeTools:some View{
-        Menu{
-            ForEach([Desk.directory,.salary,.people,.trust,.contracts]){desk in
-                Button{navigate(desk)}label:{Label(desk.title,systemImage:desk.icon)}
-            }
-            Divider()
-            Button{navigate(.settings)}label:{Label("الإعدادات",systemImage:"gearshape")}
-        }label:{Label("المزيد",systemImage:"ellipsis.circle")}.fixedSize()
+        DeskSidebar(selected:sectionPage,navigate:navigate,openSettings:openSettings,findPerson:togglePersonSearch)
     }
     @LocalState private var accountRoute:AccountRoute?
     @LocalState private var accountSession:LocalSession?
@@ -940,7 +978,7 @@ private struct PayrollBrowser: View {
                 Button("تصفير حساب…"){accountRoute = .tool("zero")}
             } label:{Label("المزيد",systemImage:"ellipsis.circle")}.fixedSize()
             Button {accountRoute = .editor("")} label:{Label("إضافة حساب",systemImage:"plus").fontWeight(.semibold)}
-                .buttonStyle(.borderedProminent).fixedSize()
+                .deskButtons(primary:true).fixedSize()
         }.controlSize(.large)
     }
     @ViewBuilder private func accountSheet(_ route:AccountRoute)->some View {
@@ -953,10 +991,22 @@ private struct PayrollBrowser: View {
                         accountTool:op,accountNames:Set(rows.map(\.first)),accountQuery:query)
         }
     }
-    private var deductionTabs:some View{
-        Picker("عرض",selection:Binding(get:{page},set:navigate)){
-            ForEach(Desk.deductionPages){Text($0.title).tag($0)}
-        }.pickerStyle(.segmented).labelsHidden().frame(maxWidth:495)
+    private var workSearch: some View {
+        HStack(spacing:6) {
+            Image(systemName:"magnifyingglass").foregroundStyle(.secondary)
+            TextField(page == .directory ? "بحث في الكشوف" : page == .archive ? "بحث في الكتب والصور" : "بحث في السجلات",text:$query)
+                .textFieldStyle(.plain).focused($searching)
+                .onExitCommand { if query.isEmpty {searching=false} else {query=""} }
+            if !query.isEmpty {
+                Button { query = ""; searching = true } label: { Image(systemName:"xmark.circle.fill") }
+                    .buttonStyle(.plain).accessibilityLabel("مسح البحث")
+            }
+        }.padding(.horizontal,10).padding(.vertical,7)
+            .frame(minWidth:115,maxWidth:300).background { DeskGlass(shape: Capsule(style: .circular)) }
+            .background(Button("بحث"){searching = true}.keyboardShortcut("f").hidden())
+    }
+    private var workMonthPicker: some View {
+        WorkMonthMenu(months: snapshot.months, month: $month)
     }
     private var workBar: some View {
         HStack(spacing:12) {
@@ -972,29 +1022,17 @@ private struct PayrollBrowser: View {
                 }
             } else {Text(page.title).font(.title2.bold()).lineLimit(2).minimumScaleFactor(0.8)}
             Spacer(minLength:0)
-            if columns == .detailOnly{TransferControl(compact:true)}
-            if page == .home{homeTools}
-            if page == .accounts,revision != nil {accountActions}
-            if [.deduction,.history,.individual].contains(page) {
-                deductionTabs
-            }else if page != .home && page != .settings && page != .audit && page != .tax && (page != .trust || revision == nil) && page != .accounts {
-                HStack(spacing:6) {
-                    Image(systemName:"magnifyingglass").foregroundStyle(.secondary)
-                    TextField(page == .individual ? "اسم المنتسب" : page == .directory ? "بحث في الكشوف" : page == .archive ? "بحث في الكتب والصور" : "بحث في السجلات",text:$query)
-                        .textFieldStyle(.plain).focused($searching)
-                        .onExitCommand { if query.isEmpty {searching=false} else {query=""} }
-                    if !query.isEmpty {
-                        Button { query = ""; searching = true } label: { Image(systemName:"xmark.circle.fill") }
-                            .buttonStyle(.plain).accessibilityLabel("مسح البحث")
-                    }
-                }.padding(.horizontal,10).padding(.vertical,7)
-                    .frame(minWidth:115,maxWidth:300).background(surface,in:Capsule())
-                    .background(Button("بحث"){searching = true}.keyboardShortcut("f").hidden())
+            if columns == .detailOnly{
+                Button(action:togglePersonSearch){Image(systemName:"magnifyingglass.circle")}
+                    .buttonStyle(.plain).font(.title2).help("بحث شامل عن منتسب  ⌘F")
+                TransferControl(compact:true)
             }
-            if (page != .trust || revision == nil) && page != .deduction && page != .contracts && !(page == .archive && revision != nil) && (!page.global || page == .custom) && !snapshot.months.isEmpty {
-                Picker("الشهر",selection:$month) {
-                    ForEach(snapshot.months,id:\.self) { Text($0).tag($0) }
-                }.labelsHidden().frame(width:172).accessibilityLabel("شهر العمل")
+            if page == .accounts,revision != nil {accountActions}
+            if page != .deduction && page != .home && page != .settings && page != .audit && page != .tax && page != .leave && (page != .trust || revision == nil) && page != .accounts {
+                workSearch
+            }
+            if page != .leave && (page != .trust || revision == nil) && page != .deduction && page != .contracts && !(page == .archive && revision != nil) && (!page.global || page == .custom) && !snapshot.months.isEmpty {
+                workMonthPicker
             }
         }.padding(.horizontal,16).padding(.top,10).padding(.bottom,6)
     }
@@ -1020,6 +1058,11 @@ private struct PayrollBrowser: View {
                         FinanceDesk(section:.trust,month:month,original:revision,latest:Binding(get:{nil},set:{next in
                             if let next{contractSaved(next,month,.trust)}
                         }),embedded:true)
+                    }
+                    else if page == .leave {
+                        FinanceDesk(section:.leave,month:"",original:revision,latest:Binding(get:{nil},set:{next in
+                            if let next { personDirectory=nil; contractSaved(next,month,.leave) }
+                        }),embedded:true).id(revision?.id)
                     }
                     else if page == .tax {
                         FinanceDesk(section:.tax,month:month,original:revision,latest:Binding(get:{nil},set:{next in
@@ -1067,6 +1110,20 @@ private struct PayrollBrowser: View {
                 }
             }.frame(width:0,height:0)
         }
+        .disabled(findingPerson).accessibilityHidden(findingPerson)
+        .overlay {
+            if findingPerson {
+                PersonSearch(snapshot:snapshot,directory:$personDirectory,close:{findingPerson=false}) { match,source in
+                    findingPerson=false
+                    person=PersonRequest(name:match.name,month:month,page:source == .leave ? .leave:.home,revision:revision,
+                                         leave:match.leave,leaveOnly:match.sources == [.leave])
+                }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for:.findPerson)){_ in togglePersonSearch()}
+        .onReceive(AppLock.shared.$locked){locked in
+            if locked {findingPerson=false;personDirectory=nil}
+        }
         .onChange(of:month) { _,value in
             auditCategory=""
             if value == compare { compare = snapshot.months.first { $0 != value } ?? "" }
@@ -1076,6 +1133,7 @@ private struct PayrollBrowser: View {
         }
         .onReceive(NotificationCenter.default.publisher(for:.trimPayrollCaches)){_ in
             recentReports.removeAll()
+            if !findingPerson {personDirectory=nil}
             if page != .bank{bankViews=BankViews()}
             if page != .archive{archiveCatalog=ArchiveCatalog()}
         }
@@ -1101,7 +1159,7 @@ private struct PayrollBrowser: View {
         guard !Task.isCancelled,req==request else{return}
         selection = nil
         inspectedID = nil
-        if [.deduction,.history,.individual,.audit].contains(req.page) || ([Desk.archive,.trust].contains(req.page) && revision != nil) || [.home,.directory,.settings,.custom,.contracts,.bank,.food,.tax].contains(req.page) { rows = []; loaded = nil; return }
+        if [.deduction,.history,.individual,.audit].contains(req.page) || ([Desk.archive,.trust].contains(req.page) && revision != nil) || [.home,.directory,.settings,.custom,.contracts,.bank,.food,.tax,.leave].contains(req.page) { rows = []; loaded = nil; return }
         if let cached=recentReports[req.page],cached.0==req{
             rows=cached.1;total=cached.2;loaded=req;reportFailure=nil
             return
@@ -1112,7 +1170,7 @@ private struct PayrollBrowser: View {
             let rank:String? = req.rank.isEmpty ? nil : (req.rank == "رتبة غير مسجلة" ? "" : req.rank)
             let lines = try snapshot.report(req.page,month:req.month,compare:req.compare,query:req.query,rank:rank)
             var amount: String?
-            if [.salary,.agencies].contains(req.page), !lines.isEmpty {
+            if req.page == .salary, !lines.isEmpty {
                 if let sum=try DeskLine.reportTotal(lines,page:req.page) {
                     amount=DeskLine.money(sum) + " د.ع"
                 } else {amount="مبالغ ناقصة"}
@@ -1141,7 +1199,7 @@ private struct PayrollBrowser: View {
         ScrollView {
             VStack(alignment:.leading,spacing:13) {
                 HomeOverview(salary:snapshot.stats[.salary]?[month],cuts:snapshot.stats[.deduction]?[month],
-                             agencyCount:snapshot.extra.agencyCounts[month] ?? 0,month:month,revision:revision,cached:$overview,
+                             month:month,revision:revision,cached:$overview,
                              open:{destination,filter in
                     navigate(destination)
                     if destination == .audit{auditCategory=filter}else if destination == .salary{rankFilter=filter}else{query=filter}
@@ -1186,15 +1244,15 @@ private struct PayrollBrowser: View {
                     }.buttonStyle(.plain)
                     Button { pin(item) } label: {
                         Image(systemName:pins.contains(item) ? "pin.fill" : "pin")
-                            .foregroundStyle(pins.contains(item) ? Color.accentColor : Color.secondary)
+                            .foregroundStyle(pins.contains(item) ? DeskPalette.accent : Color.secondary)
                             .frame(width:26,height:30)
                     }.buttonStyle(.borderless).help(pins.contains(item) ? "إلغاء التثبيت" : "تثبيت في الرئيسية")
-                }.padding(.horizontal,14).background(surface,in:RoundedRectangle(cornerRadius:15))
+                }.padding(.horizontal,14).background { DeskGlass(shape: RoundedRectangle(cornerRadius:15), color:item.color) }
             }
         }
     }
     private var directory: some View {
-        let items = HomePins.options.filter { query.isEmpty || PayrollSnapshot.key($0.title).contains(PayrollSnapshot.key(query)) }
+        let items = HomePins.directoryItems.filter { query.isEmpty || PayrollSnapshot.key($0.title).contains(PayrollSnapshot.key(query)) }
         return Group {
             if items.isEmpty {
                 ContentUnavailableView("لا توجد كشوف مطابقة",systemImage:"magnifyingglass")
@@ -1214,18 +1272,15 @@ private struct PayrollBrowser: View {
         ))
     }
     private var report: some View {
-        let tabs = Desk.transferPages.contains(page) ? Desk.transferPages : Desk.deductionPages.contains(page) ? Desk.deductionPages : []
-        return VStack(alignment:.leading,spacing:12) {
-            if !tabs.isEmpty && ![.deduction,.history,.individual].contains(page) {
-                Picker("عرض",selection:Binding(get:{page},set:navigate)) {
-                    ForEach(tabs) { p in Text(p == .transfers ? "الدفعة الشاملة" : p.title).tag(p) }
-                }.pickerStyle(.segmented).labelsHidden()
+        VStack(alignment:.leading,spacing:12) {
+            if Desk.transferPages.contains(page) {
+                DeskTabs("عرض", selection: Binding(get:{page},set:navigate), options: Desk.transferPages.map { ($0, $0 == .transfers ? "الدفعة الشاملة" : $0.title) })
             }
-            if [.deduction,.history,.individual].contains(page) {
-                DeductionRegister(workMonth:$month,periods:snapshot.months,monthly:page == .deduction,revision:revision,query:$query,individual:page == .individual,
+            if page == .deduction {
+                DeductionRegister(periods:deductionPeriods,revision:revision,query:$query,
                     saved:{next in contractSaved(next,month,page)},profile:{name,period in
                         person=PersonRequest(name:name,month:period,page:page,revision:revision)
-                    }).id(page)
+                    }).id(revision?.id)
             } else if page == .custom {
                 LetterDesk(revision:revision,month:month,query:query,saved:{next,builtin in bookSaved(next,month,builtin)},builtins:$standardBooks,snapshot:snapshot,library:$letterLibrary).id(month)
             } else {
@@ -1240,20 +1295,20 @@ private struct PayrollBrowser: View {
                             Button{query="";searching=true}label:{Image(systemName:"xmark.circle.fill")}
                                 .buttonStyle(.plain).accessibilityLabel("مسح البحث")
                         }
-                    }.padding(10).frame(maxWidth:380).background(surface,in:RoundedRectangle(cornerRadius:10))
+                    }.padding(10).frame(maxWidth:380).background { DeskGlass(shape: Capsule(style: .circular)) }
                      .background(Button("بحث"){searching=true}.keyboardShortcut("f").hidden())
                 }
-                if [.csv,.zero,.transfers,.deferred,.refunds,.leave,.trust].contains(page),let revision,page.global || !month.isEmpty || page.hasLedger {
+                if [.csv,.zero,.transfers,.deferred,.refunds,.trust].contains(page),let revision,page.global || !month.isEmpty || page.hasLedger {
                     FinanceButton(page:page,month:month,revision:revision,saved:contractSaved).id(page.rawValue+month)
                 }
-                if [.agencies,.funding,.variance,.command,.health,.fund].contains(page),!month.isEmpty,page != .variance || !compare.isEmpty {
+                if [.funding,.variance,.command,.health,.fund].contains(page),!month.isEmpty,page != .variance || !compare.isEmpty {
                     ReportButton(title:page == .variance ? "كشف المقارنة" : "كشف الشهر الكامل",request:.init(kind:page.rawValue,month:month,revision:revision,compare:compare))
                         .id(page.rawValue+month+compare)
                         .help("يضم كل قيود الكشف بغض النظر عن البحث")
                 } else if page != .accounts {Text(page.scope).font(.callout).foregroundStyle(.secondary)}
                 Spacer()
                 if page == .variance && snapshot.months.count > 1 {
-                    Picker("مقارنة مع",selection:$compare) {
+                    DeskChoice("مقارنة مع", selection:$compare) {
                         ForEach(snapshot.months.filter { $0 != month },id:\.self) { Text($0).tag($0) }
                     }.fixedSize()
                 }
@@ -1356,8 +1411,8 @@ private struct PayrollBrowser: View {
                 HStack(spacing:4) {
                     if account && i==0 && line != nil && usable>620 {
                         Image(systemName:"building.columns.fill")
-                            .foregroundStyle(chosen ? Color.pink:Color.secondary)
-                            .frame(width:28,height:28).background((chosen ? Color.pink:Color.secondary).opacity(0.10),in:RoundedRectangle(cornerRadius:8))
+                            .foregroundStyle(chosen ? DeskPalette.accent:Color.secondary)
+                            .frame(width:28,height:28).background((chosen ? DeskPalette.accent:Color.secondary).opacity(0.10),in:RoundedRectangle(cornerRadius:8))
                     }
                     if i == 0 && line?.pdf != nil { Image(systemName:"doc.richtext").foregroundStyle(.red) }
                     let text=Text(TableAppearance.display(values[i].orDash,eastern:tableStyle.eastern && !(page == .accounts && i>=2))).monospacedDigit()
@@ -1385,7 +1440,7 @@ private struct PayrollBrowser: View {
             if account {
                 if let line {
                     Button{copyIBAN(line)}label:{
-                        Image(systemName:"doc.on.doc").foregroundStyle(chosen ? Color.pink:Color.secondary).frame(width:24,height:24)
+                        Image(systemName:"doc.on.doc").foregroundStyle(chosen ? DeskPalette.accent:Color.secondary).frame(width:24,height:24)
                     }.buttonStyle(.plain).help("نسخ رقم الآيبان").accessibilityLabel("نسخ رقم الآيبان")
                      .disabled(line.last.isEmpty || line.last=="—")
                 } else {Color.clear.frame(width:24,height:1)}
@@ -1408,7 +1463,7 @@ private struct PayrollBrowser: View {
                                     .font(tableStyle.font)
                                     .padding(.vertical,tableStyle.rowInset)
                                     .frame(minHeight:page == .accounts && !tableStyle.dense ? 50:nil)
-                                    .background(selection==line.id ? (page == .accounts ? Color.pink.opacity(0.13):Color.accentColor.opacity(0.22)):Color.clear,
+                                    .background(selection==line.id ? DeskPalette.selected:Color.clear,
                                                 in:RoundedRectangle(cornerRadius:page == .accounts ? 9:0))
                                     .contentShape(Rectangle())
                                     .onTapGesture {ledgerFocus=true;selection=line.id}
@@ -1459,13 +1514,7 @@ private struct PayrollBrowser: View {
                 Divider()
                 if canOpenPerson {
                     Button { openPerson(line) } label: { Label("ملف المنتسب",systemImage:"person.text.rectangle").frame(maxWidth:.infinity) }
-                        .buttonStyle(.borderedProminent)
-                }
-                if page == .agencies {
-                    let agency=line.first
-                    if !agency.isEmpty && agency != "—" {
-                        ReportButton(title:"كشف الجهة",request:.init(kind:"agencies",month:month,revision:revision,entity:agency)).id(month+agency)
-                    }
+                        .deskButtons(primary:true)
                 }
                 if page == .accounts {
                     HStack(spacing:10) {

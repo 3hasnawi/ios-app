@@ -17,7 +17,7 @@ struct LetterForm:View {
         VStack(alignment:.leading,spacing:6){
             Text(name).font(.callout.weight(.medium)).foregroundStyle(.secondary)
             TextField(hint,text:text,axis:.vertical).textFieldStyle(.plain).lineLimit(lines...max(lines,lines*3))
-                .font(.system(size:15)).padding(10).background(.background,in:RoundedRectangle(cornerRadius:9))
+                .font(.system(size:15)).padding(10).background(DeskPalette.card,in:RoundedRectangle(cornerRadius:9))
                 .overlay(RoundedRectangle(cornerRadius:9).stroke(.quaternary)).accessibilityLabel(name)
         }
     }
@@ -30,8 +30,8 @@ struct LetterForm:View {
                             Image(systemName:sections[i].1).font(.system(size:17,weight:.medium)).frame(height:22)
                             Text(sections[i].0).font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
                         }.frame(maxWidth:.infinity).padding(.vertical,9)
-                        .foregroundStyle(tab==i ? Color.accentColor:Color.secondary)
-                        .background(tab==i ? Color.accentColor.opacity(0.12):Color.clear,in:RoundedRectangle(cornerRadius:11))
+                        .foregroundStyle(tab==i ? DeskPalette.accent:Color.secondary)
+                        .background { if tab==i { DeskGlass(shape: RoundedRectangle(cornerRadius:14), strength:0.13) } }
                         .contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityAddTraits(tab==i ? .isSelected:[])
                 }
@@ -76,7 +76,7 @@ struct LetterForm:View {
     @ViewBuilder private var content:some View {
         field("الافتتاحية",value(\.openingText,LetterDraft.opening),2)
         if let opening=draft.openingText,opening != LetterDraft.opening {
-            Button("استعادة الافتتاحية الأصلية"){draft.openingText=nil}.buttonStyle(.link)
+            Button("استعادة الافتتاحية الأصلية"){draft.openingText=nil}.deskButtons().controlSize(.small)
         }
         HStack {
             Text("متن الكتاب").font(.callout.weight(.medium)).foregroundStyle(.secondary)
@@ -87,12 +87,12 @@ struct LetterForm:View {
         }
         TextEditor(text:$draft.body).font(.system(size:16,weight:draft.bodyBold==true ? .bold:.regular))
             .lineSpacing(4).scrollContentBackground(.hidden).frame(minHeight:165).padding(9)
-            .background(.background,in:RoundedRectangle(cornerRadius:10))
+            .background(DeskPalette.card,in:RoundedRectangle(cornerRadius:10))
             .overlay(RoundedRectangle(cornerRadius:10).stroke(.quaternary)).accessibilityLabel("متن الكتاب")
         if kind != "custom" {Label("احتفظ بالحقول بين الأقواس حتى تبقى الحسابات مرتبطة بالكتاب.",systemImage:"link").font(.callout).foregroundStyle(.secondary)}
         field("الختامية",value(\.closingText,LetterDraft.closing),2)
         if let closing=draft.closingText,closing != LetterDraft.closing {
-            Button("استعادة الختامية الأصلية"){draft.closingText=nil}.buttonStyle(.link)
+            Button("استعادة الختامية الأصلية"){draft.closingText=nil}.deskButtons().controlSize(.small)
         }
         field("شهر المتن وسنته",Binding(get:{draft.bodyMonth ?? ""},set:{text in
             var updated=draft
@@ -127,12 +127,12 @@ struct LetterForm:View {
         return items
     }
     @ViewBuilder private var style:some View {
-        Picker("جزء الكتاب",selection:$part){
+        DeskChoice("جزء الكتاب", display: sizes.first(where:{$0.0==part})?.1 ?? "—", selection:$part){
             ForEach(sizes.indices,id:\.self){n in
                 if kind != "custom" || sizes[n].0 != "attachments"{Text(sizes[n].1).tag(sizes[n].0)}
             }
         }
-        Picker("حجم الخط",selection:Binding(get:{draft.fontSizes?[part] ?? 0},set:{size in
+        DeskChoice("حجم الخط", display: draft.fontSizes?[part].map { String($0) } ?? "تلقائي", selection:Binding(get:{draft.fontSizes?[part] ?? 0},set:{size in
             var values=draft.fontSizes ?? [:]; values[part]=size==0 ? nil:size;draft.fontSizes=values
         })) {
             Text("تلقائي").tag(0)
@@ -140,10 +140,10 @@ struct LetterForm:View {
         }
         Divider()
         Toggle("متن عريض",isOn:value(\.bodyBold,false)).toggleStyle(.switch)
-        Picker("تباعد الأسطر",selection:value(\.bodySpacing,"medium")){
+        DeskChoice("تباعد الأسطر", display: ["compact":"متقارب · ٠","wide":"واسع · ٨"][draft.bodySpacing ?? "medium"] ?? "متوسط · ٣", selection:value(\.bodySpacing,"medium")){
             Text("متقارب · ٠").tag("compact");Text("متوسط · ٣").tag("medium");Text("واسع · ٨").tag("wide")
         }
-        Picker("الكشيدة",selection:Binding(get:{draft.bodyKashida ?? "auto"},set:{v in
+        DeskChoice("الكشيدة", display: ["none":"ضبط","low":"صغيرة","medium":"متوسطة","high":"كبيرة"][draft.bodyKashida ?? "auto"] ?? "تلقائية", selection:Binding(get:{draft.bodyKashida ?? "auto"},set:{v in
             draft.bodyKashida=v=="auto" ? nil:v; draft.bodyAlignment="justified"
         })){
             Text("تلقائية").tag("auto");Text("ضبط").tag("none");Text("صغيرة").tag("low");Text("متوسطة").tag("medium");Text("كبيرة").tag("high")

@@ -5,6 +5,8 @@ struct PersonRequest:Identifiable,Sendable {
     let name,month:String
     let page:Desk
     let revision:LocalRevision?
+    var leave:[DeskLine] = []
+    var leaveOnly = false
 }
 
 struct PersonFile:Decodable,Sendable {
@@ -42,6 +44,19 @@ struct PersonFile:Decodable,Sendable {
         let incomplete,hasUnrecognizedMonths:Bool
     }
     struct Annual:Decodable,Sendable { let year:Int;let entity:String;let statement:Statement?;let error:String? }
+    struct Trust:Decodable,Sendable {
+        struct Payment:Decodable,Sendable {
+            let amount:Decimal
+            let bookNumber,bookDate,note:String
+        }
+        let month,rank,workplace,status,caseStatus,note,importedStatus:String
+        let importedPaymentDate:String?
+        let legacyPaid:Bool
+        let amount:Decimal
+        let paid,remaining:Decimal?
+        let payments:[Payment]
+    }
+    let trusts:[Trust]
     let name:String
     let matched,unknown:Bool
     let roster:Staff?

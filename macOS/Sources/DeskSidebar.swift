@@ -5,35 +5,34 @@ struct DeskSidebar:View {
     let selected:Desk
     let navigate:(Desk)->Void
     var openSettings:((SettingsShortcut)->Void)?
+    var findPerson:(()->Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var opaque
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
     @LocalState private var hovered:Desk?
     @FocusState private var focus:Desk?
     @Namespace private var highlight
 
     static func parent(_ desk:Desk)->Desk{
-        if Desk.deductionPages.contains(desk){return .deduction}
         if Desk.transferPages.contains(desk){return .transfers}
-        return desk
+        return desk.registerDestination
     }
     private func name(_ desk:Desk)->String{
         desk == .transfers ? "تحويلات مالية":desk.title
     }
-    private func tint(_ desk:Desk)->Color{
-        switch desk{
-        case .home:Color(red:0.16,green:0.44,blue:0.95)
-        case .deduction:Color(red:0.42,green:0.32,blue:0.89)
-        case .transfers:Color(red:0.00,green:0.55,blue:0.55)
-        case .bank:Color(red:0.09,green:0.53,blue:0.78)
-        case .archive:Color(red:0.94,green:0.51,blue:0.09)
-        case .accounts:Color(red:0.75,green:0.28,blue:0.56)
-        default:.accentColor
-        }
-    }
     var body:some View{
         VStack(spacing:0){
+            if let findPerson {
+                Button(action:findPerson){
+                    HStack(spacing:7){
+                        Image(systemName:"magnifyingglass").font(.system(size:14,weight:.medium))
+                        Text("بحث عن منتسب").lineLimit(1).minimumScaleFactor(0.8)
+                        Spacer(minLength:0)
+                        Text("⌘F").font(.caption.monospaced()).environment(\.layoutDirection,.leftToRight)
+                    }
+                    .foregroundStyle(DeskPalette.railText).padding(.horizontal,11).frame(height:34)
+                    .background { DeskGlass(shape: Capsule(style: .circular),color:.white,strength:0.09).environment(\.colorScheme,.dark) }.contentShape(Capsule())
+                }.buttonStyle(.plain).padding(.horizontal,12).padding(.top,12)
+                .help("البحث الشامل عن منتسب  ⌘F")
+            }
             ScrollView{
                 VStack(spacing:6){
                     ForEach(Self.sections){desk in
@@ -48,34 +47,28 @@ struct DeskSidebar:View {
                     if let openSettings {openSettings(item)} else {navigate(.settings)}
                 }
                 Spacer(minLength:0)
-                Text("محاسبي").font(.callout.weight(.semibold)).foregroundStyle(.secondary)
+                Text("محاسبي").font(.callout.weight(.semibold)).foregroundStyle(DeskPalette.railText)
             }.padding(.horizontal,15).padding(.vertical,11)
         }
         .frame(maxWidth:.infinity,maxHeight:.infinity)
-        .background{
-            if opaque{Color(nsColor:.windowBackgroundColor)}
-            else{
-                LinearGradient(colors:[tint(selected).opacity(scheme == .dark ? 0.12:0.065),.clear,.teal.opacity(0.045)],
-                               startPoint:.topLeading,endPoint:.bottomTrailing)
-            }
-        }
+        .background { DeskPalette.rail.ignoresSafeArea() }
         .animation(reduceMotion ? nil:.easeInOut(duration:0.2),value:selected)
         .navigationTitle("محاسبي")
     }
     private func row(_ desk:Desk)->some View{
         let chosen=selected==desk
         let over=hovered==desk
-        let color=tint(desk)
-        return Button{navigate(desk)}label:{
+        let color=DeskPalette.highlight
+        let shape=RoundedRectangle(cornerRadius:16,style:.continuous)
+        return Button{focus=desk; navigate(desk)}label:{
             HStack(spacing:11){
-                Image(systemName:desk.icon)
+                Image(systemName: desk.icon)
                     .font(.system(size:16,weight:.semibold)).symbolRenderingMode(.monochrome)
-                    .foregroundStyle(.white).frame(width:32,height:32)
-                    .background(color.gradient,in:RoundedRectangle(cornerRadius:9,style:.continuous))
+                    .foregroundStyle(chosen ? color : DeskPalette.railText).frame(width:32,height:32)
+                    .background(.white.opacity(chosen ? 0.13 : 0.06),in:RoundedRectangle(cornerRadius:9,style:.continuous))
                     .overlay(RoundedRectangle(cornerRadius:9).stroke(.white.opacity(0.21),lineWidth:0.7))
-                    .shadow(color:color.opacity(chosen ? 0.30:0.14),radius:3,y:2)
                     .scaleEffect(over && !reduceMotion ? 1.06:1)
-                Text(name(desk)).font(.system(size:14,weight:chosen ? .bold:.medium))
+                Text(name(desk)).foregroundStyle(chosen ? Color.white : DeskPalette.railText).font(.system(size:14,weight:chosen ? .bold:.medium))
                     .lineLimit(1).minimumScaleFactor(0.80)
                 Spacer(minLength:0)
                 if chosen{
@@ -85,16 +78,17 @@ struct DeskSidebar:View {
             .padding(.horizontal,10).frame(maxWidth:.infinity,minHeight:50)
             .background{
                 if chosen{
-                    RoundedRectangle(cornerRadius:13,style:.continuous)
-                        .fill(color.opacity(scheme == .dark ? 0.26:0.15))
-                        .overlay(RoundedRectangle(cornerRadius:13).stroke(color.opacity(contrast == .increased ? 0.85:0.26)))
+                    DeskGlass(shape: shape,
+                              color:color, strength:0.12)
+                        .environment(\.colorScheme,.dark)
                         .matchedGeometryEffect(id:"selected",in:highlight)
-                }else if over{
-                    RoundedRectangle(cornerRadius:13,style:.continuous).fill(Color.primary.opacity(0.065))
+                }else if over || focus == desk{
+                    shape.fill(Color.white.opacity(0.085))
                 }
             }.contentShape(Rectangle())
         }.buttonStyle(.plain)
-        .focused($focus,equals:desk)
+        .focusable().focusEffectDisabled().focused($focus,equals:desk)
+
         .onHover{inside in
             withAnimation(reduceMotion ? nil:.easeOut(duration:0.13)){
                 if inside{hovered=desk}else if hovered==desk{hovered=nil}
@@ -123,9 +117,9 @@ private struct SettingsGear:View {
             Image(systemName:"gearshape.fill").font(.system(size:19,weight:.medium))
                 .rotationEffect(.degrees(expanded && !reduceMotion ? 90:0))
                 .animation(reduceMotion ? nil:.easeInOut(duration:0.3),value:expanded)
-                .foregroundStyle(expanded ? Color.accentColor:Color.primary)
+                .foregroundStyle(expanded ? DeskPalette.highlight:DeskPalette.railText)
                 .frame(width:36,height:34)
-                .background(.quaternary,in:RoundedRectangle(cornerRadius:10,style:.continuous))
+                .background { DeskGlass(shape: Capsule(style: .circular),color:.white,strength:0.09).environment(\.colorScheme,.dark) }
                 .contentShape(Rectangle())
         }.buttonStyle(.plain)
         .help("الوصول السريع إلى الإعدادات").accessibilityLabel("الإعدادات")
@@ -157,7 +151,7 @@ struct SettingsActions:View {
                         Spacer()
                         Image(systemName:"chevron.forward").font(.caption.bold()).foregroundStyle(.secondary)
                     }.padding(.horizontal,9).frame(height:38)
-                    .background(hovered == item ? Color.accentColor.opacity(0.15):Color.clear,in:RoundedRectangle(cornerRadius:8))
+                    .background { if hovered == item { DeskGlass(shape: RoundedRectangle(cornerRadius:10), strength:0.14) } }
                     .contentShape(Rectangle())
                 }.buttonStyle(.plain)
                 .onHover {inside in
@@ -323,12 +317,12 @@ struct TransferControl:View {
         let fraction=progress.flatMap{$0.isFinite ? min(1,max(0,$0)):nil}
         let text=fraction.map{String(Int(($0*100).rounded(.down)))+"٪"} ?? ""
         return ZStack{
-            Circle().stroke(.secondary.opacity(0.24),lineWidth:3)
+            Circle().stroke((compact ? Color.secondary : DeskPalette.railText).opacity(0.24),lineWidth:3)
             if let fraction{
-                Circle().trim(from:0,to:fraction).stroke(Color.accentColor,style:StrokeStyle(lineWidth:3,lineCap:.round))
+                Circle().trim(from:0,to:fraction).stroke(compact ? DeskPalette.accent : DeskPalette.highlight,style:StrokeStyle(lineWidth:3,lineCap:.round))
                     .rotationEffect(.degrees(-90))
                     .animation(reduceMotion ? nil:.linear(duration:0.2),value:fraction)
-                Text(text).font(.system(size:10,weight:.bold,design:.rounded)).monospacedDigit()
+                Text(text).foregroundStyle(compact ? Color.primary : DeskPalette.railText).font(.system(size:10,weight:.bold,design:.rounded)).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.7).frame(width:27)
             }else{
                 ProgressView().progressViewStyle(.circular).controlSize(.small)

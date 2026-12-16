@@ -40,7 +40,7 @@ struct MonthWorkspace:View {
         VStack(alignment:.leading,spacing:14) {
             HStack(spacing:12) {
                 Image(systemName:"square.and.arrow.down").font(.title2).foregroundStyle(.white)
-                    .frame(width:40,height:40).background(Color.indigo.gradient,in:RoundedRectangle(cornerRadius:11))
+                    .frame(width:40,height:40).background(DeskPalette.action,in:RoundedRectangle(cornerRadius:11))
                 Text(review != nil ? "مراجعة التغييرات":taskTitle).font(.title2.bold())
                 Spacer()
                 if review==nil && work==nil {
@@ -78,7 +78,7 @@ struct MonthWorkspace:View {
                         if draft.operation == "remove" {
                             Button("تأكيد حذف الشهر",role:.destructive) { commit(review) }
                         } else {
-                            Button(draft.operation=="import" ? (files.count>1 ? "اعتماد الدفعة كاملة":"اعتماد الاستيراد"):"تأكيد وحفظ") { commit(review) }.buttonStyle(.borderedProminent)
+                            Button(draft.operation=="import" ? (files.count>1 ? "اعتماد الدفعة كاملة":"اعتماد الاستيراد"):"تأكيد وحفظ") { commit(review) }.deskButtons(primary:true)
                         }
                     } else {
                         Button(draft.operation=="import" ? (files.count>1 ? "مراجعة الدفعة":"مراجعة البيانات"):"معاينة التغييرات") { prepare() }.keyboardShortcut(.defaultAction).disabled(!canPreview)
@@ -118,7 +118,7 @@ struct MonthWorkspace:View {
                         importSource
                     }
                     if draft.operation == "remove" || draft.operation == "edit" {
-                        Picker("الشهر",selection:$existing) {
+                        DeskChoice("الشهر", display: existing.isEmpty ? "اختر الشهر" : existing, selection:$existing) {
                             if existing.isEmpty { Text("اختر الشهر").tag("") }
                             ForEach(periods,id:\.self) { Text($0).tag($0) }
                         }
@@ -126,11 +126,11 @@ struct MonthWorkspace:View {
                         else { Label("يشمل الحذف رواتب الشهر واستقطاعاته. تبقى المستندات والكشوف المستقلة وقد يبقى الشهر ظاهراً في الأرشيف.",systemImage:"exclamationmark.triangle").foregroundStyle(Color.reviewWarning) }
                     } else if draft.operation == "create" {
                         HStack {
-                            Picker("الشهر",selection:$number) {
+                            DeskChoice("الشهر", display: (1...12).contains(number) ? labels[number-1] : "اختر الشهر", selection:$number) {
                                 Text("اختر الشهر").tag(0)
                                 ForEach(1...12,id:\.self) { n in Text(labels[n-1]).tag(n) }
                             }
-                            Picker("السنة",selection:$year) {
+                            DeskChoice("السنة", selection:$year) {
                                 ForEach(1900...2200,id:\.self) { y in Text(String(y)).tag(y) }
                             }.frame(width:160)
                         }
@@ -142,9 +142,7 @@ struct MonthWorkspace:View {
         }
     }
     @ViewBuilder private var recordEditor:some View {
-        Picker("القسم",selection:$kind) {
-            ForEach(PayrollSnapshot.Kind.allCases,id:\.self) { Text($0.rawValue).tag($0) }
-        }.pickerStyle(.segmented)
+        LabeledContent("القسم") { DeskTabs("القسم", selection: $kind, options: PayrollSnapshot.Kind.allCases.map { ($0, $0.rawValue) }) }
         TextField("ابحث بالاسم أو الجهة أو رقم الإضبارة",text:$query)
         if draft.index < 0 {
             Text(matches.isEmpty ? "لا توجد سجلات مطابقة" : "اختر السجل المطلوب · يظهر أول ٥٠ تطابقاً").foregroundStyle(.secondary)
@@ -156,7 +154,7 @@ struct MonthWorkspace:View {
                             Text(row.name + " · " + row.rank + " · " + row.place)
                             Text(DeskLine.money(row.amount.map{MonthStats.decimal($0)})+" · "+row.note).foregroundStyle(.secondary)
                         }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
-                    }.buttonStyle(.bordered)
+                    }.deskButtons()
                 }
             }
         } else {
@@ -228,10 +226,10 @@ struct MonthWorkspace:View {
     @ViewBuilder private var importSource:some View {
         if files.isEmpty {
             VStack(spacing:14){
-                Image(systemName:"doc.on.doc").font(.system(size:34)).foregroundStyle(.indigo)
+                Image(systemName:"doc.on.doc").font(.system(size:34)).foregroundStyle(DeskPalette.violet)
                 Text("اختر ملفاً أو عدة ملفات معاً").font(.headline)
                 Text("الرواتب والاستقطاعات والملاك · Excel وCSV وAccess").foregroundStyle(.secondary)
-                Button("اختيار الملفات…"){choosing=true}.controlSize(.large).buttonStyle(.borderedProminent)
+                Button("اختيار الملفات…"){choosing=true}.controlSize(.large).deskButtons(primary:true)
             }.frame(maxWidth:.infinity).padding(.vertical,38).background(.quaternary,in:RoundedRectangle(cornerRadius:14))
         }else{
             let conflicts=duplicates
@@ -317,24 +315,24 @@ private struct ImportFileRow:View {
                 Text(item.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle).help(item.name)
                 Spacer()
                 if item.file?.info.kind=="both" {
-                    Picker("استيراد",selection:$item.part){
+                    DeskChoice("استيراد", display: item.part=="both" ? "الرواتب والاستقطاعات" : item.part=="salary" ? "الرواتب فقط" : "الاستقطاعات فقط", showTitle: false, selection:$item.part){
                         Text("الرواتب والاستقطاعات").tag("both")
                         Text("الرواتب فقط").tag("salary")
                         Text("الاستقطاعات فقط").tag("deduction")
                     }.labelsHidden().fixedSize()
                 }else if let file=item.file {
-                    Text(file.title).font(.callout.weight(.semibold)).foregroundStyle(.indigo)
+                    Text(file.title).font(.callout.weight(.semibold)).foregroundStyle(DeskPalette.violet)
                 }
                 Button(action:remove){Image(systemName:"xmark.circle").foregroundStyle(.secondary)}
                     .buttonStyle(.plain).help("استبعاد من الدفعة").accessibilityLabel("استبعاد "+item.name)
             }
             if let file=item.file,file.needsMonth {
                 HStack {
-                    Picker("الشهر",selection:$item.number) {
+                    DeskChoice("الشهر", display: (1...12).contains(item.number) ? MonthEngine.ImportFile.labels[item.number-1] : "اختر الشهر", selection:$item.number) {
                         Text("اختر الشهر").tag(0)
                         ForEach(1...12,id:\.self){n in Text(MonthEngine.ImportFile.labels[n-1]).tag(n)}
                     }
-                    Picker("السنة",selection:$item.year){
+                    DeskChoice("السنة", selection:$item.year){
                         ForEach(1900...2200,id:\.self){y in Text(String(y)).tag(y)}
                     }.frame(width:155)
                 }
@@ -345,7 +343,7 @@ private struct ImportFileRow:View {
                             Button("استعادة المقترح"){
                                 item.year=file.info.period/100
                                 item.number=file.info.period%100
-                            }.buttonStyle(.link)
+                            }.deskButtons().controlSize(.small)
                         }
                     }.font(.callout)
                 }else {

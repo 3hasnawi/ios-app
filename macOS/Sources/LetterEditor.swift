@@ -56,14 +56,14 @@ struct LetterCanvas:View {
     var body:some View {
         VStack(spacing:0){
             HStack(spacing:12) {
-                Image(systemName:"doc.richtext").font(.title2).foregroundStyle(.teal).frame(width:38,height:38).background(.teal.opacity(0.12),in:RoundedRectangle(cornerRadius:10))
+                Image(systemName:"doc.richtext").font(.title2).foregroundStyle(DeskPalette.teal).frame(width:38,height:38).background(DeskPalette.teal.opacity(0.12),in:RoundedRectangle(cornerRadius:10))
                 VStack(alignment:.leading,spacing:2) {
                     Text(draft.title.isEmpty ? "قالب الكتاب":draft.title).font(.headline).lineLimit(1)
                     Text((selection.kind=="custom" ? "كتاب مخصص":"قالب أساسي")+"  ·  "+month).font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button("إلغاء",action:cancel).keyboardShortcut(.cancelAction)
-                Button(action:save){Label(saving ? "جارٍ الحفظ":"حفظ القالب",systemImage:"checkmark")}.buttonStyle(.borderedProminent).keyboardShortcut("s").disabled(!canSave || saving)
+                Button(action:save){Label(saving ? "جارٍ الحفظ":"حفظ القالب",systemImage:"checkmark")}.deskButtons(primary:true).keyboardShortcut("s").disabled(!canSave || saving)
             }.controlSize(.large).padding(.horizontal,20).padding(.vertical,14)
             Divider()
             GeometryReader {space in
@@ -94,7 +94,7 @@ struct LetterCanvas:View {
                         if selection.kind != "custom" {
                             Text("معاينة للتنسيق فقط. تُملأ مبالغ التحويل وحقوله عند الإصدار.").font(.callout).foregroundStyle(.secondary)
                         }
-                    }.padding(18).frame(maxWidth:.infinity,maxHeight:.infinity).background(Color(nsColor:.underPageBackgroundColor))
+                    }.padding(18).frame(maxWidth:.infinity,maxHeight:.infinity).background(DeskPalette.paper)
                 }
             }
             Divider()
@@ -104,7 +104,7 @@ struct LetterCanvas:View {
                 if saving {ProgressView().controlSize(.small)}
                 else {Text("⌘ S   حفظ").environment(\.layoutDirection,.leftToRight)}
             }.font(.callout).foregroundStyle(.secondary).padding(.horizontal,18).padding(.vertical,10)
-        }.background(.regularMaterial).tint(.teal).disabled(saving)
+        }.background(.regularMaterial).tint(DeskPalette.teal).disabled(saving)
     }
 }
 

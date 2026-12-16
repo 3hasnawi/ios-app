@@ -10,7 +10,7 @@ struct TrustBalance:Decodable,Sendable {
         if remaining==0{return "مصروف بالكامل"}
         return paid==0 ? "غير مصروف":"مصروف جزئياً"
     }
-    var tint:Color {review>0 ? .orange:remaining==0 ? .green:paid>0 ? .indigo:.secondary}
+    var tint:Color {review>0 ? .orange:remaining==0 ? .green:paid>0 ? DeskPalette.violet:.secondary}
 }
 
 struct TrustPanel:View {
@@ -48,7 +48,7 @@ struct TrustPanel:View {
             if !search.isEmpty {
                 Button{search=""}label:{Image(systemName:"xmark.circle.fill")}.buttonStyle(.plain).accessibilityLabel("مسح البحث")
             }
-        }.padding(.horizontal,10).frame(minWidth:120).frame(height:30).background(.background,in:Capsule())
+        }.padding(.horizontal,10).frame(minWidth:120).frame(height:30).background { DeskGlass(shape: Capsule(style: .circular)) }
         .background(Button("بحث"){focused=true}.keyboardShortcut("f").hidden())
     }
     private var tools:some View {
@@ -56,7 +56,7 @@ struct TrustPanel:View {
             searchBar
             ForEach(page.fields,id:\.key){field in
                 if let options=field.options {
-                    Picker(field.title,selection:Binding(get:{filters[field.key] ?? field.value},set:{value in
+                    DeskChoice(field.title, showTitle: false, selection:Binding(get:{filters[field.key] ?? field.value},set:{value in
                         selection=[]
                         filters[field.key]=value
                         run(FinanceCommand("trust"),"")
@@ -84,7 +84,7 @@ struct TrustPanel:View {
     private func summary(_ rows:[Record])->some View {
         let review=rows.reduce(0){$0+$1.balance.review}
         return HStack(spacing:12){
-            Image(systemName:person==nil ? "lock.shield.fill":"calendar").foregroundStyle(.indigo)
+            Image(systemName:person==nil ? "lock.shield.fill":"calendar").foregroundStyle(DeskPalette.violet)
             Text("\(rows.count) "+(person==nil ? "منتسب":"شهر"))
             if review>0{
                 Text("\(review) للمراجعة").foregroundStyle(Color.reviewWarning)
@@ -94,7 +94,7 @@ struct TrustPanel:View {
             Text("المصروف "+money(rows.reduce(0){$0+$1.balance.paid})).foregroundStyle(.secondary)
             Divider().frame(height:17)
             Text("المتبقي المؤكد  "+money(rows.reduce(0){$0+$1.balance.remaining})+" د.ع").fontWeight(.semibold)
-        }.monospacedDigit().padding(12).background(Color.indigo.opacity(0.09),in:RoundedRectangle(cornerRadius:12))
+        }.monospacedDigit().padding(12).background(DeskPalette.violet.opacity(0.09),in:RoundedRectangle(cornerRadius:12))
     }
     private func commands(_ item:Record)->some View {
         ForEach(item.row.commands.indices,id:\.self){index in
@@ -148,7 +148,7 @@ struct TrustPanel:View {
             }else if picked.isEmpty {
                 Text("انقر مرتين على الاسم لتعديل كل أشهره").foregroundStyle(.secondary).font(.callout)
             }
-            if !picked.isEmpty{Button("إلغاء التحديد"){selection=[]}.buttonStyle(.link)}
+            if !picked.isEmpty{Button("إلغاء التحديد"){selection=[]}.deskButtons().controlSize(.small)}
             Spacer(minLength:0)
             Button{send(person==nil ? "trustSelected":"trustMonths",picked)}label:{
                 Label(picked.isEmpty ? "معاينة المحدد":"معاينة المحدد (\(picked.count))",systemImage:"eye")
@@ -156,7 +156,7 @@ struct TrustPanel:View {
             if person != nil{
                 Button("مراجعة الصرف · "+money(payable.reduce(0){$0+$1.balance.remaining})){
                     send("trustReview",payable)
-                }.buttonStyle(.borderedProminent).disabled(payable.isEmpty || payable.count != picked.count)
+                }.deskButtons(primary:true).disabled(payable.isEmpty || payable.count != picked.count)
                 .help("حدّد الأشهر ذات الرصيد المتبقي فقط")
             }else{
                 Button("معاينة النتائج"){send("trustSelected",rows)}.disabled(rows.isEmpty)
@@ -189,7 +189,7 @@ struct TrustPanel:View {
                     }primaryAction:{ids in
                         if ids.count==1,let item=rows.first(where:{ids.contains($0.id)}){run(item.open,"")}
                     }
-                    .listStyle(.inset).clipShape(RoundedRectangle(cornerRadius:13)).workspaceBounds()
+                    .listStyle(.inset).scrollContentBackground(.hidden).background(DeskPalette.card).clipShape(RoundedRectangle(cornerRadius:13)).workspaceBounds()
                     .overlay{if rows.isEmpty{ContentUnavailableView(page.fields.isEmpty ? "أضف قيداً أو استورد سجل الأمانات":"لا توجد نتائج مطابقة",systemImage:"tray")}}
                 if person != nil && rows.contains(where:{selection.contains($0.id) && $0.balance.remaining==0}){
                     Text("لصرف المتبقي اختر «تحديد المستحق». يمكن معاينة القيود المصروفة وقيود المراجعة فقط دون صرفها مجدداً.")
@@ -197,6 +197,6 @@ struct TrustPanel:View {
                 }
                 footer(rows)
             }
-        }.tint(.indigo).onChange(of:search){_,_ in selection=[]}
+        }.tint(DeskPalette.violet).onChange(of:search){_,_ in selection=[]}
     }
 }

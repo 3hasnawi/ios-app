@@ -113,7 +113,7 @@ import LocalAuthentication
             gate.titleVisibility = .hidden
             gate.isMovableByWindowBackground=true
             gate.level = .floating
-            gate.contentViewController=NSHostingController(rootView:UnlockPanel(lock:self).environment(\.layoutDirection,.rightToLeft))
+            gate.contentViewController=NSHostingController(rootView:UnlockPanel(lock:self).deskButtons().environment(\.layoutDirection,.rightToLeft))
             gate.center()
         }
         if !NSApp.isActive && boot != nil{NSApp.activate()}

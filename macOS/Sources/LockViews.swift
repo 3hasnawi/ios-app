@@ -5,7 +5,7 @@ private struct LockBadge:View {
     var body:some View{
         Image(systemName:symbol).font(.system(size:29,weight:.medium))
             .foregroundStyle(.white).frame(width:62,height:62)
-            .background(LinearGradient(colors:[.teal,Color(red:0.02,green:0.38,blue:0.55)],startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:17))
+            .background(DeskPalette.action,in:RoundedRectangle(cornerRadius:17))
     }
 }
 
@@ -34,13 +34,13 @@ struct UnlockPanel:View {
                         if lock.record?.touch==true && lock.biometricAvailable{
                             Button{pin="";Task{await lock.touchID();focus=true}}label:{Label("Touch ID",systemImage:"touchid")}
                         }
-                        Button("فتح التطبيق"){submit()}.buttonStyle(.borderedProminent).disabled(remaining>0 || pin.isEmpty)
+                        Button("فتح التطبيق"){submit()}.deskButtons(primary:true).disabled(remaining>0 || pin.isEmpty)
                     }.controlSize(.large).disabled(lock.busy)
                 }
             }
-            Button("إنهاء محاسبي"){NSApp.terminate(nil)}.buttonStyle(.link).foregroundStyle(.secondary)
+            Button("إنهاء محاسبي"){NSApp.terminate(nil)}.deskButtons().controlSize(.small).foregroundStyle(.secondary)
         }.padding(22).frame(width:408,height:340)
-        .background(Color(nsColor:.windowBackgroundColor))
+        .background(DeskPalette.paper)
         .preferredColorScheme(theme==1 ? .light:theme==2 ? .dark:nil)
         .onAppear{focus=true}
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.didResignActiveNotification)){_ in pin=""}
@@ -58,7 +58,7 @@ struct SecuritySection:View {
     var body:some View{
         Section {
             HStack(spacing:12){
-                Image(systemName:lock.record==nil ? "lock.open":"lock.shield.fill").font(.title2).foregroundStyle(.teal)
+                Image(systemName:lock.record==nil ? "lock.open":"lock.shield.fill").font(.title2).foregroundStyle(DeskPalette.teal)
                 VStack(alignment:.leading,spacing:4){
                     Text(lock.record==nil ? "قفل التطبيق غير مفعّل":"قفل التطبيق مفعّل").font(.headline)
                     Text(lock.record==nil ? "احمِ فتح محاسبي برمز من ٤ أرقام.":"يلزم الرمز عند بدء التشغيل ويمكنك القفل يدوياً باستخدام ⌘L.").foregroundStyle(.secondary)
@@ -113,7 +113,7 @@ private struct LockEditor:View {
                 }
                 GridRow{
                     Text("عند مغادرة التطبيق")
-                    Picker("مدة القفل",selection:$delay){ForEach(LockDelay.allCases,id:\.self){v in Text(v.label).tag(v)}}.labelsHidden()
+                    DeskChoice("مدة القفل", display: delay.label, showTitle: false, selection:$delay){ForEach(LockDelay.allCases,id:\.self){v in Text(v.label).tag(v)}}.labelsHidden()
                 }
                 GridRow{
                     Text("البصمة")
@@ -128,7 +128,7 @@ private struct LockEditor:View {
                 if lock.record != nil{Button("تعطيل القفل…",role:.destructive){disable=true}}
                 Spacer()
                 Button("إلغاء"){dismiss()}.keyboardShortcut(.cancelAction)
-                Button("حفظ"){save(false)}.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+                Button("حفظ"){save(false)}.keyboardShortcut(.defaultAction).deskButtons(primary:true)
             }
         }.padding(22).frame(width:460).disabled(lock.busy).interactiveDismissDisabled(lock.busy)
         .confirmationDialog("تعطيل قفل التطبيق على هذا الماك؟",isPresented:$disable,titleVisibility:.visible){

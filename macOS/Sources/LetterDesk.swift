@@ -30,16 +30,13 @@ struct LetterDesk:View {
     var body:some View {
         VStack(alignment:.leading,spacing:14){
             HStack(spacing:12){
-                Picker("مكتبة الكتب",selection:$builtins){
-                    Text("كتبي المخصصة").tag(false)
-                    Text("القوالب الأساسية").tag(true)
-                }.pickerStyle(.segmented).labelsHidden().frame(maxWidth:320)
+                DeskTabs("مكتبة الكتب", selection: $builtins, options: [(false,"كتبي المخصصة"), (true,"القوالب الأساسية")]).frame(maxWidth:320)
                 Spacer()
                 if busy || newPending || requested != nil {ProgressView().controlSize(.small)}
                 Button {
                     if let library,session != nil {create(library)}
                     else {newPending=true;if loadError != nil {retry+=1}}
-                }label:{Label("كتاب جديد",systemImage:"plus")}.buttonStyle(.borderedProminent).disabled(newPending || requested != nil)
+                }label:{Label("كتاب جديد",systemImage:"plus")}.deskButtons(primary:true).disabled(newPending || requested != nil)
             }
             if let library {
                 let custom=library.custom.filter{matches([$0.title,$0.recipient,$0.subject,$0.number,$0.body].joined(separator:" "))}
@@ -138,8 +135,8 @@ struct LetterDesk:View {
     private func summary<Actions:View>(_ label:String,_ recipient:String,_ subject:String,builtin:Bool,activate:@escaping()->Void,@ViewBuilder menu:@escaping()->Actions)->some View{
         VStack(alignment:.leading,spacing:10){
             HStack{
-                Image(systemName:builtin ? "building.columns":"doc.richtext").font(.title2).foregroundStyle(.teal)
-                    .frame(width:34,height:34).background(.teal.opacity(0.1),in:RoundedRectangle(cornerRadius:9))
+                Image(systemName:builtin ? "building.columns":"doc.richtext").font(.title2).foregroundStyle(DeskPalette.teal)
+                    .frame(width:34,height:34).background(DeskPalette.teal.opacity(0.1),in:RoundedRectangle(cornerRadius:9))
                 Text(label).font(.headline).lineLimit(2)
                 Spacer()
                 if !builtin {Menu{menu()}label:{Image(systemName:"ellipsis.circle")}.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("خيارات الكتاب")}

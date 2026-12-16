@@ -8,7 +8,14 @@ struct FinanceCommand:Decodable,Sendable {
 }
 struct FinancePage:Decodable,Sendable {
     struct Field:Decodable,Sendable {let key,title,value:String;let options:[String]?}
-    struct Row:Decodable,Sendable {let title,detail,value:String;let commands:[FinanceCommand];var amounts:[String]?=nil;var trust:TrustBalance?=nil}
+    struct LeaveFields:Decodable,Sendable {let rank,month,note:String;let year:Int}
+    struct Row:Decodable,Sendable {
+        let title,detail,value:String
+        let commands:[FinanceCommand]
+        var amounts:[String]?=nil
+        var trust:TrustBalance?=nil
+        var leave:LeaveFields?=nil
+    }
     let title,info,file,marker:String
     var letterKind:String?=nil
     var letterId:UUID?=nil

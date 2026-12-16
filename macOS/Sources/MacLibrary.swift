@@ -30,7 +30,48 @@ private extension Dictionary where Key == String, Value == Any {
     func obj(_ key:String) -> Object { self[key] as? Object ?? [:] }
 }
 
+struct PersonLookup: Codable, Hashable, Sendable {
+    enum Field: String, Codable, Sendable { case job, mother, iban }
+    let field: Field
+    let key: String
+
+    static func column(_ title:String) -> Field? {
+        switch ArabicText.matchKey(title).replacingOccurrences(of:"_",with:"") {
+        case "الرقمالوظيفي","رقموظيفي","رقمالموظف","رقمالوظيفي","employeeid","employeenumber": .job
+        case "اسمالام","اسمالامالكامل","اسمالامالثلاثي","mother","mothername": .mother
+        case "iban","الايبان","ايبان","رقمالايبان","رقمايبان": .iban
+        default: nil
+        }
+    }
+    static func normalize(_ text:String) -> String {
+        ArabicText.matchKey(ArabicText.latinDigits(text)).filter { $0.isLetter || $0.isNumber }
+    }
+    init?(_ field:Field, _ text:String) {
+        guard text.utf8.count <= 1024 else {return nil}
+        let value=Self.normalize(text)
+        guard !value.isEmpty, value.contains(where:{$0 != "0"}),
+              field == .mother ? value.contains(where:{$0.isLetter}) : value.contains(where:{$0.isNumber}) else {return nil}
+        self.field=field
+        key=value
+    }
+}
+
 struct MacLibrary: Sendable {
+    var personLookups=[String:Set<PersonLookup>]()
+    private var lookupColumns=[String:PersonLookup.Field]()
+    private var skippedColumns=Set<String>()
+
+    private mutating func indexPerson(_ name:String,_ title:String,_ text:String) {
+        guard !text.isEmpty,!skippedColumns.contains(title) else {return}
+        let cacheable=title.utf8.count<512 && lookupColumns.count+skippedColumns.count<4096
+        guard let field=lookupColumns[title] ?? PersonLookup.column(title) else {
+            if cacheable {skippedColumns.insert(title)}
+            return
+        }
+        if cacheable {lookupColumns[title]=field}
+        if let item=PersonLookup(field,text) {personLookups[name,default:[]].insert(item)}
+    }
+
     var pages: [Desk:[String:[DeskLine]]] = [:]
     var periods: Set<String> = []
     var warnings: Set<String> = []
@@ -155,7 +196,9 @@ struct MacLibrary: Sendable {
         var fields = [String:Decimal]()
         let decoder = JSONDecoder()
         if let raw = r.rawColumns, let values = try? decoder.decode([String:[String]].self,from:raw) {
-            for (title,text) in zip(values["headers"] ?? [],values["values"] ?? []) where mappedTitle(title) != nil {
+            for (title,text) in zip(values["headers"] ?? [],values["values"] ?? []) {
+                indexPerson(r.name,title,text)
+                guard mappedTitle(title) != nil else {continue}
                 if text.isEmpty || text == "0" { fields[title] = 0 }
                 else if let v = Decimal(string:text,locale:AppSettings.locale), text.allSatisfy({ $0.isASCII && $0.isNumber }) { fields[title] = v }
                 else if let v = ArabicText.number(from:text) { fields[title] = MonthStats.decimal(v) }
@@ -165,7 +208,9 @@ struct MacLibrary: Sendable {
             for (title,n) in items where fields[title] == nil && mappedTitle(title) != nil { fields[title] = n }
         }
         if let data = r.details, let details = try? decoder.decode([String:String].self,from:data) {
-            for (title,text) in details where fields[title] == nil && mappedTitle(title) != nil {
+            for (title,text) in details {
+                indexPerson(r.name,title,text)
+                guard fields[title] == nil && mappedTitle(title) != nil else {continue}
                 if let v = ArabicText.number(from:text) { fields[title] = MonthStats.decimal(v) }
             }
         }
@@ -248,7 +293,15 @@ struct MacLibrary: Sendable {
                             add(.accounts,"",DeskLine(r.s("entity"),r.s("branch"),r.s("swift"),text:r.s("iban"),note:r.s("localAccount")))
                         } else if path == "staff.jsonl" {
                             guard ["name","mother","stat","unified","rank","status","workplace","details"].allSatisfy({r[$0] is String}),
-                                  Data(base64Encoded:r.s("details")) != nil else { throw BackupError.notBackup }
+                                  let details=Data(base64Encoded:r.s("details")) else { throw BackupError.notBackup }
+                            indexPerson(r.s("name"),"اسم الأم",r.s("mother"))
+                            if let sections=try? json(details) as? [Object] {
+                                for section in sections {
+                                    for field in section.objects("fields") {
+                                        indexPerson(r.s("name"),field.s("label"),field.s("value"))
+                                    }
+                                }
+                            }
                             add(.people,"",DeskLine(r.s("name"),r.s("rank"),r.s("workplace"),text:r.s("status"),note:[r.s("stat"),r.s("unified")].joined(separator:" · ")))
                         } else if let bytes = Data(base64Encoded:r.s("contents")), let batch = try json(bytes) as? Object {
                             for line in batch.objects("rows") {

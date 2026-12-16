@@ -34,6 +34,15 @@ def call(op, reject=False, **fields):
             return (root / "out.xlsx").read_bytes()
         return page
 
+def profile(name):
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        (root / "base.zip").write_bytes(backup)
+        (root / "request.json").write_text(json.dumps(dict(operation="profile", name=name)))
+        subprocess.run([engine, root], check=True, capture_output=True)
+        assert (root / "base.zip").read_bytes() == backup
+        return json.loads((root / "result.json").read_text())["trusts"]
+
 for i in range(1, 5):
     call("trustCreate", year="2026", number=str(i), name="منتسب تجريبي", amount=str(i*1000))
 call("trustCreate", year="2026", number="1", name="اسم آخر", amount="900")
@@ -46,6 +55,10 @@ rows = months()
 assert [r["trust"]["amount"] for r in rows] == [4000,3000,2000,1000]
 ids = [r["commands"][0]["id"] for r in rows]
 call("trustSave", id=ids[0], amount="4200", payment="500", note="تعديل تجريبي")
+entries = profile("مُنتسب تجريبي")
+assert [r["amount"] for r in entries] == [4200, 3000, 2000, 1000]
+assert entries[0]["remaining"] == 3700 and entries[0]["payments"][0]["amount"] == 500
+assert entries[0]["note"] == "تعديل تجريبي"
 call("trustSave", id=ids[0], amount="400", reject=True)
 def pay(keys, expected):
     review = call("trustReview", id=person, key=json.dumps(keys))
@@ -74,5 +87,6 @@ call("trustReview", id=person, key=json.dumps([ids[1], "unknown"]), reject=True)
 pay(ids[1::2], {ids[1]:3000, ids[3]:1000})
 assert call("trust", status="غير مصروف")["rows"][0]["trust"]["amount"] == 900
 call("trustDelete", id=ids[0])
+assert [r["remaining"] for r in profile("منتسب تجريبي")] == [0, 0, 0]
 assert len(months()) == 3 and sum(r["trust"]["paid"] for r in months()) == 6000
 print("PASS filtered reports, edits, selected and full settlement, duplicate prevention, isolated deletion")

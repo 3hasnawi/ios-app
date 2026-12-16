@@ -101,7 +101,7 @@ struct ContractDesk:View {
         busy=false
     }
     @ViewBuilder private func periodPicker(_ r:ContractMonth)->some View {
-        Picker("السنة",selection:Binding(get:{r.key/100},set:{selected=r.label($0,r.key%100)})){
+        DeskChoice("السنة", showTitle: false, selection:Binding(get:{r.key/100},set:{selected=r.label($0,r.key%100)})){
             ForEach(r.years,id:\.self){Text(String($0)).tag($0)}
         }.labelsHidden().frame(width:90).accessibilityLabel("سنة العقود")
         Button {showMonths.toggle()} label:{
@@ -119,12 +119,12 @@ struct ContractDesk:View {
                             selected=r.label(r.key/100,n)
                         } label:{
                             HStack{
-                                RoundedRectangle(cornerRadius:2).fill(active ? Color.teal:Color.clear).frame(width:3,height:20)
+                                RoundedRectangle(cornerRadius:2).fill(active ? DeskPalette.teal:Color.clear).frame(width:3,height:20)
                                 Text(ContractMonth.labels[n-1])
                                 Spacer()
                                 Label(title,systemImage:["circle","circle.dashed","circle.lefthalf.filled","checkmark.circle.fill"][status])
                                     .font(.callout).foregroundStyle(status==3 ? Color.green:status==2 ? .reviewWarning:.secondary)
-                            }.padding(6).background(.teal.opacity(active ? 0.14:0),in:RoundedRectangle(cornerRadius:7)).contentShape(Rectangle())
+                            }.padding(6).background { if active { DeskGlass(shape: RoundedRectangle(cornerRadius:9), color:DeskPalette.teal, strength:0.14) } }.contentShape(Rectangle())
                         }.buttonStyle(.plain)
                     }
                 }.padding(8)
@@ -144,7 +144,7 @@ struct ContractDesk:View {
         VStack(alignment:.leading,spacing:4){
             Text(title).font(.callout).foregroundStyle(.secondary)
             Text(style.display(value)).font(.title3.weight(.semibold)).monospacedDigit().foregroundStyle(color).lineLimit(1).minimumScaleFactor(0.65).textSelection(.enabled)
-        }.frame(maxWidth:.infinity,alignment:.leading).padding(10).background(.teal.opacity(0.085),in:RoundedRectangle(cornerRadius:10))
+        }.frame(maxWidth:.infinity,alignment:.leading).padding(10).background(DeskPalette.teal.opacity(0.085),in:RoundedRectangle(cornerRadius:10))
     }
     private func actions(_ r:ContractMonth)->some View {
         let controls=HStack {
@@ -157,7 +157,7 @@ struct ContractDesk:View {
                 }.fixedSize()
             }
             if r.editable {
-                Button("تسوية الضمان"){edit=ContractEdit(action:"edit",title:"تسوية ضمان العقود")}.buttonStyle(.borderedProminent).tint(.teal)
+                Button("تسوية الضمان"){edit=ContractEdit(action:"edit",title:"تسوية ضمان العقود")}.deskButtons(primary:true).tint(DeskPalette.teal)
                 if !r.linked {
                     Button("اعتماد القائمة"){edit=ContractEdit(action:"approve",title:"اعتماد القائمة")}.disabled(!r.canApprove)
                 }
@@ -199,7 +199,7 @@ private struct ContractGrid:View {
                 }.frame(minWidth:g.size.width,alignment:.leading)
             }.frame(width:g.size.width,height:g.size.height).environment(\.layoutDirection,.rightToLeft)
             .overlay {if indices.isEmpty {Text(query.isEmpty ? "لا توجد أسماء لهذا الشهر":"لا توجد نتائج مطابقة").foregroundStyle(.secondary)}}
-        }.background(.background,in:RoundedRectangle(cornerRadius:10)).clipShape(RoundedRectangle(cornerRadius:10))
+        }.background(DeskPalette.card,in:RoundedRectangle(cornerRadius:10)).clipShape(RoundedRectangle(cornerRadius:10))
     }
     // Six columns normally, plus adjustment and final amount after settlement.
     private func columnWidths(_ available:CGFloat)->[CGFloat] {

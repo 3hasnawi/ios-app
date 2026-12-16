@@ -31,7 +31,20 @@ public sealed partial class Store {
         var ids=pay.Select(Id).Concat(staff.Select(m=>Number(m.Unified))).Where(x=>x!="" && x!="0").Distinct().ToArray();
         var conflict=ids.Length>1 || staff.Count>1 || profile.Months.Any(m=>m.Ambiguous);
         if(conflict)throw new InvalidDataException("توجد سجلات متشابهة بالاسم أو أرقام موحّدة متعارضة. أُوقف الجمع وإصدار القسيمة والكشف. راجع سجلات الرواتب والملاك أولاً.");
-        if(pay.Count+cuts.Count+staff.Count==0)throw new InvalidDataException("لم يُعثر على السجل في هذه النسخة.");
+        var manifest=ReadJson<JsonElement>(zip,"manifest.json");
+        var settings=ReadLedgerSettings(zip,manifest.GetProperty("version").GetInt32(),booksOnly:true);
+        var ledger=settings.TryGetValue(A.SalaryTrust.SettingsKey,out var wrapped)
+            ? A.SalaryTrust.Decode(PlistData.Unwrap(wrapped)) : A.SalaryTrust.Empty;
+        var trusts=ledger.Entries.Where(e=>A.PersonProfiles.Key(e.Name)==key)
+            .OrderByDescending(e=>e.Year).ThenByDescending(e=>e.Month)
+            .Select(e=>new {
+                month=A.SalaryTrust.MonthLabel(e.Year,e.Month), e.Rank, e.Workplace, e.Amount,
+                paid=e.ReviewPending ? (long?)null : A.SalaryTrust.Paid(e),
+                remaining=e.ReviewPending ? (long?)null : A.SalaryTrust.Remaining(e),
+                status=A.SalaryTrust.PaymentStatus(e), e.CaseStatus, e.Note, e.ImportedStatus,
+                e.ImportedPaymentDate, e.LegacyPaid, e.Payments
+            }).ToArray();
+        if(pay.Count+cuts.Count+staff.Count+trusts.Length==0)throw new InvalidDataException("لم يُعثر على السجل في هذه النسخة.");
         var member=staff.SingleOrDefault();
         var matched=member!=null && ids.Length==1 && Number(member.Unified)==ids[0] && pay.Count>0 && pay.All(x=>Id(x)==ids[0]);
         var roster=member==null?null:new {member.Name,member.Rank,member.Workplace,member.Stat,member.Unified,member.Mother,member.Status,sections=A.StaffRecords.Sections(member)};
@@ -53,6 +66,6 @@ public sealed partial class Store {
             comparisons.Add(new {after=a.Month,before=b.Month,lines=A.PersonProfiles.Changes(pair,a.Month)});
         }
         var history=profile.Months.SelectMany(m=>A.PersonProfiles.Payslip(m).EntityDeductions.Select(d=>new {m.Month,d.Title,d.Value,d.Note,d.Amount})).ToArray();
-        return new {profile.Name,matched,roster,salaries,comparisons,history,annual,unknown=cuts.Any(d=>A.MonthNames.SortKey(d.Month)==0)};
+        return new {profile.Name,matched,roster,salaries,comparisons,history,annual,trusts,unknown=cuts.Any(d=>A.MonthNames.SortKey(d.Month)==0)};
     }
 }

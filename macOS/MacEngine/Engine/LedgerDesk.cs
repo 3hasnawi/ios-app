@@ -38,9 +38,13 @@ static partial class MacLetters {
             var ledger=A.LeaveRegister.Read(s?.SettingsPlists.GetValueOrDefault(A.LeaveRegister.Key));
             var rows=ledger.Rows;
             page.Title="الإجازات المتراكمة";
-            void Display(A.LeavePayment r,bool edit){
-                Row(r.Name,string.Join(" · ",new[]{r.Rank,r.Month+" "+r.Year,r.Note}.Where(x=>x!="")),Money(r.Amount),
-                    edit?[new Cmd("تعديل","leaveEdit",r.Id),new Cmd("حذف","leaveDelete",r.Id,"","delete")]:[]);
+            void Display(A.LeavePayment r){
+                // Keep the print description intact. Copyable fields must preserve separators in notes.
+                page.Rows.Add(new {
+                    Title=r.Name, Detail=string.Join(" · ",new[]{r.Rank,r.Month+" "+r.Year,r.Note}.Where(x=>x!="")),
+                    Value=Money(r.Amount), Commands=Array.Empty<Cmd>(),
+                    Leave=new {r.Rank,r.Month,r.Year,r.Note}
+                });
             }
             if(op is "leaveImport" or "leaveAppend" or "leaveReplace"){
                 var incoming=A.LeaveRegister.Import(Input);
@@ -55,12 +59,12 @@ static partial class MacLetters {
                 page.Info=$"جديدة {added} · محفوظة {incoming.Count-added} · ستُزال عند الاستبدال {removed}";
                 if(added>0)Write("إضافة الدفعات الجديدة","leaveAppend");
                 Action("استبدال السجل بالكامل","leaveReplace","","","delete");
-                foreach(var r in incoming)Display(r,false);return page;
+                foreach(var r in incoming)Display(r);return page;
             }
             if(op=="leave"){
                 Action("إضافة دفعة","leaveEdit");Action("استيراد Excel","leaveImport","","","pick");
                 page.Info=rows.Count+" دفعة · المجموع "+Money(rows.Sum(r=>(decimal)r.Amount))+" دينار";
-                foreach(var r in rows.OrderByDescending(r=>r.Year))Display(r,true);
+                foreach(var r in rows.OrderByDescending(r=>r.Year))Display(r);
                 return page;
             }
             var previous=id==""?null:rows.Single(r=>r.Id==id);

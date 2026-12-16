@@ -61,7 +61,7 @@ struct ArchiveEditor:View {
                 Text(book==nil ? "إضافة كتاب":"تعديل الكتاب").font(.title2.bold())
                 Spacer()
                 Button("إلغاء"){if dirty{discard=true}else{dismiss()}}.keyboardShortcut(.cancelAction)
-                Button("حفظ الكتاب"){save()}.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                Button("حفظ الكتاب"){save()}.deskButtons(primary:true).keyboardShortcut(.defaultAction)
                     .disabled(sheets.isEmpty || title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || month.isEmpty || !dirty)
             }
             Divider()
@@ -74,7 +74,7 @@ struct ArchiveEditor:View {
                         TextField("الجهة",text:$entity)
                         Menu(""){ForEach(agencies,id:\.self){ item in Button(item){entity=item}}}.frame(width:26).disabled(agencies.isEmpty)
                     }
-                    Picker("الشهر",selection:$month){ForEach(validMonths,id:\.self){Text($0).tag($0)}}.labelsHidden()
+                    DeskChoice("الشهر", showTitle: false, selection:$month){ForEach(validMonths,id:\.self){Text($0).tag($0)}}.labelsHidden()
                     Divider()
                     Button{pick()}label:{Label("إضافة صور أو PDF",systemImage:"doc.badge.plus")}
                     Button{scanning=true}label:{Label("مسح ضوئي",systemImage:"scanner")}
@@ -123,7 +123,7 @@ struct ArchiveEditor:View {
                         VStack(spacing:2){
                             Image(nsImage:item.page.thumbnail(of:CGSize(width:72,height:80),for:.cropBox)).resizable().scaledToFit().frame(width:60,height:68)
                             Text("\(i+1)").font(.caption)
-                        }.padding(4).background(current==i ? Color.accentColor.opacity(0.25):Color.clear,in:RoundedRectangle(cornerRadius:7))
+                        }.padding(4).background(current==i ? DeskPalette.accent.opacity(0.25):Color.clear,in:RoundedRectangle(cornerRadius:7))
                         .id(item.id).onTapGesture{current=i}.draggable(item.id.uuidString)
                         .dropDestination(for:String.self){ids,_ in
                             guard let from=sheets.firstIndex(where:{$0.id.uuidString==ids.first}) else{return false}

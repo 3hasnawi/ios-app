@@ -47,16 +47,16 @@ struct CloudPanel:View {
                     Text(p.label).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button(count==0 ? "تنزيل" : count==p.size ? "تحقّق":"استئناف"){select(p)}.buttonStyle(.borderedProminent)
+                Button(count==0 ? "تنزيل" : count==p.size ? "تحقّق":"استئناف"){select(p)}.deskButtons(primary:true)
             }
             if count>0 {
-                ProgressView(value:Double(count),total:Double(p.size)).tint(.teal)
+                ProgressView(value:Double(count),total:Double(p.size)).tint(DeskPalette.teal)
                 HStack {
                     Text("\(count*100/p.size)٪ محفوظ  ·  المتبقي "+ByteCountFormatter.string(fromByteCount:p.size-count,countStyle:.file))
                     Spacer()
-                    Button("إزالة الجزء",role:.destructive){discard=p}.buttonStyle(.link)
+                    Button("إزالة الجزء",role:.destructive){discard=p}.deskButtons().controlSize(.small)
                 }.font(.callout)
             }
-        }.padding(14).background(.background,in:RoundedRectangle(cornerRadius:12))
+        }.padding(14).background(DeskPalette.card,in:RoundedRectangle(cornerRadius:12))
     }
 }

@@ -24,9 +24,7 @@ private struct ContractImportForm:View {
     var body:some View {
         VStack(alignment:.leading,spacing:16){
             Label("استيراد رواتب العقود",systemImage:"tablecells").font(.title2.bold())
-            Picker("السنة",selection:$year){
-                ForEach([2025,2024,2023],id:\.self){Text(String($0)).tag($0)}
-            }.pickerStyle(.segmented).onChange(of:year){input=nil;error=nil}
+            LabeledContent("السنة") { DeskTabs("السنة", selection: $year, options: [2025,2024,2023].map { ($0, String($0)) }) }.onChange(of:year){input=nil;error=nil}
             Text(year==2023 ? "ملف Excel بورقتي 11 و12.":"ملف Excel للسنة كاملة بأوراق من 1 إلى 12.")
             Text("الأعمدة المطلوبة هي الاسم والراتب الاسمي والتوقيفات. تُحفظ البيانات في أرشيف العقود المحلي.").foregroundStyle(.secondary)
             Button(input?.lastPathComponent ?? "اختيار ملف Excel…"){
@@ -121,7 +119,7 @@ struct ContractForm:View {
                 Button("إلغاء"){dismiss()}.keyboardShortcut(.cancelAction)
                 Spacer()
                 if busy {ProgressView().controlSize(.small)}
-                Button(submitTitle){save()}.buttonStyle(.borderedProminent)
+                Button(submitTitle){save()}.deskButtons(primary:true)
                     .disabled((action=="bank" && bank==nil) || (["allocate","person"].contains(action) && index==nil))
             }
         }.textFieldStyle(.roundedBorder).padding(22).frame(width:510)
@@ -155,7 +153,7 @@ struct ContractForm:View {
     @ViewBuilder private func fields(_ r:ContractMonth)->some View {
         Text("مجموع الأسماء  "+r.total+"    ·    المحوّل  "+r.actual).monospacedDigit()
         if edit.action=="edit" {
-            Picker("نوع التسوية",selection:$mode){
+            DeskChoice("نوع التسوية", display: ["general":"تسوية عامة للشهر","person":"تعديل مبلغ اسم","allocate":"توزيع الفرق على اسم"][mode] ?? (r.uses && !r.linked ? "مسح تعديلات الأسماء" : "إلغاء تسويات الشهر"), selection:$mode){
                 Text("تسوية عامة للشهر").tag("general")
                 Text("تعديل مبلغ اسم").tag("person")
                 if r.general != "0" {Text("توزيع الفرق على اسم").tag("allocate")}
@@ -196,13 +194,13 @@ struct ContractForm:View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .background(index==i ? Color.accentColor.opacity(0.2):Color.clear,in:RoundedRectangle(cornerRadius:6))
+                        .background { if index==i { DeskGlass(shape: RoundedRectangle(cornerRadius:9),strength:0.16) } }
                         .accessibilityAddTraits(index==i ? .isSelected:[])
                         .id(i)
                     }
                 }.padding(4)
             }
-            .frame(height:118).background(.background,in:RoundedRectangle(cornerRadius:8)).clipped()
+            .frame(height:118).background(DeskPalette.card,in:RoundedRectangle(cornerRadius:8)).clipped()
             .onMoveCommand { direction in
                 guard !matches.isEmpty,direction == .up || direction == .down else{return}
                 let current=index.flatMap{matches.firstIndex(of:$0)}

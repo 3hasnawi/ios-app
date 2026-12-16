@@ -64,8 +64,64 @@ struct MonthlyOverview:Decodable,Sendable {
     }
 }
 
+private struct HomeRankStrip:View {
+    let ranks:[MonthlyOverview.Rank]?
+    let eastern:Bool
+    let open:(String)->Void
+    private static let groups:[(title:String,icon:String,color:Color)]=[
+        ("ضباط","star.fill",DeskPalette.amber),
+        ("مفوضون","shield.lefthalf.filled",DeskPalette.blue),
+        ("مراتب","person.2.fill",DeskPalette.violet),
+        ("موظفون","briefcase.fill",DeskPalette.teal),
+        ("عقود","doc.text.fill",DeskPalette.rose)
+    ]
+    @State private var hovered:String?
+
+    private func count(_ value:Int)->String {
+        TableAppearance.display(value.formatted(.number.locale(Locale(identifier:"en_US"))),eastern:eastern)
+    }
+
+    var body:some View {
+        HStack(spacing:0) {
+            ForEach(Self.groups.indices,id:\.self){index in
+                let group=Self.groups[index]
+                let items=ranks?.filter{$0.category==group.title} ?? []
+                let amount=ranks == nil ? "…":count(items.reduce(0){$0+$1.count})
+                if index>0 {Divider().frame(height:30)}
+                Menu {
+                    ForEach(items,id:\.title){rank in
+                        Button(rank.title+"   "+count(rank.count)){open(rank.title)}
+                    }
+                } label:{
+                    HStack(spacing:4){
+                        Image(systemName:group.icon)
+                            .font(.system(size:14,weight:.medium)).foregroundStyle(group.color)
+                            .frame(width:27,height:27)
+                            .background(group.color.opacity(0.13),in:RoundedRectangle(cornerRadius:9))
+                        VStack(alignment:.leading,spacing:2){
+                            Text(group.title).font(.callout).foregroundStyle(.secondary)
+                            Text(amount).font(.system(size:16,weight:.semibold,design:.rounded)).monospacedDigit()
+                        }.lineLimit(1).minimumScaleFactor(0.72).layoutPriority(1)
+                        Spacer(minLength:0)
+                        Image(systemName:"chevron.down").font(.system(size:9,weight:.semibold)).foregroundStyle(.secondary)
+                    }.padding(.horizontal,5).frame(maxWidth:.infinity,minHeight:52)
+                        .background { DeskGlass(shape: RoundedRectangle(cornerRadius:12), color:group.color, strength:hovered==group.title ? 0.12:0.045) }
+                        .contentShape(Rectangle())
+                }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                    .disabled(items.isEmpty)
+                    .onHover{inside in
+                        if inside && !items.isEmpty {hovered=group.title}
+                        else if hovered==group.title {hovered=nil}
+                    }
+                    .accessibilityLabel(group.title).accessibilityValue(amount)
+            }
+        }.padding(4).background(DeskPalette.card,in:RoundedRectangle(cornerRadius:14))
+            .overlay(RoundedRectangle(cornerRadius:14).stroke(.quaternary))
+    }
+}
+
 struct HomeOverview:View {
-    let salary:MonthStats?,cuts:MonthStats?,agencyCount:Int
+    let salary:MonthStats?,cuts:MonthStats?
     let month:String,revision:LocalRevision?
     @Binding var cached:MonthlyOverview?
     let open:(Desk,String)->Void
@@ -86,32 +142,31 @@ struct HomeOverview:View {
                 }
                 Text(TableAppearance.display(value,eastern:eastern)).font(.system(size:24,weight:.semibold,design:.rounded))
                     .monospacedDigit().lineLimit(1).minimumScaleFactor(0.48)
-                Text(caption).font(.callout).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.75)
+                Text(TableAppearance.display(caption,eastern:eastern)).font(.callout).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.75)
             }.padding(12).frame(maxWidth:.infinity,alignment:.leading)
-                .background(tint.opacity(0.11),in:RoundedRectangle(cornerRadius:14))
+                .background { DeskGlass(shape: RoundedRectangle(cornerRadius:14),color:tint,strength:0.11) }
         }.buttonStyle(.plain)
     }
     var body:some View{
         VStack(alignment:.leading,spacing:12){
             HStack(spacing:10){
-                metric("صافي الرواتب",salary?.amount ?? "—","\(salary?.count ?? 0) منتسب · د.ع",.salary,.teal)
-                metric("إجمالي الاستقطاعات",cuts?.amount ?? "—","\(cuts?.count ?? 0) قيد · د.ع",.deduction,.orange)
-                metric("مجموع كشف البنك",data?.bank ?? (loading ? "…":"—"),"كشف الشهر · د.ع",.bank,.blue)
+                metric("صافي الرواتب",salary?.amount ?? "—","\(salary?.count ?? 0) منتسب · د.ع",.salary,DeskPalette.teal)
+                metric("إجمالي الاستقطاعات",cuts?.amount ?? "—","\(cuts?.count ?? 0) قيد · د.ع",.deduction,DeskPalette.amber)
+                metric("مجموع كشف البنك",data?.bank ?? (loading ? "…":"—"),"كشف الشهر · د.ع",.bank,DeskPalette.blue)
+            }
+            if loading || data?.ranks.isEmpty == false {
+                HomeRankStrip(ranks:data?.ranks,eastern:eastern){open(.salary,$0)}
+            }
+            if let salary,salary.missing>0 {
+                Label("صافي ناقص في \(salary.missing) قيد",systemImage:"exclamationmark.triangle").foregroundStyle(Color.reviewWarning)
+            }
+            if let cuts,cuts.missing>0 {
+                Label("مبلغ ناقص في \(cuts.missing) قيد",systemImage:"exclamationmark.triangle").foregroundStyle(Color.reviewWarning)
             }
             DailyColumns{
                 PinnedPanel{open($0,"")}
                 ReviewPanel(data:data,error:error,retry:{retry+=1},action:{review($0)})
             }
-            HStack{
-                Button{open(.agencies,"")}label:{Label("جهات التنفيذ  \(agencyCount)",systemImage:Desk.agencies.icon)}
-                if let salary,salary.missing>0{Text("صافي ناقص في \(salary.missing) قيد").foregroundStyle(Color.reviewWarning)}
-                if let cuts,cuts.missing>0{Text("مبلغ ناقص في \(cuts.missing) قيد").foregroundStyle(Color.reviewWarning)}
-                Spacer()
-                if let data,!data.ranks.isEmpty{
-                    Button{open(.salary,"")}label:{Label("المنتسبون  \(data.ranks.reduce(0){$0+$1.count})",systemImage:"person.2")}
-                }
-            }.buttonStyle(.link)
-            if let data,!data.ranks.isEmpty{rankStrip(data)}
         }
         .task(id:(revision?.id.uuidString ?? "demo")+month+String(retry)){
             guard data==nil else{return}
@@ -126,20 +181,6 @@ struct HomeOverview:View {
         .sheet(item:$selected){review in
             AgencyCases(review:review,revision:revision)
                 .environment(\.layoutDirection,.rightToLeft)
-        }
-    }
-    private func rankStrip(_ report:MonthlyOverview)->some View{
-        HStack(spacing:5){
-            ForEach(["ضباط","مفوضون","مراتب","موظفون","عقود"],id:\.self){category in
-                let ranks=report.ranks.filter{$0.category==category}
-                Menu{
-                    ForEach(ranks,id:\.title){rank in
-                        Button(rank.title+"   "+String(rank.count)){open(.salary,rank.title)}
-                    }
-                }label:{
-                    HStack{Text(category);Text("\(ranks.reduce(0){$0+$1.count})").bold().monospacedDigit()}
-                }.disabled(ranks.isEmpty).frame(maxWidth:.infinity)
-            }
         }
     }
     @ViewBuilder private func review(_ item:MonthlyOverview.Review)->some View{
@@ -184,21 +225,22 @@ private struct AgencyCases:View {
 extension Desk {
     var color: Color {
         switch self {
-        case .contracts,.funding,.bank,.tax,.zero: .teal
-        case .health,.audit,.refunds: .pink
-        case .deduction,.history,.individual,.agencies,.grouped,.trust: .indigo
-        case .food,.archive,.fund: .orange
-        case .custom,.leave,.csv,.variance: .purple
-        default: .blue
+        case .contracts,.funding,.bank,.tax,.zero,.leave: DeskPalette.teal
+        case .health,.audit,.refunds: DeskPalette.rose
+        case .deduction,.history,.individual,.agencies,.grouped,.trust: DeskPalette.violet
+        case .food,.archive,.fund: DeskPalette.amber
+        case .custom,.csv,.variance: DeskPalette.violet
+        default: DeskPalette.blue
         }
     }
 }
 enum HomePins {
-    static let options=Desk.reports + [.deferred,.refunds,.custom]
+    static let directoryItems=Desk.reports + [.deferred,.refunds,.custom,.salary,.people]
+    static let options=directoryItems + [.directory]
     static func decode(_ raw:String)->[Desk]{
         var seen=Set<Desk>()
         return raw.split(separator:",").compactMap{
-            guard let item=Desk(rawValue:String($0)),options.contains(item),seen.insert(item).inserted else{return nil}
+            guard let item=Desk(rawValue:String($0))?.registerDestination,options.contains(item),seen.insert(item).inserted else{return nil}
             return item
         }
     }
@@ -224,7 +266,7 @@ struct PinEditor:View{
                     HStack{
                         Text("المثبتة  \(draft.count)").font(.headline)
                         Spacer()
-                        Button("استعادة الافتراضي"){draft=Desk.defaults}.buttonStyle(.link)
+                        Button("استعادة الافتراضي"){draft=Desk.defaults}.deskButtons().controlSize(.small)
                     }.frame(height:28)
                     List{
                         ForEach(Array(draft.enumerated()),id:\.element){index,item in
@@ -246,13 +288,13 @@ struct PinEditor:View{
                         Button{if !draft.contains(item){draft.append(item)}}label:{
                             HStack{
                                 icon(item);Text(item.title);Spacer()
-                                Image(systemName:"plus.circle.fill").foregroundStyle(Color.accentColor)
+                                Image(systemName:"plus.circle.fill").foregroundStyle(DeskPalette.accent)
                             }.padding(.vertical,5).contentShape(Rectangle())
                         }.buttonStyle(.plain)
                     }.workspaceBounds().overlay{if available.isEmpty{Text("لا توجد كشوف إضافية").foregroundStyle(.secondary)}}
                 }.frame(maxWidth:.infinity)
-            }.listStyle(.inset)
-        }.padding(20).frame(width:680,height:430).background(Color(nsColor:.windowBackgroundColor))
+            }.listStyle(.inset).scrollContentBackground(.hidden).background(DeskPalette.card)
+        }.padding(20).frame(width:680,height:430).background(DeskPalette.paper)
     }
     private func icon(_ desk:Desk)->some View{
         Image(systemName:desk.icon).foregroundStyle(desk.color).frame(width:20)
@@ -275,7 +317,7 @@ private struct PinTile:View{
                     Image(systemName:"chevron.forward").font(.caption.bold()).foregroundStyle(.tertiary)
                 }
             }.padding(.horizontal,12).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading)
-                .background(desk.color.opacity(hovered ? 0.16:0.065),in:RoundedRectangle(cornerRadius:12))
+                .background { DeskGlass(shape: RoundedRectangle(cornerRadius:14), color:desk.color, strength:hovered ? 0.16:0.065) }
                 .overlay(RoundedRectangle(cornerRadius:12).stroke(desk.color.opacity(hovered ? 0.42:0.1)))
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).onHover{hovered=$0}
@@ -320,7 +362,7 @@ private struct PinnedPanel:View{
                 }
             }
             HStack{
-                Button("دليل الكشوف"){open(.directory)}.buttonStyle(.link)
+                Button("دليل الكشوف"){open(.directory)}.deskButtons().controlSize(.small)
                 Spacer()
                 if items.count>4{
                     let pages=(items.count+3)/4
@@ -330,7 +372,7 @@ private struct PinnedPanel:View{
                 }
             }.frame(height:22)
         }.padding(14).frame(maxWidth:.infinity,minHeight:339)
-        .background(.background,in:RoundedRectangle(cornerRadius:17))
+        .background(DeskPalette.card,in:RoundedRectangle(cornerRadius:17))
         .overlay(RoundedRectangle(cornerRadius:17).stroke(.quaternary))
         .onChange(of:raw){page=0}
         .sheet(isPresented:$editing){PinEditor(saved:$raw,draft:items).environment(\.layoutDirection,.rightToLeft)}
@@ -418,7 +460,7 @@ private struct ReviewPanel<Action:View>:View{
                 ProgressView("جارٍ فحص قيود الشهر…").frame(maxWidth:.infinity,maxHeight:.infinity)
             }
         }.padding(14).frame(maxWidth:.infinity,minHeight:339,alignment:.topLeading)
-        .background(.background,in:RoundedRectangle(cornerRadius:17))
+        .background(DeskPalette.card,in:RoundedRectangle(cornerRadius:17))
         .overlay(RoundedRectangle(cornerRadius:17).stroke(.quaternary))
         .onReceive(NotificationCenter.default.publisher(for:.NSProcessInfoPowerStateDidChange)){_ in
             lowPower=ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -438,7 +480,7 @@ private struct ReviewPanel<Action:View>:View{
         let item=rows.indices.contains(index) ? rows[index]:rows.first
         let desk:Desk=section=="salary" ? .salary:section=="agency" ? .agencies:.deduction
         let blocked=section=="agency" && report.blocked
-        let tint:Color=item?.priority==0 ? .red:item?.priority==1 || blocked ? .reviewWarning:item==nil ? .secondary:.blue
+        let tint:Color=item?.priority==0 ? .red:item?.priority==1 || blocked ? .reviewWarning:item==nil ? .secondary:DeskPalette.blue
         return VStack(alignment:.leading,spacing:6){
             HStack(spacing:6){
                 Image(systemName:desk.icon).foregroundStyle(desk.color)

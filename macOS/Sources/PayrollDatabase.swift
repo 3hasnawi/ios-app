@@ -121,6 +121,14 @@ enum PayrollDatabase {
                 }
             }
             let encoder = JSONEncoder()
+            try sql.run("CREATE TABLE person_lookup(name TEXT NOT NULL, payload BLOB NOT NULL)")
+            let lookup=try sql.statement("INSERT INTO person_lookup VALUES(?,?)")
+            for (name,items) in snapshot.extra.personLookups {
+                try Task.checkCancellation()
+                try lookup.put(1,name)
+                try lookup.put(2,encoder.encode(items))
+                try lookup.finish()
+            }
             let report = try sql.statement("INSERT INTO reports VALUES(?,?,?)")
             for (page,months) in snapshot.extra.pages {
                 for (month,entries) in months {
@@ -243,6 +251,13 @@ enum PayrollDatabase {
         } catch {try? sql.run("ROLLBACK");throw error}
     }
 
+    static func hasPersonLookup(_ url:URL)throws->Bool {
+        let sql=try SQL(url,create:false)
+        var found=false
+        try sql.read("SELECT 1 FROM sqlite_master WHERE type='table' AND name='person_lookup'"){_ in found=true}
+        return found
+    }
+
     static func version(_ url:URL)throws->Int32 {
         let sql=try SQL(url,create:false)
         var v:Int32=0
@@ -350,6 +365,35 @@ enum PayrollDatabase {
             }
             guard !term.isEmpty || scanned==expected.storedCount else{throw StoreProblem.damaged}
             return rows
+        }
+        result.fetchPersonLookups={
+            let source=try SQL(url,create:false)
+            let decoder=JSONDecoder()
+            var items=[String:Set<PersonLookup>]()
+            try source.read("SELECT name,payload FROM person_lookup"){row in
+                items[try row.text(0)]=try decoder.decode(Set<PersonLookup>.self,from:row.data(1))
+            }
+            return items
+        }
+        result.fetchPersonSeeds={
+            let source=try SQL(url,create:false)
+            sqlite3_progress_handler(source.db,2000,{_ in Task.isCancelled ? 1:0},nil)
+            var seeds=[PayrollSnapshot.PersonSeed]()
+            let decoder=JSONDecoder()
+            try source.read("SELECT page,payload FROM reports WHERE page IN ('people','trust','leave')") { row in
+                let page=try row.text(0)
+                let staff=page=="people"
+                let line=try decoder.decode(DeskLine.self,from:row.data(1))
+                if page=="leave" {
+                    seeds.append((.leave,line.first,line.second,"","",[line]))
+                } else {
+                    seeds.append((staff ? .people:.trust,line.first,staff ? line.second:"",staff ? line.third:"",staff ? line.last:"",[]))
+                }
+            }
+            try source.read("SELECT DISTINCT kind,name FROM records WHERE name<>''") { row in
+                seeds.append((sqlite3_column_int(row.handle,0)==0 ? .salary:.deduction,try row.text(1),"","","",[]))
+            }
+            return seeds
         }
         result.fetchContractPeriods={
             let source=try SQL(url,create:false)
@@ -648,7 +692,9 @@ struct PayrollStore: Sendable {
     private func load(_ revision:LocalRevision,history h:LocalHistory) throws -> LocalSession {
         let db = database(revision.id),zip = archive(revision.id)
         guard try Self.digest(zip) == revision.digest else { throw StoreProblem.damaged }
-        if (try? Self.digest(db)) == revision.databaseDigest {
+        // Older derived indexes lack the search fields. Reuse the verified archive
+        // and atomic rebuild below once, keeping the original ZIP unchanged.
+        if (try? Self.digest(db)) == revision.databaseDigest, try PayrollDatabase.hasPersonLookup(db) {
             try Task.checkCancellation()
             let version=try PayrollDatabase.version(db)
             if (1...3).contains(version) {

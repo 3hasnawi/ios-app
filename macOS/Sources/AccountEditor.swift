@@ -14,7 +14,7 @@ struct AccountBadge:View {
     let icon:String
     var body:some View {
         Image(systemName:icon).font(.system(size:20,weight:.medium)).foregroundStyle(.white)
-            .frame(width:42,height:42).background(Color.pink.gradient,in:RoundedRectangle(cornerRadius:12))
+            .frame(width:42,height:42).background(DeskPalette.action,in:RoundedRectangle(cornerRadius:12))
     }
 }
 
@@ -59,7 +59,7 @@ struct AccountEditor:View {
                 .environment(\.layoutDirection,latin ? .leftToRight:.rightToLeft)
                 .focused($focus,equals:key)
                 .padding(11).background(Color(nsColor:.controlBackgroundColor),in:RoundedRectangle(cornerRadius:9))
-                .overlay(RoundedRectangle(cornerRadius:9).stroke(focus==key ? Color.accentColor:Color.primary.opacity(0.12)))
+                .overlay(RoundedRectangle(cornerRadius:9).stroke(focus==key ? DeskPalette.accent:Color.primary.opacity(0.12)))
         }
     }
     var body:some View {
@@ -93,12 +93,12 @@ struct AccountEditor:View {
                 Button("إلغاء"){dismiss()}.keyboardShortcut(.cancelAction)
                 if let save {
                     Button(entity.isEmpty ? "إضافة الحساب":"حفظ التعديلات"){Task{await run(save)}}
-                        .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).disabled(!ready)
+                        .keyboardShortcut(.defaultAction).deskButtons(primary:true).disabled(!ready)
                 } else if !busy {
                     Button("إعادة المحاولة"){Task{await run(FinanceCommand("account",id:entity))}}
                 }
             }.controlSize(.large)
-        }.padding(24).frame(width:550).background(Color(nsColor:.windowBackgroundColor)).disabled(busy).interactiveDismissDisabled(busy)
+        }.padding(24).frame(width:550).background(DeskPalette.paper).disabled(busy).interactiveDismissDisabled(busy)
         .task{await run(FinanceCommand("account",id:entity))}
     }
 }

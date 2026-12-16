@@ -8,22 +8,18 @@ struct PersonWindow:View {
     @LocalState private var failure:String?
     var body:some View {
         VStack(spacing:12) {
-            HStack {
-                Image(systemName:"person.crop.circle.fill").font(.largeTitle).foregroundStyle(.teal)
-                VStack(alignment:.leading) {
-                    Text("ملف المنتسب").font(.caption).foregroundStyle(.secondary)
-                    Text(request.name).font(.title2.bold()).textSelection(.enabled)
-                }
-                Spacer()
-                Button("إغلاق") { dismiss() }.keyboardShortcut(.cancelAction)
-            }
+            PersonHeader(name:request.name,file:file){dismiss()}
             Divider()
-            if let file { PersonDetails(file:file,request:request,saved:saved) }
+            if request.leaveOnly {
+                ScrollView { PersonLeaveHistory(rows:request.leave) }
+            } else if let file { PersonDetails(file:file,request:request,saved:saved) }
             else if let failure { ContentUnavailableView("تعذّر عرض الملف",systemImage:"person.crop.circle.badge.exclamationmark",description:Text(failure)) }
             else { Spacer();ProgressView("جارٍ مطابقة السجلات…");Spacer() }
-        }.padding(20)
+        }.padding(20).environment(\.layoutDirection,.rightToLeft)
         .frame(width:min(880,(NSScreen.main?.visibleFrame.width ?? 940)*0.91),height:min(710,(NSScreen.main?.visibleFrame.height ?? 750)*0.83))
+        .background(DeskPalette.paper)
         .task {
+            guard !request.leaveOnly else { return }
             let req=request
             let task = Task.detached(priority:.userInitiated) { try PersonFile.load(req) }
             do { file = try await withTaskCancellationHandler { try await task.value } onCancel:{ task.cancel() } }
@@ -54,10 +50,15 @@ private struct PersonDetails:View {
         _index=State(initialValue:idx)
         _prior=State(initialValue:idx+1)
         let history = [.deduction,.history,.individual].contains(request.page)
-        _tab=State(initialValue:request.page == .people ? 1 : history ? 2 : 0)
+        _tab=State(initialValue:request.page == .leave ? 7 : request.page == .home ? 6 : request.page == .people ? 1 : history ? 2 : 0)
         let yr=file.annual.map(\.year).max() ?? 0
         _year=State(initialValue:yr)
         _entity=State(initialValue:file.annual.first{$0.year==yr}?.entity ?? "")
+    }
+    private var fileTabs: [(Int,String)] {
+        var items = [(6,"نظرة عامة"), (0,"الراتب"), (5,"أمانات الرواتب")]
+        if !request.leave.isEmpty { items.append((7,"الإجازات")) }
+        return items + [(1,"الملاك"), (2,"الاستقطاعات"), (3,"المقارنة"), (4,"الكشف السنوي")]
     }
     private var salary:PersonFile.Salary? { file.salaries.indices.contains(index) ? file.salaries[index] : nil }
     private var years:[Int] { Array(Set(file.annual.map(\.year))).sorted(by:>) }
@@ -65,22 +66,16 @@ private struct PersonDetails:View {
     private var statement:PersonFile.Annual? { file.annual.first{$0.year==year && $0.entity==entity} }
     var body:some View {
         VStack(alignment:.leading,spacing:12) {
-            Picker("قسم الملف",selection:$tab) {
-                Text("الراتب").tag(0)
-                Text("الملاك").tag(1)
-                Text("الاستقطاعات").tag(2)
-                Text("المقارنة").tag(3)
-                Text("الكشف السنوي").tag(4)
-            }.pickerStyle(.segmented).labelsHidden()
+            DeskTabs("قسم الملف", selection: $tab, options: fileTabs)
             if file.matched {
-                Label("تطابقت الرواتب والملاك بالرقم الموحّد. الاستقطاعات معروضة حسب الاسم.",systemImage:"checkmark.seal").foregroundStyle(.teal)
+                Label("تطابقت الرواتب والملاك بالرقم الموحّد. الاستقطاعات والأمانات حسب الاسم.",systemImage:"checkmark.seal").foregroundStyle(DeskPalette.teal)
             } else {
                 Label("نتائج حسب الاسم. لم تُثبت مطابقة الهوية بين السجلات. راجعها قبل المشاركة.",systemImage:"info.circle").foregroundStyle(.secondary)
             }
-            if tab==0 || tab==3 {
+            if tab==0 || tab==3 || tab==6 {
                 if let salary {
                     HStack {
-                        Picker("شهر الراتب",selection:$index) {
+                        DeskChoice("شهر الراتب", display: salary.month, selection:$index) {
                             ForEach(file.salaries.indices,id:\.self) { n in Text(file.salaries[n].month).tag(n) }
                         }.frame(maxWidth:270)
                         Spacer()
@@ -89,9 +84,9 @@ private struct PersonDetails:View {
                             if saved != nil,request.revision != nil{
                                 Button("مبلغ الإعادة"){refund=true}
                             }
-                            Button { ticket(salary) } label: { Label("معاينة القسيمة",systemImage:"doc.text.image") }.buttonStyle(.borderedProminent)
-                        } else if index+1<file.salaries.count {
-                            Picker("مقارنة مع",selection:$prior) {
+                            Button { ticket(salary) } label: { Label("معاينة القسيمة",systemImage:"doc.text.image") }.deskButtons(primary:true)
+                        } else if tab==3 && index+1<file.salaries.count {
+                            DeskChoice("مقارنة مع", display: file.salaries.indices.contains(prior) ? file.salaries[prior].month : "—", selection:$prior) {
                                 ForEach(file.salaries.indices.filter{$0>index},id:\.self) { n in Text(file.salaries[n].month).tag(n) }
                             }.frame(maxWidth:270)
                         }
@@ -101,6 +96,13 @@ private struct PersonDetails:View {
             ScrollView {
                 VStack(alignment:.leading,spacing:14) {
                     switch tab {
+                    case 7: PersonLeaveHistory(rows:request.leave)
+                    case 6:
+                        PersonOverview(file:file,salary:salary,tab:$tab)
+                        if !request.leave.isEmpty { PersonLeaveHistory(rows:request.leave) }
+                    case 5:
+                        if file.trusts.isEmpty {empty("لا توجد أمانات رواتب لهذا الاسم")}
+                        else {PersonTrustHistory(entries:file.trusts)}
                     case 0: if let salary { payroll(salary) } else { empty("لا توجد رواتب محفوظة لهذا الاسم") }
                     case 1: roster
                     case 2: history
@@ -129,42 +131,34 @@ private struct PersonDetails:View {
     private func empty(_ text:String)->some View {
         ContentUnavailableView(text,systemImage:"doc.text.magnifyingglass").frame(maxWidth:.infinity,minHeight:210)
     }
-    private func metric(_ title:String,_ value:String)->some View {
-        VStack(alignment:.leading,spacing:6) {
-            Text(title).foregroundStyle(.secondary)
-            Text(value).font(.title2.bold()).monospacedDigit().lineLimit(1).minimumScaleFactor(0.55)
-        }.frame(maxWidth:.infinity,alignment:.leading).padding(14).background(.teal.opacity(0.09),in:RoundedRectangle(cornerRadius:12))
+    @ViewBuilder private func metric(_ title:String,_ value:String)->some View {
+        if let value=ProfileDisplay.value(value) {
+            VStack(alignment:.leading,spacing:6) {
+                Text(title).foregroundStyle(.secondary)
+                Text(value).font(.title2.bold()).monospacedDigit().lineLimit(1).minimumScaleFactor(0.55)
+            }.frame(maxWidth:.infinity,alignment:.leading).padding(14).background(DeskPalette.teal.opacity(0.09),in:RoundedRectangle(cornerRadius:12))
+        }
     }
-    private func section(_ title:String,_ lines:[PersonFile.Item])->some View {
-        GroupBox {
+    @ViewBuilder private func section(_ title:String,_ lines:[PersonFile.Item])->some View {
+        let fields=lines.compactMap { PersonFile.Field.visible($0.title,$0.value) }
+        if !fields.isEmpty {
             VStack(alignment:.leading,spacing:9) {
-                if lines.isEmpty { Text("لا توجد تفاصيل مسجلة").foregroundStyle(.secondary) }
-                ForEach(lines.indices,id:\.self) { n in
-                    if lines[n].title=="IBAN"{
-                        LabeledContent("IBAN"){
-                            Text(lines[n].value).monospacedDigit().environment(\.layoutDirection,.leftToRight)
-                            Button{
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(lines[n].value,forType:.string)
-                            }label:{Image(systemName:"doc.on.doc")}.buttonStyle(.borderless).help("نسخ الآيبان").accessibilityLabel("نسخ الآيبان")
-                        }
-                    }else{LabeledContent(lines[n].title,value:lines[n].value)}
-                }
-            }.frame(maxWidth:.infinity,alignment:.leading).padding(6)
-        } label: { Text(title).font(.headline) }
+                Text(title).font(.headline)
+                PersonFieldGrid(fields:fields)
+            }.frame(maxWidth:.infinity,alignment:.leading)
+        }
     }
     @ViewBuilder private func payroll(_ salary:PersonFile.Salary)->some View {
         let slip=salary.slip
-        Text([salary.rank,salary.workplace].filter{!$0.isEmpty}.joined(separator:"  ·  ")).font(.headline)
+        let details=[salary.rank,salary.workplace].compactMap{ProfileDisplay.value($0)}.joined(separator:"  ·  ")
+        if !details.isEmpty {Text(details).font(.headline)}
         HStack {
             metric("صافي الراتب · د.ع.",DeskLine.money(slip.net))
             metric("الاستحقاق",slip.gross?.value ?? "—")
             metric("مجموع الاستقطاعات",slip.totalDeductions?.value ?? "—")
         }
-        HStack(alignment:.top) {
-            section("الراتب والمخصصات",slip.allowances)
-            section("استقطاعات الراتب",slip.deductions)
-        }
+        section("الراتب والمخصصات",slip.allowances)
+        section("استقطاعات الراتب",slip.deductions)
         let payment=["IBAN","طريقة الدفع","توطين المصرف"]
         section("المعلومات الوظيفية",slip.info.filter{!payment.contains($0.title)})
         section("بيانات الدفع",slip.info.filter{payment.contains($0.title)})
@@ -172,30 +166,25 @@ private struct PersonDetails:View {
         ForEach(file.salaries.indices,id:\.self) { n in
             let row=file.salaries[n]
             Button { index=n } label: {
-                HStack { Text(row.month);Text(row.rank).foregroundStyle(.secondary);Spacer();Text(DeskLine.money(row.slip.net)).monospacedDigit() }
-                    .padding(9).background(n==index ? Color.teal.opacity(0.13):Color.secondary.opacity(0.05),in:RoundedRectangle(cornerRadius:6))
+                HStack {
+                    Text(row.month)
+                    if let rank=ProfileDisplay.value(row.rank){Text(rank).foregroundStyle(.secondary)}
+                    Spacer()
+                    if let net=row.slip.net,net != 0 {Text(DeskLine.money(net)).monospacedDigit()}
+                }
+                    .padding(9).background { if n==index { DeskGlass(shape: RoundedRectangle(cornerRadius:10), color:DeskPalette.teal, strength:0.13) } }
             }.buttonStyle(.plain)
         }
     }
     @ViewBuilder private var roster:some View {
         if let member=file.roster {
-            ReportButton(title:"كشف الملاك",request:.init(kind:"staff",month:"",revision:request.revision,name:file.name))
-            Text(file.matched ? "المعلومات الشخصية والوظيفية" : "سجل الملاك بالاسم نفسه").font(.headline)
-            GroupBox {
-                VStack(spacing:9) {
-                    LabeledContent("الاسم",value:member.name)
-                    LabeledContent("اسم الأم",value:member.mother)
-                    LabeledContent("الرقم الإحصائي",value:member.stat)
-                    LabeledContent("الرقم الموحد",value:member.unified)
-                    LabeledContent("الرتبة",value:member.rank)
-                    LabeledContent("محل العمل",value:member.workplace)
-                    LabeledContent("الحالة الوظيفية",value:member.status)
-                }.padding(8)
+            HStack {
+                Label(file.matched ? "المعلومات الشخصية والوظيفية" : "سجل الملاك بالاسم نفسه",
+                      systemImage:"person.text.rectangle").font(.headline)
+                Spacer()
+                ReportButton(title:"كشف الملاك",request:.init(kind:"staff",month:"",revision:request.revision,name:file.name))
             }
-            ForEach(member.sections.indices,id:\.self) { n in
-                let part=member.sections[n]
-                section(part.title,part.fields.map{.init(title:$0.label,value:$0.value,note:"",amount:nil)})
-            }
+            RosterFields(member:member)
         } else { empty("لا يوجد سجل ملاك مطابق للاسم") }
     }
     private var history:some View {
@@ -210,9 +199,9 @@ private struct PersonDetails:View {
                     let row=entries[n]
                     HStack {
                         Text(row.month).frame(width:140,alignment:.leading)
-                        VStack(alignment:.leading) { Text(row.title).bold(); if !row.note.isEmpty { Text(row.note).foregroundStyle(.secondary) } }
+                        VStack(alignment:.leading) { Text(row.title).bold(); if let note=ProfileDisplay.value(row.note) { Text(note).foregroundStyle(.secondary) } }
                         Spacer()
-                        Text(row.value).monospacedDigit()
+                        if let value=ProfileDisplay.value(row.value){Text(value).monospacedDigit()}
                     }
                     Divider()
                 }
@@ -228,7 +217,7 @@ private struct PersonDetails:View {
                     ForEach(pair.lines.indices,id:\.self) { n in
                         let row=pair.lines[n]
                         Divider()
-                        GridRow { Text(row.title);Text(row.before);Text(row.after);Text(row.difference).foregroundStyle(.teal) }
+                        GridRow { Text(row.title);Text(row.before);Text(row.after);Text(row.difference).foregroundStyle(DeskPalette.teal) }
                     }
                 }.monospacedDigit()
             }
@@ -239,8 +228,8 @@ private struct PersonDetails:View {
         if years.isEmpty { empty("لا توجد قيود مؤرخة لإعداد الكشف") }
         else {
             HStack {
-                Picker("السنة",selection:$year) { ForEach(years,id:\.self) { Text(String($0)).tag($0) } }.frame(width:150)
-                Picker("الجهة",selection:$entity) { ForEach(agencies,id:\.self) { Text($0).tag($0) } }
+                DeskChoice("السنة", selection:$year) { ForEach(years,id:\.self) { Text(String($0)).tag($0) } }.frame(width:150)
+                DeskChoice("الجهة", selection:$entity) { ForEach(agencies,id:\.self) { Text($0).tag($0) } }
                 if statement?.statement != nil {
                     ReportButton(title:"كشف الاستقطاعات السنوي",request:.init(kind:"annual",month:"",revision:request.revision,name:file.name,compare:String(year),entity:entity)).id(String(year)+entity)
                 }
@@ -255,8 +244,10 @@ private struct PersonDetails:View {
                 if data.incomplete { Text("الشهر غير المتحقق لا يُحسب صفراً.").foregroundStyle(Color.reviewWarning) }
                 ForEach(data.rows.indices,id:\.self) { n in
                     let row=data.rows[n]
-                    LabeledContent(row.label,value:row.valueText).foregroundStyle(row.isUnavailable ? Color.secondary:.primary)
-                    Divider()
+                    if row.isUnavailable || ProfileDisplay.value(row.valueText) != nil {
+                        LabeledContent(row.label,value:row.valueText).foregroundStyle(row.isUnavailable ? Color.secondary:.primary)
+                        Divider()
+                    }
                 }
             }
         }
@@ -320,5 +311,31 @@ private struct RefundAmount:View{
                 focused=true
             }
         }catch{if !Task.isCancelled{failure=error.localizedDescription}}
+    }
+}
+
+private struct PersonLeaveHistory:View {
+    let rows:[DeskLine]
+    var body:some View {
+        VStack(alignment:.leading,spacing:10) {
+            HStack {
+                Label("الإجازات المتراكمة",systemImage:Desk.leave.icon).font(.headline)
+                Spacer()
+                Text(DeskLine.money(rows.reduce(Decimal.zero){$0+($1.value ?? 0)})+" د.ع").bold().monospacedDigit()
+            }
+            Text("مطابقة حسب الاسم").font(.caption).foregroundStyle(.secondary)
+            ForEach(Array(rows.sorted { PayrollSnapshot.period($0.third) > PayrollSnapshot.period($1.third) }.enumerated()),id:\.offset) { item in
+                let row=item.element
+                HStack {
+                    VStack(alignment:.leading,spacing:4) {
+                        Text(row.third).fontWeight(.medium)
+                        let detail=[row.second,row.note].compactMap(ProfileDisplay.value).joined(separator:" · ")
+                        if !detail.isEmpty { Text(detail).foregroundStyle(.secondary) }
+                    }
+                    Spacer()
+                    Text(row.last+" د.ع").monospacedDigit()
+                }.padding(12).background(.quaternary.opacity(0.5),in:RoundedRectangle(cornerRadius:10))
+            }
+        }.padding(6).textSelection(.enabled)
     }
 }

@@ -119,16 +119,16 @@ struct ArchiveDesk:View {
     var body:some View {
         VStack(spacing:8){
             HStack {
-                Button{adding=true}label:{Label("إضافة كتاب",systemImage:"plus")}.buttonStyle(.borderedProminent)
-                Picker("الشهر",selection:$period){Text("كل الأشهر").tag("");ForEach(periods,id:\.self){Text($0).tag($0)}}.labelsHidden().frame(maxWidth:165)
-                Picker("الجهة",selection:$agency){Text("كل الجهات").tag("");ForEach(agencies,id:\.self){Text($0).tag($0)}}.labelsHidden().frame(maxWidth:175)
+                Button{adding=true}label:{Label("إضافة كتاب",systemImage:"plus")}.deskButtons(primary:true)
+                DeskChoice("الشهر", display: period.isEmpty ? "كل الأشهر" : period, showTitle: false, selection:$period){Text("كل الأشهر").tag("");ForEach(periods,id:\.self){Text($0).tag($0)}}.labelsHidden().frame(maxWidth:165)
+                DeskChoice("الجهة", display: agency.isEmpty ? "كل الجهات" : agency, showTitle: false, selection:$agency){Text("كل الجهات").tag("");ForEach(agencies,id:\.self){Text($0).tag($0)}}.labelsHidden().frame(maxWidth:175)
                 Spacer()
                 Text(query.isEmpty ? "\(hits.count) من \(catalog.books.count)":"النتائج · \(hits.count)").monospacedDigit().foregroundStyle(.secondary)
             }
             HSplitView {
                 results.workspaceBounds().frame(minWidth:215,idealWidth:275,maxWidth:370)
                 preview.workspaceBounds().frame(minWidth:300,maxWidth:.infinity,maxHeight:.infinity)
-            }.workspaceBounds().background(.background,in:RoundedRectangle(cornerRadius:12)).clipShape(RoundedRectangle(cornerRadius:12))
+            }.workspaceBounds().background(DeskPalette.card,in:RoundedRectangle(cornerRadius:12)).clipShape(RoundedRectangle(cornerRadius:12))
             HStack {
                 if catalog.busy {
                     ProgressView(value:Double(catalog.done),total:Double(max(1,catalog.total))).frame(width:110)
@@ -167,7 +167,7 @@ struct ArchiveDesk:View {
                     Label("ص \(first+1)  ·  \(item.snippet ?? query)",systemImage:"text.magnifyingglass").lineLimit(2).font(.callout)
                 }
             }.padding(.vertical,style.rowInset).tag(item.id)
-        }.listStyle(.inset)
+        }.listStyle(.inset).scrollContentBackground(.hidden).background(DeskPalette.card)
         .overlay{if hits.isEmpty{Text(catalog.busy ? "جارٍ البحث…" : "لا توجد كتب مطابقة").foregroundStyle(.secondary)}}
     }
     @ViewBuilder private var preview:some View {
