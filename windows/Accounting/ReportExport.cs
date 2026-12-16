@@ -11,6 +11,11 @@ namespace SalaryDesktop.Core;
 public static class ReportTableStyle
 {
     public const float BorderWidth = 1;
+    // Same palette as the execution and contract tables in Core/Statements.cs.
+    public static readonly SKColor Rule = SKColor.Parse("#264B40"), Title = SKColor.Parse("#193C32"),
+        Border = SKColor.Parse("#4A6259"), Heading = SKColor.Parse("#E4EEE9"),
+        Alternate = SKColor.Parse("#F6F8F7"), Total = SKColor.Parse("#DFEAE4"),
+        Ink = SKColor.Parse("#182923"), HeadingInk = SKColor.Parse("#18382D"), TotalInk = SKColor.Parse("#173C2F");
 }
 
 public enum ReportColumnKind { Serial, Text, Amount }
@@ -20,6 +25,12 @@ public sealed record ReportColumn(string Title, double Width, ReportColumnKind K
 /// قيم الصفوف نصوص، وعمود المبلغ رقم في Amounts؛ ونص غير فارغ في خانة المبلغ (مثل «غير محتسب») يُعرض بدل الرقم ومبلغه صفر.
 public sealed record ReportSheet(string Header, string Title, IReadOnlyList<ReportColumn> Columns, IReadOnlyList<string[]> Rows, IReadOnlyList<decimal> Amounts, bool ShowTotal = true, bool ForcePortrait = false)
 {
+    public string? StatementDate { get; init; }
+    public int SummaryCount { get; init; }
+    public string[] SummaryTitles { get; init; } = [];
+    public bool IsDetailHeader(int row) => SummaryCount > 0 && row == SummaryCount;
+    public int SerialAt(int row) => SummaryCount > 0 && row > SummaryCount ? row - SummaryCount : row + 1;
+    public string Heading(int column, int firstRow = 0) => firstRow < SummaryCount ? SummaryTitles[column] : Columns[column].Title;
     public bool BoldDetailRows { get; init; }
     public bool FitMonthlyTrustRows { get; init; }
     public const string DefaultHeader = "قيادة شرطة محافظة الانبار";
@@ -43,6 +54,8 @@ public sealed record ReportSheet(string Header, string Title, IReadOnlyList<Repo
     public void Validate()
     {
         if (Columns.Count == 0 || Columns.Count > 40 || Rows.Count > 200_000) throw new InvalidDataException("الكشف فارغ أو أكبر من الحد المدعوم.");
+        if (SummaryCount > 0 && (SummaryCount >= Rows.Count - 1 || SummaryTitles.Length != Columns.Count))
+            throw new InvalidDataException("راجع صفوف الملخص وعناوين الكشف.");
         if (Rows.Any(r => r.Length != Columns.Count)) throw new InvalidDataException("صفوف الكشف لا تطابق أعمدته.");
         if (AmountColumn >= 0 ? Amounts.Count != Rows.Count : Amounts.Count != 0) throw new InvalidDataException("مبالغ الكشف لا تطابق صفوفه.");
         if (Columns.Count(c => c.Kind == ReportColumnKind.Amount) > 1) throw new InvalidDataException("الكشف يدعم عمود مبلغ واحداً.");
@@ -105,7 +118,7 @@ public static class XlsxReport
         $"<c r=\"{reference}\" s=\"{style}\" t=\"inlineStr\"><is><t xml:space=\"preserve\">{Esc(text)}</t></is></c>";
     internal static string Number(decimal value) => value.ToString(value == decimal.Truncate(value) ? "0" : "0.############", CultureInfo.InvariantCulture);
 
-    public static byte[] Generate(ReportSheet sheet) => Package([("الكشف", Worksheet(sheet))], Styles, "$1:$3");
+    public static byte[] Generate(ReportSheet sheet) => Package([("الكشف", Worksheet(sheet))], sheet.SummaryCount > 0 ? RefundStyles : Styles, sheet.SummaryCount > 0 ? "$1:$2" : "$1:$3");
     public static byte[] Generate(IReadOnlyList<(string Name, ReportSheet Sheet)> sheets) => Package(sheets.Select(s => (s.Name, Worksheet(s.Sheet))).ToArray(), Styles, "$1:$3");
 
     internal static string Worksheet(ReportSheet sheet)
@@ -114,14 +127,15 @@ public static class XlsxReport
         var last = Letter(sheet.Columns.Count - 1);
         var rows = new StringBuilder();
         rows.Append("<row r=\"1\" ht=\"24\" customHeight=\"1\">").Append(Text("A1", sheet.Header, 1)).Append("</row>");
-        rows.Append("<row r=\"2\" ht=\"30\" customHeight=\"1\">").Append(Text("A2", sheet.Title, 2));
+        rows.Append("<row r=\"2\" ht=\"30\" customHeight=\"1\">").Append(Text("A2", sheet.StatementDate == null ? sheet.Title : sheet.Title + "   ·   " + sheet.StatementDate, 2));
         for (int c = 1; c < sheet.Columns.Count; c++) rows.Append($"<c r=\"{Letter(c)}2\" s=\"2\"/>");
         rows.Append("</row><row r=\"3\" ht=\"22\" customHeight=\"1\">");
-        for (int c = 0; c < sheet.Columns.Count; c++) rows.Append(Text($"{Letter(c)}3", sheet.Columns[c].Title, 3));
+        for (int c = 0; c < sheet.Columns.Count; c++) rows.Append(Text($"{Letter(c)}3", sheet.Heading(c), 3));
         rows.Append("</row>");
         for (int i = 0; i < sheet.Rows.Count; i++)
         {
-            var r = i + 4;
+            // نترك صفاً فارغاً خارج حدود الجدولين.
+            var r = i + 4 + (sheet.SummaryCount > 0 && i >= sheet.SummaryCount ? 1 : 0);
             // في كشف الجهة العمودي تلتف الأسماء والإضبارات الطويلة داخل خلايا Excel.
             var lines = sheet.ForcePortrait ? sheet.Columns.Select((column, c) => column.Kind == ReportColumnKind.Text
                 ? Math.Max(1, (int)Math.Ceiling(sheet.Rows[i][c].Length / Math.Max(1d, column.Width - 3))) : 1).Max() : 1;
@@ -130,16 +144,17 @@ public static class XlsxReport
             for (int c = 0; c < sheet.Columns.Count; c++)
             {
                 var reference = $"{Letter(c)}{r}";
+                if (sheet.IsDetailHeader(i)) { rows.Append(Text(reference, sheet.Columns[c].Title, 3)); continue; }
                 rows.Append(sheet.Columns[c].Kind switch
                 {
-                    ReportColumnKind.Serial => $"<c r=\"{reference}\" s=\"5\"><v>{i + 1}</v></c>",
+                    ReportColumnKind.Serial => $"<c r=\"{reference}\" s=\"5\"><v>{sheet.SerialAt(i)}</v></c>",
                     ReportColumnKind.Amount => sheet.Rows[i][c].Length > 0 ? Text(reference, sheet.Rows[i][c], 4) : $"<c r=\"{reference}\" s=\"6\"><v>{Number(sheet.Amounts[i])}</v></c>",
                     _ => Text(reference, sheet.Rows[i][c], sheet.BoldDetailRows ? 11 : sheet.ForcePortrait ? (ReportPdf.IsNameColumn(sheet.Columns[c]) ? 11 : 10) : 4)
                 });
             }
             rows.Append("</row>");
         }
-        var totalRow = sheet.Rows.Count + 4; var amount = sheet.AmountColumn;
+        var totalRow = sheet.Rows.Count + 4 + (sheet.SummaryCount > 0 ? 1 : 0); var amount = sheet.AmountColumn;
         var merges = new List<string> { $"A1:{last}1", $"A2:{last}2" };
         if (sheet.HasTotal)
         {
@@ -150,7 +165,8 @@ public static class XlsxReport
                 if (c == 0) rows.Append(Text(reference, "المجموع", 7));
                 else if (c == amount)
                 {
-                    var col = Letter(amount); var formula = sheet.Rows.Count == 0 ? "0" : $"SUM({col}4:{col}{totalRow - 1})";
+                    var col = Letter(amount); var firstDetail = sheet.SummaryCount > 0 ? sheet.SummaryCount + 6 : 4;
+                    var formula = sheet.Rows.Count == 0 ? "0" : $"SUM({col}{firstDetail}:{col}{totalRow - 1})";
                     rows.Append($"<c r=\"{reference}\" s=\"8\"><f>{formula}</f><v>{Number(sheet.Total)}</v></c>");
                 }
                 else rows.Append($"<c r=\"{reference}\" s=\"{(c < amount ? 7 : 9)}\"/>");
@@ -162,7 +178,7 @@ public static class XlsxReport
         return "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
             "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">" +
             "<sheetPr><pageSetUpPr fitToPage=\"1\"/></sheetPr>" +
-            "<sheetViews><sheetView rightToLeft=\"true\" workbookViewId=\"0\"><pane ySplit=\"3\" topLeftCell=\"A4\" activePane=\"bottomLeft\" state=\"frozen\"/><selection pane=\"bottomLeft\" activeCell=\"A4\" sqref=\"A4\"/></sheetView></sheetViews>" +
+            "<sheetViews><sheetView rightToLeft=\"true\" " + (sheet.SummaryCount > 0 ? "showGridLines=\"0\" " : "") + "workbookViewId=\"0\"><pane ySplit=\"3\" topLeftCell=\"A4\" activePane=\"bottomLeft\" state=\"frozen\"/><selection pane=\"bottomLeft\" activeCell=\"A4\" sqref=\"A4\"/></sheetView></sheetViews>" +
             "<sheetFormatPr defaultRowHeight=\"20\"/>" + $"<cols>{cols}</cols><sheetData>{rows}</sheetData>" +
             $"<mergeCells count=\"{merges.Count}\">{string.Concat(merges.Select(m => $"<mergeCell ref=\"{m}\"/>"))}</mergeCells>" +
             "<printOptions horizontalCentered=\"1\"/><pageMargins left=\"0.4\" right=\"0.4\" top=\"0.5\" bottom=\"0.5\" header=\"0.3\" footer=\"0.3\"/>" +
@@ -220,6 +236,25 @@ public static class XlsxReport
         "<xf numFmtId=\"0\" fontId=\"3\" fillId=\"3\" borderId=\"1\" xfId=\"0\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\" readingOrder=\"2\"/></xf>" +
         "<xf numFmtId=\"164\" fontId=\"4\" fillId=\"3\" borderId=\"1\" xfId=\"0\" applyNumberFormat=\"1\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\"/></xf>" +
         "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"3\" borderId=\"1\" xfId=\"0\" applyFill=\"1\" applyBorder=\"1\"/>" +
+        "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"1\" xfId=\"0\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"right\" vertical=\"center\" readingOrder=\"2\" wrapText=\"1\"/></xf>" +
+        "<xf numFmtId=\"0\" fontId=\"3\" fillId=\"0\" borderId=\"1\" xfId=\"0\" applyFont=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"right\" vertical=\"center\" readingOrder=\"2\" wrapText=\"1\"/></xf>" +
+        "</cellXfs><cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles></styleSheet>";
+    private const string RefundStyles = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">" +
+        "<numFmts count=\"1\"><numFmt numFmtId=\"164\" formatCode=\"#,##0\"/></numFmts>" +
+        "<fonts count=\"5\"><font><sz val=\"11\"/><name val=\"Arial\"/></font><font><b/><sz val=\"10\"/><name val=\"Arial\"/></font><font><b/><sz val=\"15\"/><color rgb=\"FF193C32\"/><name val=\"Arial\"/></font><font><b/><sz val=\"11\"/><name val=\"Arial\"/></font><font><b/><sz val=\"12\"/><name val=\"Arial\"/></font></fonts>" +
+        "<fills count=\"4\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill><fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFDFEAE4\"/><bgColor indexed=\"64\"/></patternFill></fill><fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFE4EEE9\"/><bgColor indexed=\"64\"/></patternFill></fill></fills>" +
+        "<borders count=\"3\"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style=\"thin\"><color rgb=\"FF4A6259\"/></left><right style=\"thin\"><color rgb=\"FF4A6259\"/></right><top style=\"thin\"><color rgb=\"FF4A6259\"/></top><bottom style=\"thin\"><color rgb=\"FF4A6259\"/></bottom><diagonal/></border><border><left/><right/><top/><bottom style=\"medium\"><color rgb=\"FF264B40\"/></bottom><diagonal/></border></borders>" +
+        "<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs><cellXfs count=\"12\">" +
+        "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>" +
+        "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"2\" applyBorder=\"1\" xfId=\"0\" applyFont=\"1\" applyAlignment=\"1\"><alignment horizontal=\"right\" vertical=\"center\" readingOrder=\"2\"/></xf>" +
+        "<xf numFmtId=\"0\" fontId=\"2\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"right\" vertical=\"center\" readingOrder=\"2\"/></xf>" +
+        "<xf numFmtId=\"0\" fontId=\"3\" fillId=\"3\" borderId=\"1\" xfId=\"0\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\" readingOrder=\"2\"/></xf>" +
+        "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"1\" xfId=\"0\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"right\" vertical=\"center\" readingOrder=\"2\"/></xf>" +
+        "<xf numFmtId=\"0\" fontId=\"3\" fillId=\"0\" borderId=\"1\" xfId=\"0\" applyFont=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\"/></xf>" +
+        "<xf numFmtId=\"164\" fontId=\"4\" fillId=\"0\" borderId=\"1\" xfId=\"0\" applyNumberFormat=\"1\" applyFont=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\"/></xf>" +
+        "<xf numFmtId=\"0\" fontId=\"3\" fillId=\"2\" borderId=\"1\" xfId=\"0\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\" readingOrder=\"2\"/></xf>" +
+        "<xf numFmtId=\"164\" fontId=\"4\" fillId=\"2\" borderId=\"1\" xfId=\"0\" applyNumberFormat=\"1\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\"/></xf>" +
+        "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"2\" borderId=\"1\" xfId=\"0\" applyFill=\"1\" applyBorder=\"1\"/>" +
         "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"1\" xfId=\"0\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"right\" vertical=\"center\" readingOrder=\"2\" wrapText=\"1\"/></xf>" +
         "<xf numFmtId=\"0\" fontId=\"3\" fillId=\"0\" borderId=\"1\" xfId=\"0\" applyFont=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"right\" vertical=\"center\" readingOrder=\"2\" wrapText=\"1\"/></xf>" +
         "</cellXfs><cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles></styleSheet>";
@@ -344,6 +379,7 @@ public sealed class ReportCanvas : IDisposable
 public static class ReportPdf
 {
     private static readonly SKColor Dark = new(31, 79, 120), Light = new(222, 235, 247), Line = new(155, 184, 212), Zebra = new(243, 247, 251);
+    private const float RefundGap = 12;
     private const float Margin = 28, MinRow = 24, TitleHeight = 30, ColumnsHeight = 24, NameSize = 11.5f, TextSize = 10.5f;
 
     /// عمود الاسم يُبرز (الاسم، الاسم الكامل، اسم المنتسب…).
@@ -368,9 +404,11 @@ public static class ReportPdf
 
     private static Layout Prepare(ReportCanvas canvas, ReportSheet sheet)
     {
-        float width = sheet.Landscape ? 842 : 595, height = sheet.Landscape ? 595 : 842, tableWidth = width - Margin * 2;
+        bool compact = sheet.StatementDate != null;
+        float side = compact ? 37 : Margin;
+        float width = sheet.Landscape ? 842 : 595, height = sheet.Landscape ? 595 : 842, tableWidth = width - side * 2;
         var widths = Widths(canvas, sheet, tableWidth);
-        var xs = new float[widths.Length]; var x = width - Margin;
+        var xs = new float[widths.Length]; var x = width - side;
         for (int i = 0; i < widths.Length; i++) { x -= widths[i]; xs[i] = x; }
         using var name = canvas.Paint(NameSize, true); using var text = canvas.Paint(TextSize, false);
         var cells = sheet.Rows.Select(row => row.Select((value, c) => sheet.Columns[c].Kind switch
@@ -381,9 +419,10 @@ public static class ReportPdf
         }).ToArray()).ToArray();
         var spacing = Math.Max(name.FontSpacing, text.FontSpacing);
         var textHeights = cells.Select(row => MathF.Ceiling(row.Max(l => l.Count) * spacing)).ToArray();
-        var heights = textHeights.Select(h => Math.Max(MinRow, h + 8)).ToArray();
+        var heights = textHeights.Select(h => compact ? Math.Max(20, h + 4) : Math.Max(MinRow, h + 8)).ToArray();
+        if (sheet.SummaryCount > 0) heights[sheet.SummaryCount] = ColumnsHeight + RefundGap;
         // توزيع الصفوف على الصفحات بارتفاعاتها الفعلية، مع ترك مكان سطر المجموع في الصفحة الأخيرة.
-        var tableTop = Margin + 24 + TitleHeight + ColumnsHeight; var bottom = height - Margin - 18; var room = bottom - tableTop;
+        var tableTop = (compact ? 34 : Margin) + 24 + TitleHeight + ColumnsHeight; var bottom = height - (compact ? 49 : Margin + 18); var room = bottom - tableTop;
         if (sheet.FitMonthlyTrustRows)
         {
             var available = room - (sheet.HasTotal ? ColumnsHeight : 0);
@@ -394,12 +433,16 @@ public static class ReportPdf
         var pages = new List<(int First, int End)>(); var first = 0; float used = 0;
         for (int i = 0; i < heights.Length; i++)
         {
-            if (used + heights[i] > room) { pages.Add((first, i)); first = i; used = 0; }
+            var reserve = sheet.IsDetailHeader(i) ? heights[i+1] + (i+2 == heights.Length && sheet.HasTotal ? ColumnsHeight : 0) : 0;
+            if (used + heights[i] + reserve > room) {
+                pages.Add((first, i)); first = i; used = 0;
+                if (sheet.IsDetailHeader(i)) continue;
+            }
             used += heights[i];
         }
         if (sheet.HasTotal && used + ColumnsHeight > room && heights.Length > 0)
         {
-            // يبقى آخر قيد مع المجموع في جميع الكشوف.
+            // في كشف الأمانات الشهري يبقى آخر قيد مع المجموع.
             var split = heights.Length - 1;
             pages.Add((first, split));
             first = split;
@@ -491,21 +534,38 @@ public static class ReportPdf
     private static void Render(ReportCanvas canvas, Layout layout, int page)
     {
         var sheet = layout.Sheet; var widths = layout.Widths; var xs = layout.Xs;
-        var width = canvas.PageWidth; var tableWidth = width - Margin * 2; var headerTop = Margin;
+        bool compact = sheet.StatementDate != null;
+        float side = compact ? 37 : Margin;
+        var width = canvas.PageWidth; var tableWidth = width - side * 2; var headerTop = compact ? 34 : Margin;
+        var line = compact ? ReportTableStyle.Border : Line;
+        var light = compact ? ReportTableStyle.Heading : Light;
+        var zebra = compact ? ReportTableStyle.Alternate : Zebra;
+        var ink = compact ? ReportTableStyle.Ink : SKColors.Black;
         SKRect Cell(int c, float y, float h) => SKRect.Create(xs[c], y, widths[c], h);
 
-        using var header = canvas.Paint(14, true); using var titlePaint = canvas.Paint(14, true, SKColors.White);
-        using var head = canvas.Paint(11, true); using var text = canvas.Paint(TextSize, false); using var name = canvas.Paint(NameSize, true);
-        using var serial = canvas.Paint(10.5f, true); using var amount = canvas.Paint(11, true); using var totalPaint = canvas.Paint(11.5f, true);
-        canvas.Text(header, sheet.Header, Margin, width - Margin, headerTop + 16, ReportCanvas.Align.Center);
-        var titleRect = SKRect.Create(Margin, headerTop + 24, tableWidth, TitleHeight);
-        canvas.Fill(titleRect, Dark);
-        canvas.Text(titlePaint, sheet.Title, titleRect.Left, titleRect.Right, titleRect.Top + 20, ReportCanvas.Align.Center);
+        using var header = canvas.Paint(compact ? 10 : 14, true, ink);
+        using var titlePaint = canvas.Paint(compact ? 18 : 14, true, compact ? ReportTableStyle.Title : SKColors.White);
+        using var head = canvas.Paint(11, true, compact ? ReportTableStyle.HeadingInk : SKColors.Black);
+        using var text = canvas.Paint(TextSize, false); using var name = canvas.Paint(NameSize, true, ink);
+        using var serial = canvas.Paint(10.5f, true, ink); using var amount = canvas.Paint(11, true, ink);
+        using var totalPaint = canvas.Paint(11.5f, true, compact ? ReportTableStyle.TotalInk : SKColors.Black);
+        var titleRect = SKRect.Create(side, headerTop + 24, tableWidth, TitleHeight);
+        if (sheet.StatementDate is {} period) {
+            canvas.Text(header, sheet.Header, side, width-side, headerTop+14, ReportCanvas.Align.Right, true);
+            canvas.Fill(SKRect.Create(side,headerTop+20,tableWidth,1.5f),ReportTableStyle.Rule);
+            canvas.Text(titlePaint, sheet.Title, side+130, width-side, titleRect.Top+19, ReportCanvas.Align.Right, true);
+            using var date = canvas.Paint(10,true,SKColor.Parse("#43584F"));
+            canvas.Text(date, period, side, side+130, titleRect.Top+19, ReportCanvas.Align.Left);
+        } else {
+            canvas.Text(header, sheet.Header, Margin, width - Margin, headerTop + 16, ReportCanvas.Align.Center);
+            canvas.Fill(titleRect, Dark);
+            canvas.Text(titlePaint, sheet.Title, titleRect.Left, titleRect.Right, titleRect.Top + 20, ReportCanvas.Align.Center);
+        }
         var columnsY = titleRect.Bottom;
         for (int c = 0; c < sheet.Columns.Count; c++)
         {
-            var r = Cell(c, columnsY, ColumnsHeight); canvas.Fill(r, Light); canvas.Stroke(r, Line, ReportTableStyle.BorderWidth);
-            canvas.Text(head, sheet.Columns[c].Title, r.Left, r.Right, r.Top + 16, ReportCanvas.Align.Center);
+            var r = Cell(c, columnsY, ColumnsHeight); canvas.Fill(r, light); canvas.Stroke(r, line, ReportTableStyle.BorderWidth);
+            canvas.Text(head, sheet.Heading(c, layout.Pages[page].First), r.Left, r.Right, r.Top + 16, ReportCanvas.Align.Center);
         }
         // أسطر الخلية في وسطها عمودياً.
         void Lines(SKPaint paint, IReadOnlyList<string> lines, SKRect r, ReportCanvas.Align align, bool number)
@@ -517,19 +577,31 @@ public static class ReportPdf
         for (int i = first; i < end; i++)
         {
             var h = layout.Heights[i];
-            if (i % 2 == 1) canvas.Fill(SKRect.Create(xs[^1], y, tableWidth, h), Zebra);
+            if (sheet.IsDetailHeader(i)) {
+                if (first == i) continue; // رأس الصفحة يحمل عناوين المنتسبين.
+                y += RefundGap;
+                h -= RefundGap;
+                for (int c = 0; c < sheet.Columns.Count; c++) {
+                    var cell = Cell(c, y, h);
+                    canvas.Fill(cell, light); canvas.Stroke(cell, line, ReportTableStyle.BorderWidth);
+                    canvas.Text(head, sheet.Columns[c].Title, cell.Left, cell.Right, cell.MidY + 4, ReportCanvas.Align.Center);
+                }
+                y += h;
+                continue;
+            }
+            if (sheet.SerialAt(i) % 2 == 0) canvas.Fill(SKRect.Create(xs[^1], y, tableWidth, h), zebra);
             for (int c = 0; c < sheet.Columns.Count; c++)
             {
-                var r = Cell(c, y, h); canvas.Stroke(r, Line, ReportTableStyle.BorderWidth);
+                var r = Cell(c, y, h); canvas.Stroke(r, line, ReportTableStyle.BorderWidth);
                 var lines = layout.Cells[i][c];
                 switch (sheet.Columns[c].Kind)
                 {
-                    case ReportColumnKind.Serial: Lines(serial, [(i + 1).ToString(CultureInfo.InvariantCulture)], r, ReportCanvas.Align.Center, true); break;
+                    case ReportColumnKind.Serial: Lines(serial, [sheet.SerialAt(i).ToString(CultureInfo.InvariantCulture)], r, ReportCanvas.Align.Center, true); break;
                     case ReportColumnKind.Amount:
-                        if (sheet.Rows[i][c].Length > 0) Lines(text, lines, r, ReportCanvas.Align.Center, true);
+                        if (sheet.Rows[i][c].Length > 0) Lines(compact ? amount : text, lines, r, ReportCanvas.Align.Center, true);
                         else Lines(amount, [ReportSheet.Money(sheet.Amounts[i])], r, ReportCanvas.Align.Center, true);
                         break;
-                    default: Lines(UseNameFont(sheet, sheet.Columns[c]) ? name : text, lines, r, ReportCanvas.Align.Right, true); break;
+                    default: Lines(UseNameFont(sheet, sheet.Columns[c]) ? name : text, lines, r, compact && (c == 3 || (i < sheet.SummaryCount && c == 4)) ? ReportCanvas.Align.Center : ReportCanvas.Align.Right, true); break;
                 }
             }
             y += h;
@@ -537,10 +609,10 @@ public static class ReportPdf
         if (page == layout.Pages.Count - 1 && sheet.HasTotal)
         {
             var amountColumn = sheet.AmountColumn;
-            for (int c = 0; c < sheet.Columns.Count; c++) canvas.Fill(Cell(c, y, ColumnsHeight), Light);
+            for (int c = 0; c < sheet.Columns.Count; c++) canvas.Fill(Cell(c, y, ColumnsHeight), compact ? ReportTableStyle.Total : Light);
             var label = Cell(0, y, ColumnsHeight); for (int c = 1; c < amountColumn; c++) label = SKRect.Union(label, Cell(c, y, ColumnsHeight));
-            canvas.Stroke(label, Line, ReportTableStyle.BorderWidth);
-            for (int c = amountColumn; c < sheet.Columns.Count; c++) canvas.Stroke(Cell(c, y, ColumnsHeight), Line, ReportTableStyle.BorderWidth);
+            canvas.Stroke(label, line, ReportTableStyle.BorderWidth);
+            for (int c = amountColumn; c < sheet.Columns.Count; c++) canvas.Stroke(Cell(c, y, ColumnsHeight), line, ReportTableStyle.BorderWidth);
             canvas.Text(totalPaint, "المجموع", label.Left, label.Right, y + 16, ReportCanvas.Align.Center);
             var cell = Cell(amountColumn, y, ColumnsHeight);
             canvas.Text(totalPaint, ReportSheet.Money(sheet.Total), cell.Left, cell.Right, y + 16, ReportCanvas.Align.Center, true);

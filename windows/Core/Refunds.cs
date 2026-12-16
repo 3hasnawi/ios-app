@@ -105,10 +105,21 @@ public sealed record RefundBatch(string Id,string Source,DateOnly Date,string Pa
         }
         return Encoding.UTF8.GetBytes(string.Join("\r\n",lines));
     }
-    public A.ReportSheet ListSheet(string header){
-        var rows=Groups().SelectMany(g=>g.People.Select(p=>(g.Name,p))).ToArray();
-        return new(header,"قائمة إعادة المبالغ · "+Date.ToString("yyyy/MM/dd"),[new("ت",5,A.ReportColumnKind.Serial),new("اسم المنتسب",32,A.ReportColumnKind.Text),new("المبلغ",16,A.ReportColumnKind.Amount),new("رقم الحساب (IBAN)",33,A.ReportColumnKind.Text),new("المصرف",26,A.ReportColumnKind.Text)],
-            rows.Select((r,i)=>new[]{(i+1).ToString(),r.p.Name,Arabic.Money(r.p.Amount),r.p.Iban,r.Name}).ToArray(),rows.Select(r=>(decimal)r.p.Amount).ToArray());
+    public A.ReportSheet ListSheet(string header)=>ListSheet(header,Groups());
+    public A.ReportSheet ListSheet(string header,IReadOnlyList<RefundBank> banks){
+        A.ReportColumn[] columns=[new("ت",5,A.ReportColumnKind.Serial),new("اسم المنتسب",32,A.ReportColumnKind.Text),
+            new("المبلغ",16,A.ReportColumnKind.Amount),new("آيبان المنتسب",35,A.ReportColumnKind.Text),new("المصرف",30,A.ReportColumnKind.Text)];
+        // Summary amounts are display values. Only individual payments feed the total.
+        var rows=banks.Select(b=>new[]{"",b.Name,A.ReportSheet.Money(b.Total),b.People.Count.ToString(),b.Bic}).ToList();
+        rows.Add(columns.Select(c=>c.Title).ToArray());
+        var amounts=Enumerable.Repeat(0m,rows.Count).ToList();
+        foreach(var bank in banks)foreach(var p in bank.People){
+            rows.Add(["",p.Name,"",p.Iban,bank.Name]);
+            amounts.Add(p.Amount);
+        }
+        return new(header,"كشف إعادة المبالغ",columns,rows,amounts){
+            StatementDate=Date.ToString("yyyy/MM/dd",CultureInfo.InvariantCulture),BoldDetailRows=true,
+            SummaryCount=banks.Count,SummaryTitles=["ت","ملخص المصارف","المبلغ","عدد المنتسبين","SWIFT"]};
     }
     public byte[] Letter(IReadOnlyList<RefundBank> groups,A.GroupLetterSettings style,A.LetterFonts fonts){
         long sum=groups.Sum(g=>g.Total);int count=groups.Sum(g=>g.People.Count);bool raf=groups[0].Code=="RAFB";

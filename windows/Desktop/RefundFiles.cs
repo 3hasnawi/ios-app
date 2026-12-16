@@ -32,11 +32,33 @@ public partial class MainWindow
             Template=fallback.Template is {} t?t with{Recipient="مصرف الرافدين / فرع الأنبار"}:null,BodyTemplate=null};
     }
 
+    void RefundHistory(A.BackupSnapshot source,string month,IReadOnlyList<RefundBatch> history)
+    {
+        CanvasArea.Children.Clear();SetSectionTitle(RefundTransfers);
+        subpageBack=null;UpdateBackButton();
+        TransferActions.Children.Clear();
+        AddBatchAction(TransferActions,ButtonFor("دفعة جديدة",()=>_=OpenRefundEditor(source,month,null,latestDraft:true),FluentIcons.Add,true));
+        var list=new StackPanel();
+        foreach(var period in history.OrderByDescending(b=>b.Date).GroupBy(b=>(b.Date.Year,b.Date.Month))){
+            list.Children.Add(Text(period.First().Date.ToString("MMMM yyyy",System.Globalization.CultureInfo.GetCultureInfo("ar-IQ")),16,true));
+            foreach(var entry in period){
+                var label=entry.Date.ToString("yyyy/MM/dd")+"    "+entry.Source+"    "+entry.People.Count+" منتسب    "+Arabic.Money(entry.People.Sum(p=>(decimal)p.Amount))+" د.ع";
+                var open=ButtonFor(label,()=>RefundFiles(source,month,entry,history));
+                AutomationProperties.SetAutomationId(open,"RefundBatch-"+entry.Id);
+                open.HorizontalAlignment=HorizontalAlignment.Stretch;
+                open.HorizontalContentAlignment=HorizontalAlignment.Left;
+                list.Children.Add(open);
+            }
+        }
+        CanvasArea.Children.Add(new ScrollViewer{Content=list,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
+    }
+
     void RefundFiles(A.BackupSnapshot source,string month,RefundBatch batch,IReadOnlyList<RefundBatch>? saved=null)
     {
         CanvasArea.Children.Clear();SetSectionTitle(RefundTransfers);
         subpageBack=null;UpdateBackButton();
-        saved??=store.Refunds().Where(b=>b.ArchiveId!="draft").ToArray();
+        saved=(saved??store.Refunds().Where(b=>b.ArchiveId!="draft").ToArray()).OrderByDescending(b=>b.Date).ToArray();
+        SetSubpageBack(()=>RefundHistory(source,month,saved));
         var picker=Choices(saved.Select(b=>string.Join(" · ",new[]{b.Date.ToString("yyyy/MM/dd"),b.Source,Arabic.Money(b.People.Sum(p=>(decimal)p.Amount))}.Where(v=>!string.IsNullOrWhiteSpace(v)))));
         picker.SelectedIndex=Array.FindIndex(saved.ToArray(),b=>b.Id==batch.Id);
         picker.SelectionChanged+=(_,_)=>{if(picker.SelectedIndex>=0)RefundFiles(source,month,saved[picker.SelectedIndex],saved);};
@@ -67,7 +89,7 @@ public partial class MainWindow
         }
         var exportAll=ButtonFor("تصدير جميع الملفات",()=>_=SaveFile("إعادة مبالغ "+batch.Date.ToString("yyyy-MM-dd"),"zip",
             AllFiles,owner:owner),FluentIcons.Save);
-        AddBatchAction(actions,exportAll,"تصدير الكل");
+
         var summary=BatchMetrics(("مبلغ الدفعة",Arabic.Money(batch.People.Sum(p=>(decimal)p.Amount))),
             ("عدد المنتسبين",Arabic.Money(batch.People.Count)),
             ("المصارف",Arabic.Money(batch.People.Select(p=>A.TransferPreparation.NormalizeAccount(p.Iban)).Where(A.TransferPreparation.ValidIban).Select(iban=>iban.Substring(4,4)).Distinct().Count())));
@@ -75,10 +97,16 @@ public partial class MainWindow
         Grid.SetColumnSpan(toolbar,2);
         layout.Children.Add(toolbar);
 
+        var tabs=new TabControl();
+        Grid.SetRow(tabs,1);Grid.SetColumnSpan(tabs,2);layout.Children.Add(tabs);
+        var bankTable=GridViewWithAmounts([3],("المصرف","Name",2),("SWIFT","Bic",1.2),("عدد المنتسبين","Count",1),("المبلغ","Value",1.1));
+        bankTable.Columns[3].SortMemberPath="Amount";
+        tabs.Items.Add(new TabItem{Header="مصارف الدفعة",Content=bankTable});
         var sections=new Grid();
         sections.RowDefinitions.Add(new(){Height=GridLength.Auto});
         sections.RowDefinitions.Add(new(){Height=new GridLength(1,GridUnitType.Star)});
-        Grid.SetRow(sections,1);layout.Children.Add(sections);
+        var documents=new DockPanel();
+        DockPanel.SetDock(exportAll,Dock.Top);documents.Children.Add(exportAll);documents.Children.Add(sections);
         sections.SizeChanged+=(_,_)=>sections.RowDefinitions[0].MaxHeight=sections.ActualHeight/2;
 
         StackPanel Section(int rowIndex,string title){
@@ -101,6 +129,10 @@ public partial class MainWindow
             return button;
         }
         void AddRow(StackPanel list,string title,string? detail,Button button){
+            if(list==letters){
+                button.Width=double.NaN;button.HorizontalAlignment=HorizontalAlignment.Stretch;
+                button.Content=title+"    ·    معاينة وطباعة";list.Children.Add(button);return;
+            }
             var line=new DockPanel();
             DockPanel.SetDock(button,Dock.Right);line.Children.Add(button);
             var labels=Column(Text(title,15,true));labels.VerticalAlignment=VerticalAlignment.Center;
@@ -114,28 +146,47 @@ public partial class MainWindow
             return Icon(PreviewButton(name,()=>Task.Run(create),caption:"معاينة "+name,excel:excel),FluentIcons.Eye,"معاينة "+name);
         }
 
-        var rosterActions=Bar(Text("منتسبو الدفعة",16,true));
-        var roster=new DockPanel{Margin=new Thickness(4)};
-        Grid.SetRow(roster,1);
-        Grid.SetColumn(roster,1);
-        layout.Children.Add(roster);
+        var search=new TextBox{Width=180,ToolTip="بحث بالاسم أو الآيبان داخل العرض فقط. يشمل الكشف كامل الدفعة."};
+        AutomationProperties.SetName(search,"بحث بالاسم أو الآيبان");
+        var rosterActions=Bar(Text("بحث",14,true),search);
+        var roster=new DockPanel{Margin=new Thickness(4,12,4,4)};
+        var bankSummary=GridViewWithAmounts([3],("المصرف","Name",2),("SWIFT","Bic",1.2),("عدد المنتسبين","Count",1),("المبلغ","Value",1.1));
+        bankSummary.Columns[3].SortMemberPath="Amount";
+        var overview=new Grid();
+        overview.RowDefinitions.Add(new(){Height=new GridLength(2,GridUnitType.Star)});
+        overview.RowDefinitions.Add(new(){Height=new GridLength(3,GridUnitType.Star)});
+        overview.Children.Add(bankSummary);
+        Grid.SetRow(roster,1);overview.Children.Add(roster);
+        tabs.Items.Add(new TabItem{Header="الكشف",Content=overview});
+        tabs.Items.Add(new TabItem{Header="الكتب وملفات CSV",Content=documents});
         DockPanel.SetDock(rosterActions,Dock.Top);
         roster.Children.Add(rosterActions);
-        var table=GridViewWithAmounts([1], ("اسم المنتسب","Name",1.4),("المبلغ","Value",.85),("المصرف","Bank",1.55));
+        var table=GridViewWithAmounts([1], ("اسم المنتسب","Name",1.4),("المبلغ","Value",.85),("المصرف","Bank",1.55),("آيبان المنتسب","Iban",1.7));
         AutomationProperties.SetName(table,"منتسبو الدفعة");
         table.Columns[1].SortMemberPath="Amount";
         roster.Children.Add(table);
 
+        void Roster(IEnumerable<RefundPayee> people){
+            var rows=people.Select(p=>new{p.Name,p.Bank,p.Amount,p.Iban,Value=Arabic.Money(p.Amount),
+                Search=A.PayrollAnalysis.Normalize(p.Name+" "+p.Iban)}).ToArray();
+            table.ItemsSource=rows;
+            search.TextChanged+=(_,_)=>{
+                var term=A.PayrollAnalysis.Normalize(search.Text);
+                table.ItemsSource=term.Length==0?rows:rows.Where(r=>r.Search.Contains(term,StringComparison.OrdinalIgnoreCase)).ToArray();
+            };
+        }
         List<RefundBank> groups;
         try{groups=batch.Groups();}
         catch(InvalidDataException ex){
-            exportAll.IsEnabled=false;
+            exportAll.IsEnabled=false;tabs.SelectedIndex=1;rosterActions.Children.Add(Text(ex.Message,14));
             letters.Children.Add(Text(ex.Message,14));
             banks.Children.Add(Text("راجع بيانات الدفعة من خيار التعديل.",14));
-            table.ItemsSource=batch.People.Select(p=>new {p.Name,p.Bank,p.Amount,Value=Arabic.Money(p.Amount)}).ToList();
+            overview.RowDefinitions[0].Height=new GridLength(0);Roster(batch.People);
             return layout;
         }
-        table.ItemsSource=groups.SelectMany(g=>g.People.Select(p=>new {p.Name,Bank=g.Name,p.Amount,Value=Arabic.Money(p.Amount)})).ToList();
+        bankTable.ItemsSource=groups.Select(g=>new{g.Name,g.Bic,Count=g.People.Count,Amount=g.Total,Value=Arabic.Money(g.Total)}).ToArray();
+        bankSummary.ItemsSource=bankTable.ItemsSource;
+        Roster(groups.SelectMany(g=>g.People.Select(p=>p with{Bank=g.Name})));
         foreach(var set in groups.GroupBy(g=>g.Code=="RAFB").OrderByDescending(g=>g.Key)){
             var recipients=set.ToList();bool raf=set.Key;
             var fileName="كتاب إعادة مبالغ - "+(raf?"الرافدين":"الرشيد والمصارف الأخرى");
@@ -151,7 +202,7 @@ public partial class MainWindow
                 Icon(export,FluentIcons.Save,"تصدير CSV · "+bank.Name+" ("+bank.Code+")"));
         }
         const string rosterName="قائمة منتسبي إعادة المبالغ";
-        var sheet=batch.ListSheet(batch.Payer);
+        var sheet=batch.ListSheet(batch.Payer,groups);
         rosterActions.Children.Add(Preview(rosterName,()=>A.ReportPdf.Generate([sheet],Fonts(),DateTime.Now),Excel));
         byte[] Excel()=>A.XlsxReport.Generate(sheet);
         files.Add(rosterName+".xlsx",_=>Excel());

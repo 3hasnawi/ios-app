@@ -319,7 +319,7 @@ public partial class MainWindow
                 var saved=await Task.Run(()=>(Source:store.Snapshot(token),Batches:store.Refunds()));
                 if(page!=key || revision!=store.Active || !CanvasArea.Children.Contains(loading))return;
                 var history=saved.Batches.Where(b=>b.ArchiveId!="draft").ToArray();
-                if(history.Length>0)RefundFiles(saved.Source,month,history[0],history);
+                if(history.Length>0)RefundHistory(saved.Source,month,history);
                 else await OpenRefundEditor(saved.Source,month,saved.Batches.FirstOrDefault(b=>b.ArchiveId=="draft"),hasHistory:false);
                 return;
             }

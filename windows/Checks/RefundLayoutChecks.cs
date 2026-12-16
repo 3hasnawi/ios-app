@@ -7,9 +7,10 @@ internal static class RefundLayoutChecks
     public static void Run(string folder)
     {
         Directory.CreateDirectory(folder);
-        string dir=Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
-        var fonts=A.LetterFonts.Resolve(File.ReadAllBytes(Path.Combine(dir,"timesbd.ttf")),
-            File.ReadAllBytes(Path.Combine(dir,"arialbd.ttf")),File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,"IraqEmblem.png")));
+        string dir=OperatingSystem.IsMacOS()?"/System/Library/Fonts/Supplemental":Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
+        byte[] Font(string file,string mac)=>File.ReadAllBytes(Path.Combine(dir,OperatingSystem.IsMacOS()?mac:file));
+        var fonts=A.LetterFonts.Resolve(Font("timesbd.ttf","Times New Roman Bold.ttf"),
+            Font("arialbd.ttf","Arial Bold.ttf"),File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,"IraqEmblem.png")));
         var people=new List<RefundPayee>();
         foreach(var (code,bank) in new[]{("RAFB","الرافدين"),("RSHD","مصرف الرشيد"),("IRIB","المصرف العراقي الإسلامي"),("NBIQ","المصرف الأهلي العراقي"),("IDBQ","مصرف التنمية الدولي للاستثمار والتمويل")}){
             int index=people.Count+1;
@@ -19,6 +20,13 @@ internal static class RefundLayoutChecks
         var style=new A.GroupLetterSettings("جمهورية العراق\nوزارة الداخلية\nقيادة شرطة محافظة الأنبار\nقسم الحسابات","١‏/٢٢/ح/",
             "معاون مدير تدقيق\nاسم تجريبي\nالمصروفات","العميد\nاسم تجريبي\nمدير الحسابات","لواء الشرطة\nاسم تجريبي\nقائد الشرطة","نسخة منه إلى",null,null,0,null);
         var groups=batch.Groups();
+        var sheet=batch.ListSheet(batch.Payer,groups);
+        if(sheet.SummaryCount!=groups.Count || sheet.Rows.Count!=groups.Count+1+people.Count ||
+            sheet.SerialAt(groups.Count+1)!=1 || sheet.Total!=people.Sum(p=>p.Amount))
+            throw new InvalidDataException("Refund summary and roster totals");
+        var assets=new A.ReportAssets(Font("arial.ttf","Arial.ttf"),Font("arialbd.ttf","Arial Bold.ttf"),null);
+        File.WriteAllBytes(Path.Combine(folder,"statement.pdf"),A.ReportPdf.Generate([sheet],assets,DateTime.Now));
+        File.WriteAllBytes(Path.Combine(folder,"statement.xlsx"),A.XlsxReport.Generate(sheet));
         void Verify(string file,List<RefundBank> banks,A.GroupLetterSettings format){
             var bytes=batch.Letter(banks,format,fonts);
             using var pdf=PdfDocument.Open(bytes);

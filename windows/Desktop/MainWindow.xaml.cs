@@ -1159,26 +1159,44 @@ public partial class MainWindow : Window
                 }
             }else if(name=="إعادة المبالغ"){
                 ShowPage(TransfersName);Click(TransferTabs,RefundTransfers);await workPageLoad;
-                var saved=store.Refunds().First(b=>b.ArchiveId!="draft");
+                var history=store.Refunds().Where(b=>b.ArchiveId!="draft").OrderByDescending(b=>b.Date).ToArray();
+                UpdateLayout();
+                var entries=Controls<Button>(CanvasArea).Where(b=>AutomationProperties.GetAutomationId(b).StartsWith("RefundBatch-")).ToArray();
+                if(!entries.Select(AutomationProperties.GetAutomationId).SequenceEqual(history.Select(b=>"RefundBatch-"+b.Id)))
+                    throw new InvalidDataException("سجل الإعادات لا يعرض كل الدفعات بترتيب التاريخ.");
+                var saved=history.First();
+                entries.First().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                UpdateLayout();
                 var picker=Controls<ComboBox>(CanvasArea).Single(c=>AutomationProperties.GetName(c)=="الدفعات المحفوظة");
                 if(picker.SelectedIndex!=0)throw new InvalidDataException("لم تفتح أحدث دفعة محفوظة.");
-                var toolbar=CheckBatchToolbar("دفعة جديدة","خيارات","تصدير جميع الملفات");
+                var toolbar=CheckBatchToolbar("دفعة جديدة","خيارات");
                 var expectedTotal=DisplayNumerals.Format(Arabic.Money(saved.People.Sum(p=>(decimal)p.Amount)));
                 if(Controls<Viewbox>(toolbar).FirstOrDefault()?.Child is not TextBlock total || total.Text!=expectedTotal)
                     throw new InvalidDataException("مبلغ الشريط لا يطابق الدفعة المختارة.");
                 var banks=saved.Groups();
+                var batchTabs=Controls<TabControl>(CanvasArea).Single();
+                if(!batchTabs.Items.Cast<TabItem>().Select(t=>t.Header as string).SequenceEqual(new[]{"مصارف الدفعة","الكشف","الكتب وملفات CSV"}) ||
+                    batchTabs.SelectedIndex!=0 || Controls<DataGrid>((TabItem)batchTabs.Items[0]).Single().Items.Count!=banks.Count)
+                    throw new InvalidDataException("تبويبات الإعادة أو عدد المصارف غير مطابق.");
+                batchTabs.SelectedIndex=1;
+                await Dispatcher.InvokeAsync(()=>UpdateLayout(),DispatcherPriority.ApplicationIdle);
+                var roster=Controls<DataGrid>(CanvasArea).Single(t=>AutomationProperties.GetName(t)=="منتسبو الدفعة");
+                var bankGrid=Controls<DataGrid>((TabItem)batchTabs.Items[1]).Single(t=>t!=roster);
+                if(bankGrid.Items.Count!=banks.Count || ScreenBounds(bankGrid).Height<=0 ||
+                    ScreenBounds(roster).Height<=0 || ScreenBounds(bankGrid).Bottom>=ScreenBounds(roster).Top)
+                    throw new InvalidDataException("لم ينفصل ملخص المصارف عن أسماء المنتسبين.");
+                FindAction(CanvasArea,"تصدير قائمة المنتسبين إلى Excel");
+                await CheckPreview("معاينة قائمة منتسبي إعادة المبالغ",expectExcel:true);
+                batchTabs.SelectedIndex=2;
+                await Dispatcher.InvokeAsync(()=>UpdateLayout(),DispatcherPriority.ApplicationIdle);
+                FindAction(CanvasArea,"تصدير جميع الملفات");
                 var commands=Controls<Button>(CanvasArea).Select(AutomationProperties.GetName).ToArray();
                 var letters=commands.Where(n=>n.StartsWith("معاينة كتاب إعادة مبالغ")).ToArray();
-                var roster=Controls<DataGrid>(CanvasArea).Single(t=>AutomationProperties.GetName(t)=="منتسبو الدفعة");
-                UpdateLayout();
                 var cards=Controls<Border>(CanvasArea);
                 var letterBounds=ScreenBounds(cards.Single(c=>AutomationProperties.GetName(c)=="كتب الدفعة"));
                 var csvBounds=ScreenBounds(cards.Single(c=>AutomationProperties.GetName(c)=="ملفات المصارف · CSV"));
-                var rosterBounds=ScreenBounds(roster);
-                if(letterBounds.Height<=0 || csvBounds.Height<=0 || rosterBounds.Width<=0 ||
-                    csvBounds.Top<letterBounds.Bottom || rosterBounds.Right>Math.Min(letterBounds.Left,csvBounds.Left) ||
-                    rosterBounds.Top>=csvBounds.Top || rosterBounds.Bottom<csvBounds.Bottom-2)
-                    throw new InvalidDataException("يجب أن تكون كتب الدفعة فوق الملفات، وجدول المنتسبين إلى يسارهما بطول العمود.");
+                if(letterBounds.Height<=0 || csvBounds.Height<=0 || csvBounds.Top<letterBounds.Bottom)
+                    throw new InvalidDataException("يجب أن تظهر الكتب فوق ملفات المصارف.");
                 if(banks.Any(bank=>!commands.Contains("تصدير CSV · "+bank.Name+" ("+bank.Code+")")) ||
                     letters.Length!=banks.GroupBy(g=>g.Code=="RAFB").Count() || roster.Items.Count!=saved.People.Count ||
                     commands.Count(n=>n.StartsWith("تصدير CSV"))!=banks.Count)
