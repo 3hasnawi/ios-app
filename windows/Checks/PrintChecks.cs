@@ -34,6 +34,7 @@ static class PrintChecks
         Pdf("staff-profile",A.StaffReportPdf.Generate(A.StaffRecords.Read(cycle).Single(),assets,logo,DateTime.Now),n=>n==1);
         var t=A.LetterTemplate.From(style,"اختبار القالب","يرجى صرف المبلغ (123456) لشهر {{الشهر}} من عام {{السنة}}.") with{FirstSigner="رئيس اللجنة\nاسم تجريبي\nمدير الحسابات",SecondSigner="",ThirdSigner="",Attachments="قائمة واحدة",Source="manual",BodyKashida="medium",SignatureHorizontalOffset=5,FontSizes=new(){{"body",13},{"signatures",10},{"attachments",11}}};
         var letterFonts=A.LetterFonts.Resolve(times,assets.Bold,logo);
+        LetterBreakChecks.Run(letterFonts,check);
         var savedPdf=A.TemplateLetterPdf.Custom(t,snapshot,"تشرين الثاني 2026",letterFonts);
         Pdf("custom-template",savedPdf,n=>n==1);
         using(var saved=PdfDocument.Open(savedPdf))

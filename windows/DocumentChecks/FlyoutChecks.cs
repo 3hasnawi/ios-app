@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using AnbarPayroll.Desktop;
@@ -170,10 +171,29 @@ internal static class FlyoutChecks
         Check(main.IsVisible,"Could not reopen after a hidden transfer");
     }
 
+    static void CheckLetterBreaks(){
+        var field=new TextBox{Text="متن الكتاب",AcceptsReturn=true,FlowDirection=FlowDirection.RightToLeft};
+        field.Select(3,1);
+        Check(!LetterWindow.TryManualBreak(field,Key.Return,ModifierKeys.None) && field.Text=="متن الكتاب",
+            "Regular Return must be left to the paragraph editor");
+        Check(LetterWindow.TryManualBreak(field,Key.Return,ModifierKeys.Shift) &&
+              field.Text=="متن\u2028الكتاب" && field.CaretIndex==4 && field.SelectionLength==0,
+            "Shift+Return must replace only the selection and advance the caret");
+        field.CaretIndex=field.Text.Length;
+        Check(LetterWindow.TryManualBreak(field,Key.Return,ModifierKeys.Shift) &&
+              SalaryDesktop.Core.LetterTemplate.EditorBody(field.Text)=="متن\u2028الكتاب\u2028",
+            "Manual break missing at the end of the letter");
+        field.IsReadOnly=true;
+        Check(!LetterWindow.TryManualBreak(field,Key.Return,ModifierKeys.Shift),
+            "Read-only letters must not handle Shift+Return");
+        Console.WriteLine("PASS WPF Shift+Return selection, caret, trailing break and read-only letter");
+    }
+
     public static void Run() {
         var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
         app.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("/AnbarPayroll;component/DeskTheme.xaml",UriKind.Relative)});
         new Appearance(Theme:"light").Apply();
+        CheckLetterBreaks();
         EventManager.RegisterClassHandler(typeof(Window),FrameworkElement.LoadedEvent,new RoutedEventHandler(WindowPlacement.OnLoaded));
         var owner=new Window{Title="المحاسبة",Left=10,Top=10,Width=780,Height=540};
         var input=new TextBox{Text="قيد تجريبي"};

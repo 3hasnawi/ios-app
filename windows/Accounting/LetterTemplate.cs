@@ -18,6 +18,9 @@ public sealed record LetterTemplate
     public string Recipient {get;init;} = "مصرف الرافدين / فرع الأنبار";
     public string Subject {get;init;} = "تحويل مبلغ";
     public string Body {get;init;} = "";
+    // ReplaceLineEndings and Trim would erase a trailing Shift+Enter.
+    public static string EditorBody(string text) =>
+        text.Replace("\r\n","\n").Replace('\r','\n').Trim(' ', '\t', '\n');
     public string FirstSigner {get;init;} = "";
     public string SecondSigner {get;init;} = "";
     public string ThirdSigner {get;init;} = "";

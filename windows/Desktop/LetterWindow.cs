@@ -7,6 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Automation;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using System.Windows.Input;
 using A=SalaryDesktop.Core;
 
 namespace AnbarPayroll.Desktop;
@@ -110,6 +111,12 @@ internal sealed class LetterWindow:ActionWindow
         KashidaChoices(template.BodyKashida);
         var body=Field("body","المتن",template.Body,true,refund);
         body.MinLines=7;body.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;
+        if(!body.IsReadOnly){
+            body.PreviewKeyDown+=(_,e)=>{
+                if(TryManualBreak(body,e.Key,e.KeyboardDevice.Modifiers))e.Handled=true;
+            };
+            Label("Shift + Enter لمدّ السطر حتى الهامش، وEnter لفقرة جديدة.");
+        }
         if(!refund)Field("bodyMonth","شهر المتن وسنته",template.BodyMonth??"");
         page=pages[0];
         Field("outgoing","تاريخ الصادر",template.OutgoingDate??template.OutgoingMonth??"").FlowDirection=FlowDirection.LeftToRight;
@@ -146,6 +153,16 @@ internal sealed class LetterWindow:ActionWindow
             viewer.Dispose();
             DeletePreviewFiles();
         };
+    }
+
+    internal static bool TryManualBreak(TextBox body, Key key, ModifierKeys modifiers){
+        if(key!=Key.Return || modifiers!=ModifierKeys.Shift || body.IsReadOnly)return false;
+        int start=body.SelectionStart;
+        using(body.DeclareChangeBlock()){
+            body.SelectedText="\u2028";
+            body.Select(start+1,0);
+        }
+        return true;
     }
 
     void QueuePreview(){
@@ -276,7 +293,7 @@ internal sealed class LetterWindow:ActionWindow
         int Index(string k)=>options[k].SelectedIndex;
         string outgoing=V("outgoing");
         bool monthOnly=outgoing.Length is 1 or 2 && outgoing.All(char.IsDigit);
-        return initial with{Title=V("title"),Header=V("header"),Number=V("number"),Recipient=V("recipient"),Subject=V("subject"),Body=V("body"),OpeningText=PhraseValue("opening",A.LetterTemplate.DefaultOpening),ClosingText=PhraseValue("closing",A.LetterTemplate.DefaultClosing),Footer=V("footer"),
+        return initial with{Title=V("title"),Header=V("header"),Number=V("number"),Recipient=V("recipient"),Subject=V("subject"),Body=A.LetterTemplate.EditorBody(fields["body"].Text),OpeningText=PhraseValue("opening",A.LetterTemplate.DefaultOpening),ClosingText=PhraseValue("closing",A.LetterTemplate.DefaultClosing),Footer=V("footer"),
             FirstSigner=V("first"),SecondSigner=V("second"),ThirdSigner=V("third"),Attachments=V("attachments"),Account=V("account",initial.Account),
             BodyKashida=kashidaChanged?kashida:initial.BodyKashida,BodyAlignment=kashidaChanged?"justified":initial.BodyAlignment,BodySpacing=new[]{"compact","medium","wide"}[Index("spacing")],BodyBold=bold.IsChecked,
             FontSizes=new(sizes),SignatureVerticalOffset=y,SignatureHorizontalOffset=x,
