@@ -84,10 +84,10 @@ internal static class FlyoutPreview
 
     internal static bool DocumentPainted(Window editor)
     {
-        // The PDF plug-in navigates before it paints. Check the actual left preview pane.
+        // The PDF plug-in navigates before it paints. Check the right-hand PDF preview.
         if(!GetWindowRect(new WindowInteropHelper(editor).Handle,out var r))return false;
         int w=r.Right-r.Left,h=r.Bottom-r.Top;
-        var pane=new Bounds{Left=r.Left+w/12,Right=r.Left+w*2/5,Top=r.Top+h/3,Bottom=r.Top+h*3/4};
+        var pane=new Bounds{Left=r.Left+w*3/5,Right=r.Right-w/12,Top=r.Top+h/3,Bottom=r.Top+h*3/4};
         var frame=Screen(pane,0);
         int stride=frame.PixelWidth*4;
         var pixels=new byte[stride*frame.PixelHeight];

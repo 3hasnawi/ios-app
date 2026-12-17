@@ -520,6 +520,14 @@
       </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
+  <ControlTemplate x:Key="LetterEditorTabs" TargetType="TabControl">
+    <DockPanel KeyboardNavigation.TabNavigation="Local">
+      <Border DockPanel.Dock="Top" Padding="6,8" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource DeskLine}">
+        <UniformGrid Rows="1" IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+      </Border>
+      <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent"/>
+    </DockPanel>
+  </ControlTemplate>
   <Style TargetType="TabControl">
     <Setter Property="Background" Value="{DynamicResource DeskPaper}"/>
     <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>

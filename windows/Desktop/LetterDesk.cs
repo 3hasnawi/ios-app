@@ -29,7 +29,7 @@ public partial class MainWindow
         var plan=new Lazy<A.TransferSnapshot>(()=>store.LetterTransfers(s,month));
         var source=new Lazy<A.BackupSnapshot>(()=>Store.CustomBookData(s,month,t.Source));
         byte[] Custom(A.LetterTemplate book)=>A.TemplateLetterPdf.Custom(book,book.TransferLink==null?source.Value:s,month,DocumentFonts(),book.TransferLink==null?null:plan.Value);
-        var dialog=new LetterWindow(t,kind,s,account,Validate,render??Custom){Owner=this};
+        var dialog=new LetterWindow(t,kind,s,account,Validate,render??Custom,month){Owner=this};
         return dialog.ShowDialog()==true?dialog.Result:null;
     }
     Guid? selectedCustomBook;

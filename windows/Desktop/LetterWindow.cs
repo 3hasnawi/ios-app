@@ -19,7 +19,7 @@ internal sealed class LetterWindow:ActionWindow
     readonly Dictionary<string,ComboBox> options=new();
     readonly Dictionary<string,int> sizes;
     bool kashidaChanged;
-    readonly ToggleButton bold=new(){Content="B",FontWeight=FontWeights.Bold,FontSize=18,Width=42,MinHeight=36,ToolTip="خط عريض للمتن",HorizontalContentAlignment=HorizontalAlignment.Center};
+    readonly ToggleButton bold=new(){Content="متن عريض",FontWeight=FontWeights.Bold,FontSize=15,Margin=new Thickness(2,10,2,0),MinHeight=36,ToolTip="خط عريض للمتن",HorizontalContentAlignment=HorizontalAlignment.Center};
     readonly WebView2CompositionControl viewer=new();
     readonly CancellationTokenSource lifetime=new();
     readonly string previewFolder=Path.Combine(Path.GetTempPath(),"AnbarPayroll",Guid.NewGuid().ToString("N"));
@@ -33,66 +33,122 @@ internal sealed class LetterWindow:ActionWindow
     bool rendering;
     readonly TextBlock error=new(){TextWrapping=TextWrapping.Wrap};
     StackPanel page=null!;
-    static readonly string[] sections=["بيانات الكتاب","الافتتاحية والختامية","المتن","اللجنة والتواقيع","المرفقات والنسخ"];
-    readonly StackPanel[] pages=sections.Select(_=>new StackPanel()).ToArray();
-    readonly ComboBox sectionPicker=new(){ItemsSource=sections,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
-    readonly ContentControl sectionHost=new();
-    readonly ScrollViewer scroll=new(){VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+    static readonly string[] sections=["بيانات الكتاب","المتن","التنسيق","التواقيع","المرفقات"];
+    readonly StackPanel[] pages=sections.Select(_=>new StackPanel{Margin=new Thickness(18,6,18,18)}).ToArray();
+    readonly TabControl tabs=new(){FlowDirection=FlowDirection.LeftToRight};
+    readonly Button expand;
+    byte[]? currentPdf;
+    internal FrameworkElement PreviewSurface=>viewer;
+    internal TabControl EditorTabs=>tabs;
     int x,y;
     string? kashida;
     internal bool DocumentVisible {get;private set;}
     public A.LetterTemplate? Result {get;private set;}
 
-    public LetterWindow(A.LetterTemplate template,string kind,A.BackupSnapshot snapshot,bool accountEnabled,Action<A.LetterTemplate> validate,Func<A.LetterTemplate,byte[]> preview){
+    public LetterWindow(A.LetterTemplate template,string kind,A.BackupSnapshot snapshot,bool accountEnabled,Action<A.LetterTemplate> validate,Func<A.LetterTemplate,byte[]> preview,string month=""){
         PreviewPalette.Attach(this,viewer);
         error.SetResourceReference(TextBlock.ForegroundProperty,"SystemFillColorCriticalBrush");
         render=preview;initial=template;sizes=new(template.FontSizes??[]);Title="قالب الكتاب";Width=Math.Min(1240,SystemParameters.WorkArea.Width);Height=Math.Min(860,SystemParameters.WorkArea.Height);MinHeight=450;MinWidth=Math.Min(740,SystemParameters.WorkArea.Width);WindowStartupLocation=WindowStartupLocation.CenterOwner;FlowDirection=FlowDirection.RightToLeft;
-        var workspace=new Grid{FlowDirection=FlowDirection.LeftToRight};
-        Content=workspace;
-        workspace.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(3,GridUnitType.Star)});
-        workspace.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(5)});
-        workspace.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(2,GridUnitType.Star),MinWidth=282});
-
-        var tools=new DockPanel{FlowDirection=FlowDirection.RightToLeft};
-        Grid.SetColumn(tools,2);workspace.Children.Add(tools);
-        var actions=new WrapPanel{Margin=new Thickness(20,6,20,6)};
-        DockPanel.SetDock(actions,Dock.Top);tools.Children.Add(actions);
-        var save=MainWindow.ButtonFor("حفظ",()=>{
+        ShowFlyoutCaption=false;
+        var root=new DockPanel{FlowDirection=FlowDirection.LeftToRight};
+        Content=root;
+        var top=new DockPanel{Margin=new Thickness(18,10,18,10)};
+        DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);
+        var actions=new StackPanel{Orientation=Orientation.Horizontal};
+        DockPanel.SetDock(actions,Dock.Right);top.Children.Add(actions);
+        var cancel=MainWindow.ButtonFor("إلغاء",()=>DialogResult=false);
+        cancel.IsCancel=true;
+        actions.Children.Add(cancel);
+        var save=MainWindow.ButtonFor("حفظ القالب",()=>{
             try{error.Text="";var t=Read();validate(t);Result=t;DialogResult=true;}
             catch(Exception ex){error.Text=ex.Message;}
-        },FluentIcons.Save,true, acceptOnEnter:true);
+        },FluentIcons.Save,true,acceptOnEnter:true);
         actions.Children.Add(save);
-        AutomationProperties.SetName(sectionPicker,"أقسام القالب");
-        sectionPicker.Margin=new Thickness(6,0,6,0);
-        actions.Children.Add(sectionPicker);
-        actions.Children.Add(MainWindow.ButtonFor("إلغاء",()=>DialogResult=false));
-        error.Margin=new Thickness(20,4,20,6);DockPanel.SetDock(error,Dock.Bottom);tools.Children.Add(error);
-        var content=new StackPanel{Margin=new Thickness(20,4,20,16)};
-        content.Children.Add(sectionHost);scroll.Content=content;
-        tools.Children.Add(scroll);
+        var identity=new DockPanel{Background=Brushes.Transparent};
+        identity.MouseLeftButtonDown+=(_,e)=>{if(e.ButtonState==MouseButtonState.Pressed)DragMove();};
+        top.Children.Add(identity);
+        var badge=new Border{CornerRadius=new CornerRadius(11),Width=42,Height=42,Margin=new Thickness(0,0,12,0),
+            Child=SectionIcon(FluentIcons.Document,23)};
+        badge.SetResourceReference(Border.BackgroundProperty,"DeskSoft");
+        identity.Children.Add(badge);
+        var heading=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
+        identity.Children.Add(heading);
+        var title=new TextBlock{Text=template.Title,FontSize=16,FontWeight=FontWeights.SemiBold,
+            TextTrimming=TextTrimming.CharacterEllipsis,TextAlignment=TextAlignment.Left,FlowDirection=FlowDirection.RightToLeft};
+        heading.Children.Add(title);
+        var type=kind switch{"custom"=>"كتاب مخصص","refund"=>"إعادة المبالغ",_=>"قالب أساسي"};
+        var subtitle=new TextBlock{Text=type+(month.Length==0?"":"  ·  "+month),FlowDirection=FlowDirection.RightToLeft,
+            TextAlignment=TextAlignment.Left,TextTrimming=TextTrimming.CharacterEllipsis};
+        subtitle.SetResourceReference(TextBlock.ForegroundProperty,"DeskDim");
+        heading.Children.Add(subtitle);
 
+        var workspace=new Grid();
+        var border=new Border{Child=workspace,BorderThickness=new Thickness(0,1,0,0)};
+        border.SetResourceReference(Border.BorderBrushProperty,"DeskLine");
+        root.Children.Add(border);
+        workspace.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(43,GridUnitType.Star),MinWidth=340,MaxWidth=460});
+        workspace.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(5)});
+        workspace.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(57,GridUnitType.Star),MinWidth=300});
+        var tools=new DockPanel();
+        workspace.Children.Add(tools);
+        error.FlowDirection=FlowDirection.RightToLeft;
+        error.Margin=new Thickness(18,0,18,6);DockPanel.SetDock(error,Dock.Bottom);tools.Children.Add(error);
+        tabs.SetResourceReference(TemplateProperty,"LetterEditorTabs");
+        AutomationProperties.SetName(tabs,"أقسام القالب");
+        string[] icons=[FluentIcons.DocumentData,FluentIcons.TextBulletListLtr,FluentIcons.Color,FluentIcons.Edit,FluentIcons.DocumentMultiple];
+        for(int i=0;i<sections.Length;i++){
+            var header=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center};
+            header.Children.Add(SectionIcon(icons[i],20));
+            header.Children.Add(new TextBlock{Text=sections[i],FontSize=12,Margin=new Thickness(0,4,0,0),
+                FlowDirection=FlowDirection.RightToLeft,TextAlignment=TextAlignment.Center,TextWrapping=TextWrapping.Wrap});
+            pages[i].FlowDirection=FlowDirection.RightToLeft;
+            var panel=new ScrollViewer{Content=pages[i],VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
+            var tab=new TabItem{Header=header,Content=panel,Padding=new Thickness(2,7,2,7)};
+            AutomationProperties.SetName(tab,sections[i]);
+            tabs.Items.Add(tab);
+        }
+        tools.Children.Add(tabs);
+
+        var previewPane=new DockPanel{Margin=new Thickness(14,8,14,14)};
+        Grid.SetColumn(previewPane,2);workspace.Children.Add(previewPane);
+        var previewBar=new DockPanel{Margin=new Thickness(0,0,0,6)};
+        DockPanel.SetDock(previewBar,Dock.Top);previewPane.Children.Add(previewBar);
+        expand=MainWindow.ButtonFor("عرض وطباعة",OpenPreview,FluentIcons.Eye);
+        expand.IsEnabled=false;
+        DockPanel.SetDock(expand,Dock.Right);previewBar.Children.Add(expand);
+        previewBar.Children.Add(new TextBlock{Text=kind=="custom"?"معاينة الكتاب":"معاينة التنسيق",
+            FontWeight=FontWeights.SemiBold,FontSize=15,VerticalAlignment=VerticalAlignment.Center});
         var canvas=new Grid();
         canvas.SetResourceReference(Panel.BackgroundProperty,"DeskLine");
         previewStatus.FlowDirection=FlowDirection.RightToLeft;
         canvas.Children.Add(viewer);canvas.Children.Add(previewLoading);canvas.Children.Add(previewStatus);
-        workspace.Children.Add(canvas);
+        previewPane.Children.Add(canvas);
         var splitter=new GridSplitter{Width=5,HorizontalAlignment=HorizontalAlignment.Stretch,ResizeDirection=GridResizeDirection.Columns};
+        splitter.SetResourceReference(BackgroundProperty,"DeskLine");
         Grid.SetColumn(splitter,1);workspace.Children.Add(splitter);
-        sectionPicker.SelectionChanged+=(_,_)=>{if(sectionPicker.SelectedIndex>=0){sectionHost.Content=pages[sectionPicker.SelectedIndex];scroll.ScrollToTop();}};
         page=pages[0];
         bool refund=kind=="refund";
-        Field("title","اسم القالب",template.Title,locked:refund);
-        Field("header","الترويسة",template.Header,true);Field("number","العدد",template.Number,locked:refund);
+        Field("title","اسم القالب",template.Title,locked:refund).TextChanged+=(_,_)=>title.Text=fields["title"].Text;
+        Field("header","الترويسة",template.Header,true).MinLines=4;
+        var references=new UniformGrid{Rows=1,Columns=2};
+        pages[0].Children.Add(references);
+        page=new StackPanel{Margin=new Thickness(0,0,0,6)};
+        references.Children.Add(page);
+        Field("number","العدد",template.Number,locked:refund);
+        page=new StackPanel{Margin=new Thickness(0,0,8,6)};
+        references.Children.Add(page);
+        Field("outgoing","تاريخ الصادر",template.OutgoingDate??template.OutgoingMonth??"").FlowDirection=FlowDirection.LeftToRight;
+        page=pages[0];
+        Label("اترك تاريخ الصادر فارغاً لاستخدام شهر الإصدار بتوقيت بغداد.");
         Field("recipient","إلى",template.Recipient);Field("subject","الموضوع",template.Subject,locked:refund);
         page=pages[1];
         Phrase("opening","الافتتاحية",template.OpeningText,A.LetterTemplate.DefaultOpening);
-        Phrase("closing","الختامية",template.ClosingText,A.LetterTemplate.DefaultClosing);
         page=pages[2];
-        var ribbon=new WrapPanel{VerticalAlignment=VerticalAlignment.Center};
-        page.Children.Add(ribbon);
+
         ComboBox Tool(string name,string[] labels,int index){
             var box=new ComboBox{ItemsSource=labels,SelectedIndex=index,ToolTip=name,Margin=new Thickness(2),VerticalContentAlignment=VerticalAlignment.Center};
-            AutomationProperties.SetName(box,name);ribbon.Children.Add(box);return box;
+            Label(name);AutomationProperties.SetName(box,name);page.Children.Add(box);return box;
         }
         string[] partNames=["الترويسة","العدد والتاريخ","الجهة","الموضوع","التحية","المتن","عبارة الختام","المرفقات","التواقيع","نسخة منه إلى","جدول الكتاب"];
         var editableParts=A.LetterTemplate.Parts.Zip(partNames).Where(part=>kind!="custom" || part.First!="attachments").ToArray();
@@ -105,22 +161,22 @@ internal sealed class LetterWindow:ActionWindow
             pts.SelectedIndex=sizes.TryGetValue(editableParts[parts.SelectedIndex].First,out var size)?size-7:0;updating=false;
         }
         LoadSize();parts.SelectionChanged+=(_,_)=>LoadSize();pts.SelectionChanged+=(_,_)=>{if(updating)return;string part=editableParts[parts.SelectedIndex].First;if(pts.SelectedIndex==0)sizes.Remove(part);else sizes[part]=pts.SelectedIndex+7;QueuePreview();};
-        bold.IsChecked=template.BodyBold??false;AutomationProperties.SetName(bold,"خط عريض للمتن");ribbon.Children.Add(bold);
-        var spacing=Tool("تباعد أسطر المتن بالنقاط",["↕  +0","↕  +3","↕  +8"],template.BodySpacing switch{"compact"=>0,"wide"=>2,_=>1});
+        bold.IsChecked=template.BodyBold??false;AutomationProperties.SetName(bold,"خط عريض للمتن");page.Children.Add(bold);
+        var spacing=Tool("تباعد أسطر المتن بالنقاط",["متقارب · ٠","متوسط · ٣","واسع · ٨"],template.BodySpacing switch{"compact"=>0,"wide"=>2,_=>1});
         options.Add("spacing",spacing);
         KashidaChoices(template.BodyKashida);
+        page=pages[1];
         var body=Field("body","المتن",template.Body,true,refund);
-        body.MinLines=7;body.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;
+        body.MinLines=7;body.MaxLines=12;body.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;
         if(!body.IsReadOnly){
             body.PreviewKeyDown+=(_,e)=>{
                 if(TryManualBreak(body,e.Key,e.KeyboardDevice.Modifiers))e.Handled=true;
             };
             Label("Shift + Enter لمدّ السطر حتى الهامش، وEnter لفقرة جديدة.");
         }
+        Phrase("closing","الختامية",template.ClosingText,A.LetterTemplate.DefaultClosing);
         if(!refund)Field("bodyMonth","شهر المتن وسنته",template.BodyMonth??"");
         page=pages[0];
-        Field("outgoing","تاريخ الصادر",template.OutgoingDate??template.OutgoingMonth??"").FlowDirection=FlowDirection.LeftToRight;
-        Label("اترك تاريخ الصادر فارغاً لاستخدام شهر الإصدار بتوقيت بغداد.");
         if(accountEnabled){
             var account=Field("account","حساب المستفيد",template.Account,locked:template.TransferLink!=null);
             if(template.TransferLink==null && snapshot.Accounts.Any()){
@@ -142,7 +198,7 @@ internal sealed class LetterWindow:ActionWindow
         page=pages[4];
         Field("attachments","المرفقات",template.Attachments??"",true,refund);
         Field("footer","نسخة منه إلى",template.Footer,true,refund);
-        sectionPicker.SelectedIndex=2;
+        tabs.SelectedIndex=1;
         foreach(var field in fields.Values)field.TextChanged+=(_,_)=>QueuePreview();
         spacing.SelectionChanged+=(_,_)=>QueuePreview();
         bold.Click+=(_,_)=>QueuePreview();
@@ -153,6 +209,17 @@ internal sealed class LetterWindow:ActionWindow
             viewer.Dispose();
             DeletePreviewFiles();
         };
+    }
+
+    static CenteredIcon SectionIcon(string glyph,double size){
+        var icon=new CenteredIcon{Text=glyph,FontSize=size,HorizontalAlignment=HorizontalAlignment.Center,
+            VerticalAlignment=VerticalAlignment.Center};
+        icon.SetResourceReference(ForegroundProperty,"DeskAccentInk");
+        return icon;
+    }
+
+    void OpenPreview(){
+        if(currentPdf!=null)new ReportWindow(currentPdf){Owner=this}.ShowDialog();
     }
 
     internal static bool TryManualBreak(TextBox body, Key key, ModifierKeys modifiers){
@@ -167,6 +234,7 @@ internal sealed class LetterWindow:ActionWindow
 
     void QueuePreview(){
         if(!IsLoaded)return;
+        currentPdf=null;expand.IsEnabled=false;DocumentVisible=false;
         pending?.Cancel();
         redraw.Stop();redraw.Start();
     }
@@ -204,7 +272,7 @@ internal sealed class LetterWindow:ActionWindow
             await ReportWindow.Navigate(browser,next,lifetime.Token);
             token.ThrowIfCancellationRequested();
             viewer.Visibility=Visibility.Visible;
-            DocumentVisible=true;
+            currentPdf=pdf;expand.IsEnabled=true;DocumentVisible=true;
             previewLoading.Visibility=Visibility.Collapsed;
             DeletePreviewFiles(next.LocalPath);
         }catch(Exception ex){
@@ -285,7 +353,7 @@ internal sealed class LetterWindow:ActionWindow
         row.Children.Add(reset);Move(x,y);
     }
 
-    void Label(string name)=>page.Children.Add(new TextBlock{Text=name,Margin=new Thickness(0,7,0,2)});
+    void Label(string name)=>page.Children.Add(new TextBlock{Text=name,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,9,0,4)});
     TextBox Field(string key,string name,string value,bool multi=false,bool locked=false){Label(name);var box=new TextBox{Text=value,IsReadOnly=locked,AcceptsReturn=multi,TextWrapping=TextWrapping.Wrap,MinLines=multi?2:1,Padding=new Thickness(5)};page.Children.Add(box);fields.Add(key,box);return box;}
     A.LetterTemplate Read(){
         string V(string k,string? fallback="")=>fields.TryGetValue(k,out var b)?b.Text.ReplaceLineEndings("\n").Trim():fallback??"";

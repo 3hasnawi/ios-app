@@ -1845,11 +1845,25 @@ public partial class MainWindow : Window
         await OpenPerson(hit,target=>CaptureWindow(target,"employee-profile"));
         var editorMonth="تشرين الثاني 2026";
         var editorSource=store.Snapshot(editorMonth);
-        var demoTemplate=new SalaryDesktop.Core.LetterTemplate{Title="كتاب تجريبي",Body="يرجى التفضل بمراجعة الكشف المرفق.\nوإعلامنا بنتيجة المطابقة.",FirstSigner="عضو اللجنة"};
-        var editor=new LetterWindow(demoTemplate,"custom",editorSource,true,t=>t.Validate(),t=>SalaryDesktop.Core.TemplateLetterPdf.Custom(t,editorSource,editorMonth,DocumentFonts())){Owner=this};
+        var demoTemplate=new SalaryDesktop.Core.LetterTemplate{Title="كتاب تجريبي",Body="يرجى التفضل بمراجعة الكشف المرفق وتدقيق البيانات الواردة فيه.\u2028وإعلامنا بنتيجة المطابقة.",FirstSigner="عضو اللجنة"};
+        var editor=new LetterWindow(demoTemplate,"custom",editorSource,true,t=>t.Validate(),t=>SalaryDesktop.Core.TemplateLetterPdf.Custom(t,editorSource,editorMonth,DocumentFonts()),editorMonth){Owner=this};
         editor.Show();editor.UpdateLayout();CheckFrame(editor);
         for(int i=0;i<200 && !editor.DocumentVisible;i++)await Task.Delay(100);
         if(!editor.DocumentVisible)throw new InvalidDataException("تعذّر عرض صفحات الكتاب داخل المحرر.");
+        var editorTabs=editor.EditorTabs;
+        if(editorTabs.Items.Count!=5 || editorTabs.SelectedIndex!=1)
+            throw new InvalidDataException("لم يفتح محرر القالب على تبويب المتن.");
+        for(int tabIndex=0;tabIndex<editorTabs.Items.Count;tabIndex++){
+            editorTabs.SelectedIndex=tabIndex;
+            editor.UpdateLayout();
+            var pane=editor.PreviewSurface;
+            var edge=editorTabs.PointToScreen(new Point(editorTabs.ActualWidth,0));
+            if(editorTabs.SelectedContent is not ScrollViewer {IsVisible:true} ||
+               pane.ActualWidth<200 || edge.X>pane.PointToScreen(new Point()).X)
+                throw new InvalidDataException("لم تظهر خيارات التحرير يسار الكتاب.");
+        }
+        editorTabs.SelectedIndex=1;
+        editor.UpdateLayout();
         CaptureWindow(editor,"letter-editor");
         var samplePdf=SalaryDesktop.Core.TemplateLetterPdf.LayoutPreview(demoTemplate,editorMonth,DocumentFonts(),includeAccount:true);
         var letterPreview=new ReportWindow(samplePdf){Owner=editor};letterPreview.Show();
