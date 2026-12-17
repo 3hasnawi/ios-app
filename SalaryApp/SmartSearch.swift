@@ -231,19 +231,41 @@ enum SmartSearch {
         let trustSnapshot = trustData ?? UserDefaults.standard.data(forKey: SalaryTrust.settingsKey) ?? Data()
         var trustError: String?
         var hits: [UnifiedHit] = []
-        var modes: [StaffSearchMode] = [.name, .mother]
-        if text.digits != nil { modes += [.statNumber, .unifiedNumber] }
+        // Let the typing pause overlap the indexed queries instead of delaying every deep search.
+        let detailStart = ContinuousClock.now.advanced(by: .milliseconds(140))
         let searchSource = try await SearchIndex.shared.snapshot(container: container)
+        let numeric = text.digits != nil
+        let modes: [StaffSearchMode] = numeric ? [.statNumber, .unifiedNumber, .name, .mother] : [.name, .mother]
+        var byMode: [StaffSearchMode: [UnifiedHit]] = [:]
+        var published = false
         for mode in modes {
-            var found = try await SearchIndex.shared.hits(query, mode: mode, scope: .all, months: monthNames, container: container, source: searchSource)
+            try Task.checkCancellation()
+            // Resolve staff first using indexed payroll keys. A name scan across older
+            // months can then add payroll-only people without delaying the first cards.
+            let split = mode == .name && !published && publish != nil && monthNames.count > 1
+            var found = try await SearchIndex.shared.hits(query, mode: mode, scope: split ? .staff : .all, months: monthNames, container: container, source: searchSource)
             if mode != .name {
                 for index in found.indices where found[index].matchLabel == nil { found[index].matchLabel = tr("مطابقة في \(mode.title)", "Match in \(mode.title)") }
             }
-            hits += found
             try Task.checkCancellation()
-            if mode == .name, !found.isEmpty {
+            if !published, !found.isEmpty {
                 publish?(SmartSearchResults(people: found.prefix(100).map(UnifiedPerson.init)))
+                published = true
             }
+            if split {
+                let payroll = try await SearchIndex.shared.hits(query, mode: .name, scope: .payroll, months: monthNames, container: container, source: searchSource)
+                try Task.checkCancellation()
+                found = UnifiedHitMerge.merge(found + payroll, months: monthNames).sorted(by: UnifiedFinder.preferredHit)
+                if !payroll.isEmpty {
+                    publish?(SmartSearchResults(people: found.prefix(100).map(UnifiedPerson.init)))
+                    published = true
+                }
+            }
+            byMode[mode] = found
+        }
+        // Final match precedence must stay independent of which preview was fastest.
+        for mode in [StaffSearchMode.name, .mother, .statNumber, .unifiedNumber] {
+            hits += byMode[mode] ?? []
         }
         do {
             let trustHits = try await SalaryTrustSearch.shared.find(query, data: trustSnapshot)
@@ -316,7 +338,8 @@ enum SmartSearch {
         }
         if normalized.count >= 3 {
             // لا نحجب النتائج السريعة أثناء فحص الحقول الإضافية؛ تتوقف الدفعات مع تغير الاستعلام.
-            try await Task.sleep(for: .milliseconds(350))
+            if publish != nil { try await Task.sleep(until: detailStart, clock: .continuous) }
+            try Task.checkCancellation()
             let work = Task.detached(priority: .utility) {
                 try await SmartDetailSearch(modelContainer: container).find(query, months: monthNames)
             }

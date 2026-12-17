@@ -52,6 +52,18 @@ nonisolated enum TransferWordDocument {
     }
     private static func paragraph(_ p: Paragraph) throws -> String {
         guard !p.font.isEmpty, p.font.count <= 100, (12...96).contains(p.halfPoints) else { throw Failure.invalidContent }
+        // Return starts a paragraph. Shift-Return stays within it as a Word line break.
+        if (p.alignment != nil || p.text.contains("\u{2028}")) && p.text.contains(where: { $0 == "\n" || $0 == "\r" || $0 == "\r\n" }) {
+            guard p.text.utf8.count <= 100_000 else { throw Failure.invalidContent }
+            let parts = p.text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n").components(separatedBy: "\n")
+            guard parts.count <= 20_000 else { throw Failure.invalidContent }
+            return try parts.map { value in
+                var part = p
+                part.text = value
+                return try paragraph(part)
+            }.joined()
+        }
+        let manual = p.text.contains("\u{2028}")
         let alignment: String = switch p.alignment {
         case .right: "right"
         case .center: "center"
@@ -63,12 +75,12 @@ nonisolated enum TransferWordDocument {
         case .some(.low): "lowKashida"
         case .some(.medium): "mediumKashida"
         case .some(.high): "highKashida"
-        case .some(.none), nil: alignment
+        case .some(.none), nil: manual ? "highKashida" : alignment
         }
         let bold = p.bold ? "<w:b/><w:bCs/>" : ""
         let font = escape(p.font)
         let spacing = p.lineSpacing.map { " w:line=\"\(240 + max(0, min($0, 12)) * 12)\" w:lineRule=\"auto\"" } ?? ""
-        return "<w:p><w:pPr><w:bidi/><w:spacing w:before=\"0\" w:after=\"0\"\(spacing)/><w:jc w:val=\"\(wordAlignment)\"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii=\"\(font)\" w:hAnsi=\"\(font)\" w:cs=\"\(font)\"/><w:rtl/>\(bold)<w:sz w:val=\"\(p.halfPoints)\"/><w:szCs w:val=\"\(p.halfPoints)\"/></w:rPr>\(try textXML(p.text))</w:r></w:p>"
+        return "<w:p><w:pPr><w:bidi/><w:spacing w:before=\"0\" w:after=\"0\"\(spacing)/><w:jc w:val=\"\(wordAlignment)\"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii=\"\(font)\" w:hAnsi=\"\(font)\" w:cs=\"\(font)\"/><w:rtl/>\(bold)<w:sz w:val=\"\(p.halfPoints)\"/><w:szCs w:val=\"\(p.halfPoints)\"/></w:rPr>\(try textXML(p.text.replacingOccurrences(of: "\u{2028}", with: "\n")))</w:r></w:p>"
     }
     private static func table(_ t: Table) throws -> String {
         let columns = t.headers.isEmpty ? (t.rows.first?.count ?? 0) : t.headers.count

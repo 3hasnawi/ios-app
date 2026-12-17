@@ -136,7 +136,7 @@ enum TestData {
 }
 
 /// تنقّل آلي داخل التطبيق لاختبار المحاكي فقط (-autopilot YES): نفس حركات المستخدم
-/// (تبويب البحث، بحث، فتح نتيجة، أقسام الصفحة، رجوع، الرئيسية) بدون أداة الاختبار،
+/// (البحث الشامل، بحث، فتح نتيجة، أقسام الصفحة، رجوع، الرئيسية) بدون أداة الاختبار،
 /// حتى يقيس سجل التجمّد سلاسة التطبيق نفسه فقط.
 @MainActor @Observable
 final class AutoPilot {
@@ -157,7 +157,7 @@ final class AutoPilot {
         }
         await pause(3)
         for round in 1...2 {
-            await step("تبويب البحث \(round)", wait: 1.5) { AppRouter.shared.tab = .search }
+            await step("البحث الشامل \(round)", wait: 1.5) { AppRouter.shared.tab = .search }
             await step("بحث احمد علي \(round)", wait: 3) { ShortcutRouter.shared.pendingSearch = "احمد علي" }
             for i in 0..<3 {
                 await step("فتح النتيجة \(i + 1)", wait: 1.5) { openIndex = i; openRequest += 1 }

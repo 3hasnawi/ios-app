@@ -69,7 +69,83 @@ enum RecentSearches {
     }
 }
 
-// MARK: - تبويب البحث
+private struct UnifiedSearchControls: ViewModifier {
+    @Binding var query: String
+    @FocusState private var focused: Bool
+    @State private var opened = false
+    @State private var fieldID = UUID()
+
+    func body(content: Content) -> some View {
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            content
+                .toolbar(.hidden, for: .navigationBar)
+                .scrollContentBackground(.hidden)
+                .safeAreaInset(edge: .bottom, spacing: 0) { searchBar }
+                .task {
+                    guard !opened else { return }
+                    opened = true
+                    if query.isEmpty && ShortcutRouter.shared.pendingSearch == nil { focused = true }
+                }
+                .onDisappear {
+                    // Recreate the input on return so UIKit does not restore a stale RTL scroll offset.
+                    focused = false
+                    fieldID = UUID()
+                }
+        } else {
+            content.searchable(text: $query, prompt: Text(tr("ابحث في كل بيانات التطبيق", "Search all app data")))
+        }
+    }
+
+    private var searchBar: some View {
+        GlassEffectContainer(spacing: 8) {
+            HStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    TextField(tr("بحث في محاسبي", "Search Mahasibi"), text: $query)
+                        .textFieldStyle(.plain)
+                        .focused($focused)
+                        .submitLabel(.search)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .id(fieldID)
+                        .accessibilityIdentifier("unifiedSearchField")
+                    if !query.isEmpty {
+                        Button {
+                            query = ""
+                            focused = true
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                                .frame(width: 44, height: 44)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(tr("مسح البحث", "Clear search"))
+                    }
+                }
+                .padding(.leading, 18)
+                .padding(.trailing, query.isEmpty ? 16 : 4)
+                .frame(minHeight: 52)
+                .glassEffect(.regular, in: Capsule())
+                Button {
+                    focused = false
+                    AppRouter.shared.tab = .payroll
+                } label: {
+                    Image(systemName: "xmark").font(.headline).frame(width: 52, height: 52)
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: Circle())
+                .accessibilityLabel(tr("إغلاق", "Close"))
+                .accessibilityIdentifier("closeUnifiedSearch")
+                .keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+    }
+}
+
+// MARK: - البحث الشامل
 
 struct UnifiedSearchView: View {
     private static var initialSearch: String {
@@ -114,16 +190,20 @@ struct UnifiedSearchView: View {
     private var trimmed: String { ArabicText.cleanQuery(appliedSearch) }
 
     private var workMonth: PayrollMonth? { months.first { $0.name == selectedWorkMonth } ?? months.first }
-    private func matchesTask(_ label: String) -> Bool {
-        let query = AutomaticSearchQuery(trimmed)
-        guard !query.isEmpty, query.digits == nil, trimmed.count >= 3 else { return false }
+    private func matchesTask(_ label: String, query: AutomaticSearchQuery) -> Bool {
         let name = AutomaticSearchQuery.normalize(label)
         return query.tokens.allSatisfy { name.contains($0) }
     }
     private var matchingReports: [WorkReport] {
-        WorkReport.statements.filter { $0 != .entities && $0 != .leavePayments && $0 != .bankCSV && matchesTask(tr("معاينة كشف ", "Preview report ") + $0.title) }
+        let query = AutomaticSearchQuery(trimmed)
+        guard !query.isEmpty, query.digits == nil, trimmed.count >= 3 else { return [] }
+        return WorkReport.statements.filter { $0 != .entities && $0 != .leavePayments && $0 != .bankCSV && matchesTask(tr("معاينة كشف ", "Preview report ") + $0.title, query: query) }
     }
-    private var matchesRefund: Bool { matchesTask(tr("إعادة مبالغ دفعة إعادة المبالغ", "Refund batch")) && (refundDraft.month != nil || months.contains { $0.employeeCount > 0 }) }
+    private var matchesRefund: Bool {
+        let query = AutomaticSearchQuery(trimmed)
+        guard !query.isEmpty, query.digits == nil, trimmed.count >= 3 else { return false }
+        return matchesTask(tr("إعادة مبالغ دفعة إعادة المبالغ", "Refund batch"), query: query) && (refundDraft.month != nil || months.contains { $0.employeeCount > 0 })
+    }
     @ViewBuilder private var workActions: some View {
         if let month = workMonth {
             ForEach(matchingReports) { report in
@@ -324,7 +404,11 @@ struct UnifiedSearchView: View {
                                     Button {
                                         UserDefaults.standard.set(month, forKey: "reportMonth")
                                         AppRouter.shared.tab = .payroll
-                                        AppRouter.shared.showReports = true
+                                        if UIDevice.current.userInterfaceIdiom == .phone {
+                                            AppRouter.shared.reportsAfterSearch = true
+                                        } else {
+                                            AppRouter.shared.showReports = true
+                                        }
                                     } label: {
                                         Label(month, systemImage: "calendar")
                                     }
@@ -337,12 +421,12 @@ struct UnifiedSearchView: View {
             .listStyle(.insetGrouped)
             .accessibilityIdentifier("searchList")
             .scrollDismissesKeyboard(.immediately)
-            .searchable(text: $search, prompt: Text(tr("ابحث في كل بيانات التطبيق", "Search all app data")))
+            .modifier(UnifiedSearchControls(query: $search))
             .onChange(of: trustData) { _, _ in trustRevision += 1 }
             .onSubmit(of: .search) { appliedSearch = search }
             .task(id: search) {
                 if !search.isEmpty {
-                    try? await Task.sleep(for: .milliseconds(250))
+                    try? await Task.sleep(for: .milliseconds(search.count == 1 ? 120 : 65))
                     guard !Task.isCancelled else { return }
                 }
                 if appliedSearch != search { appliedSearch = search }
@@ -679,12 +763,14 @@ enum UnifiedFinder {
             }
             return hit
         }
-        .sorted { lhs, rhs in
-            // من في الطرفين أولاً، ثم بالاسم.
-            let l = (lhs.employeeID != nil ? 1 : 0) + (lhs.staffID != nil ? 1 : 0)
-            let r = (rhs.employeeID != nil ? 1 : 0) + (rhs.staffID != nil ? 1 : 0)
-            return l != r ? l > r : lhs.name < rhs.name
-        }
+        .sorted(by: preferredHit)
+    }
+
+    static func preferredHit(_ lhs: UnifiedHit, _ rhs: UnifiedHit) -> Bool {
+        // من في الطرفين أولاً، ثم بالاسم.
+        let l = (lhs.employeeID != nil ? 1 : 0) + (lhs.staffID != nil ? 1 : 0)
+        let r = (rhs.employeeID != nil ? 1 : 0) + (rhs.staffID != nil ? 1 : 0)
+        return l != r ? l > r : lhs.name < rhs.name
     }
 
     static func tokens(_ search: String, mode: StaffSearchMode) -> [String] {

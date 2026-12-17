@@ -128,7 +128,7 @@ extension ReportEngine {
 // MARK: - البطاقات (إظهار وإخفاء من الإعدادات)
 
 enum HomeCard: String, CaseIterable, Identifiable {
-    case attention, changes, entities, special, recents, categories, dataStatus
+    case attention, changes, entities, special, categories, dataStatus
     var id: String { rawValue }
     static let hiddenKey = "homeHiddenCards"
 
@@ -138,7 +138,6 @@ enum HomeCard: String, CaseIterable, Identifiable {
         case .changes: tr("متغيرات الشهر", "This month's changes")
         case .entities: tr("أكبر جهات الاستقطاع", "Top deduction entities")
         case .special: tr("الكشوف الخاصة", "Special reports")
-        case .recents: tr("آخر من بحثت عنهم", "Recently viewed")
         case .categories: tr("التوزيع حسب الفئة", "By category")
         case .dataStatus: tr("حالة البيانات", "Data status")
         }
@@ -149,7 +148,6 @@ enum HomeCard: String, CaseIterable, Identifiable {
         case .changes: tr("جدد، خارجون، ترفيع، نقل، الاستقطاعات", "New, removed, promotions, transfers, deductions")
         case .entities: tr("أعلى أربع جهات بمبالغها", "Top four entities")
         case .special: tr("صندوق الشهداء، الرعاية الصحية، عقد الإطعام", "Martyrs fund, health care, food contract")
-        case .recents: tr("صف أفقي بالأسماء", "A row of names")
         case .categories: tr("ضباط، موظفون، مراتب، عقود", "Officers, staff, ranks, contracts")
         case .dataStatus: tr("الملفات المستوردة والنسخة الاحتياطية", "Imported files and backup")
         }
@@ -160,7 +158,6 @@ enum HomeCard: String, CaseIterable, Identifiable {
         case .changes: "arrow.left.arrow.right"
         case .entities: "building.columns.fill"
         case .special: "star.fill"
-        case .recents: "clock.arrow.circlepath"
         case .categories: "chart.bar.fill"
         case .dataStatus: "checkmark.icloud.fill"
         }
@@ -171,7 +168,6 @@ enum HomeCard: String, CaseIterable, Identifiable {
         case .changes: .blue
         case .entities: .indigo
         case .special: .green
-        case .recents: .gray
         case .categories: .teal
         case .dataStatus: .cyan
         }
@@ -199,12 +195,13 @@ enum HomeRoute: Hashable, Identifiable {
 }
 
 /// الرئيسية «لوحة المحاسب»: الصافي ومعادلته، يحتاج انتباهك، متغيرات الشهر، أكبر الجهات، الكشوف الخاصة،
-/// آخر البحث، التوزيع حسب الفئة، حالة البيانات. كل بطاقة تفتح صفحتها، والضغط المطوّل للخيارات والإخفاء.
+/// التوزيع حسب الفئة، حالة البيانات. كل بطاقة تفتح صفحتها، والضغط المطوّل للخيارات والإخفاء.
 struct HomeDashboard: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     let months: [PayrollMonth]
     let current: PayrollMonth?
 
+    @State private var pullStartedAtTop = false
     @State private var preview: ReportGroup?
     @AppStorage(PinnedEntities.key) private var pinnedData = Data()
     @AppStorage("homeHiddenWorkReports") private var hiddenReports = ""
@@ -220,9 +217,6 @@ struct HomeDashboard: View {
     @AppStorage(HomeTileLayout.key) private var layoutRaw = ""
     @AppStorage(HomeCard.hiddenKey) private var hiddenRaw = ""
     /// يتحدّث تلقائياً عند أي إضافة أو مسح (من أي شاشة).
-    @AppStorage(RecentSearches.key) private var recentsData = Data()
-    private var recents: [RecentSearches.Item] { RecentSearches.decode(recentsData) }
-    private var hidden: Set<HomeCard> { HomeCard.hidden(hiddenRaw) }
 
     private var previous: PayrollMonth? {
         guard let current, let i = months.firstIndex(where: { $0.name == current.name }), i + 1 < months.count else { return nil }
@@ -257,9 +251,6 @@ struct HomeDashboard: View {
                                    openEntities: { openReports(.entities, month: current) }) {
                         workShortcuts(current)
                     }
-                    if !recents.isEmpty && !hidden.contains(.recents) {
-                        recentRow
-                    }
                 } else {
                     welcome
                     workShortcuts(nil)
@@ -270,6 +261,26 @@ struct HomeDashboard: View {
             .padding(.bottom, 24)
             .animation(.snappy, value: layoutRaw)
             Color.clear.frame(height: 1).id("homeBottom")
+        }
+        .scrollBounceBehavior(.always, axes: .vertical)
+        .onScrollPhaseChange { old, new, context in
+            // Only a deliberate pull beyond the top can open search, never inertial scrolling.
+            let geometry = context.geometry
+            let offset = geometry.contentOffset.y + geometry.contentInsets.top
+            guard UIDevice.current.userInterfaceIdiom == .phone else { return }
+            if new == .interacting {
+                pullStartedAtTop = offset <= 1
+                return
+            }
+            guard old == .interacting else { return }
+            defer { pullStartedAtTop = false }
+            guard pullStartedAtTop, new == .decelerating || new == .idle,
+                  offset <= -54, navigationPath.isEmpty,
+                  AppRouter.shared.tab == .payroll else { return }
+            AppRouter.shared.tab = .search
+        }
+        .accessibilityAction(named: Text(tr("البحث الشامل", "Search all data"))) {
+            AppRouter.shared.tab = .search
         }
         .task(id: audit == nil) {
             // اختبار المحاكي: -homeScroll YES ينزل إلى آخر الرئيسية بعد اكتمال البطاقات.
@@ -506,7 +517,6 @@ struct HomeDashboard: View {
     }
 
     private func tileSpec(_ kind: HomeTileKind, month: PayrollMonth) -> HomeTileSpec {
-        let payrollRecents = recents.filter(\.inPayroll)
         switch kind {
         case .net:
             var change = ""
@@ -532,9 +542,6 @@ struct HomeDashboard: View {
                                 rows: audit?.issues.prefix(2).map(\.title) ?? [])
         case .reports:
             return HomeTileSpec(title: kind.title, value: "", subtitle: tr("التدقيق والكشوفات وجهات التنفيذ", "Audits, statements and entities"))
-        case .recents:
-            return HomeTileSpec(title: kind.title, value: "", subtitle: payrollRecents.isEmpty ? tr("لا يوجد بحث رواتب بعد", "No payroll searches yet") : "",
-                                rows: Array(payrollRecents.prefix(2).map(\.text)))
         case .changes:
             let count = audit.map { $0.added + $0.removed + $0.stopped + $0.started + $0.changed }
             return HomeTileSpec(title: kind.title, value: count.map(Num.format) ?? "—",
@@ -567,11 +574,6 @@ struct HomeDashboard: View {
         case .changes: open(.salary)
         case .deductionCount, .deductionTotal, .entities: openReports(.entities, month: month)
         case .employees: AppRouter.shared.tab = .search
-        case .recents:
-            if let item = recents.first(where: \.inPayroll) {
-                ShortcutRouter.shared.pendingSearch = item.text
-                AppRouter.shared.tab = .search
-            }
         case .net, .categories, .fileStatus, .hidden: break
         }
     }
@@ -943,56 +945,6 @@ struct HomeDashboard: View {
 
     private func group(_ item: (title: String, summary: PayrollItems.Summary), month: PayrollMonth) -> ReportGroup {
         ReportGroup(kind: .payroll, month: month.name, title: item.title, count: item.summary.count, total: item.summary.total, byEntity: false)
-    }
-
-    // MARK: آخر البحث
-
-    private var recentRow: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(HomeCard.recents.title).font(.subheadline.weight(.semibold))
-                Spacer()
-                Button(tr("مسح", "Clear")) { RecentSearches.clear() }
-                    .font(.footnote.weight(.medium))
-                    .accessibilityIdentifier("clearRecents")
-            }
-            .padding(.horizontal, 4)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(Array(recents.prefix(10).enumerated()), id: \.offset) { _, item in
-                        Button {
-                            ShortcutRouter.shared.pendingSearch = item.text
-                            AppRouter.shared.tab = .search
-                        } label: {
-                            HStack(spacing: 8) {
-                                NameAvatar(name: item.text, size: 30)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(item.text).font(.footnote.weight(.semibold)).lineLimit(1).foregroundStyle(.primary)
-                                    Text(item.inPayroll && item.inStaff ? tr("رواتب · ملاك", "Payroll · staff")
-                                         : item.inStaff ? tr("ملاك", "Staff") : tr("رواتب", "Payroll"))
-                                        .font(.caption2).foregroundStyle(.secondary)
-                                }
-                            }
-                            .frame(maxWidth: 190, alignment: .leading)
-                            .padding(.horizontal, 10).padding(.vertical, 8)
-                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
-                        .floatingContextMenu {
-                            ContextAction(tr("بحث عنه", "Search"), systemImage: "magnifyingglass") {
-                                ShortcutRouter.shared.pendingSearch = item.text
-                                AppRouter.shared.tab = .search
-                            }
-                            ContextAction(tr("نسخ الاسم", "Copy name"), systemImage: "doc.on.doc") { copyToClipboard(item.text) }
-                            ContextAction(tr("حذف من السجل", "Remove from history"), systemImage: "trash", role: .destructive) { RecentSearches.remove(item.text) }
-                            hideButton(.recents)
-                        }
-                    }
-                }
-            }
-            .scrollClipDisabled()
-        }
-        .accessibilityIdentifier("homeRecents")
     }
 
     // MARK: التوزيع حسب الفئة

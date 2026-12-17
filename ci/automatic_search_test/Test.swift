@@ -189,6 +189,15 @@ import SwiftData
             partialSeen = partialSeen || partial.people.contains { $0.name == first }
         }
         precondition(partialSeen && complete.people.count == 1)
+        // Early cards must retain the final identity and the most recent salary.
+        for (query, reference) in [(first, name), ("٠٠١ ٢٣٤", stat), ("٩٨٧٦٥٤", unified), ("مريم اختبارية", mother)] {
+            var preview: UnifiedHit?
+            let streamed = try await SmartSearch.find(query, months: [monthA, monthB], accountData: Data(), trustData: trustData) { partial in
+                if preview == nil { preview = partial.people.first { $0.name == first }?.hit }
+            }
+            precondition(preview?.month == newer && preview?.netSalary == 700)
+            precondition(streamed.people.map(\.hit) == reference.people.map(\.hit))
+        }
         let cancellation = Task { try await find("معلومة متأخرة وحيدة") }; cancellation.cancel()
         do { _ = try await cancellation.value; fatalError("Search cancellation ignored") } catch is CancellationError { }
         let unchanged = try context.fetchCount(FetchDescriptor<Employee>())

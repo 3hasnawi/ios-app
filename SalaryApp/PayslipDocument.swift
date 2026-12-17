@@ -21,8 +21,9 @@ struct PayslipDocument: View {
     let lines: [Line]
 
     static let green = Color(red: 0.06, green: 0.24, blue: 0.18)
-    private static let exportGreen = Color(red: 17/255, green: 70/255, blue: 52/255)
-    private static let exportRule = Color(red: 0.85, green: 0.89, blue: 0.87)
+    private static let ink = Color(red: 0.055, green: 0.16, blue: 0.20)
+    private static let teal = Color(red: 0, green: 0.37, blue: 0.35)
+    private static let muted = Color(red: 0.32, green: 0.40, blue: 0.43)
 
     private var total: Double { lines.reduce(0) { $0 + ($1.amount ?? 0) } }
 
@@ -74,107 +75,134 @@ struct PayslipDocument: View {
     }
 
     private var document: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(spacing: 0) {
             exportHeader
-            VStack(alignment: .leading, spacing: 0) {
-                VStack(alignment: .leading, spacing: 7) {
-                    if !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Text(Num.digits(name))
-                            .font(.title2.bold())
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    ForEach(Array(detailRows.enumerated()), id: \.offset) { _, row in
-                        HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            Text(row.0).foregroundStyle(.secondary)
-                            Spacer(minLength: 0)
-                            Text(Num.digits(row.1)).multilineTextAlignment(.trailing)
-                        }
-                        .font(.subheadline)
-                        .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .padding(.vertical, 18)
-                rule
-                Text(tr("الاستقطاعات", "Deductions"))
-                    .font(.headline)
-                    .padding(.top, 14)
-                    .padding(.bottom, 8)
-                if lines.isEmpty {
-                    Text(tr("لا توجد استقطاعات لهذا الشهر", "No deductions this month"))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                } else {
-                    deductionRows
-                }
-            }
-            .padding(.horizontal, 22)
-            .padding(.bottom, 18)
+            identity
+            Rectangle().fill(Self.ink.opacity(0.065)).frame(height: 6)
+            deductionRows
         }
-        .foregroundStyle(Color(red: 0.10, green: 0.17, blue: 0.15))
+        .foregroundStyle(Self.ink)
         .background(.white)
         .environment(\.colorScheme, .light)
     }
 
     private var exportHeader: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(Num.digits(month)).font(.subheadline)
-            Rectangle().fill(.white.opacity(0.25))
-                .frame(height: ReportTableStyle.borderWidth)
-                .padding(.vertical, 12)
-            Text(tr("صافي الراتب", "Net salary")).font(.subheadline)
-            Text(Money.format(net))
-                .font(.system(size: 37, weight: .bold))
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 22)
-        .padding(.vertical, 18)
-        .foregroundStyle(.white)
-        .background(Self.exportGreen)
-    }
-
-    private var rule: some View {
-        Rectangle().fill(Self.exportRule).frame(height: ReportTableStyle.borderWidth)
-    }
-
-    private var deductionRows: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Text(tr("جهة الاستقطاع", "Deduction entity"))
+                Text(tr("صافي الراتب", "Net salary")).font(.system(size: 17, weight: .semibold))
                 Spacer()
-                Text(tr("المبلغ", "Amount"))
+                Label(Num.digits(month), systemImage: "calendar")
+                    .font(.system(size: 13, weight: .medium))
+                    .padding(.horizontal, 11).padding(.vertical, 7)
+                    .background(.white.opacity(0.12), in: Capsule())
+                    .overlay(Capsule().stroke(.white.opacity(0.26), lineWidth: 0.6))
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .padding(.vertical, 6)
+            HStack(alignment: .firstTextBaseline, spacing: 9) {
+                Text(Money.format(net))
+                    .font(.system(size: 42, weight: .bold, design: .rounded))
+                    .monospacedDigit().lineLimit(1).minimumScaleFactor(0.45)
+                if net != nil {
+                    Text(tr("د.ع", "IQD"))
+                        .font(.system(size: 19, weight: .medium)).fixedSize()
+                        .foregroundStyle(Color(red: 0.69, green: 0.96, blue: 0.87))
+                }
+            }
+        }
+        .padding(.horizontal, 21).padding(.top, 17).padding(.bottom, 22)
+        .foregroundStyle(.white)
+        .background {
+            ZStack {
+                LinearGradient(colors: [Color(red: 0.025, green: 0.18, blue: 0.23), Self.teal,
+                                        Color(red: 0.02, green: 0.46, blue: 0.39)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                ForEach(0..<14) { i in
+                    Ellipse().stroke(.white.opacity(0.105), lineWidth: 0.65)
+                        .frame(width: CGFloat(245 + i * 9), height: CGFloat(122 + i * 6))
+                        .rotationEffect(.degrees(32)).offset(x: 165, y: 94)
+                }
+            }
+        }
+        .clipped()
+    }
+
+    private var identity: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !rank.isEmpty {
+                HStack(alignment: .top, spacing: 9) {
+                    Text(Num.digits(name)).font(.system(size: 20, weight: .bold))
+                    Spacer(minLength: 0)
+                    if !rank.isEmpty {
+                        Text(Num.digits(rank))
+                            .font(.system(size: 13, weight: .semibold))
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 11).padding(.vertical, 4)
+                            .foregroundStyle(Self.teal)
+                            .background(Self.teal.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+                            .layoutPriority(1)
+                    }
+                }
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                if !workplace.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Image(systemName: "building.2")
+                    Text(Num.digits(workplace))
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "creditcard")
+                Text(Num.digits(paymentLabel)).layoutPriority(1)
+            }
+            .font(.system(size: 14)).foregroundStyle(Self.muted)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 21).padding(.vertical, 19)
+    }
+
+    @ViewBuilder
+    private var deductionRows: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(tr("استقطاعات الشهر", "Monthly deductions")).font(.system(size: 17, weight: .bold))
+                Spacer()
+                if !lines.isEmpty {
+                    Text(tr("المبلغ بالدينار", "Amount in IQD")).font(.system(size: 12)).foregroundStyle(Self.muted)
+                }
+            }
+            .padding(.bottom, 12)
+            if lines.isEmpty {
+                Text(tr("لا توجد استقطاعات لهذا الشهر", "No deductions this month"))
+                    .font(.system(size: 15)).foregroundStyle(Self.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 18)
+            }
             ForEach(Array(lines.enumerated()), id: \.offset) { _, item in
-                rule
+                Rectangle().fill(Self.ink.opacity(0.11)).frame(height: 0.55)
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(Num.digits(item.title.orDash))
                         if !item.note.isEmpty {
-                            Text(Num.digits(item.note)).font(.caption).foregroundStyle(.secondary)
+                            Text(Num.digits(item.note)).font(.system(size: 12)).foregroundStyle(Self.muted)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(Money.format(item.amount)).fontWeight(.semibold).monospacedDigit()
+                    Text(Money.format(item.amount)).fontWeight(.medium).monospacedDigit()
                         .fixedSize(horizontal: true, vertical: false)
                 }
-                .font(.subheadline)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.vertical, 9)
+                .font(.system(size: 15)).fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 11)
             }
-            rule
-            HStack {
-                Text(tr("مجموع الاستقطاعات", "Total deductions"))
-                Spacer()
-                Text(Money.format(total)).monospacedDigit()
+        }
+        .padding(.horizontal, 21).padding(.top, 18)
+        if !lines.isEmpty {
+            HStack(alignment: .firstTextBaseline) {
+                Text(tr("مجموع الاستقطاعات", "Total deductions")).font(.system(size: 15, weight: .semibold))
+                Spacer(minLength: 0)
+                Text(Money.format(total)).monospacedDigit().font(.system(size: 18, weight: .bold))
+                    .lineLimit(1).minimumScaleFactor(0.7).layoutPriority(1)
+                Text(tr("د.ع", "IQD")).font(.system(size: 13, weight: .semibold)).fixedSize()
             }
-            .font(.subheadline.bold())
-            .foregroundStyle(Self.exportGreen)
-            .padding(.top, 11)
+            .foregroundStyle(Self.teal)
+            .padding(.horizontal, 13).padding(.vertical, 13)
+            .background(Self.teal.opacity(0.085), in: RoundedRectangle(cornerRadius: 12))
+            .padding(.horizontal, 9).padding(.top, 3).padding(.bottom, 10)
         }
     }
 }

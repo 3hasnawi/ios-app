@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 final class AppRouter {
     static let shared = AppRouter()
     enum Tab: Hashable { case payroll, staff, search, deductions, bank, settings }
-    /// البحث يفتح تبويب العدسة؛ إلا عند فتح صفحة موظف مباشرة (اختبار المحاكي).
+    /// تُعرض وجهة البحث كنافذة على الآيفون وتبويب على الآيباد.
     var tab: Tab = LaunchOptions.startTab == "bank" ? .bank
         : LaunchOptions.startTab == "reports" ? .payroll
         : LaunchOptions.openSettings || LaunchOptions.startTab == "settings" ? .settings
@@ -18,6 +18,7 @@ final class AppRouter {
     var pendingPayrollImport = false
     /// صفحة التقارير تُفتح من بطاقة الرئيسية، وتبقى مساراتها الداخلية كما هي.
     var showReports = LaunchOptions.startTab == "reports"
+    var reportsAfterSearch = false
     /// صفحة في تبويب التقارير تُفتح من إشعار (التدقيق، الرواتب، الاستقطاعات).
     var pendingReport: ReportsRoute?
 }
@@ -107,9 +108,16 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var backup = BackupManager.shared
     @AppStorage("oneDriveRestoredRevision") private var restoredRevision = ""
+    private var phoneSearch: Binding<Bool> {
+        Binding(
+            get: { UIDevice.current.userInterfaceIdiom == .phone && router.tab == .search },
+            set: { if !$0 && router.tab == .search { router.tab = .payroll } }
+        )
+    }
+
     private var selection: Binding<AppRouter.Tab> {
         Binding(
-            get: { router.tab },
+            get: { phoneSearch.wrappedValue ? .payroll : router.tab },
             set: { router.tab = $0 }
         )
     }
@@ -144,13 +152,24 @@ struct RootView: View {
             Tab(tr("الإعدادات", "Settings"), systemImage: "gearshape", value: AppRouter.Tab.settings) {
                 SettingsView()
             }
-            Tab(tr("بحث", "Search"), systemImage: "magnifyingglass", value: AppRouter.Tab.search, role: .search) {
-                UnifiedSearchView()
+            if UIDevice.current.userInterfaceIdiom != .phone {
+                Tab(tr("بحث", "Search"), systemImage: "magnifyingglass", value: AppRouter.Tab.search, role: .search) {
+                    UnifiedSearchView()
+                }
             }
         }
         .disabled(SharedModel.health.restoring)
         // النظام يرسم الزجاج ويحرّك المؤشر ويصغّر الشريط أثناء التمرير.
         .tabBarMinimizeBehavior(.onScrollDown)
+        .fullScreenCover(isPresented: phoneSearch, onDismiss: {
+            if router.reportsAfterSearch {
+                router.reportsAfterSearch = false
+                router.showReports = true
+            }
+        }) {
+            UnifiedSearchView()
+                .presentationBackground(.regularMaterial)
+        }
         .fullScreenCover(isPresented: $router.showReports) {
             ReportsView(presentedFromHome: true)
         }

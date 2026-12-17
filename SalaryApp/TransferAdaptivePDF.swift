@@ -44,6 +44,7 @@ nonisolated enum TransferAdaptivePDF {
         let text: String
         let font: CTFont
         let underline: Bool
+        let manual: Bool
         let justify: Bool
         let kashida: CustomTransferTemplate.Kashida?
         let height: CGFloat
@@ -69,10 +70,12 @@ nonisolated enum TransferAdaptivePDF {
         guard let face = UIFont(name: name, size: size) else { throw Failure.noFont }
         return CTFontCreateWithName(face.fontName as CFString, size, nil)
     }
-    private static func lines(_ text: String, font: CTFont, width: CGFloat, underline: Bool = false, justify: Bool = false, spacing: CGFloat = 3, kashida: CustomTransferTemplate.Kashida? = nil) throws -> [TextLine] {
+    private static func lines(_ text: String, font: CTFont, width: CGFloat, underline: Bool = false, justify: Bool = false, spacing: CGFloat = 3, kashida: CustomTransferTemplate.Kashida? = nil, body: Bool = false) throws -> [TextLine] {
         guard text.utf8.count <= 100_000, width > 8 else { throw Failure.invalid }
         if text.isEmpty { return [] }
-        let attr = NSAttributedString(string: text, attributes: [
+        // Both separators occupy one UTF-16 unit. Measure as LF and keep the original for layout.
+        let source = text as NSString
+        let attr = NSAttributedString(string: text.replacingOccurrences(of: "\u{2028}", with: "\n"), attributes: [
             NSAttributedString.Key(kCTFontAttributeName as String): font,
             NSAttributedString.Key(kCTParagraphStyleAttributeName as String): rtl
         ])
@@ -83,7 +86,7 @@ nonisolated enum TransferAdaptivePDF {
             if result.count.isMultiple(of: 128) { try Task.checkCancellation() }
             let fullCount = CTTypesetterSuggestLineBreak(typesetter, offset, Double(width))
             guard fullCount > 0, fullCount <= attr.length - offset else { throw fitFailure("line-break") }
-            let fullText = (text as NSString).substring(with: NSRange(location: offset, length: fullCount))
+            let fullText = source.substring(with: NSRange(location: offset, length: fullCount))
             let reserve: CGFloat = switch kashida {
             case .some(.low): 12
             case .some(.medium): 24
@@ -92,38 +95,50 @@ nonisolated enum TransferAdaptivePDF {
             }
             // اترك مساحة للمد عند لف السطر، ولكن لا تقسّم السطر الأخير أو الفقرة المنتهية يدوياً.
             var count = fullCount
-            if justify && reserve > 0 && offset + fullCount < attr.length && !fullText.hasSuffix("\n") {
+            if justify && reserve > 0 && offset + fullCount < attr.length && fullText.last?.isNewline != true {
                 let shorter = CTTypesetterSuggestLineBreak(typesetter, offset, Double(max(8, width - reserve)))
                 if shorter > 0 && shorter <= fullCount { count = shorter }
             }
             let line = CTTypesetterCreateLine(typesetter, CFRange(location: offset, length: count))
             let measured = CTLineGetTypographicBounds(line, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth(line)
             guard measured <= Double(width) + 0.5 else { throw fitFailure("line-width") }
-            let value = (text as NSString).substring(with: NSRange(location: offset, length: count))
-            result.append(TextLine(text: value, font: font, underline: underline,
-                                   justify: justify && offset + count < attr.length && !value.hasSuffix("\n"),
+            let value = source.substring(with: NSRange(location: offset, length: count))
+            let manual = body && value.hasSuffix("\u{2028}")
+            let wrapped = justify && offset + count < attr.length && value.last?.isNewline != true
+            let visible = value.last?.isNewline == true ? String(value.dropLast()) : value
+            result.append(TextLine(text: visible, font: font, underline: underline, manual: manual,
+                                   justify: manual || wrapped,
                                    kashida: kashida, height: height, ascent: CTFontGetAscent(font)))
             guard result.count <= 20_000 else { throw fitFailure("line-count") }
             offset += count
         }
         return result
     }
-    /// تمديد بصري محدود لوصلات الحروف؛ لا يتغير النص المحفوظ في القالب.
-    static func stretchArabic(_ text: String, font: CTFont, width: CGFloat, mode: CustomTransferTemplate.Kashida?) -> String {
-        let fraction: CGFloat = switch mode {
-        case .some(.low): 0.6
-        case .some(.medium): 0.8
-        case .some(.high): 0.95
-        case .some(.none), nil: 0
+    // Match the desktop editor: one safe join per word, distributed across the line.
+    static func stretchArabic(_ text: String, font: CTFont, width: CGFloat,
+                              mode: CustomTransferTemplate.Kashida?, manual: Bool = false) -> String {
+        guard width.isFinite, width > 0, text.utf16.count <= 4096,
+              manual || mode != .some(.none) else { return text }
+        let words = text.components(separatedBy: " ")
+        guard manual || words.count > 1 else { return text }
+        let joining = Set("بتثجحخسشصضطظعغفقكلمنهيئ")
+        let following = Set("ابتثجحخدذرزسشصضطظعغفقكلمنهويأإآؤئىة")
+        var slots: [(Int, String.Index)] = []
+        for (index, word) in words.enumerated() {
+            guard word.count >= 3, !word.contains("الله"),
+                  !word.contains(where: { $0.isNumber || ($0.isASCII && $0.isLetter) || "ـ{}".contains($0) }) else { continue }
+            let count = word.count
+            var best: String.Index?
+            var score = Int.min
+            for (offset, pos) in word.indices.enumerated().dropFirst() {
+                let a = word[word.index(before: pos)], b = word[pos]
+                guard joining.contains(a), following.contains(b), !(a == "ل" && "اأإآٱ".contains(b)) else { continue }
+                let rank = ("سشصض".contains(a) ? 8 : 0) - abs(2 * offset - count)
+                if rank > score { best = pos; score = rank }
+            }
+            if let best { slots.append((index, best)) }
         }
-        guard fraction > 0, width > 0 else { return text }
-        let characters = Array(text)
-        guard characters.count >= 2, characters.count <= 4096 else { return text }
-        // الاقتصار على الوصلات العربية البسيطة يحمي الحسابات والأرقام وعلامات التشكيل.
-        let forwardJoining = Set("بتثجحخسشصضطظعغفقكلمنهيئ")
-        let letters = Set("ابتثجحخدذرزسشصضطظعغفقكلمنهويأإآؤئىة")
-        let positions = (0..<(characters.count - 1)).filter { forwardJoining.contains(characters[$0]) && letters.contains(characters[$0 + 1]) && !(characters[$0] == "ل" && "اأإآٱ".contains(characters[$0 + 1])) }
-        guard !positions.isEmpty else { return text }
+        guard !slots.isEmpty else { return text }
         func measured(_ value: String) -> CGFloat {
             let attributed = NSAttributedString(string: value, attributes: [
                 NSAttributedString.Key(kCTFontAttributeName as String): font,
@@ -132,21 +147,32 @@ nonisolated enum TransferAdaptivePDF {
             let line = CTLineCreateWithAttributedString(attributed)
             return CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth(line))
         }
-        let originalWidth = measured(text)
-        let limit = min(width - 0.5, originalWidth + max(0, width - originalWidth) * fraction)
-        guard limit > originalWidth else { return text }
-        var counts = [Int](repeating: 0, count: characters.count)
-        var result = text
-        // حد أعلى للمحاولات والمد في كل موضع لتجنب التمديد المبالغ فيه.
-        for attempt in 0..<min(positions.count * 2, 48) {
-            let index = positions[attempt % positions.count]
-            counts[index] += 1
-            var candidate = ""
-            for (i, character) in characters.enumerated() {
-                candidate.append(character)
-                if counts[i] > 0 { candidate += String(repeating: "ـ", count: counts[i]) }
+        let original = measured(text)
+        let slack = width - original
+        guard slack > 0.5 else { return text }
+        let fraction: CGFloat = switch mode {
+        case .some(.low): 0.6
+        case .some(.medium): 0.8
+        case .some(.high): 0.95
+        default: min(0.96, max(0.6, 1 - CGFloat(words.count - 1) * (measured("ا ا") - measured("اا")) * 0.16 / slack))
+        }
+        let limit = manual ? width : min(width - 0.25, original + slack * fraction)
+        func candidate(_ count: Int) -> String {
+            var result = words
+            for (i, slot) in slots.enumerated() {
+                let strokes = (i + 1) * count / slots.count - i * count / slots.count
+                if strokes > 0 {
+                    result[slot.0].insert(contentsOf: String(repeating: "ـ", count: strokes), at: slot.1)
+                }
             }
-            if measured(candidate) <= limit { result = candidate } else { counts[index] -= 1 }
+            return result.joined(separator: " ")
+        }
+        var low = 1, high = min(512, Int(ceil(min(slack, 1024) * 2)) + 4), result = text
+        while low <= high {
+            let middle = (low + high) / 2
+            let trial = candidate(middle)
+            if measured(trial) <= limit { result = trial; low = middle + 1 }
+            else { high = middle - 1 }
         }
         return result
     }
@@ -293,7 +319,7 @@ nonisolated enum TransferAdaptivePDF {
                 let ls = try lines(p.text, font: face, width: contentWidth,
                                    underline: p.centered && p.text.hasPrefix("م /"),
                                    justify: justify,
-                                   spacing: expectingFooter ? 0 : CGFloat(p.lineSpacing ?? 3), kashida: p.kashida)
+                                   spacing: expectingFooter ? 0 : CGFloat(p.lineSpacing ?? 3), kashida: p.kashida, body: blockIndex == 2)
                 if expectingFooter {
                     let footerHeight = ls.reduce(CGFloat.zero, { $0 + $1.height })
                     let footerBottom: CGFloat = 832
@@ -457,7 +483,7 @@ nonisolated enum TransferAdaptivePDF {
                         if shaded { UIColor(white: 0.94, alpha: 1).setFill(); cg.fill(rect) }
                         UIColor.black.setStroke(); cg.stroke(rect, width: ReportTableStyle.borderWidth)
                     case .line(let item, let rect, let flush):
-                        let displayed = item.justify ? stretchArabic(item.text, font: item.font, width: rect.width, mode: item.kashida) : item.text
+                        let displayed = item.justify ? stretchArabic(item.text, font: item.font, width: rect.width, mode: item.kashida, manual: item.manual) : item.text
                         // Keep the thousands separator in the same Arabic numeric run for PDF text extraction.
                         let rendered = displayed.contains(",") ? displayed.replacingOccurrences(
                             of: "(?<=[٠-٩]),(?=[٠-٩]{3}(?![٠-٩]))", with: "٬", options: .regularExpression

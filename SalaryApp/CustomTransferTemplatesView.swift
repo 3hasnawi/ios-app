@@ -81,6 +81,9 @@ struct CustomTransferTemplateEditor: View {
     @State private var saving = false
     private var isRefund: Bool { bookID == "refund" }
     @State private var part = LetterEditorPart.body
+    @State private var bodyHandle = LetterBodyHandle()
+    @State private var previousFormat: CustomTransferTemplate?
+    private var isPhone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
 
     @Environment(\.layoutDirection) private var direction
     private var tools: some View {
@@ -102,18 +105,7 @@ struct CustomTransferTemplateEditor: View {
     var body: some View {
         Group {
             if UIDevice.current.userInterfaceIdiom == .phone {
-                tools.safeAreaInset(edge: .bottom, spacing: 0) {
-                    Button {
-                        showingPreview = true
-                    } label: {
-                        Label(tr("معاينة", "Preview"), systemImage: "doc.text.magnifyingglass")
-                            .frame(maxWidth: .infinity, minHeight: 36)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.capsule)
-                    .padding(.horizontal).padding(.vertical, 8)
-                    .background(.bar)
-                }
+                phoneEditor
             } else {
                 GeometryReader { area in
                     if area.size.width >= 650 {
@@ -147,7 +139,9 @@ struct CustomTransferTemplateEditor: View {
             }
         }
         .toolbar {
-            ToolbarItem(placement: .principal) { LetterPartMenu(part: $part) }
+            if !isPhone {
+                ToolbarItem(placement: .principal) { LetterPartMenu(part: $part) }
+            }
             ToolbarItem(placement: .cancellationAction) { Button(tr("إلغاء", "Cancel")) { dismiss() }.disabled(saving) }
             ToolbarItemGroup(placement: .confirmationAction) {
                 Button(tr("حفظ", "Save")) {
@@ -167,6 +161,78 @@ struct CustomTransferTemplateEditor: View {
         } message: { Text(saveError ?? "") }
         .disabled(saving)
         .interactiveDismissDisabled(saving)
+    }
+
+    private func expandPreview() {
+        bodyHandle.input?.resignFirstResponder()
+        showingPreview = true
+    }
+
+    private var phoneEditor: some View {
+        GeometryReader { area in
+            VStack(spacing: 0) {
+                if area.size.height > 310 {
+                    PhoneLetterPreview(template: template, month: monthName, builtIn: bookID != nil)
+                        .frame(height: min(320, area.size.height * 0.37))
+                        .overlay(alignment: .topLeading) {
+                            Button(action: expandPreview) {
+                                Label(tr("معاينة", "Preview"), systemImage: "arrow.up.left.and.arrow.down.right")
+                                    .font(.caption.bold())
+                            }.buttonStyle(.glass).padding(8)
+                        }
+                }
+                Picker(tr("أقسام القالب", "Template sections"), selection: $part) {
+                    ForEach(LetterEditorPart.allCases, id: \.self) { Text($0.shortTitle).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 10).padding(.top, 8)
+                tools.id(part).scrollDismissesKeyboard(.interactively)
+            }
+            .background(Color(uiColor: .systemGroupedBackground))
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if part == .body && !isRefund { editingBar }
+                else if area.size.height <= 310 {
+                    Button(tr("معاينة", "Preview"), systemImage: "doc.text.magnifyingglass", action: expandPreview)
+                        .buttonStyle(.glass)
+                }
+            }
+        }
+    }
+
+    private func tool(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 3) {
+                Image(systemName: symbol).font(.body.weight(.medium))
+                Text(title).font(.caption2.weight(.medium)).lineLimit(1).minimumScaleFactor(0.75)
+            }.frame(maxWidth: .infinity, minHeight: 46).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+
+    private var editingBar: some View {
+        HStack(spacing: 2) {
+            tool(tr("تمديد", "Stretch"), "arrow.left.and.right") {
+                bodyHandle.input?.lineBreak(stretch: true)
+            }.foregroundStyle(Color.accentColor)
+            tool(tr("سطر عادي", "New line"), "return") { bodyHandle.input?.lineBreak(stretch: false) }
+            tool(tr("تنسيق ذكي", "Smart fit"), "sparkles") {
+                previousFormat = template
+                template.bodyAlignment = .justified
+                template.bodyKashida = nil
+                fontPart = .body
+            }
+            tool(tr("تراجع", "Undo"), "arrow.uturn.backward") {
+                if let previousFormat {
+                    template.bodyAlignment = previousFormat.bodyAlignment
+                    template.bodyKashida = previousFormat.bodyKashida
+                    self.previousFormat = nil
+                } else { bodyHandle.input?.undoManager?.undo() }
+            }
+            tool(tr("معاينة", "Preview"), "doc.text.magnifyingglass", action: expandPreview)
+        }
+        .padding(.horizontal, 6).padding(.vertical, 5)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24))
+        .padding(.horizontal, 10).padding(.vertical, 4)
+        .onChange(of: template.body) { previousFormat = nil }
     }
 
     private var liveDocument: some View {
@@ -214,8 +280,16 @@ struct CustomTransferTemplateEditor: View {
 
     @ViewBuilder private var bodyFields: some View {
         Section(tr("المتن", "Body")) {
-            TextEditor(text: $template.body).frame(minHeight: 112).disabled(isRefund)
-                .accessibilityLabel(tr("المتن", "Body"))
+            if isPhone && !isRefund {
+                LetterBodyField(text: $template.body, handle: bodyHandle).frame(height: 146)
+            } else {
+                TextEditor(text: $template.body).frame(minHeight: 112).disabled(isRefund)
+                    .accessibilityLabel(tr("المتن", "Body"))
+            }
+            if isPhone && template.bodyKashida == nil && template.bodyAlignment == .justified {
+                Label(tr("تمديد تلقائي حسب عرض السطر", "Automatic line stretching"), systemImage: "sparkles")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             HStack(spacing: 4) {
                 ForEach(Array(CustomTransferTemplate.Kashida.allCases.enumerated()), id: \.element) { index, mode in
                     let names = [tr("ضبط", "Justify"), tr("صغيرة", "Small"), tr("متوسطة", "Medium"), tr("كبيرة", "Large")]
@@ -229,8 +303,8 @@ struct CustomTransferTemplateEditor: View {
                         }.frame(maxWidth: .infinity, minHeight: 44)
                     }
                     .buttonStyle(.borderless)
-                    .background((template.bodyKashida ?? .none) == mode ? Color.accentColor.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 8))
-                    .accessibilityAddTraits((template.bodyKashida ?? .none) == mode ? .isSelected : [])
+                    .background(template.bodyKashida == mode ? Color.accentColor.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 8))
+                    .accessibilityAddTraits(template.bodyKashida == mode ? .isSelected : [])
                 }
             }.accessibilityLabel(tr("الكشيدة", "Kashida"))
             if template.bodyKashida == nil && template.bodyAlignment != nil && template.bodyAlignment != .justified {

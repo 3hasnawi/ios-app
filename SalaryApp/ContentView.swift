@@ -25,7 +25,7 @@ enum LaunchOptions {
     static var personPart: String { UserDefaults.standard.string(forKey: "personPart") ?? "" }
     /// يفتح أول مجموعة في تبويب التقارير.
     static var openReport: Bool { UserDefaults.standard.bool(forKey: "openReport") }
-    /// التبويب عند التشغيل: "search" لتبويب العدسة.
+    /// التبويب عند التشغيل: "search" لفتح البحث الشامل.
     static var startTab: String { UserDefaults.standard.string(forKey: "tab") ?? "" }
 
     /// نتيجة الاستيراد تُكتب في Documents/import-report.txt ليقرأها سكربت الاختبار.
@@ -79,8 +79,8 @@ struct ContentView: View {
     var body: some View {
         NavigationStack(path: $path) {
             // اختيار شهر واحد من تقويم شريط العنوان؛ أحدث شهر هو الافتراضي.
-            // الشاشة الرئيسية: ملخص الشهر وآخر عمليات البحث، والشعار خلفية شفافة.
-            // البحث نفسه في تبويب العدسة.
+            // الشاشة الرئيسية: ملخص الشهر وبطاقات الكشوف، والشعار خلفية شفافة.
+            // البحث الشامل بالسحب من أعلى الرئيسية على الآيفون.
             HomeDashboard(months: months, current: currentMonth, navigationPath: $path)
                 .id("\(language)-\(numerals)")
                 // زر الأشهر في شريط العنوان (لا يغطي البطاقات عند التمرير).

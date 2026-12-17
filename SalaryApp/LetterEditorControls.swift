@@ -1,4 +1,5 @@
 import SwiftUI
+import PDFKit
 
 enum LetterEditorPart: CaseIterable, Hashable {
     case info, phrases, body, committee, copies
@@ -71,5 +72,129 @@ struct SignatureArrows: View {
         } label: {
             Image(systemName: symbol).frame(width: 44, height: 44)
         }.accessibilityLabel(title).disabled(nextX == (x ?? 0) && nextY == (y ?? 0))
+    }
+}
+
+extension LetterEditorPart {
+    var shortTitle: String {
+        switch self {
+        case .info: tr("البيانات", "Details")
+        case .phrases: tr("العبارات", "Phrases")
+        case .body: tr("المتن", "Body")
+        case .committee: tr("التواقيع", "Signers")
+        case .copies: tr("المرفقات", "Files")
+        }
+    }
+}
+
+@MainActor final class LetterBodyInput: UITextView {
+    override var keyCommands: [UIKeyCommand]? {
+        let command = UIKeyCommand(input: "\r", modifierFlags: .shift, action: #selector(extendLine))
+        command.discoverabilityTitle = tr("تمديد السطر", "Stretch line")
+        command.wantsPriorityOverSystemBehavior = true
+        return [command] + (super.keyCommands ?? [])
+    }
+
+    @objc private func extendLine() { lineBreak(stretch: true) }
+
+    func lineBreak(stretch: Bool) {
+        guard isEditable else { return }
+        becomeFirstResponder()
+        unmarkText()
+        // An action breaks the line at the caret without deleting highlighted content.
+        let end = NSMaxRange(selectedRange)
+        guard end <= text.utf16.count else { return }
+        selectedRange = NSRange(location: end, length: 0)
+        insertText(stretch ? "\u{2028}" : "\n")
+        scrollRangeToVisible(selectedRange)
+    }
+}
+
+@MainActor final class LetterBodyHandle {
+    weak var input: LetterBodyInput?
+}
+
+struct LetterBodyField: UIViewRepresentable {
+    @Binding var text: String
+    let handle: LetterBodyHandle
+
+    final class Coordinator: NSObject, UITextViewDelegate {
+        var binding: Binding<String>
+        init(_ binding: Binding<String>) { self.binding = binding }
+        func textViewDidChange(_ textView: UITextView) {
+            binding.wrappedValue = textView.text
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator($text) }
+    func makeUIView(context: Context) -> LetterBodyInput {
+        let input = LetterBodyInput()
+        input.font = .preferredFont(forTextStyle: .body)
+        input.adjustsFontForContentSizeCategory = true
+        input.backgroundColor = .clear
+        input.textAlignment = .right
+        input.textContainer.lineFragmentPadding = 0
+        input.accessibilityLabel = tr("المتن", "Body")
+        input.accessibilityIdentifier = "letterBody"
+        input.delegate = context.coordinator
+        input.text = text
+        input.selectedRange = NSRange(location: text.utf16.count, length: 0)
+        handle.input = input
+        return input
+    }
+
+    func updateUIView(_ input: LetterBodyInput, context: Context) {
+        context.coordinator.binding = $text
+        if input.markedTextRange == nil && input.text != text {
+            let caret = min(input.selectedRange.location, text.utf16.count)
+            input.text = text
+            input.selectedRange = NSRange(location: caret, length: 0)
+        }
+    }
+}
+
+struct PhoneLetterPreview: View {
+    let template: CustomTransferTemplate
+    let month: String
+    let builtIn: Bool
+    @State private var image: UIImage?
+    @State private var error: String?
+
+    var body: some View {
+        ZStack {
+            Color(uiColor: .systemGray5)
+            if let image {
+                ScrollView(.vertical) {
+                    Image(uiImage: image).resizable().scaledToFit()
+                        .accessibilityLabel(tr("الصفحة الأولى", "First page"))
+                }
+            } else if let error {
+                Text(error).font(.caption).foregroundStyle(.secondary).padding()
+            } else { ProgressView() }
+        }
+        .task(id: template) {
+            let form = template
+            do {
+                try await Task.sleep(for: .milliseconds(280))
+                let work = Task.detached(priority: .userInitiated) { [month, builtIn] in
+                    try Task.checkCancellation()
+                    let file = try LetterTemplateQuickPreview.make(template: form, month: month, includeAccount: true, builtIn: builtIn)
+                    defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+                    try Task.checkCancellation()
+                    guard let document = PDFDocument(url: file), let page = document.page(at: 0) else {
+                        throw TransferAdaptivePDF.Failure.damaged
+                    }
+                    return page.thumbnail(of: CGSize(width: 595, height: 842), for: .mediaBox)
+                }
+                let next = try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+                try Task.checkCancellation()
+                image = next
+                error = nil
+            } catch {
+                guard !Task.isCancelled else { return }
+                image = nil
+                self.error = error.localizedDescription
+            }
+        }
     }
 }

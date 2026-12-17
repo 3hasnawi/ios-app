@@ -62,6 +62,10 @@ import CryptoKit
                   large.replacingOccurrences(of: "ـ", with: "") == sample && large.count > small.count && small.count > sample.count &&
                   large.contains("IQ06TEST123000000000001") && large.contains("123,456"), "safe kashida rendering")
         try check(TransferAdaptivePDF.stretchArabic("IQ06TEST123000000000001", font: face, width: 500, mode: .high) == "IQ06TEST123000000000001", "IBAN unchanged")
+        let forced = TransferAdaptivePDF.stretchArabic(sample, font: face, width: sampleWidth, mode: .some(.none), manual: true)
+        try check(forced.count >= large.count && forced.replacingOccurrences(of: "ـ", with: "") == sample, "manual line break respects IBAN and amount")
+        let protected = "الله لآ {{الحساب}} 123 ABCالاسم"
+        try check(TransferAdaptivePDF.stretchArabic(protected, font: face, width: 500, mode: nil, manual: true) == protected, "protected words and tokens")
         phase = "template-dates"
         let decemberIssue = ISO8601DateFormatter().date(from: "2026-11-30T21:05:00Z")!
         let decemberDates = try LetterIssueDates(template: nil, issuedAt: decemberIssue)
@@ -271,6 +275,18 @@ import CryptoKit
             var data = Data(); _ = try zip.extract(entry) { data.append($0) }
             return String(decoding: data, as: UTF8.self)
         }
+        let manualURL = root.appendingPathComponent("manual-break.docx")
+        var manualForm = CustomTransferTemplate()
+        manualForm.title = "اختبار تمديد السطر"
+        manualForm.body = "يرجى تدقيق الكشف\u{2028}السطر التالي\nخاتمة"
+        let saved = try CustomTransferTemplate.saving(manualForm, in: Data())
+        let reopened = try CustomTransferTemplate.decode(saved)
+        try check(reopened.first?.body == manualForm.body, "manual separator round trip")
+        try TransferWordDocument.write(blocks: [.paragraph(TransferWordGroupDraft.bodyParagraph(manualForm.body, template: manualForm))], destination: manualURL)
+        let manualXML = try content(manualURL)
+        try check(manualXML.components(separatedBy: "<w:br/>").count == 2 &&
+                  manualXML.components(separatedBy: "<w:p>").count == 3 &&
+                  !manualXML.contains("\u{2028}"), "Word manual break vs paragraph")
         var generated = 0
         for id in ["food_company", "food_tax", "tax_social", "contracts", "cash_salary"] {
             phase = "payroll-\(id)"

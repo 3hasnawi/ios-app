@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 /// اختبار تنقّل حقيقي: يضغط الأزرار، يكتب في البحث، يفتح النتائج ويرجع، ويمرّر القوائم.
 /// كل خطوة تُطبع بسطر STEP (وقت البداية والنهاية والمدة)، وكل مشكلة بسطر ISSUE،
@@ -338,6 +339,26 @@ final class NavigationTests: XCTestCase {
         return inBar.exists ? inBar : app.buttons["بحث"].firstMatch
     }
 
+    private func openGlobalSearch() {
+        guard UIDevice.current.userInterfaceIdiom == .phone else { searchTab.tap(); return }
+        XCTAssertFalse(app.tabBars.buttons["بحث"].exists)
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.28))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.81))
+        for _ in 0..<5 {
+            start.press(forDuration: 0.05, thenDragTo: end)
+            if searchField.waitForExistence(timeout: 1) { return }
+        }
+        XCTFail("لم يفتح البحث بالسحب من أعلى الرئيسية")
+    }
+
+    private func closeGlobalSearch() {
+        guard UIDevice.current.userInterfaceIdiom == .phone else { homeTab.tap(); return }
+        let close = app.buttons["closeUnifiedSearch"]
+        XCTAssertTrue(close.waitForExistence(timeout: 3))
+        close.tap()
+        XCTAssertTrue(searchField.waitForNonExistence(timeout: 3))
+    }
+
     private var settingsTab: XCUIElement {
         hideKeyboard()
         let inBar = app.tabBars.buttons["الإعدادات"]
@@ -357,7 +378,9 @@ final class NavigationTests: XCTestCase {
         if list.exists { list.swipeDown(velocity: .slow) }
     }
 
-    private var searchField: XCUIElement { app.searchFields.firstMatch }
+    private var searchField: XCUIElement {
+        UIDevice.current.userInterfaceIdiom == .phone ? app.textFields["unifiedSearchField"] : app.searchFields.firstMatch
+    }
 
     private func type(_ text: String) {
         let field = searchField
@@ -384,7 +407,7 @@ final class NavigationTests: XCTestCase {
             if app.tabBars.buttons["المزيد"].exists || app.tabBars.buttons["More"].exists {
                 issue("ظهر تبويب المزيد فوق القسيمة وأضيف شريط تنقّل ثانٍ")
             }
-            if !searchTab.exists { issue("اختفى تبويب البحث عند فتح القسيمة") }
+            XCTAssertEqual(searchTab.exists, UIDevice.current.userInterfaceIdiom != .phone)
         }
         step("أقسام صفحة الشخص") {
             let picker = element("personPartPicker")
@@ -501,12 +524,17 @@ final class NavigationTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["التقارير"].waitForExistence(timeout: 8))
         app.navigationBars["التقارير"].buttons["BackButton"].tap()
         XCTAssertTrue(app.navigationBars["الرئيسية"].waitForExistence(timeout: 8))
-        searchTab.tap()
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 26)))
+            XCTAssertFalse(searchField.waitForExistence(timeout: 0.6), "فتح البحث من سحبة قصيرة")
+        }
+        openGlobalSearch()
         XCTAssertTrue(searchField.waitForExistence(timeout: 8))
         type("احمد علي")
         XCTAssertTrue(element("resultCard").waitForExistence(timeout: 10))
-        homeTab.tap()
-        searchTab.tap()
+        closeGlobalSearch()
+        openGlobalSearch()
         XCTAssertTrue(searchField.waitForExistence(timeout: 8))
         app.terminate()
         app.launchArguments = baseArguments + ["-skipLock", "YES", "-tab", "search", "-openSettings", "NO",
@@ -543,12 +571,12 @@ final class NavigationTests: XCTestCase {
         }
         XCTAssertFalse(app.tabBars.buttons["مشاركة"].exists)
         XCTAssertFalse(app.tabBars.buttons["المزيد"].exists || app.tabBars.buttons["More"].exists)
-        XCTAssertTrue(searchTab.exists)
+        XCTAssertEqual(searchTab.exists, UIDevice.current.userInterfaceIdiom != .phone)
         // The receipt may extend below the screen. Press its visible body, rather
         // than a descendant logo image or the offscreen centre of the full page.
         let window = app.windows.firstMatch.frame
         let top = app.navigationBars.firstMatch.frame.maxY + 12
-        let bottom = app.tabBars.firstMatch.frame.minY - 12
+        let bottom = (app.tabBars.firstMatch.exists ? app.tabBars.firstMatch.frame.minY : window.maxY) - 12
         let viewport = CGRect(x: window.minX + 20, y: top,
                               width: window.width - 40, height: bottom - top)
         let visible = payslip.frame.intersection(viewport)
@@ -744,8 +772,8 @@ final class NavigationTests: XCTestCase {
             wait(app.navigationBars["الرئيسية"], "الرئيسية بعد التقارير")
         }
 
-        step("تبويب البحث") {
-            searchTab.tap()
+        step("البحث بالسحب") {
+            openGlobalSearch()
             wait(searchField, "شريط البحث")
         }
         // عند تفعيل البحث يخفي النظام شريط العنوان؛ نتحقق من زر النوع قبل الكتابة.
@@ -775,29 +803,27 @@ final class NavigationTests: XCTestCase {
         }
 
         step("الرجوع للرئيسية") {
-            homeTab.tap()
+            closeGlobalSearch()
             wait(app.navigationBars["الرئيسية"], "الرئيسية")
+            XCTAssertFalse(element("homeRecents").exists)
         }
         step("العودة للبحث") {
-            searchTab.tap()
+            openGlobalSearch()
             // المشكلة السابقة: شريط البحث يختفي بعد البحث والخروج.
-            if !searchField.waitForExistence(timeout: 3) { issue("شريط البحث اختفى بعد العودة لتبويب البحث") }
+            if !searchField.waitForExistence(timeout: 3) { issue("شريط البحث اختفى بعد العودة للبحث بالسحب") }
         }
         step("فتح من آخر عمليات البحث") {
-            homeTab.tap()
-            let recentRow = element("homeRecents")
-            for _ in 0..<4 where !recentRow.isHittable { app.swipeUp() }
-            guard wait(recentRow, "قسم آخر من بحثت عنهم") else { return }
+            guard wait(app.staticTexts["عمليات البحث الأخيرة"], "سجل البحث داخل البحث الشامل") else { return }
             let recent = app.buttons.matching(NSPredicate(format: "label CONTAINS 'احمد' OR label CONTAINS 'أحمد'")).firstMatch
             if wait(recent, "آخر من بحثت عنهم") {
                 recent.tap()
                 wait(element("resultCard"), "النتائج من آخر عمليات البحث")
             }
         }
-        step("تنقّل سريع بين التبويبين") {
+        step("تنقّل سريع بين الرئيسية والبحث") {
             for _ in 0..<5 {
-                homeTab.tap()
-                searchTab.tap()
+                closeGlobalSearch()
+                openGlobalSearch()
             }
             if !searchField.waitForExistence(timeout: 3) { issue("شريط البحث اختفى بعد التنقل السريع") }
         }
