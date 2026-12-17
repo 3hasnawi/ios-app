@@ -86,11 +86,11 @@ internal sealed class LetterWindow:ActionWindow
         var border=new Border{Child=workspace,BorderThickness=new Thickness(0,1,0,0)};
         border.SetResourceReference(Border.BorderBrushProperty,"DeskLine");
         root.Children.Add(border);
-        workspace.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(43,GridUnitType.Star),MinWidth=340,MaxWidth=460});
-        workspace.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(5)});
         workspace.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(57,GridUnitType.Star),MinWidth=300});
+        workspace.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(5)});
+        workspace.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(43,GridUnitType.Star),MinWidth=340,MaxWidth=460});
         var tools=new DockPanel();
-        workspace.Children.Add(tools);
+        Grid.SetColumn(tools,2);workspace.Children.Add(tools);
         error.FlowDirection=FlowDirection.RightToLeft;
         error.Margin=new Thickness(18,0,18,6);DockPanel.SetDock(error,Dock.Bottom);tools.Children.Add(error);
         tabs.SetResourceReference(TemplateProperty,"LetterEditorTabs");
@@ -111,7 +111,7 @@ internal sealed class LetterWindow:ActionWindow
         tools.Children.Add(tabs);
 
         var previewPane=new DockPanel{Margin=new Thickness(14,8,14,14)};
-        Grid.SetColumn(previewPane,2);workspace.Children.Add(previewPane);
+        workspace.Children.Add(previewPane);
         var previewBar=new DockPanel{Margin=new Thickness(0,0,0,6)};
         DockPanel.SetDock(previewBar,Dock.Top);previewPane.Children.Add(previewBar);
         expand=MainWindow.ButtonFor("عرض وطباعة",OpenPreview,FluentIcons.Eye);

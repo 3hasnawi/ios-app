@@ -1857,10 +1857,10 @@ public partial class MainWindow : Window
             editorTabs.SelectedIndex=tabIndex;
             editor.UpdateLayout();
             var pane=editor.PreviewSurface;
-            var edge=editorTabs.PointToScreen(new Point(editorTabs.ActualWidth,0));
+            var previewRight=pane.PointToScreen(new Point(pane.ActualWidth,0));
             if(editorTabs.SelectedContent is not ScrollViewer {IsVisible:true} ||
-               pane.ActualWidth<200 || edge.X>pane.PointToScreen(new Point()).X)
-                throw new InvalidDataException("لم تظهر خيارات التحرير يسار الكتاب.");
+               pane.ActualWidth<200 || previewRight.X>editorTabs.PointToScreen(new Point()).X)
+                throw new InvalidDataException("لم تظهر خيارات التحرير يمين الكتاب.");
         }
         editorTabs.SelectedIndex=1;
         editor.UpdateLayout();
