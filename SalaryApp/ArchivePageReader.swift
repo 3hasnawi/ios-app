@@ -1,120 +1,254 @@
 import Foundation
 import PDFKit
 import CryptoKit
-import libtesseract
+import Vision
+import Accelerate
 
-nonisolated enum ArchivePageReader {
-    private final class Reader {
-        private let engine: OpaquePointer
-        init() throws {
-            guard let path = Bundle.main.url(forResource: "ara", withExtension: "traineddata", subdirectory: "tessdata"),
-                  let handle = TessBaseAPICreate() else { throw CocoaError(.fileReadNoSuchFile) }
-            guard TessBaseAPIInit3(handle, path.deletingLastPathComponent().path, "ara+eng") == 0 else {
-                TessBaseAPIDelete(handle)
-                throw CocoaError(.fileReadCorruptFile)
+// نفس معالجة الصفحات المعتمدة في macOS/Sources/ArchiveService.swift.
+nonisolated private struct ArchivePageText:Codable,Sendable {
+    var text:String
+    var alternatives:String = ""
+}
+
+nonisolated private struct ArchiveVision {
+    private static let languages: [String] = {
+        let supported = (try? VNRecognizeTextRequest().supportedRecognitionLanguages()) ?? []
+        return [supported.first { $0.hasPrefix("ar-") }, "en-US"].compactMap { $0 }
+    }()
+
+    // A header can accompany a scan. Treat images, forms, inline images and
+    // uncertain content as visual, even when PDFKit also finds text.
+    static func needsRecognition(_ page:PDFPage,embedded:String)->Bool{
+        guard embedded.contains(where:{$0.isLetter || $0.isNumber}),!embedded.contains("�"),
+              let ref=page.pageRef,let table=CGPDFOperatorTableCreate() else{return true}
+        defer{CGPDFOperatorTableRelease(table)}
+        for op in ["Do","BI","ID","EI","sh","c","v","y"]{
+            CGPDFOperatorTableSetCallback(table,op){_,info in
+                info?.assumingMemoryBound(to:Bool.self).pointee=true
             }
-            TessBaseAPISetPageSegMode(handle, PSM_AUTO)
-            engine = handle
         }
-        deinit { TessBaseAPIDelete(engine) }
-        // احتفظ بسياق الصفحة لقراءة الأرقام، ولا تُرجع الكلمات المجاورة للتحديد.
-        private func recognizedWords(in rect: CGRect) -> String? {
-            guard TessBaseAPIRecognize(engine,nil) == 0,
-                  let iterator = TessBaseAPIGetIterator(engine) else { return nil }
-            defer { TessResultIteratorDelete(iterator) }
-            guard let layout = TessResultIteratorGetPageIterator(iterator) else { return nil }
-            var text = ""
-            repeat {
-                var left:Int32 = 0, top:Int32 = 0, right:Int32 = 0, bottom:Int32 = 0
-                guard TessPageIteratorBoundingBox(layout,RIL_WORD,&left,&top,&right,&bottom) != 0 else { continue }
-                let box = CGRect(x:Int(left),y:Int(top),width:Int(right-left),height:Int(bottom-top))
-                let overlap = rect.intersection(box)
-                guard !overlap.isEmpty, !box.isEmpty else { continue }
-                let fraction = overlap.width*overlap.height / (box.width*box.height)
-                guard fraction >= 0.1 else { continue }
-                guard fraction >= 0.9 else { return nil }
-                if let word = TessResultIteratorGetUTF8Text(iterator,RIL_WORD) {
-                    defer { TessDeleteText(word) }
-                    if !text.isEmpty { text += TessPageIteratorIsAtBeginningOf(layout,RIL_TEXTLINE) != 0 ? "\n" : " " }
-                    text += String(cString:word)
-                }
-            } while TessResultIteratorNext(iterator,RIL_WORD) != 0
-            return text.isEmpty ? nil : text
-        }
-
-        private func recognizedText() throws -> String {
-            guard let result = TessBaseAPIGetUTF8Text(engine) else { throw CocoaError(.fileReadCorruptFile) }
-            defer { TessDeleteText(result) }
-            return String(cString:result).trimmingCharacters(in:.whitespacesAndNewlines)
-        }
-
-        func read(_ page: CGPDFPage, region: CGRect? = nil, nativePage: PDFPage? = nil) throws -> String {
-            let box = page.getBoxRect(.cropBox)
-            let rotated = page.rotationAngle % 180 != 0
-            let w = rotated ? box.height : box.width, h = rotated ? box.width : box.height
-            guard w.isFinite, h.isFinite, w > 0, h > 0 else { throw OfficialBookError.damagedPDF }
-            let width = max(1,Int((2400*(w/max(w,h))).rounded())), height = max(1,Int((2400*(h/max(w,h))).rounded()))
-            guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
-                                          space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue),
-                  let bytes = context.data else { throw CocoaError(.fileReadUnknown) }
-            let bounds = CGRect(x:0,y:0,width:width,height:height)
-            context.setFillColor(gray:1,alpha:1)
-            context.fill(bounds)
-            let transform = page.getDrawingTransform(.cropBox, rect:bounds, rotate:0, preserveAspectRatio:true)
-            context.concatenate(transform)
-            context.drawPDFPage(page)
-            return try withExtendedLifetime(context) {
-                TessBaseAPISetPageSegMode(engine,PSM_AUTO)
-                TessBaseAPISetImage(engine, bytes.assumingMemoryBound(to:UInt8.self), Int32(width), Int32(height), 1, Int32(width))
-                TessBaseAPISetSourceResolution(engine, 300)
-                defer { TessBaseAPIClear(engine) }
-                if let region {
-                    let rect = region.applying(transform).integral.intersection(bounds)
-                    guard !rect.isEmpty else { return "" }
-                    let top = bounds.height-rect.maxY
-                    if let words = recognizedWords(in:CGRect(x:rect.minX,y:top,width:rect.width,height:rect.height)) { return words }
-                    TessBaseAPISetPageSegMode(engine,PSM_SINGLE_BLOCK)
-                    TessBaseAPISetRectangle(engine,Int32(rect.minX),Int32(bounds.height-rect.maxY),Int32(rect.width),Int32(rect.height))
-                    return try recognizedText()
-                }
-
-                let fullPage = try recognizedText()
-                let foldedPage = ArchivePageIndex.fold(fullPage)
-                var supplements: [String] = []
-                var seen = Set<String>()
-                let cells = try ArchiveTableCells.find(in:bytes.assumingMemoryBound(to:UInt8.self),width:width,height:height)
-                func add(_ text: String) {
-                    let key = ArchivePageIndex.fold(text)
-                    if !key.isEmpty, !foldedPage.contains(key), seen.insert(key).inserted { supplements.append(text) }
-                }
-                for cell in cells {
-                    try Task.checkCancellation()
-                    if let nativePage {
-                        let area = CGRect(x:cell.x,y:height - cell.y - cell.height,width:cell.width,height:cell.height)
-                        if let text = nativePage.selection(for:area.applying(transform.inverted()))?.string { add(text) }
-                    }
-                    // رأس C في الحزمة لا يسمّي نمط السطر الخام (13) الذي يدعمه محرك Tesseract 4.
-                    let rawLine = TessPageSegMode(rawValue:13)
-                    let modes = cell.width > 2 * cell.height ? [PSM_SINGLE_BLOCK, rawLine] : [PSM_SINGLE_BLOCK]
-                    for mode in modes {
-                        TessBaseAPISetPageSegMode(engine,mode)
-                        TessBaseAPISetRectangle(engine,Int32(cell.x),Int32(cell.y),Int32(cell.width),Int32(cell.height))
-                        add(try recognizedText())
-                    }
-                }
-                return ([fullPage] + supplements).joined(separator:"\n")
-            }
+        let content=CGPDFContentStreamCreateWithPage(ref)
+        defer{CGPDFContentStreamRelease(content)}
+        var visual=false
+        return withUnsafeMutablePointer(to:&visual){flag in
+            let scanner=CGPDFScannerCreate(content,table,flag)
+            defer{CGPDFScannerRelease(scanner)}
+            return !CGPDFScannerScan(scanner) || flag.pointee
         }
     }
+    func recognizePage(_ page:PDFPage, region:CGRect? = nil)throws->ArchivePageText {
+        guard let ref=page.pageRef else{throw OfficialBookError.damagedPDF}
+        let size=ref.getBoxRect(.cropBox).size
+        let rotated=ref.rotationAngle % 180 != 0
+        let scale=2400/max(size.width,size.height)
+        guard scale.isFinite,scale>0 else{throw OfficialBookError.damagedPDF}
+        let w=Int((rotated ? size.height:size.width)*scale),h=Int((rotated ? size.width:size.height)*scale)
+        guard w>0,h>0,let ctx=CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:0,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.noneSkipLast.rawValue) else{throw OfficialBookError.damagedPDF}
+        let rect=CGRect(x:0,y:0,width:w,height:h)
+        ctx.setFillColor(gray:1,alpha:1)
+        ctx.fill(rect)
+        // CGPDFPage may centre at 1:1 instead of enlarging a small crop box.
+        // Apply the pixel scale explicitly and leave rotation and offsets to Quartz.
+        let native=CGRect(x:0,y:0,width:rotated ? size.height:size.width,height:rotated ? size.width:size.height)
+        ctx.scaleBy(x:rect.width/native.width,y:rect.height/native.height)
+        ctx.concatenate(ref.getDrawingTransform(.cropBox,rect:native,rotate:0,preserveAspectRatio:true))
+        let transform = ctx.ctm
+        ctx.drawPDFPage(ref)
+        guard let image=ctx.makeImage() else{throw OfficialBookError.damagedPDF}
+        try Task.checkCancellation()
+        if let region {
+            let box = region.applying(transform).integral.intersection(rect)
+            guard !box.isEmpty, let crop = image.cropping(to:CGRect(
+                x:box.minX,y:rect.height-box.maxY,width:box.width,height:box.height
+            )) else { return ArchivePageText(text:"") }
+            return try read(crop,variants:false)
+        }
+        let scan=ArchiveScan(image)
+        let first=try autoreleasepool {try read(image,variants:scan?.weak==true)}
+        guard let scan,scan.weak || (first.text.isEmpty && scan.ink>0.0001) else{return first}
+        try Task.checkCancellation()
+        guard let enhanced=scan.enhanced(image),let retry=try? read(enhanced,variants:true) else{return first}
+        if first.text.isEmpty {return retry}
+        var known=Set(first.text.split(separator:"\n").map{ ArchivePageIndex.fold(String($0)) })
+        var alternatives=[String]()
+        for source in [retry.text,first.alternatives,retry.alternatives] {
+            for line in source.split(separator:"\n") where known.insert(ArchivePageIndex.fold(String(line))).inserted {
+                alternatives.append(String(line))
+            }
+        }
+        return ArchivePageText(text:first.text,alternatives:alternatives.joined(separator:"\n"))
+    }
 
+    private func read(_ image:CGImage,variants:Bool)throws->ArchivePageText {
+        let request=VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.recognitionLanguages=Self.languages
+        request.usesLanguageCorrection=true
+        try VNImageRequestHandler(cgImage:image,options:[:]).perform([request])
+        var lines=[String](), alternatives=[String]()
+        let observations = request.results ?? []
+        if observations.count > 1, image.width >= 400 {
+            alternatives = try joinedCells(image, observations:observations)
+        }
+        for observation in observations {
+            let candidates=observation.topCandidates(variants ? 3:1)
+            guard let best=candidates.first else{continue}
+            lines.append(best.string)
+            guard variants else{continue}
+            // Keep only close Arabic alternatives proposed by Vision on weak scans.
+            // Never synthesize a correction or change a digit in a payment reference.
+            for candidate in candidates.dropFirst() where candidate.confidence >= best.confidence * 0.8 {
+                let a=best.string,b=candidate.string
+                guard a.count==b.count else{continue}
+                let edits=zip(a,b).filter{$0 != $1}
+                guard edits.count==1,let pair=edits.first,
+                      [pair.0,pair.1].allSatisfy({$0.isLetter && $0.unicodeScalars.allSatisfy{(0x0600...0x06ff).contains($0.value)}}) else{continue}
+                alternatives.append(b)
+            }
+        }
+        return ArchivePageText(text:lines.joined(separator:"\n"),alternatives:alternatives.joined(separator:"\n"))
+    }
+
+    // Vision may return two lines for one wrapped Arabic name. Only join
+    // observations inside the same physical cell, never across table rows.
+    private func joinedCells(_ image:CGImage, observations:[VNRecognizedTextObservation]) throws -> [String] {
+        let w = image.width, h = image.height
+        guard let gray = CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:w,
+            space:CGColorSpaceCreateDeviceGray(),bitmapInfo:CGImageAlphaInfo.none.rawValue),
+            let bytes = gray.data else { return [] }
+        gray.draw(image,in:CGRect(x:0,y:0,width:w,height:h))
+        let cells = try withExtendedLifetime(gray) {
+            try ArchiveTableCells.find(in:bytes.assumingMemoryBound(to:UInt8.self),width:w,height:h)
+        }
+        guard !cells.isEmpty else { return [] }
+        var groups = [Int:[String]]()
+        for observation in observations {
+            let box = observation.boundingBox
+            let x = Int(box.midX * CGFloat(w)), y = Int((1-box.midY) * CGFloat(h))
+            guard let i = cells.firstIndex(where:{ x >= $0.x && x < $0.x+$0.width && y >= $0.y && y < $0.y+$0.height }),
+                  let text = observation.topCandidates(1).first?.string,
+                  text.contains(where: { $0.isLetter }), !text.contains(where: { $0.isNumber }) else { continue }
+            groups[i,default:[]].append(text)
+        }
+        return groups.keys.sorted().compactMap { i in
+            guard let parts = groups[i], parts.count > 1 else { return nil }
+            return parts.joined(separator:" ")
+        }
+    }
+}
+
+// Measure a small luminance image. Ink projects onto fewer horizontal rows
+// when the baseline is level. Bound the work even for photos and noisy scans.
+nonisolated private struct ArchiveScan {
+    let angle:Double
+    let weak:Bool
+    let ink:Double
+    private let shadow:Int
+    private let highlight:Int
+
+    init?(_ image:CGImage) {
+        let w=image.width/2,h=image.height/2
+        guard w>12,h>12,let ctx=CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:w,
+            space:CGColorSpaceCreateDeviceGray(),bitmapInfo:CGImageAlphaInfo.none.rawValue),
+            let pixels=ctx.data?.assumingMemoryBound(to:UInt8.self) else{return nil}
+        ctx.interpolationQuality = .medium
+        ctx.draw(image,in:CGRect(x:0,y:0,width:w,height:h))
+        var points=[(Int,Int)](), edges=0, strong=0
+        var tones=[Int](repeating:0,count:256)
+        for y in 4..<(h-4) {
+            for x in 4..<(w-4) {
+                let i=y*w+x, v=Int(pixels[i])
+                tones[v]+=1
+                guard v<205 else{continue}
+                let delta=max(Int(pixels[i-w]),Int(pixels[i-1]))-v
+                if delta>38 {
+                    edges+=1
+                    if delta>125 {strong+=1}
+                    if points.count<160_000 {points.append((x-w/2,y))}
+                }
+            }
+        }
+        var total=0, black=0
+        for i in tones.indices {
+            total+=tones[i]
+            if total>w*h/1000 {black=i;break}
+        }
+        // Stretch faint ink against the measured paper tone, without binarizing the strokes.
+        let paper=tones.indices.max(by:{tones[$0]<tones[$1]}) ?? 255
+        shadow=min(180,max(55,black+12))
+        highlight=max(shadow+55,min(245,paper-20))
+        let sharp=Double(strong)/Double(max(1,edges))
+        ink=Double(edges)/Double(w*h)
+        var best=0.0
+        if points.count>160 && ink<0.14 {
+            let step=max(1,points.count/10000)
+            var bins=[Int](repeating:0,count:h+w/4+8)
+            func score(_ degrees:Double)->Int {
+                let slope=tan(degrees * .pi/180)
+                bins.withUnsafeMutableBufferPointer { $0.update(repeating:0) }
+                var sum=0
+                for i in stride(from:0,to:points.count,by:step) {
+                    let (x,y)=points[i]
+                    let bin=y+w/8+Int((Double(x)*slope).rounded())
+                    sum+=bins[bin]
+                    bins[bin]+=1
+                }
+                return sum
+            }
+            let level=score(0)
+            var peak=level
+            for n in -12...12 {
+                let a=Double(n)*0.5, s=score(a)
+                if s>peak {best=a;peak=s}
+            }
+            let coarse=best
+            for n in -4...4 {
+                let a=coarse+Double(n)*0.1, s=score(a)
+                if s>peak {best=a;peak=s}
+            }
+            if abs(best)<0.3 || Double(peak)<Double(level)*1.06 {best=0}
+        }
+        angle=best
+        weak = best != 0 || (edges>100 && (sharp<0.12 || black>95))
+    }
+
+    func enhanced(_ image:CGImage)->CGImage? {
+        let w=image.width,h=image.height
+        guard let ctx=CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:w,
+            space:CGColorSpaceCreateDeviceGray(),bitmapInfo:CGImageAlphaInfo.none.rawValue),
+            let bytes=ctx.data else{return nil}
+        let rect=CGRect(x:0,y:0,width:w,height:h)
+        ctx.setFillColor(gray:1,alpha:1)
+        ctx.fill(rect)
+        ctx.translateBy(x:rect.midX,y:rect.midY)
+        ctx.rotate(by:-angle * .pi/180)
+        let scale=1/(cos(abs(angle) * .pi/180)+sin(abs(angle) * .pi/180)*max(rect.width/rect.height,rect.height/rect.width))
+        ctx.scaleBy(x:scale,y:scale)
+        ctx.translateBy(x:-rect.midX,y:-rect.midY)
+        ctx.interpolationQuality = .high
+        ctx.draw(image,in:rect)
+        guard let out=CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:w,
+            space:CGColorSpaceCreateDeviceGray(),bitmapInfo:CGImageAlphaInfo.none.rawValue),
+            let result=out.data else{return nil}
+        var src=vImage_Buffer(data:bytes,height:UInt(h),width:UInt(w),rowBytes:w)
+        var dest=vImage_Buffer(data:result,height:UInt(h),width:UInt(w),rowBytes:w)
+        let kernel:[Int16]=[0,-1,0,-1,7,-1,0,-1,0]
+        guard vImageConvolve_Planar8(&src,&dest,nil,0,0,kernel,3,3,3,255,vImage_Flags(kvImageEdgeExtend))==kvImageNoError else{return nil}
+        let lookup=(0...255).map { UInt8(clamping:($0-shadow)*255/(highlight-shadow)) }
+        guard vImageTableLookUp_Planar8(&dest,&dest,lookup,vImage_Flags(kvImageNoFlags))==kvImageNoError else{return nil}
+        return out.makeImage()
+    }
+}
+
+nonisolated enum ArchivePageReader {
     static func selectedText(url: URL, page index: Int, region: CGRect) throws -> String {
         guard let document = PDFDocument(url:url), let page = document.page(at:index),
-              let reference = page.pageRef else { throw OfficialBookError.damagedPDF }
+              page.pageRef != nil else { throw OfficialBookError.damagedPDF }
         guard document.allowsCopying else { throw CocoaError(.fileReadNoPermission) }
         if let selection = page.selection(for:region), selection.bounds(for:page).intersects(region),
            let native = selection.string?.trimmingCharacters(in:.whitespacesAndNewlines),
            !native.isEmpty { return native }
-        return try Reader().read(reference,region:region).trimmingCharacters(in:.whitespacesAndNewlines)
+        return try ArchiveVision().recognizePage(page,region:region).text.trimmingCharacters(in:.whitespacesAndNewlines)
     }
 
     private static func searchablePDFText(_ text: String) -> String {
@@ -132,23 +266,28 @@ nonisolated enum ArchivePageReader {
 
     static func prepare(_ book: OfficialBook, index: ArchivePageIndex, directory: URL = OfficialBookFiles.root, progress: (Int,Int) async -> Void) async throws -> String {
         let bytes = try Data(contentsOf:OfficialBookFiles.file(book.id,in:directory),options:.mappedIfSafe)
-        let digest = "v4:" + SHA256.hash(data:bytes).map { String(format:"%02x",$0) }.joined()
+        let digest = "v5-vision:" + SHA256.hash(data:bytes).map { String(format:"%02x",$0) }.joined()
         if try index.contains(book.id,digest:digest) { return digest }
         guard let document = PDFDocument(data:bytes), document.pageCount==book.pages else { throw OfficialBookError.damagedPDF }
-        let engine = try Reader()
+        let engine = ArchiveVision()
         var pages: [String] = []
         for i in 0..<document.pageCount {
             try Task.checkCancellation()
             await progress(i+1,document.pageCount)
             let text = try autoreleasepool {
-                guard let page = document.page(at:i), let reference = page.pageRef else { throw OfficialBookError.damagedPDF }
-                let native = page.string ?? ""
-                let body = native.trimmingCharacters(in:.whitespacesAndNewlines)
-                // A readable header can sit above an inline scan or outlined table.
-                let scanned = try engine.read(reference,nativePage:body.isEmpty ? nil : page)
-                return [body,scanned].filter { !$0.isEmpty }.joined(separator:"\n")
+                guard let page = document.page(at:i), page.pageRef != nil else { throw OfficialBookError.damagedPDF }
+                let body = page.string ?? ""
+                let native = searchablePDFText(body)
+                guard ArchiveVision.needsRecognition(page,embedded:body) else { return native }
+                let scan = try engine.recognizePage(page)
+                let key = Set(native.split(whereSeparator: \.isNewline).map { ArchivePageIndex.fold(String($0)) })
+                let extra = scan.text.split(separator:"\n").filter {
+                    !key.contains(ArchivePageIndex.fold(String($0)))
+                }
+                return ([native] + extra.map(String.init) + [scan.alternatives])
+                    .filter { !$0.isEmpty }.joined(separator:"\n")
             }
-            pages.append(searchablePDFText(text))
+            pages.append(text)
         }
         try Task.checkCancellation()
         try index.replace(book.id,digest:digest,pages:pages)

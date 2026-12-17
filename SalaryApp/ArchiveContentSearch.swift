@@ -44,7 +44,7 @@ import Observation
         if session == generation { progress = "" }
     }
 
-    func find(_ input: String) async {
+    func find(_ input: String, books: [OfficialBook]) async {
         let generation = UUID()
         request = generation
         if term != input { hits = [] }
@@ -53,7 +53,14 @@ import Observation
         guard !input.isEmpty else { return }
         let worker = Task.detached(priority:.userInitiated) {
             try await Task.sleep(for:.milliseconds(160))
-            return try ArchivePageIndex().search(input)
+            var metadata = [UUID:String]()
+            if ArchivePageIndex.terms(input).count > 1 {
+                for book in books {
+                    try Task.checkCancellation()
+                    metadata[book.id] = ArchivePageIndex.fold(book.searchFields.joined(separator:" "))
+                }
+            }
+            return try ArchivePageIndex().search(input, metadata:metadata)
         }
         do {
             let result = try await withTaskCancellationHandler(operation:{try await worker.value},onCancel:{worker.cancel()})

@@ -36,22 +36,6 @@ nonisolated final class ArchivePageIndex {
         try run("SELECT sql FROM sqlite_master WHERE name='pages'") { row in
             self.trigram = self.string(row, 0).contains("fts5")
         }
-        var version = 0
-        try run("PRAGMA user_version") { version = Int(sqlite3_column_int($0,0)) }
-        if version == 0 {
-            // نحدّث نص البحث المخزّن من دون إعادة قراءة الصور أو تغيير ملف الكتاب.
-            guard sqlite3_create_function_v2(db,"archive_amounts",1,SQLITE_UTF8 | SQLITE_DETERMINISTIC,nil,{ ctx,_,values in
-                guard let value = values?[0], let bytes = sqlite3_value_text(value) else { sqlite3_result_null(ctx); return }
-                let folded = ArchivePageIndex.amounts(String(cString:bytes))
-                sqlite3_result_text(ctx,folded,-1,unsafeBitCast(-1,to:sqlite3_destructor_type.self))
-            },nil,nil,nil) == SQLITE_OK else { throw CocoaError(.fileWriteUnknown) }
-            try run("BEGIN IMMEDIATE")
-            do {
-                try run("UPDATE pages SET words=archive_amounts(words) WHERE words GLOB '*[0-9]*' AND words!=archive_amounts(words)")
-                try run("PRAGMA user_version=1")
-                try run("COMMIT")
-            } catch { try? run("ROLLBACK"); throw error }
-        }
     }
     deinit { sqlite3_close(db) }
 
@@ -105,7 +89,23 @@ nonisolated final class ArchivePageIndex {
         let plain = text.precomposedStringWithCompatibilityMapping.unicodeScalars.filter {
             $0.properties.generalCategory != .format && $0.properties.generalCategory != .nonspacingMark
         }
-        return amounts(ArabicText.normalize(ArabicText.latinDigits(String(plain))))
+        let normalized = amounts(ArabicText.normalize(ArabicText.latinDigits(String(plain))))
+        // احتفظ بالفاصلة العشرية حتى لا يتطابق المبلغ مع عدد أكبر بمئة مرة.
+        var key = ""
+        for i in normalized.indices {
+            let char = normalized[i]
+            if char.isLetter || char.isNumber {
+                key.append(char)
+            } else if char == ".", i != normalized.startIndex, normalized[normalized.index(before:i)].isNumber,
+                      let next = normalized[normalized.index(after:i)...].first, next.isNumber {
+                key.append(char)
+            }
+        }
+        return key
+    }
+
+    static func terms(_ query: String) -> [String] {
+        query.split(whereSeparator: \.isWhitespace).map { fold(String($0)) }.filter { !$0.isEmpty }
     }
     func contains(_ id: UUID, digest: String) throws -> Bool {
         var exists = false
@@ -119,7 +119,7 @@ nonisolated final class ArchivePageIndex {
             for (i,text) in pages.enumerated() {
                 try Task.checkCancellation()
                 try run("INSERT INTO pages(id,n,body,words) VALUES(?,cast(? as integer),?,?)",
-                        [id.uuidString,String(i+1),text,Self.fold(text)])
+                        [id.uuidString,String(i+1),text,text.split(whereSeparator: \.isNewline).map { Self.fold(String($0)) }.joined(separator:"\n")])
             }
             try run("INSERT OR REPLACE INTO books VALUES(?,?)", [id.uuidString,digest])
             try run("COMMIT")
@@ -140,21 +140,72 @@ nonisolated final class ArchivePageIndex {
             } catch { try? run("ROLLBACK"); throw error }
         }
     }
-    func search(_ query: String) throws -> [ArchivePageHit] {
-        let term = Self.fold(query)
-        guard !term.isEmpty else { return [] }
-        let indexed = trigram && term.unicodeScalars.count >= 3
-        let condition = indexed ? "words MATCH ?2" : "instr(words,?1)>0"
-        let args = indexed ? [term,"\""+term.replacingOccurrences(of: "\"", with: "\"\"")+"\""] : [term]
-        var hits: [ArchivePageHit] = []
-        try run("SELECT pages.id,digest,n,substr(body,max(1,instr(words,?1)-25),length(?1)+64),substr(words,max(1,instr(words,?1)-25),length(?1)+64) FROM pages JOIN books USING(id) WHERE "+condition+" ORDER BY pages.id,n", args) { row in
-            try Task.checkCancellation()
-            if let book = UUID(uuidString:self.string(row,0)) {
-                let window = self.string(row,3)
-                let raw = window.components(separatedBy:.newlines).first(where:{ Self.fold($0).contains(term) }) ?? window
-                let excerpt = Self.fold(raw).contains(term) ? raw : self.string(row,4)
-                hits.append(.init(book:book,digest:self.string(row,1),page:Int(sqlite3_column_int(row,2)),snippet:excerpt))
+    private struct Query {
+        let terms:[Data]
+        let sameRow:Bool
+        let repeated:[(Data,Int)]
+        init(_ words:[String]) {
+            terms=words.map { Data($0.utf8) }
+            sameRow=words.count>1 && words.allSatisfy { term in
+                term.unicodeScalars.allSatisfy { (0x0600...0x06ff).contains($0.value) }
             }
+            repeated=Dictionary(grouping:terms,by:{$0}).compactMap { key,values in
+                values.count>1 ? (key,values.count):nil
+            }
+        }
+
+        func matches(_ key:Data)->Bool {
+            guard terms.allSatisfy({key.range(of:$0) != nil}) else{return false}
+            guard sameRow else{return true}
+            return key.split(separator:10).contains { line in
+                guard terms.allSatisfy({line.range(of:$0) != nil}) else{return false}
+                for (word,count) in repeated {
+                    var start=line.startIndex
+                    for _ in 0..<count {
+                        guard let hit=line.range(of:word,in:start..<line.endIndex) else{return false}
+                        start=hit.upperBound
+                    }
+                }
+                return true
+            }
+        }
+    }
+    func search(_ query: String, metadata: [UUID:String] = [:]) throws -> [ArchivePageHit] {
+        let terms = Self.terms(query)
+        guard !terms.isEmpty else { return [] }
+        // Prefilter candidates with SQLite, then enforce row and repetition rules.
+        let keys = Set(terms)
+        let indexed = trigram && keys.count <= 32 && keys.allSatisfy { $0.unicodeScalars.count >= 3 }
+        let condition: String
+        let args: [String]
+        if indexed {
+            condition = " WHERE words MATCH ?"
+            args = [keys.map { "\"" + $0 + "\"" }.joined(separator:" OR ")]
+        } else if keys.count <= 32 {
+            condition = " WHERE " + keys.map { _ in "instr(words,?) > 0" }.joined(separator:" OR ")
+            args = Array(keys)
+        } else {
+            condition = ""
+            args = []
+        }
+        var hits: [ArchivePageHit] = []
+        var lookups: [UUID:Query] = [:]
+        try run("SELECT pages.id,digest,n,body,words FROM pages JOIN books USING(id)" + condition + " ORDER BY pages.id,n",args) { row in
+            try Task.checkCancellation()
+            guard let book = UUID(uuidString:self.string(row,0)) else { return }
+            if lookups[book] == nil {
+                let fields = metadata[book] ?? ""
+                let needed = terms.filter { !fields.contains($0) }
+                lookups[book] = Query(needed.isEmpty ? terms : needed)
+            }
+            guard let lookup = lookups[book], lookup.matches(Data(self.string(row,4).utf8)) else { return }
+            var snippet = ""
+            for line in self.string(row,3).split(whereSeparator: \.isNewline) {
+                let key = Data(Self.fold(String(line)).utf8)
+                if lookup.matches(key) { snippet = String(line); break }
+                if snippet.isEmpty && lookup.terms.contains(where:{key.range(of:$0) != nil}) { snippet = String(line) }
+            }
+            hits.append(.init(book:book,digest:self.string(row,1),page:Int(sqlite3_column_int(row,2)),snippet:snippet))
         }
         return hits
     }

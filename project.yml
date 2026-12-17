@@ -4,9 +4,6 @@ options:
   deploymentTarget:
     iOS: "26.0"
 packages:
-  libtesseract:
-    url: https://github.com/SwiftyTesseract/libtesseract.git
-    revision: "214a36e04d740795d7ba2f07c6108944d0136f8a"
   ZIPFoundation:
     url: https://github.com/weichsel/ZIPFoundation
     revision: "e7048f0569f0ba37df26f8357f560b9d25e9a284" # 0.9.21
@@ -17,9 +14,6 @@ targets:
     sources:
       - path: SalaryApp
         excludes: ["Info.plist", "SalaryApp.entitlements", "OneDriveTrialView.swift", "OneDriveTrial.html", "OneDriveTrial.js", "SavedRefundSync.html", "SavedRefundSync.js"]
-      - path: shared/archive-ocr/tessdata
-        type: folder
-        buildPhase: resources
     preBuildScripts:
       - name: Compile shared OneDrive sync engine
         script: '"$SRCROOT/sync/workspace/apple-build.sh"'
@@ -28,7 +22,6 @@ targets:
       - target: TransferActivity
         embed: true
       - package: ZIPFoundation
-      - package: libtesseract
     scheme:
       testTargets: [SalaryAppUITests]
     info:

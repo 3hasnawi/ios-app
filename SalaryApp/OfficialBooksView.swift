@@ -52,9 +52,11 @@ struct OfficialBooksView: View {
         }
     }
     private var visible: [OfficialBook] {
-        let query = AutomaticSearchQuery(search)
+        let terms = ArchivePageIndex.terms(search)
+        guard !terms.isEmpty else { return scoped }
         return scoped.filter { book in
-            return query.isEmpty || query.matches(anyOf: book.searchFields)
+            let fields = ArchivePageIndex.fold(book.searchFields.joined(separator:" "))
+            return terms.allSatisfy { fields.contains($0) }
         }
     }
 
@@ -215,7 +217,7 @@ struct OfficialBooksView: View {
         .disabled(reading)
         .overlay { if reading { ProgressView(tr("تجهيز الكتاب…", "Preparing document…")).padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14)) } }
         .task(id:store.revision) { await contents.index(store.books) }
-        .task(id:SearchKey(text:search,checked:contents.ready.count,revision:store.revision)) { await contents.find(search) }
+        .task(id:SearchKey(text:search,checked:contents.ready.count,revision:store.revision)) { await contents.find(search,books:store.books) }
         .searchable(text: $search, prompt: tr("ابحث في بيانات الكتاب ونص صفحاته", "Search document details and page text"))
         .navigationTitle(tr("الأرشيف", "Archive"))
         .navigationBarTitleDisplayMode(.inline)
