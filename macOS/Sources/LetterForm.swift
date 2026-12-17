@@ -85,10 +85,16 @@ struct LetterForm:View {
                 ForEach(tokens,id:\.self){item in Button(item){draft.body += (draft.body.isEmpty ? "":" ")+"{{"+item+"}}"}}
             } label:{Label("إضافة حقل في النهاية",systemImage:"plus.circle")}.fixedSize()
         }
-        TextEditor(text:$draft.body).font(.system(size:16,weight:draft.bodyBold==true ? .bold:.regular))
-            .lineSpacing(4).scrollContentBackground(.hidden).frame(minHeight:165).padding(9)
+        LetterBodyEditor(text:$draft.body,bold:draft.bodyBold == true)
+            .frame(height:190).padding(9)
             .background(DeskPalette.card,in:RoundedRectangle(cornerRadius:10))
             .overlay(RoundedRectangle(cornerRadius:10).stroke(.quaternary)).accessibilityLabel("متن الكتاب")
+        HStack(spacing:8) {
+            Text("⇧ Return").environment(\.layoutDirection,.leftToRight)
+                .font(.system(.caption,design:.rounded).weight(.semibold))
+                .padding(.horizontal,7).padding(.vertical,3).background(.quaternary,in:RoundedRectangle(cornerRadius:5))
+            Text("مدّ السطر حتى الهامش والانتقال إلى سطر جديد").font(.caption)
+        }.foregroundStyle(.secondary)
         if kind != "custom" {Label("احتفظ بالحقول بين الأقواس حتى تبقى الحسابات مرتبطة بالكتاب.",systemImage:"link").font(.callout).foregroundStyle(.secondary)}
         field("الختامية",value(\.closingText,LetterDraft.closing),2)
         if let closing=draft.closingText,closing != LetterDraft.closing {
@@ -143,10 +149,10 @@ struct LetterForm:View {
         DeskChoice("تباعد الأسطر", display: ["compact":"متقارب · ٠","wide":"واسع · ٨"][draft.bodySpacing ?? "medium"] ?? "متوسط · ٣", selection:value(\.bodySpacing,"medium")){
             Text("متقارب · ٠").tag("compact");Text("متوسط · ٣").tag("medium");Text("واسع · ٨").tag("wide")
         }
-        DeskChoice("الكشيدة", display: ["none":"ضبط","low":"صغيرة","medium":"متوسطة","high":"كبيرة"][draft.bodyKashida ?? "auto"] ?? "تلقائية", selection:Binding(get:{draft.bodyKashida ?? "auto"},set:{v in
+        DeskChoice("الكشيدة", display: ["none":"بدون مدّ","low":"صغيرة","medium":"متوسطة","high":"كبيرة"][LetterBodyStyle(draft).level] ?? "ذكية", selection:Binding(get:{LetterBodyStyle(draft).level},set:{v in
             draft.bodyKashida=v=="auto" ? nil:v; draft.bodyAlignment="justified"
         })){
-            Text("تلقائية").tag("auto");Text("ضبط").tag("none");Text("صغيرة").tag("low");Text("متوسطة").tag("medium");Text("كبيرة").tag("high")
+            Text("ذكية").tag("auto");Text("بدون مدّ").tag("none");Text("صغيرة").tag("low");Text("متوسطة").tag("medium");Text("كبيرة").tag("high")
         }
     }
     @ViewBuilder private var signers:some View {

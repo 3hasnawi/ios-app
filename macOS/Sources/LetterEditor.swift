@@ -15,7 +15,7 @@ private struct LetterPreviewPage:View {
     }
 }
 
-private struct LetterPDFView:NSViewRepresentable {
+struct LetterPDFView:NSViewRepresentable {
     let document:PDFDocument
     func makeNSView(context:Context)->PDFView{
         let view=PDFView()
@@ -52,6 +52,8 @@ struct LetterCanvas:View {
     let save:()->Void
     let cancel:()->Void
     let expand:()->Void
+    let assist:()->Void
+    let undoStyle:(()->Void)?
     var startTab=1
     var body:some View {
         VStack(spacing:0){
@@ -62,6 +64,12 @@ struct LetterCanvas:View {
                     Text((selection.kind=="custom" ? "كتاب مخصص":"قالب أساسي")+"  ·  "+month).font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
+                if let undoStyle {
+                    Button(action:undoStyle){Image(systemName:"arrow.uturn.backward")}
+                        .help("تراجع عن تنسيق المساعد").accessibilityLabel("تراجع عن تنسيق المساعد")
+                }
+                Button(action:assist){Label("تنسيق ذكي",systemImage:"sparkles")}
+                    .disabled(busy || draft.body.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                 Button("إلغاء",action:cancel).keyboardShortcut(.cancelAction)
                 Button(action:save){Label(saving ? "جارٍ الحفظ":"حفظ القالب",systemImage:"checkmark")}.deskButtons(primary:true).keyboardShortcut("s").disabled(!canSave || saving)
             }.controlSize(.large).padding(.horizontal,20).padding(.vertical,14)
@@ -122,6 +130,8 @@ struct LetterEditor:View {
     @LocalState private var error:String?
     @LocalState private var saving=false
     @LocalState private var discard=false
+    @LocalState private var assisting=false
+    @LocalState private var priorStyle:LetterBodyStyle?
     @LocalState private var viewing:Bool
     init(selection:LetterSelection,session:LetterSession,accounts:[LetterLibrary.Account],showPreview:Bool,saved:@escaping(LocalSession)->Void){
         self.selection=selection;self.session=session;self.accounts=accounts;self.saved=saved
@@ -153,15 +163,27 @@ struct LetterEditor:View {
                      .environment(\.layoutDirection,.leftToRight)
                 }
             } else {
-                LetterCanvas(draft:$draft,selection:selection,accounts:accounts,month:session.month,document:document,status:status,
+                Group {
+                    if assisting {
+                        LetterFormatting(book:draft,kind:selection.kind,session:session,original:document,
+                            apply:{ style in
+                                priorStyle=LetterBodyStyle(draft)
+                                draft=style.applying(to:draft)
+                                assisting=false
+                            },cancel:{assisting=false})
+                    } else {
+                        LetterCanvas(draft:$draft,selection:selection,accounts:accounts,month:session.month,document:document,status:status,
                     busy:rendered != draft,saving:saving,canSave:session.revision != nil,
-                    save:save,cancel:close,expand:{viewing=true})
+                            save:save,cancel:close,expand:{viewing=true},assist:{assisting=true},
+                            undoStyle:priorStyle == nil ? nil : undoFormatting)
+                    }
+                }
                 .frame(width:min(1200,(NSScreen.main?.visibleFrame.width ?? 1150)*0.92),height:min(870,(NSScreen.main?.visibleFrame.height ?? 800)*0.88))
                 .environment(\.layoutDirection,.rightToLeft)
             }
         }
         .task(id:draft){await refresh(draft)}
-        .interactiveDismissDisabled(dirty || saving)
+        .interactiveDismissDisabled(dirty || saving || assisting)
         .alert("تجاهل التعديلات؟",isPresented:$discard){
             Button("متابعة التحرير",role:.cancel){}
             Button("تجاهل التعديلات",role:.destructive){dismiss()}
@@ -186,6 +208,11 @@ struct LetterEditor:View {
             guard !Task.isCancelled,book==draft else{return}
             status=error.localizedDescription;rendered=book;document=nil;preview=nil
         }
+    }
+    private func undoFormatting(){
+        guard let priorStyle else{return}
+        draft=priorStyle.applying(to:draft)
+        self.priorStyle=nil
     }
     private func close(){
         if dirty {discard=true}else{dismiss()}

@@ -49,7 +49,9 @@ struct LetterDraft:Codable,Identifiable,Equatable,Sendable {
     var cleaned:Self {
         var t=self
         for key in [\Self.title,\.header,\.number,\.recipient,\.subject,\.body,\.firstSigner,\.secondSigner,\.thirdSigner,\.footer,\.account] {
-            t[keyPath:key]=t[keyPath:key].replacingOccurrences(of:"\r\n",with:"\n").trimmingCharacters(in:.whitespacesAndNewlines)
+            var trim = CharacterSet.whitespacesAndNewlines
+            if key == \Self.body { trim.remove(charactersIn:"\u{2028}") }
+            t[keyPath:key]=t[keyPath:key].replacingOccurrences(of:"\r\n",with:"\n").trimmingCharacters(in:trim)
         }
         for key in [\Self.openingText,\.closingText,\.bodyMonth,\.outgoingDate,\.committeeDate,\.attachments,\.foodContractReference] {
             t[keyPath:key]=t[keyPath:key]?.trimmingCharacters(in:.whitespacesAndNewlines)

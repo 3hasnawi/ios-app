@@ -161,22 +161,27 @@ public static class AdaptiveLetterPdf
     }
 
     /// تقسيم السطور مثل CTTypesetter: عند المسافات، والكلمة الأطول من السطر تُقسم على الحروف، وفاصل السطر يُنهي السطر.
-    private static List<TextLine> Lines(string text, Face face, float size, float width, bool underline = false, bool justify = false, float spacing = 3, string? kashida = null)
+    private static List<TextLine> Lines(string text, Face face, float size, float width, bool underline = false, bool justify = false, float spacing = 3, string? kashida = null, bool body = false)
     {
         if (text.Length > 100_000 || width <= 8) throw new InvalidDataException("بيانات الكتاب غير مكتملة.");
         var result = new List<TextLine>();
         if (text.Length == 0) return result;
         using var paint = Paint(face, size);
-        if (!paint.ContainsGlyphs(text.Replace("\n", "", StringComparison.Ordinal))) throw new InvalidDataException("خط الكتاب لا يدعم بعض الحروف؛ راجع النص.");
+        text = text.Replace("\r\n", "\n", StringComparison.Ordinal);
+        if (!paint.ContainsGlyphs(text.Replace("\n", "").Replace("\u2028", ""))) throw new InvalidDataException("خط الكتاب لا يدعم بعض الحروف؛ راجع النص.");
         var metrics = paint.FontMetrics;
         float ascent = -metrics.Ascent, descent = metrics.Descent, leading = metrics.Leading;
         if (face.Metrics is { } m) { ascent = m.Ascent * size; descent = m.Descent * size; leading = m.Gap * size; }
         var height = MathF.Ceiling(ascent + descent + leading) + spacing;
-        var segments = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
-        var count = text.EndsWith('\n') ? segments.Length - 1 : segments.Length;
-        for (int s = 0; s < count; s++)
+        // U+2028 is a manual line break within the paragraph. Keep its
+        // position even when the user hasn't typed on the next line yet.
+        for (int start = 0; start < text.Length;)
         {
-            var segment = segments[s];
+            int end = text.AsSpan(start).IndexOfAny('\n', '\u2028');
+            end = end < 0 ? text.Length : start + end;
+            bool softBreak = body && end < text.Length && text[end] == '\u2028';
+            var segment = text[start..end];
+            start = end + 1;
             var lines = new List<string>();
             var line = "";
             foreach (var word in segment.Split(' ', StringSplitOptions.RemoveEmptyEntries))
@@ -199,34 +204,88 @@ public static class AdaptiveLetterPdf
             {
                 if (Width(lines[i], face, paint) > width + 0.5f) throw new InvalidDataException("لا يتسع أحد الحقول أو جدول المجموعة بوضوح؛ راجع البيانات.");
                 var isLast = i == lines.Count - 1;
-                var rendered = justify && !isLast ? Stretch(lines[i], width, face, paint, kashida) : lines[i];
-                result.Add(new TextLine(rendered, face, size, underline, justify && !isLast, height, ascent));
+                bool manual = isLast && softBreak;
+                bool fill = manual || (justify && !isLast);
+                var rendered = fill ? Stretch(lines[i], width, face, paint, kashida, manual) : lines[i];
+                result.Add(new TextLine(rendered, face, size, underline, fill, height, ascent));
                 if (result.Count > 20_000) throw new InvalidDataException("لا يتسع أحد الحقول أو جدول المجموعة بوضوح؛ راجع البيانات.");
             }
         }
         return result;
     }
 
-    static string Stretch(string line,float width,Face face,SKPaint paint,string? level)
+    // One join per word. Prefer broad strokes, then joins near the middle.
+    // Do not split lam-alef, combining marks, manual elongation or identifiers.
+    private static int JoinSlot(string word)
     {
-        float fraction=level switch{"low"=>.6f,"medium"=>.8f,"high"=>.95f,_=>0};
-        if(fraction==0||line.Length is <2 or >4096)return line;
-        const string joining="بتثجحخسشصضطظعغفقكلمنهيئ";
-        const string following="ابتثجحخدذرزسشصضطظعغفقكلمنهويأإآؤئىة";
-        var positions=Enumerable.Range(1,line.Length-1).Where(i=>joining.Contains(line[i-1])&&following.Contains(line[i])&&!(line[i-1]=='ل'&&"اأإآٱ".Contains(line[i]))).ToArray();
-        if(positions.Length==0)return line;
-        float original=Width(line,face,paint),limit=Math.Min(width-.5f,original+Math.Max(0,width-original)*fraction);
-        if(limit<=original)return line;
-        var result=line;var added=new int[positions.Length];
-        for(int attempt=0;attempt<Math.Min(48,positions.Length*2);attempt++){
-            int slot=attempt%positions.Length;
-            int index=positions[slot];
-            for(int prior=0;prior<=slot;prior++)index+=added[prior];
-            string candidate=result.Insert(index,"ـ");
-            if(Width(candidate,face,paint)<=limit){result=candidate;added[slot]++;}
+        const string joining = "بتثجحخسشصضطظعغفقكلمنهيئ";
+        const string following = "ابتثجحخدذرزسشصضطظعغفقكلمنهويأإآؤئىة";
+        if (word.Length < 3 || word.Contains("الله", StringComparison.Ordinal) ||
+            word.Any(c => c == 'ـ' || char.IsDigit(c) || char.IsAsciiLetter(c) || c is '{' or '}')) return -1;
+        int best = -1, score = int.MinValue;
+        for (int i = 1; i < word.Length; i++)
+        {
+            char a = word[i-1], b = word[i];
+            if (!joining.Contains(a) || !following.Contains(b) || (a == 'ل' && "اأإآٱ".Contains(b))) continue;
+            if (i+1 < word.Length && CharUnicodeInfo.GetUnicodeCategory(word[i+1]) == UnicodeCategory.NonSpacingMark) continue;
+            int rank = ("سشصض".Contains(a) ? 8 : 0) - Math.Abs(2*i - word.Length);
+            if (rank > score) { best = i; score = rank; }
         }
-        return result;
+        return best;
     }
+
+    static string Stretch(string line, float width, Face face, SKPaint paint, string? level, bool manual)
+    {
+        if ((!manual && level == "none") || line.Length is < 2 or > 4096) return line;
+        var words = line.Split(' ');
+        float slack = width - Width(line, face, paint);
+        if (slack < 0.5f || (!manual && words.Length < 2)) return line;
+        float fraction = level switch { "low" => .6f, "medium" => .8f, "high" => .95f,
+            _ => Math.Clamp(1 - (words.Length-1) * Space(face,paint) * .16f / slack, .6f, .96f) };
+        // A forced line can be much shorter than a wrapped one. Fill it
+        // with measured joins instead of putting the slack into word gaps.
+        float budget = manual ? slack : Math.Min(slack-.25f, slack*fraction);
+        var slots = words.Select(JoinSlot).ToArray();
+        var indices = Enumerable.Range(0,words.Length).Where(i => slots[i] >= 0).ToArray();
+        if (indices.Length == 0) return line;
+
+        // Spread a small number of strokes across the entire line, then
+        // revisit words only if there is still a large gap to fill.
+        float unit = Math.Max(1, Width("ـ",face,paint));
+        int count = Math.Clamp((int)(budget/unit),1,indices.Length);
+        if (manual) {
+            // Allocate whole runs in one shaping pass per word, including
+            // single-word lines. Keep all non-joining tokens intact.
+            for (int n = 0; n < count; n++) {
+                int i = indices[(2*n+1)*indices.Length/(2*count)];
+                int strokes = (int)(budget / (count-n) / unit);
+                if (strokes < 1) continue;
+                var candidate = words[i].Insert(slots[i], new string('ـ',strokes));
+                float cost = Width(candidate,face,paint) - Width(words[i],face,paint);
+                if (cost <= 0 || cost > budget) continue;
+                words[i] = candidate;
+                budget -= cost;
+            }
+        }
+        for (int pass = 0; pass < (level == "high" ? 3 : 2) && budget > 0; pass++)
+        {
+            bool changed = false;
+            for (int n = 0; n < count; n++)
+            {
+                int i = indices[(2*n+1)*indices.Length/(2*count)];
+                var candidate = words[i].Insert(slots[i],"ـ");
+                float cost = Width(candidate,face,paint) - Width(words[i],face,paint);
+                if (cost <= 0 || cost > budget) continue;
+                words[i] = candidate;
+                budget -= cost;
+                changed = true;
+            }
+            if (!changed) break;
+        }
+        var result = string.Join(" ",words);
+        return Width(result,face,paint) <= width ? result : line;
+    }
+
     public static byte[] Write(IReadOnlyList<LetterBlock> blocks, LetterFonts source, bool group, int signatureOffset, IReadOnlyList<string> required, LetterTemplate? template=null, bool singlePageBankRefund=false, bool customBook=false)
     {
         if (!singlePageBankRefund) return Render(blocks,source,group,signatureOffset,required,template,null,customBook);
@@ -351,7 +410,7 @@ public static class AdaptiveLetterPdf
                     using var paint = Paint(face, size);
                     p = p with { Text = GroupLetterPdf.FitFooter(p.Text, ContentWidth, line => Width(line, face, paint)) };
                 }
-                var ls = Lines(p.Text, face, size, ContentWidth, p.Centered && p.Text.StartsWith("م /", StringComparison.Ordinal), justify, spacing, template?.BodyKashida);
+                var ls = Lines(p.Text, face, size, ContentWidth, p.Centered && p.Text.StartsWith("م /", StringComparison.Ordinal), justify, spacing, template?.BodyKashida ?? (template?.BodyAlignment == "justified" ? null : "none"), body:isBody);
                 if (expectingFooter)
                 {
                     var footerHeight = ls.Sum(l => l.Height); const float footerBottom = 832;
