@@ -82,23 +82,29 @@ internal static class FlyoutPreview
             Right=(int)Math.Ceiling(bounds.Right),Bottom=(int)Math.Ceiling(bounds.Bottom)},6),filename);
     }
 
-    internal static bool DocumentPainted(Window editor)
+    internal static bool DocumentPainted(LetterWindow editor)
     {
-        // The PDF plug-in navigates before it paints. Check the right-hand PDF preview.
-        if(!GetWindowRect(new WindowInteropHelper(editor).Handle,out var r))return false;
-        int w=r.Right-r.Left,h=r.Bottom-r.Top;
-        var pane=new Bounds{Left=r.Left+w*3/5,Right=r.Right-w/12,Top=r.Top+h/3,Bottom=r.Top+h*3/4};
+        // Navigation can finish before the PDF paints. Sample inside the page,
+        // excluding viewer chrome, and require the fixture's gold emblem and ink.
+        var viewer=editor.PreviewSurface;
+        if(!viewer.IsVisible || viewer.ActualWidth<100 || viewer.ActualHeight<150)return false;
+        var rect=new Rect(viewer.PointToScreen(new Point()),viewer.PointToScreen(new Point(viewer.ActualWidth,viewer.ActualHeight)));
+        var pane=new Bounds{Left=(int)(rect.Left+rect.Width*.12),Right=(int)(rect.Right-rect.Width*.12),
+            Top=(int)(rect.Top+rect.Height*.15),Bottom=(int)(rect.Bottom-rect.Height*.1)};
         var frame=Screen(pane,0);
         int stride=frame.PixelWidth*4;
         var pixels=new byte[stride*frame.PixelHeight];
         frame.CopyPixels(pixels,stride,0);
-        int samples=0,white=0;
-        for(int y=0;y<frame.PixelHeight;y+=5)for(int x=0;x<frame.PixelWidth;x+=5){
+        int samples=0,white=0,ink=0,gold=0;
+        for(int y=0;y<frame.PixelHeight;y+=2)for(int x=0;x<frame.PixelWidth;x+=2){
             int i=y*stride+4*x;
-            if(pixels[i]>247 && pixels[i+1]>247 && pixels[i+2]>247)white++;
+            int b=pixels[i],g=pixels[i+1],r=pixels[i+2];
+            if(b>247 && g>247 && r>247)white++;
+            if(r>170 && g>90 && b<90)gold++;
+            if(y>frame.PixelHeight/2 && r<130 && g<130 && b<130)ink++;
             samples++;
         }
-        return white>samples/8;
+        return white>samples/2 && gold>10 && ink>30;
     }
 
     public static void Verify(Window window,string? filename=null)

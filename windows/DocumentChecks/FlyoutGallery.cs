@@ -155,11 +155,12 @@ internal static class FlyoutGallery
                 var file=id+"-"+theme+".png";
                 timer.Tick+=(_,_)=>{
                     var win=app.Windows.OfType<ActionWindow>().Where(w=>w.IsVisible).OrderByDescending(w=>w.IsActive).FirstOrDefault();
-                    if((win==null || loaded?.Invoke(win)==false) && DateTime.UtcNow-start<TimeSpan.FromSeconds(25))return;
+                    // A nested confirmation may still be opening above its owner.
+                    bool waiting=DateTime.UtcNow-start<TimeSpan.FromSeconds(25);
+                    if((win==null || (title!=null && title!=win.Title)) && waiting)return;
                     timer.Stop();
                     try{
                         if(win==null)throw new InvalidOperationException("Dialog did not open");
-                        if(loaded?.Invoke(win)==false)throw new InvalidOperationException("The dialog did not finish loading");
                         if(title!=null && title!=win.Title)throw new InvalidOperationException("Unexpected window: "+win.Title);
                         // Keep every corner and its surrounding pixels on the CI monitor.
                         var area=SystemParameters.WorkArea;
@@ -169,12 +170,17 @@ internal static class FlyoutGallery
                         win.UpdateLayout();
                         win.Left=area.Left+(area.Width-win.ActualWidth)/2;
                         win.Top=area.Top+(area.Height-win.ActualHeight)/2;
+                        if(loaded?.Invoke(win)==false){
+                            if(!waiting)throw new InvalidOperationException("The dialog did not finish loading");
+                            timer.Start();
+                            return;
+                        }
                         ready?.Invoke(win);
                         FlyoutPreview.Verify(win,file);
                         manifest.Add(new{id,label,theme,file,title=win.Title});
                         captured=true;
                     }catch(Exception ex){failure=ex;}
-                    finally{win?.Close();frame.Continue=false;}
+                    finally{if(!timer.IsEnabled){win?.Close();frame.Continue=false;}}
                 };
                 try{
                     timer.Start();
@@ -230,10 +236,10 @@ internal static class FlyoutGallery
             Shot("archive-edit","تعديل معلومات الكتاب",()=>Open("BookInformation",book.Title,book,
                 Call("ArchivePageOrder",(object)new[]{Path.Combine(fixture,"original-book.pdf")})));
             Shot("payroll-import","استيراد ملف الرواتب والاستقطاعات",()=>Open("ReviewPayrollFile",Path.Combine(fixture,"monthly.xlsx"),ImportData.Salaries|ImportData.Deductions));
-            var template=new A.LetterTemplate{Title="كتاب تجريبي",Body="يرجى التفضل بمراجعة الكشف المرفق.",FirstSigner="عضو اللجنة"};
+            var template=new A.LetterTemplate{Title="كتاب تجريبي",Body="يرجى التفضل بمراجعة الكشف المرفق وتدقيق البيانات الواردة فيه\u2028وإعلامنا بنتيجة المطابقة.",FirstSigner="عضو اللجنة"};
             var fonts=(A.LetterFonts)Call("DocumentFonts")!;
             Shot("letter-editor","محرّر الكتب",()=>new LetterWindow(template,"custom",snapshot,true,t=>t.Validate(),
-                t=>A.TemplateLetterPdf.Custom(t,snapshot,month,fonts)){Owner=main}.ShowDialog(),loaded:w=>w is LetterWindow {DocumentVisible:true} && FlyoutPreview.DocumentPainted(w));
+                t=>A.TemplateLetterPdf.Custom(t,snapshot,month,fonts),month){Owner=main}.ShowDialog(),loaded:w=>w is LetterWindow {DocumentVisible:true} editor && FlyoutPreview.DocumentPainted(editor));
             Shot("agency-name","توحيد تسمية جهة التنفيذ",()=>Open("RenameAgency",entry.Title));
             Shot("choose-book","ربط الجهة بكتاب",()=>Open("ChooseBookForEntry",snapshot,entry,plan.Entries.ToArray()));
             Shot("review-agency","اختيار جهة التنفيذ للمراجعة",()=>Open("AgencyReview",(object)new[]{new Review("جهات جديدة",entry.Title,month),new Review("جهات جديدة","جهة تجريبية",month)}));
@@ -260,12 +266,12 @@ internal static class FlyoutGallery
                         if(full)Click(ButtonNamed("صرف كامل المتبقي لكل الأشهر"));
                         Click(ButtonNamed(caption));
                     }finally{parent.Close();}
-                },DispatcherPriority.ApplicationIdle);
+                },DispatcherPriority.Loaded);
                 Open("TrustDetails",snapshot,A.PersonProfiles.Key(trust.Name),trust.Name,(Action<A.BackupSnapshot>)(_=>{}));
             }
             Shot("trust-delete","حذف قيد الأمانة",()=>TrustAction("حذف القيد"),title:"حذف قيد الأمانة؟");
             Shot("trust-pay","مراجعة صرف الأمانات",()=>TrustAction("مراجعة الصرف",true),title:"مراجعة صرف "+trust.Name);
-            Shot("transfer-frozen","تعديل حساب الدفعات اللاحقة",()=>Open("TransferAccounts",snapshot,plan,entry,true));
+            Shot("transfer-frozen","تعديل حساب الدفعات اللاحقة",()=>Open("TransferAccounts",snapshot,plan,entry,true),title:"تعديل الحساب للدفعات اللاحقة · الدفعة المفصولة محفوظة");
             var localEntry=new A.TransferEntry("deduction|تجريبي",month,"مديرية تجريبية",150000,1,0,
                 new A.ExecutionAccount("جهة تجريبية","","الرافدين / فرع الانبار","","000000000123456"),A.TransferGroup.Anbar,"جهة تجريبية",false);
             Shot("beneficiary-letter","إنشاء كتاب لجهة التحويل",()=>Open("CreateBeneficiaryLetter",snapshot,plan,localEntry),title:"إنشاء كتاب لهذه الجهة");
