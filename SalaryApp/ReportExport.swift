@@ -388,7 +388,10 @@ nonisolated enum XLSXWriter {
         }
         rows += "<row r=\"\(headingsRow)\" ht=\"\(execution == nil ? 22 : 24)\" customHeight=\"1\">" + columns.enumerated().map { c, column in
             if !sheet.comparisonYears.isEmpty && c==0 { return "" }
-            let title = sheet.refundBankCount > 0 ? sheet.refundHeadings[c] : sheet.comparisonYears.isEmpty ? column.title : (c.isMultiple(of:2) ? "المسدّد ١٧٪" : "عدد العقود")
+            let title: String
+            if sheet.refundBankCount > 0 { title = sheet.refundHeadings[c] }
+            else if sheet.comparisonYears.isEmpty || !sheet.contractStatistics { title = column.title }
+            else { title = c.isMultiple(of:2) ? "المسدّد ١٧٪" : "عدد العقود" }
             return textCell("\(letter(c))\(headingsRow)", title, style: !compactGrid ? 3 : ExecutionStyle.heading.rawValue)
         }.joined() + "</row>"
         for (i, values) in sheet.rows.enumerated() {

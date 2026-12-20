@@ -178,6 +178,8 @@ extension ContractSettlement {
 
 struct ContractGuaranteeView: View {
     let month: PayrollMonth?
+    @Environment(\.modelContext) private var context
+    @State private var paymentPicker = false
     @Query(sort: \PayrollMonth.sortKey, order:.reverse) private var months: [PayrollMonth]
     @AppStorage(MonthlyTransferApproval.key) private var approvalLedger = Data()
     @State private var archive=ContractArchive()
@@ -366,6 +368,7 @@ struct ContractGuaranteeView: View {
 
     private var monthList: some View {
         List {
+            Button("كشف تسديدات منتسب",systemImage:"person.text.rectangle") { paymentPicker = true }
             monthSummary
             settlementSuggestion
             reconciliationDetails
@@ -378,6 +381,16 @@ struct ContractGuaranteeView: View {
         .navigationTitle(WorkReport.contractGuarantee.title)
         .navigationBarTitleDisplayMode(.inline)
         .disabled(busy)
+        .sheet(isPresented:$paymentPicker) {
+            ContractPaymentPicker(load:{
+                let container = context.container
+                let book = try ContractSettlement.stored()
+                let history = archive
+                guard ledger == book else { throw ContractSettlement.Failure.stale }
+                let reader = await Task.detached { ContractPaymentReader(modelContainer:container) }.value
+                return try await reader.load(ledger:book,archive:history)
+            },make:personPayments)
+        }
         .sheet(item:$preview) { StatementPreview(file:$0) }
         .sheet(item:$editor) { request in ContractSettlementEditor(request:request) { edition += 1 } }
         .toolbar {
@@ -493,6 +506,50 @@ struct ContractGuaranteeView: View {
         } catch { if !Task.isCancelled { self.error=error.localizedDescription } }
     }
 
+    private func personPayments(_ person:ContractPaymentPerson,_ start:Int,_ end:Int,_ split:Bool) async throws -> StatementPDF {
+        let selected = person.selected(start,end)
+        let records = ledger.compactMap { name,record -> (name:String,record:ContractSettlement)? in
+            guard let value = selected[MonthName.sortKey(name)], let rows = record.approvedRows else { return nil }
+            let matches = rows.filter { $0.name.trimmingCharacters(in:.whitespacesAndNewlines) == person.name }
+            guard matches.count == 1, matches.first?.amount == value else { return nil }
+            return (name,record)
+        }
+        guard records.count == selected.count else { throw ContractSettlement.Failure.stale }
+        try await validatePayments(records,chosenYear:year)
+        var five = [Int:Decimal]()
+        if split {
+            for (name,record) in records {
+                let key = MonthName.sortKey(name)
+                let source = archive.sources.first { MonthName.sortKey($0.key) == key }?.value
+                let rows = try record.approvedPeople(payroll:source)
+                if let row = rows.first(where:{ $0.name.trimmingCharacters(in:.whitespacesAndNewlines) == person.name }),
+                   let paid = row.reportedWithholding, paid >= 0, paid <= row.amount { five[key] = paid }
+            }
+        }
+        let statement = try person.statement(start,end,five:split ? five : nil)
+        let url = try await EmployeeDeductionPDF.make(statement,logo:nil)
+        return StatementPDF(url:url,excel:{
+            try await ReportFiles.table(name:"تسديدات ضمان العقود - " + person.name,format:.excel) { statement.workbookSheet() }
+        })
+    }
+
+    private func validatePayments(_ records:[(name:String,record:ContractSettlement)],chosenYear:Int) async throws {
+        let amounts=try ContractBankMonth.amounts()
+        let book=try ContractSettlement.stored()
+        guard book==ledger,!records.isEmpty else { throw ContractSettlement.Failure.stale }
+        for (name,record) in records where ContractBankMonth.usesBank(name) && record.bankManaged==true {
+            let cacheKey=months.first(where:{ $0.name==name }).map { BankStatementCache.shared.key(for:$0) }
+            let bank=try await ContractEditorRequest.summary(name,archive:archive,cachedKey:cacheKey)
+            let link=try ContractBankMonth.resolve(bank,amounts:amounts,previous:record)
+            guard let current=link.record?.approvedRows,let stored=record.approvedRows,current.count==stored.count,
+                  zip(stored,current).allSatisfy({ saved,fresh in
+                      saved.name==fresh.name && saved.rank==fresh.rank && saved.amount==fresh.amount && saved.paidWithholding==fresh.paidWithholding &&
+                      (saved.withheld==nil || saved.withheld==fresh.withheld) && (saved.nominal==nil || saved.nominal==fresh.nominal)
+                  }) else { throw ContractSettlement.Failure.stale }
+        }
+        guard try ContractSettlement.stored()==book,try ContractBankMonth.amounts()==amounts,year==chosenYear else { throw ContractSettlement.Failure.stale }
+    }
+
     private func exportYear(statistics:Bool=false,selectedYear:Int?=nil) async {
         guard !busy else { return }
         busy=true;defer { busy=false }
@@ -503,20 +560,7 @@ struct ContractGuaranteeView: View {
                 guard record.approvedRows != nil,scope==nil || MonthName.sortKey(name)/100==scope else { return nil }
                 return (name,record)
             }
-            let amounts=try ContractBankMonth.amounts()
-            let book=try ContractSettlement.stored()
-            guard book==ledger,!records.isEmpty else { throw ContractSettlement.Failure.stale }
-            for (name,record) in records where ContractBankMonth.usesBank(name) && record.bankManaged==true {
-                let cacheKey=months.first(where:{ $0.name==name }).map { BankStatementCache.shared.key(for:$0) }
-                let bank=try await ContractEditorRequest.summary(name,archive:archive,cachedKey:cacheKey)
-                let link=try ContractBankMonth.resolve(bank,amounts:amounts,previous:record)
-                guard let current=link.record?.approvedRows,let stored=record.approvedRows,current.count==stored.count,
-                      zip(stored,current).allSatisfy({ saved,fresh in
-                          saved.name==fresh.name && saved.rank==fresh.rank && saved.amount==fresh.amount && saved.paidWithholding==fresh.paidWithholding &&
-                          (saved.withheld==nil || saved.withheld==fresh.withheld) && (saved.nominal==nil || saved.nominal==fresh.nominal)
-                      }) else { throw ContractSettlement.Failure.stale }
-            }
-            guard try ContractSettlement.stored()==book,try ContractBankMonth.amounts()==amounts,year==chosenYear else { throw ContractSettlement.Failure.stale }
+            try await validatePayments(records,chosenYear:chosenYear)
             let header=UserDefaults.standard.string(forKey:ReportSheet.headerKey) ?? ReportSheet.defaultHeader
             let sources=archive.sources
             if statistics {

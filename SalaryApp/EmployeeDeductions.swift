@@ -52,9 +52,39 @@ nonisolated struct EmployeeDeductionStatement: Sendable {
     let workplace: String
     let entity: String
     let rows: [DeductionPeriodRow]
+    struct ContractInfo: Sendable {
+        let period, first, last: String
+        let amounts: [Int:Decimal]
+        // nil selects the compact layout. A missing key means an old approval lacks the breakdown.
+        let five: [Int:Decimal]?
+        enum Part: String, Sendable { case employee = "٥٪", employer = "١٢٪", combined = "١٧٪" }
+        var parts: [Part] { five == nil ? [.combined] : [.employee,.employer] }
+        func heading(_ year:Int, _ part:Part) -> String {
+            five == nil ? String(year) : part.rawValue
+        }
+        func value(_ key:Int, _ part:Part) -> Decimal? {
+            guard let paid = amounts[key] else { return nil }
+            if part == .combined { return paid }
+            guard let withheld = five?[key] else { return nil }
+            return part == .employee ? withheld : paid - withheld
+        }
+        func subtotal(_ year:Int, _ part:Part) -> Decimal? {
+            var sum = Decimal.zero
+            for key in amounts.keys where key / 100 == year {
+                guard let amount = value(key,part) else { return nil }
+                sum += amount
+            }
+            return sum
+        }
+        func total(year: Int? = nil) -> Double {
+            let sum = amounts.filter { year == nil || $0.key / 100 == year }.values.reduce(Decimal.zero,+)
+            return NSDecimalNumber(decimal:sum).doubleValue
+        }
+    }
+    var contractInfo: ContractInfo? = nil
     var hasUnrecognizedMonths = false
     var references: [String] = []
-    var total: Double { rows.reduce(0) { result, row in
+    var total: Double { contractInfo?.total() ?? rows.reduce(0) { result, row in
         if case .amount(let value) = row.state { return result + value }
         if case .status(let amount, _) = row.state { return result + (amount ?? 0) }
         return result
@@ -522,11 +552,19 @@ struct StatementPDF: Identifiable {
 }
 struct StatementPreview: View {
     let file: StatementPDF
+    var contractShares: Binding<Bool>? = nil
     var editTemplate: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationStack {
-            PDFPreview(url: file.url).navigationTitle(tr("معاينة الكشف", "Statement preview")).navigationBarTitleDisplayMode(.inline)
+            PDFPreview(url: file.url)
+                .safeAreaInset(edge:.top,spacing:0) {
+                    if let contractShares {
+                        Toggle("تفصيل ٥٪ و١٢٪",isOn:contractShares)
+                            .padding(.horizontal).padding(.vertical,6).background(.regularMaterial)
+                    }
+                }
+                .navigationTitle(tr("معاينة الكشف", "Statement preview")).navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button(tr("إغلاق", "Close")) { dismiss() } }
                     if let editTemplate {
@@ -556,6 +594,47 @@ struct StatementPreview: View {
 
 extension EmployeeDeductionStatement {
     nonisolated func workbookSheet() -> ReportSheet {
+        if let info = contractInfo {
+            let years = Set(rows.map(\.year)).sorted()
+            let fields = years.flatMap { year in info.parts.map { (year,$0) } }
+            let columns = ["الشهر"] + fields.map { info.heading($0.0,$0.1) }
+            let included = Set(rows.map(\.id))
+            var lines = (DeductionCalendar.months + ["مجموع السنة","الأشهر المعتمدة","إجمالي المسدّد ١٧٪"]).map {
+                [$0] + Array(repeating:"",count:fields.count)
+            }
+            var numbers = [Int:[Double?]]()
+            for (i,field) in fields.enumerated() {
+                let (year,part) = field
+                var values = [Double?](repeating:nil,count:lines.count)
+                for month in 1...12 {
+                    let key = year * 100 + month
+                    guard included.contains(key) else { continue }
+                    if let amount = info.value(key,part) {
+                        values[month-1] = NSDecimalNumber(decimal:amount).doubleValue
+                    } else {
+                        lines[month-1][i+1] = info.amounts[key] == nil ? "—" : "غير متوفر"
+                    }
+                }
+                if let sum = info.subtotal(year,part) { values[12] = NSDecimalNumber(decimal:sum).doubleValue }
+                else { lines[12][i+1] = "غير متوفر" }
+                if i == 0 {
+                    values[13] = Double(info.amounts.count)
+                    values[14] = info.total()
+                }
+                numbers[i+1] = values
+            }
+            let details = [person.name,rank,workplace,info.period,"أول راتب " + info.first,"آخر راتب " + info.last]
+            var report = ReportSheet(header:details.joined(separator:" · "),title:"كشف تسديدات ضمان العقود ١٧٪",
+                columns:columns.map { .init(title:$0,width:24,kind:.text) },rows:lines,
+                amounts:Array(repeating:0,count:lines.count),showTotal:false)
+            if info.five != nil {
+                report.comparisonYears = years
+                report.auditLayout = true
+                report.workbookMergedRanges = ["B18:C18","B19:C19"]
+            }
+            report.workbookNumbers = numbers
+            return report
+        }
         let columns: [ReportSheet.Column] = [
             .init(title: "السنة", width: 12, kind: .text), .init(title: "الشهر", width: 20, kind: .text),
             .init(title: "المبلغ", width: 18, kind: .text), .init(title: "الحالة", width: 34, kind: .text)
@@ -588,10 +667,10 @@ nonisolated enum EmployeeDeductionPDF {
         try await PDFWork.run {
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent("deduction-statement-\(UUID().uuidString)", isDirectory: true)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let url = dir.appendingPathComponent("كشف استقطاعات موظف.pdf")
+            let url = dir.appendingPathComponent(statement.contractInfo == nil ? "كشف استقطاعات موظف.pdf" : "كشف تسديدات ضمان العقود.pdf")
             do {
                 try write(statement, logo: logo, url: url)
-                try PDFDecor.apply(to: url, footer: "كشف الاستقطاعات")
+                try PDFDecor.apply(to: url, footer: statement.contractInfo == nil ? "كشف الاستقطاعات" : "ضمان العقود")
                 return url
             } catch {
                 try? FileManager.default.removeItem(at: dir)
@@ -609,10 +688,10 @@ nonisolated enum EmployeeDeductionPDF {
         let warning = UIColor(red: 0.47, green: 0.27, blue: 0.05, alpha: 1)
         let grouped = Dictionary(grouping: statement.rows, by: \.year)
         let years = grouped.keys.sorted()
-        let pages = stride(from: 0, to: years.count, by: 4).map { Array(years[$0..<min($0 + 4, years.count)]) }
-        guard !pages.isEmpty else { throw EmployeeDeductionError.invalidRange }
+        let detailed = statement.contractInfo?.five != nil
+        guard !years.isEmpty else { throw EmployeeDeductionError.invalidRange }
         let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal; formatter.locale = Locale(identifier: "en_US"); formatter.maximumFractionDigits = 2
+        formatter.numberStyle = .decimal; formatter.locale = Locale(identifier: "en_US"); formatter.maximumFractionDigits = statement.contractInfo == nil ? 2 : 8
         func number(_ value: Double) -> String { formatter.string(from: NSNumber(value: value)) ?? String(value) }
         func fits(_ value: String, width: CGFloat, size: CGFloat) -> Bool {
             (value as NSString).size(withAttributes: [.font: ReportFont.bold(size)]).width <= width - 8
@@ -631,7 +710,23 @@ nonisolated enum EmployeeDeductionPDF {
         _ = try fitSize(statement.rank.isEmpty ? "—" : statement.rank, width: width * 0.25)
         _ = try fitSize("جهة الاستقطاع: " + statement.entity, width: width * 0.5)
         let monthWidth = width * 0.17
-        let valueWidth = (width - monthWidth) / CGFloat(min(4, years.count))
+        var perPage = 4
+        if let info = statement.contractInfo, detailed {
+            var longest = CGFloat.zero
+            for year in years {
+                for part in info.parts {
+                    var amounts = (1...12).compactMap { info.value(year * 100 + $0,part) }
+                    if let total = info.subtotal(year,part) { amounts.append(total) }
+                    for value in amounts {
+                        let string = number(NSDecimalNumber(decimal:value).doubleValue) as NSString
+                        longest = max(longest,string.size(withAttributes:[.font:ReportFont.bold(12)]).width)
+                    }
+                }
+            }
+            perPage = max(1,min(4,Int((width - monthWidth) / (2 * (longest + 8)))))
+        }
+        let pages = stride(from:0,to:years.count,by:perPage).map { Array(years[$0..<min($0 + perPage,years.count)]) }
+        let valueWidth = (width - monthWidth) / CGFloat(min(perPage, years.count))
         func statusText(_ value: Double?, _ names: [String]) -> String {
             ([value.map(number)].compactMap { $0 } + names).joined(separator: " / ")
         }
@@ -640,7 +735,8 @@ nonisolated enum EmployeeDeductionPDF {
             if case .amount(let amount) = row.state { _ = try fitSize(number(amount), width: valueWidth, sizes: [12]) }
         }
         func total(_ rows: [DeductionPeriodRow]) -> Double {
-            rows.reduce(0) { result, row in
+            if let info = statement.contractInfo, let year = rows.first?.year { return info.total(year:year) }
+            return rows.reduce(0) { result, row in
                 if case .amount(let value) = row.state { return result + value }
                 if case .status(let value, _) = row.state { return result + (value ?? 0) }
                 return result
@@ -653,8 +749,8 @@ nonisolated enum EmployeeDeductionPDF {
             if case .status(let value, _) = row.state { return value != nil }
             return false
         }.count
-        let headingHeight: CGFloat = 21, sumHeight: CGFloat = 21
-        let top = 99 + referenceHeight + 12
+        let headingHeight: CGFloat = detailed ? 42 : 21, sumHeight: CGFloat = 21
+        let top: CGFloat = statement.contractInfo == nil ? 99 + referenceHeight + 12 : 147
         let statusFont = ReportFont.bold(12)
         let monthHeights = try pages.map { pageYears in
             let available = (width - monthWidth) / CGFloat(pageYears.count) - 8
@@ -696,7 +792,7 @@ nonisolated enum EmployeeDeductionPDF {
                 cg.setStrokeColor(border.cgColor); cg.setLineWidth(1.3)
                 cg.move(to: CGPoint(x: header.minX, y: header.maxY)); cg.addLine(to: CGPoint(x: header.maxX, y: header.maxY)); cg.strokePath()
                 text("قيادة شرطة محافظة الأنبار / قسم الحسابات", CGRect(x: header.midX, y: header.minY, width: width / 2, height: header.height), size: 10)
-                text("كشف استقطاعات", CGRect(x: margin, y: header.minY, width: width / 2, height: header.height), size: 14)
+                text(statement.contractInfo == nil ? "كشف استقطاعات" : "كشف تسديدات ضمان العقود ١٧٪", CGRect(x: margin, y: header.minY, width: width / 2, height: header.height), size: 14)
                 let labelWidth = width * 0.25
                 func info(_ label: String, _ value: String, y: CGFloat, x: CGFloat, w: CGFloat, valueSize: CGFloat = 10) {
                     let labelRect = CGRect(x: x + w - labelWidth / 2, y: y, width: labelWidth / 2, height: 25)
@@ -704,23 +800,36 @@ nonisolated enum EmployeeDeductionPDF {
                     cell(labelRect, fill: light); cell(valueRect)
                     text(label, labelRect, size: 9); text(value, valueRect, size: valueSize)
                 }
-                info("الاسم الكامل", statement.person.name, y: 49, x: margin, w: width, valueSize: (try? fitSize(statement.person.name, width: width * 0.74, sizes: [12, 11, 10, 9, 8])) ?? 8)
-                info("الرتبة", statement.rank.isEmpty ? "—" : statement.rank, y: 74, x: margin + width * 0.5, w: width * 0.5, valueSize: (try? fitSize(statement.rank.isEmpty ? "—" : statement.rank, width: width * 0.25)) ?? 7)
-                let entityRect = CGRect(x: margin, y: 74, width: width * 0.5, height: 25)
-                cell(entityRect, fill: .white); text("جهة الاستقطاع: " + statement.entity, entityRect, size: (try? fitSize("جهة الاستقطاع: " + statement.entity, width: entityRect.width)) ?? 7)
-                let refY: CGFloat = 99
-                let refRect = CGRect(x: margin, y: refY, width: width * 0.51, height: referenceHeight)
-                let refLabel = CGRect(x: refRect.maxX, y: refY, width: width * 0.16, height: referenceHeight)
-                let countRect = CGRect(x: refLabel.maxX, y: refY, width: width * 0.19, height: referenceHeight)
-                let countLabel = CGRect(x: countRect.maxX, y: refY, width: width * 0.14, height: referenceHeight)
-                cell(refRect, fill: .white); cell(refLabel, fill: light); cell(countRect, fill: .white); cell(countLabel, fill: light)
-                text(reference, refRect, size: 9, wrap: true); text("رقم وتاريخ الإضبارة", refLabel, size: 8)
-                text(String(count), countRect, size: 13); text("عدد الأشهر", countLabel, size: 8)
+                if let details = statement.contractInfo {
+                    let pairs = [("الاسم الكامل",statement.person.name),("الرتبة",statement.rank),
+                                 ("محل العمل",statement.workplace),("فترة الكشف",details.period),
+                                 ("أول راتب",details.first),("آخر راتب",details.last)]
+                    for (i,pair) in pairs.enumerated() {
+                        let size = (try? fitSize(pair.1,width:width * 0.375)) ?? 7
+                        info(pair.0,pair.1,y:49 + CGFloat(i/2)*25,x:margin + (i%2 == 0 ? width/2 : 0),w:width/2,valueSize:size)
+                    }
+                    text("التسديدات الشهرية المعتمدة · المبالغ بالدينار العراقي",CGRect(x:margin,y:124,width:width,height:23),size:10)
+                } else {
+                    info("الاسم الكامل", statement.person.name, y: 49, x: margin, w: width, valueSize: (try? fitSize(statement.person.name, width: width * 0.74, sizes: [12, 11, 10, 9, 8])) ?? 8)
+                    info("الرتبة", statement.rank.isEmpty ? "—" : statement.rank, y: 74, x: margin + width * 0.5, w: width * 0.5, valueSize: (try? fitSize(statement.rank.isEmpty ? "—" : statement.rank, width: width * 0.25)) ?? 7)
+                    let entityRect = CGRect(x: margin, y: 74, width: width * 0.5, height: 25)
+                    cell(entityRect, fill: .white); text("جهة الاستقطاع: " + statement.entity, entityRect, size: (try? fitSize("جهة الاستقطاع: " + statement.entity, width: entityRect.width)) ?? 7)
+                    let refY: CGFloat = 99
+                    let refRect = CGRect(x: margin, y: refY, width: width * 0.51, height: referenceHeight)
+                    let refLabel = CGRect(x: refRect.maxX, y: refY, width: width * 0.16, height: referenceHeight)
+                    let countRect = CGRect(x: refLabel.maxX, y: refY, width: width * 0.19, height: referenceHeight)
+                    let countLabel = CGRect(x: countRect.maxX, y: refY, width: width * 0.14, height: referenceHeight)
+                    cell(refRect, fill: .white); cell(refLabel, fill: light); cell(countRect, fill: .white); cell(countLabel, fill: light)
+                    text(reference, refRect, size: 9, wrap: true); text("رقم وتاريخ الإضبارة", refLabel, size: 8)
+                    text(String(count), countRect, size: 13); text("عدد الأشهر", countLabel, size: 8)
+                }
                 let heights = monthHeights[pageIndex]
                 var monthTops = [top + headingHeight]
                 for height in heights { monthTops.append(monthTops[monthTops.count - 1] + height) }
                 let monthX = page.width - margin - monthWidth
-                let columnWidth = (width - monthWidth) / CGFloat(pageYears.count)
+                let parts = statement.contractInfo?.parts ?? [.combined]
+                let fields = pageYears.flatMap { year in parts.map { (year,$0) } }
+                let columnWidth = (width - monthWidth) / CGFloat(fields.count)
                 func monthCell(_ label: String, y: CGFloat, height: CGFloat, fill: UIColor) {
                     let rect = CGRect(x: monthX, y: y, width: monthWidth, height: height)
                     cell(rect, fill: fill)
@@ -732,17 +841,28 @@ nonisolated enum EmployeeDeductionPDF {
                 }
                 let sumY = monthTops[12]
                 monthCell("مجموع السنة", y: sumY, height: sumHeight, fill: totalFill)
-                for (column, year) in pageYears.enumerated() {
+                for (column, field) in fields.enumerated() {
+                    let (year,part) = field
                     let x = monthX - columnWidth * CGFloat(column + 1)
-                    let amountHeader = CGRect(x: x, y: top, width: columnWidth, height: headingHeight)
+                    if detailed && part == .employee {
+                        let band = CGRect(x:x-columnWidth,y:top,width:columnWidth*2,height:21)
+                        cell(band,fill:light)
+                        text(String(year),band,size:12)
+                    }
+                    let amountHeader = CGRect(x:x,y:top+headingHeight-21,width:columnWidth,height:21)
                     cell(amountHeader, fill: light)
-                    text(String(year), amountHeader, size: 12)
+                    text(statement.contractInfo?.heading(year,part) ?? String(year), amountHeader, size: 12)
                     let rows = grouped[year, default: []]
                     for month in 1...12 {
                         let y = monthTops[month - 1]
                         let vr = CGRect(x: x, y: y, width: columnWidth, height: heights[month - 1])
                         cell(vr, fill: .white)
                         guard let row = rows.first(where: { $0.month == month }) else { continue }
+                        if let info = statement.contractInfo, case .amount = row.state {
+                            let amount = info.value(row.id,part).map { number(NSDecimalNumber(decimal:$0).doubleValue) }
+                            text(amount ?? "غير متوفر",vr,size:12)
+                            continue
+                        }
                         switch row.state {
                         case .amount(let value): text(number(value), vr, size: 12)
                         case .none: text("—", vr, size: 12)
@@ -753,14 +873,21 @@ nonisolated enum EmployeeDeductionPDF {
                     }
                     let amountCell = CGRect(x: x, y: sumY, width: columnWidth, height: sumHeight)
                     cell(amountCell, fill: totalFill)
-                    text(number(total(rows)), amountCell, size: 12)
+                    if let info = statement.contractInfo {
+                        let sum = info.subtotal(year,part).map { number(NSDecimalNumber(decimal:$0).doubleValue) }
+                        text(sum ?? "غير متوفر",amountCell,size:12)
+                    } else { text(number(total(rows)), amountCell, size: 12) }
                 }
                 if pageIndex == pages.count - 1 {
                     let y = monthTops[12] + sumHeight + 7
                     let totalRect = CGRect(x: margin, y: y, width: width, height: 28)
                     cell(totalRect, fill: totalFill)
                     cg.move(to: CGPoint(x: totalRect.midX, y: y)); cg.addLine(to: CGPoint(x: totalRect.midX, y: totalRect.maxY)); cg.strokePath()
-                    text(statement.incomplete ? "مجموع القيود المتوفرة" : "المجموع الكلي للاستقطاعات", CGRect(x: totalRect.midX, y: y, width: width / 2, height: 28), size: 11)
+                    let summary = statement.contractInfo == nil ? (statement.incomplete ? "مجموع القيود المتوفرة" : "المجموع الكلي للاستقطاعات") : "إجمالي المسدّد ١٧٪ · الأشهر المعتمدة " + String(count)
+                    if statement.contractInfo != nil {
+                        text("علامة (—) تعني عدم وجود تسديد معتمد، والخانة الفارغة خارج فترة الكشف.", CGRect(x:margin,y:y+29,width:width,height:18),size:9)
+                    }
+                    text(summary, CGRect(x: totalRect.midX, y: y, width: width / 2, height: 28), size: 11)
                     text(number(statement.total), CGRect(x: margin, y: y, width: width / 2, height: 28), size: (try? fitSize(number(statement.total), width: width / 2, sizes: [13, 12, 11, 10, 9])) ?? 9)
                     if statement.incomplete { text("توجد أشهر غير متحققة أو غير مفهومة؛ المجموع للقيود المتوفرة فقط.", CGRect(x: margin, y: y + 29, width: width, height: 18), size: 8, color: warning) }
                     text("التدقيق", CGRect(x: page.width - margin - 170, y: y + 51, width: 170, height: 18), size: 10)
