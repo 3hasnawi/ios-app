@@ -754,8 +754,9 @@ public partial class MainWindow : Window
                     !buttons.Any(button=>AutomationProperties.GetName(button)==action.Key && button.IsEnabled==action.Value)))
                 throw new InvalidDataException("أوامر معاينة الكشف لا تطابق نوع المستند.");
         }
+        void TracePreview(string step)=>File.AppendAllText(Path.Combine(directory,"preview-checks.txt"),DateTime.UtcNow.ToString("O")+" "+step+Environment.NewLine);
         async Task CheckPreview(string caption="معاينة الكشف",bool expectExcel=false,Action? open=null,Action<ReportWindow>? capture=null,bool? editEnabled=null,bool expectNoteEditor=false,string? printFile=null,bool expectTemplate=false){
-            File.AppendAllText(Path.Combine(directory,"preview-checks.txt"),caption+Environment.NewLine);
+            TracePreview("start "+caption);
             var finished=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var probe=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(100)};
             probe.Tick+=async (_,_)=>{
@@ -766,6 +767,7 @@ public partial class MainWindow : Window
                     if(!await preview.Ready.WaitAsync(TimeSpan.FromSeconds(40)))
                         throw new InvalidDataException("أُغلقت نافذة المعاينة قبل تحميل الملف.");
                     await Dispatcher.InvokeAsync(()=>preview.Activate(),DispatcherPriority.ApplicationIdle);
+                    TracePreview("ready "+caption);
                     CheckNativePreview(preview,expectExcel,editEnabled,expectNoteEditor,expectTemplate);
                     capture?.Invoke(preview);
                     if(printFile!=null)await preview.PrintPdf(Path.Combine(directory,printFile));
@@ -790,6 +792,7 @@ public partial class MainWindow : Window
                 await Dispatcher.InvokeAsync(()=>UpdateLayout(),DispatcherPriority.ApplicationIdle);
                 if(open==null)Click(CanvasArea,caption);else open();
                 await finished.Task.WaitAsync(TimeSpan.FromSeconds(60));
+                TracePreview("closed "+caption);
             }finally{probe.Stop();}
         }
         void CheckBackPosition(bool enabled){
@@ -1197,8 +1200,11 @@ public partial class MainWindow : Window
                     throw new InvalidDataException("لم ينفصل ملخص المصارف عن أسماء المنتسبين.");
                 FindAction(CanvasArea,"تصدير قائمة المنتسبين إلى Excel");
                 await CheckPreview("معاينة قائمة منتسبي إعادة المبالغ",expectExcel:true);
+                TracePreview("switching to refund documents");
                 batchTabs.SelectedIndex=2;
+                TracePreview("selected refund documents");
                 await Dispatcher.InvokeAsync(()=>UpdateLayout(),DispatcherPriority.ApplicationIdle);
+                TracePreview("laid out refund documents");
                 FindAction(CanvasArea,"تصدير جميع الملفات");
                 var commands=Controls<Button>(CanvasArea).Select(AutomationProperties.GetName).ToArray();
                 var letters=commands.Where(n=>n.StartsWith("معاينة كتاب إعادة مبالغ")).ToArray();

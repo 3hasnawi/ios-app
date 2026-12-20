@@ -147,11 +147,12 @@ public partial class MainWindow
         bankTable.Columns[3].SortMemberPath="Amount";
         tabs.Items.Add(new TabItem{Header="مصارف الدفعة",Content=bankTable});
         var sections=new Grid();
-        sections.RowDefinitions.Add(new(){Height=GridLength.Auto});
+        // Bound the two letter rows without resizing the grid from its own SizeChanged event.
+        sections.RowDefinitions.Add(new(){Height=new GridLength(1,GridUnitType.Star),MaxHeight=146});
         sections.RowDefinitions.Add(new(){Height=new GridLength(1,GridUnitType.Star)});
         var documents=new DockPanel();
         DockPanel.SetDock(exportAll,Dock.Top);documents.Children.Add(exportAll);documents.Children.Add(sections);
-        sections.SizeChanged+=(_,_)=>sections.RowDefinitions[0].MaxHeight=sections.ActualHeight/2;
+
 
         StackPanel Section(int rowIndex,string title){
             var body=new StackPanel();
@@ -243,7 +244,8 @@ public partial class MainWindow
                 try{await PreviewRefundLetter(open,source,month,batch,raf,fileName);}
                 finally{open.IsEnabled=true;}
             };
-            AutomationProperties.SetName(open,"معاينة "+fileName);
+            Icon(open,FluentIcons.Eye,"معاينة "+fileName);
+            PrintPreviewShortcut.Enable(open,title);
             AddRow(letters,title,null,open);
         }
         foreach(var bank in groups){
