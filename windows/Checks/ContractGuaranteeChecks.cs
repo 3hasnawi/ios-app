@@ -88,6 +88,7 @@ internal static class ContractGuaranteeChecks
             var adjusted=ContractSettlement.Edit(group,null,2800m,group[0],1400m);
             store.SaveContractSettlement(before,month,adjusted);
             var saved=store.Snapshot(month);
+            Check(store.ContractPeople(saved).Count==0);
             var firstReport=WorkReports.ContractGuarantee(saved,month).Sheets[0];
             Check(Equals(firstReport.Rows[^1][7],-.12m));
             var balanced=ContractSettlement.Edit(group,adjusted,2800m,null,null);
@@ -115,6 +116,53 @@ internal static class ContractGuaranteeChecks
             restored.ExportBackup(newCopy);
             var second=new Store(Path.Combine(ledgerDir.FullName,"approved-restored"));
             second.Import(newCopy);
+            var paymentSource=second.Snapshot(month);
+            var beneficiary=second.ContractPeople(paymentSource).Single(p=>p.Name==person.Name);
+            Check(beneficiary.First==month && beneficiary.Last==month);
+            var settled=second.ContractPersonReport(paymentSource,beneficiary,0,0);
+            Check(settled.PaidMonths==1 && settled.Sheets.Single().Total==1400m);
+            var sharesReport=settled.SeparateContractShares();
+            var splitRow=sharesReport.Sheets.Single().Rows[9];
+            Check(Equals(splitRow[1],200m) && Equals(splitRow[2],1200m) && Equals(splitRow[3],1400m));
+            Check(settled.Sheets.Single().Rows[9].Length==2 && sharesReport.Html().Contains("١٢٪"));
+            var splitFile=Path.Combine(ledgerDir.FullName,"shares.xlsx");
+            sharesReport.Excel(splitFile);
+            using(var splitBook=new ClosedXML.Excel.XLWorkbook(splitFile)){
+                var tab=splitBook.Worksheet(1);
+                Check(tab.Cell("B6").IsMerged() && tab.Cell("B6").GetDouble()==2026 && tab.Cell("B7").GetString()=="٥٪" && tab.Cell("C7").GetString()=="١٢٪");
+                Check(tab.Cell("B20").GetDouble()==200 && tab.Cell("C20").GetDouble()==1200 && tab.Cell("B22").GetDouble()==1400);
+            }
+            var amounts=new SortedDictionary<int,decimal>();
+            for(int k=202311;k<=202610;k=k%100==12?k+89:k+1)
+                if(k!=202510)amounts.Add(k,51000+8500*(k/100-2023));
+            var demo=beneficiary with {Payments=amounts,First="تشرين الثاني 2023",Last="تشرين الأول 2026"};
+            var allYears=demo.StatementFor("اختبار",0,0);
+            Check(allYears.Landscape && allYears.PaidMonths==35 && allYears.Sheets.Sum(y=>y.Total)==2329000m);
+            foreach(var (key,value) in amounts)allYears.ContractInfo!.Five[key]=value*5/17;
+            var grouped=allYears.SeparateContractShares();
+            var html=grouped.Html();
+            Check(html.Split("scope='colgroup'").Length==5 && html.Split("<th>٥٪</th><th>١٢٪</th>").Length==5);
+            grouped.Excel(splitFile);
+            using(var groupedBook=new ClosedXML.Excel.XLWorkbook(splitFile)){
+                var tab=groupedBook.Worksheet(1);
+                Check(tab.Cell("H6").GetDouble()==2026 && tab.Cell("H8").GetDouble()==22500 && tab.Cell("I8").GetDouble()==54000);
+                Check(tab.Cell("B22").GetDouble()==2329000);
+            }
+            var period=demo.StatementFor("اختبار",202403,202609);
+            Check(period.PaidMonths==30 && period.Sheets.Sum(y=>y.Total)==2031500m);
+            var missing=period.SeparateContractShares();
+            Check(Equals(missing.Sheets[0].Rows[2][1],"غير متوفر") && Equals(missing.Sheets[0].Rows[2][3],59500m));
+            Check(Equals(ContractPaymentInfo.Subtotal(missing.Sheets[0],1),"غير متوفر"));
+            Check(period.ContractInfo?.First==demo.First && period.ContractInfo.Last==demo.Last);
+            Check(period.Sheets[0].Rows[1][1]==null && Equals(period.Sheets[1].Rows[9][1],"—") && period.Sheets[2].Rows[9][1]==null);
+            Check(period.Html().Contains("أول راتب") && !period.Html().Contains("رقم وتاريخ الإضبارة"));
+            Check(Blocked(()=>demo.StatementFor("",202510,202510)) && Blocked(()=>demo.StatementFor("",202611,202610)));
+            Check(Blocked(()=>(demo with {Ambiguous=true}).StatementFor("",0,0)));
+            var workbook=Path.Combine(ledgerDir.FullName,"payments.xlsx");
+            period.Excel(workbook);
+            using(var book=new ClosedXML.Excel.XLWorkbook(workbook)){
+                Check(book.Worksheets.Count==3 && book.Worksheet(1).Cell("B21").GetDouble()==2031500);
+            }
             var final=WorkReports.ApprovedContractList(second.Snapshot(month),month);
             Check(final.Sheets.Single().Rows.Count==3 && final.Sheets[0].Columns.Length==7);
             var xlsx=Path.Combine(ledgerDir.FullName,"approved.xlsx");

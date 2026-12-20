@@ -135,6 +135,7 @@ public partial class MainWindow
                 controls.Children.Add(sourcePicker);
             }
             foreach(var action in actions)controls.Children.Add(action);
+            controls.Children.Add(ButtonFor("كشف تسديدات منتسب",()=>ShowContractPayments(source,month),FluentIcons.Search));
             var tools=Bar(PrintPreviewShortcut.Enable(export),statistics,more);
             var header=new Grid();
             header.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});

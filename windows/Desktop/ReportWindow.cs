@@ -35,16 +35,21 @@ internal sealed class ReportWindow : Window
     string PdfPath=>Path.Combine(renderFolder??folder,fileName+".pdf");
 
     readonly Func<Task<Statement>>? prepareStatement;
-    readonly Button? saveStatement;
+    readonly Button? saveStatement,saveCurrentPdf;
     Statement? displayedStatement;
     bool refreshing;
 
-    public ReportWindow(string title,FrameworkElement fields,Func<Task<Statement>> prepare):this(title,title)
+    public ReportWindow(string title,FrameworkElement fields,Func<Task<Statement>> prepare,bool offerPdf=false):this(title,title)
     {
         prepareStatement=prepare;
         actions.Children.Add(fields);
         saveStatement=AddWorkbook(path=>displayedStatement!.Excel(path));
-        saveStatement.IsDefault=true;
+        saveStatement.IsDefault=!offerPdf;
+        if(offerPdf){
+            saveCurrentPdf=SavePdfAction();
+            saveCurrentPdf.IsEnabled=false;
+            saveCurrentPdf.IsDefault=true;
+        }
         saveStatement.IsEnabled=false;
         Loaded+=(_,_)=>RefreshStatement();
     }
@@ -52,6 +57,7 @@ internal sealed class ReportWindow : Window
     {
         if(!IsLoaded || refreshing || prepareStatement==null)return;
         refreshing=true;
+        if(saveCurrentPdf!=null)saveCurrentPdf.IsEnabled=false;
         actions.IsEnabled=false;saveStatement!.IsEnabled=false;
         viewer.Visibility=Visibility.Hidden;
         status.Visibility=Visibility.Collapsed;loading.Visibility=Visibility.Visible;
@@ -64,9 +70,26 @@ internal sealed class ReportWindow : Window
             if(await LoadPreview(report,null)){
                 displayedStatement=report;
                 saveStatement.IsEnabled=true;
+                if(saveCurrentPdf!=null)saveCurrentPdf.IsEnabled=true;
             }
         }catch(Exception ex){if(!lifetime.IsCancellationRequested)PreviewError(ex.Message);}
         finally{refreshing=false;actions.IsEnabled=true;}
+    }
+
+    Button SavePdfAction()=>AddAction("حفظ PDF",FluentIcons.Save,()=>{
+                var dialog=new SaveFileDialog{FileName=fileName,Filter="PDF|*.pdf",DefaultExt=".pdf"};
+                if(dialog.ShowDialog(this)!=true)return;
+                try { File.Copy(PdfPath,dialog.FileName,true); }
+                catch(Exception ex){DeskMessage.Show(this,ex.Message,Title);}
+            });
+
+    internal static ReportWindow ContractPreview(Statement report)
+    {
+        var split=new CheckBox{Content="تفصيل ٥٪ و١٢٪",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(10)};
+        var dialog=new ReportWindow(ContractPaymentPerson.Title,split,
+            ()=>Task.FromResult(split.IsChecked==true?report.SeparateContractShares():report),offerPdf:true);
+        split.Click+=(_,_)=>dialog.RefreshStatement();
+        return dialog;
     }
 
     public ReportWindow(Statement report,string? documentTitle=null,bool offerPdf=false)
@@ -76,12 +99,7 @@ internal sealed class ReportWindow : Window
         workbook.IsDefault=!offerPdf;
         Button? savePdf=null;
         if(offerPdf){
-            savePdf=AddAction("حفظ PDF",FluentIcons.Save,()=>{
-                var dialog=new SaveFileDialog{FileName=fileName,Filter="PDF|*.pdf",DefaultExt=".pdf"};
-                if(dialog.ShowDialog(this)!=true)return;
-                try { File.Copy(PdfPath,dialog.FileName,true); }
-                catch(Exception ex){DeskMessage.Show(this,ex.Message,Title);}
-            });
+            savePdf=SavePdfAction();
             savePdf.IsDefault=true;
             savePdf.IsEnabled=false;
         }
