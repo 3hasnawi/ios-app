@@ -99,7 +99,8 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
         b.Append(!Landscape?"portrait;margin:28pt 28pt 32pt":"landscape;margin:18pt 22pt 32pt");
         string footer=ContractInfo!=null?"ضمان العقود":Person==""?"( قيادة شرطة محافظة الانبار - قسم الحسابات )":"كشف الاستقطاعات";
         var stamp=Arabic.Eastern(DateTime.Now.ToString("yyyy/MM/dd HH:mm",CultureInfo.InvariantCulture));
-        b.Append("; @bottom-right{content:'"+footer+"';font:bold 8.5pt Arial;color:#444}@bottom-center{content:'صفحة ' counter(page,arabic-indic) ' من ' counter(pages,arabic-indic);font:8.5pt Arial;color:#444}@bottom-left{content:'"+stamp+"';font:8.5pt Arial;color:#444}");
+        // WebView2 paints the preview theme behind the page margins unless the paper itself is opaque.
+        b.Append(";background:#fff; @bottom-right{content:'"+footer+"';font:bold 8.5pt Arial;color:#444}@bottom-center{content:'صفحة ' counter(page,arabic-indic) ' من ' counter(pages,arabic-indic);font:8.5pt Arial;color:#444}@bottom-left{content:'"+stamp+"';font:8.5pt Arial;color:#444}");
         b.Append("}@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}body,section{background:white;margin:0;padding:0;max-width:none}}");
         if(Person!="")b.Append("""
             .employee{color:#171d1c;font:bold 12pt Arial}

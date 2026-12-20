@@ -12,6 +12,11 @@ for path in sorted([*screens.glob("*.pdf"), *native.glob("*.pdf")]):
         for page in document:
             width, height = sorted((page.rect.width, page.rect.height))
             assert abs(width - 595.3) < 2 and abs(height - 841.9) < 2, (path, page.rect)
+            # Sample the paper outside the printable content on all four sides, away from the footer.
+            w, h = page.rect.width, page.rect.height
+            for x, y in [(5, h / 2), (w - 5, h / 2), (w / 2, 5), (w / 2, h - 5)]:
+                patch = page.get_pixmap(clip=pymupdf.Rect(x - 2, y - 2, x + 2, y + 2), alpha=False)
+                assert min(patch.samples) >= 250, (path, page.number, "tinted paper margin", x, y)
             words = page.get_text("words")
             assert len(words) > 5, (path, page.number)
             for x0, y0, x1, y1, *_ in words:
