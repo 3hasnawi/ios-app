@@ -188,7 +188,7 @@ struct LedgerPanel:View {
             }
             List{
                 if !filters && !page.fields.isEmpty {form.listRowSeparator(.hidden).listRowBackground(Color.clear)}
-                ForEach(indices,id:\.self){i in record(page.rows[i]).tag(i)}
+                ForEach(indices,id:\.self){i in record(page.rows[i]).deskRowSeparator().tag(i)}
                 if indices.isEmpty && (filters || page.fields.isEmpty){
                     Text(query.isEmpty ? "لا توجد سجلات مطابقة":"لا توجد نتائج").foregroundStyle(.secondary).padding()
                 }
@@ -262,7 +262,7 @@ private struct LeaveRegisterPanel:View {
             } else {
                 List(indices,id:\.self) { index in
                     let row=page.rows[index]
-                    LeavePaymentRow(row:row)
+                    LeavePaymentRow(row:row).deskRowSeparator()
                 }.listStyle(.inset).scrollContentBackground(.hidden).background(DeskPalette.card).clipShape(RoundedRectangle(cornerRadius:12)).workspaceBounds()
             }
         }.tint(DeskPalette.teal)

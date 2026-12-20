@@ -177,6 +177,7 @@ struct ContractDesk:View {
 }
 
 private struct ContractGrid:View {
+    @Environment(\.colorScheme) private var colorScheme
     private var style=DeskTableStyle()
     let record:ContractMonth
     let query:String
@@ -190,7 +191,7 @@ private struct ContractGrid:View {
                     Section {
                         ForEach(indices,id:\.self){i in
                             row(record.rows[i],widths).font(style.font)
-                                .background(i.isMultiple(of:2) ? Color.clear:Color.secondary.opacity(0.05))
+                                .background(colorScheme == .light && !i.isMultiple(of:2) ? Color.secondary.opacity(0.05):Color.clear)
                             Divider()
                         }
                     } header:{

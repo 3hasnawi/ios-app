@@ -1,5 +1,13 @@
 import SwiftUI
 
+extension View {
+    /// Anchor list separators to the row, not its first text. In an RTL Table
+    /// the guide belongs to the first cell, so extend it across the viewport.
+    func deskRowSeparator(tableWidth: CGFloat = 0) -> some View {
+        alignmentGuide(.listRowSeparatorLeading) { _ in -tableWidth }
+    }
+}
+
 /// Windows DeskPalette hues, with lighter graphite surfaces for macOS at night.
 enum DeskPalette {
     static func tone(_ light: Int, _ dark: Int) -> Color {

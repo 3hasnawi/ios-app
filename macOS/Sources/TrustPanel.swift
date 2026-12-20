@@ -181,7 +181,7 @@ struct TrustPanel:View {
                     Text("المتبقي").frame(width:102)
                     Color.clear.frame(width:person==nil ? 25:49,height:1)
                 }.font(.callout.bold()).foregroundStyle(.secondary).padding(.horizontal,12)
-                List(rows,selection:$selection){item in line(item,compact:compact).tag(item.id)}
+                List(rows,selection:$selection){item in line(item,compact:compact).deskRowSeparator().tag(item.id)}
                     .contextMenu(forSelectionType:String.self){ids in
                         if ids.count==1,let item=rows.first(where:{ids.contains($0.id)}){
                             commands(item)

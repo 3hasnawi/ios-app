@@ -166,7 +166,7 @@ struct ArchiveDesk:View {
                 if let first=item.page {
                     Label("ص \(first+1)  ·  \(item.snippet ?? query)",systemImage:"text.magnifyingglass").lineLimit(2).font(.callout)
                 }
-            }.padding(.vertical,style.rowInset).tag(item.id)
+            }.padding(.vertical,style.rowInset).deskRowSeparator().tag(item.id)
         }.listStyle(.inset).scrollContentBackground(.hidden).background(DeskPalette.card)
         .overlay{if hits.isEmpty{Text(catalog.busy ? "جارٍ البحث…" : "لا توجد كتب مطابقة").foregroundStyle(.secondary)}}
     }

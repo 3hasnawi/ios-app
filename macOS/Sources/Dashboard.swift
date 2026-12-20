@@ -216,8 +216,9 @@ private struct AgencyCases:View {
                     }
                     Spacer()
                     ReportButton(title:"كشف الجهة",request:.init(kind:"agencies",month:entry.month,revision:revision,entity:entry.name))
-                }.padding(.vertical,5)
-            }.workspaceBounds().overlay{if entries.isEmpty{Text("لا توجد جهات مطابقة").foregroundStyle(.secondary)}}
+                }.padding(.vertical,5).deskRowSeparator()
+            }.listStyle(.inset).scrollContentBackground(.hidden).background(DeskPalette.card)
+            .workspaceBounds().overlay{if entries.isEmpty{Text("لا توجد جهات مطابقة").foregroundStyle(.secondary)}}
         }.padding(20).frame(width:560,height:425)
     }
 }
@@ -277,7 +278,7 @@ struct PinEditor:View{
                                 Button{draft.swapAt(index,index-1)}label:{Image(systemName:"chevron.up")}.disabled(index==0).help("نقل للأعلى")
                                 Button{draft.swapAt(index,index+1)}label:{Image(systemName:"chevron.down")}.disabled(index+1==draft.count).help("نقل للأسفل")
                                 Button{draft.removeAll{$0==item}}label:{Image(systemName:"minus.circle").foregroundStyle(.red)}.help("إلغاء التثبيت")
-                            }.buttonStyle(.borderless).padding(.vertical,5)
+                            }.buttonStyle(.borderless).padding(.vertical,5).deskRowSeparator()
                         }.onMove{draft.move(fromOffsets:$0,toOffset:$1)}
                     }.workspaceBounds().overlay{if draft.isEmpty{Text("أضف كشفاً من القائمة").foregroundStyle(.secondary)}}
                 }.frame(maxWidth:.infinity)
@@ -290,7 +291,7 @@ struct PinEditor:View{
                                 icon(item);Text(item.title);Spacer()
                                 Image(systemName:"plus.circle.fill").foregroundStyle(DeskPalette.accent)
                             }.padding(.vertical,5).contentShape(Rectangle())
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.plain).deskRowSeparator()
                     }.workspaceBounds().overlay{if available.isEmpty{Text("لا توجد كشوف إضافية").foregroundStyle(.secondary)}}
                 }.frame(maxWidth:.infinity)
             }.listStyle(.inset).scrollContentBackground(.hidden).background(DeskPalette.card)

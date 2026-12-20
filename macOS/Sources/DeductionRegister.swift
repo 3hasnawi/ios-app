@@ -59,6 +59,7 @@ struct DeductionRegister:View {
     @LocalState private var data:RegisterPage?
     @LocalState private var error=""
     @LocalState private var selection:Int?
+    @Environment(\.colorScheme) private var colorScheme
     private var style=DeskTableStyle()
     init(periods:Periods, revision:LocalRevision?, query:Binding<String>,
          saved:@escaping (LocalSession)->Void, profile:@escaping (String,String)->Void) {
@@ -130,7 +131,7 @@ struct DeductionRegister:View {
                     }
                 }else{
                     GeometryReader { bounds in
-                        grid(data,compact:bounds.size.width<720)
+                        grid(data,width:bounds.size.width)
                             .frame(width:bounds.size.width,height:bounds.size.height)
                     }.clipped()
                     GeometryReader { bounds in
@@ -221,7 +222,8 @@ struct DeductionRegister:View {
     }
     private struct Load:Equatable{let filter:RegisterFilter,retry:Int}
     private struct Index:Identifiable{let id:Int}
-    private func grid(_ data:RegisterPage,compact:Bool)->some View{
+    private func grid(_ data:RegisterPage,width:CGFloat)->some View{
+        let compact=width<720
         let indices=data.rows.indices.map{Index(id:$0)}
         return Group{
             if compact{
@@ -232,6 +234,7 @@ struct DeductionRegister:View {
                             Text(row.person).fontWeight(.medium).help(row.person)
                             Text(row.rank).foregroundStyle(.secondary)
                         }.padding(.vertical,style.dense ? 2:4)
+                        .deskRowSeparator(tableWidth:width)
                     }.width(min:95,ideal:145)
                     TableColumn("الجهة والإضبارة"){i in
                         let row=data.rows[i.id]
@@ -256,6 +259,7 @@ struct DeductionRegister:View {
                             Text(row.person).fontWeight(.medium).help(row.person)
                             Text(row.rank).foregroundStyle(.secondary)
                         }.padding(.vertical,style.dense ? 2:4)
+                        .deskRowSeparator(tableWidth:width)
                     }.width(min:100,ideal:170)
                     TableColumn("جهة التنفيذ"){i in Text(data.rows[i.id].agency).help(data.rows[i.id].agency)}
                     TableColumn("رقم الإضبارة"){i in Text(display(data.rows[i.id].reference))}
@@ -263,7 +267,10 @@ struct DeductionRegister:View {
                     TableColumn("الاستقطاع"){i in Text(display(data.rows[i.id].amount)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)}.width(min:86,ideal:110)
                 }
             }
-        }.scrollContentBackground(.hidden).background(DeskPalette.card,in:RoundedRectangle(cornerRadius:12))
+        }
+        .alternatingRowBackgrounds(colorScheme == .dark ? .disabled : .enabled)
+        .scrollContentBackground(.hidden)
+        .background(DeskPalette.card,in:RoundedRectangle(cornerRadius:12))
         .font(style.font).contextMenu(forSelectionType:Int.self){ids in
             if let i=ids.first,data.rows.indices.contains(i){
                 let r=data.rows[i]
