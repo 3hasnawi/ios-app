@@ -258,7 +258,14 @@ public partial class MainWindow : Window
         }catch(Exception ex){if(IsLoaded)Status.Text="تعذّر تجهيز فهرس البحث. "+ex.Message;}
     }
     void Guard(Action work){try{work();}catch(Exception e){Error(e);}}
-    void Error(Exception e){if(reportOwner!=null && !IsLoaded)return;Status.Text="تعذّر إكمال العملية. "+e.Message;DeskMessage.Show(this,e.Message,"قسم الحسابات",MessageBoxButton.OK,MessageBoxImage.Warning);}
+    string? captureDirectory;
+    void Error(Exception e){
+        if(captureDirectory!=null){
+            File.WriteAllText(Path.Combine(captureDirectory,"capture-error.txt"),e.ToString());
+            Application.Current.Shutdown(1);
+            return;
+        }
+        if(reportOwner!=null && !IsLoaded)return;Status.Text="تعذّر إكمال العملية. "+e.Message;DeskMessage.Show(this,e.Message,"قسم الحسابات",MessageBoxButton.OK,MessageBoxImage.Warning);}
     void Reload(bool preservePeriod=false){
         var key=preservePeriod?SelectedMonth?.Key:null;
         LoadWorkPreferences(store.ReadWorkPreferences());
@@ -667,6 +674,7 @@ public partial class MainWindow : Window
     static string BankDate(JsonElement e,string key)=>new DateTimeOffset(2001,1,1,0,0,0,TimeSpan.Zero).AddSeconds(e.GetProperty(key).GetDouble()).ToOffset(TimeSpan.FromHours(3)).ToString("yyyy/MM/dd");
     public async Task Capture(string directory)
     {
+        captureDirectory=directory;
         if(!await workspaceReady.Task)throw new IOException("تعذّر فتح مساحة العمل.");
         Directory.CreateDirectory(directory);
         var sample=store.Find(new()).First();
@@ -747,6 +755,7 @@ public partial class MainWindow : Window
                 throw new InvalidDataException("أوامر معاينة الكشف لا تطابق نوع المستند.");
         }
         async Task CheckPreview(string caption="معاينة الكشف",bool expectExcel=false,Action? open=null,Action<ReportWindow>? capture=null,bool? editEnabled=null,bool expectNoteEditor=false,string? printFile=null,bool expectTemplate=false){
+            File.AppendAllText(Path.Combine(directory,"preview-checks.txt"),caption+Environment.NewLine);
             var finished=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var probe=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(100)};
             probe.Tick+=async (_,_)=>{

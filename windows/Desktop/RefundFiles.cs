@@ -80,16 +80,19 @@ public partial class MainWindow
         CanvasArea.Children.Add(RefundDocumentPanel(batch,source,month,picker,actions,this,showLetters));
     }
 
-    async Task PreviewRefundLetter(A.BackupSnapshot source,string month,RefundBatch batch,bool raf,string name){
+    async Task PreviewRefundLetter(FrameworkElement anchor,A.BackupSnapshot source,string month,RefundBatch batch,bool raf,string name){
         try{
-            while(!busy){
+            var origin=generation;
+            while(!busy && origin==generation){
                 var recipients=batch.Groups().Where(g=>(g.Code=="RAFB")==raf).ToList();
                 var style=RefundStyle(batch,raf,source);
                 byte[] Render(A.LetterTemplate draft){
                     RefundBatch.ValidateRefundTemplate(draft);
                     return batch.Letter(recipients,draft.Style(),DocumentFonts());
                 }
-                var preview=new ReportWindow(name,()=>batch.Letter(recipients,style,DocumentFonts())){Owner=this};
+                var pdf=await Task.Run(()=>batch.Letter(recipients,style,DocumentFonts()));
+                if(!anchor.IsLoaded || busy || origin!=generation)return;
+                var preview=new ReportWindow(pdf,name,editable:true,editCaption:"تعديل القالب"){Owner=Window.GetWindow(anchor)};
                 preview.ShowDialog();
                 if(!preview.EditRequested)return;
                 var committee=RefundCommittee(source,raf);
@@ -105,10 +108,12 @@ public partial class MainWindow
                     history=store.Refunds().Where(b=>b.ArchiveId!="draft").ToArray();
                     batch=history.Single(b=>b.ArchiveId==batch.ArchiveId);
                 },"حُفظ قالب كتاب الإعادة لهذه الدفعة.",()=>{
-                    RefundFiles(source,month,batch,history,showLetters:true);
                     reopen=true;
                 });
                 if(!reopen)return;
+                if(origin!=generation)return;
+                RefundFiles(source,month,batch,history,showLetters:true);
+                anchor=CanvasArea;
             }
         }catch(Exception ex){Error(ex);}
     }
@@ -232,7 +237,12 @@ public partial class MainWindow
             var fileName="كتاب إعادة مبالغ - "+(raf?"الرافدين":"الرشيد والمصارف الأخرى");
             var title=raf?"كتاب الرافدين":recipients.Count==1?"كتاب "+recipients[0].Name:"كتاب الرشيد والمصارف الأخرى";
             files.Add(fileName+".pdf",_=>batch.Letter(recipients,RefundStyle(batch,raf,source),DocumentFonts()));
-            var open=ButtonFor(title,()=>_=PreviewRefundLetter(source,month,batch,raf,fileName),FluentIcons.Eye);
+            var open=ButtonFor(title,()=>{},FluentIcons.Eye);
+            open.Click+=async (_,_)=>{
+                open.IsEnabled=false;
+                try{await PreviewRefundLetter(open,source,month,batch,raf,fileName);}
+                finally{open.IsEnabled=true;}
+            };
             AutomationProperties.SetName(open,"معاينة "+fileName);
             AddRow(letters,title,null,open);
         }
