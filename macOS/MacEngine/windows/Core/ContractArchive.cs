@@ -99,7 +99,7 @@ public sealed class ContractArchive
 
 public sealed partial class Store
 {
-    IEnumerable<(int Period,string Name,ContractSettlement Record)> ApprovedContractMonths(A.BackupSnapshot snapshot,int? year)
+    IEnumerable<(int Period,string Name,ContractSettlement Record)> ApprovedContractMonths(A.BackupSnapshot snapshot,int? year,IReadOnlySet<int>? selected=null)
     {
         var ledger=ContractSettlement.Read(snapshot.SettingsPlists.GetValueOrDefault(ContractSettlement.Key));
         var months=ledger.Where(pair=>(year==null || Arabic.Period(pair.Key)/100==year) && pair.Value.ApprovedRows!=null)
@@ -109,6 +109,7 @@ public sealed partial class Store
             int period=Arabic.Period(name);
             if(period<=0 || period%100 is <1 or >12)throw new InvalidDataException("فترة اعتماد العقود غير صالحة.");
             if(!seen.Add(period))throw new InvalidDataException("يوجد اعتمادان للشهر نفسه. راجع سجل الأشهر.");
+            if(selected!=null && !selected.Contains(period))continue;
             if(ContractBankMonth.UsesBank(name) && record.BankManaged!=false){
                 var source=ReadSnapshot([name],null,snapshot.SourcePath);
                 var current=ContractBankMonth.Read(source,name).Record?.ApprovedRows;

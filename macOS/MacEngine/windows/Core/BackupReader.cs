@@ -153,7 +153,11 @@ internal static class BackupReader
                 var fields=Data(r,"details");
                 var details=fields==null?null:JsonSerializer.Deserialize<Dictionary<string,string>>(fields)??throw Invalid();
                 string extra=reportsOnly || details==null?"":string.Join(" ",details.Values);
-                Person("راتب",Text(r,"name"),Text(r,"month"),info,extra);
+                // Report sessions omit general search. Keep only contract payroll identity
+                // so first/last salary months include unapproved and out-of-range months.
+                if(reportsOnly && Arabic.Key(Text(r,"rank"))=="عقود")
+                    Insert(personIndex,"راتب",Text(r,"name"),Text(r,"month"),info,"");
+                else Person("راتب",Text(r,"name"),Text(r,"month"),info,extra);
                 Insert(identity,Arabic.Period(Text(r,"month")),Arabic.Match(Text(r,"name")),Text(r,"rank"));
                 if(profiles==null)_=PersonIndexWriter.ReadPayroll(r);
                 else profiles.Payroll(r);

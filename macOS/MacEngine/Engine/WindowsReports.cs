@@ -32,6 +32,14 @@ static class WindowsReports {
         }
         string header=store.Metadata("header") is {Length:>0} h?h:"قيادة شرطة محافظة الانبار";
         var now=DateTime.Now;
+        if(kind is "contractPeople" or "contractPerson" or "contractShares"){
+            var snapshot=store.Snapshot();
+            var people=store.ContractPeople(snapshot);
+            if(kind=="contractPeople")return new {people=people.Select(p=>new {name=p.Name,rank=p.Rank,workplace=p.Workplace,first=p.First,last=p.Last,payments=p.Payments,ambiguous=p.Ambiguous})};
+            var person=people.SingleOrDefault(p=>p.Name==name)??throw new InvalidDataException("لم يعد الاسم ضمن المعتمدين.");
+            var statement=store.ContractPersonReport(snapshot,person,int.Parse(compare),int.Parse(entity));
+            return Print(kind=="contractShares"?statement.SeparateContractShares():statement);
+        }
         if(kind=="mergePreview")return MacLetters.Merge(store,name,entity,JsonSerializer.Deserialize<MacLetters.Change>(compare)!);
         if(kind is "personOptions" or "personRange"){
             var pick=JsonSerializer.Deserialize<MacLetters.Selection>(compare)!;

@@ -6,6 +6,7 @@ struct WindowsReport:Sendable {
     let revision:LocalRevision?
     var name="",compare="",entity=""
     struct Result:Decodable,Sendable {
+        var people:[ContractPaymentPerson]?
         var items:[String]?
         var landscape,hasExcel:Bool?
         var html:String?
@@ -16,7 +17,7 @@ struct WindowsReport:Sendable {
         return try ReportSession.shared.request(fields,revision:revision,store:store){data,root in
             func file(_ name:String)->URL {root.appendingPathComponent(name)}
             var output=try JSONDecoder().decode(Result.self,from:data)
-            if output.items != nil {return output}
+            if output.items != nil || output.people != nil {return output}
             if mode != "excel" {
                 if FileManager.default.fileExists(atPath:file("report.html").path){
                     output.html=try String(contentsOf:file("report.html"),encoding:.utf8)
@@ -41,7 +42,7 @@ struct WindowsReport:Sendable {
         // Keep the embedded glyphs and table rules in the default PDF and print job.
         let data:Data
         if output.html != nil{
-            let footer=employeeStatement ? "كشف الاستقطاعات":"( قيادة شرطة محافظة الانبار - قسم الحسابات )"
+            let footer=["contractPerson","contractShares"].contains(kind) ? "ضمان العقود":employeeStatement ? "كشف الاستقطاعات":"( قيادة شرطة محافظة الانبار - قسم الحسابات )"
             try Task.checkCancellation()
             let job=Task.detached(priority:.userInitiated){
                 try PrintCopy.make(original,fixed:false,footer:footer)
@@ -54,6 +55,7 @@ struct WindowsReport:Sendable {
 }
 
 struct ContractReports:View {
+    @LocalState private var paymentPicker=false
     let month:String
     let revision:LocalRevision?
     let periods:Set<Int>
@@ -65,6 +67,7 @@ struct ContractReports:View {
         let expected=year==2023 ? 2:12
         let years=Set(periods.map{$0/100}).sorted(by:>)
         let monthly=HStack(spacing:8) {
+            Button("كشف تسديدات منتسب"){paymentPicker=true}
             ReportButton(title:"كشف التسوية",request:.init(kind:"contracts",month:month,revision:revision))
                 .disabled(month.isEmpty)
             ReportButton(title:"الكشف الشهري",request:.init(kind:"contractMonth",month:month,revision:revision))
@@ -84,6 +87,12 @@ struct ContractReports:View {
         ViewThatFits(in:.horizontal) {
             HStack {monthly;annual}
             VStack(alignment:.leading) {monthly;annual}
+        }
+        .sheet(isPresented:$paymentPicker) {
+            ContractPaymentPicker(load:{
+                let request=WindowsReport(kind:"contractPeople",month:month,revision:revision)
+                return try await Task.detached(priority:.userInitiated){try request.load(mode:"preview").people ?? []}.value
+            },month:month,revision:revision)
         }
     }
 }
@@ -137,7 +146,19 @@ struct ReportButton:View {
                 }
             }
         }.disabled(job != nil)
-        .sheet(item:$preview){PersonPreview(item:$0)}
+        .sheet(item:$preview){ document in
+            if request.kind=="contractPerson" {
+                ContractSharePreview(original:document,load:{
+                    let input=WindowsReport(kind:"contractShares",month:request.month,revision:request.revision,
+                                            name:request.name,compare:request.compare,entity:request.entity)
+                    if let cached=RecentReports.shared.get(input){return cached}
+                    let output=try await Task.detached(priority:.userInitiated){try input.load(mode:"preview")}.value
+                    let result=try await input.document(output,title:document.title+" · تفصيل النسب")
+                    RecentReports.shared.put(result,input)
+                    return result
+                },content:{ PersonPreview(item:$0,contractShares:$1) })
+            } else { PersonPreview(item:document) }
+        }
         .confirmationDialog("اختر بند الراتب",isPresented:Binding(get:{!choices.isEmpty},set:{if !$0 {choices=[]}})){
             ForEach(choices,id:\.self){item in
                 Button(item){var selected=request;selected.entity=item;start(selected)}
@@ -161,12 +182,14 @@ struct ReportButton:View {
                 if input.kind=="personRange"{label="كشف استقطاعات "+input.name}
                 else if input.kind=="homeDeductions"{label=input.name}
                 else if input.kind=="agencies" && !input.entity.isEmpty{label=input.entity}
+                else if input.kind=="contractPerson" {label="تسديدات ضمان العقود · "+input.name}
                 else if input.kind=="contractYear" {label="ضمان العقود · "+(title=="السنة كاملة" ? title:"الأشهر المعتمدة")}
                 else if input.kind.hasPrefix("contract") {label="ضمان العقود · "+title}
                 else {label=title=="كشف الشهر الكامل" ? (Desk(rawValue:input.kind)?.title ?? title):title}
                 let period:String
                 switch input.kind {
                 case "bankReconciliation":period=input.month+" · "+input.compare
+                case "contractPerson":period=""
                 case "annual","contractYear":period=input.compare
                 case "contractStats":period=input.compare.isEmpty ? "كل السنوات":input.compare
                 default:period=input.month

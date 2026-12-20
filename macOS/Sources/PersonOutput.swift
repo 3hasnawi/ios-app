@@ -187,6 +187,7 @@ struct DocumentPrintButton:View {
 
 struct PersonPreview:View {
     let item:PersonDocument
+    var contractShares:Binding<Bool>?=nil
     var editTemplate:(()->Void)?
     var closeLetter:(()->Void)?
     var editTitle="تعديل القالب"
@@ -208,6 +209,9 @@ struct PersonPreview:View {
             HStack {
                 Text(item.title).font(.headline).lineLimit(1).help(item.title)
                 Spacer()
+                if let contractShares {
+                    Toggle("تفصيل ٥٪ و١٢٪",isOn:contractShares).toggleStyle(.switch).controlSize(.small).fixedSize()
+                }
                 if let png = item.png {
                     Button("حفظ صورة") { save(png,.png) }
                     if let image = NSImage(data:png) {
