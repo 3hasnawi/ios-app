@@ -79,6 +79,7 @@ struct LetterSelection:Identifiable,Sendable {
     let draft:LetterDraft
     var kind="custom"
     var accountEnabled=true
+    var refundCommittee:[String]?=nil
 }
 final class LetterSession:Sendable {
     struct Opened:Decodable {let template:LetterDraft;let accountEnabled:Bool}
@@ -90,10 +91,12 @@ final class LetterSession:Sendable {
     }
     let month:String
     let revision:LocalRevision?
+    private let refund:FinanceCommand?
     private let copy:ScratchSpace
     private let store:PayrollStore
     private let lock=NSLock()
-    init(month:String,revision:LocalRevision?,store:PayrollStore = .standard)throws {
+    init(month:String,revision:LocalRevision?,store:PayrollStore = .standard,refund:FinanceCommand?=nil)throws {
+        self.refund=refund
         self.month=month
         self.revision=revision
         self.store=store
@@ -132,9 +135,26 @@ final class LetterSession:Sendable {
         let opened=try JSONDecoder().decode(Opened.self,from:call("open",kind:kind))
         return LetterSelection(draft:opened.template,kind:kind,accountEnabled:opened.accountEnabled)
     }
-    func preview(_ draft:LetterDraft,kind:String)throws->Data {try call("preview",kind:kind,draft:draft)}
+    private func refundCall(_ draft:LetterDraft,save:Bool)throws->FinanceCall.Reply {
+        guard let refund else {throw StoreProblem.damaged}
+        let json=String(decoding:try JSONEncoder().encode(draft.cleaned),as:UTF8.self)
+        let command=FinanceCommand(save ? "refundTemplateSave":"refundLetter",id:refund.id,key:refund.key)
+        return try FinanceCall(revision:revision,month:month,page:Desk.refunds.rawValue,command:command,
+                               fields:["refundTemplate":json]).run(store:store)
+    }
+    func preview(_ draft:LetterDraft,kind:String)throws->Data {
+        if kind=="refund" {
+            guard let data=try refundCall(draft,save:false).data else{throw StoreProblem.damaged}
+            return data
+        }
+        return try call("preview",kind:kind,draft:draft)
+    }
     func commit(_ draft:LetterDraft,kind:String,delete:Bool=false)throws->LocalSession {
         guard let revision else {throw StoreProblem("افتح نسخة محفوظة أولاً. بيانات التجربة للمعاينة.")}
+        if kind=="refund" {
+            guard !delete,let next=try refundCall(draft,save:true).session else{throw StoreProblem.damaged}
+            return next
+        }
         // Isolate writes from cancelled previews and from retries after a failed install.
         let transaction=try LetterSession(month:month,revision:revision,store:store)
         return try store.editBook(transaction.copy.url,name:"قوالب الكتب · "+month,revision:revision,page:.custom){

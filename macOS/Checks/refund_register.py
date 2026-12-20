@@ -89,6 +89,27 @@ with zipfile.ZipFile(io.BytesIO(archive['.zip'])) as z:
         assert detail(c['op'],key=c['key'])[1]['.pdf'].startswith(b'%PDF')
     if c['op']=='refundCsv':
         assert detail(c['op'],key=c['key'])[1]['.csv']==next(z.read(n) for n in z.namelist() if n.endswith(c['key']+'.csv'))
+for key,other in [('rafidain_group','other_banks_group'),('other_banks_group','rafidain_group')]:
+ letter,_=detail('refundLetter',key=key)
+ assert letter['letterKind']=='refund' and letter['marker']==batch_id and letter['info']==key
+ form=letter['refundTemplate']
+ form['body']='اختبار التمديد\u2028'+form['body']
+ text=json.dumps(form,ensure_ascii=False)
+ assert detail('refundLetter',key=key,refundTemplate=text)[1]['.pdf'].startswith(b'%PDF')
+ result,updated=detail('refundTemplateSave',key=key,refundTemplate=text)
+ assert result['changed']
+ def reload(op,**fields):return run(updated,op,batch_id,'شباط 2025',**fields)[0]
+ assert reload('refundLetter',key=key)['refundTemplate']['body']==form['body']
+ assert 'اختبار التمديد' not in reload('refundLetter',key=other)['refundTemplate']['body']
+ assert reload('refundOpen')['refundBatch']==batch
+ with zipfile.ZipFile(io.BytesIO(updated)) as z:
+    def records(blob):
+        return {row['id']:json.loads(base64.b64decode(row['contents'])) for row in map(json.loads,blob.splitlines())}
+    before,after=records(files['refunds.jsonl']),records(z.read('refunds.jsonl'))
+    after[batch_id].pop('letters')
+    before[batch_id].pop('letters',None)
+    assert before==after
+print('PASS both refund templates, manual stretch, live preview, saved fields and isolation')
 _,removed=detail('refundRemove')
 assert run(removed,'refunds')[0]['rows']==page['rows'][:1]+page['rows'][2:]
 print('PASS bank counts, report summary and totals, letters, CSV, ZIP and deletion of one saved batch')

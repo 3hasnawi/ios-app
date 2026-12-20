@@ -61,7 +61,7 @@ struct LetterCanvas:View {
                 Image(systemName:"doc.richtext").font(.title2).foregroundStyle(DeskPalette.teal).frame(width:38,height:38).background(DeskPalette.teal.opacity(0.12),in:RoundedRectangle(cornerRadius:10))
                 VStack(alignment:.leading,spacing:2) {
                     Text(draft.title.isEmpty ? "قالب الكتاب":draft.title).font(.headline).lineLimit(1)
-                    Text((selection.kind=="custom" ? "كتاب مخصص":"قالب أساسي")+"  ·  "+month).font(.callout).foregroundStyle(.secondary)
+                    Text((selection.kind=="custom" ? "كتاب مخصص":selection.kind=="refund" ? "كتاب إعادة مبالغ":"قالب أساسي")+"  ·  "+month).font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
                 if let undoStyle {
@@ -76,12 +76,12 @@ struct LetterCanvas:View {
             Divider()
             GeometryReader {space in
                 HStack(spacing:0) {
-                    LetterForm(draft:$draft,kind:selection.kind,accounts:accounts,accountEnabled:selection.accountEnabled,tab:startTab)
+                    LetterForm(draft:$draft,kind:selection.kind,accounts:accounts,accountEnabled:selection.accountEnabled,refundCommittee:selection.refundCommittee,tab:startTab)
                         .frame(width:min(460,max(340,space.size.width*0.43)))
                     Divider()
                     VStack(spacing:12) {
                         HStack{
-                            Label(selection.kind=="custom" ? "معاينة الكتاب":"معاينة التنسيق",systemImage:"doc.viewfinder").font(.headline)
+                            Label(selection.kind=="custom" || selection.kind=="refund" ? "معاينة الكتاب":"معاينة التنسيق",systemImage:"doc.viewfinder").font(.headline)
                             Spacer()
                             if busy {ProgressView().controlSize(.small)}
                             Button(action:expand){Label("عرض وطباعة",systemImage:"arrow.up.left.and.arrow.down.right")}.disabled(busy || document==nil || status != nil)
@@ -99,7 +99,7 @@ struct LetterCanvas:View {
                                 Text("عدد الصفحات  "+String(document.pageCount)).font(.caption).foregroundStyle(.secondary)
                             }
                         } else {Spacer();Text("جارٍ إعداد المعاينة…").foregroundStyle(.secondary);Spacer()}
-                        if selection.kind != "custom" {
+                        if selection.kind != "custom" && selection.kind != "refund" {
                             Text("معاينة للتنسيق فقط. تُملأ مبالغ التحويل وحقوله عند الإصدار.").font(.callout).foregroundStyle(.secondary)
                         }
                     }.padding(18).frame(maxWidth:.infinity,maxHeight:.infinity).background(DeskPalette.paper)
@@ -120,6 +120,7 @@ struct LetterEditor:View {
     let selection:LetterSelection
     let session:LetterSession
     let accounts:[LetterLibrary.Account]
+    var refundSaved:((LetterDraft,PersonDocument)->Void)?
     let saved:(LocalSession)->Void
     @Environment(\.dismiss) private var dismiss
     @LocalState private var draft:LetterDraft
@@ -133,7 +134,8 @@ struct LetterEditor:View {
     @LocalState private var assisting=false
     @LocalState private var priorStyle:LetterBodyStyle?
     @LocalState private var viewing:Bool
-    init(selection:LetterSelection,session:LetterSession,accounts:[LetterLibrary.Account],showPreview:Bool,saved:@escaping(LocalSession)->Void){
+    init(selection:LetterSelection,session:LetterSession,accounts:[LetterLibrary.Account],showPreview:Bool,refundSaved:((LetterDraft,PersonDocument)->Void)?=nil,saved:@escaping(LocalSession)->Void){
+        self.refundSaved=refundSaved
         self.selection=selection;self.session=session;self.accounts=accounts;self.saved=saved
         _draft=State(initialValue:selection.draft)
         _viewing=State(initialValue:showPreview)
@@ -143,7 +145,7 @@ struct LetterEditor:View {
         VStack(spacing:0) {
             if viewing {
                 if let preview,rendered==draft {
-                    PersonPreview(item:preview,editTemplate:{viewing=false},closeLetter:close,layoutOnly:selection.kind != "custom")
+                    PersonPreview(item:preview,editTemplate:{viewing=false},closeLetter:close,layoutOnly:selection.kind != "custom" && selection.kind != "refund")
                         .environment(\.layoutDirection,.leftToRight)
                 } else {
                     VStack(spacing:16){
@@ -173,7 +175,7 @@ struct LetterEditor:View {
                             },cancel:{assisting=false})
                     } else {
                         LetterCanvas(draft:$draft,selection:selection,accounts:accounts,month:session.month,document:document,status:status,
-                    busy:rendered != draft,saving:saving,canSave:session.revision != nil,
+                    busy:rendered != draft,saving:saving,canSave:session.revision != nil && (selection.kind != "refund" || (rendered==draft && preview != nil)),
                             save:save,cancel:close,expand:{viewing=true},assist:{assisting=true},
                             undoStyle:priorStyle == nil ? nil : undoFormatting)
                     }
@@ -182,6 +184,7 @@ struct LetterEditor:View {
                 .environment(\.layoutDirection,.rightToLeft)
             }
         }
+        .disabled(saving)
         .task(id:draft){await refresh(draft)}
         .interactiveDismissDisabled(dirty || saving || assisting)
         .alert("تجاهل التعديلات؟",isPresented:$discard){
@@ -220,10 +223,11 @@ struct LetterEditor:View {
     private func save(){
         guard !saving else{return}
         saving=true
-        let book=draft
+        let book=draft, savedPreview=preview
         Task { @MainActor in
             do {
                 let next=try await letterTask { [session,selection] in try session.commit(book,kind:selection.kind) }
+                if let savedPreview {refundSaved?(book,savedPreview)}
                 dismiss()
                 saved(next)
             }catch{saving=false;self.error=error.localizedDescription}
@@ -278,5 +282,39 @@ struct TransferLetterPreview:View {
                     Button("موافق"){}
                 }message:{Text(failure ?? "")}
         }
+    }
+}
+
+struct RefundPreview:View {
+    let item:PersonDocument
+    let draft:LetterDraft
+    let committee:[String]?
+    let month:String
+    let revision:LocalRevision?
+    let command:FinanceCommand
+    let saved:(LocalSession)->Void
+    @LocalState private var replacement:PersonDocument?
+    @LocalState private var updated:LetterDraft?
+    @LocalState private var editor:LetterSession?
+    @LocalState private var error:String?
+    var body:some View {
+        PersonPreview(item:replacement ?? item,editTemplate:{
+            do {editor=try LetterSession(month:month,revision:revision,refund:command)}
+            catch {self.error=error.localizedDescription}
+        })
+        .id((replacement ?? item).id)
+        .environment(\.layoutDirection,.leftToRight)
+        .sheet(isPresented:Binding(get:{editor != nil},set:{if !$0 {editor=nil}})){
+            if let editor {
+                LetterEditor(selection:LetterSelection(draft:updated ?? draft,kind:"refund",accountEnabled:false,refundCommittee:committee),
+                             session:editor,accounts:[],showPreview:false,refundSaved:{book,document in
+                    updated=book
+                    replacement=document
+                },saved:saved)
+            }
+        }
+        .alert("تعذّر فتح القالب",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){
+            Button("موافق"){}
+        }message:{Text(error ?? "")}
     }
 }

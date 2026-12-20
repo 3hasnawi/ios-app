@@ -19,9 +19,10 @@ public partial class MainWindow
         }
         return A.LetterTemplate.From(saved,BookTitles[id],DefaultBody(id));
     }
-    A.LetterTemplate? EditLetter(A.LetterTemplate t,string kind,A.BackupSnapshot s,string month,bool account=false,Func<A.LetterTemplate,byte[]>? render=null,Action<A.LetterTemplate>? extra=null){
+    A.LetterTemplate? EditLetter(A.LetterTemplate t,string kind,A.BackupSnapshot s,string month,bool account=false,Func<A.LetterTemplate,byte[]>? render=null,Action<A.LetterTemplate>? extra=null,A.GroupLetterSettings? committee=null){
         void Validate(A.LetterTemplate result){
-            result.Validate(kind!="custom");
+            if(kind=="refund")RefundBatch.ValidateRefundTemplate(result);
+            else result.Validate(kind!="custom");
             if(kind.EndsWith("_group"))A.GroupLetterPdf.ValidateBodyTemplate(result.Body);
             else if(BookTitles.ContainsKey(kind))A.IndividualLetterBody.Validate(kind,result.Body);
             extra?.Invoke(result);
@@ -29,7 +30,7 @@ public partial class MainWindow
         var plan=new Lazy<A.TransferSnapshot>(()=>store.LetterTransfers(s,month));
         var source=new Lazy<A.BackupSnapshot>(()=>Store.CustomBookData(s,month,t.Source));
         byte[] Custom(A.LetterTemplate book)=>A.TemplateLetterPdf.Custom(book,book.TransferLink==null?source.Value:s,month,DocumentFonts(),book.TransferLink==null?null:plan.Value);
-        var dialog=new LetterWindow(t,kind,s,account,Validate,render??Custom,month){Owner=this};
+        var dialog=new LetterWindow(t,kind,s,account,Validate,render??Custom,month,committee){Owner=this};
         return dialog.ShowDialog()==true?dialog.Result:null;
     }
     Guid? selectedCustomBook;

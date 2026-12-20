@@ -96,7 +96,7 @@ public partial class MainWindow
             catch(Exception ex){Error(ex);return;}
             finally{busy=false;}
             if(origin!=generation)return;
-            var preview=new ReportWindow(pdf,title,exportLetter:export!=null,editable:edit!=null){Owner=this};
+            var preview=new ReportWindow(pdf,title,exportLetter:export!=null,editable:edit!=null,editCaption:"تعديل القالب"){Owner=this};
             if(preview.ShowDialog()==true){export?.Invoke();return;}
             if(!preview.EditRequested || edit==null)return;
             try{await edit();}catch(Exception ex){Error(ex);return;}

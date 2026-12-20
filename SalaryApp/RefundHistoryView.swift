@@ -292,11 +292,14 @@ private struct RefundBookPreview: View {
     var body: some View {
         StatementPreview(file: replacement ?? file) {
             draft = rafidain ? record.snapshot.letters.rafidain : record.snapshot.letters.otherBanks
+            if let defaults = RefundLetters.groupDefaults() {
+                draft.fillMissingCommittee(from: rafidain ? defaults.rafidain : defaults.otherBanks)
+            }
             editing = true
         }
         .sheet(isPresented: $editing) {
             NavigationStack {
-                CustomTransferTemplateEditor(template: draft.editorTemplate, monthName: record.snapshot.month ?? "", bookID: "refund", canEditAccount: false, originalPDF: { form in
+                CustomTransferTemplateEditor(template: draft.editorTemplate, monthName: record.snapshot.month ?? "", bookID: "refund", canEditAccount: false, refundRafidain: rafidain, originalPDF: { form in
                     try await EmployeeRefundExport.preview(form, snapshot: record.snapshot, rafidain: rafidain)
                 }) { form in
                     try draft.applyEditor(form)

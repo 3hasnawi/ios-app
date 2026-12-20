@@ -3,7 +3,7 @@ import Foundation
 struct FinanceCommand:Decodable,Sendable {
     let title,op,id,key,mode:String
     init(_ op:String,id:String="",key:String=""){
-        self.op=op;self.id=id;self.key=key;mode=["mergeAgency","mergeReference","foodSave"].contains(op) ? "write":"";title=""
+        self.op=op;self.id=id;self.key=key;mode=["mergeAgency","mergeReference","foodSave","refundTemplateSave"].contains(op) ? "write":"";title=""
     }
 }
 struct FinancePage:Decodable,Sendable {
@@ -28,6 +28,8 @@ struct FinancePage:Decodable,Sendable {
     let title,info,file,marker:String
     var letterKind:String?=nil
     var letterId:UUID?=nil
+    var refundTemplate:LetterDraft?=nil
+    var refundCommittee:[String]?=nil
     let landscape,changed:Bool
     let warnings:[String],actions:[FinanceCommand],fields:[Field],rows:[Row]
 }

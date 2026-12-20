@@ -15,9 +15,9 @@ public partial class MainWindow
             var open=readOpenDraft?.Invoke();
             string? editorMonth=openDraftMonth;
             var (batch,candidate)=await Task.Run(()=>{
-                var source=store.PersonSnapshot(name);
+                var source=store.RefundCandidate(name);
                 var payer=A.TransferPreparation.Payer(source);
-                var draft=open??store.Refunds().SingleOrDefault(b=>b.ArchiveId=="draft")??
+                var draft=open??store.Refunds(draftOnly:true).SingleOrDefault()??
                     new RefundBatch(Guid.NewGuid().ToString().ToUpperInvariant(),"",DateOnly.FromDateTime(DateTime.Today),payer.Name,payer.Iban,[]);
                 var latest=source.Employees.OrderByDescending(e=>Arabic.Period(e.Month)).FirstOrDefault()?.Month;
                 var month=draft.People.FirstOrDefault()?.Month??editorMonth??selectedMonth??latest;

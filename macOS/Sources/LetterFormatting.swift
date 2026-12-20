@@ -122,7 +122,7 @@ struct LetterFormatting: View {
                                 LabeledContent("عدد الصفحات",value:String(result.pdf.pageCount))
                             }.padding(14).background(DeskPalette.card,in:RoundedRectangle(cornerRadius:14))
                         }
-                        if kind != "custom" {
+                        if kind != "custom" && kind != "refund" {
                             Text("قد يتغيّر عدد الصفحات بعد تعبئة بيانات الدفعة.").font(.callout).foregroundStyle(.secondary)
                         }
                     }.padding(20)

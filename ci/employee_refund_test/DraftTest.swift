@@ -80,6 +80,11 @@ import PDFKit
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let storage = RefundStorage(root: root)
+        let key = TransferLetterCustomizationStore.settingsKey
+        let previousSettings = UserDefaults.standard.data(forKey: key)
+        defer { UserDefaults.standard.set(previousSettings, forKey: key) }
+        let fixture = ["common": ["committeeFirst": "الأول", "committeeSecond": "الثاني", "committeeThird": "الثالث"]]
+        UserDefaults.standard.set(try JSONEncoder().encode(fixture), forKey: key)
         let draft = RefundDraft(storage: storage)
         try draft.add(one)
         try draft.add(one, amount: "25000")
@@ -88,6 +93,19 @@ import PDFKit
         draft.source = "اختبار"
         draft.payer = "دافع"; draft.account = fakeIBAN(99)
         let reopened = RefundDraft(storage: storage)
+        for group in [reopened.letters.rafidain, reopened.letters.otherBanks] {
+            precondition([group.first, group.second, group.third] == ["الأول", "الثاني", "الثالث"])
+        }
+        var legacy = reopened.snapshot
+        legacy.letters = RefundLetters()
+        legacy.letters.otherBanks.third = "مخصص"
+        reopened.apply(legacy)
+        precondition(reopened.letters.rafidain.first == "الأول" && reopened.letters.otherBanks.third == "مخصص" && reopened.letters.otherBanks.first.isEmpty)
+        legacy.letters.rafidain.template = legacy.letters.rafidain.editorTemplate
+        reopened.apply(legacy)
+        precondition(reopened.letters.rafidain.first.isEmpty)
+        reopened.apply(draft.snapshot)
+        print("PASS search draft initializes both committees, preserving partial and explicitly empty signatures")
         precondition(reopened.source == draft.source && reopened.rows.map(\.candidate) == draft.rows.map(\.candidate))
         precondition(reopened.rows.map(\.amount) == draft.rows.map(\.amount) && reopened.date == draft.date)
         try storage.archive(reopened.snapshot)

@@ -347,5 +347,13 @@ public sealed partial class Store(string root)
         try{using(var file=File.Create(temp)){using var input=entry.Open();input.CopyTo(file);if(file.Length!=entry.Length)throw new InvalidDataException();file.Flush(true);}File.Move(temp,output,true);}
         finally{if(File.Exists(temp))File.Delete(temp);}
     }
-    public string Metadata(string key){if(Active==null)return "";using var db=Open();using var cmd=db.CreateCommand();cmd.CommandText="SELECT value FROM meta WHERE key=$k";cmd.Parameters.AddWithValue("$k",key);return cmd.ExecuteScalar() as string??"";}
+    public string Metadata(string key){
+        if(Active==null)return "";
+        // These fields can change independently of the shared read-only lookup.
+        if(key is "refunds" or "format"){
+            using var archive=ZipFile.OpenRead(Archive);
+            var manifest=ReadJson<JsonElement>(archive,"manifest.json");
+            return manifest.TryGetProperty(key=="refunds"?"refundBatchCount":"version",out var field)?field.ToString():"0";
+        }
+        using var db=Open();using var cmd=db.CreateCommand();cmd.CommandText="SELECT value FROM meta WHERE key=$k";cmd.Parameters.AddWithValue("$k",key);return cmd.ExecuteScalar() as string??"";}
 }

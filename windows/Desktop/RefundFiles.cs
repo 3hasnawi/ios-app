@@ -14,21 +14,27 @@ public partial class MainWindow
         A.BackupSnapshot? payroll=null;
         await Working(()=>{
             var revision=store.Active;
-            if(latestDraft)editing=store.Refunds().SingleOrDefault(b=>b.ArchiveId=="draft");
+            if(latestDraft)editing=store.Refunds(draftOnly:true).SingleOrDefault();
             else if(revision!=Path.GetDirectoryName(source.SourcePath))throw new IOException("تغيّرت النسخة. أعد فتح الدفعة.");
             if(editing?.ArchiveId=="draft" && editing.People.FirstOrDefault() is {} first)month=first.Month;
-            payroll=store.Snapshot(month);
+            payroll=store.RefundPayroll(month);
             if(Path.GetDirectoryName(payroll.SourcePath)!=revision)throw new IOException("تغيّرت النسخة. أعد فتح الدفعة.");
         },"",()=>RefundDesk(payroll!,month,editing,hasHistory),kind:ActivityKind.Execute);
     }
 
+    static A.GroupLetterSettings RefundCommittee(A.BackupSnapshot source,bool raf)=>
+        A.GroupLetterSettingsReader.Read(source,raf?A.TransferGroup.Rafidain:A.TransferGroup.OtherBanks);
+
     static A.GroupLetterSettings RefundStyle(RefundBatch batch,bool raf,A.BackupSnapshot source)
     {
-        const string header="جمهورية العراق\nوزارة الداخلية\nقيادة شرطة محافظة الأنبار\nقسم الحسابات";
+        var header=Store.RefundHeading(null);
         var baseline=new A.GroupLetterSettings(header,"١‏/٢٢/ح/","","","",RefundBatch.Copies,null,null,0,null);
-        if(batch.Original?["letters"]?[raf?"rafidain":"otherBanks"]!=null)return batch.LetterStyle(raf,baseline);
-        var fallback=A.GroupLetterSettingsReader.Read(source,raf?A.TransferGroup.Rafidain:A.TransferGroup.OtherBanks);
-        return fallback with{Header=string.IsNullOrWhiteSpace(fallback.Header)?header:fallback.Header,Footer=RefundBatch.Copies,
+        if(batch.Original?["letters"]?[raf?"rafidain":"otherBanks"]!=null){
+            var saved=batch.LetterStyle(raf,baseline);
+            return batch.ArchiveId is null or "draft" ? batch.ForRefundEdit(raf,saved,RefundCommittee(source,raf)) : saved;
+        }
+        var fallback=RefundCommittee(source,raf);
+        return fallback with{Header=Store.RefundHeading(fallback.Header),Footer=RefundBatch.Copies,
             Template=fallback.Template is {} t?t with{Recipient="مصرف الرافدين / فرع الأنبار"}:null,BodyTemplate=null};
     }
 
@@ -53,7 +59,7 @@ public partial class MainWindow
         CanvasArea.Children.Add(new ScrollViewer{Content=list,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
     }
 
-    void RefundFiles(A.BackupSnapshot source,string month,RefundBatch batch,IReadOnlyList<RefundBatch>? saved=null)
+    void RefundFiles(A.BackupSnapshot source,string month,RefundBatch batch,IReadOnlyList<RefundBatch>? saved=null,bool showLetters=false)
     {
         CanvasArea.Children.Clear();SetSectionTitle(RefundTransfers);
         subpageBack=null;UpdateBackButton();
@@ -71,10 +77,43 @@ public partial class MainWindow
                     _=Working(()=>store.SaveRefund(batch,Path.GetDirectoryName(source.SourcePath),true),"حُذفت الدفعة.",()=>ShowPage(RefundTransfers),"delete",ActivityKind.Execute);
             });
         }));
-        CanvasArea.Children.Add(RefundDocumentPanel(batch,raf=>RefundStyle(batch,raf,source),picker,actions,this));
+        CanvasArea.Children.Add(RefundDocumentPanel(batch,source,month,picker,actions,this,showLetters));
     }
 
-    Grid RefundDocumentPanel(RefundBatch batch,Func<bool,A.GroupLetterSettings> style,ComboBox picker,Panel actions,Window owner)
+    async Task PreviewRefundLetter(A.BackupSnapshot source,string month,RefundBatch batch,bool raf,string name){
+        try{
+            while(!busy){
+                var recipients=batch.Groups().Where(g=>(g.Code=="RAFB")==raf).ToList();
+                var style=RefundStyle(batch,raf,source);
+                byte[] Render(A.LetterTemplate draft){
+                    RefundBatch.ValidateRefundTemplate(draft);
+                    return batch.Letter(recipients,draft.Style(),DocumentFonts());
+                }
+                var preview=new ReportWindow(name,()=>batch.Letter(recipients,style,DocumentFonts())){Owner=this};
+                preview.ShowDialog();
+                if(!preview.EditRequested)return;
+                var committee=RefundCommittee(source,raf);
+                var form=RefundBatch.RefundEditor(batch.ForRefundEdit(raf,style,committee));
+                var edited=EditLetter(form,"refund",source,month,render:Render,committee:committee);
+                if(edited==null)continue;
+                bool reopen=false;
+                RefundBatch[] history=[];
+                await Working(()=>{
+                    Render(edited);
+                    store.SaveRefundTemplate(batch,Path.GetDirectoryName(source.SourcePath),raf,edited);
+                    source=store.Snapshot();
+                    history=store.Refunds().Where(b=>b.ArchiveId!="draft").ToArray();
+                    batch=history.Single(b=>b.ArchiveId==batch.ArchiveId);
+                },"حُفظ قالب كتاب الإعادة لهذه الدفعة.",()=>{
+                    RefundFiles(source,month,batch,history,showLetters:true);
+                    reopen=true;
+                });
+                if(!reopen)return;
+            }
+        }catch(Exception ex){Error(ex);}
+    }
+
+    Grid RefundDocumentPanel(RefundBatch batch,A.BackupSnapshot source,string month,ComboBox picker,Panel actions,Window owner,bool showLetters)
     {
         var layout=new Grid();
         layout.ColumnDefinitions.Add(new(){Width=new GridLength(2,GridUnitType.Star)});
@@ -131,7 +170,7 @@ public partial class MainWindow
         void AddRow(StackPanel list,string title,string? detail,Button button){
             if(list==letters){
                 button.Width=double.NaN;button.HorizontalAlignment=HorizontalAlignment.Stretch;
-                button.Content=title+"    ·    معاينة وطباعة";list.Children.Add(button);return;
+                button.Content=title;list.Children.Add(button);return;
             }
             var line=new DockPanel();
             DockPanel.SetDock(button,Dock.Right);line.Children.Add(button);
@@ -159,6 +198,7 @@ public partial class MainWindow
         Grid.SetRow(roster,1);overview.Children.Add(roster);
         tabs.Items.Add(new TabItem{Header="الكشف",Content=overview});
         tabs.Items.Add(new TabItem{Header="الكتب وملفات CSV",Content=documents});
+        if(showLetters)tabs.SelectedIndex=tabs.Items.Count-1;
         DockPanel.SetDock(rosterActions,Dock.Top);
         roster.Children.Add(rosterActions);
         var table=GridViewWithAmounts([1], ("اسم المنتسب","Name",1.4),("المبلغ","Value",.85),("المصرف","Bank",1.55),("آيبان المنتسب","Iban",1.7));
@@ -191,7 +231,10 @@ public partial class MainWindow
             var recipients=set.ToList();bool raf=set.Key;
             var fileName="كتاب إعادة مبالغ - "+(raf?"الرافدين":"الرشيد والمصارف الأخرى");
             var title=raf?"كتاب الرافدين":recipients.Count==1?"كتاب "+recipients[0].Name:"كتاب الرشيد والمصارف الأخرى";
-            AddRow(letters,title,null,Preview(fileName,()=>batch.Letter(recipients,style(raf),DocumentFonts())));
+            files.Add(fileName+".pdf",_=>batch.Letter(recipients,RefundStyle(batch,raf,source),DocumentFonts()));
+            var open=ButtonFor(title,()=>_=PreviewRefundLetter(source,month,batch,raf,fileName),FluentIcons.Eye);
+            AutomationProperties.SetName(open,"معاينة "+fileName);
+            AddRow(letters,title,null,open);
         }
         foreach(var bank in groups){
             var fileName="إعادة مبالغ - "+bank.Code;

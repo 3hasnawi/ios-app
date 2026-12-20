@@ -20,6 +20,8 @@ static partial class MacLetters {
         public object? RefundBatch{get;set;}
         public string? LetterKind{get;set;}
         public Guid? LetterId{get;set;}
+        public string[]? RefundCommittee{get;set;}
+        public A.LetterTemplate? RefundTemplate{get;set;}
         public string Marker{get;set;}="";
         public bool Landscape{get;set;}
         public bool Changed{get;set;}

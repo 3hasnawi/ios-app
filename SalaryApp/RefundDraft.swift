@@ -67,6 +67,10 @@ import SwiftData
         batchID = saved.batchID; rows = saved.rows; banks = saved.banks
         source = saved.source; date = saved.date; payer = saved.payer; account = saved.account
         letters = saved.letters; initialized = true
+        if archivedRecord == nil, let defaults = RefundLetters.groupDefaults() {
+            letters.rafidain.fillMissingCommittee(from: defaults.rafidain)
+            letters.otherBanks.fillMissingCommittee(from: defaults.otherBanks)
+        }
         updating = false
     }
 
@@ -131,6 +135,7 @@ import SwiftData
             let search = RefundPayrollSearch(modelContainer: container)
             return (csv, try await search.recover(csv.payments, month: month))
         }.value
+        loadLetterSettings()
         var saved = snapshot
         saved.batchID = UUID()
         saved.rows = recovered; saved.date = csv.date; saved.source = csv.source
@@ -170,6 +175,7 @@ import SwiftData
         guard !rows.contains(where: { $0.candidate.person.iban == person.iban }) else {
             throw EmployeeRefund.error("هذا الآيبان موجود لمنتسب آخر في الدفعة.", "Another batch member already has this IBAN.")
         }
+        loadLetterSettings()
         if code != EmployeeRefund.rafidainCode, banks[code] == nil { banks[code] = RefundBank(name: person.bank) }
         rows.append(RefundDraftRow(candidate: candidate, amount: amount ?? ""))
     }
@@ -209,8 +215,21 @@ import SwiftData
     func loadLetterSettings() {
         guard !initialized, !loadFailed else { return }
         initialized = true
+        if let defaults = RefundLetters.groupDefaults() { letters = defaults }
+    }
+}
+
+extension RefundLetterSettings {
+    mutating func fillMissingCommittee(from group: RefundLetterSettings) {
+        guard template == nil, [first, second, third].allSatisfy({ $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { return }
+        first = group.first; second = group.second; third = group.third
+    }
+}
+
+extension RefundLetters {
+    @MainActor static func groupDefaults() -> RefundLetters? {
         guard let data = UserDefaults.standard.data(forKey: TransferLetterCustomizationStore.settingsKey),
-              let store = try? JSONDecoder().decode(TransferLetterCustomizationStore.self, from: data) else { return }
+              let store = try? JSONDecoder().decode(TransferLetterCustomizationStore.self, from: data) else { return nil }
         func settings(for id: String) -> RefundLetterSettings {
             let custom = store.effective(for: id)
             let template = custom.letterTemplate
@@ -223,6 +242,6 @@ import SwiftData
             value.template = template
             return value
         }
-        letters = RefundLetters(rafidain: settings(for: "rafidain_group"), otherBanks: settings(for: "other_banks_group"))
+        return RefundLetters(rafidain: settings(for: "rafidain_group"), otherBanks: settings(for: "other_banks_group"))
     }
 }

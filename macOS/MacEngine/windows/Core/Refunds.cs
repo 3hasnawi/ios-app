@@ -55,12 +55,25 @@ public sealed record RefundBatch(string Id,string Source,DateOnly Date,string Pa
         return this with{People=next,ArchiveId="draft"};
     }
     public const string Copies="نسخة منه إلى\nشعبة المصروفات / شعبة الموازنة / شعبة الرواتب / إجراء اللازم والمتابعة.";
-    static JsonObject DefaultLetter()=>new(){["header"]="جمهورية العراق\nوزارة الداخلية\nقيادة شرطة محافظة الأنبار\nقسم الحسابات",["number"]="١‏/٢٢/ح/",["recipient"]="مصرف الرافدين / فرع الأنبار",["first"]="",["second"]="",["third"]="",["signatureOffset"]=0,["footer"]=Copies};
+    static JsonObject DefaultLetter()=>new(){["header"]=A.LetterTemplate.StandardHeading,["number"]="١‏/٢٢/ح/",["recipient"]="مصرف الرافدين / فرع الأنبار",["first"]="",["second"]="",["third"]="",["signatureOffset"]=0,["footer"]=Copies};
     internal static JsonObject DefaultLetters()=>new(){["rafidain"]=DefaultLetter(),["otherBanks"]=DefaultLetter()};
+    public RefundBatch SeedCommittee(Func<string,A.LetterTemplate> read){
+        var data=Original?.DeepClone().AsObject()??new JsonObject();
+        data["letters"]??=DefaultLetters();
+        foreach(var (key,group) in new[]{("rafidain","rafidain_group"),("otherBanks","other_banks_group")}){
+            var entry=data["letters"]![key]??=DefaultLetter();
+            if(entry["template"]!=null || new[]{"first","second","third"}.Any(k=>!string.IsNullOrWhiteSpace((string?)entry[k])))continue;
+            var committee=read(group);
+            entry["first"]=committee.FirstSigner;
+            entry["second"]=committee.SecondSigner;
+            entry["third"]=committee.ThirdSigner;
+        }
+        return this with{Original=data};
+    }
     public A.GroupLetterSettings LetterStyle(bool rafidain,A.GroupLetterSettings fallback){
-        if(Original?["letters"]?[rafidain?"rafidain":"otherBanks"] is not JsonObject saved)return fallback with{Footer=Copies,BodyTemplate=null};
+        if(Original?["letters"]?[rafidain?"rafidain":"otherBanks"] is not JsonObject saved)return fallback with{Header=Store.RefundHeading(fallback.Header),Footer=Copies,BodyTemplate=null};
         var template=saved["template"]?.Deserialize<A.LetterTemplate>(A.LetterTemplate.Json)??new A.LetterTemplate{Title="إعادة المبالغ",Recipient=(string?)saved["recipient"]??"مصرف الرافدين / فرع الأنبار"};
-        return fallback with{BodyMonth=template.BodyMonth,OutgoingMonth=template.Style().OutgoingMonth,Template=template with{Recipient=(string?)saved["recipient"]??template.Recipient},BodyTemplate=null,Header=(string?)saved["header"]??fallback.Header,First=(string?)saved["first"]??fallback.First,Second=(string?)saved["second"]??fallback.Second,
+        return fallback with{BodyMonth=template.BodyMonth,OutgoingMonth=template.Style().OutgoingMonth,Template=template with{Recipient=(string?)saved["recipient"]??template.Recipient},BodyTemplate=null,Header=Store.RefundHeading((string?)saved["header"]??fallback.Header),First=(string?)saved["first"]??fallback.First,Second=(string?)saved["second"]??fallback.Second,
             Third=(string?)saved["third"]??fallback.Third,SignatureOffset=(int?)saved["signatureOffset"]??fallback.SignatureOffset,Footer=Copies};
     }
     public RefundBatch WithLetter(bool rafidain,A.GroupLetterSettings style){
@@ -120,13 +133,44 @@ public sealed record RefundBatch(string Id,string Source,DateOnly Date,string Pa
             StatementDate=Date.ToString("yyyy/MM/dd",CultureInfo.InvariantCulture),BoldDetailRows=true,
             SummaryCount=banks.Count,SummaryTitles=["ت","ملخص المصارف","المبلغ","عدد المنتسبين","SWIFT"]};
     }
+    public const string RefundBody="نرجو تحويل مبلغ قدره ({{المبلغ}}) ({{كتابة}}) لا غيرها من حسابنا المرقم ({{الحساب}}) المفتوح لديكم {{الوجهة}}، والذي يمثل إعادة مبالغ{{المصدر}} لمنتسبي قيادة شرطة محافظة الأنبار والبالغ عددهم ({{العدد}})، وتزويدنا بالإشعار اللازم بذلك.";
+    // Older batches stored an editor hint or a group-letter body. Only refund drafts have these slots.
+    static string BodyFor(A.GroupLetterSettings style){
+        var text=style.Template?.Body;
+        return text!=null && text.Contains("{{الوجهة}}") ? text : RefundBody;
+    }
+    public static A.LetterTemplate RefundEditor(A.GroupLetterSettings style) =>
+        A.LetterTemplate.From(style,"إعادة المبالغ",RefundBody) with{
+            Header=Store.RefundHeading(style.Header),Title="إعادة المبالغ",Number="١‏/٢٢/ح/",Subject="تحويل مبلغ",Attachments="١. قرص CD",
+            Footer=Copies,Body=BodyFor(style),BodyMonth=null};
+    public static void ValidateRefundTemplate(A.LetterTemplate t){
+        t.Validate(false);
+        if(string.IsNullOrWhiteSpace(t.Header)||string.IsNullOrWhiteSpace(t.Recipient))
+            throw new InvalidDataException("أكمل ترويسة الكتاب والجهة المخاطبة.");
+        CheckRefundBody(t.Body);
+    }
+    static void CheckRefundBody(string body){
+        foreach(string field in new[]{"المبلغ","كتابة","الحساب","الوجهة","المصدر","العدد"}){
+            var token="{{"+field+"}}";
+            if(body.IndexOf(token,StringComparison.Ordinal)<0 || body.IndexOf(token,StringComparison.Ordinal)!=body.LastIndexOf(token,StringComparison.Ordinal))
+                throw new InvalidDataException("يجب أن يظهر الحقل "+token+" مرة واحدة في متن الإعادة.");
+            body=body.Replace(token,"");
+        }
+        if(body.Contains('{')||body.Contains('}'))throw new InvalidDataException("راجع الحقول بين الأقواس في متن الإعادة.");
+    }
     public byte[] Letter(IReadOnlyList<RefundBank> groups,A.GroupLetterSettings style,A.LetterFonts fonts){
         long sum=groups.Sum(g=>g.Total);int count=groups.Sum(g=>g.People.Count);bool raf=groups[0].Code=="RAFB";
         string Dest()=>raf?"إلى حساب "+groups[0].Name+" المرقم ("+groups[0].Bic+") وحسب ما مؤشر في قرص CD":groups.Count==1?"إلى حساب "+groups[0].Name+"، رمز السويفت ("+groups[0].Bic+")، وحسب ما مؤشر في ملف CSV المرفق":"إلى حسابات المصارف المبينة في الجدول أدناه وحسب ما مؤشر في ملفات CSV المرفقة";
         var dates=A.LetterDates.Resolve(style);
-        var body="نرجو تحويل مبلغ قدره ("+Arabic.Eastern(Arabic.Money(sum))+") ("+A.ArabicAmountWords.Dinars(sum)+") لا غيرها من حسابنا المرقم ("+Account+") المفتوح لديكم "+Dest()+"، والذي يمثل إعادة مبالغ"+(Source.Length>0?" من "+Source:"")+" لمنتسبي قيادة شرطة محافظة الأنبار والبالغ عددهم ("+Arabic.Eastern(count.ToString())+")، وتزويدنا بالإشعار اللازم بذلك.";
+        var pattern=BodyFor(style);
+        CheckRefundBody(pattern);
+        var body=System.Text.RegularExpressions.Regex.Replace(pattern,@"\{\{([^{}]+)\}\}",m=>m.Groups[1].Value switch{
+            "المبلغ"=>Arabic.Eastern(Arabic.Money(sum)), "كتابة"=>A.ArabicAmountWords.Dinars(sum),
+            "الحساب"=>Account, "الوجهة"=>Dest(), "المصدر"=>Source.Length>0?" من "+Source:"",
+            "العدد"=>Arabic.Eastern(count.ToString()), _=>throw new InvalidDataException("حقل غير معروف في متن الإعادة.")
+        });
         string recipient=style.Template?.Recipient??(string?)Original?["letters"]?[raf?"rafidain":"otherBanks"]?["recipient"]??"مصرف الرافدين / فرع الأنبار";
-        var blocks=A.AdaptiveLetterPdf.Opening(style with{Number="١‏/٢٢/ح/",Template=null},dates.Outgoing,body,recipient);
+        var blocks=A.AdaptiveLetterPdf.Opening(style with{Header=Store.RefundHeading(style.Header),Number="١‏/٢٢/ح/",Template=null},dates.Outgoing,body,recipient);
         if(!raf){var rows=groups.Select((g,i)=>new[]{Arabic.Eastern((i+1).ToString()),g.Name,Arabic.Eastern(Arabic.Money(g.Total)),Arabic.Eastern(g.People.Count.ToString()),g.Bic}).ToList();
             if(groups.Count>1)rows.Add(["","المجموع",Arabic.Eastern(Arabic.Money(sum)),Arabic.Eastern(count.ToString()),""]);
             blocks.Add(A.LetterBlock.Of(new A.LetterTable(["ت","اسم المصرف","المبلغ","عدد المنتسبين","Receiver BIC"],rows,"Arial",19,[1,8,5,4,5],BoldLastRow:groups.Count>1)));}
@@ -154,6 +198,14 @@ public sealed partial class Store
             var data=JsonNode.Parse(bytes)!.AsObject();
             result.Add(DecodeRefund(data,line.GetProperty("id").GetString()) with {ArchiveDigest=Convert.ToHexStringLower(SHA256.HashData(bytes))});
         });return result.OrderByDescending(b=>b.Date).ToList();
+    }
+    // Preserve original timestamps, payroll identities and all other batch fields.
+    public string SaveRefundTemplate(RefundBatch batch,string? revision,bool raf,A.LetterTemplate template){
+        if(batch.Original==null || batch.ArchiveId is null or "draft")throw new InvalidDataException("افتح دفعة محفوظة.");
+        RefundBatch.ValidateRefundTemplate(template);
+        var updated=batch.WithLetter(raf,template.Style());
+        return Rewrite(revision,null,null,refunds:new Dictionary<string,byte[]?>{
+            [batch.ArchiveId]=JsonSerializer.SerializeToUtf8Bytes(updated.Original,IosJson)});
     }
     public string SaveRefund(RefundBatch batch,string? revision,bool remove=false,bool asDraft=false){
         if(asDraft && batch.ArchiveId!="draft")throw new InvalidDataException("اختر مسودة إعادة المبالغ.");

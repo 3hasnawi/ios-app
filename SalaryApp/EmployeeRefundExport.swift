@@ -1,7 +1,8 @@
 import Foundation
 
 nonisolated struct RefundLetterSettings: Codable, Sendable {
-    var header = "جمهورية العراق\nوزارة الداخلية\nقيادة شرطة محافظة الأنبار\nقسم الحسابات"
+    var header = CustomTransferTemplate.standardHeading
+    var resolvedHeader: String { CustomTransferTemplate.completeHeading(header) }
     // تفصل علامة الاتجاه بين حقلي الأرقام كي يظهر ١ عن يمين ٢٢ في النص العربي.
     static let fixedNumber = "١\u{200F}/٢٢/ح/"
     private(set) var number = fixedNumber
@@ -14,11 +15,41 @@ nonisolated struct RefundLetterSettings: Codable, Sendable {
     static let copiesTo = "نسخة منه إلى\nشعبة المصروفات / شعبة الموازنة / شعبة الرواتب / إجراء اللازم والمتابعة."
     // حافظ على مفتاح footer في ترميز المسودات القديمة. النص المطبوع موحّد للكتابين.
     private(set) var footer = copiesTo
+    static let defaultBody = "نرجو تحويل مبلغ قدره ({{المبلغ}}) ({{كتابة}}) لا غيرها من حسابنا المرقم ({{الحساب}}) المفتوح لديكم {{الوجهة}}، والذي يمثل إعادة مبالغ{{المصدر}} لمنتسبي قيادة شرطة محافظة الأنبار والبالغ عددهم ({{العدد}})، وتزويدنا بالإشعار اللازم بذلك."
+    private var refundBody: String {
+        guard let text = template?.body, text.contains("{{الوجهة}}") else { return Self.defaultBody }
+        return text
+    }
+    private static func validateBody(_ text: String) throws {
+        var remaining = text
+        for key in ["المبلغ", "كتابة", "الحساب", "الوجهة", "المصدر", "العدد"] {
+            let token = "{{" + key + "}}"
+            guard remaining.components(separatedBy: token).count == 2 else {
+                throw CustomTransferTemplate.invalid("يجب أن يظهر الحقل " + token + " مرة واحدة في متن الإعادة.")
+            }
+            remaining = remaining.replacingOccurrences(of: token, with: "")
+        }
+        guard !remaining.contains("{"), !remaining.contains("}") else {
+            throw CustomTransferTemplate.invalid("راجع الحقول بين الأقواس في متن الإعادة.")
+        }
+    }
+    func renderBody(_ values: [String: String]) throws -> String {
+        let text = refundBody
+        try Self.validateBody(text)
+        let pattern = try NSRegularExpression(pattern: #"\{\{([^{}]+)\}\}"#)
+        let result = NSMutableString(string: text)
+        for match in pattern.matches(in: text, range: NSRange(location: 0, length: result.length)).reversed() {
+            let key = (text as NSString).substring(with: match.range(at: 1))
+            guard let value = values[key] else { throw CustomTransferTemplate.invalid() }
+            result.replaceCharacters(in: match.range, with: value)
+        }
+        return result as String
+    }
     var editorTemplate: CustomTransferTemplate {
         var form = template ?? CustomTransferTemplate()
         form.title = tr("إعادة المبالغ", "Refund letter")
-        form.header = header; form.number = Self.fixedNumber; form.recipient = recipient
-        form.subject = "تحويل مبلغ"; form.body = tr("يُحتسب متن إعادة المبالغ من بيانات الدفعة.", "The refund letter body is generated from the batch.")
+        form.header = resolvedHeader; form.number = Self.fixedNumber; form.recipient = recipient
+        form.subject = "تحويل مبلغ"; form.body = refundBody
         form.firstSigner = first; form.secondSigner = second; form.thirdSigner = third
         form.attachments = "١. قرص CD"; form.footer = Self.copiesTo
         form.signatureVerticalOffset = signatureOffset
@@ -27,6 +58,11 @@ nonisolated struct RefundLetterSettings: Codable, Sendable {
 
     mutating func applyEditor(_ form: CustomTransferTemplate) throws {
         try form.validate()
+        try Self.validateBody(form.body)
+        guard !form.header.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !form.recipient.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw CustomTransferTemplate.invalid("أكمل ترويسة الكتاب والجهة المخاطبة.")
+        }
         header = form.header; recipient = form.recipient
         first = form.firstSigner; second = form.secondSigner; third = form.thirdSigner
         signatureOffset = form.signatureVerticalOffset ?? 0; template = form
@@ -134,13 +170,17 @@ nonisolated enum EmployeeRefundExport {
             destination = "إلى حسابات المصارف المبينة في الجدول أدناه وحسب ما مؤشر في ملفات CSV المرفقة"
         }
         let from = batch.source.isEmpty ? "" : " من " + batch.source
-        let body = "نرجو تحويل مبلغ قدره (\(try display(total))) (\(try ArabicAmountWords.dinars(total))) لا غيرها من حسابنا المرقم (\(batch.account)) المفتوح لديكم \(destination)، والذي يمثل إعادة مبالغ\(from) لمنتسبي قيادة شرطة محافظة الأنبار والبالغ عددهم (\(ReportSheet.easternDigits(String(count))))، وتزويدنا بالإشعار اللازم بذلك."
+        let body = try letters.renderBody([
+            "المبلغ": try display(total), "كتابة": try ArabicAmountWords.dinars(total),
+            "الحساب": batch.account, "الوجهة": destination, "المصدر": from,
+            "العدد": ReportSheet.easternDigits(String(count))
+        ])
         let template = letters.template
         let signers = [letters.first, letters.second, letters.third]
         let cells = signers.allSatisfy(\.isEmpty) ? ["", "", ""] : try CustomTransferTemplate.signatureCells(signers, date: committeeDate ?? date, overrideDate: template?.committeeDate)
         let reference = TransferWordGroupDraft.referenceText(number: RefundLetterSettings.fixedNumber, date: date, adaptivePDF: true)
         var blocks: [TransferWordDocument.Block] = [
-            .paragraph(.init(text: letters.header, halfPoints: template?.halfPoints(.header, default: 32) ?? 32, bold: true)),
+            .paragraph(.init(text: letters.resolvedHeader, halfPoints: template?.halfPoints(.header, default: 32) ?? 32, bold: true)),
             .paragraph(.init(text: reference, halfPoints: template?.halfPoints(.reference, default: 36) ?? 36, bold: true)),
             .paragraph(.init(text: "إلى / " + letters.recipient, font: "Arial", halfPoints: template?.halfPoints(.recipient, default: 32) ?? 32, bold: true, centered: true)),
             .paragraph(.init(text: "م / تحويل مبلغ", font: "Arial", halfPoints: template?.halfPoints(.subject, default: 32) ?? 32, bold: true, centered: true)),

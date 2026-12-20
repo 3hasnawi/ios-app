@@ -481,7 +481,7 @@ public partial class MainWindow
                     foreach(var letter in linkedLetters){
                         MenuAction(menu,letter.Title,()=>{
                             CheckSource();
-                            _=PreviewTransferLetter(letter.Title,()=>A.TemplateLetterPdf.Custom(letter,s,month,DocumentFonts(),plan));
+                            OpenIndividual(s,plan,batch,held,new IndividualBook(letter.Title,"beneficiary",null,letter),BookCommand.Preview);
                         });
                     }
                 },FluentIcons.Link);

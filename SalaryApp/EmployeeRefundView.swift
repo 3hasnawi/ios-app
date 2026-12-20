@@ -149,10 +149,10 @@ struct EmployeeRefundView: View {
                     TextField(tr("اسم الجهة الدافعة", "Payer name"), text: $draft.payer)
                     TextField(tr("آيبان الجهة الدافعة", "Payer IBAN"), text: $draft.account).autocorrectionDisabled().textInputAutocapitalization(.characters)
                     if codes.contains(EmployeeRefund.rafidainCode) {
-                        RefundTemplateButton(title: tr("كتاب الرافدين", "Rafidain letter"), month: month, settings: $draft.letters.rafidain) { form in try await EmployeeRefundExport.preview(form, snapshot: draft.snapshot, rafidain: true) }
+                        RefundTemplateButton(title: tr("كتاب الرافدين", "Rafidain letter"), month: month, rafidain: true, settings: $draft.letters.rafidain) { form in try await EmployeeRefundExport.preview(form, snapshot: draft.snapshot, rafidain: true) }
                     }
                     if codes.contains(where: { $0 != EmployeeRefund.rafidainCode }) {
-                        RefundTemplateButton(title: tr("كتاب الرشيد والمصارف الأخرى", "Rasheed and other banks letter"), month: month, settings: $draft.letters.otherBanks) { form in try await EmployeeRefundExport.preview(form, snapshot: draft.snapshot, rafidain: false) }
+                        RefundTemplateButton(title: tr("كتاب الرشيد والمصارف الأخرى", "Rasheed and other banks letter"), month: month, rafidain: false, settings: $draft.letters.otherBanks) { form in try await EmployeeRefundExport.preview(form, snapshot: draft.snapshot, rafidain: false) }
                     }
                 }
             }
@@ -334,6 +334,7 @@ struct RefundPayrollBICLabel: View {
 private struct RefundTemplateButton: View {
     let title: String
     let month: String
+    let rafidain: Bool
     @Binding var settings: RefundLetterSettings
     let preview: (CustomTransferTemplate) async throws -> URL
     @State private var editing = false
@@ -341,7 +342,7 @@ private struct RefundTemplateButton: View {
         Button(title) { editing = true }
             .sheet(isPresented: $editing) {
                 NavigationStack {
-                    CustomTransferTemplateEditor(template: settings.editorTemplate, monthName: month, bookID: "refund", canEditAccount: false, originalPDF: preview) { form in
+                    CustomTransferTemplateEditor(template: settings.editorTemplate, monthName: month, bookID: "refund", canEditAccount: false, refundRafidain: rafidain, originalPDF: preview) { form in
                         try settings.applyEditor(form)
                     }
                 }

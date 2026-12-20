@@ -400,7 +400,10 @@ struct FinanceDesk:View {
             letter=nil
             if accountTool=="print" || templateSaved {dismiss()}
         }){item in
-            if let letter,let kind=letter.letterKind {
+            if let letter,let draft=letter.refundTemplate {
+                RefundPreview(item:item,draft:draft,committee:letter.refundCommittee,month:refundPeriod.isEmpty ? month:refundPeriod,revision:revision,
+                              command:FinanceCommand("refundLetter",id:letter.marker,key:letter.info)){latest=$0}
+            }else if let letter,let kind=letter.letterKind {
                 TransferLetterPreview(item:item,kind:kind,templateID:letter.letterId,month:month,revision:revision){session in
                     latest=session
                     templateSaved=true

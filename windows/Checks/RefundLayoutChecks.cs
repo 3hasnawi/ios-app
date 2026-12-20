@@ -35,6 +35,39 @@ internal static class RefundLayoutChecks
             foreach(var bank in banks)if(!text.Contains(bank.Bic,StringComparison.Ordinal))throw new InvalidDataException("Missing bank BIC: "+bank.Code);
             File.WriteAllBytes(Path.Combine(folder,file+".pdf"),bytes);
         }
+        foreach(bool raf in new[]{true,false}){
+            var empty=style with{First="",Second="",Third=""};
+            var draft=batch.WithLetter(raf,empty) with{ArchiveId="draft"};
+            var placeholder=draft.LetterStyle(raf,style);
+            var committee=style with{First="MemberOne",Second="MemberTwo",Third="MemberThree"};
+            var form=RefundBatch.RefundEditor(draft.ForRefundEdit(raf,placeholder,committee));
+            var saved=draft.WithLetter(raf,form.Style()).LetterStyle(raf,empty);
+            var banks=groups.Where(g=>(g.Code=="RAFB")==raf).ToList();
+            using var pdf=PdfDocument.Open(draft.Letter(banks,saved,fonts));
+            var rendered=string.Concat(pdf.GetPages().SelectMany(p=>p.Letters).Select(l=>l.Value));
+            if(new[]{committee.First,committee.Second,committee.Third}.Any(v=>!rendered.Contains(v)))
+                throw new InvalidDataException("Missing committee in refund PDF "+raf);
+            var cleared=draft.WithLetter(raf,RefundBatch.RefundEditor(empty).Style());
+            var blank=cleared.LetterStyle(raf,style);
+            if(cleared.ForRefundEdit(raf,blank,committee)!=blank ||
+               draft.ForRefundEdit(raf,style,committee)!=style || placeholder.First!="")
+                throw new InvalidDataException("Existing committee changed");
+        }
+        Console.WriteLine("PASS three committee signatures restored in both refund PDFs and saved overrides preserved");
+        var editor=RefundBatch.RefundEditor(style);
+        var edited=editor with{Body="للتجربة\u2028"+editor.Body};
+        RefundBatch.ValidateRefundTemplate(edited);
+        var savedBatch=batch.WithLetter(true,edited.Style());
+        var restoredStyle=savedBatch.LetterStyle(true,style);
+        if(RefundBatch.RefundEditor(restoredStyle).Body!=edited.Body ||
+           RefundBatch.RefundEditor(savedBatch.LetterStyle(false,style)).Body!=editor.Body)
+            throw new InvalidDataException("Refund template identity or line break lost");
+        foreach(var token in new[]{"{{المبلغ}}","{{الوجهة}}","{{العدد}}","{{الحساب}}","{{كتابة}}","{{المصدر}}"}){
+            try{RefundBatch.ValidateRefundTemplate(edited with{Body=edited.Body.Replace(token,"")});}
+            catch(InvalidDataException){continue;}
+            throw new InvalidDataException("Accepted missing refund field "+token);
+        }
+        Verify("edited-refund",groups.Where(g=>g.Code=="RAFB").ToList(),restoredStyle);
         Verify("rafidain",groups.Where(g=>g.Code=="RAFB").ToList(),style);
         Verify("one-other",groups.Where(g=>g.Code=="RSHD").ToList(),style);
         Verify("multiple-banks",groups.Where(g=>g.Code!="RAFB").ToList(),style);

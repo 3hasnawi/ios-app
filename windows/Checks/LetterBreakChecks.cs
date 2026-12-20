@@ -4,6 +4,39 @@ using A=SalaryDesktop.Core;
 
 static class LetterBreakChecks
 {
+    public static void CheckLibrary(string fixture,string dir,A.LetterFonts fonts,Action<bool,string> check)
+    {
+        const string month="تشرين الثاني 2026";
+        var store=new AnbarPayroll.Store(Path.Combine(dir,"letter-library"));
+        store.Import(fixture);
+        var source=store.Snapshot();
+        var ids=new[]{"rafidain_group","other_banks_group","food_company","food_tax","tax_social","cash_salary",
+            "contracts","ramadi","housing","water","rafidain_anbar","treasury_guarantee","treasury_schools","custom"};
+        check(AnbarPayroll.Store.CustomLetterHeading(source,new A.LetterTemplate()).Header==A.LetterTemplate.StandardHeading,
+            "standard heading for custom letters");
+        var drafts=new Dictionary<string,A.LetterTemplate>();
+        foreach(var id in ids){
+            var body=id=="custom"?"مع التقدير":id.EndsWith("_group")?A.GroupLetterPdf.DefaultBodyTemplate:A.IndividualLetterBody.Default(id);
+            var draft=new A.LetterTemplate{Title=id,Body="يرجى التفضل بالاطلاع وإجراء اللازم ومفاتحة الجهات المختصة\u2028"+body,
+                Header=id.EndsWith("_group")?A.LetterTemplate.LegacyHeading:"ترويسة تجريبية",FirstSigner="اسم تجريبي",FoodContractReference="١٢٣ / ٢٠٢٦",BodyKashida="medium"};
+            source=store.SaveLetterTemplate(source,id=="custom"?null:id,draft);
+            drafts[id]=draft with{Header=A.LetterTemplate.CompleteHeading(draft.Header)};
+        }
+        var restored=new AnbarPayroll.Store(Path.Combine(dir,"letter-reload"));
+        restored.Import(store.Archive);
+        var snapshot=restored.Snapshot();
+        foreach(var (id,draft) in drafts){
+            var saved=id=="custom"?AnbarPayroll.Store.LetterLibrary(snapshot).Single(t=>t.Id==draft.Id):
+                A.GroupLetterSettingsReader.Read(snapshot,id).Template!;
+            check(saved.Id==draft.Id && saved.Body==draft.Body && saved.Header==draft.Header &&
+                saved.FirstSigner==draft.FirstSigner && saved.BodyKashida==draft.BodyKashida,"letter archive "+id);
+            using var preview=PdfDocument.Open(A.TemplateLetterPdf.LayoutPreview(draft,month,fonts));
+            using var output=PdfDocument.Open(A.TemplateLetterPdf.LayoutPreview(saved,month,fonts));
+            string Text(PdfDocument pdf)=>string.Concat(pdf.GetPages().SelectMany(p=>p.Letters).Select(l=>l.Value));
+            check(Text(output).Contains('ـ') && Text(preview)==Text(output),"letter preview after restore "+id);
+        }
+    }
+
     public static void Run(A.LetterFonts fonts, Action<bool,string> check)
     {
         const string line = "يرجى التفضل بالاطلاع وإجراء اللازم ومفاتحة الجهات المختصة";

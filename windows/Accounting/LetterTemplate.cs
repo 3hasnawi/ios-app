@@ -13,7 +13,11 @@ public sealed record LetterTemplate
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web){DefaultIgnoreCondition=JsonIgnoreCondition.WhenWritingNull};
     public Guid Id {get;init;} = Guid.NewGuid();
     public string Title {get;init;} = "";
-    public string Header {get;init;} = "جمهورية العراق\nوزارة الداخلية\nقيادة شرطة محافظة الأنبار\nقسم الحسابات";
+    public const string LegacyHeading = "جمهورية العراق\nوزارة الداخلية\nقيادة شرطة محافظة الأنبار\nقسم الحسابات";
+    public const string StandardHeading = "جمهورية العراق\nوزارة الــداخليــة\nوكالة الــوزارة لشؤون الشرطــــة\nقــيادة شرطــة محافظــــة الانبار\nقسم الحسابات";
+    public static string CompleteHeading(string header) =>
+        header.ReplaceLineEndings("\n").Trim()==LegacyHeading ? StandardHeading : header;
+    public string Header {get;init;} = LegacyHeading;
     public string Number {get;init;} = "١‏/٢٢/ح/";
     public string Recipient {get;init;} = "مصرف الرافدين / فرع الأنبار";
     public string Subject {get;init;} = "تحويل مبلغ";
@@ -77,7 +81,7 @@ public sealed record LetterTemplate
     }
     public static LetterTemplate From(GroupLetterSettings s,string title,string body){
         var t=s.Template??new LetterTemplate{Title=title};
-        return t with{Header=Default(s.Header,t.Header),Number=Default(s.Number,t.Number),Footer=Default(s.Footer,t.Footer),
+        return t with{Header=CompleteHeading(Default(s.Header,t.Header)),Number=Default(s.Number,t.Number),Footer=Default(s.Footer,t.Footer),
             Body=Default(s.BodyTemplate,body),FirstSigner=s.First,SecondSigner=s.Second,ThirdSigner=s.Third,
             BodyMonth=s.BodyMonth,OutgoingMonth=s.OutgoingMonth?.ToString(),SignatureVerticalOffset=s.SignatureOffset,FoodContractReference=s.FoodContractReference};
     }

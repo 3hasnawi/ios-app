@@ -1,6 +1,7 @@
 using AnbarPayroll;
 using A=SalaryDesktop.Core;
 using System.Text.Json.Nodes;
+using System.Text.Json;
 using System.Globalization;
 
 static partial class MacLetters{
@@ -35,6 +36,10 @@ static partial class MacLetters{
         var payer=A.TransferPreparation.Payer(s);
         void Action(string label,string command,string arg="",string mode="")=>page.Actions.Add(new Cmd(label,command,id,arg,mode));
         Page Save(RefundBatch value,bool final=false,bool remove=false){
+            // Seed only draft placeholders. Archived letters keep their own committee.
+            if(!remove && (value.ArchiveId is null or "draft" || value.Original?["letters"]==null)){
+                value=value.SeedCommittee(group=>Builtin(s,group));
+            }
             store.SaveRefund(value,store.Active,remove:remove,asDraft:!final&&!remove);
             var saved=Saved(store,dir,remove?"حُذفت الدفعة":final?"حُفظت دفعة الإعادة":"حُفظت المسودة");
             if(final && !remove)saved.Marker=value.ArchiveId=="draft"?value.Id:value.ArchiveId??value.Id;
@@ -153,7 +158,32 @@ static partial class MacLetters{
             }
             foreach(var set in groups.GroupBy(g=>g.Code=="RAFB")){
                 string name=set.Key?"الرافدين":"المصارف الأخرى",code=set.Key?"rafidain_group":"other_banks_group";
-                if(op=="refundLetter"&&key==code)return LetterFile(dir,"إعادة "+name,batch.Letter(set.ToList(),batch.LetterStyle(set.Key,Builtin(s,code).Style()),DocumentFonts()),code);
+                if((op is "refundLetter" or "refundTemplateSave") && key==code){
+                    var committee=Builtin(s,code);
+                    var style=batch.LetterStyle(set.Key,committee.Style());
+                    var editing=get("refundTemplate");
+                    if(editing.Length>0){
+                        var draftTemplate=JsonSerializer.Deserialize<A.LetterTemplate>(editing,A.LetterTemplate.Json)
+                            ??throw new InvalidDataException("تعذّر قراءة قالب الإعادة.");
+                        RefundBatch.ValidateRefundTemplate(draftTemplate);
+                        style=draftTemplate.Style();
+                    }
+                    var pdf=batch.Letter(set.ToList(),style,DocumentFonts());
+                    if(op=="refundTemplateSave"){
+                        Check(editing.Length>0 && !draftMode);
+                        store.SaveRefundTemplate(batch,store.Active,set.Key,style.Template!);
+                        return Saved(store,dir,"حُفظ قالب كتاب الإعادة لهذه الدفعة.");
+                    }
+                    var result=LetterFile(dir,"إعادة "+name,pdf,"refund");
+                    result.RefundTemplate=RefundBatch.RefundEditor(style);
+                    result.RefundCommittee=[committee.FirstSigner,committee.SecondSigner,committee.ThirdSigner];
+                    if(editing.Length==0 && batch.Original?["letters"]?[set.Key?"rafidain":"otherBanks"]?["template"]==null &&
+                       new[]{style.First,style.Second,style.Third}.All(string.IsNullOrWhiteSpace))
+                        result.RefundTemplate=result.RefundTemplate with{FirstSigner=committee.FirstSigner,SecondSigner=committee.SecondSigner,ThirdSigner=committee.ThirdSigner};
+                    result.Marker=id;
+                    result.Info=code;
+                    return result;
+                }
                 page.Rows.Add(new Item("كتاب "+name,"",Money(set.Sum(g=>(decimal)g.Total)),new Cmd("معاينة","refundLetter",id,code)));
             }
         }

@@ -6,6 +6,7 @@ struct LetterForm:View {
     let kind:String
     let accounts:[LetterLibrary.Account]
     let accountEnabled:Bool
+    var refundCommittee:[String]?=nil
     @LocalState var tab=0
     @LocalState private var part="body"
     private let sections=[("بيانات الكتاب","doc.text"),("المتن","text.alignright"),("التنسيق","textformat.size"),("التواقيع","signature"),("المرفقات","paperclip")]
@@ -45,23 +46,23 @@ struct LetterForm:View {
                     case 2: style
                     case 3: signers
                     default:
-                        field("المرفقات",value(\.attachments,""),4)
-                        field("نسخة منه إلى", $draft.footer,6)
+                        field("المرفقات",value(\.attachments,""),4).disabled(kind=="refund")
+                        field("نسخة منه إلى", $draft.footer,6).disabled(kind=="refund")
                     }
                 }.padding(20).frame(maxWidth:.infinity,alignment:.leading)
             }.id(tab)
         }
     }
     @ViewBuilder private var identity:some View {
-        field("اسم القالب",$draft.title)
+        field("اسم القالب",$draft.title).disabled(kind=="refund")
         field("الترويسة",$draft.header,4)
         HStack(alignment:.top){
-            field("العدد",$draft.number)
+            field("العدد",$draft.number).disabled(kind=="refund")
             field("تاريخ الصادر",Binding(get:{draft.outgoingDate ?? draft.outgoingMonth ?? ""},set:{draft.outgoingMonth=nil;draft.outgoingDate=$0}),hint:"يوم/شهر/سنة")
         }
         Text("اترك التاريخ فارغاً لاستخدام شهر الإصدار بتوقيت بغداد.").font(.caption).foregroundStyle(.secondary)
         field("إلى",$draft.recipient)
-        field("الموضوع",$draft.subject)
+        field("الموضوع",$draft.subject).disabled(kind=="refund")
         if accountEnabled {
             field("حساب المستفيد",$draft.account).disabled(draft.transferLink != nil)
             if let link=draft.transferLink {Label(link.entity+" · "+link.branch,systemImage:"link")}
@@ -100,32 +101,35 @@ struct LetterForm:View {
         if let closing=draft.closingText,closing != LetterDraft.closing {
             Button("استعادة الختامية الأصلية"){draft.closingText=nil}.deskButtons().controlSize(.small)
         }
-        field("شهر المتن وسنته",Binding(get:{draft.bodyMonth ?? ""},set:{text in
-            var updated=draft
-            updated.editBodyMonth(text,custom:kind=="custom")
-            draft=updated
-        }),hint:"مثال  كانون الأول ٢٠٢٦")
-        if draft.body.contains("{{الشهر}}") && draft.body.contains("{{السنة}}") {
-            Label("الشهر والسنة مرتبطان بالمتن. اترك الحقل فارغاً لاستخدام شهر العمل.",systemImage:"link")
-                .font(.callout).foregroundStyle(.secondary)
-        } else if kind=="custom" {
-            let slots=draft.monthSlots
-            if slots.isEmpty {
-                Text("لتحديث التاريخ تلقائياً، ضع {{الشهر}} / {{السنة}} مكان التاريخ المطلوب في المتن.")
-                    .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
-            } else if slots.count==1 {
-                Button("ربط «"+slots[0].label+"» بحقل الشهر والسنة"){draft.bindMonth(at:0)}
-            } else {
-                Menu("اختر تاريخ المتن المراد ربطه"){
-                    ForEach(slots.indices,id:\.self){index in
-                        Button(String(index+1)+" · "+slots[index].label){draft.bindMonth(at:index)}
+        if kind != "refund" {
+            field("شهر المتن وسنته",Binding(get:{draft.bodyMonth ?? ""},set:{text in
+                var updated=draft
+                updated.editBodyMonth(text,custom:kind=="custom")
+                draft=updated
+            }),hint:"مثال  كانون الأول ٢٠٢٦")
+            if draft.body.contains("{{الشهر}}") && draft.body.contains("{{السنة}}") {
+                Label("الشهر والسنة مرتبطان بالمتن. اترك الحقل فارغاً لاستخدام شهر العمل.",systemImage:"link")
+                    .font(.callout).foregroundStyle(.secondary)
+            } else if kind=="custom" {
+                let slots=draft.monthSlots
+                if slots.isEmpty {
+                    Text("لتحديث التاريخ تلقائياً، ضع {{الشهر}} / {{السنة}} مكان التاريخ المطلوب في المتن.")
+                        .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                } else if slots.count==1 {
+                    Button("ربط «"+slots[0].label+"» بحقل الشهر والسنة"){draft.bindMonth(at:0)}
+                } else {
+                    Menu("اختر تاريخ المتن المراد ربطه"){
+                        ForEach(slots.indices,id:\.self){index in
+                            Button(String(index+1)+" · "+slots[index].label){draft.bindMonth(at:index)}
+                        }
                     }
                 }
             }
+            Text("هذا الحقل لا يغيّر تاريخ الصادر أو توقيع اللجنة.").font(.caption).foregroundStyle(.secondary)
         }
-        Text("هذا الحقل لا يغيّر تاريخ الصادر أو توقيع اللجنة.").font(.caption).foregroundStyle(.secondary)
     }
     private var tokens:[String] {
+        if kind=="refund" {return ["المبلغ","كتابة","الحساب","الوجهة","المصدر","العدد"]}
         var items=["الشهر","السنة"]
         if kind=="custom" && accountEnabled {items.append("الحساب")}
         if draft.transferLink != nil || ["execution","payroll"].contains(draft.source){items += ["المبلغ","المبلغ كتابة"]}
@@ -158,6 +162,15 @@ struct LetterForm:View {
     @ViewBuilder private var signers:some View {
         field("تاريخ اللجنة",value(\.committeeDate,""),hint:"يوم/شهر/سنة")
         Text("اكتب العنوان الوظيفي والاسم والمنصب في ثلاثة أسطر لكل توقيع.").font(.callout).foregroundStyle(.secondary)
+        if let names=refundCommittee,names.count==3 {
+            if names.contains(where:{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}) {
+                Button("استرجاع تواقيع اللجنة من قالب الدفعة"){
+                    draft.firstSigner=names[0];draft.secondSigner=names[1];draft.thirdSigner=names[2]
+                }
+            }else{
+                Text("لا توجد تواقيع محفوظة في قالب الدفعة. أدخل أسماء اللجنة أدناه.").foregroundStyle(.secondary)
+            }
+        }
         field("التوقيع الأول",$draft.firstSigner,3)
         field("التوقيع الثاني",$draft.secondSigner,3)
         field("التوقيع الثالث",$draft.thirdSigner,3)

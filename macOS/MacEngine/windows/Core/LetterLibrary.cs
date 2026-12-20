@@ -25,12 +25,12 @@ public sealed partial class Store
         return A.TransferPreparation.Prepare(monthly,month);
     }
     // ننقل الكشيدة من نص الترويسة نفسه ونترك الترويسات المكتوبة يدوياً دون تغيير.
-    static readonly string LegacyHeading = new A.LetterTemplate().Header;
-    const string StandardHeading = "جمهورية العراق\nوزارة الــداخليــة\nوكالة الــوزارة لشؤون الشرطــــة\nقــيادة شرطــة محافظــــة الانبار\nقسم الحسابات";
+    public static string RefundHeading(string? header)=>
+        string.IsNullOrWhiteSpace(header) ? A.LetterTemplate.StandardHeading : A.LetterTemplate.CompleteHeading(header);
     public static A.LetterTemplate CustomLetterHeading(A.BackupSnapshot source,A.LetterTemplate draft){
-        if(draft.Header.ReplaceLineEndings("\n").Trim()!=LegacyHeading)return draft;
+        if(draft.Header.ReplaceLineEndings("\n").Trim()!=A.LetterTemplate.LegacyHeading)return draft;
         var group=A.GroupLetterSettingsReader.Read(source,"other_banks_group");
-        var header=string.IsNullOrWhiteSpace(group.Header)?StandardHeading:group.Header;
+        var header=RefundHeading(group.Header);
         var sizes=draft.FontSizes;
         if(group.Template?.FontSizes?.TryGetValue("header",out int points)==true && sizes?.ContainsKey("header")!=true)
             sizes=new Dictionary<string,int>(sizes??new()){["header"]=points};

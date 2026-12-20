@@ -2,6 +2,13 @@ import Foundation
 
 /// قالب المستخدم مستقل عن مبالغ الشهر؛ تُقرأ المبالغ مجدداً عند إعداد كل كتاب.
 nonisolated struct CustomTransferTemplate: Codable, Identifiable, Equatable, Sendable {
+    static let legacyHeading = "جمهورية العراق\nوزارة الداخلية\nقيادة شرطة محافظة الأنبار\nقسم الحسابات"
+    static let standardHeading = "جمهورية العراق\nوزارة الــداخليــة\nوكالة الــوزارة لشؤون الشرطــــة\nقــيادة شرطــة محافظــــة الانبار\nقسم الحسابات"
+    static func completeHeading(_ header: String) -> String {
+        let text = header.replacingOccurrences(of: "\r\n", with: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        return text == legacyHeading ? standardHeading : header
+    }
+
     enum Source: String, Codable, CaseIterable, Sendable { case none, manual, payroll, execution }
     enum BodyAlignment: String, Codable, CaseIterable, Sendable { case justified, right, center, left }
     enum Kashida: String, Codable, CaseIterable, Sendable { case none, low, medium, high }

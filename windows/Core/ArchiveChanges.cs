@@ -80,7 +80,9 @@ public sealed partial class Store
         return list;
     }
     public A.BackupSnapshot PersonSnapshot(string name)=>ReadSnapshot([],A.PersonProfiles.Key(name));
-    A.BackupSnapshot ReadSnapshot(string[] periods,string? person,string? path=null,CancellationToken token=default)
+    public A.BackupSnapshot RefundPayroll(string month)=>ReadSnapshot([month],null,payrollOnly:true);
+    public A.BackupSnapshot RefundCandidate(string name)=>ReadSnapshot([],A.PersonProfiles.Key(name),payrollOnly:true);
+    A.BackupSnapshot ReadSnapshot(string[] periods,string? person,string? path=null,CancellationToken token=default,bool payrollOnly=false)
     {
         token.ThrowIfCancellationRequested();
         var file=path??Archive;using var zip=ZipFile.OpenRead(file);
@@ -91,7 +93,7 @@ public sealed partial class Store
             var schemas=ReadJson<byte[][]>(zip,"payroll-headers.json")??[];
             Records(zip,"employees.jsonl",r=>{if(Selected(r))emps.Add(Expanded(r,schemas));},token);
         }
-        if(periods.Length>0||person!=null)Records(zip,"deductions.jsonl",r=>{if(Selected(r))deductions.Add(r.Deserialize<A.Deduction>(IosJson)!);},token);
+        if(!payrollOnly && (periods.Length>0||person!=null))Records(zip,"deductions.jsonl",r=>{if(Selected(r))deductions.Add(r.Deserialize<A.Deduction>(IosJson)!);},token);
         Records(zip,"accounts.jsonl",r=>accounts.Add(r.Deserialize<A.ExecutionAccount>(IosJson)!),token);
         Records(zip,"months.jsonl",r=>months.Add(r.Deserialize<A.PayrollMonth>(IosJson)!),token);
         return new(file,File.ReadAllText(Path.Combine(Path.GetDirectoryName(file)!,"archive.sha256")),manifest["version"]!.GetValue<int>(),months,emps,deductions,

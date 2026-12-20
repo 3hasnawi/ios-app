@@ -71,10 +71,14 @@ struct CustomTransferTemplateEditor: View {
     let bookID: String?
     let originalPDF: ((CustomTransferTemplate) async throws -> URL)?
     let canEditAccount: Bool
+    let refundCommittee: RefundLetterSettings?
     let phase: ContractTransferPhase
     let save: (CustomTransferTemplate) async throws -> Void
 
-    init(template: CustomTransferTemplate, monthName: String, bookID: String? = nil, canEditAccount: Bool = true, phase: ContractTransferPhase = .current, originalPDF: ((CustomTransferTemplate) async throws -> URL)? = nil, save: @escaping (CustomTransferTemplate) async throws -> Void) {
+    init(template: CustomTransferTemplate, monthName: String, bookID: String? = nil, canEditAccount: Bool = true, refundRafidain: Bool? = nil, phase: ContractTransferPhase = .current, originalPDF: ((CustomTransferTemplate) async throws -> URL)? = nil, save: @escaping (CustomTransferTemplate) async throws -> Void) {
+        if let refundRafidain, let groups = RefundLetters.groupDefaults() {
+            refundCommittee = refundRafidain ? groups.rafidain : groups.otherBanks
+        } else { refundCommittee = nil }
         _template = State(initialValue: template); self.monthName = monthName; self.bookID = bookID; self.canEditAccount = canEditAccount; self.phase = phase; self.originalPDF = originalPDF; self.save = save
     }
     private var accounts: [SavedExecutionAccount] { (try? ExecutionAccountStore.decode(accountData)) ?? [] }
@@ -98,7 +102,7 @@ struct CustomTransferTemplateEditor: View {
         }
     }
     @ViewBuilder private var document: some View {
-        if let templatePreviewURL { PDFPreview(url: templatePreviewURL) }
+        if let templatePreviewURL { PDFPreview(url: templatePreviewURL).id(templatePreviewURL) }
         else if let templatePreviewError { Text(templatePreviewError).font(.footnote).foregroundStyle(.secondary).padding() }
         else { ProgressView() }
     }
@@ -172,7 +176,10 @@ struct CustomTransferTemplateEditor: View {
         GeometryReader { area in
             VStack(spacing: 0) {
                 if area.size.height > 310 {
-                    PhoneLetterPreview(template: template, month: monthName, builtIn: bookID != nil)
+                    Group {
+                        if isRefund { liveDocument }
+                        else { PhoneLetterPreview(template: template, month: monthName, builtIn: bookID != nil) }
+                    }
                         .frame(height: min(320, area.size.height * 0.37))
                         .overlay(alignment: .topLeading) {
                             Button(action: expandPreview) {
@@ -190,7 +197,7 @@ struct CustomTransferTemplateEditor: View {
             }
             .background(Color(uiColor: .systemGroupedBackground))
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if part == .body && !isRefund { editingBar }
+                if part == .body { editingBar }
                 else if area.size.height <= 310 {
                     Button(tr("معاينة", "Preview"), systemImage: "doc.text.magnifyingglass", action: expandPreview)
                         .buttonStyle(.glass)
@@ -280,10 +287,14 @@ struct CustomTransferTemplateEditor: View {
 
     @ViewBuilder private var bodyFields: some View {
         Section(tr("المتن", "Body")) {
-            if isPhone && !isRefund {
+            if isRefund {
+                Text(tr("احتفظ بكل حقل بين الأقواس مرة واحدة. تُملأ الحقول تلقائياً من الدفعة.", "Keep each placeholder once. Values come from this batch."))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if isPhone || isRefund {
                 LetterBodyField(text: $template.body, handle: bodyHandle).frame(height: 146)
             } else {
-                TextEditor(text: $template.body).frame(minHeight: 112).disabled(isRefund)
+                TextEditor(text: $template.body).frame(minHeight: 112)
                     .accessibilityLabel(tr("المتن", "Body"))
             }
             if isPhone && template.bodyKashida == nil && template.bodyAlignment == .justified {
@@ -354,6 +365,17 @@ struct CustomTransferTemplateEditor: View {
             Text(tr("تاريخ توقيع اللجنة", "Committee signature date")).font(.subheadline.weight(.semibold))
             TextField(tr("تاريخ توقيع اللجنة", "Committee signature date"), text: Binding(get: { template.committeeDate ?? "" }, set: { template.committeeDate = $0.isEmpty ? nil : $0 }), prompt: Text(tr("تلقائي حسب شهر الإصدار", "Automatic from issue month")))
             Text(tr("اكتب يوم/شهر/سنة، أو شهر/سنة ليبقى اليوم فارغاً. اتركه فارغاً للشهر الحالي بتوقيت بغداد.", "Enter day/month/year or month/year with a blank day. Leave empty for the current month in Baghdad.")).font(.footnote).foregroundStyle(.secondary)
+            if isRefund {
+                if let group = refundCommittee, [group.first, group.second, group.third].contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+                    Button(tr("استرجاع تواقيع اللجنة من قالب الدفعة", "Restore committee from batch template")) {
+                        template.firstSigner = group.first
+                        template.secondSigner = group.second
+                        template.thirdSigner = group.third
+                    }
+                } else {
+                    Text(tr("لا توجد تواقيع محفوظة في قالب الدفعة. أدخل أسماء اللجنة أدناه.", "No signatures in the batch template. Enter the names below.")).font(.footnote).foregroundStyle(.secondary)
+                }
+            }
             Text(tr("العضو الأول", "First member")).font(.headline)
             TextField(tr("العنوان الوظيفي\nالاسم\nالمنصب", "Job title\nName\nPosition"), text: $template.firstSigner, axis: .vertical).lineLimit(3...5)
             Text(tr("العضو الثاني", "Second member")).font(.headline)

@@ -28,6 +28,13 @@ public static class GroupLetterSettingsReader
     }
     public static GroupLetterSettings Read(BackupSnapshot snapshot, string id)
     {
+        var saved=ReadStored(snapshot,id);
+        var header=LetterTemplate.CompleteHeading(saved.Header);
+        return header==saved.Header ? saved : saved with{
+            Header=header,Template=saved.Template is {} t ? t with{Header=header} : null};
+    }
+    static GroupLetterSettings ReadStored(BackupSnapshot snapshot, string id)
+    {
         if (id is not ("rafidain_group" or "other_banks_group" or "food_company" or "food_tax" or "tax_social" or "contracts" or "cash_salary" or "ramadi" or "housing" or "water" or "rafidain_anbar" or "treasury_schools" or "treasury_guarantee")) throw new InvalidDataException("نوع الكتاب غير صالح.");
         if (!snapshot.SettingsPlists.TryGetValue("transferLetterCustomizations", out var plist)) return new("", "", "", "", "", "", null, null, 0, null);
         try

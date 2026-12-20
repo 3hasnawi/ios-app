@@ -729,13 +729,14 @@ public partial class MainWindow : Window
             }finally{TransferRail.MaxWidth=previousMax;UpdateLayout();}
             return toolbar;
         }
-        static void CheckNativePreview(ReportWindow preview,bool expectExcel,bool? editEnabled=null,bool expectNoteEditor=false){
+        static void CheckNativePreview(ReportWindow preview,bool expectExcel,bool? editEnabled=null,bool expectNoteEditor=false,bool expectTemplate=false){
             CheckFrame(preview);
             var root=(FrameworkElement)preview.Content;
             var viewer=Controls<Microsoft.Web.WebView2.Wpf.WebView2>(root).Single();
             var uri=new Uri(viewer.CoreWebView2.Source);
             var buttons=Controls<Button>(root).ToArray();
             var expectedActions=new Dictionary<string,bool>();
+            if(expectTemplate)expectedActions.Add("تعديل القالب",true);
             if(expectExcel)expectedActions.Add("حفظ Excel",true);
             if(editEnabled.HasValue)expectedActions.Add("تعديل الكشف",editEnabled.Value);
             if(expectNoteEditor)expectedActions.Add("تعديل الملاحظات",true);
@@ -745,7 +746,7 @@ public partial class MainWindow : Window
                     !buttons.Any(button=>AutomationProperties.GetName(button)==action.Key && button.IsEnabled==action.Value)))
                 throw new InvalidDataException("أوامر معاينة الكشف لا تطابق نوع المستند.");
         }
-        async Task CheckPreview(string caption="معاينة الكشف",bool expectExcel=false,Action? open=null,Action<ReportWindow>? capture=null,bool? editEnabled=null,bool expectNoteEditor=false,string? printFile=null){
+        async Task CheckPreview(string caption="معاينة الكشف",bool expectExcel=false,Action? open=null,Action<ReportWindow>? capture=null,bool? editEnabled=null,bool expectNoteEditor=false,string? printFile=null,bool expectTemplate=false){
             var finished=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var probe=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(100)};
             probe.Tick+=async (_,_)=>{
@@ -756,7 +757,7 @@ public partial class MainWindow : Window
                     if(!await preview.Ready.WaitAsync(TimeSpan.FromSeconds(40)))
                         throw new InvalidDataException("أُغلقت نافذة المعاينة قبل تحميل الملف.");
                     await Dispatcher.InvokeAsync(()=>preview.Activate(),DispatcherPriority.ApplicationIdle);
-                    CheckNativePreview(preview,expectExcel,editEnabled,expectNoteEditor);
+                    CheckNativePreview(preview,expectExcel,editEnabled,expectNoteEditor,expectTemplate);
                     capture?.Invoke(preview);
                     if(printFile!=null)await preview.PrintPdf(Path.Combine(directory,printFile));
                     if(preview.Owner?.Owner!=null){
@@ -1201,7 +1202,12 @@ public partial class MainWindow : Window
                     letters.Length!=banks.GroupBy(g=>g.Code=="RAFB").Count() || roster.Items.Count!=saved.People.Count ||
                     commands.Count(n=>n.StartsWith("تصدير CSV"))!=banks.Count)
                     throw new InvalidDataException("ملفات الدفعة أو جدول المنتسبين لا يطابقان الدفعة المحفوظة.");
-                foreach(var letter in letters)await CheckPreview(letter);
+                foreach(var letter in letters){
+                    var button=FindAction(CanvasArea,letter);
+                    if(button.Content is not string caption || !caption.StartsWith("كتاب ") || caption.Contains("معاينة"))
+                        throw new InvalidDataException("يجب أن يظهر اسم الكتاب فقط.");
+                    await CheckPreview(letter,expectTemplate:true);
+                }
 
             }else if(name==FundingName){
                 await CheckPreview(expectExcel:true,open:()=>Activate(FundingName),capture:w=>CaptureWindow((FrameworkElement)w.Content,file));

@@ -45,7 +45,7 @@ internal sealed class LetterWindow:ActionWindow
     internal bool DocumentVisible {get;private set;}
     public A.LetterTemplate? Result {get;private set;}
 
-    public LetterWindow(A.LetterTemplate template,string kind,A.BackupSnapshot snapshot,bool accountEnabled,Action<A.LetterTemplate> validate,Func<A.LetterTemplate,byte[]> preview,string month=""){
+    public LetterWindow(A.LetterTemplate template,string kind,A.BackupSnapshot snapshot,bool accountEnabled,Action<A.LetterTemplate> validate,Func<A.LetterTemplate,byte[]> preview,string month="",A.GroupLetterSettings? committee=null){
         PreviewPalette.Attach(this,viewer);
         error.SetResourceReference(TextBlock.ForegroundProperty,"SystemFillColorCriticalBrush");
         render=preview;initial=template;sizes=new(template.FontSizes??[]);Title="قالب الكتاب";Width=Math.Min(1240,SystemParameters.WorkArea.Width);Height=Math.Min(860,SystemParameters.WorkArea.Height);MinHeight=450;MinWidth=Math.Min(740,SystemParameters.WorkArea.Width);WindowStartupLocation=WindowStartupLocation.CenterOwner;FlowDirection=FlowDirection.RightToLeft;
@@ -166,7 +166,8 @@ internal sealed class LetterWindow:ActionWindow
         options.Add("spacing",spacing);
         KashidaChoices(template.BodyKashida);
         page=pages[1];
-        var body=Field("body","المتن",template.Body,true,refund);
+        if(refund)Label("احتفظ بكل حقل بين الأقواس مرة واحدة. تُملأ الحقول تلقائياً من الدفعة.");
+        var body=Field("body","المتن",template.Body,true);
         body.MinLines=7;body.MaxLines=12;body.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;
         if(!body.IsReadOnly){
             body.PreviewKeyDown+=(_,e)=>{
@@ -192,6 +193,17 @@ internal sealed class LetterWindow:ActionWindow
         page=pages[3];
         Field("committeeDate","تاريخ توقيع اللجنة",template.CommitteeDate??"").FlowDirection=FlowDirection.LeftToRight;
         Label("اترك تاريخ اللجنة فارغاً لاستخدام شهر الإصدار بتوقيت بغداد.");
+        if(refund && committee!=null){
+            if(new[]{committee.First,committee.Second,committee.Third}.Any(v=>!string.IsNullOrWhiteSpace(v))){
+                var restore=new Button{Content="استرجاع تواقيع اللجنة من قالب الدفعة",HorizontalAlignment=HorizontalAlignment.Left};
+                restore.Click+=(_,_)=>{
+                    fields["first"].Text=committee.First;
+                    fields["second"].Text=committee.Second;
+                    fields["third"].Text=committee.Third;
+                };
+                page.Children.Add(restore);
+            }else Label("لا توجد تواقيع محفوظة في قالب الدفعة. أدخل أسماء اللجنة أدناه.");
+        }
         Field("first","التوقيع الأول",template.FirstSigner,true);Field("second","التوقيع الثاني",template.SecondSigner,true);Field("third","التوقيع الثالث",template.ThirdSigner,true);
         Label("لكل عضو اكتب العنوان الوظيفي والاسم والمنصب في ثلاثة أسطر.");
         SignatureArrows();

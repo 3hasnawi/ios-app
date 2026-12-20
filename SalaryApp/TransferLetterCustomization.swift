@@ -72,14 +72,14 @@ nonisolated struct TransferLetterCustomizationStore: Codable, Equatable, Sendabl
     }
 
     func customHeading(_ draft: CustomTransferTemplate, newLetter: Bool = false) -> CustomTransferTemplate {
-        let legacy = "جمهورية العراق\nوزارة الداخلية\nقيادة شرطة محافظة الأنبار\nقسم الحسابات"
+        let legacy = CustomTransferTemplate.legacyHeading
         let header = draft.header.replacingOccurrences(of: "\r\n", with: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         guard newLetter || header == legacy else { return draft }
         let group = effective(for: "other_banks_group")
         let text = group.letterTemplate?.header ?? group.header ?? ""
         var result = draft
         result.header = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? "جمهورية العراق\nوزارة الــداخليــة\nوكالة الــوزارة لشؤون الشرطــــة\nقــيادة شرطــة محافظــــة الانبار\nقسم الحسابات" : text
+            ? CustomTransferTemplate.standardHeading : text
         if let size = group.letterTemplate?.fontSizes?["header"], result.fontSizes?["header"] == nil {
             var sizes = result.fontSizes ?? [:]
             sizes["header"] = size
@@ -90,6 +90,8 @@ nonisolated struct TransferLetterCustomizationStore: Codable, Equatable, Sendabl
 
     func effective(for id: String) -> TransferLetterCustomization {
         var result = (individual[id] ?? TransferLetterCustomization()).applying(over: common)
+        if let header = result.header { result.header = CustomTransferTemplate.completeHeading(header) }
+        if let header = result.letterTemplate?.header { result.letterTemplate?.header = CustomTransferTemplate.completeHeading(header) }
         // العدد ومرجع عقد الإطعام موحّدان لجميع الكتب.
         result.fixedNumber = common.fixedNumber
         result.foodContractReference = common.foodContractReference

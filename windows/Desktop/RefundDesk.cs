@@ -50,18 +50,22 @@ public partial class MainWindow
             var batch=original;
             foreach(var raf in original.Groups().Select(g=>g.Code=="RAFB").Distinct())
                 batch=batch.WithLetter(raf,styles.GetValueOrDefault(raf)??RefundStyle(original,raf,source));
-            _=Working(()=>store.SaveRefund(batch,revision),"حُفظت الدفعة بتاريخها.",()=>{
-                var latest=store.Snapshot();
-                RefundFiles(latest,month,store.Refunds().Single(b=>b.ArchiveId!="draft" && b.Id==id));
-            });
+            A.BackupSnapshot? latest=null;
+            RefundBatch[] history=[];
+            _=Working(()=>{
+                store.SaveRefund(batch,revision);
+                latest=store.Snapshot();
+                history=store.Refunds().Where(b=>b.ArchiveId!="draft").ToArray();
+            },"حُفظت الدفعة بتاريخها.",()=>RefundFiles(latest!,month,history.Single(b=>b.Id==id),history));
         }
         void EditTemplate(bool raf){
             var batch=Model();
             var banks=batch.Groups().Where(g=>(g.Code=="RAFB")==raf).ToList();
             if(banks.Count==0)throw new InvalidDataException("لا يوجد منتسب لهذا الكتاب في الدفعة.");
             var style=styles.GetValueOrDefault(raf)??RefundStyle(batch,raf,source);
-            var t=A.LetterTemplate.From(style,"إعادة المبالغ","يُحتسب متن إعادة المبالغ من بيانات الدفعة.") with{Number="١‏/٢٢/ح/",Subject="تحويل مبلغ",Attachments="١. قرص CD"};
-            var changed=EditLetter(t,"refund",source,month,render:x=>batch.Letter(banks,x.Style(),DocumentFonts()));
+            var committee=RefundCommittee(source,raf);
+            var t=RefundBatch.RefundEditor(styles.ContainsKey(raf)?style:batch.ForRefundEdit(raf,style,committee));
+            var changed=EditLetter(t,"refund",source,month,committee:committee,render:x=>{RefundBatch.ValidateRefundTemplate(x);return batch.Letter(banks,x.Style(),DocumentFonts());});
             if(changed!=null)styles[raf]=changed.Style();
         }
         var add=ButtonFor("إضافة",()=>Guard(()=>{

@@ -67,7 +67,7 @@ with tempfile.TemporaryDirectory() as tmp:
     treasury.write_text("import Foundation\n" +
         section("TransferLetterFigures.swift", "nonisolated struct TransferLetterFigures:", "    var effectiveContractNominalShare") + "}\n" +
         section("TransferWordTables.swift", "nonisolated enum TransferWordTables", "    static func contracts(") + "}\n")
-    subprocess.run(["swiftc", "-o", str(work / "test"), *mac, *files, str(treasury), str(app / "TransferLetterBody.swift"),
+    subprocess.run(["swiftc", "-o", str(work / "test"), *mac, *files, str(treasury), str(app / "TransferLetterBody.swift"), str(app / "TransferLetterCustomization.swift"),
                     str(tests / "main.swift")], check=True)
     subprocess.run([str(work / "test")], cwd=root, check=True)
     model = section("Models.swift", "@Model\nfinal class Employee", "    var items: [String: Double]")

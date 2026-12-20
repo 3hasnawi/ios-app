@@ -19,6 +19,39 @@ let banks = Dictionary(uniqueKeysWithValues: ["RAFB","RSHD","OTHR"].map { ($0, R
 func plan(_ rows: [EmployeeRefund.Entry], _ directory: [String: RefundBank] = banks) throws -> EmployeeRefund.Batch {
     try EmployeeRefund.plan(entries: rows, banks: directory, payer: "جهة اختبار", account: payer, source: "مصدر تجريبي")
 }
+// Exercise every built-in template through the same archive and substitution used by the editor.
+let bookIDs = ["rafidain_group","other_banks_group","food_company","food_tax","tax_social","cash_salary","contracts",
+               "ramadi","housing","water","rafidain_anbar","treasury_guarantee","treasury_schools"]
+var catalog = TransferLetterCustomizationStore()
+for id in bookIDs {
+    var template = RefundLetterSettings().editorTemplate
+    template.title = id
+    template.firstSigner = "اسم تجريبي"
+    template.body = "يرجى الاطلاع\u{2028}" + TransferLetterBody.template(for: id)!
+    catalog.individual[id] = TransferLetterCustomization(letterTemplate: template)
+}
+let reloaded = try JSONDecoder().decode(TransferLetterCustomizationStore.self, from: JSONEncoder().encode(catalog))
+try reloaded.validateUnifiedTemplates()
+for id in bookIDs {
+    let original = catalog.individual[id]!.letterTemplate!
+    let savedForm = reloaded.effective(for: id).letterTemplate!
+    precondition(savedForm == original)
+    let values = Dictionary(uniqueKeysWithValues: TransferLetterBody.fieldNames(for: id).map { ($0, "تجربة") })
+    let text = try TransferLetterBody.render(id: id, custom: savedForm.body, values: values)
+    precondition(text.hasPrefix("يرجى الاطلاع\u{2028}") && !text.contains("{{"))
+}
+print("PASS all built-in letter templates saved, reloaded and rendered with manual breaks")
+var headings = TransferLetterCustomizationStore()
+var legacyForm = CustomTransferTemplate()
+legacyForm.header = CustomTransferTemplate.legacyHeading
+for id in ["rafidain_group", "other_banks_group"] {
+    headings.individual[id] = TransferLetterCustomization(letterTemplate: legacyForm)
+    precondition(headings.effective(for: id).letterTemplate?.header == CustomTransferTemplate.standardHeading)
+}
+precondition(headings.customHeading(legacyForm).header == CustomTransferTemplate.standardHeading)
+legacyForm.header = "ترويسة مخصصة"
+precondition(headings.customHeading(legacyForm).header == legacyForm.header)
+print("PASS group and custom headings")
 let batch = try plan(entries)
 precondition(batch.total == 17000 && batch.groups.count == 3)
 let other = batch.groups.filter { !$0.isRafidain }
@@ -27,6 +60,19 @@ guard case .table(let table) = blocks[5] else { fatalError() }
 precondition(table.headers == ["ت","اسم المصرف","المبلغ","عدد المنتسبين","Receiver BIC"])
 precondition(table.rows.map({ $0.map(ArabicText.latinDigits) }) == [["1","OTHR","2,500","1","OTHRIQ00003"], ["2","RSHD","4,500","2","RSHDIQ00002"], ["","المجموع","7,000","3",""]])
 guard case .paragraph(let otherBody) = blocks[4] else { fatalError() }
+var editedRefund = RefundLetterSettings()
+var editedForm = editedRefund.editorTemplate
+editedForm.body = "للتجربة\u{2028}" + editedForm.body
+try editedRefund.applyEditor(editedForm)
+let decodedRefund = try JSONDecoder().decode(RefundLetterSettings.self, from: JSONEncoder().encode(editedRefund))
+let changedLetter = try EmployeeRefundExport.letter(other, batch: batch, letters: decodedRefund, date: " / ١١ / ٢٠٢٦")
+guard case .paragraph(let changedBody) = changedLetter[4] else { fatalError() }
+precondition(changedBody.text == "للتجربة\u{2028}" + otherBody.text)
+for bad in ["{{المبلغ}}", "{{الوجهة}}", "{{العدد}}", "{{الحساب}}", "{{كتابة}}", "{{المصدر}}"] {
+    var invalid = editedForm
+    invalid.body = invalid.body.replacingOccurrences(of: bad, with: "")
+    precondition((try? editedRefund.applyEditor(invalid)) == nil)
+}
 let otherWords = try ArabicAmountWords.dinars(7000)
 precondition(otherBody.text.contains(otherWords) && otherBody.text.contains("عددهم (٣)") && otherBody.text.contains("مصدر تجريبي"))
 precondition(otherBody.text.contains("إلى حسابات المصارف المبينة في الجدول أدناه"))
@@ -143,6 +189,8 @@ signers.third = "العضو الثالث"
 // قد تحمل الدفعة المؤرشفة فقرة نسخ مختلفة في كل كتاب، أو في القالب الموروث.
 func legacySettings(_ footer: String, number: String) throws -> RefundLetterSettings {
     var settings = signers
+    settings.header = "جمهورية العراق\nوزارة الداخلية\nقيادة شرطة محافظة الأنبار\nقسم الحسابات"
+    precondition(settings.editorTemplate.header == CustomTransferTemplate.standardHeading)
     var template = CustomTransferTemplate()
     template.number = "٩٩"
     template.footer = "وجهة أخرى من قالب التحويلات"
@@ -234,6 +282,8 @@ for bankCount in [1, 4] {
             for entry in sample { precondition(text.contains(entry.person.iban)) }
             continue
         }
+        let plain = text.precomposedStringWithCompatibilityMapping.replacingOccurrences(of: "ـ", with: "").filter { !$0.isWhitespace }
+        precondition(plain.contains("وكالة") || plain.contains("ةلاكو"), "Missing agency line "+String(plain.prefix(220)))
         precondition(text.contains("2026") && !text.contains("27"))
         if url.lastPathComponent.contains("الرشيد") {
             for (index, code) in selectedCodes.enumerated() {
