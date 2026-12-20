@@ -78,7 +78,10 @@ struct FinanceCall:Sendable {
         defer {withExtendedLifetime(copy){}}
         let root=copy.root
         func file(_ name:String)->URL {root.appendingPathComponent(name)}
-        if let revision {try store.export(revision,to:file("base.zip"))}
+        let settings=command.op=="bankSettingsSave"
+        let incremental=(command.op=="refundTemplateSave" || settings) && revision?.bookDigest != nil
+        if let revision,incremental {try store.bookCopy(revision,to:file("base.zip"))}
+        else if let revision {try store.export(revision,to:file("base.zip"))}
         else if page=="audit",command.op=="auditReport",let demo=Bundle.main.url(forResource:"valid",withExtension:"zip"){
             try FileManager.default.copyItem(at:demo,to:file("base.zip"))
         }
@@ -90,7 +93,18 @@ struct FinanceCall:Sendable {
         }
         body["operation"]="finance";body["month"]=month;body["page"]=page
         body["op"]=command.op;body["id"]=command.id;body["key"]=command.key
+        if incremental {body["bookDigest"]=revision?.bookDigest}
         try JSONEncoder().encode(body).write(to:file("request.json"))
+        if incremental,let revision {
+            var result:FinancePage?
+            let session=try store.editBook(copy.url,name:settings ? "إعدادات كشف البنك":"قالب كتاب الإعادة",revision:revision,page:settings ? .bank:.refunds){
+                let page=try JSONDecoder().decode(FinancePage.self,from:MonthEngine.execute(root))
+                guard page.changed else{throw StoreProblem.damaged}
+                result=page
+            }
+            guard let result else{throw StoreProblem.damaged}
+            return Reply(page:result,session:session)
+        }
         let result=try JSONDecoder().decode(FinancePage.self,from:MonthEngine.execute(root))
         try Task.checkCancellation()
         if result.changed{
@@ -106,7 +120,7 @@ struct FinanceCall:Sendable {
         case "book":return command.key.isEmpty || command.key=="pdf"
         case "accounts","account","payer","csv","zero","zeroEdit","refunds","refundOpen","refundFind","differences",
              "refundProfile","refundEdit","refundPerson","refundMeta","refundNew","transfers","deferred","choose",
-             "bank","bankOpen","trust","trustPerson","leave","tax","audit","trustSelected","trustMonths","trustReport",
+             "bank","bankSettings","bankOpen","trust","trustPerson","leave","tax","audit","trustSelected","trustMonths","trustReport",
              "trustPersonReport","trustMonthly","trustPreview","trustBooks","taxReport","auditReport","bankReport",
              "zeroReport","csvReport","refundList","refundLetter","original":return true
         default:return false

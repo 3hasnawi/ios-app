@@ -35,6 +35,25 @@ static class LetterBreakChecks
             string Text(PdfDocument pdf)=>string.Concat(pdf.GetPages().SelectMany(p=>p.Letters).Select(l=>l.Value));
             check(Text(output).Contains('ـ') && Text(preview)==Text(output),"letter preview after restore "+id);
         }
+        var payer=A.TransferPreparation.Payer(snapshot);
+        var committee=new A.GroupLetterSettingsReader.Committee("الأول","الثاني","الثالث");
+        restored.SaveBankStatementSettings(snapshot,month,null,payer.Name,payer.Iban,committee);
+        snapshot=restored.Snapshot();
+        foreach(var id in ids.Where(id=>id!="custom")){
+            var style=A.GroupLetterSettingsReader.Read(snapshot,id);
+            check(style.First==committee.First && style.Second==committee.Second && style.Third==committee.Third &&
+                style.Template?.FirstSigner==committee.First,"bank committee "+id);
+        }
+        var manual=drafts["rafidain_group"] with{FirstSigner="يدوي"};
+        snapshot=restored.SaveLetterTemplate(snapshot,"rafidain_group",manual);
+        var changed=committee with{First="الجديد"};
+        restored.SaveBankStatementSettings(snapshot,month,null,payer.Name,payer.Iban,changed);
+        snapshot=restored.Snapshot();
+        check(A.GroupLetterSettingsReader.Read(snapshot,"rafidain_group").First=="يدوي" &&
+            A.GroupLetterSettingsReader.Read(snapshot,"other_banks_group").First=="الجديد" &&
+            A.GroupLetterSettingsReader.BankCommittee(snapshot)==changed &&
+            AnbarPayroll.Store.LetterLibrary(snapshot).Single(t=>t.Id==drafts["custom"].Id).FirstSigner=="اسم تجريبي",
+            "bank committee, independent manual override and unchanged custom book");
     }
 
     public static void Run(A.LetterFonts fonts, Action<bool,string> check)

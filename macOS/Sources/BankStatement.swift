@@ -14,9 +14,12 @@ struct BankScreen:Decodable,Sendable {
     let rows,movements,suggestions:[Row]
     let openPeriods:Int
     let contract:ContractBank?
+    var settings:FinancePage?=nil
+    var revisionID:UUID?=nil
     static func read(_ month:String,_ revision:LocalRevision?,store:PayrollStore = .standard,kind:String="bankScreen")throws->Self{
         try ReportSession.shared.request(["operation":"report","kind":kind,"month":month],revision:revision,store:store){bytes,_ in
-            let value=try JSONDecoder().decode(Self.self,from:bytes)
+            var value=try JSONDecoder().decode(Self.self,from:bytes)
+            value.revisionID=revision?.id
             guard value.month==month else{throw StoreProblem.damaged}
             return value
         }
@@ -90,7 +93,7 @@ struct BankStatement:View {
     private var periods:BankPeriods?{cached.periods}
     @LocalState private var error=""
     @LocalState private var retry=0
-    private var current:BankScreen?{statement?.month==month ? statement:nil}
+    private var current:BankScreen?{statement?.month==month && statement?.revisionID==revision?.id ? statement:nil}
     private var phase:String{tab == .statement ? "bankMonthly":scope.group==nil ? "bankPeriods":"bankMovements"}
     private var tabs:some View{
         DeskTabs("كشف البنك", selection: $tab, options: Tab.allCases.map { ($0, $0.rawValue) }).frame(width:285)
@@ -136,11 +139,12 @@ struct BankStatement:View {
                 ProgressView("جارٍ تحميل الكشف…").frame(maxWidth:.infinity,maxHeight:.infinity)
             }
         }.padding(.horizontal,16).padding(.vertical,10)
-        .task(id:phase+month+String(retry)){await load()}
+        .task(id:phase+month+String(retry)+(revision?.id.uuidString ?? "")){await load()}
         .sheet(item:$editor,onDismiss:{
             if let latest{self.latest=nil;saved(latest,month,.bank)}
         }){item in
-            FinanceDesk(section:.bank,month:item.month,original:revision,latest:$latest,initialCommand:item.command)
+            FinanceDesk(section:.bank,month:item.month,original:revision,latest:$latest,initialCommand:item.command,
+                        initialPage:item.command.op=="bankSettings" && item.month==month ? current?.settings:nil)
                 .environment(\.layoutDirection,.rightToLeft).environment(\.locale,Locale(identifier:"ar_IQ"))
         }
     }

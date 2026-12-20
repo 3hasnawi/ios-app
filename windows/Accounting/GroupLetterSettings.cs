@@ -21,6 +21,18 @@ public sealed record LetterDates(string Outgoing,string Committee)
 }
 public static class GroupLetterSettingsReader
 {
+    public sealed record Committee(string First,string Second,string Third){
+        public GroupLetterSettings Apply(GroupLetterSettings style)=>style with{
+            First=First,Second=Second,Third=Third,
+            Template=style.Template is {} t?t with{FirstSigner=First,SecondSigner=Second,ThirdSigner=Third}:null};
+    }
+    public static Committee? BankCommittee(BackupSnapshot snapshot){
+        if(!snapshot.SettingsPlists.TryGetValue("transferLetterCustomizations",out var plist))return null;
+        if(AccountingPlist.Parse(plist) is not NSData data || data.Bytes.Length==0)return null;
+        using var doc=JsonDocument.Parse(data.Bytes);
+        return doc.RootElement.TryGetProperty("bankCommittee",out var names)
+            ? names.Deserialize<Committee>(LetterTemplate.Json):null;
+    }
     public static GroupLetterSettings Read(BackupSnapshot snapshot, TransferGroup group)
     {
         var id = group switch { TransferGroup.Rafidain => "rafidain_group", TransferGroup.OtherBanks => "other_banks_group", _ => throw new InvalidDataException("المجموعة غير صالحة للكتاب.") };
@@ -44,6 +56,11 @@ public static class GroupLetterSettingsReader
             using var doc = JsonDocument.Parse(data.Bytes); var root = doc.RootElement;
             var common = root.GetProperty("common");
             JsonElement? item = root.TryGetProperty("individual", out var all) && all.TryGetProperty(id, out var found) ? found : null;
+            GroupLetterSettings WithDefaults(GroupLetterSettings style){
+                if(item is {} custom && custom.TryGetProperty("manualCommittee",out var manual) && manual.ValueKind==JsonValueKind.True)return style;
+                return root.TryGetProperty("bankCommittee",out var names) && names.Deserialize<Committee>(LetterTemplate.Json) is {} committee
+                    ? committee.Apply(style):style;
+            }
             string? Value(JsonElement element, string key) => element.TryGetProperty(key, out var v) && v.ValueKind != JsonValueKind.Null ? v.GetString() : null;
             string? Effective(string key) => (item is { } x ? Value(x, key) : null) ?? Value(common, key);
             int? offset = item is { } o && o.TryGetProperty("signatureOffset", out var ov) && ov.ValueKind != JsonValueKind.Null ? ov.GetInt32() : common.TryGetProperty("signatureOffset", out var cv) && cv.ValueKind != JsonValueKind.Null ? cv.GetInt32() : null;
@@ -58,9 +75,9 @@ public static class GroupLetterSettingsReader
             if(item is {} specific&&specific.TryGetProperty("letterTemplate",out template)&&template.ValueKind==JsonValueKind.Object||
                 common.TryGetProperty("letterTemplate",out template)&&template.ValueKind==JsonValueKind.Object){
                 var formatted=new GroupLetterSettings(Value(template,"header")??"",Value(template,"number")??"",Value(template,"firstSigner")??"",Value(template,"secondSigner")??"",Value(template,"thirdSigner")??"",Value(template,"footer")??"",Effective("bodyMonth"),parsed,template.TryGetProperty("signatureVerticalOffset",out var pos)&&pos.ValueKind==JsonValueKind.Number?pos.GetInt32():0,Value(template,"body"),Value(common,"foodContractReference"));
-                return formatted with { Template = template.Deserialize<LetterTemplate>(LetterTemplate.Json) };
+                return WithDefaults(formatted with { Template = template.Deserialize<LetterTemplate>(LetterTemplate.Json) });
             }
-            return new(Effective("header") ?? "", Value(common, "fixedNumber") ?? "", Effective("committeeFirst") ?? "", Effective("committeeSecond") ?? "", Effective("committeeThird") ?? "", Effective("footer") ?? "", Effective("bodyMonth"), parsed, offset ?? 0, Effective("bodyTemplate"), Value(common, "foodContractReference"));
+            return WithDefaults(new(Effective("header") ?? "", Value(common, "fixedNumber") ?? "", Effective("committeeFirst") ?? "", Effective("committeeSecond") ?? "", Effective("committeeThird") ?? "", Effective("footer") ?? "", Effective("bodyMonth"), parsed, offset ?? 0, Effective("bodyTemplate"), Value(common, "foodContractReference")));
         }
         catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException or KeyNotFoundException or FormatException)
         { throw new InvalidDataException("تعذّر قراءة تخصيصات الكتب من النسخة.", ex); }

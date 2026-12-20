@@ -37,6 +37,7 @@ struct FinanceDesk:View {
     let section:Desk,month:String,original:LocalRevision?
     @Binding var latest:LocalSession?
     var initialCommand:FinanceCommand?=nil
+    var initialPage:FinancePage?=nil
     var refundMonths:[String]=[]
     @LocalState private var refundTab=0
     @LocalState private var refundPeriod=""
@@ -86,6 +87,10 @@ struct FinanceDesk:View {
         values=Dictionary(uniqueKeysWithValues:page.fields.map{($0.key,$0.value)})
     }
     private func select(_ command:FinanceCommand,detail:String=""){
+        if command.op=="bankSettingsSave",let screen,screen.fields.allSatisfy({values[$0.key]==$0.value}){
+            if initialCommand?.op=="bankSettings"{dismiss()}else{start(home)}
+            return
+        }
         if command.op=="trustPerson" {trustPerson=TrustRoute(command:command);return}
         if ["write","delete","repeat"].contains(command.mode) || (command.op=="csvExport" && screen?.warnings.isEmpty==false) {
             pending=command
@@ -383,7 +388,10 @@ struct FinanceDesk:View {
             ProgressView().controlSize(.small).padding(12).background(.regularMaterial,in:Circle())
         }}
         .disabled(busy).interactiveDismissDisabled(busy)
-        .onAppear{if screen==nil{start(initialCommand ?? home)}}
+        .onAppear{
+            guard screen==nil else{return}
+            if let initialPage {show(initialPage)} else {start(initialCommand ?? home)}
+        }
         .sheet(item:$trustPerson,onDismiss:{
             if let session=personSession{
                 personSession=nil

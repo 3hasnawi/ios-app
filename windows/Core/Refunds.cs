@@ -239,12 +239,13 @@ public sealed partial class Store
             }));
     }
     // Preserve original timestamps, payroll identities and all other batch fields.
-    public string SaveRefundTemplate(RefundBatch batch,string? revision,bool raf,A.LetterTemplate template){
+    public (string Revision,RefundBatch Batch) SaveRefundTemplate(RefundBatch batch,string? revision,bool raf,A.LetterTemplate template){
         if(batch.Original==null || batch.ArchiveId is null or "draft")throw new InvalidDataException("افتح دفعة محفوظة.");
         RefundBatch.ValidateRefundTemplate(template);
         var updated=batch.WithLetter(raf,template.Style());
-        return WriteRefunds(revision,new Dictionary<string,byte[]?>{
-            [batch.ArchiveId]=JsonSerializer.SerializeToUtf8Bytes(updated.Original,IosJson)});
+        var bytes=JsonSerializer.SerializeToUtf8Bytes(updated.Original,IosJson);
+        var saved=WriteRefunds(revision,new Dictionary<string,byte[]?>{[batch.ArchiveId]=bytes});
+        return (saved,updated with{ArchiveDigest=Convert.ToHexStringLower(SHA256.HashData(bytes))});
     }
     public string SaveRefund(RefundBatch batch,string? revision,bool remove=false,bool asDraft=false){
         if(asDraft && batch.ArchiveId!="draft")throw new InvalidDataException("اختر مسودة إعادة المبالغ.");

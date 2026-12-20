@@ -82,7 +82,7 @@ struct LetterSelection:Identifiable,Sendable {
     var refundCommittee:[String]?=nil
 }
 final class LetterSession:Sendable {
-    struct Opened:Decodable {let template:LetterDraft;let accountEnabled:Bool}
+    struct Opened:Decodable {let template:LetterDraft;let accountEnabled:Bool;let committee:[String]?}
     struct Request:Encodable {
         var operation="letters"
         let month,action,kind:String
@@ -133,7 +133,7 @@ final class LetterSession:Sendable {
     func list()throws->LetterLibrary { try JSONDecoder().decode(LetterLibrary.self,from:call("list")) }
     func open(_ kind:String)throws->LetterSelection {
         let opened=try JSONDecoder().decode(Opened.self,from:call("open",kind:kind))
-        return LetterSelection(draft:opened.template,kind:kind,accountEnabled:opened.accountEnabled)
+        return LetterSelection(draft:opened.template,kind:kind,accountEnabled:opened.accountEnabled,refundCommittee:opened.committee)
     }
     private func refundCall(_ draft:LetterDraft,save:Bool)throws->FinanceCall.Reply {
         guard let refund else {throw StoreProblem.damaged}

@@ -80,15 +80,27 @@ public sealed partial class Store
         if(!A.TransferPreparation.ValidIban(normal))throw new InvalidDataException("راجع آيبان الجهة الدافعة.");
         return Plist(new NSString(normal));
     }
-    public void SaveBankStatementSettings(A.BackupSnapshot source,string month,A.BankManualAmounts? amounts,string payer,string iban){
+    public void SaveBankStatementSettings(A.BackupSnapshot source,string month,A.BankManualAmounts? amounts,string payer,string iban,A.GroupLetterSettingsReader.Committee? committee=null){
         var changes=new Dictionary<string,byte[]>();
+        if(committee!=null){
+            var names=new[]{committee.First,committee.Second,committee.Third};
+            if(names.Any(n=>n.Length>500 || n.Contains('\0')))throw new InvalidDataException("راجع طول ونص التواقيع.");
+            var next=names.All(string.IsNullOrWhiteSpace)?null:committee;
+            if(next!=A.GroupLetterSettingsReader.BankCommittee(source)){
+                var root=LetterData(source,BuiltinKey);
+                root["common"]??=new JsonObject();
+                if(next==null)root.Remove("bankCommittee");
+                else root["bankCommittee"]=JsonSerializer.SerializeToNode(next,A.LetterTemplate.Json);
+                changes[BuiltinKey]=Plist(new NSData(JsonSerializer.SerializeToUtf8Bytes(root)));
+            }
+        }
         var account=A.TransferPreparation.Payer(source);
         if(payer.Trim()!=account.Name.Trim())changes["bankStatementAccountName"]=PayerNameSetting(payer);
         if(A.TransferPreparation.NormalizeAccount(iban)!=A.TransferPreparation.NormalizeAccount(account.Iban))
             changes["bankStatementIBAN"]=PayerIbanSetting(iban);
         if(amounts!=null && amounts!=A.BankStatementCalculator.Manual(source,month))
             changes[A.BankStatementCalculator.ManualSettingsKey]=Plist(new NSData(A.BankStatementCalculator.UpdatedManualJson(source,month,amounts)));
-        if(changes.Count>0)SaveUnindexedSettings(source,changes);
+        if(changes.Count>0 || bookWorkspace)SaveUnindexedSettings(source,changes);
     }
     public void UnlinkTransferAccount(A.BackupSnapshot snapshot,A.TransferEntry entry,string expected){
         const string key="transferPayrollAccountLinks";

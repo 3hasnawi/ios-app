@@ -105,6 +105,16 @@ public partial class MainWindow
             var iban=new TextBox{Text=payer.Iban,FlowDirection=FlowDirection.LeftToRight};
             var fields=Column(Text("الجهة الدافعة · لكل الأشهر",16,true),
                 Labeled("اسم الجهة الدافعة",name,330),Labeled("آيبان الجهة الدافعة",iban,330));
+            var committee=A.GroupLetterSettingsReader.BankCommittee(source);
+            fields.Children.Add(Text("تواقيع كتب الدفعات الشاملة والإعادات",16,true));
+            TextBox Signer(string label,string? value){
+                var field=new TextBox{Text=value??"",AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,MaxLength=500,MaxHeight=90,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+                fields.Children.Add(Labeled(label,field,330));
+                return field;
+            }
+            var first=Signer("التوقيع الأول",committee?.First);
+            var second=Signer("التوقيع الثاني",committee?.Second);
+            var third=Signer("التوقيع الثالث",committee?.Third);
             TextBox AmountField(string label,decimal value){
                 var field=new TextBox{Text=Arabic.Money(value)};
                 fields.Children.Add(Labeled(label,field,330));
@@ -123,8 +133,22 @@ public partial class MainWindow
             }else if(!InputForm("إعدادات كشف حساب البنك","حفظ",fields))return;
             if(!current())return;
             string payerName=name.Text,accountNumber=iban.Text;
-            _=Working(()=>store.SaveBankStatementSettings(source,month,edited,payerName,accountNumber),
-                "حُفظت إعدادات كشف حساب البنك.",()=>ShowPage("كشف البنك"));
+            string Signature(TextBox box)=>box.Text.ReplaceLineEndings("\n").Trim();
+            var names=new A.GroupLetterSettingsReader.Committee(Signature(first),Signature(second),Signature(third));
+            bool sameAccount=payerName.Trim()==payer.Name.Trim() &&
+                A.TransferPreparation.NormalizeAccount(accountNumber)==A.TransferPreparation.NormalizeAccount(payer.Iban);
+            if(sameAccount && edited==manual && names==(committee??new("","","")))return;
+            A.BackupSnapshot? refreshed=null;
+            _=Working(()=>{
+                store.SaveBankStatementSettings(source,month,edited,payerName,accountNumber,names);
+                if(sameAccount && edited==manual)refreshed=store.Snapshot() with{Employees=source.Employees,Deductions=source.Deductions};
+            },
+                "حُفظت إعدادات كشف حساب البنك.",()=>{
+                    if(refreshed!=null && bankMonthCache is {} cache && cache.Revision==Path.GetDirectoryName(source.SourcePath)
+                       && cache.Month==month && cache.Work.IsCompletedSuccessfully && store.Active is {} revision)
+                        bankMonthCache=(revision,month,Task.FromResult((refreshed,cache.Work.Result.summary)),cache.Token);
+                    ShowPage("كشف البنك");
+                });
         }),FluentIcons.Settings);
     }
 

@@ -164,11 +164,11 @@ struct LetterForm:View {
         Text("اكتب العنوان الوظيفي والاسم والمنصب في ثلاثة أسطر لكل توقيع.").font(.callout).foregroundStyle(.secondary)
         if let names=refundCommittee,names.count==3 {
             if names.contains(where:{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}) {
-                Button("استرجاع تواقيع اللجنة من قالب الدفعة"){
+                Button("استرجاع التواقيع الافتراضية"){
                     draft.firstSigner=names[0];draft.secondSigner=names[1];draft.thirdSigner=names[2]
                 }
             }else{
-                Text("لا توجد تواقيع محفوظة في قالب الدفعة. أدخل أسماء اللجنة أدناه.").foregroundStyle(.secondary)
+                Text("يمكنك حفظ التواقيع الافتراضية في إعدادات كشف البنك.").foregroundStyle(.secondary)
             }
         }
         field("التوقيع الأول",$draft.firstSigner,3)

@@ -19,7 +19,7 @@ static partial class MacLetters {
     static A.LetterTemplate Builtin(A.BackupSnapshot s,string id){
         var saved=A.GroupLetterSettingsReader.Read(s,id);
         if(id.StartsWith("treasury_")&&saved.Template==null){
-            saved=A.GroupLetterSettingsReader.Read(s,"food_tax") with{Template=null,BodyTemplate=null,BodyMonth=null,OutgoingMonth=null,SignatureOffset=0,Footer="نسخة منه إلى:\nمديرية خزينة الأنبار للاطلاع وإعلامنا الاستلام ... مع التقدير.\nشعبة المصروفات / شعبة الموازنة / شعبة الرواتب / إجراء اللازم والمتابعة.\nالأرشيف إجراء اللازم."};
+            saved=A.GroupLetterSettingsReader.Read(s,"food_tax") with{First=saved.First,Second=saved.Second,Third=saved.Third,Template=null,BodyTemplate=null,BodyMonth=null,OutgoingMonth=null,SignatureOffset=0,Footer="نسخة منه إلى:\nمديرية خزينة الأنبار للاطلاع وإعلامنا الاستلام ... مع التقدير.\nشعبة المصروفات / شعبة الموازنة / شعبة الرواتب / إجراء اللازم والمتابعة.\nالأرشيف إجراء اللازم."};
         }
         return A.LetterTemplate.From(saved,BookTitles[id],DefaultBody(id));
     }
@@ -77,7 +77,9 @@ static partial class MacLetters {
                 var refs=A.LetterReferencePack.Read(s);
                 original=original with{Account=A.LetterReferencePack.IndividualAccount(refs,"tax_social",A.TransferPreparation.Payer(s).Iban)??""};
             }
-            return new {template=original,accountEnabled=binding!=null||treasury};
+            var defaults=A.GroupLetterSettingsReader.BankCommittee(s);
+            return new {template=original,accountEnabled=binding!=null||treasury,
+                committee=defaults==null?null:new[]{defaults.First,defaults.Second,defaults.Third}};
         }
         var t=request["template"]!.Deserialize<A.LetterTemplate>(A.LetterTemplate.Json)!;
         if(action is not ("save" or "delete")||(!custom&&action=="delete"))throw new InvalidDataException();

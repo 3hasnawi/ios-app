@@ -23,7 +23,9 @@ public partial class MainWindow
     }
 
     static A.GroupLetterSettings RefundCommittee(A.BackupSnapshot source,bool raf)=>
-        A.GroupLetterSettingsReader.Read(source,raf?A.TransferGroup.Rafidain:A.TransferGroup.OtherBanks);
+        RefundDefaults(source,A.GroupLetterSettingsReader.Read(source,raf?A.TransferGroup.Rafidain:A.TransferGroup.OtherBanks));
+    static A.GroupLetterSettings RefundDefaults(A.BackupSnapshot source,A.GroupLetterSettings style)=>
+        A.GroupLetterSettingsReader.BankCommittee(source)?.Apply(style)??style;
 
     static A.GroupLetterSettings RefundStyle(RefundBatch batch,bool raf,A.BackupSnapshot source)
     {
@@ -77,12 +79,13 @@ public partial class MainWindow
                     _=Working(()=>store.SaveRefund(batch,Path.GetDirectoryName(source.SourcePath),true),"حُذفت الدفعة.",()=>ShowPage(RefundTransfers),"delete",ActivityKind.Execute);
             });
         }));
-        CanvasArea.Children.Add(RefundDocumentPanel(batch,source,month,picker,actions,this,showLetters));
+        CanvasArea.Children.Add(RefundDocumentPanel(batch,source,month,picker,actions,this,showLetters,saved));
     }
 
-    async Task PreviewRefundLetter(FrameworkElement anchor,A.BackupSnapshot source,string month,RefundBatch batch,bool raf,string name){
+    async Task PreviewRefundLetter(FrameworkElement anchor,A.BackupSnapshot source,string month,RefundBatch batch,bool raf,string name,IReadOnlyList<RefundBatch> history){
         try{
             var origin=generation;
+            byte[]? savedPdf=null;
             while(!busy && origin==generation){
                 var recipients=batch.Groups().Where(g=>(g.Code=="RAFB")==raf).ToList();
                 var style=RefundStyle(batch,raf,source);
@@ -90,7 +93,7 @@ public partial class MainWindow
                     RefundBatch.ValidateRefundTemplate(draft);
                     return batch.Letter(recipients,draft.Style(),DocumentFonts());
                 }
-                var pdf=await Task.Run(()=>batch.Letter(recipients,style,DocumentFonts()));
+                var pdf=savedPdf??await Task.Run(()=>batch.Letter(recipients,style,DocumentFonts()));
                 if(!anchor.IsLoaded || busy || origin!=generation)return;
                 var preview=new ReportWindow(pdf,name,editable:true,editCaption:"تعديل القالب"){Owner=Window.GetWindow(anchor)};
                 preview.ShowDialog();
@@ -100,13 +103,13 @@ public partial class MainWindow
                 var edited=EditLetter(form,"refund",source,month,render:Render,committee:committee);
                 if(edited==null)continue;
                 bool reopen=false;
-                RefundBatch[] history=[];
                 await Working(()=>{
-                    Render(edited);
-                    store.SaveRefundTemplate(batch,Path.GetDirectoryName(source.SourcePath),raf,edited);
-                    source=store.Snapshot();
-                    history=store.Refunds().Where(b=>b.ArchiveId!="draft").ToArray();
-                    batch=history.Single(b=>b.ArchiveId==batch.ArchiveId);
+                    savedPdf=Render(edited);
+                    var (revision,updated)=store.SaveRefundTemplate(batch,Path.GetDirectoryName(source.SourcePath),raf,edited);
+                    source=source with{SourcePath=Path.Combine(revision,Path.GetFileName(source.SourcePath)),
+                        SourceDigest=File.ReadAllText(Path.Combine(revision,"archive.sha256"))};
+                    batch=updated;
+                    history=history.Select(b=>b.ArchiveId==batch.ArchiveId?batch:b).ToArray();
                 },"حُفظ قالب كتاب الإعادة لهذه الدفعة.",()=>{
                     reopen=true;
                 });
@@ -118,7 +121,7 @@ public partial class MainWindow
         }catch(Exception ex){Error(ex);}
     }
 
-    Grid RefundDocumentPanel(RefundBatch batch,A.BackupSnapshot source,string month,ComboBox picker,Panel actions,Window owner,bool showLetters)
+    Grid RefundDocumentPanel(RefundBatch batch,A.BackupSnapshot source,string month,ComboBox picker,Panel actions,Window owner,bool showLetters,IReadOnlyList<RefundBatch> history)
     {
         var layout=new Grid();
         layout.ColumnDefinitions.Add(new(){Width=new GridLength(2,GridUnitType.Star)});
@@ -241,7 +244,7 @@ public partial class MainWindow
             var open=ButtonFor(title,()=>{},FluentIcons.Eye);
             open.Click+=async (_,_)=>{
                 open.IsEnabled=false;
-                try{await PreviewRefundLetter(open,source,month,batch,raf,fileName);}
+                try{await PreviewRefundLetter(open,source,month,batch,raf,fileName,history);}
                 finally{open.IsEnabled=true;}
             };
             Icon(open,FluentIcons.Eye,"معاينة "+fileName);

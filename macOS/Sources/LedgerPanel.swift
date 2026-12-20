@@ -82,7 +82,8 @@ struct LedgerPanel:View {
         }else if section == .bank && ["start","end","date"].contains(f.key) {
             LedgerDate(value:binding,label:f.title)
         }else{
-            TextField(f.key=="bookDate" ? "yyyy-MM-dd":f.title,text:binding)
+            TextField(f.key=="bookDate" ? "yyyy-MM-dd":f.title,text:binding,axis:f.key.hasPrefix("sign") ? .vertical:.horizontal)
+                .lineLimit(1...4)
                 .textFieldStyle(.roundedBorder).accessibilityLabel(f.title)
                 .environment(\.layoutDirection,["iban","bookDate"].contains(f.key) ? .leftToRight:.rightToLeft)
                 .onSubmit{if filters,let cmd=page.actions.first(where:{$0.op==section.rawValue}){perform(cmd,"")}}
@@ -91,6 +92,10 @@ struct LedgerPanel:View {
     private var form:some View{
         VStack(alignment:.leading,spacing:13){
             ForEach(page.fields,id:\.key){f in
+                if section == .bank && (f.key=="sign1" || f.key=="leave") {
+                    Divider()
+                    Text(f.key=="sign1" ? "تواقيع كتب الدفعات الشاملة والإعادات" : "المبالغ الإضافية").font(.headline)
+                }
                 HStack(spacing:16){
                     Text(f.title).frame(width:180,alignment:.leading)
                     input(f).frame(maxWidth:.infinity,alignment:.leading)

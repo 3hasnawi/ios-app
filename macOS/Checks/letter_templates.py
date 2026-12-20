@@ -64,3 +64,39 @@ with tempfile.TemporaryDirectory() as temp:
                 for name in ("first", "second", "third"):
                     assert letters[key][name] == expected[kind][name + "Signer"]
         print("PASS independent committee defaults for both draft letters")
+
+    # Changing the payer's defaults must not change a custom book or an archived PDF.
+    with tempfile.TemporaryDirectory() as fresh:
+        shutil.copyfile(fixture, Path(fresh) / "base.zip")
+        root = Path(fresh)
+        settings = run(operation="finance", op="bankSettings", page="bank")
+        cached = run(operation="report", kind="bankMonthly")["settings"]
+        assert cached == settings
+        fields = {f["key"]: f["value"] for f in settings["fields"]}
+        fields.update(sign1="الأول", sign2="الثاني", sign3="الثالث")
+        run(operation="finance", op="bankSettingsSave", page="bank", **fields)
+        initial = run(operation="letters", action="list")
+        def names(t):
+            return [t[k + "Signer"] for k in ("first", "second", "third")]
+        for book in initial["builtin"]:
+            assert names(book["template"]) == ["الأول", "الثاني", "الثالث"], book["kind"]
+        assert not any(names(initial["blank"]))
+        t = next(b["template"] for b in initial["builtin"] if b["kind"] == "rafidain_group")
+        t["firstSigner"] = "يدوي"
+        run(operation="letters", action="save", kind="rafidain_group", template=t)
+        (root / "backup.zip").replace(root / "base.zip")
+        fields.update(sign1="الجديد", reward="123")
+        run(operation="finance", op="bankSettingsSave", page="bank", **fields)
+        (root / "backup.zip").replace(root / "base.zip")
+        current = run(operation="letters", action="list")
+        for book in current["builtin"]:
+            assert names(book["template"])[0] == ("يدوي" if book["kind"] == "rafidain_group" else "الجديد"), book["kind"]
+        run(operation="finance", page="refunds", op="refundSave", id="draft",
+            date="2026-11-01", source="اختبار", payer="دافع تجريبي", account="")
+        with zipfile.ZipFile(root / "backup.zip") as saved:
+            rows = map(json.loads, saved.read("refunds.jsonl").splitlines())
+            draft = next(row for row in rows if row["id"] == "draft")
+            letters = json.loads(base64.b64decode(draft["contents"]))["letters"]
+            for key in ("rafidain", "otherBanks"):
+                assert [letters[key][k] for k in ("first", "second", "third")] == ["الجديد", "الثاني", "الثالث"]
+        print("PASS cached settings, bank committee, manual override and both refund groups")

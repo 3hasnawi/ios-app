@@ -30,15 +30,21 @@ static partial class MacLetters{
     static Page Recovery(Store store,A.BackupSnapshot s,string dir,string month,Func<string,string> get){
         var page=new Page{Title="إعادة المبالغ"};
         string op=get("op"),id=get("id"),key=get("key");
-        var batches=store.Refunds();
+        // Avoid decoding unrelated archived letters on each preview or edit.
+        var batches=store.Refunds(id=="" || op is "refundRead" or "refundRecover" or "refundProfile" or "refundProfileSave" ? "draft":id);
         var draft=batches.SingleOrDefault(b=>b.ArchiveId=="draft");
         var day=A.BankReconciliation.BaghdadDay(DateTimeOffset.UtcNow);
         var payer=A.TransferPreparation.Payer(s);
         void Action(string label,string command,string arg="",string mode="")=>page.Actions.Add(new Cmd(label,command,id,arg,mode));
+        A.LetterTemplate Committee(string code){
+            var t=Builtin(s,code);
+            return A.GroupLetterSettingsReader.BankCommittee(s) is {} c
+                ? t with{FirstSigner=c.First,SecondSigner=c.Second,ThirdSigner=c.Third}:t;
+        }
         Page Save(RefundBatch value,bool final=false,bool remove=false){
             // Seed only draft placeholders. Archived letters keep their own committee.
             if(!remove && (value.ArchiveId is null or "draft" || value.Original?["letters"]==null)){
-                value=value.SeedCommittee(group=>Builtin(s,group));
+                value=value.SeedCommittee(Committee);
             }
             store.SaveRefund(value,store.Active,remove:remove,asDraft:!final&&!remove);
             var saved=Saved(store,dir,remove?"حُذفت الدفعة":final?"حُفظت دفعة الإعادة":"حُفظت المسودة");
@@ -159,7 +165,7 @@ static partial class MacLetters{
             foreach(var set in groups.GroupBy(g=>g.Code=="RAFB")){
                 string name=set.Key?"الرافدين":"المصارف الأخرى",code=set.Key?"rafidain_group":"other_banks_group";
                 if((op is "refundLetter" or "refundTemplateSave") && key==code){
-                    var committee=Builtin(s,code);
+                    var committee=Committee(code);
                     var style=batch.LetterStyle(set.Key,committee.Style());
                     var editing=get("refundTemplate");
                     if(editing.Length>0){
@@ -172,7 +178,8 @@ static partial class MacLetters{
                     if(op=="refundTemplateSave"){
                         Check(editing.Length>0 && !draftMode);
                         store.SaveRefundTemplate(batch,store.Active,set.Key,style.Template!);
-                        return Saved(store,dir,"حُفظ قالب كتاب الإعادة لهذه الدفعة.");
+                        store.ExportBookCopy(Path.Combine(dir,"backup.zip"));
+                        return new Page{Changed=true,Title="حُفظ قالب كتاب الإعادة لهذه الدفعة."};
                     }
                     var result=LetterFile(dir,"إعادة "+name,pdf,"refund");
                     result.RefundTemplate=RefundBatch.RefundEditor(style);

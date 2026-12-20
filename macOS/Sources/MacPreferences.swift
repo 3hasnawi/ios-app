@@ -46,7 +46,7 @@ enum SettingsShortcut:String,CaseIterable,Identifiable {
         case .appearance: "المظهر والأرقام"
         case .storage: "البيانات على الماك"
         case .security: "قفل التطبيق"
-        case .updates: "تحديث التطبيق"
+        case .updates: "حول"
         case .all: "كل الإعدادات"
         }
     }
@@ -56,7 +56,7 @@ enum SettingsShortcut:String,CaseIterable,Identifiable {
         case .appearance: "paintpalette.fill"
         case .storage: "internaldrive.fill"
         case .security: "lock.shield.fill"
-        case .updates: "arrow.triangle.2.circlepath"
+        case .updates: "info.circle.fill"
         case .all: "gearshape.fill"
         }
     }
@@ -66,7 +66,7 @@ enum SettingsShortcut:String,CaseIterable,Identifiable {
         case .appearance:DeskPalette.violet
         case .storage:DeskPalette.violet
         case .security:DeskPalette.teal
-        case .updates:.green
+        case .updates:DeskPalette.teal
         case .all:.secondary
         }
     }
@@ -76,7 +76,7 @@ enum SettingsShortcut:String,CaseIterable,Identifiable {
         case .appearance,.all:520
         case .storage:560
         case .security:325
-        case .updates:350
+        case .updates:340
         }
     }
     func badge(_ size:CGFloat)->some View {
@@ -146,19 +146,28 @@ struct SettingsPanel:View {
             if shortcut == .all {rail;Divider()}
             VStack(spacing:0){
                 HStack(spacing:12){
-                    pane.badge(36)
+                    if pane == .updates {
+                        Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:34,height:34)
+                            .accessibilityHidden(true)
+                    } else {pane.badge(36)}
                     VStack(alignment:.leading,spacing:2){
-                        Text(pane.title).font(.title2.bold())
-                        Text(shortcut == .all ? "كل الإعدادات":"إعدادات محاسبي").font(.callout).foregroundStyle(.secondary)
+                        Text(pane == .updates ? "حول محاسبي":pane.title).font(.title2.bold())
+                        if pane != .updates {
+                            Text(shortcut == .all ? "كل الإعدادات":"إعدادات محاسبي").font(.callout).foregroundStyle(.secondary)
+                        }
                     }
                     Spacer()
                     Button("تم"){dismiss()}.keyboardShortcut(.cancelAction).deskButtons(primary:true)
-                }.padding(.horizontal,20).padding(.vertical,14)
+                }.padding(.horizontal,shortcut == .updates ? 14:20).padding(.vertical,shortcut == .updates ? 9:14)
                 Divider()
-                MacPreferences(snapshot:snapshot,revision:revision,lock:.shared,tools:AnyView(transferTools),pane:pane,
-                               importData:{perform(.manage)},reconnect:{perform(.reconnect)}).id(pane)
+                if pane == .updates {
+                    AboutMahasibi().padding(.horizontal,20).padding(.vertical,12)
+                } else {
+                    MacPreferences(snapshot:snapshot,revision:revision,lock:.shared,tools:AnyView(transferTools),pane:pane,
+                                   importData:{perform(.manage)},reconnect:{perform(.reconnect)}).id(pane)
+                }
             }.background(DeskPalette.paper)
-        }.frame(width:shortcut == .all ? 760:550,height:shortcut.height)
+        }.frame(width:shortcut == .all ? 760:(shortcut == .updates ? 350:550),height:shortcut.height)
          .environment(\.layoutDirection,.rightToLeft)
     }
 }
@@ -245,8 +254,7 @@ struct MacPreferences:View {
             }
             if shows(.updates) {
                 Section("حول محاسبي"){
-                    UpdateSettings()
-                    LabeledContent("إصدار الماك",value:Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "—")
+                    AboutMahasibi().padding(.vertical,12)
                 }
             }
         }.formStyle(.grouped)
@@ -433,19 +441,43 @@ private struct StorageDetails:View {
     }
 }
 
-private struct UpdateSettings:View {
+private struct AboutMahasibi:View {
     @AppStorage("autoCheckMac") private var automatic=false
     @Environment(\.dismiss) private var dismiss
+    private var version:String {
+        Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "—"
+    }
+
     var body:some View {
-        Toggle("فحص التحديثات تلقائياً كل يوم",isOn:$automatic)
-            .onChange(of:automatic){_,on in MacUpdates.shared.setAutomatic(on)}
-        Button {
-            dismiss()
-            MacUpdates.shared.check()
-        } label: {
-            Label("فحص التحديثات الآن",systemImage:"arrow.down.circle")
-        }
-        Text("بعد موافقتك، ينزّل محاسبي التحديث ويتحقق من توقيعه. احفظ عملك قبل اختيار التثبيت وإعادة التشغيل.")
-            .font(.caption).foregroundStyle(.secondary)
+        VStack(spacing:9){
+            VStack(spacing:1){
+                Text("الإصدار المثبّت").font(.headline).foregroundStyle(.secondary)
+                Text(verbatim:version)
+                    .font(.system(size:36,weight:.bold,design:.rounded)).monospacedDigit()
+                    .foregroundStyle(DeskPalette.accent).lineLimit(1).minimumScaleFactor(0.65)
+                    .environment(\.layoutDirection,.leftToRight)
+                    .textSelection(.enabled).accessibilityIdentifier("appVersion")
+            }
+            Button {
+                dismiss()
+                MacUpdates.shared.check()
+            } label: {
+                Label("فحص التحديثات",systemImage:"arrow.triangle.2.circlepath")
+                    .frame(minWidth:148)
+            }.deskButtons(primary:true).controlSize(.large)
+            Toggle("فحص التحديثات تلقائياً كل يوم",isOn:$automatic)
+                .toggleStyle(.switch).controlSize(.small)
+                .onChange(of:automatic){_,on in MacUpdates.shared.setAutomatic(on)}
+            Divider()
+            VStack(spacing:3){
+                Image(nsImage:NSImage(named:"DeveloperPortrait") ?? NSApp.applicationIconImage)
+                    .resizable().scaledToFill().frame(width:62,height:62).clipShape(Circle())
+                    .overlay(Circle().strokeBorder(.white.opacity(0.8),lineWidth:2))
+                    .shadow(color:.black.opacity(0.14),radius:5,y:2)
+                    .accessibilityLabel("صورة المطوّر").accessibilityIdentifier("developerPortrait")
+                Text("تطوير").font(.callout).foregroundStyle(.secondary)
+                Text(verbatim:"Emad Hasnawi").font(.title3.weight(.semibold))
+            }
+        }.frame(maxWidth:.infinity)
     }
 }

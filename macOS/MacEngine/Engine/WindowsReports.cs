@@ -165,7 +165,10 @@ static class WindowsReports {
                 ? new {amount=Arabic.Money(summary.ContractContribution),calculated=Arabic.Money(summary.CalculatedContractContribution),
                        approved=summary.ApprovedContractTotal.HasValue,count=summary.ContractCount,missing=summary.UnreviewedContractNominal,stale=summary.ContractOverrideStale}
                 : null;
-            return new {month,rows,warnings,movements,suggestions,contract,openPeriods=periods.Count(p=>!p.IsConfirmed),
+            // Include the small form in the monthly response, even if no payroll exists.
+            JsonElement? settings=kind=="bankMonthly"
+                ? JsonSerializer.SerializeToElement(MacLetters.BankSettings(s,month,summary?.Manual),JsonSerializerOptions.Web):null;
+            return new {month,rows,warnings,movements,suggestions,contract,settings,openPeriods=periods.Count(p=>!p.IsConfirmed),
                 total=summary==null?null:Arabic.Money(summary.BankTotal),
                 net=summary==null?null:Arabic.Money(summary.Net),
                 deductions=summary==null?null:Arabic.Money(summary.BankDeductions)};

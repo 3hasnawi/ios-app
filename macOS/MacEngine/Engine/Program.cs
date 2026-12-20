@@ -89,7 +89,8 @@ try {
         }
         return 0;
     }
-    if(operation is "letters" or "archiveBook" && Get("bookDigest").Length==64)
+    var financeCopy=operation=="finance" && Get("op") is ("refundTemplateSave" or "bankSettingsSave") && Get("bookDigest").Length==64;
+    if(financeCopy || (operation is "letters" or "archiveBook" && Get("bookDigest").Length==64))
         store.OpenBookCopy(FileAt("base.zip"),Get("bookDigest"));
     if(operation=="letters"){
         if(store.Active==null)store.Import(FileAt("base.zip"));
@@ -97,7 +98,7 @@ try {
         File.WriteAllBytes(FileAt("result.json"),JsonSerializer.SerializeToUtf8Bytes(reply,A.LetterTemplate.Json));
         return 0;
     }
-    if((operation!="contractDesk" || store.Active==null) && File.Exists(FileAt("base.zip")))store.Import(FileAt("base.zip"));
+    if(!financeCopy && (operation!="contractDesk" || store.Active==null) && File.Exists(FileAt("base.zip")))store.Import(FileAt("base.zip"));
     if(operation=="archiveBook"){
         var source=store.BookSnapshot();
         var action=Get("action");
@@ -264,7 +265,7 @@ static bool ReadOnlyFinance(string op,string key)=>MacLetters.TrustReader.Handle
     "book"=>key is "" or "pdf",
     "accounts" or "account" or "payer" or "csv" or "zero" or "zeroEdit" or "refunds" or "refundOpen" or
     "refundFind" or "differences" or "refundProfile" or "refundEdit" or "refundPerson" or "refundMeta" or "refundNew" or
-    "transfers" or "deferred" or "choose" or "bank" or "bankOpen" or "leave" or "tax" or "audit" or
+    "transfers" or "deferred" or "choose" or "bank" or "bankSettings" or "bankOpen" or "leave" or "tax" or "audit" or
     "trustPreview" or "trustBooks" or "taxReport" or "auditReport" or "bankReport" or "zeroReport" or
     "csvReport" or "refundList" or "refundLetter" or "original"=>true,
     _=>false

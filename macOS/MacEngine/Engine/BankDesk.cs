@@ -3,6 +3,23 @@ using AnbarPayroll;
 using System.Globalization;
 
 static partial class MacLetters {
+    internal static Page BankSettings(A.BackupSnapshot s,string month,A.BankManualAmounts? manual){
+        var page=new Page();
+        void Form(string key,string title,string value)=>page.Fields.Add(new Field(key,title,value));
+        var payer=A.TransferPreparation.Payer(s);
+        page.Title="إعدادات كشف البنك";page.Info="حساب الدافع والتواقيع لكل الأشهر. المبالغ الإضافية تخص "+month;
+        Form("payer","الجهة الدافعة",payer.Name);Form("iban","آيبان الدافع",payer.Iban);
+        var names=A.GroupLetterSettingsReader.BankCommittee(s);
+        Form("sign1","التوقيع الأول",names?.First??"");
+        Form("sign2","التوقيع الثاني",names?.Second??"");
+        Form("sign3","التوقيع الثالث",names?.Third??"");
+        if(manual!=null){
+            Form("leave","الإجازات المتراكمة",manual.AccumulatedLeave.ToString());
+            Form("reward","مكافآت المنتسبين",manual.EmployeeRewards.ToString());
+            Form("single","القائمة المفردة",manual.SingleList.ToString());
+        }
+        page.Actions.Add(new Cmd("حفظ الإعدادات","bankSettingsSave",Mode:"write"));return page;
+    }
     sealed partial class LedgerDesk {
     private static long ParseAmount(string value)
     {
@@ -39,21 +56,14 @@ static partial class MacLetters {
                 return page;
             }
             if(op is "bankSettings" or "bankSettingsSave"){
-                var manual=s.Employees.Any(e=>e.Month==month)?A.BankStatementCalculator.Calculate(s,month).Manual:null;
+                var manual=s.Months.Any(m=>m.Name==month && m.EmployeeCount>0)?A.BankStatementCalculator.Manual(s,month):null;
                 if(op=="bankSettingsSave"){
                     decimal Read(string field)=>A.PayrollSpreadsheet.ParseMoney(V(field))??throw new InvalidDataException("راجع مبالغ الكشف وأدخل صفراً للحقل الفارغ.");
-                    store.SaveBankStatementSettings(s,month,manual==null?null:new A.BankManualAmounts(Read("leave"),Read("reward"),Read("single")),V("payer"),V("iban"));
-                    return Done("حُفظت إعدادات الكشف");
+                    store.SaveBankStatementSettings(s,month,manual==null?null:new A.BankManualAmounts(Read("leave"),Read("reward"),Read("single")),V("payer"),V("iban"),new(V("sign1"),V("sign2"),V("sign3")));
+                    store.ExportBookCopy(Path.Combine(dir,"backup.zip"));
+                    return new Page{Changed=true,Title="حُفظت إعدادات الكشف"};
                 }
-                var payer=A.TransferPreparation.Payer(s);
-                page.Title="إعدادات كشف البنك";page.Info="حساب الدافع لكل الأشهر. المبالغ الإضافية تخص "+month;
-                Form("payer","الجهة الدافعة",payer.Name);Form("iban","آيبان الدافع",payer.Iban);
-                if(manual!=null){
-                    Form("leave","الإجازات المتراكمة",manual.AccumulatedLeave.ToString());
-                    Form("reward","مكافآت المنتسبين",manual.EmployeeRewards.ToString());
-                    Form("single","القائمة المفردة",manual.SingleList.ToString());
-                }
-                Write("حفظ الإعدادات","bankSettingsSave");return page;
+                return BankSettings(s,month,manual);
             }
             var old=id==""?null:periods.Single(x=>x.Id.ToString()==id);
             if(op is "bankPeriod" or "bankPeriodSave"){

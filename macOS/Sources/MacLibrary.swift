@@ -269,6 +269,7 @@ struct MacLibrary: Sendable {
         }
         func json(_ bytes:Data) throws -> Any { try JSONSerialization.jsonObject(with:bytes) }
         for path in ["accounts.jsonl","staff.jsonl","refunds.jsonl","books/index.json","settings.json","salary-trust.plist","ledger-parts.json"] where index[path] != nil {
+            if bookPage == .refunds && path != "refunds.jsonl" {continue}
             if bookPage == .archive && path != "books/index.json" {continue}
             if bookPage == .custom && path != "settings.json" && path != "ledger-parts.json" {continue}
             if transfersOnly && path != "settings.json" && path != "ledger-parts.json" {continue}

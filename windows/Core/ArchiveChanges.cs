@@ -290,7 +290,11 @@ public sealed partial class Store
             return Rewrite(revision,null,changes,changeManifest,accounts:accounts);
         return Install(source.SourcePath,null,default,true,revision,changeSupportingFiles:path=>
             PatchSupportingEntries(path,(archive,manifest,updates)=>{
-                if(changes.Count>0 || source.SettingsPlists.Keys.Any(DeviceKeys.Contains)){
+                if(changes.Count>0 && changes.All(p=>p.Value.Length>0 && p.Key is
+                    (LibraryKey or BuiltinKey or "bankStatementAccountName" or "bankStatementIBAN" or A.BankStatementCalculator.ManualSettingsKey))
+                    && BackupSettings.InlineBook(archive,changes,DeviceKeys) is {} compact){
+                    updates.Add("settings.json",compact);
+                }else if(changes.Count>0 || source.SettingsPlists.Keys.Any(DeviceKeys.Contains)){
                     var settings=ReadSettings(archive);
                     foreach(var key in DeviceKeys)settings.Remove(key);
                     foreach(var (key,value) in changes){

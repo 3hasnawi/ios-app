@@ -102,7 +102,12 @@ static partial class MacLetters {
         }
         if(new[]{"bank","trust","audit","tax","leave"}.Any(prefix=>op.StartsWith(prefix,StringComparison.Ordinal)))return new LedgerDesk(store,dir,month,get).Open();
         if(op=="refunds")return RefundRegister(store);
-        var s=store.Active==null?null:op is "original" or "csvReport" or "zeroReport" ? store.Snapshot():store.Snapshot(month);
+        // These forms use the directory and settings, never monthly salary rows.
+        bool metadataOnly=op is "original" or "csvReport" or "zeroReport" or "zero" or "zeroEdit" or "saveZero"
+            or "accounts" or "account" or "saveAccount" or "payer" or "savePayer" or "exportAccounts"
+            or "refundLetter" or "refundTemplateSave" or "refundOpen" or "refundList" or "refundCsv"
+            or "refundBundle" or "refundNew" or "refundMeta" or "refundSave" or "refundRemove" or "refundFinal";
+        var s=store.Active==null?null:metadataOnly ? store.BookSnapshot():store.Snapshot(month);
         if(op=="foodSave"){
             if(s==null)throw new InvalidDataException("افتح نسخة محفوظة أولاً.");
             var groups=A.FoodContractReport.RowsForMonth(s,month);

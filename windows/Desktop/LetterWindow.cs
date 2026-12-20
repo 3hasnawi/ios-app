@@ -193,16 +193,18 @@ internal sealed class LetterWindow:ActionWindow
         page=pages[3];
         Field("committeeDate","تاريخ توقيع اللجنة",template.CommitteeDate??"").FlowDirection=FlowDirection.LeftToRight;
         Label("اترك تاريخ اللجنة فارغاً لاستخدام شهر الإصدار بتوقيت بغداد.");
-        if(refund && committee!=null){
+        if(!refund && kind!="custom" && A.GroupLetterSettingsReader.BankCommittee(snapshot) is {} bank)
+            committee=bank.Apply(template.Style());
+        if(committee!=null){
             if(new[]{committee.First,committee.Second,committee.Third}.Any(v=>!string.IsNullOrWhiteSpace(v))){
-                var restore=new Button{Content="استرجاع تواقيع اللجنة من قالب الدفعة",HorizontalAlignment=HorizontalAlignment.Left};
+                var restore=new Button{Content="استرجاع التواقيع الافتراضية",HorizontalAlignment=HorizontalAlignment.Left};
                 restore.Click+=(_,_)=>{
                     fields["first"].Text=committee.First;
                     fields["second"].Text=committee.Second;
                     fields["third"].Text=committee.Third;
                 };
                 page.Children.Add(restore);
-            }else Label("لا توجد تواقيع محفوظة في قالب الدفعة. أدخل أسماء اللجنة أدناه.");
+            }else Label("يمكنك حفظ التواقيع الافتراضية في إعدادات كشف البنك.");
         }
         Field("first","التوقيع الأول",template.FirstSigner,true);Field("second","التوقيع الثاني",template.SecondSigner,true);Field("third","التوقيع الثالث",template.ThirdSigner,true);
         Label("لكل عضو اكتب العنوان الوظيفي والاسم والمنصب في ثلاثة أسطر.");

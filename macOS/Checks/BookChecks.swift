@@ -57,13 +57,30 @@ import Foundation
   draft.subject="تجربة تعديل القالب";draft.firstSigner="المحاسب\nتجربة\nقسم الحسابات"
   _=try session().commit(draft,kind:builtIn.kind)
   guard try session().open(builtIn.kind).draft.subject==draft.subject else{throw StoreProblem.damaged}
+  // Reuse the form supplied with the monthly statement. No second payroll read.
+  let current=try revision()
+  let bank=try BankScreen.read(month,current,store:db,kind:"bankMonthly")
+  guard let settings=bank.settings,let save=settings.actions.first(where:{$0.op=="bankSettingsSave"}) else{throw StoreProblem.damaged}
+  var fields=Dictionary(uniqueKeysWithValues:settings.fields.map{($0.key,$0.value)})
+  fields["sign1"]="الأول";fields["sign2"]="الثاني";fields["sign3"]="الثالث";fields["reward"]="456"
+  let call=FinanceCall(revision:current,month:month,page:"bank",command:save,fields:fields)
+  _=try timed("bank settings"){try call.run(store:db)}
+  let edited=try revision()
+  guard edited.id != current.id,try session().open("rafidain_group").draft.thirdSigner=="الثالث" else{throw StoreProblem.damaged}
+  for period in [month,"شباط 2025"] {
+   let panel=try BankScreen.read(period,edited,store:db,kind:"bankMonthly")
+   let values=Dictionary(uniqueKeysWithValues:(panel.settings?.fields ?? []).map{($0.key,$0.value)})
+   guard values["sign1"]=="الأول",values["reward"]==(period==month ? "456":nil) else{throw StoreProblem.damaged}
+  }
+  do{_=try call.run(store:db);throw CancellationError()}catch is StoreProblem{}
+  print("PASS shared committee, monthly amounts and stale settings")
   let last=try db.resume()!
   guard !last.rebuilt && last.snapshot.months==start.snapshot.months else{throw StoreProblem.damaged}
   let saved=try revision()
   let url=db.archive(saved.id)
   let full=try PayrollSnapshot.open(url)
   for month in full.months {
-   for page in [Desk.salary,.deduction,.custom,.archive] {
+   for page in [Desk.salary,.deduction,.custom,.archive,.bank,.refunds] {
     let expected=try full.report(page,month:month,compare:"",query:"")
     let actual=try last.snapshot.report(page,month:month,compare:"",query:"")
     guard actual.map(\.first)==expected.map(\.first),actual.map(\.value)==expected.map(\.value) else{throw StoreProblem.damaged}

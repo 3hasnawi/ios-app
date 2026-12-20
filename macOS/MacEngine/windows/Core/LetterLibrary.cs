@@ -69,6 +69,9 @@ public sealed partial class Store
             if(book.EndsWith("_group"))A.GroupLetterPdf.ValidateBodyTemplate(t.Body);else A.IndividualLetterBody.Validate(book,t.Body);
             root["common"]??=new JsonObject();root["individual"]??=new JsonObject();
             var books=root["individual"]!.AsObject();books[book]??=new JsonObject();var item=books[book]!.AsObject();
+            if(A.GroupLetterSettingsReader.BankCommittee(s) is {} defaults)
+                item["manualCommittee"]=defaults!=new A.GroupLetterSettingsReader.Committee(t.FirstSigner,t.SecondSigner,t.ThirdSigner);
+            else item.Remove("manualCommittee");
             item["letterTemplate"]??=new JsonObject();MergeTemplate(item["letterTemplate"]!.AsObject(),node);
             item["bodyMonth"]=t.BodyMonth??"";item["outgoingMonth"]=t.OutgoingMonth??"";
             if(book is "food_company" or "food_tax"){

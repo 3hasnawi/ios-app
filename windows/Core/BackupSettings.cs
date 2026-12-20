@@ -17,6 +17,23 @@ internal static class BackupSettings
     static byte[] Wrap<T>(T value)=>Store.Plist(new NSData(JsonSerializer.SerializeToUtf8Bytes(value,Json)));
     static InvalidDataException Invalid()=>new("فهرس ملفات الدفاتر أو أحد أجزائه غير صالح.");
 
+    // Keep segmented data byte-for-byte when only an inline template changed.
+    // Any split template, device preference or capacity change uses the full writer.
+    internal static byte[]? InlineBook(ZipArchive zip,IReadOnlyDictionary<string,byte[]> changes,ISet<string> deviceKeys){
+        var entry=zip.GetEntry(Index);
+        if(entry==null || entry.Length>32_000_000)return null;
+        using var stream=entry.Open();
+        var parts=JsonSerializer.Deserialize<List<Part>>(stream,Json)??throw Invalid();
+        if(parts.Any(p=>p.Kind=="setting" && (changes.ContainsKey(p.Key)||deviceKeys.Contains(p.Key))))return null;
+        using var data=zip.GetEntry("settings.json")!.Open();
+        var settings=JsonSerializer.Deserialize<Dictionary<string,byte[]>>(data)??throw Invalid();
+        foreach(var key in deviceKeys)settings.Remove(key);
+        foreach(var (key,value) in changes)settings[key]=value;
+        if(settings.Values.Sum(b=>(long)b.Length)>40_000_000)return null;
+        var bytes=JsonSerializer.SerializeToUtf8Bytes(settings,Json);
+        return bytes.Length<=64_000_000 ? bytes:null;
+    }
+
     internal static byte[] Write(Dictionary<string,byte[]> settings,JsonObject manifest,Action<string,byte[]> write)
     {
         var parts=new List<Part>();

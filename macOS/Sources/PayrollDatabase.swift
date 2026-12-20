@@ -174,9 +174,11 @@ enum PayrollDatabase {
         guard manifest.version==17, before.version==17,manifest.months==before.months,
               manifest.employees==before.employees,manifest.deductions==before.deductions,
               manifest.staff==before.staff,manifest.payrollDigest==before.payrollDigest,
-              page == .archive || page == .custom else{throw StoreProblem.damaged}
+              manifest.refundBatchCount==before.refundBatchCount,manifest.hasRefundDraft==before.hasRefundDraft,
+              page == .archive || page == .custom || page == .refunds || page == .bank else{throw StoreProblem.damaged}
         func changed(_ path:String)->Bool {
             if path=="manifest.json" {return true}
+            if page == .refunds {return path=="refunds.jsonl"}
             if page == .archive {return path.hasPrefix("books/")}
             return path=="settings.json" || path=="ledger-parts.json" || path.hasPrefix("ledger-part-")
         }
@@ -212,23 +214,29 @@ enum PayrollDatabase {
             }
         }
         var library=MacLibrary()
-        try library.load(zip,archive,index,fingerprints,manifest,bookPage:page,verifiedPDFs:verifiedPDFs)
+        // Bank settings never change bank reconciliation rows. Preserve them.
+        if page != .bank {
+            try library.load(zip,archive,index,fingerprints,manifest,bookPage:page,verifiedPDFs:verifiedPDFs)
+        }
         try sql.run("PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL; BEGIN IMMEDIATE")
         do {
-            let remove=try sql.statement("DELETE FROM reports WHERE page=?")
-            try remove.put(1,page.rawValue)
-            try remove.finish()
-            var count=previousHeader.lines-Int(sqlite3_changes(sql.db))
+            var count=previousHeader.lines
             let encoder=JSONEncoder()
-            let insert=try sql.statement("INSERT INTO reports VALUES(?,?,?)")
-            for (month,rows) in library.pages[page] ?? [:] {
-                for row in rows {
-                    try Task.checkCancellation()
-                    try insert.put(1,page.rawValue)
-                    try insert.put(2,month)
-                    try insert.put(3,encoder.encode(row))
-                    try insert.finish()
-                    count+=1
+            if page != .bank {
+                let remove=try sql.statement("DELETE FROM reports WHERE page=?")
+                try remove.put(1,page.rawValue)
+                try remove.finish()
+                count-=Int(sqlite3_changes(sql.db))
+                let insert=try sql.statement("INSERT INTO reports VALUES(?,?,?)")
+                for (month,rows) in library.pages[page] ?? [:] {
+                    for row in rows {
+                        try Task.checkCancellation()
+                        try insert.put(1,page.rawValue)
+                        try insert.put(2,month)
+                        try insert.put(3,encoder.encode(row))
+                        try insert.finish()
+                        count+=1
+                    }
                 }
             }
             guard count<=1_500_000 else{throw StoreProblem.damaged}

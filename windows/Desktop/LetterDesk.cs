@@ -15,7 +15,7 @@ public partial class MainWindow
     static A.LetterTemplate Builtin(A.BackupSnapshot s,string id){
         var saved=A.GroupLetterSettingsReader.Read(s,id);
         if(id.StartsWith("treasury_")&&saved.Template==null){
-            saved=A.GroupLetterSettingsReader.Read(s,"food_tax") with{Template=null,BodyTemplate=null,BodyMonth=null,OutgoingMonth=null,SignatureOffset=0,Footer="نسخة منه إلى:\nمديرية خزينة الأنبار للاطلاع وإعلامنا الاستلام ... مع التقدير.\nشعبة المصروفات / شعبة الموازنة / شعبة الرواتب / إجراء اللازم والمتابعة.\nالأرشيف إجراء اللازم."};
+            saved=A.GroupLetterSettingsReader.Read(s,"food_tax") with{First=saved.First,Second=saved.Second,Third=saved.Third,Template=null,BodyTemplate=null,BodyMonth=null,OutgoingMonth=null,SignatureOffset=0,Footer="نسخة منه إلى:\nمديرية خزينة الأنبار للاطلاع وإعلامنا الاستلام ... مع التقدير.\nشعبة المصروفات / شعبة الموازنة / شعبة الرواتب / إجراء اللازم والمتابعة.\nالأرشيف إجراء اللازم."};
         }
         return A.LetterTemplate.From(saved,BookTitles[id],DefaultBody(id));
     }

@@ -4,6 +4,7 @@ import PDFKit
 
 private extension Notification.Name {
     static let findPerson=Notification.Name("Mahasibi.findPerson")
+    static let showAbout=Notification.Name("Mahasibi.showAbout")
     static let quickBackup=Notification.Name("Mahasibi.quickBackup")
     static let goToDesk=Notification.Name("Mahasibi.goToDesk")
     static let trimPayrollCaches=Notification.Name("Mahasibi.trimPayrollCaches")
@@ -24,7 +25,10 @@ struct MahasibiMac: App {
     var body:some Scene {
         Settings { EmptyView() }
             .commands {
-                CommandGroup(after:.appInfo) {
+                CommandGroup(replacing:.appInfo) {
+                    Button("حول محاسبي"){
+                        NotificationCenter.default.post(name:.showAbout,object:nil)
+                    }.disabled(security.locked)
                     Button("فحص التحديثات…"){MacUpdates.shared.check()}
                         .disabled(security.locked)
                 }
@@ -558,6 +562,11 @@ private struct PayrollWindow: View {
                 targetMonth = month
                 showStaff = staff
             }.progressViewStyle(WorkProgressStyle(activity:windowWork))
+        }
+        .onReceive(NotificationCenter.default.publisher(for:.showAbout)){_ in
+            guard !AppLock.shared.locked,NSApp.keyWindow is PayrollFrame,
+                  NSApp.keyWindow?.attachedSheet==nil else{return}
+            preferences = .updates
         }
         .onReceive(NotificationCenter.default.publisher(for:.quickBackup)){event in
             guard !AppLock.shared.locked,let incoming=event.userInfo?["incoming"] as? Bool,

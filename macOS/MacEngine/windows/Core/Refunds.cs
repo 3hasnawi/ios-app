@@ -191,9 +191,10 @@ public sealed partial class Store
         var date=AppleEpoch.AddSeconds((double)data["date"]!).ToLocalTime();
         return new((string)data["batchID"]!,(string)data["source"]!,DateOnly.FromDateTime(date),(string)data["payer"]!,(string)data["account"]!,entries,data,archiveId);
     }
-    public List<RefundBatch> Refunds(){
+    public List<RefundBatch> Refunds(string? selected=null){
         var result=new List<RefundBatch>();using var zip=System.IO.Compression.ZipFile.OpenRead(Archive);
         Records(zip,"refunds.jsonl",line=>{
+            if(selected!=null && line.GetProperty("id").GetString()!=selected)return;
             var bytes=line.GetProperty("contents").GetBytesFromBase64();
             var data=JsonNode.Parse(bytes)!.AsObject();
             result.Add(DecodeRefund(data,line.GetProperty("id").GetString()) with {ArchiveDigest=Convert.ToHexStringLower(SHA256.HashData(bytes))});
@@ -204,6 +205,28 @@ public sealed partial class Store
         if(batch.Original==null || batch.ArchiveId is null or "draft")throw new InvalidDataException("افتح دفعة محفوظة.");
         RefundBatch.ValidateRefundTemplate(template);
         var updated=batch.WithLetter(raf,template.Style());
+        if(bookWorkspace){
+            var contents=JsonSerializer.SerializeToUtf8Bytes(updated.Original,IosJson);
+            return Install(Archive,null,default,true,revision,changeSupportingFiles:path=>
+                PatchSupportingEntries(path,(zip,manifest,updates)=>{
+                    const string file="refunds.jsonl";
+                    using var output=new MemoryStream();
+                    bool found=false;
+                    Records(zip,file,row=>{
+                        var id=row.GetProperty("id").GetString();
+                        if(id==batch.ArchiveId){
+                            var old=row.GetProperty("contents").GetBytesFromBase64();
+                            if(found || Convert.ToHexStringLower(SHA256.HashData(old))!=batch.ArchiveDigest)
+                                throw new InvalidDataException("تغيّرت الدفعة. أعد فتح الكتاب.");
+                            found=true;
+                            JsonSerializer.Serialize(output,new{id,contents});
+                        }else JsonSerializer.Serialize(output,row);
+                        output.WriteByte(10);
+                    });
+                    if(!found)throw new InvalidDataException("لم تعد الدفعة موجودة.");
+                    updates[file]=output.ToArray();
+                }));
+        }
         return Rewrite(revision,null,null,refunds:new Dictionary<string,byte[]?>{
             [batch.ArchiveId]=JsonSerializer.SerializeToUtf8Bytes(updated.Original,IosJson)});
     }
