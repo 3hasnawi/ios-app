@@ -40,6 +40,15 @@ try{
     }
     var anchor=new LensWord("العدد:",1,410,40,60,22);
     var field=AdasaInk.References(500,640,[anchor,anchor,anchor with{Y=600}]).Single();
+    Check(typeof(AdasaHandwriting).Assembly.GetManifestResourceNames().Contains("Adasa.Digits"));
+    using(var blank=new SKBitmap(500,640)){
+        using var c=new SKCanvas(blank);
+        c.Clear(SKColors.White);
+        Check(AdasaHandwriting.Read(blank,field,1,default)==null);
+        using var border=new SKPaint{Color=SKColors.Black,StrokeWidth=3,Style=SKPaintStyle.Stroke};
+        c.DrawOval(new SKRect(230,43,305,75),border);
+        Check(AdasaHandwriting.Read(blank,field,1,default)==null);
+    }
     foreach(string number in new[]{"١٢٧","٧١٢","١١١"}){
         using var src=new SKBitmap(500,640);
         using(var c=new SKCanvas(src))
@@ -59,6 +68,8 @@ try{
         }
         using var crop=AdasaInk.Enlarge(src,field,out var map);
         var candidate=AdasaDigits.Read(crop,map,1);
+        var neural=AdasaHandwriting.Read(src,field,1,default);
+        if(neural!=null)Check(neural.Possible && neural.Text==number && field.Contains(neural.X,neural.Y));
         if(number=="١١١")Check(candidate==null);
         else Check(candidate is {Possible:true} && candidate.Text==number && Math.Abs(candidate.Y-56)<=2);
     }
@@ -78,14 +89,26 @@ try{
         Check(crop.GetPixel(0,0).Red>245&&crop.GetPixel((163-band.Left)*3,(310-band.Top)*3).Red<30);
     }
     Scan();Verify();
-    using(var db=new Microsoft.Data.Sqlite.SqliteConnection("Data Source="+Path.Combine(home,"Index.sqlite"))){
+    using(var db=new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder{DataSource=Path.Combine(home,"Index.sqlite"),Pooling=false}.ToString())){
         db.Open();
         using var cmd=db.CreateCommand();
-        cmd.CommandText="UPDATE doc SET stamp='1-' || substr(stamp,3)";
+        cmd.CommandText="UPDATE doc SET stamp='2-' || substr(stamp,3)";
         Check(cmd.ExecuteNonQuery()==1);
     }
     var legacy=index.Search(scope,"123",null,0,0,default).Single();
     Check(AdasaIndex.Unchanged(new FileInfo(image),legacy.Stamp));
+    Check(AdasaIndex.Unchanged(new FileInfo(image),"1-"+legacy.Stamp[2..]));
+    Check(!AdasaIndex.Unchanged(new FileInfo(image),"4-"+legacy.Stamp[2..]));
+    if(OperatingSystem.IsWindows()){
+        var attrs=File.GetAttributes(image);
+        try{
+            File.SetAttributes(image,attrs|FileAttributes.Offline);
+            if(AdasaIndex.Cloud(File.GetAttributes(image))){
+                var deferred=index.Scan(scope with{LocalOnly=false},OCR,_=>{},default);
+                Check(deferred.Skipped==1 && reads==1 && deferred.Indexed==1);Verify();
+            }
+        }finally{File.SetAttributes(image,attrs);}
+    }
     Check(index.Scan(scope,(_,_)=>throw new IOException(),_=>{},default).Errors==1);
     Verify();
     Scan();Scan();Check(reads==2);Verify();

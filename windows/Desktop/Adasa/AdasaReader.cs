@@ -126,7 +126,8 @@ internal sealed class AdasaReader : IDisposable
                         !words.Any(w=>AdasaIndex.Fold(w.Text)==AdasaIndex.Fold(candidate.Text) && region.Contains(w.X+w.W/2,w.Y+w.H/2)))
                         words.Add(candidate);
                 }
-                foreach(var region in AdasaInk.References(bitmap.Width,bitmap.Height,words))
+                var fields=AdasaInk.References(bitmap.Width,bitmap.Height,words).ToArray();
+                foreach(var region in fields)
                     Retry(bitmap,region,Pass.Reference);
                 using var ink=PenLayer(bitmap);
                 if(ink!=null){
@@ -154,6 +155,25 @@ internal sealed class AdasaReader : IDisposable
                     words.AddRange(embedded.Where(w=>!keys[AdasaIndex.Fold(w.Text)].Any(prior=>
                         Math.Abs(prior.X+prior.W/2-w.X-w.W/2)<Math.Max(w.W,prior.W)/2 &&
                         Math.Abs(prior.Y+prior.H/2-w.Y-w.H/2)<Math.Max(w.H,prior.H)/2)));
+                }
+                // نضيف الاحتمال في سطر مستقل بعد اكتمال القراءة الأصلية والنص المضمّن.
+                foreach(var field in fields){
+                    token.ThrowIfCancellationRequested();
+                    bool Inside(LensWord w)=>field.Contains(w.X+w.W/2,w.Y+w.H/2);
+                    // نحمي النص المطبوع، ولا نعتبر شظايا الأرقام الضعيفة قراءة كاملة.
+                    bool Printed(LensWord w){
+                        if(w.Possible || !Inside(w))return false;
+                        var key=AdasaIndex.Fold(w.Text);
+                        if(key.Length<2)return false;
+                        bool reliable=confident.Contains(w);
+                        if(key.All(char.IsAsciiDigit))return reliable || key.Length>=3;
+                        return key.All(char.IsLetter) && key.Length>=5;
+                    }
+                    if(embedded.Any(Inside) || words.Any(Printed))continue;
+                    bool protectText=words.Any(w=>!w.Possible && Inside(w) && AdasaIndex.Fold(w.Text).Length>=2);
+                    var candidate=AdasaHandwriting.Read(bitmap,field,++line,token,protectText);
+                    if(candidate!=null && !words.Any(w=>Inside(w) && AdasaIndex.Fold(w.Text)==AdasaIndex.Fold(candidate.Text)))
+                        words.Add(candidate);
                 }
                 yield return new(n++,words.ToArray());
             }

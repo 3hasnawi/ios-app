@@ -5,6 +5,8 @@
   <Compile Include="../Desktop/Adasa/AdasaPdf.cs" Link="AdasaPdf.cs"/>
   <Compile Include="../Desktop/Adasa/AdasaInk.cs" Link="AdasaInk.cs"/>
   <Compile Include="../Desktop/Adasa/AdasaDigits.cs" Link="AdasaDigits.cs"/>
+  <Compile Include="../Desktop/Adasa/AdasaHandwriting.cs" Link="AdasaHandwriting.cs"/>
+  <EmbeddedResource Include="../Desktop/Adasa/Digits.model" LogicalName="Adasa.Digits"/>
   <Compile Include="../Desktop/Adasa/AdasaIndex.cs" Link="AdasaIndex.cs"/>
  </ItemGroup>
 </Project>

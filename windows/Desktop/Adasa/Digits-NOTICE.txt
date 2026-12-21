@@ -1,0 +1,12 @@
+Adasa — handwritten Eastern Arabic reference numbers
+
+Digits.model contains two locally trained classifiers. Training used the
+Arabic Handwritten Digits Dataset by Mohamed Loey and collaborators.
+No original digit images or user documents are included.
+
+Source: https://github.com/mloey/Arabic-Handwritten-Digits-Dataset
+Dataset and attribution: https://www.kaggle.com/datasets/mloey1/ahdd1
+The database is available under the Open Database License (ODbL) 1.0
+https://opendatacommons.org/licenses/odbl/1-0/
+Individual database contents are available under the Database Contents
+License (DbCL) 1.0 https://opendatacommons.org/licenses/dbcl/1-0/

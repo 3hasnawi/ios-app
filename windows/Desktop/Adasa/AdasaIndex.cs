@@ -53,8 +53,9 @@ internal sealed class AdasaIndex
     internal static bool Under(string file,string dir)=>file.StartsWith(Path.TrimEndingDirectorySeparator(dir).TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase);
     public static bool Cloud(FileAttributes flags)=>((int)flags & (0x1000|0x40000|0x400000))!=0;
     // تظل معاينة الفهرس السابق متاحة إلى أن تنجح إعادة قراءة الملف.
-    public static string Stamp(FileInfo info)=>$"2-{info.Length}-{info.LastWriteTimeUtc.Ticks}";
-    internal static bool Unchanged(FileInfo info,string stamp)=>stamp==Stamp(info)||stamp==$"1-{info.Length}-{info.LastWriteTimeUtc.Ticks}";
+    public static string Stamp(FileInfo info)=>$"3-{info.Length}-{info.LastWriteTimeUtc.Ticks}";
+    internal static bool Unchanged(FileInfo info,string stamp)=>stamp==Stamp(info)||
+        stamp==$"2-{info.Length}-{info.LastWriteTimeUtc.Ticks}"||stamp==$"1-{info.Length}-{info.LastWriteTimeUtc.Ticks}";
     static readonly HashSet<string> types=new(StringComparer.OrdinalIgnoreCase){".jpg",".jpeg",".png",".bmp",".webp",".tiff",".tif",".heic",".heif",".pdf"};
     public static string Fold(string value){
         var s=new StringBuilder();
