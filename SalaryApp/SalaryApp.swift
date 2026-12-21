@@ -26,17 +26,28 @@ struct SalaryApp: App {
     private var wifi: WiFiTransfer { .shared }
     private var local: LocalBackupWork { .shared }
 
+    private var importing: ImportProgress { .shared }
+    private var showingImport: Bool { importing.isActive && !drive.hasJob && !local.active && !wifi.active }
+
     @ViewBuilder private var transferIndicator: some View {
         if local.active {
             SyncTransferIndicator(symbol: local.stage == .restoring ? "arrow.counterclockwise" : "doc.zipper",
-                                  title: local.title, fraction: local.fraction) { drive.detailPresented = true }
+                                  title: local.title, fraction: local.fraction, stage: local.stage)
         } else if wifi.active {
             SyncTransferIndicator(symbol: wifi.uploading ? "arrow.up" : "arrow.down",
-                                  title: wifi.status, fraction: wifi.fraction) { drive.detailPresented = true }
+                                  title: wifi.status, fraction: wifi.fraction,
+                                  detail: wifi.limitedBackgroundTime ? tr("أبقِ التطبيق مفتوحاً لإكمال النقل.", "Keep the app open to finish.") : "Wi-Fi")
+        } else if showingImport {
+            SyncTransferIndicator(symbol: "square.and.arrow.down", title: importing.title,
+                                  fraction: importing.fraction, identifier: "importProgress", detail: importing.detail)
         } else if drive.visible {
-            SyncTransferIndicator(symbol: drive.state.symbol, title: drive.title, fraction: drive.state.fraction) { drive.detailPresented = true }
+            let needsAction = drive.review || drive.canDiscard || drive.message != nil || drive.state.stage == .waiting
+            SyncTransferIndicator(symbol: drive.state.symbol, title: drive.title,
+                                  fraction: drive.state.fraction, stage: drive.state.stage,
+                                  detail: drive.state.stage.label(english: AppSettings.isEnglish),
+                                  manage: needsAction ? { drive.detailPresented = true } : nil)
         } else if wifi.pending || wifi.failed {
-            SyncTransferIndicator(symbol: "exclamationmark.circle", title: wifi.pending ? tr("مراجعة النسخة المستلمة", "Review received backup") : wifi.status, fraction: nil) { drive.detailPresented = true }
+            SyncTransferIndicator(symbol: "exclamationmark.circle", title: wifi.pending ? tr("مراجعة النسخة المستلمة", "Review received backup") : wifi.status, fraction: nil, stage: .review, manage: { drive.detailPresented = true })
         }
     }
 
@@ -45,9 +56,12 @@ struct SalaryApp: App {
             AppLockGate {
                 DatabaseLaunchView()
                     .background {
-                        if scenePhase == .active, !AppLock.shared.isLocked, !AppLock.shared.pendingForegroundCheck {
+                        if scenePhase == .active, !drive.detailPresented, !AppLock.shared.isLocked, !AppLock.shared.pendingForegroundCheck {
                             transferIndicator.frame(width: 0, height: 0)
                         }
+                    }
+                    .onChange(of: showingImport) { wasImporting, active in
+                        if wasImporting && !active { drive.detailPresented = false }
                     }
                     .onOpenURL { url in
                         if url.scheme == "payroll-transfer" && url.host == "status" { drive.detailPresented = true }
@@ -58,6 +72,13 @@ struct SalaryApp: App {
                                 if local.active {
                                     Label(local.title, systemImage: "doc.zipper")
                                     ProgressView(value: local.fraction)
+                                } else if showingImport {
+                                    Label(importing.title, systemImage: "square.and.arrow.down")
+                                    ProgressView(value: importing.fraction) {
+                                        Text(importing.detail)
+                                    } currentValueLabel: {
+                                        Text(Num.digits("\(Int((importing.fraction * 100).rounded(.down)))%"))
+                                    }
                                 } else if drive.visible && !wifi.active {
                                     DriveTransferStatus()
                                 } else if wifi.active || wifi.pending || wifi.failed {

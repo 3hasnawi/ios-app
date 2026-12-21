@@ -189,13 +189,6 @@ private struct LockScreen: View {
     var body: some View {
         ZStack {
             Color(.systemBackground).ignoresSafeArea()
-            Image("HomeLogo")
-                .resizable()
-                .scaledToFit()
-                .frame(maxWidth: 320)
-                .opacity(0.06)
-                .accessibilityHidden(true)
-
             VStack(spacing: 18) {
                 Spacer()
                 Image(systemName: "lock.fill")
@@ -237,14 +230,7 @@ private struct LockScreen: View {
 
 private struct PrivacyCover: View {
     var body: some View {
-        ZStack {
-            Color(.systemBackground).ignoresSafeArea()
-            Image("HomeLogo")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 120)
-                .opacity(0.5)
-        }
+        Color(.systemBackground).ignoresSafeArea()
     }
 }
 

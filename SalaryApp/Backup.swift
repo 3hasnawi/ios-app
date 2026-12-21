@@ -1730,12 +1730,16 @@ enum BackupOperation: Hashable {
 
 struct BackupView: View {
     @State private var manager = BackupManager.shared
-    @State private var cloud: BackupOperation?
+    @State private var launcher = CloudBackupLauncher()
+    @State private var showHistory = false
     @State private var wifi: BackupOperation?
 
     private func backupMenu(_ operation: BackupOperation) -> some View {
         Menu {
-            Button("OneDrive", systemImage: "cloud") { cloud = operation }
+            Button("OneDrive", systemImage: "cloud") {
+                if operation == .upload { launcher.start() }
+                else { showHistory = true }
+            }
             Button(tr("محلي", "Local"), systemImage: "folder") {
                 if operation == .upload {
                     manager.chooseLocation()
@@ -1820,8 +1824,12 @@ struct BackupView: View {
         }
         .navigationTitle(tr("النسخ الاحتياطي", "Backup"))
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item: $cloud) { operation in
-            OneDriveBackupView(operation: operation)
+        .cloudBackupErrors(launcher)
+        .navigationDestination(isPresented: $showHistory) {
+            OneDriveBackupView { point in
+                showHistory = false
+                launcher.start(point: point)
+            }
         }
         .navigationDestination(item: $wifi) { operation in WiFiBackupView(operation: operation) }
     }

@@ -102,8 +102,6 @@ let accessFileTypes: [UTType] = [
 struct RootView: View {
     @State private var router = AppRouter.shared
     @State private var staffImport = StaffImportState.shared
-    @State private var importProgress = ImportProgress.shared
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var importCenter = ImportCenter.shared
     @Environment(\.scenePhase) private var scenePhase
     @State private var backup = BackupManager.shared
@@ -161,6 +159,7 @@ struct RootView: View {
         .disabled(SharedModel.health.restoring)
         // النظام يرسم الزجاج ويحرّك المؤشر ويصغّر الشريط أثناء التمرير.
         .tabBarMinimizeBehavior(.onScrollDown)
+        .modifier(QuickBackupAccess())
         .fullScreenCover(isPresented: phoneSearch, onDismiss: {
             if router.reportsAfterSearch {
                 router.reportsAfterSearch = false
@@ -212,18 +211,6 @@ struct RootView: View {
             Task {
                 await BackupManager.shared.autoBackupIfNeeded()
             }
-        }
-        // شريط تقدّم الاستيراد (رواتب أو ملاك) فوق الشريط السفلي أياً كان التبويب.
-        .overlay(alignment: .bottom) {
-            ZStack {
-                if importProgress.isActive {
-                    ImportProgressBar(progress: importProgress)
-                        .padding(.bottom, 76)
-                        .transition(.asymmetric(insertion: reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity),
-                                                removal: .identity))
-                }
-            }
-            .animation(importProgress.isActive ? .easeOut(duration: 0.2) : nil, value: importProgress.isActive)
         }
         // استيراد موحّد: نافذة الملفات، ثم مراجعة ما تعرّف عليه التطبيق، ثم النتيجة.
         .sheet(isPresented: $importCenter.showReview) {

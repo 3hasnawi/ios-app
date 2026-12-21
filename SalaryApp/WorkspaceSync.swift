@@ -87,8 +87,47 @@ final class WorkspaceSync {
     }
 }
 
+// يبدأ النقل من الواجهة الأم حتى لا يلغيه اختفاء نافذة الاختيار.
+@MainActor @Observable
+final class CloudBackupLauncher {
+    var error: String?
+    private(set) var upload = false
+
+    func start(point: WorkspacePoint? = nil, reconnect: Bool = false) {
+        let sync = WorkspaceSync.shared
+        guard !sync.busy, !WiFiTransfer.shared.active, !BackupManager.shared.isWorking,
+              BackupManager.shared.pendingRestore == nil, !LocalBackupWork.shared.active,
+              !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting,
+              QuickBackupAccess.ready else {
+            error = tr("انتظر انتهاء العملية الجارية ثم حاول مجدداً.", "Wait for the current operation to finish and try again.")
+            upload = false
+            return
+        }
+        upload = point == nil
+        Task {
+            await sync.synchronize(action: point == nil ? "backup-upload" : "backup-download",
+                                   point: point, reconnect: reconnect)
+            if sync.failed && !DriveTransfer.shared.hasJob { error = sync.status }
+        }
+    }
+}
+
+extension View {
+    func cloudBackupErrors(_ launcher: CloudBackupLauncher) -> some View {
+        alert("OneDrive", isPresented: Binding(get: { launcher.error != nil }, set: {
+            if !$0 { launcher.error = nil }
+        })) {
+            if launcher.upload {
+                Button(tr("إعادة المحاولة", "Try again")) { launcher.start() }
+                Button(tr("إعادة ربط الحساب", "Reconnect account")) { launcher.start(reconnect: true) }
+            }
+            Button(tr("إغلاق", "Close"), role: .cancel) {}
+        } message: { Text(launcher.error ?? "") }
+    }
+}
+
 struct OneDriveBackupView: View {
-    let operation: BackupOperation
+    let onImport: (WorkspacePoint) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var sync = WorkspaceSync.shared
     @State private var selection: WorkspacePoint?
@@ -96,7 +135,7 @@ struct OneDriveBackupView: View {
     @State private var started = false
 
     private func start(reconnect: Bool = false) async {
-        await sync.synchronize(action: operation == .upload ? "backup-upload" : "history", reconnect: reconnect)
+        await sync.synchronize(action: "history", reconnect: reconnect)
     }
 
     var body: some View {
@@ -109,7 +148,7 @@ struct OneDriveBackupView: View {
                     Text(sync.status)
                 }
             }
-            if operation == .restore && !sync.busy {
+            if !sync.busy && !sync.failed {
                 ForEach(sync.points) { point in
                     Button {
                         selection = point
@@ -127,7 +166,7 @@ struct OneDriveBackupView: View {
             }
         }
         .onChange(of: DriveTransfer.shared.hasJob) { _, running in if running { dismiss() } }
-        .navigationTitle(operation.title + " · OneDrive")
+        .navigationTitle(BackupOperation.restore.title + " · OneDrive")
         .task {
             guard !started else { return }
             started = true
@@ -135,7 +174,7 @@ struct OneDriveBackupView: View {
         }
         .alert(tr("استيراد النسخة؟", "Import backup?"), isPresented: $confirmImport, presenting: selection) { point in
             Button(tr("استيراد", "Import"), role: .destructive) {
-                Task { await sync.synchronize(action: "backup-download", point: point) }
+                onImport(point)
             }
             Button(tr("إلغاء", "Cancel"), role: .cancel) {}
         } message: { point in

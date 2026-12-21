@@ -43,9 +43,7 @@ targets:
         NSLocalNetworkUsageDescription: يُستخدم الاتصال بالشبكة المحلية لتبادل النسخ الاحتياطية مع الحاسبة على شبكة الواي فاي المحلية.
         NSFaceIDUsageDescription: يُستخدم Face ID لقفل تطبيق محاسبي وحماية بيانات الموظفين.
         NSCameraUsageDescription: يُستخدم الماسح الضوئي لتصوير الكتب الرسمية ومسح رمز اقتران الحاسبة عند نقل النسخ.
-        UILaunchScreen:
-          UIImageName: HomeLogo
-          UIImageRespectsSafeAreaInsets: true
+        UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UISupportedInterfaceOrientations~ipad:
           - UIInterfaceOrientationPortrait

@@ -1038,10 +1038,6 @@ struct HomeDashboard: View {
 
     private var welcome: some View {
         VStack(spacing: 14) {
-            Image("HomeLogo")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 110, height: 110)
             Text(tr("أهلاً بك", "Welcome"))
                 .font(.title2.bold())
             Text(tr("من الإعدادات اختر «استيراد ملفات» لإضافة الرواتب والاستقطاعات.",

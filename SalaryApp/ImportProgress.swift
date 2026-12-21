@@ -1,7 +1,7 @@
 import SwiftUI
 import QuartzCore
 
-/// تقدّم الاستيراد (رواتب أو ملاك)، يظهر كشريط في أسفل الشاشة أياً كان التبويب.
+/// تقدّم الاستيراد (رواتب أو ملاك)، يظهر في مؤشر العمليات أياً كان التبويب.
 @MainActor @Observable
 final class ImportProgress {
     static let shared = ImportProgress()
@@ -81,37 +81,5 @@ nonisolated struct ProgressSink: Sendable {
             lastTime = now
             return true
         }
-    }
-}
-
-/// الشريط نفسه: عنوان، نسبة مئوية، شريط تقدّم، ووصف المرحلة.
-struct ImportProgressBar: View {
-    let progress: ImportProgress
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Image(systemName: "square.and.arrow.down.fill")
-                    .foregroundStyle(Color.accentColor)
-                Text(progress.title).font(.subheadline.weight(.semibold))
-                Spacer()
-                Text(Num.digits("\(Int((progress.fraction * 100).rounded()))%"))
-                    .font(.subheadline.weight(.bold).monospacedDigit())
-            }
-            ProgressView(value: progress.fraction)
-                .tint(Color.accentColor)
-            if !progress.detail.isEmpty {
-                Text(progress.detail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-        }
-        .padding(14)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
-        .padding(.horizontal, 16)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("importProgress")
     }
 }
