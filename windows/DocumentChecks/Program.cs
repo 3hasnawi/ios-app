@@ -12,6 +12,7 @@ internal static class Program
 
     [STAThread]
     static void Main(string[] args){
+        if(args is ["--contract-search"]){ ContractSearchChecks.Run();return; }
         if(args is ["--adasa",var sample,var query]){ AdasaProbe.Run(sample,query); return; }
         if(args is ["--flyout-gallery",var fixtures]){ FlyoutGallery.Run(fixtures); return; }
         if(args is ["--wifi-pairing",var fixture]){ FlyoutGallery.CheckQuickPairing(fixture); return; }

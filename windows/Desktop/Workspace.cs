@@ -377,24 +377,27 @@ public partial class MainWindow
             if(key==TrustName){TrustDesk(snapshot);return;}
             if(key==HealthName||key==FundName){SpecialDesk(snapshot,month,key==HealthName);return;}
             var contracts = key == WorkReports.ContractGuaranteeTitle;
+            var book=contracts?await Task.Run(()=>new ContractPaymentBook(snapshot),token):null;
+            if(requestGeneration!=generation||page!=key||revision!=store.Active||CurrentMonth()!=month)return;
             if(contracts && month.Length>0){
-                var existing=ContractSettlement.Read(snapshot.SettingsPlists.GetValueOrDefault(ContractSettlement.Key)).Keys
+                var existing=book!.Ledger.Keys
                     .FirstOrDefault(name=>Arabic.Period(name)==Arabic.Period(month));
                 if(existing!=null && existing!=month){contractMonth=existing;ShowPage(key);return;}
             }
             if(contracts && month.Length==0){
-                var archive=ContractArchive.Read(snapshot.SettingsPlists.GetValueOrDefault(ContractArchive.Key));
-                var ledger=ContractSettlement.Read(snapshot.SettingsPlists.GetValueOrDefault(ContractSettlement.Key));
+                var archive=book!.Archive;
+                var ledger=book.Ledger;
                 month=ledger.Keys.Union(archive.Sources.Keys).Union(archive.Approvals.Keys).OrderByDescending(Arabic.Period).FirstOrDefault()??"";
                 if(month.Length==0){CanvasArea.Children.Add(ContractImportButton());return;}
                 contractMonth=month;
             }
             ContractBankMonth? link=null;
             ContractSettlement.Suggestion? suggestion=null;
-            var report=await Task.Run(()=>contracts ? WorkReports.ContractGuarantee(snapshot,month,out link,out suggestion) : WorkReports.Command(snapshot,month));
+            var report=await Task.Run(()=>contracts ? WorkReports.ContractGuarantee(book!,month,out link,out suggestion) : WorkReports.Command(snapshot,month));
             if(requestGeneration!=generation||page!=key||revision!=store.Active||CurrentMonth()!=month)return;
             var panel=new DockPanel();
-            var reportBar=contracts ? ContractActions(snapshot,month,link!,report.Sheets[0],suggestion) : Bar(Text(month,18,true),
+            var search=contracts?new TextBox():null;
+            var reportBar=contracts ? ContractActions(book!,month,link!,report.Sheets[0],suggestion,search!) : Bar(Text(month,18,true),
                 PrintPreviewShortcut.Enable(ButtonFor("معاينة الكشف",()=>new ReportWindow(report){Owner=this}.ShowDialog(),FluentIcons.Eye,true)));
             DockPanel.SetDock(reportBar,Dock.Top);panel.Children.Add(reportBar);
             if(contracts && !contractPeriodNames.ContainsKey(Arabic.Period(month))){
@@ -411,6 +414,7 @@ public partial class MainWindow
                 table.ItemsSource=rows.Select(row=>row.Select(v=>v is decimal amount?Arabic.Money(amount):v?.ToString()??"").ToArray()).ToList();
                 if (contracts) {
                     table.CanUserSortColumns=false;
+                    BindContractRows(table,search!,name=>OpenContractStatement(book!,month,name,token));
                     var details=sheet.Rows.Where(row=>row[0]==null).ToArray();
                     if(details.Length>0){
                         var list=Column();
@@ -423,7 +427,13 @@ public partial class MainWindow
                             MaxHeight=145,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Content=list}};
                         DockPanel.SetDock(drawer,Dock.Bottom);panel.Children.Add(drawer);
                     }
-                    panel.Children.Add(SectionDivider.Above(table));
+                    var empty=Text("لا يوجد اسم مطابق في هذا الشهر",15);
+                    empty.HorizontalAlignment=HorizontalAlignment.Center;
+                    empty.Visibility=Visibility.Collapsed;
+                    empty.IsHitTestVisible=false;
+                    search!.TextChanged+=(_,_)=>empty.Visibility=search.Text.Length>0 && table.Items.Count==0
+                        ?Visibility.Visible:Visibility.Collapsed;
+                    panel.Children.Add(SectionDivider.Above(new Grid{Children={table,empty}}));
                 } else {
                     tabs.Items.Add(new TabItem{Header=sheet.Name,Content=SectionDivider.Above(table)});
                 }

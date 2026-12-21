@@ -9,16 +9,19 @@ public sealed record ContractBankMonth(bool Linked, decimal? Transferred, Contra
     public static bool UsesBank(string month)=>A.MonthNames.SortKey(month)>=202610;
 
     public static ContractBankMonth Read(A.BackupSnapshot source,string month)
+        =>Read(source,month,null);
+
+    internal static ContractBankMonth Read(A.BackupSnapshot source,string month,ContractPaymentBook? book)
     {
-        var previous=ContractSettlement.Read(source.SettingsPlists.GetValueOrDefault(ContractSettlement.Key)).GetValueOrDefault(month);
+        var previous=(book?.Ledger??ContractSettlement.Read(source.SettingsPlists.GetValueOrDefault(ContractSettlement.Key))).GetValueOrDefault(month);
         if(!UsesBank(month) || previous is {BankManaged:false}){
             if(previous is {ApprovedRows:null})previous=previous.AtCurrencyPrecision(ContractArchive.List(source,month).People);
             return new(false,null,previous,"");
         }
         if(previous?.ApprovedRows!=null && !source.Employees.Any(p=>p.Month==month) && !source.Months.Any(m=>m.Name==month && m.EmployeeCount>0))
             return new(true,previous.Actual,previous,"قائمة معتمدة محفوظة");
-        var people=ContractArchive.List(source,month).People;
-        return Resolve(month,people,MonthlyApproval.Read(source),previous);
+        var people=ContractArchive.List(source,month,book?.Archive).People;
+        return Resolve(month,people,book?.Approvals??MonthlyApproval.Read(source),previous);
     }
 
     public static ContractBankMonth Resolve(string month,IReadOnlyList<Person> people,

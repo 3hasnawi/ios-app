@@ -93,31 +93,49 @@ public sealed record ContractPaymentInfo(string Place,string Span,string First,s
     }
 }
 
+// قراءة واحدة لسجل الصفحة. ينتهي عمره عند تغيير الشهر أو النسخة النشطة.
+public sealed class ContractPaymentBook(A.BackupSnapshot source)
+{
+    public A.BackupSnapshot Source {get;}=source;
+    public IReadOnlyDictionary<string,ContractSettlement> Ledger {get;}=
+        ContractSettlement.Read(source.SettingsPlists.GetValueOrDefault(ContractSettlement.Key));
+    public ContractArchive Archive {get;}=ContractArchive.Read(source.SettingsPlists.GetValueOrDefault(ContractArchive.Key));
+    readonly Lazy<List<MonthlyApproval>> approvals=new(()=>MonthlyApproval.Read(source));
+    internal IReadOnlyList<MonthlyApproval> Approvals=>approvals.Value;
+}
+
 public sealed partial class Store
 {
     // Approval snapshots contain names and final individual amounts, but no employee IDs.
     // Only search is fuzzy. Do not merge distinct names or sum duplicate monthly entries.
-    public List<ContractPaymentPerson> ContractPeople(A.BackupSnapshot snapshot)
+    public List<ContractPaymentPerson> ContractPeople(A.BackupSnapshot snapshot)=>ContractPeople(new ContractPaymentBook(snapshot),null);
+
+    public ContractPaymentPerson? ContractPerson(ContractPaymentBook book,string name,CancellationToken token=default)
+        =>ContractPeople(book,name.Trim(),token).SingleOrDefault();
+
+    List<ContractPaymentPerson> ContractPeople(ContractPaymentBook book,string? exact,CancellationToken token=default)
     {
-        var ledger=ContractSettlement.Read(snapshot.SettingsPlists.GetValueOrDefault(ContractSettlement.Key));
-        var history=ContractArchive.Read(snapshot.SettingsPlists.GetValueOrDefault(ContractArchive.Key));
+        var ledger=book.Ledger;
+        var history=book.Archive;
         var paid=new Dictionary<string,SortedDictionary<int,decimal>>();
         var ranks=new Dictionary<string,string>();
         var ambiguous=new HashSet<string>();
         var periods=new HashSet<int>();
         foreach(var (month,item) in ledger.OrderBy(p=>Arabic.Period(p.Key))){
+            token.ThrowIfCancellationRequested();
             if(item.ApprovedRows==null)continue;
             int key=Arabic.Period(month);
             if(key<100001 || key>999912 || key%100 is <1 or >12 || !periods.Add(key))
                 throw new InvalidDataException("راجع أشهر اعتماد العقود المكررة أو غير الصالحة.");
             foreach(var row in item.ApprovedRows){
                 string name=row.Name.Trim();
-                if(name.Length==0)continue;
+                if(name.Length==0 || exact!=null && name!=exact)continue;
                 if(!paid.TryGetValue(name,out var payments))paid[name]=payments=new();
                 if(!payments.TryAdd(key,row.Amount))ambiguous.Add(name);
                 ranks[name]=row.Rank;
             }
         }
+        if(paid.Count==0)return [];
         var jobs=new Dictionary<string,SortedDictionary<int,string>>();
         void Salary(string name,int key,string place){
             name=name.Trim();
@@ -127,13 +145,21 @@ public sealed partial class Store
         }
         var historical=new HashSet<int>();
         foreach(var (label,people) in history.Sources){
+            token.ThrowIfCancellationRequested();
             int key=Arabic.Period(label);
             historical.Add(key);
-            foreach(var row in people)Salary(row.Name,key,row.Workplace);
+            foreach(var row in people)
+                if(exact==null || row.Name.Trim()==exact)Salary(row.Name,key,row.Workplace);
         }
-        using var db=Open();
+        token.ThrowIfCancellationRequested();
+        using var db=Connect(Path.GetDirectoryName(book.Source.SourcePath)!);
         using var cmd=db.CreateCommand();
         cmd.CommandText="SELECT p.person,m.key,p.info FROM people p JOIN months m ON m.name=p.month WHERE p.kind='راتب' AND p.info LIKE '%ع%ق%و%د%'";
+        // الفهرس يضيّق البحث فقط. الدالة Salary تتحقق من الاسم الأصلي قبل احتساب الشهر.
+        if(exact!=null){
+            cmd.CommandText+=" AND profile_key(p.person)=$key";
+            cmd.Parameters.AddWithValue("$key",A.PersonProfiles.Key(exact));
+        }
         using var reader=cmd.ExecuteReader();
         while(reader.Read()){
             int key=reader.GetInt32(1);
@@ -150,15 +176,19 @@ public sealed partial class Store
     }
 
     public Statement ContractPersonReport(A.BackupSnapshot source,ContractPaymentPerson person,int start,int end)
+        =>ContractPersonReport(new ContractPaymentBook(source),person,start,end);
+
+    public Statement ContractPersonReport(ContractPaymentBook book,ContractPaymentPerson person,int start,int end,CancellationToken token=default)
     {
+        var source=book.Source;
         var report=person.StatementFor(A.ReportSheet.HeaderFor(source),start,end);
         var periods=person.Payments.Keys.Where(k=>start==0 || (k>=start && k<=end)).ToHashSet();
-        foreach(var (period,month,record) in ApprovedContractMonths(source,null,periods)){
+        foreach(var (period,month,record) in ApprovedContractMonths(source,null,periods,book.Ledger,token)){
             var matches=record.ApprovedRows!.Where(r=>r.Name.Trim()==person.Name).ToList();
             if(matches.Count!=1 || matches[0].Amount!=person.Payments[period])throw new InvalidDataException("تغيّرت بيانات التسديد.");
             var row=matches[0];
             if(row.ReportedWithholding==null)
-                row=WorkReports.ApprovedContractPeople(source,month,record).Single(r=>r.Name.Trim()==person.Name);
+                row=WorkReports.ApprovedContractPeople(source,month,record,book.Archive).Single(r=>r.Name.Trim()==person.Name);
             if(row.ReportedWithholding is {} five && five>=0 && five<=row.Amount)
                 report.ContractInfo!.Five.Add(period,five);
             periods.Remove(period);

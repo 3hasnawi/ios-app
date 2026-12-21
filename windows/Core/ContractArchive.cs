@@ -38,9 +38,9 @@ public sealed class ContractArchive
         if(editions.Any(s=>s.ApprovedRows!.SequenceEqual(record.ApprovedRows)))return false;
         editions.Add(record);return true;
     }
-    public static (A.BankSummary Bank,List<Person> People) List(A.BackupSnapshot snapshot,string month)
+    public static (A.BankSummary Bank,List<Person> People) List(A.BackupSnapshot snapshot,string month,ContractArchive? cached=null)
     {
-        var archive=Read(snapshot.SettingsPlists.GetValueOrDefault(Key));
+        var archive=cached??Read(snapshot.SettingsPlists.GetValueOrDefault(Key));
         var rows=archive.Sources.FirstOrDefault(p=>Arabic.Period(p.Key)==Arabic.Period(month)).Value;
         if(rows==null && snapshot.Months.Any(m=>m.Name==month))return A.BankStatementCalculator.ContractList(snapshot,month);
         var people=rows?.Select(r=>new Person(r.Rank,r.Name,r.Workplace,r.Nominal,r.Withheld)).Where(p=>p.HasAmount).ToList()??[];
@@ -99,20 +99,28 @@ public sealed class ContractArchive
 
 public sealed partial class Store
 {
-    IEnumerable<(int Period,string Name,ContractSettlement Record)> ApprovedContractMonths(A.BackupSnapshot snapshot,int? year,IReadOnlySet<int>? selected=null)
+    IEnumerable<(int Period,string Name,ContractSettlement Record)> ApprovedContractMonths(A.BackupSnapshot snapshot,int? year,IReadOnlySet<int>? selected=null,
+        IReadOnlyDictionary<string,ContractSettlement>? prepared=null,CancellationToken token=default)
     {
-        var ledger=ContractSettlement.Read(snapshot.SettingsPlists.GetValueOrDefault(ContractSettlement.Key));
+        var ledger=prepared??ContractSettlement.Read(snapshot.SettingsPlists.GetValueOrDefault(ContractSettlement.Key));
         var months=ledger.Where(pair=>(year==null || Arabic.Period(pair.Key)/100==year) && pair.Value.ApprovedRows!=null)
             .OrderBy(pair=>Arabic.Period(pair.Key)).ToArray();
         var seen=new HashSet<int>();
+        // نجمع الأشهر المطلوبة في مرور واحد على الأرشيف، مع بقاء مطابقة كل اعتماد مستقلة.
+        var bankMonths=months.Where(p=>selected!=null && selected.Contains(Arabic.Period(p.Key)) &&
+            ContractBankMonth.UsesBank(p.Key) && p.Value.BankManaged).Select(p=>p.Key).ToArray();
+        ContractPaymentBook? verified=null;
         foreach(var (name,record) in months){
+            token.ThrowIfCancellationRequested();
             int period=Arabic.Period(name);
             if(period<=0 || period%100 is <1 or >12)throw new InvalidDataException("فترة اعتماد العقود غير صالحة.");
             if(!seen.Add(period))throw new InvalidDataException("يوجد اعتمادان للشهر نفسه. راجع سجل الأشهر.");
             if(selected!=null && !selected.Contains(period))continue;
             if(ContractBankMonth.UsesBank(name) && record.BankManaged!=false){
-                var source=ReadSnapshot([name],null,snapshot.SourcePath);
-                var current=ContractBankMonth.Read(source,name).Record?.ApprovedRows;
+                // نقرأ نسخة التحقق من الملف نفسه، ولا نعتمد على بيانات العرض المحفوظة.
+                if(selected!=null)verified??=new ContractPaymentBook(ReadSnapshot(bankMonths,null,snapshot.SourcePath,token));
+                var source=verified?.Source??ReadSnapshot([name],null,snapshot.SourcePath);
+                var current=ContractBankMonth.Read(source,name,verified).Record?.ApprovedRows;
                 var stored=record.ApprovedRows!;
                 if(current==null || current.Count!=stored.Count || !stored.Zip(current).All(pair=>
                     pair.First.Name==pair.Second.Name && pair.First.Rank==pair.Second.Rank && pair.First.Amount==pair.Second.Amount && pair.First.PaidWithholding==pair.Second.PaidWithholding &&

@@ -24,11 +24,12 @@ public partial class MainWindow
         },kind:ActivityKind.Import);
     }
 
-    FrameworkElement ContractActions(A.BackupSnapshot source,string month,ContractBankMonth link,Sheet review,ContractSettlement.Suggestion? suggestion)
+    FrameworkElement ContractActions(ContractPaymentBook book,string month,ContractBankMonth link,Sheet review,ContractSettlement.Suggestion? suggestion,TextBox search)
     {
-        var ledger=ContractSettlement.Read(source.SettingsPlists.GetValueOrDefault(ContractSettlement.Key));
+        var source=book.Source;
+        var ledger=book.Ledger;
         var saved=link.Record;
-        var archive=ContractArchive.Read(source.SettingsPlists.GetValueOrDefault(ContractArchive.Key));
+        var archive=book.Archive;
         var names=ledger.Keys.Concat(source.Months.Select(m=>m.Name)).Concat(archive.Sources.Keys).Concat(archive.Approvals.Keys)
             .Where(n=>Arabic.Period(n)>0).DistinctBy(Arabic.Period).ToDictionary(Arabic.Period,n=>n);
         int active=Arabic.Period(month),year=active/100;
@@ -80,6 +81,7 @@ public partial class MainWindow
         statistics.IsEnabled=statisticsYears.Length>0;
         System.Windows.Automation.AutomationProperties.SetName(statistics,"احصائيات");
         var more=OptionsButton(menu=>{
+            MenuAction(menu,"بحث في تسديدات كل السنوات",()=>ShowContractPayments(source,month));
             MenuAction(menu,"استيراد رواتب العقود",ImportContractPayroll);
             if(archive.Approvals.TryGetValue(month,out var editions) && editions.Count>0){
                 var history=new MenuItem{Header="الاعتمادات المحفوظة"};
@@ -135,7 +137,7 @@ public partial class MainWindow
                 controls.Children.Add(sourcePicker);
             }
             foreach(var action in actions)controls.Children.Add(action);
-            controls.Children.Add(ButtonFor("كشف تسديدات منتسب",()=>ShowContractPayments(source,month),FluentIcons.Search));
+            if(review.Rows.Any(r=>r[0]!=null))controls.Children.Add(ContractSearchField(search));
             var tools=Bar(PrintPreviewShortcut.Enable(export),statistics,more);
             var header=new Grid();
             header.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});

@@ -23,8 +23,14 @@ public static class WorkReports
 
     public static Statement ContractGuarantee(A.BackupSnapshot snapshot, string month,out ContractBankMonth link,out ContractSettlement.Suggestion? suggestion)
     {
-        var (bank, people) = ContractArchive.List(snapshot, month);
-        var saved=ContractSettlement.Read(snapshot.SettingsPlists.GetValueOrDefault(ContractSettlement.Key)).GetValueOrDefault(month);
+        return ContractGuarantee(new ContractPaymentBook(snapshot),month,out link,out suggestion);
+    }
+
+    public static Statement ContractGuarantee(ContractPaymentBook book,string month,out ContractBankMonth link,out ContractSettlement.Suggestion? suggestion)
+    {
+        var snapshot=book.Source;
+        var (bank, people) = ContractArchive.List(snapshot,month,book.Archive);
+        var saved=book.Ledger.GetValueOrDefault(month);
         link=people.Count==0 && !snapshot.Months.Any(m=>m.Name==month && m.EmployeeCount>0) && saved?.ApprovedRows!=null ? new(saved.BankManaged,saved.Actual,saved,"قائمة معتمدة محفوظة") : ContractBankMonth.Resolve(month,people,ContractBankMonth.UsesBank(month)?MonthlyApproval.Read(snapshot):[],saved);
         var settlement=link.Record;
         suggestion=settlement?.Suggest(month,people);
@@ -45,7 +51,7 @@ public static class WorkReports
             bank.ContractOverrideStale ? "اعتماد البنك يحتاج مراجعة" : difference == 0 ? "مطابق" : "يوجد فرق";
         rows.Add([null, null, complete ? "مجموع الأسماء" : "مجموع القيم المتاحة", share, withheld, (object?)total ?? "—"]);
         if(!complete && people.Count>0)rows.Add([null,null,"أسماء تحتاج مراجعة قيمة غير صالحة",null,null,people.Count(p=>p.Total==null)]);
-        bool imported=ContractArchive.Read(snapshot.SettingsPlists.GetValueOrDefault(ContractArchive.Key)).Sources.Keys.Any(k=>Arabic.Period(k)==Arabic.Period(month));
+        bool imported=book.Archive.Sources.Keys.Any(k=>Arabic.Period(k)==Arabic.Period(month));
         rows.Add([null, null, imported?"ضمان العقود المحتسب":"ضمان العقود في كشف البنك", null, null, bank.ContractContribution]);
         if (complete && bank.ContractNominalShare != share)
             rows.Add([null, null, "فرق تقريب حصة 12٪", null, null, bank.ContractNominalShare - share]);
@@ -122,11 +128,11 @@ public static class WorkReports
         return new(A.ReportSheet.HeaderFor(source),[sheet]);
     }
 
-    internal static List<ApprovedContractRow> ApprovedContractPeople(A.BackupSnapshot source,string month,ContractSettlement? saved)
+    internal static List<ApprovedContractRow> ApprovedContractPeople(A.BackupSnapshot source,string month,ContractSettlement? saved,ContractArchive? cached=null)
     {
         if(saved?.ApprovedRows is not {} people)throw new InvalidDataException("اعتمد القائمة أولاً.");
         if(people.Any(r=>r.Withheld==null || r.Nominal==null) && ContractArchive.IsImportPeriod(Arabic.Period(month))){
-            var archive=ContractArchive.Read(source.SettingsPlists.GetValueOrDefault(ContractArchive.Key));
+            var archive=cached??ContractArchive.Read(source.SettingsPlists.GetValueOrDefault(ContractArchive.Key));
             var payroll=archive.Sources.FirstOrDefault(p=>Arabic.Period(p.Key)==Arabic.Period(month)).Value;
             if(payroll!=null){
                 var roster=payroll.Select(r=>new A.BankStatementCalculator.ContributionRow(r.Rank,r.Name,r.Workplace,r.Nominal,r.Withheld)).ToList();

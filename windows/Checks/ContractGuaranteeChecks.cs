@@ -118,6 +118,22 @@ internal static class ContractGuaranteeChecks
             second.Import(newCopy);
             var paymentSource=second.Snapshot(month);
             var beneficiary=second.ContractPeople(paymentSource).Single(p=>p.Name==person.Name);
+            var paymentBook=new ContractPaymentBook(paymentSource);
+            var direct=second.ContractPerson(paymentBook," "+person.Name+" ")!;
+            Check(direct.Name==beneficiary.Name && direct.Rank==beneficiary.Rank &&
+                direct.Workplace==beneficiary.Workplace && direct.First==beneficiary.First && direct.Last==beneficiary.Last &&
+                direct.Payments.SequenceEqual(beneficiary.Payments) && !direct.Ambiguous);
+            Check(second.ContractPerson(paymentBook,"إسم اختباري")==null);
+            Check(store.ContractPerson(new ContractPaymentBook(saved),person.Name)==null);
+            var directReport=second.ContractPersonReport(paymentBook,direct,202610,202610);
+            Check(directReport.PaidMonths==1 && directReport.Sheets.Single().Total==1400m &&
+                directReport.ContractInfo!.Five[202610]==200m);
+            Check(Blocked(()=>second.ContractPersonReport(paymentBook,direct,202609,202609)));
+            var duplicateBook=new ContractPaymentBook(paymentSource);
+            var approvedPeople=duplicateBook.Ledger[month].ApprovedRows!;
+            approvedPeople.Add(approvedPeople.Single(p=>p.Name==person.Name));
+            var repeated=second.ContractPerson(duplicateBook,person.Name)!;
+            Check(repeated.Ambiguous && Blocked(()=>second.ContractPersonReport(duplicateBook,repeated,0,0)));
             Check(beneficiary.First==month && beneficiary.Last==month);
             var settled=second.ContractPersonReport(paymentSource,beneficiary,0,0);
             Check(settled.PaidMonths==1 && settled.Sheets.Single().Total==1400m);
@@ -267,6 +283,9 @@ internal static class ContractGuaranteeChecks
                 store.SaveContractSettlement(Current(),future,allocated);
                 var archive=ContractSettlement.Read(Current().SettingsPlists[ContractSettlement.Key])[future];
                 Check(archive.BankManaged && archive.ApprovedRows?.Single().Amount==1400);
+                var linkedBook=new ContractPaymentBook(Current());
+                var linkedPerson=store.ContractPerson(linkedBook,row.Name)!;
+                Check(store.ContractPersonReport(linkedBook,linkedPerson,0,0).Sheets.Single().Total==1400m);
                 var portable=Path.Combine(folder.FullName,"linked.zip");
                 store.ExportBackup(portable);
                 var restored=new Store(Path.Combine(folder.FullName,"restored"));
