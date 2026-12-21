@@ -1062,7 +1062,7 @@ private struct PayrollBrowser: View {
                 TransferControl(compact:true)
             }
             if page == .accounts,revision != nil {accountActions}
-            if page != .deduction && page != .home && page != .settings && page != .audit && page != .tax && page != .leave && (page != .trust || revision == nil) && page != .accounts {
+            if page != .deduction && page != .home && page != .settings && page != .audit && page != .tax && page != .leave && (page != .trust || revision == nil) && page != .accounts && page != .adasa {
                 workSearch
             }
             if page != .refunds && page != .leave && (page != .trust || revision == nil) && page != .deduction && page != .contracts && !(page == .archive && revision != nil) && (!page.global || page == .custom) && !snapshot.months.isEmpty {
@@ -1086,6 +1086,7 @@ private struct PayrollBrowser: View {
                 }
                 Group {
                     if page == .home { home }
+                    else if page == .adasa { AdasaMainView(model: .shared) }
                     else if page == .directory { directory }
                     else if page == .settings { settings }
                     else if page == .trust,let revision {
@@ -1192,7 +1193,7 @@ private struct PayrollBrowser: View {
         guard !Task.isCancelled,req==request else{return}
         selection = nil
         inspectedID = nil
-        if [.deduction,.history,.individual,.audit,.refunds].contains(req.page) || ([Desk.archive,.trust].contains(req.page) && revision != nil) || [.home,.directory,.settings,.custom,.contracts,.bank,.food,.tax,.leave].contains(req.page) { rows = []; loaded = nil; return }
+        if [.deduction,.history,.individual,.audit,.refunds].contains(req.page) || ([Desk.archive,.trust].contains(req.page) && revision != nil) || [.home,.directory,.settings,.custom,.contracts,.bank,.food,.tax,.leave,.adasa].contains(req.page) { rows = []; loaded = nil; return }
         if let cached=recentReports[req.page],cached.0==req{
             rows=cached.1;total=cached.2;loaded=req;reportFailure=nil
             return

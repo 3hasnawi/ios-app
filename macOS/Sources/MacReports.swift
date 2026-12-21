@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 
 enum Desk: String, CaseIterable, Identifiable, Sendable {
-    case home, salary, deduction, directory, people, bank, transfers, archive, accounts
+    case home, salary, deduction, directory, people, bank, transfers, archive, accounts, adasa
     case agencies, individual, history, audit, trust, funding, variance, contracts, command
     case health, fund, grouped, food, tax, leave, zero, csv
     case deferred, refunds, custom, settings
@@ -18,7 +18,7 @@ enum Desk: String, CaseIterable, Identifiable, Sendable {
         }
     }
     static let defaults: [Self] = [.contracts,.transfers,.bank,.audit]
-    var global: Bool { [.accounts,.people,.custom,.csv,.zero,.history,.individual,.settings,.directory].contains(self) }
+    var global: Bool { [.adasa,.accounts,.people,.custom,.csv,.zero,.history,.individual,.settings,.directory].contains(self) }
     var columns: [String] {
         switch self {
         case .salary: ["الاسم","الرتبة","مكان العمل","الصافي"]
@@ -60,6 +60,7 @@ enum Desk: String, CaseIterable, Identifiable, Sendable {
         case .bank: ("كشف البنك","building.columns.fill")
         case .transfers: ("التحويلات المالية","arrow.left.arrow.right")
         case .archive: ("الأرشيف","folder.fill")
+        case .adasa: ("عدسة","text.magnifyingglass")
         case .accounts: ("حسابات IBAN","creditcard.fill")
         case .agencies: ("جهات التنفيذ","building.2.fill")
         case .individual: ("استقطاعات منتسب","person.text.rectangle.fill")

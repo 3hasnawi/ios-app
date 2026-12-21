@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct DeskSidebar:View {
-    static let sections:[Desk]=[.home,.deduction,.transfers,.bank,.archive,.accounts]
+    static let sections:[Desk]=[.home,.deduction,.transfers,.bank,.archive,.accounts,.adasa]
     let selected:Desk
     let navigate:(Desk)->Void
     var openSettings:((SettingsShortcut)->Void)?
