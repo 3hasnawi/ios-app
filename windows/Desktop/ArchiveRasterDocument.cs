@@ -41,7 +41,13 @@ internal sealed class ArchiveRasterDocument : IDisposable
         return png.ToArray();
     }
 
-    private SKBitmap RenderBitmap(int index,int edge,CancellationToken token)
+    internal int PageCount { get { lock(NativeGate){
+        ObjectDisposedException.ThrowIf(document==0,this);
+        return FPDF_GetPageCount(document);
+    } } }
+    [DllImport("pdfium")] static extern int FPDF_GetPageCount(nint document);
+
+    internal SKBitmap RenderBitmap(int index,int edge,CancellationToken token)
     {
         if(edge is <1 or >2400)throw new ArgumentOutOfRangeException(nameof(edge));
         lock(NativeGate){

@@ -41,6 +41,8 @@ public partial class MainWindow : Window
     private List<string> agencies=[];
     private MonthInfo? SelectedMonth=>Period.SelectedItem as MonthInfo;
     private const string DeductionsName="الاستقطاعات", AgencyPage="جهات التنفيذ", EmployeePage="كشف استقطاعات منتسب", HistoryPage="بحث الاستقطاعات";
+    const string AdasaName="عدسة";
+    AdasaDesk? adasaDesk;
     const string ArchiveName="الأرشيف";
     private static readonly (string Name,string Icon,string Filled)[] Sections=[
         ("الرئيسية",FluentIcons.Home,FluentIcons.HomeFilled),
@@ -48,7 +50,8 @@ public partial class MainWindow : Window
         (TransfersName,FluentIcons.ArrowSwap,FluentIcons.ArrowSwapFilled),
         ("كشف البنك",FluentIcons.BuildingBank,FluentIcons.BuildingBankFilled),
         (ArchiveName,FluentIcons.FolderOpen,FluentIcons.FolderOpenFilled),
-        (DirectoryName,FluentIcons.Payment,FluentIcons.PaymentFilled)];
+        (DirectoryName,FluentIcons.Payment,FluentIcons.PaymentFilled),
+        (AdasaName,FluentIcons.Search,FluentIcons.Search)];
     private static readonly (string Name,string Desc,string Icon,string Tone)[] Cards=[
         (AgencyPage,"القيود والمبالغ حسب الجهة",FluentIcons.Scales,"Amber"),
         (EmployeePage,"الجهة والإضبارة والفترة",FluentIcons.PersonMoney,"Blue"),
@@ -402,7 +405,7 @@ public partial class MainWindow : Window
         if(name is DeductionsName or EmployeePage or HistoryPage)name=AgencyPage;
         LedgerPeriodHeader.Visibility=name==AgencyPage?Visibility.Visible:Visibility.Collapsed;
         ContractYearHeader.Visibility=name==WorkReports.ContractGuaranteeTitle?Visibility.Visible:Visibility.Collapsed;
-        Period.Visibility=name==AgencyPage || name==WorkReports.ContractGuaranteeTitle?Visibility.Collapsed:Visibility.Visible;
+        Period.Visibility=name==AdasaName || name==AgencyPage || name==WorkReports.ContractGuaranteeTitle?Visibility.Collapsed:Visibility.Visible;
         CloseKeyboardSearch(navigating:true);
         if(name=="الرئيسية")pageHistory.Clear();
         else if(page!=name && !goingBack)pageHistory.Push(page);
@@ -410,7 +413,7 @@ public partial class MainWindow : Window
         pageReads.Cancel();pageReads.Dispose();pageReads=new();
         query?.Cancel();generation++;debounce.Stop();page=name;
         SetSectionTitle(name switch{AgencyPage when reportOwner!=null && Title is (AgencyPage or EmployeePage or HistoryPage)=>Title,AgencyPage=>DeductionsName,CurrentTransfers or DeferredTransfers=>TransfersName,DirectoryName=>DirectoryTitle,_=>name});CanvasArea.Children.Clear();grid=null;
-        bool fitViewport=name is "الرئيسية" or "الإعدادات" or AgencyPage;
+        bool fitViewport=name is AdasaName or "الرئيسية" or "الإعدادات" or AgencyPage;
         CanvasArea.MinWidth=fitViewport || name==FoodName?0:628;
         CanvasArea.MinHeight=fitViewport?0:400;
         UpdateTransferTabs(name);
@@ -422,6 +425,15 @@ public partial class MainWindow : Window
         }
         AdaptNavigation();
         Status.Text=store.Active==null?"استورد نسخة احتياطية أو ملف بيانات من الإعدادات لبدء العمل.":"تُعرض البيانات من النسخة المحفوظة محلياً";
+        if(name==AdasaName){
+            if(adasaDesk==null){
+                adasaDesk=new AdasaDesk();
+                Closed+=(_,_)=>adasaDesk.Dispose();
+            }
+            CanvasArea.Children.Add(adasaDesk);
+            Status.Text="عدسة · فهرس محلي مستقل عن النسخ الاحتياطية";
+            return;
+        }
         if(name=="الرئيسية")homeLoad=Home();else if(name=="الإعدادات")Settings();else if(name==DirectoryName)workPageLoad=ShowAccountDirectory();else if(name=="كشف البنك")Bank();else if(WorkPages.Contains(name)||IsTransferPage(name))workPageLoad=WorkPage(name);else if(name==ArchiveName)Books();else if(name==AgencyPage)DeductionGrid(review);
         InterfaceMotion.Reveal(CanvasArea);
     }
@@ -841,7 +853,7 @@ public partial class MainWindow : Window
                 if(compact)CheckIconCenter(button,glyph);
                 var section=Sections.Single(row=>row.Name==(string)button.Content);
                 bool selected=AutomationProperties.GetItemStatus(button)=="القسم الحالي";
-                var family=(FontFamily)FindResource(selected?"FluentFilled":"FluentRegular");
+                var family=(FontFamily)FindResource(selected && section.Name!=AdasaName?"FluentFilled":"FluentRegular");
                 if(!glyph.FontFamily.Equals(family) || glyph.Text!=(selected?section.Filled:section.Icon) ||
                     !new Typeface(glyph.FontFamily,FontStyles.Normal,FontWeights.Normal,FontStretches.Normal).TryGetGlyphTypeface(out var face) ||
                     !face.CharacterToGlyphMap.ContainsKey(char.ConvertToUtf32(glyph.Text,0)))
@@ -873,7 +885,7 @@ public partial class MainWindow : Window
         foreach(var (name,file) in new[]{("الرئيسية","home"),(DeductionsName,"deductions"),(EmployeePage,"employee-search"),(TransfersName,"transfers"),("كشف البنك","bank"),("الإعدادات","settings"),(ArchiveName,"archive"),(CurrentTransfers,"transfer-files"),(FundingName,"funding"),(AuditName,"audit"),(SearchName,"search"),("إعادة المبالغ","refunds"),(TrustName,"trusts"),(DeferredTransfers,"deferred-transfers"),(HealthName,"health"),(FundName,"fund"),(FoodName,"food")}){
             if(name==DeductionsName){
                 var order=Nav.Children.OfType<Button>().Select(AutomationProperties.GetName).ToList();
-                if(order.Contains("الإعدادات") || order.Last()!=DirectoryName || order[^2]!=ArchiveName || order.IndexOf(DeductionsName)!=1)throw new InvalidDataException("ترتيب قسم الاستقطاعات غير صحيح.");
+                if(order.Contains("الإعدادات") || order.Last()!=AdasaName || order[^2]!=DirectoryName || order[^3]!=ArchiveName || order.IndexOf(DeductionsName)!=1)throw new InvalidDataException("ترتيب قسم الاستقطاعات غير صحيح.");
                 Click(Nav,DeductionsName);
                 CheckBackPosition(true);
                 PressKey(BackButton,Key.Back);

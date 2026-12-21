@@ -74,6 +74,9 @@
               <Setter TargetName="NavigationGlyph" Property="Text" Value="{Binding Filled}"/>
               <Setter TargetName="NavigationGlyph" Property="Foreground" Value="{DynamicResource DeskBrandHighlight}"/>
             </Trigger>
+            <Trigger Property="Content" Value="عدسة">
+              <Setter TargetName="NavigationGlyph" Property="FontFamily" Value="{StaticResource FluentRegular}"/>
+            </Trigger>
             <Trigger Property="Tag" Value="Compact">
               <Setter TargetName="Label" Property="Visibility" Value="Collapsed"/>
             </Trigger>
