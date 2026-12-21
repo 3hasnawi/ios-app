@@ -52,7 +52,9 @@ internal sealed class AdasaIndex
     }
     internal static bool Under(string file,string dir)=>file.StartsWith(Path.TrimEndingDirectorySeparator(dir).TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase);
     public static bool Cloud(FileAttributes flags)=>((int)flags & (0x1000|0x40000|0x400000))!=0;
-    public static string Stamp(FileInfo info)=>$"1-{info.Length}-{info.LastWriteTimeUtc.Ticks}";
+    // تظل معاينة الفهرس السابق متاحة إلى أن تنجح إعادة قراءة الملف.
+    public static string Stamp(FileInfo info)=>$"2-{info.Length}-{info.LastWriteTimeUtc.Ticks}";
+    internal static bool Unchanged(FileInfo info,string stamp)=>stamp==Stamp(info)||stamp==$"1-{info.Length}-{info.LastWriteTimeUtc.Ticks}";
     static readonly HashSet<string> types=new(StringComparer.OrdinalIgnoreCase){".jpg",".jpeg",".png",".bmp",".webp",".tiff",".tif",".heic",".heif",".pdf"};
     public static string Fold(string value){
         var s=new StringBuilder();
@@ -169,7 +171,11 @@ internal sealed class AdasaIndex
                         if(!child.Attributes.HasFlag(FileAttributes.ReparsePoint)||child.LinkTarget==null)dirs.Push(child.FullName);
                     }else if(entry is FileInfo file&&types.Contains(file.Extension)&&seen.Add(file.FullName)){
                         if(remote&&scope.LocalOnly){skipped++;continue;}
-                        if(old.GetValueOrDefault(file.FullName)!=Stamp(file))pending.Add((file.FullName,remote));
+                        var previous=old.GetValueOrDefault(file.FullName);
+                        if(previous==Stamp(file))continue;
+                        // لا ننزّل أرشيفاً سحابياً كاملاً لمجرد ترقية المحرك.
+                        if(remote && previous!=null && Unchanged(file,previous)){skipped++;continue;}
+                        pending.Add((file.FullName,remote));
                     }
                 }
             }catch(Exception e) when(e is IOException or UnauthorizedAccessException){errors++;}

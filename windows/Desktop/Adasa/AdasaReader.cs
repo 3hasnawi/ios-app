@@ -9,7 +9,19 @@ internal sealed class AdasaReader : IDisposable
 {
     TesseractEngine? engine;
     TesseractEngine Engine=>engine??=new(Path.Combine(AppContext.BaseDirectory,"tessdata"),"ara+eng",EngineMode.LstmOnly);
-    public void Dispose()=>engine?.Dispose();
+    TesseractEngine? arabic,numeric;
+    TesseractEngine Arabic=>arabic??=new(Path.Combine(AppContext.BaseDirectory,"tessdata"),"ara",EngineMode.LstmOnly);
+    TesseractEngine Numbers{
+        get{
+            if(numeric==null){
+                numeric=new(Path.Combine(AppContext.BaseDirectory,"tessdata"),"ara+eng",EngineMode.LstmOnly);
+                numeric.SetVariable("tessedit_char_whitelist","0123456789٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹/-");
+            }
+            return numeric;
+        }
+    }
+    public void Dispose(){engine?.Dispose();arabic?.Dispose();numeric?.Dispose();}
+    enum Pass{Page,Pen,Tilted,Reference,Band}
 
     static IEnumerable<SKBitmap> Images(string path,int? only,CancellationToken token){
         if(path.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase)){
@@ -49,7 +61,7 @@ internal sealed class AdasaReader : IDisposable
     public static BitmapSource Preview(LensHit hit,int n,LensWord[] words,bool local,CancellationToken token){
         var info=new FileInfo(hit.Path);
         if(local&&AdasaIndex.Cloud(info.Attributes))throw new IOException("نزّل الملف من OneDrive أولاً");
-        if(AdasaIndex.Stamp(info)!=hit.Stamp)throw new IOException("تغيّر الملف، حدّث الفهرس");
+        if(!AdasaIndex.Unchanged(info,hit.Stamp))throw new IOException("تغيّر الملف، حدّث الفهرس");
         using var page=Images(hit.Path,n,token).First();
         using(var c=new SKCanvas(page))
         using(var paint=new SKPaint{Color=new SKColor(255,193,0,115),IsAntialias=true}){
@@ -65,13 +77,17 @@ internal sealed class AdasaReader : IDisposable
         foreach(var bitmap in Images(path,null,token)){
             using(bitmap){
                 var words=new List<LensWord>();
+                var confident=new List<LensWord>();
                 int line=0;
-                void Recognize(SKBitmap input,SKMatrix undo,bool extra,bool tilted){
+                void Recognize(SKBitmap input,SKMatrix undo,Pass pass){
                     token.ThrowIfCancellationRequested();
                     using var image=SKImage.FromBitmap(input);
                     using var png=image.Encode(SKEncodedImageFormat.Png,100);
                     using var pix=Pix.LoadFromMemory(png.ToArray());
-                    using var page=Engine.Process(pix,extra?PageSegMode.SparseText:PageSegMode.Auto);
+                    bool extra=pass!=Pass.Page;
+                    var reader=pass switch{Pass.Reference=>Numbers,Pass.Band=>Arabic,_=>Engine};
+                    var mode=pass switch{Pass.Reference or Pass.Band=>PageSegMode.SingleLine,Pass.Page=>PageSegMode.Auto,_=>PageSegMode.SparseText};
+                    using var page=reader.Process(pix,mode);
                     using var it=page.GetIterator();
                     it.Begin();line++;
                     do{
@@ -85,18 +101,37 @@ internal sealed class AdasaReader : IDisposable
                         var rect=undo.MapRect(new SKRect(b.X1,b.Y1,b.X2,b.Y2));
                         rect.Intersect(SKRect.Create(bitmap.Width,bitmap.Height));
                         if(rect.IsEmpty)continue;
+                        float confidence=it.GetConfidence(PageIteratorLevel.Word);
                         if(extra){
-                            if(it.GetConfidence(PageIteratorLevel.Word)<35||key.Length<(tilted?4:2))continue;
-                            if(tilted&&key.Any(c=>c<'ء'||c>'ي'))continue;
+                            bool digits=key.All(char.IsAsciiDigit);
+                            if(key.Length<2 || confidence<(pass==Pass.Reference?25:35))continue;
+                            if(pass==Pass.Reference && !digits)continue;
+                            if(pass is Pass.Band or Pass.Tilted && !digits &&
+                                (key.Length<(pass==Pass.Tilted?3:2)||key.Any(c=>c<'ء'||c>'ي')))continue;
                             if(words.Any(w=>AdasaIndex.Fold(w.Text)==key&&rect.Contains(w.X+w.W/2f,w.Y+w.H/2f)))continue;
                         }
-                        words.Add(new(text,line,(int)rect.Left,(int)rect.Top,(int)rect.Width,(int)rect.Height,extra));
+                        var word=new LensWord(text,line,(int)rect.Left,(int)rect.Top,(int)rect.Width,(int)rect.Height,extra);
+                        words.Add(word);
+                        // لا تحجب القراءة الضعيفة موضعاً قد يحتوي كتابة يدوية.
+                        if(confidence>=60)confident.Add(word);
                     }while(it.Next(PageIteratorLevel.Word));
                 }
-                Recognize(bitmap,SKMatrix.Identity,false,false);
+                Recognize(bitmap,SKMatrix.Identity,Pass.Page);
+                void Retry(SKBitmap source,SKRectI region,Pass pass){
+                    token.ThrowIfCancellationRequested();
+                    using var crop=AdasaInk.Enlarge(source,region,out var restore,pass==Pass.Reference);
+                    Recognize(crop,restore,pass);
+                    if((pass==Pass.Reference || region.Bottom<=bitmap.Height*.48) &&
+                        AdasaDigits.Read(crop,restore,++line) is { } candidate &&
+                        !words.Any(w=>AdasaIndex.Fold(w.Text)==AdasaIndex.Fold(candidate.Text) && region.Contains(w.X+w.W/2,w.Y+w.H/2)))
+                        words.Add(candidate);
+                }
+                foreach(var region in AdasaInk.References(bitmap.Width,bitmap.Height,words))
+                    Retry(bitmap,region,Pass.Reference);
                 using var ink=PenLayer(bitmap);
                 if(ink!=null){
-                    Recognize(ink,SKMatrix.Identity,true,false);
+                    Recognize(ink,SKMatrix.Identity,Pass.Pen);
+                    foreach(var band in AdasaInk.Bands(ink,confident,2,token))Retry(ink,band,Pass.Band);
                     foreach(float angle in new[]{-12f,-32f,-43f}){
                         token.ThrowIfCancellationRequested();
                         var rotate=SKMatrix.CreateRotationDegrees(angle);
@@ -109,9 +144,10 @@ internal sealed class AdasaReader : IDisposable
                             using var paint=new SKPaint{FilterQuality=SKFilterQuality.Medium};
                             canvas.DrawBitmap(ink,0,0,paint);
                         }
-                        Recognize(tilted,undo,true,true);
+                        Recognize(tilted,undo,Pass.Tilted);
                     }
                 }
+                foreach(var band in AdasaInk.Bands(bitmap,confident,1,token))Retry(bitmap,band,Pass.Band);
                 var embedded=AdasaPdf.Extract(pdf,n,bitmap.Width,bitmap.Height,token);
                 if(embedded.Count>0){
                     var keys=words.ToLookup(w=>AdasaIndex.Fold(w.Text));

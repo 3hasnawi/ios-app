@@ -1,3 +1,4 @@
+using SkiaSharp;
 using AnbarPayroll;
 using AnbarPayroll.Desktop;
 using System.Security.Cryptography;
@@ -37,7 +38,60 @@ try{
         Check(fresh.Search(scope,"الهنديه",null,1,0,default).Single().Possible);
         Check(!fresh.Search(scope,"المدائن الهندية",null,0,0,default).Any());
     }
+    var anchor=new LensWord("العدد:",1,410,40,60,22);
+    var field=AdasaInk.References(500,640,[anchor,anchor,anchor with{Y=600}]).Single();
+    foreach(string number in new[]{"١٢٧","٧١٢","١١١"}){
+        using var src=new SKBitmap(500,640);
+        using(var c=new SKCanvas(src))
+        using(var pen=new SKPaint{Color=SKColors.Blue,StrokeWidth=3,Style=SKPaintStyle.Stroke}){
+            c.Clear(SKColors.White);
+            int x=228;
+            foreach(char digit in number){
+                SKPoint[] points=digit switch {
+                    '١'=>[new(4,0),new(7,15),new(9,30)],
+                    '٢'=>[new(0,0),new(5,12),new(8,30),new(5,12),new(10,11),new(16,8),new(16,2)],
+                    _=>[new(0,2),new(10,30),new(19,0)]};
+                using var path=new SKPath();
+                path.AddPoly(points,false);
+                path.Offset(x,56);c.DrawPath(path,pen);
+                x+=24;
+            }
+        }
+        using var crop=AdasaInk.Enlarge(src,field,out var map);
+        var candidate=AdasaDigits.Read(crop,map,1);
+        if(number=="١١١")Check(candidate==null);
+        else Check(candidate is {Possible:true} && candidate.Text==number && Math.Abs(candidate.Y-56)<=2);
+    }
+    Check(field.Contains(300,50)&&!field.Contains(460,50));
+    using(var sheet=new SKBitmap(500,640)){
+        using(var canvas=new SKCanvas(sheet))
+        using(var pen=new SKPaint{Color=SKColors.Black,StrokeWidth=3}){
+            canvas.Clear(SKColors.White);
+            canvas.DrawLine(410,40,465,60,pen);
+            for(int x=160;x<260;x+=12)canvas.DrawLine(x,300,x+6,320,pen);
+        }
+        var band=AdasaInk.Bands(sheet,[anchor],1,default).Single();
+        Check(band.Contains(180,310));
+        using var crop=AdasaInk.Enlarge(sheet,band,out var undo);
+        var rect=undo.MapRect(SKRect.Create(crop.Width,crop.Height));
+        Check(Math.Abs(rect.Left-band.Left)<.01&&Math.Abs(rect.Bottom-band.Bottom)<.01);
+        Check(crop.GetPixel(0,0).Red>245&&crop.GetPixel((163-band.Left)*3,(310-band.Top)*3).Red<30);
+    }
     Scan();Verify();
+    using(var db=new Microsoft.Data.Sqlite.SqliteConnection("Data Source="+Path.Combine(home,"Index.sqlite"))){
+        db.Open();
+        using var cmd=db.CreateCommand();
+        cmd.CommandText="UPDATE doc SET stamp='1-' || substr(stamp,3)";
+        Check(cmd.ExecuteNonQuery()==1);
+    }
+    var legacy=index.Search(scope,"123",null,0,0,default).Single();
+    Check(AdasaIndex.Unchanged(new FileInfo(image),legacy.Stamp));
+    Check(index.Scan(scope,(_,_)=>throw new IOException(),_=>{},default).Errors==1);
+    Verify();
+    Scan();Scan();Check(reads==2);Verify();
+    Check(index.Search(scope,"۱۲۳",null,0,0,default).Single().Stamp==AdasaIndex.Stamp(new FileInfo(image)));
+    Console.WriteLine("PASS reference field, dark handwriting crop, highlight geometry and one-time reindex");
+
     string Hash()=>string.Join("/",Directory.GetFiles(home).Order().Select(p=>Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(p)))));
     var before=Hash();
     store.Import(args[1]);Check(store.Active!=original&&Hash()==before);Verify();
@@ -45,7 +99,7 @@ try{
     using(var zip=ZipFile.OpenRead(backup))Check(!zip.Entries.Any(e=>e.Name is "Index.sqlite" or "Folders.json" or "one.jpg"));
     try{store.Import(args[2]);throw new Exception("damaged backup accepted");}catch(Exception e) when(e is InvalidDataException or System.Text.Json.JsonException or IOException){}
     Check(Hash()==before);Verify();
-    Scan();Check(reads==1);
+    Scan();Check(reads==2);
     Directory.Move(folder,folder+"-offline");
     try{
         var offline=index.Scan(scope,OCR,_=>{},default);
@@ -54,7 +108,7 @@ try{
     File.AppendAllText(image,"modified");
     var rejected=index.Scan(scope,(_,_)=>throw new InvalidDataException(),_=>{},default);
     Check(rejected.Errors==1);Verify();
-    Scan();Check(reads==2);
+    Scan();Check(reads==3);
     File.Delete(image);Scan();Check(index.Search(scope,"",null,0,0,default).Count==0);
     Console.WriteLine("PASS restore, rejected backup, export, local index integrity, positions, Arabic search, incremental changes");
 }finally{Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();temp.Delete(true);}

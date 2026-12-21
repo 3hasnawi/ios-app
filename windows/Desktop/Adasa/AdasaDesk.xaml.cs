@@ -162,7 +162,7 @@ public partial class AdasaDesk : UserControl, IDisposable
         if(Results.SelectedItem is not LensHit hit)return;
         try{
             var info=new FileInfo(hit.Path);
-            if(!info.Exists||AdasaIndex.Stamp(info)!=hit.Stamp)throw new IOException();
+            if(!info.Exists||!AdasaIndex.Unchanged(info,hit.Stamp))throw new IOException();
             if(reveal)Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),"/select,\""+hit.Path+"\""));
             else if(scope.LocalOnly&&AdasaIndex.Cloud(info.Attributes))State.Text="نزّل الملف من OneDrive أولاً";
             else Process.Start(new ProcessStartInfo(hit.Path){UseShellExecute=true});
