@@ -3,7 +3,14 @@ import Foundation
 func tr(_ arabic: String, _ english: String) -> String { arabic }
 enum Num { static func format(_ value: Int) -> String { String(value) } }
 enum MonthName { static func sortKey(_ month: String) -> Int { 202611 } }
-struct CustomTransferTemplate: Codable, Equatable {}
+struct CustomTransferTemplate: Codable, Equatable { var header = "" }
+
+var headings = TransferLetterCustomizationStore()
+headings.common.letterTemplate = CustomTransferTemplate(header: CustomTransferTemplate.legacyHeading)
+precondition(headings.effective(for: "sample").letterTemplate?.header == CustomTransferTemplate.standardHeading)
+headings.common.letterTemplate?.header = "ترويسة تجريبية"
+precondition(headings.effective(for: "sample").letterTemplate?.header == "ترويسة تجريبية")
+
 // These cases use explicit links and have no Word reference pack.
 enum TransferWordReferenceAccounts {
     static func individualBeneficiary(bookID: String, references: Data, payerIBAN: String) throws -> String? { nil }

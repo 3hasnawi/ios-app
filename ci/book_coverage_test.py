@@ -14,6 +14,8 @@ def section(file, start, end=None):
 
 
 rules = [
+    "extension CustomTransferTemplate {\n"
+    + section("CustomTransferTemplate", "    static let legacyHeading", "    enum Source") + "}",
     section("ArabicText", "nonisolated enum ArabicText", "enum Money"),
     section("Reports", "nonisolated enum ReportKind", "/// حسابات التقارير في الخلفية"),
     section("ContractOverride", "nonisolated struct ContractOverride", "nonisolated enum ContractOverrides"),
