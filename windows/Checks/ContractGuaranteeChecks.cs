@@ -4,6 +4,41 @@ using A=SalaryDesktop.Core;
 
 internal static class ContractGuaranteeChecks
 {
+    static void CheckSegmentedEdits(Store source,string month,A.LetterTemplate draft)
+    {
+        var root=Directory.CreateTempSubdirectory("segmented-edit-");
+        try{
+            var store=new Store(root.FullName);
+            store.Import(source.Archive);
+            var bank=new A.BankManualAmounts(100,200,300);
+            var iban=AccountingTests.Iban("TEST",1);
+            var committee=new A.GroupLetterSettingsReader.Committee("الأول","الثاني","الثالث");
+            store.SaveBankStatementSettings(store.Snapshot(),month,bank,"جهة تجريبية",iban,committee);
+            var saved=store.Snapshot();
+            if(A.TransferPreparation.Payer(saved).Iban!=iban || A.BankStatementCalculator.Manual(saved,month)!=bank ||
+               A.GroupLetterSettingsReader.BankCommittee(saved)!=committee)throw new Exception("Bank settings not retained");
+            var builtin=draft with{Body=A.GroupLetterPdf.DefaultBodyTemplate,FirstSigner="اسم تجريبي"};
+            saved=store.SaveLetterTemplate(saved,"rafidain_group",builtin);
+            if(A.GroupLetterSettingsReader.Read(saved,"rafidain_group").Template?.Id!=builtin.Id)
+                throw new Exception("Built-in letter not retained");
+            var revision=store.Active!;
+            using(var lease=File.Open(Path.Combine(store.Root,"import.lock"),FileMode.Open,FileAccess.ReadWrite,FileShare.None)){
+                try{store.SaveLetterTemplate(saved,null,draft);throw new Exception("Concurrent write accepted");}
+                catch(IOException){}
+            }
+            if(store.Active!=revision || Store.LetterLibrary(store.Snapshot()).Count!=0)throw new Exception("Failed save changed active data");
+            // Simulate the old broken writer, including a matching local file checksum.
+            using(var zip=System.IO.Compression.ZipFile.Open(store.Archive,System.IO.Compression.ZipArchiveMode.Update))
+                zip.Entries.First(e=>e.FullName.StartsWith("ledger-part-",StringComparison.Ordinal)).Delete();
+            using(var file=File.OpenRead(store.Archive))
+                File.WriteAllText(Path.Combine(revision,"archive.sha256"),Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(file)));
+            try{store.SaveLetterTemplate(saved,null,draft);throw new Exception("Incomplete ledger accepted");}
+            catch(InvalidDataException){}
+            if(store.Active!=revision || Directory.GetDirectories(store.Root).Length!=1)throw new Exception("Damaged revision committed");
+            Console.WriteLine("PASS segmented bank settings, built-in letter, blocked writes and missing ledger part before commit");
+        }finally{root.Delete(true);}
+    }
+
     public static void Run()
     {
         const string month="تشرين الأول 2026";
@@ -87,6 +122,15 @@ internal static class ContractGuaranteeChecks
             var (bank,group)=A.BankStatementCalculator.ContractList(before,month);
             var adjusted=ContractSettlement.Edit(group,null,2800m,group[0],1400m);
             store.SaveContractSettlement(before,month,adjusted);
+            // An inline draft update must preserve every indexed ledger part.
+            var segmented=store.Snapshot();
+            Check(segmented.Version==17);
+            var letterDraft=new A.LetterTemplate{Title="مسودة اختبار",Body="نص أول"};
+            var created=store.SaveLetterTemplate(segmented,null,letterDraft);
+            var edited=store.SaveLetterTemplate(created,null,letterDraft with{Body="نص معدل"});
+            Check(Store.LetterLibrary(edited).Single(x=>x.Id==letterDraft.Id).Body=="نص معدل");
+            store.SaveLetterTemplate(edited,null,letterDraft,true);
+            CheckSegmentedEdits(store,month,letterDraft);
             var saved=store.Snapshot(month);
             Check(store.ContractPeople(saved).Count==0);
             var firstReport=WorkReports.ContractGuarantee(saved,month).Sheets[0];

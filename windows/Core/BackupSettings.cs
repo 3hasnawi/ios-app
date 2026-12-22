@@ -17,6 +17,28 @@ internal static class BackupSettings
     static byte[] Wrap<T>(T value)=>Store.Plist(new NSData(JsonSerializer.SerializeToUtf8Bytes(value,Json)));
     static InvalidDataException Invalid()=>new("فهرس ملفات الدفاتر أو أحد أجزائه غير صالح.");
 
+    // Fast edits reuse the payroll index. Check the staged ZIP before the
+    // previous revision can be retired, without inflating large ledgers again.
+    internal static void VerifyPartLayout(ZipArchive zip,JsonElement manifest){
+        var index=zip.GetEntry(Index);
+        var members=zip.Entries.Where(e=>e.FullName.StartsWith(Prefix,StringComparison.Ordinal))
+            .ToDictionary(e=>e.FullName,StringComparer.Ordinal);
+        if(manifest.GetProperty("version").GetInt32()!=Version){
+            if(index!=null || members.Count!=0)throw Invalid();
+            return;
+        }
+        if(index==null || (index.Length>32_000_000 && index.Length>Math.Max(1L,members.Count)*8192L))throw Invalid();
+        using var stream=index.Open();
+        var parts=JsonSerializer.Deserialize<List<Part>>(stream,Json)??throw Invalid();
+        for(int i=0;i<parts.Count;i++){
+            int size=parts[i].Size;
+            if(size<=0 || Chunks(size)>members.Count)throw Invalid();
+            for(int j=0;j<Chunks(size);j++)
+                if(!members.Remove(Name(i,j),out var entry) || entry.Length!=Math.Min(Chunk,size-j*Chunk))throw Invalid();
+        }
+        if(members.Count!=0)throw Invalid();
+    }
+
     // Keep segmented data byte-for-byte when only an inline template changed.
     // Any split template, device preference or capacity change uses the full writer.
     internal static byte[]? InlineBook(ZipArchive zip,IReadOnlyDictionary<string,byte[]> changes,ISet<string> deviceKeys){

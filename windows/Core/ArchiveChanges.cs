@@ -214,7 +214,9 @@ public sealed partial class Store
             if(!segmented && !updates.ContainsKey(BackupSettings.Index) && JsonSerializer.SerializeToUtf8Bytes(manifest,IosJson).Length>=990_000)
                 updates[BackupSettings.Index]="[]"u8.ToArray();
             if(segmented || updates.ContainsKey(BackupSettings.Index))manifest["version"]=BackupSettings.Version;
-            if(updates.ContainsKey("settings.json")){
+            // InlineBook replaces settings.json alone. Only a replacement index
+            // supersedes the old ledger parts.
+            if(updates.ContainsKey(BackupSettings.Index)){
                 foreach(var e in source.Entries.Where(e=>e.FullName.StartsWith(BackupSettings.Prefix,StringComparison.Ordinal)))
                     if(!updates.ContainsKey(e.FullName))removed.Add(e.FullName);
             }

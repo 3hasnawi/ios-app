@@ -53,6 +53,8 @@ public sealed partial class Store(string root)
                 var cache=Path.Combine(expected,SupportingHashFile);
                 if(File.Exists(cache))File.Copy(cache,Path.Combine(stage,SupportingHashFile));
                 changeSupportingFiles(zip);
+                using(var staged=ZipFile.OpenRead(zip))
+                    BackupSettings.VerifyPartLayout(staged,ReadJson<JsonElement>(staged,"manifest.json"));
                 using var updated=File.OpenRead(zip);
                 digest=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(updated));
                 // يبقى فهرس الرواتب والاستقطاعات صالحاً عند تعديل الكتب أو حسابات الدليل.
