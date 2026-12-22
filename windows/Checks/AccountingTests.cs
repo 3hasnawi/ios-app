@@ -36,6 +36,36 @@ static class AccountingTests
         Console.WriteLine($"Indexed person lookup: {elapsed.Elapsed.TotalMilliseconds:F1} ms");
         Console.WriteLine($"Fictional stress archive {size:N0} bytes; {clock.Elapsed.TotalSeconds:F1} seconds");
     }
+    public static void BankSave(Store store){
+        var day=new DateOnly(2026,10,1);
+        var period=new A.BankPeriod(Guid.NewGuid(),"تشرين الأول 2026",day,day.AddDays(30),0,"أ","ب",null,null,[]);
+        var watch=Stopwatch.StartNew();
+        var source=store.BankSnapshot();
+        var before=A.BankReconciliation.ReadFromBackup(source);
+        Console.WriteLine($"Read periods: {watch.Elapsed.TotalMilliseconds:F1} ms");
+        var initial=source;
+        for(int i=0;i<=4;i++){
+            if(i>0)period=period with{Movements=[..period.Movements,new A.BankMovement(Guid.NewGuid(),day,"حركة تجريبية "+i,1000*i,A.MovementDirection.Credit)]};
+            watch.Restart();
+            store.SaveBank(source,[..before,period]);
+            var saved=watch.Elapsed.TotalMilliseconds;
+            watch.Restart();
+            source=store.BankSnapshot();
+            var reopened=A.BankReconciliation.ReadFromBackup(source).Single(p=>p.Id==period.Id);
+            Console.WriteLine($"Movements {i}: save {saved:F1} ms, reopen {watch.Elapsed.TotalMilliseconds:F1} ms");
+            if(reopened.Movements.Count!=i || A.BankReconciliation.Calculate(reopened).Balance!=500*i*(i+1))
+                throw new InvalidDataException("Reconciliation round trip");
+        }
+        var revision=store.Active;
+        try{store.SaveBank(initial,before);throw new Exception("Accepted stale period");}catch(IOException){}
+        if(store.Active!=revision || !store.Metadata("bank").Contains(period.Id.ToString(),StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Stale reconciliation metadata");
+        var restored=new Store(Path.Combine(store.Root,"restored"));
+        restored.Import(store.Archive);
+        if(!restored.Snapshot().SettingsPlists[A.BankReconciliation.SettingsKey].SequenceEqual(source.SettingsPlists[A.BankReconciliation.SettingsKey]))
+            throw new InvalidDataException("Reimport lost bank ledger");
+        Console.WriteLine("PASS period, repeated movements, stale save rejection, metadata and restore");
+    }
     static void TrustCashCycle(string dir,Action<bool,string> check) {
         var store=new Store(Path.Combine(dir,"trust-cash-cycle"));
         const string october="تشرين الأول 2026", november="تشرين الثاني 2026";

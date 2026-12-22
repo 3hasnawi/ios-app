@@ -130,16 +130,6 @@ public partial class MainWindow
             var finish=ButtonFor("حفظ وفتح ملفات الدفعة",()=>_=ChangeRefund(view,batch,2,finish:true),FluentIcons.Save,true);
             finish.IsEnabled=groups.Count>0;actions.Children.Add(finish);
         }
-        if(!draft && !view.History.Any(e=>e.Draft)){
-            actions.Children.Add(ButtonFor("مسودة جديدة",()=>Safe(()=>{
-                var pay=A.TransferPreparation.Payer(source);
-                var initial=new RefundBatch(Guid.NewGuid().ToString().ToUpperInvariant(),"",
-                    A.BankReconciliation.BaghdadDay(DateTimeOffset.UtcNow),pay.Name,pay.Iban,[],ArchiveId:"draft");
-                if(RefundMetadata(window,initial,"مسودة جديدة") is {} changed){
-                    view.Changed=false;window.Close();_=StartRefundDraft(source,changed);
-                }
-            }),FluentIcons.Add));
-        }
         if(warning.Length>0){
             var note=Text(warning,14,true);note.SetResourceReference(TextBlock.ForegroundProperty,"DeskAlertInk");
             note.Margin=new Thickness(8,4,8,4);DockPanel.SetDock(note,Dock.Top);root.Children.Insert(root.Children.Count-1,note);
@@ -258,7 +248,7 @@ public partial class MainWindow
         // Keep the full accessible names and commands when using shorter captions.
         var labels=new Dictionary<string,string>{
             ["حفظ وفتح ملفات الدفعة"]="حفظ وفتح",["إضافة منتسب"]="إضافة",["معاينة الكشف وطباعته"]="معاينة وطباعة",
-            ["تصدير Excel"]="Excel",["تصدير جميع الملفات"]="تصدير الكل",["مسودة جديدة"]="مسودة",
+            ["تصدير Excel"]="Excel",["تصدير جميع الملفات"]="تصدير الكل",
             ["تعديل الدفعة"]="تعديل",["بيانات المسودة"]="البيانات",["حذف الدفعة"]="حذف",["حذف المسودة"]="حذف"};
         var captions=new List<(TextBlock Text,string Full,string Short)>();
         foreach(var panel in new[]{bar,actions,tools,fileTools})

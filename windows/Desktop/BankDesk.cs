@@ -57,7 +57,7 @@ public partial class MainWindow
                 {
                     if (bankLedgerSelected)
                     {
-                        var snapshot = await Task.Run(() => store.Snapshot(token),token);
+                        var snapshot = await Task.Run(() => store.BankSnapshot(token),token);
                         if (!Current()) return;
                         await ShowBankPeriods(host,actions,snapshot,month,Current,token);
                     }

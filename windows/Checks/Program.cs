@@ -2,6 +2,15 @@ using System.Security.Cryptography;
 using AnbarPayroll;
 using ClosedXML.Excel;
 
+if(args is ["--bank-save",var syntheticArchive]){
+    var folder=Directory.CreateTempSubdirectory("bank-save-");
+    try{
+        var local=new Store(folder.FullName);
+        local.Import(syntheticArchive);
+        AccountingTests.BankSave(local);
+    }finally{folder.Delete(true);}
+    return;
+}
 if(args is ["--custom-letter-save"]){CustomLetterSaveChecks.Run();return;}
 if(args is ["--windows-update"]){
     var folder=Directory.CreateTempSubdirectory();

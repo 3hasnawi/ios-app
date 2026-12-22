@@ -25,8 +25,36 @@ internal static class RefundLayoutChecks
             sheet.SerialAt(groups.Count+1)!=1 || sheet.Total!=people.Sum(p=>p.Amount))
             throw new InvalidDataException("Refund summary and roster totals");
         var assets=new A.ReportAssets(Font("arial.ttf","Arial.ttf"),Font("arialbd.ttf","Arial Bold.ttf"),null);
-        File.WriteAllBytes(Path.Combine(folder,"statement.pdf"),A.ReportPdf.Generate([sheet],assets,DateTime.Now));
-        File.WriteAllBytes(Path.Combine(folder,"statement.xlsx"),A.XlsxReport.Generate(sheet));
+        var excel=A.XlsxReport.Generate(sheet);
+        File.WriteAllBytes(Path.Combine(folder,"statement.xlsx"),excel);
+        void CheckRoster(string file,RefundBatch sample,bool singlePage){
+            var report=sample.ListSheet(sample.Payer);
+            var bytes=A.ReportPdf.Generate([report],assets,DateTime.Now);
+            File.WriteAllBytes(Path.Combine(folder,file+".pdf"),bytes);
+            using var pdf=PdfDocument.Open(bytes);
+            Console.WriteLine($"{file}: {pdf.NumberOfPages} page(s), {pdf.GetPage(1).Width} x {pdf.GetPage(1).Height}");
+            if((pdf.NumberOfPages==1)!=singlePage || pdf.GetPages().Any(p=>Math.Abs(p.Width-595)>1 || Math.Abs(p.Height-842)>1))
+                throw new InvalidDataException("Unexpected refund statement pagination: "+file);
+            var lines=pdf.GetPages().SelectMany(p=>p.Letters.GroupBy(l=>Math.Round(l.StartBaseLine.Y,1))
+                .Select(line=>string.Concat(line.Select(l=>l.Value)))).ToArray();
+            if(sample.People.Any(person=>!lines.Any(line=>line.Contains(person.Iban))) ||
+               !string.Concat(pdf.GetPage(pdf.NumberOfPages).Letters.Select(l=>l.Value)).Contains(A.ReportSheet.Money(report.Total)))
+                throw new InvalidDataException("Missing or split IBAN or final total: "+file);
+        }
+        RefundBatch Sample(int count,int bankCount=5)=>batch with{People=Enumerable.Range(0,count).Select(i=>{
+            var person=people[i%bankCount];
+            return person with{Name="منتسب تجريبي لاختبار الطباعة "+(i+1),Iban=AccountingTests.Iban(person.Iban.Substring(4,4),i+101),Amount=125000};
+        }).ToList()};
+        CheckRoster("statement-16",Sample(16,3),true);
+        CheckRoster("statement-25",Sample(25),true);
+        CheckRoster("statement-wide-amount",batch with{People=[people[0] with{Amount=999_999_999_999_999}]},true);
+        CheckRoster("statement",batch,true);
+        CheckRoster("statement-large",Sample(90),false);
+        using(var book=new ClosedXML.Excel.XLWorkbook(new MemoryStream(excel))){
+            var setup=book.Worksheet(1).PageSetup;
+            if(setup.PageOrientation!=ClosedXML.Excel.XLPageOrientation.Portrait || setup.PagesWide!=1 || setup.PagesTall!=1)
+                throw new InvalidDataException("Refund Excel print setup");
+        }
         void Verify(string file,List<RefundBank> banks,A.GroupLetterSettings format){
             var bytes=batch.Letter(banks,format,fonts);
             using var pdf=PdfDocument.Open(bytes);

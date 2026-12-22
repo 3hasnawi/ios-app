@@ -19,13 +19,13 @@ internal static class BackupSettings
 
     // Fast edits reuse the payroll index. Check the staged ZIP before the
     // previous revision can be retired, without inflating large ledgers again.
-    internal static void VerifyPartLayout(ZipArchive zip,JsonElement manifest){
+    internal static IReadOnlyList<Part> VerifyPartLayout(ZipArchive zip,JsonElement manifest){
         var index=zip.GetEntry(Index);
         var members=zip.Entries.Where(e=>e.FullName.StartsWith(Prefix,StringComparison.Ordinal))
             .ToDictionary(e=>e.FullName,StringComparer.Ordinal);
         if(manifest.GetProperty("version").GetInt32()!=Version){
             if(index!=null || members.Count!=0)throw Invalid();
-            return;
+            return [];
         }
         if(index==null || (index.Length>32_000_000 && index.Length>Math.Max(1L,members.Count)*8192L))throw Invalid();
         using var stream=index.Open();
@@ -37,6 +37,7 @@ internal static class BackupSettings
                 if(!members.Remove(Name(i,j),out var entry) || entry.Length!=Math.Min(Chunk,size-j*Chunk))throw Invalid();
         }
         if(members.Count!=0)throw Invalid();
+        return parts;
     }
 
     // Keep segmented data byte-for-byte when only an inline template changed.
@@ -107,12 +108,27 @@ internal static class BackupSettings
         return inline;
     }
 
-    internal static Dictionary<string,byte[]> Read(ZipArchive zip,JsonElement manifest,CancellationToken token=default){
-        token.ThrowIfCancellationRequested();
+    static Dictionary<string,byte[]> ReadInline(ZipArchive zip){
         var entry=zip.GetEntry("settings.json")??throw Invalid();
         if(entry.Length>64_000_000)throw Invalid();
         using var stream=entry.Open();
-        var settings=JsonSerializer.Deserialize<Dictionary<string,byte[]>>(stream)??throw Invalid();
+        return JsonSerializer.Deserialize<Dictionary<string,byte[]>>(stream)??throw Invalid();
+    }
+    internal static Dictionary<string,byte[]> ReadBankSettings(ZipArchive zip,JsonElement manifest,CancellationToken token=default){
+        token.ThrowIfCancellationRequested();
+        // لا نفكّ دفاتر العقود لمعاينة المصرف. عند تجزئة إعداد نعود إلى القارئ الكامل.
+        if(manifest.GetProperty("version").GetInt32()!=Version ||
+           VerifyPartLayout(zip,manifest).Any(p=>p.Kind is not ("payroll" or "history" or "settlement")))
+            return Read(zip,manifest,token);
+        var settings=ReadInline(zip);
+        settings.Remove(ContractArchive.Key);
+        settings.Remove(ContractSettlement.Key);
+        token.ThrowIfCancellationRequested();
+        return settings;
+    }
+    internal static Dictionary<string,byte[]> Read(ZipArchive zip,JsonElement manifest,CancellationToken token=default){
+        token.ThrowIfCancellationRequested();
+        var settings=ReadInline(zip);
         token.ThrowIfCancellationRequested();
         bool indexed=manifest.GetProperty("version").GetInt32()==Version;
         var index=zip.GetEntry(Index);

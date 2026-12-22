@@ -159,8 +159,13 @@ internal static class RefundChecks
             capture(root,"saved-"+mode);
             Click(Cards()[0]);await Task.Delay(430);
             var win=main.OwnedWindows.OfType<ActionWindow>().Single(w=>w.IsVisible);
-            Children<TabControl>(win).Single().SelectedIndex=1;await Task.Delay(180);
-            OneRow(win,"مسودة جديدة","إضافة منتسب","معاينة الكشف وطباعته","تصدير قائمة المنتسبين إلى Excel");
+            var tabs=Children<TabControl>(win).Single();
+            for(int tab=0;tab<tabs.Items.Count;tab++){
+                tabs.SelectedIndex=tab;await Task.Delay(180);
+                Require(!Children<Button>(win).Any(b=>Name(b)=="مسودة جديدة"),"Draft creation inside batch tab "+tab);
+                Require(Action(win,"إضافة منتسب").IsVisible && Action(win,"تعديل الدفعة").IsVisible,"Missing batch actions");
+                if(tab==1)OneRow(win,"إضافة منتسب","معاينة الكشف وطباعته","تصدير قائمة المنتسبين إلى Excel");
+            }
             win.Close();
         }
         Console.WriteLine("PASS draft promotion and original archived batch retained");

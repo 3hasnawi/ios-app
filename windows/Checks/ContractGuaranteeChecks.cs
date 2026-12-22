@@ -21,6 +21,19 @@ internal static class ContractGuaranteeChecks
             saved=store.SaveLetterTemplate(saved,"rafidain_group",builtin);
             if(A.GroupLetterSettingsReader.Read(saved,"rafidain_group").Template?.Id!=builtin.Id)
                 throw new Exception("Built-in letter not retained");
+            var bankView=store.BankSnapshot();
+            if(A.TransferPreparation.Account(bankView)!=A.TransferPreparation.Account(saved) ||
+               !bankView.Months.Any(m=>m.Name==month))throw new Exception("Missing bank account or months");
+            var day=new DateOnly(2026,10,1);
+            var period=new A.BankPeriod(Guid.NewGuid(),"تشرين الأول 2026",day,day.AddDays(30),0,"أ","ب",null,null,[]);
+            store.SaveBank(bankView,[period]);
+            period=period with{Movements=[new A.BankMovement(Guid.NewGuid(),day,"حركة تجريبية",1000,A.MovementDirection.Credit)]};
+            store.SaveBank(store.BankSnapshot(),[period]);
+            var original=saved;
+            saved=store.Snapshot();
+            if(original.SettingsPlists.Any(kv=>!saved.SettingsPlists[kv.Key].SequenceEqual(kv.Value)) ||
+               A.BankReconciliation.ReadFromBackup(saved).Single().Movements.Single().Amount!=1000)
+                throw new Exception("Reconciliation changed unrelated segmented data");
             var revision=store.Active!;
             using(var lease=File.Open(Path.Combine(store.Root,"import.lock"),FileMode.Open,FileAccess.ReadWrite,FileShare.None)){
                 try{store.SaveLetterTemplate(saved,null,draft);throw new Exception("Concurrent write accepted");}
@@ -32,6 +45,10 @@ internal static class ContractGuaranteeChecks
                 zip.Entries.First(e=>e.FullName.StartsWith("ledger-part-",StringComparison.Ordinal)).Delete();
             using(var file=File.OpenRead(store.Archive))
                 File.WriteAllText(Path.Combine(revision,"archive.sha256"),Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(file)));
+            try{store.BankSnapshot();throw new Exception("Bank view accepted missing ledger part");}
+            catch(InvalidDataException){}
+            try{store.SaveBank(saved,[period]);throw new Exception("Bank save accepted missing ledger part");}
+            catch(InvalidDataException){}
             try{store.SaveLetterTemplate(saved,null,draft);throw new Exception("Incomplete ledger accepted");}
             catch(InvalidDataException){}
             if(store.Active!=revision || Directory.GetDirectories(store.Root).Length!=1)throw new Exception("Damaged revision committed");

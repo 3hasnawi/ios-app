@@ -381,6 +381,12 @@ public sealed partial class Store(string root)
     public string Metadata(string key){
         if(Active==null)return "";
         // These fields can change independently of the shared read-only lookup.
+        if(key=="bank"){
+            using var archive=ZipFile.OpenRead(Archive);
+            var settings=BackupSettings.ReadBankSettings(archive,ReadJson<JsonElement>(archive,"manifest.json"));
+            return settings.TryGetValue(SalaryDesktop.Core.BankReconciliation.SettingsKey,out var data)
+                ?System.Text.Encoding.UTF8.GetString(PlistData.Unwrap(data)):"";
+        }
         if(key is "refunds" or "format"){
             using var archive=ZipFile.OpenRead(Archive);
             var manifest=ReadJson<JsonElement>(archive,"manifest.json");

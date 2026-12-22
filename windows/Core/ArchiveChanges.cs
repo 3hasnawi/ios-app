@@ -51,6 +51,20 @@ public sealed partial class Store
     }
     public A.BackupSnapshot Snapshot(params string[] periods)=>ReadSnapshot(periods,null);
     public A.BackupSnapshot Snapshot(CancellationToken token,params string[] periods)=>ReadSnapshot(periods,null,token:token);
+    // شاشة المطابقة تحتاج أسماء الأشهر ودفتر المصرف وإعدادات الحساب فقط.
+    // تُقرأ الرواتب عند طلب المقترحات أو اعتماد شهر يستلزم احتساب الضريبة.
+    public A.BackupSnapshot BankSnapshot(CancellationToken token=default)
+    {
+        token.ThrowIfCancellationRequested();
+        var file=Archive;
+        using var zip=ZipFile.OpenRead(file);
+        var manifest=ReadJson<JsonElement>(zip,"manifest.json");
+        var months=new List<A.PayrollMonth>();
+        Records(zip,"months.jsonl",r=>months.Add(r.Deserialize<A.PayrollMonth>(IosJson)!),token);
+        var settings=BackupSettings.ReadBankSettings(zip,manifest,token);
+        return new(file,File.ReadAllText(Path.Combine(Path.GetDirectoryName(file)!,"archive.sha256")),
+            manifest.GetProperty("version").GetInt32(),months,[],[],manifest.GetProperty("staff").GetInt32(),[],[],settings);
+    }
     public static A.BackupSnapshot CustomBookData(A.BackupSnapshot source,string month,string amountSource)
     {
         if(amountSource=="execution"){
@@ -160,7 +174,6 @@ public sealed partial class Store
     {
         var before=A.BankReconciliation.ReadFromBackup(snapshot);
         A.BankReconciliation.CheckLocked(before,periods);
-        foreach(var p in periods)A.BankReconciliation.Calculate(p);
         var ledger=A.MobileTaxLedger.Read(snapshot.SettingsPlists.GetValueOrDefault(A.BankReconciliation.SettingsKey));
         foreach(var period in periods.Where(p=>p.IsConfirmed && !before.Any(old=>old.Id==p.Id && old.IsConfirmed))){
             int key=A.MonthNames.SortKey(period.Month);
@@ -170,8 +183,9 @@ public sealed partial class Store
                 ?? throw new InvalidDataException("أدخل رسم الطابع العدلي المسجّل لهذا الشهر.");
             ledger.Add(key,row);
         }
+        // LedgerPlist validates every period. Patch only the bank settings on the staged copy.
         var changes=new Dictionary<string,byte[]>{{A.BankReconciliation.SettingsKey,A.BankReconciliation.LedgerPlist(periods,ledger.Values)}};
-        Rewrite(Path.GetDirectoryName(snapshot.SourcePath),null,changes);
+        SaveUnindexedSettings(snapshot,changes,m=>m["taxDepositMonths"]=ledger.Count);
     }
     public void ImportMobileTax(string? revision,IReadOnlyList<A.MobileTaxMonth> rows)
     {
@@ -282,7 +296,7 @@ public sealed partial class Store
         }
         return Convert.ToBase64String(combined.GetHashAndReset());
     }
-    // للحقول التي لا تدخل في فهرس الرواتب والأشخاص والمطابقة.
+    // للحقول التي لا تغيّر فهرس الرواتب والأشخاص والاستقطاعات.
     string SaveUnindexedSettings(A.BackupSnapshot? source,IReadOnlyDictionary<string,byte[]> changes,
         Action<JsonObject>? changeManifest=null,IReadOnlyCollection<A.ExecutionAccount>? accounts=null)
     {
@@ -293,7 +307,7 @@ public sealed partial class Store
         return Install(source.SourcePath,null,default,true,revision,changeSupportingFiles:path=>
             PatchSupportingEntries(path,(archive,manifest,updates)=>{
                 if(changes.Count>0 && changes.All(p=>p.Value.Length>0 && p.Key is
-                    (LibraryKey or BuiltinKey or "bankStatementAccountName" or "bankStatementIBAN" or A.BankStatementCalculator.ManualSettingsKey))
+                    (LibraryKey or BuiltinKey or "bankStatementAccountName" or "bankStatementIBAN" or A.BankStatementCalculator.ManualSettingsKey or A.BankReconciliation.SettingsKey))
                     && BackupSettings.InlineBook(archive,changes,DeviceKeys) is {} compact){
                     updates.Add("settings.json",compact);
                 }else if(changes.Count>0 || source.SettingsPlists.Keys.Any(DeviceKeys.Contains)){

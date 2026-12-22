@@ -27,6 +27,7 @@ public sealed record ReportSheet(string Header, string Title, IReadOnlyList<Repo
 {
     public string? StatementDate { get; init; }
     public int SummaryCount { get; init; }
+    public bool IsRefundRoster { get; init; }
     public string[] SummaryTitles { get; init; } = [];
     public bool IsDetailHeader(int row) => SummaryCount > 0 && row == SummaryCount;
     public int SerialAt(int row) => SummaryCount > 0 && row > SummaryCount ? row - SummaryCount : row + 1;
@@ -182,7 +183,7 @@ public static class XlsxReport
             "<sheetFormatPr defaultRowHeight=\"20\"/>" + $"<cols>{cols}</cols><sheetData>{rows}</sheetData>" +
             $"<mergeCells count=\"{merges.Count}\">{string.Concat(merges.Select(m => $"<mergeCell ref=\"{m}\"/>"))}</mergeCells>" +
             "<printOptions horizontalCentered=\"1\"/><pageMargins left=\"0.4\" right=\"0.4\" top=\"0.5\" bottom=\"0.5\" header=\"0.3\" footer=\"0.3\"/>" +
-            $"<pageSetup paperSize=\"9\" orientation=\"{(sheet.Landscape ? "landscape" : "portrait")}\" fitToWidth=\"1\" fitToHeight=\"0\"/></worksheet>";
+            $"<pageSetup paperSize=\"9\" orientation=\"{(sheet.Landscape ? "landscape" : "portrait")}\" fitToWidth=\"1\" fitToHeight=\"{(sheet.IsRefundRoster ? 1 : 0)}\"/></worksheet>";
     }
 
     internal static byte[] Package(IReadOnlyList<(string Name, string Xml)> sheets, string styles, string? printTitles)
@@ -388,7 +389,7 @@ public static class ReportPdf
     private static bool UseNameFont(ReportSheet sheet, ReportColumn column) =>
         sheet.BoldDetailRows || IsNameColumn(column) || (sheet.FitMonthlyTrustRows && column.Title is "الرتبة" or "Rank" or "Full name");
 
-    private sealed record Layout(ReportSheet Sheet, float[] Widths, float[] Xs, List<string>[][] Cells, float[] Heights, List<(int First, int End)> Pages);
+    private sealed record Layout(ReportSheet Sheet, float[] Widths, float[] Xs, List<string>[][] Cells, float[] Heights, List<(int First, int End)> Pages, float DetailSize);
 
     public static byte[] Generate(IReadOnlyList<ReportSheet> sheets, ReportAssets assets, DateTime stamp)
     {
@@ -402,7 +403,7 @@ public static class ReportPdf
         return canvas.Finish();
     }
 
-    private static Layout Prepare(ReportCanvas canvas, ReportSheet sheet)
+    private static Layout Prepare(ReportCanvas canvas, ReportSheet sheet, float detailSize = NameSize)
     {
         bool compact = sheet.StatementDate != null;
         float side = compact ? 37 : Margin;
@@ -410,9 +411,11 @@ public static class ReportPdf
         var widths = Widths(canvas, sheet, tableWidth);
         var xs = new float[widths.Length]; var x = width - side;
         for (int i = 0; i < widths.Length; i++) { x -= widths[i]; xs[i] = x; }
-        using var name = canvas.Paint(NameSize, true); using var text = canvas.Paint(TextSize, false);
+        using var name = canvas.Paint(detailSize, true); using var text = canvas.Paint(TextSize, false);
         var cells = sheet.Rows.Select(row => row.Select((value, c) => sheet.Columns[c].Kind switch
         {
+            // يبقى الآيبان في سطر واحد، ويضبط الرسم حجمه داخل الخلية.
+            ReportColumnKind.Text when sheet.IsRefundRoster && c == 3 => [value],
             ReportColumnKind.Text => canvas.Lines(UseNameFont(sheet, sheet.Columns[c]) ? name : text, value, widths[c] - 8),
             ReportColumnKind.Amount when value.Length > 0 => canvas.Lines(text, value, widths[c] - 8),
             _ => [value],
@@ -423,6 +426,14 @@ public static class ReportPdf
         if (sheet.SummaryCount > 0) heights[sheet.SummaryCount] = ColumnsHeight + RefundGap;
         // توزيع الصفوف على الصفحات بارتفاعاتها الفعلية، مع ترك مكان سطر المجموع في الصفحة الأخيرة.
         var tableTop = (compact ? 34 : Margin) + 24 + TitleHeight + ColumnsHeight; var bottom = height - (compact ? 49 : Margin + 18); var room = bottom - tableTop;
+        if (sheet.IsRefundRoster && heights.Sum() + ColumnsHeight > room)
+        {
+            // نضغط الفراغات أولاً، ثم نعيد قياس الأسماء عند الحاجة فقط.
+            for (int i = 0; i < heights.Length; i++)
+                if (!sheet.IsDetailHeader(i)) heights[i] = Math.Max(16, textHeights[i] + 2);
+            if (detailSize > 10 && heights.Sum() + ColumnsHeight > room)
+                return Prepare(canvas, sheet, 10);
+        }
         if (sheet.FitMonthlyTrustRows)
         {
             var available = room - (sheet.HasTotal ? ColumnsHeight : 0);
@@ -448,7 +459,7 @@ public static class ReportPdf
             first = split;
         }
         pages.Add((first, heights.Length));
-        return new Layout(sheet, widths, xs, cells, heights, pages);
+        return new Layout(sheet, widths, xs, cells, heights, pages, detailSize);
     }
 
     private static float[] MonthlyWidths(ReportCanvas canvas, ReportSheet sheet, float tableWidth)
@@ -522,6 +533,8 @@ public static class ReportPdf
             };
             if (need > widths[c]) { widths[c] = need; fixedColumns.Add(c); }
         }
+        // عند اتساع عمود المبالغ نأخذ المساحة من الأسماء دون تضييق الآيبان.
+        if (sheet.IsRefundRoster) fixedColumns.Add(3);
         var excess = widths.Sum() - tableWidth;
         var flexible = Enumerable.Range(0, widths.Length).Where(i => !fixedColumns.Contains(i) && sheet.Columns[i].Kind == ReportColumnKind.Text).ToArray();
         var flexibleTotal = flexible.Sum(i => widths[i]);
@@ -546,7 +559,7 @@ public static class ReportPdf
         using var header = canvas.Paint(compact ? 10 : 14, true, ink);
         using var titlePaint = canvas.Paint(compact ? 18 : 14, true, compact ? ReportTableStyle.Title : SKColors.White);
         using var head = canvas.Paint(11, true, compact ? ReportTableStyle.HeadingInk : SKColors.Black);
-        using var text = canvas.Paint(TextSize, false); using var name = canvas.Paint(NameSize, true, ink);
+        using var text = canvas.Paint(TextSize, false); using var name = canvas.Paint(layout.DetailSize, true, ink);
         using var serial = canvas.Paint(10.5f, true, ink); using var amount = canvas.Paint(11, true, ink);
         using var totalPaint = canvas.Paint(11.5f, true, compact ? ReportTableStyle.TotalInk : SKColors.Black);
         var titleRect = SKRect.Create(side, headerTop + 24, tableWidth, TitleHeight);

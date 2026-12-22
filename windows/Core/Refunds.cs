@@ -124,8 +124,8 @@ public sealed record RefundBatch(string Id,string Source,DateOnly Date,string Pa
             rows.Add(["",p.Name,"",p.Iban,bank.Name]);
             amounts.Add(p.Amount);
         }
-        return new(header,"كشف إعادة المبالغ",columns,rows,amounts){
-            StatementDate=Date.ToString("yyyy/MM/dd",CultureInfo.InvariantCulture),BoldDetailRows=true,
+        return new(header,"كشف إعادة المبالغ",columns,rows,amounts,ForcePortrait:true){
+            StatementDate=Date.ToString("yyyy/MM/dd",CultureInfo.InvariantCulture),BoldDetailRows=true,IsRefundRoster=true,
             SummaryCount=banks.Count,SummaryTitles=["ت","ملخص المصارف","المبلغ","عدد المنتسبين","SWIFT"]};
     }
     public const string RefundBody="نرجو تحويل مبلغ قدره ({{المبلغ}}) ({{كتابة}}) لا غيرها من حسابنا المرقم ({{الحساب}}) المفتوح لديكم {{الوجهة}}، والذي يمثل إعادة مبالغ{{المصدر}} لمنتسبي قيادة شرطة محافظة الأنبار والبالغ عددهم ({{العدد}})، وتزويدنا بالإشعار اللازم بذلك.";
