@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using AnbarPayroll;
 using ClosedXML.Excel;
 
+if(args is ["--custom-letter-save"]){CustomLetterSaveChecks.Run();return;}
 if(args is ["--windows-update"]){
     var folder=Directory.CreateTempSubdirectory();
     try{await WindowsUpdateChecks.Run(folder.FullName,Check);}finally{folder.Delete(true);}

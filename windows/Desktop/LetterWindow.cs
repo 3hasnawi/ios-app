@@ -48,7 +48,7 @@ internal sealed class LetterWindow:ActionWindow
     public LetterWindow(A.LetterTemplate template,string kind,A.BackupSnapshot snapshot,bool accountEnabled,Action<A.LetterTemplate> validate,Func<A.LetterTemplate,byte[]> preview,string month="",A.GroupLetterSettings? committee=null){
         PreviewPalette.Attach(this,viewer);
         error.SetResourceReference(TextBlock.ForegroundProperty,"SystemFillColorCriticalBrush");
-        render=preview;initial=template;sizes=new(template.FontSizes??[]);Title="قالب الكتاب";Width=Math.Min(1240,SystemParameters.WorkArea.Width);Height=Math.Min(860,SystemParameters.WorkArea.Height);MinHeight=450;MinWidth=Math.Min(740,SystemParameters.WorkArea.Width);WindowStartupLocation=WindowStartupLocation.CenterOwner;FlowDirection=FlowDirection.RightToLeft;
+        render=preview;initial=template;sizes=new(template.FontSizes??[]);Title=kind=="custom"?"تحرير المسودة":"قالب الكتاب";Width=Math.Min(1240,SystemParameters.WorkArea.Width);Height=Math.Min(860,SystemParameters.WorkArea.Height);MinHeight=450;MinWidth=Math.Min(740,SystemParameters.WorkArea.Width);WindowStartupLocation=WindowStartupLocation.CenterOwner;FlowDirection=FlowDirection.RightToLeft;
         ShowFlyoutCaption=false;
         var root=new DockPanel{FlowDirection=FlowDirection.LeftToRight};
         Content=root;
@@ -59,7 +59,7 @@ internal sealed class LetterWindow:ActionWindow
         var cancel=MainWindow.ButtonFor("إلغاء",()=>DialogResult=false);
         cancel.IsCancel=true;
         actions.Children.Add(cancel);
-        var save=MainWindow.ButtonFor("حفظ القالب",()=>{
+        var save=MainWindow.ButtonFor(kind=="custom"?"حفظ المسودة":"حفظ القالب",()=>{
             try{error.Text="";var t=Read();validate(t);Result=t;DialogResult=true;}
             catch(Exception ex){error.Text=ex.Message;}
         },FluentIcons.Save,true,acceptOnEnter:true);
@@ -76,7 +76,7 @@ internal sealed class LetterWindow:ActionWindow
         var title=new TextBlock{Text=template.Title,FontSize=16,FontWeight=FontWeights.SemiBold,
             TextTrimming=TextTrimming.CharacterEllipsis,TextAlignment=TextAlignment.Left,FlowDirection=FlowDirection.RightToLeft};
         heading.Children.Add(title);
-        var type=kind switch{"custom"=>"كتاب مخصص","refund"=>"إعادة المبالغ",_=>"قالب أساسي"};
+        var type=kind switch{"custom"=>"مسودة","refund"=>"إعادة المبالغ",_=>"قالب أساسي"};
         var subtitle=new TextBlock{Text=type+(month.Length==0?"":"  ·  "+month),FlowDirection=FlowDirection.RightToLeft,
             TextAlignment=TextAlignment.Left,TextTrimming=TextTrimming.CharacterEllipsis};
         subtitle.SetResourceReference(TextBlock.ForegroundProperty,"DeskDim");
@@ -94,7 +94,7 @@ internal sealed class LetterWindow:ActionWindow
         error.FlowDirection=FlowDirection.RightToLeft;
         error.Margin=new Thickness(18,0,18,6);DockPanel.SetDock(error,Dock.Bottom);tools.Children.Add(error);
         tabs.SetResourceReference(TemplateProperty,"LetterEditorTabs");
-        AutomationProperties.SetName(tabs,"أقسام القالب");
+        AutomationProperties.SetName(tabs,kind=="custom"?"أقسام المسودة":"أقسام القالب");
         string[] icons=[FluentIcons.DocumentData,FluentIcons.TextBulletListLtr,FluentIcons.Color,FluentIcons.Edit,FluentIcons.DocumentMultiple];
         for(int i=0;i<sections.Length;i++){
             var header=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center};
@@ -117,7 +117,7 @@ internal sealed class LetterWindow:ActionWindow
         expand=MainWindow.ButtonFor("عرض وطباعة",OpenPreview,FluentIcons.Eye);
         expand.IsEnabled=false;
         DockPanel.SetDock(expand,Dock.Right);previewBar.Children.Add(expand);
-        previewBar.Children.Add(new TextBlock{Text=kind=="custom"?"معاينة الكتاب":"معاينة التنسيق",
+        previewBar.Children.Add(new TextBlock{Text=kind=="custom"?"معاينة المسودة":"معاينة التنسيق",
             FontWeight=FontWeights.SemiBold,FontSize=15,VerticalAlignment=VerticalAlignment.Center});
         var canvas=new Grid();
         canvas.SetResourceReference(Panel.BackgroundProperty,"DeskLine");
@@ -129,7 +129,7 @@ internal sealed class LetterWindow:ActionWindow
         Grid.SetColumn(splitter,1);workspace.Children.Add(splitter);
         page=pages[0];
         bool refund=kind=="refund";
-        Field("title","اسم القالب",template.Title,locked:refund).TextChanged+=(_,_)=>title.Text=fields["title"].Text;
+        Field("title",kind=="custom"?"اسم المسودة":"اسم القالب",template.Title,locked:refund).TextChanged+=(_,_)=>title.Text=fields["title"].Text;
         Field("header","الترويسة",template.Header,true).MinLines=4;
         var references=new UniformGrid{Rows=1,Columns=2};
         pages[0].Children.Add(references);

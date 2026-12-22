@@ -45,7 +45,28 @@ public sealed partial class Store
         if(result.Select(t=>t.Id).Distinct().Count()!=result.Count)throw new InvalidDataException("معرّف قالب مكرر.");
         return result.ConvertAll(t=>CustomLetterHeading(s,t));
     }
+    // قد تتغير النسخة أثناء تحرير كتاب آخر. لا ننقل صفوف الشهر أو مكتبة قديمة إلى النسخة الجديدة.
+    A.BackupSnapshot CustomEditSource(A.BackupSnapshot opened,A.LetterTemplate draft){
+        var revision=Path.GetDirectoryName(opened.SourcePath);
+        if(revision==Active || revision==null || Path.GetDirectoryName(revision)!=Root)return opened;
+        var original=LetterLibrary(opened).SingleOrDefault(x=>x.Id==draft.Id);
+        if(original==null)return opened; // يبقى إنشاء كتاب جديد خاضعاً لفحص النسخة الأصلي.
+        var latest=Snapshot();
+        var current=LetterLibrary(latest).SingleOrDefault(x=>x.Id==draft.Id);
+        if(current==null)throw new IOException("حُذف الكتاب بعد فتحه. لم تُحفظ التعديلات.");
+        if(!JsonNode.DeepEquals(JsonSerializer.SerializeToNode(original,A.LetterTemplate.Json),
+                                JsonSerializer.SerializeToNode(current,A.LetterTemplate.Json)))
+            throw new IOException("عُدّل الكتاب نفسه بعد فتحه. أعد فتحه لمراجعة التعديل الأحدث.");
+        if(draft.TransferLink is {} link){
+            var key=ProfileKey(link.Entity,draft.Account);
+            JsonNode? Defaults(A.BackupSnapshot source)=>LetterData(source,LibraryKey)["beneficiaryDefaults"]?[key];
+            if(!JsonNode.DeepEquals(Defaults(opened),Defaults(latest)))
+                throw new IOException("تغيّرت إعدادات المستفيد بعد فتح الكتاب. راجعها قبل الحفظ.");
+        }
+        return latest;
+    }
     public A.BackupSnapshot SaveLetterTemplate(A.BackupSnapshot s,string? book,A.LetterTemplate t,bool remove=false, A.IndividualAccountOverride? account=null){
+        if(book==null && !remove)s=CustomEditSource(s,t);
         var key=book==null?LibraryKey:BuiltinKey;
         var root=LetterData(s,key);
         var node=JsonSerializer.SerializeToNode(t,A.LetterTemplate.Json)!.AsObject();

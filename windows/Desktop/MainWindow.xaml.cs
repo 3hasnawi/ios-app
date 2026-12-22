@@ -1013,12 +1013,12 @@ public partial class MainWindow : Window
             }else if(name==TransfersName){
                 Click(Nav,name);await workPageLoad;
                 var names=Controls<Button>(TransferTabs).Select(AutomationProperties.GetName).ToArray();
-                if(page!=CurrentTransfers||!names.SequenceEqual(new[]{CurrentTransfers,DeferredTransfers,RefundTransfers,CustomBooks})||!Controls<DataGrid>(CanvasArea).Any())throw new InvalidDataException("لم تفتح الدفعة الشاملة مع جدول الشهر وتبويبات التحويلات.");
+                if(page!=CurrentTransfers||!names.SequenceEqual(new[]{CurrentTransfers,DeferredTransfers,RefundTransfers,"مسودات"})||!Controls<DataGrid>(CanvasArea).Any())throw new InvalidDataException("لم تفتح الدفعة الشاملة مع جدول الشهر وتبويبات التحويلات.");
                 Click(TransferTabs,CustomBooks);await workPageLoad;
-                FindAction(TransferActions,"إنشاء كتاب مخصص");
+                FindAction(TransferActions,"إنشاء مسودة");
                 if(page!=CustomBooks || !Controls<DataGrid>(CanvasArea).Any() ||
                     TransferActions.Children.Count!=1 || TransferIcons.Children.Count!=0)
-                    throw new InvalidDataException("لم يُفتح قسم الكتب المخصصة في صفحة التحويلات.");
+                    throw new InvalidDataException("لم يُفتح قسم المسودات في صفحة التحويلات.");
                 var books=Controls<DataGrid>(CanvasArea).Single();
                 var manual=new SalaryDesktop.Core.LetterTemplate{Title="كتاب يدوي تجريبي",Source="manual",
                     Body="يرجى تحويل مبلغ 12345 لشهر {{الشهر}}.",FirstSigner="رئيس اللجنة\nاسم تجريبي\nمدير الحسابات"};
@@ -1029,7 +1029,7 @@ public partial class MainWindow : Window
                         (appearance with{Theme=mode}).Apply();
                         await Dispatcher.InvokeAsync(UpdateLayout,DispatcherPriority.ApplicationIdle);
                         if(books.Parent is not Grid {Parent:Border frame} || frame.CornerRadius.TopLeft<=0 || books.BorderThickness!=new Thickness(0))
-                            throw new InvalidDataException("إطار الكتب المخصصة غير مستدير.");
+                            throw new InvalidDataException("إطار المسودات غير مستدير.");
                         foreach(var book in new[]{manual,second}){
                             var title=(TextBlock)books.Columns[0].GetCellContent(book);
                             DependencyObject? parent=title;
@@ -1054,7 +1054,7 @@ public partial class MainWindow : Window
                         if(opened is not ReportWindow pdf || !await pdf.Ready.WaitAsync(TimeSpan.FromSeconds(25)))
                             throw new InvalidDataException("لم تفتح معاينة الكتاب اليدوي مباشرة من صفه.");
                         var root=(FrameworkElement)pdf.Content;
-                        FindAction(root,"تعديل القالب");
+                        FindAction(root,"تعديل المسودة");
                         if(Controls<TextBox>(root).Any() || Controls<Button>(root).Any(c=>AutomationProperties.GetName(c)=="تحديث المعاينة"))
                             throw new InvalidDataException("ظهرت أدوات إدخال داخل معاينة الكتاب المحفوظ.");
                     }finally{opened.Close();}

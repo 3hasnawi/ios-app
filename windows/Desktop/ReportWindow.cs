@@ -140,7 +140,7 @@ internal sealed class ReportWindow : Window
 
     internal ReportWindow(string title,Func<byte[]> render):this("معاينة "+title,title)
     {
-        actions.Children.Add(MainWindow.ButtonFor("تعديل القالب",()=>{EditRequested=true;Close();},FluentIcons.Edit));
+        actions.Children.Add(MainWindow.ButtonFor("تعديل المسودة",()=>{EditRequested=true;Close();},FluentIcons.Edit));
         actions.Visibility=Visibility.Visible;
         Loaded+=async (_,_)=>{
             try{
