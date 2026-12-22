@@ -251,7 +251,7 @@ public partial class MainWindow
             finally{opening=false;}
         }
         WireSearchActions(list,trustColumn,Open);
-        input.Focus();
+        if(overlay==null)input.Focus();
         return input;
     }
 
@@ -302,6 +302,7 @@ public partial class MainWindow
             overlaySearchInput=SearchAll((Grid)frame.Child,panel.Scope);
             overlaySearchInput.Text=text;
             overlaySearchInput.CaretIndex=text.Length;
+            FocusSearchInput();
         };
         return panel.Query;
     }

@@ -120,14 +120,27 @@ public partial class MainWindow : Window
 
     void OpenKeyboardSearch()
     {
-        if(SearchIsOpen){overlaySearchInput?.Focus();return;}
+        if(SearchIsOpen){FocusSearchInput();return;}
         focusBeforeSearch=Keyboard.FocusedElement;
 
         SearchLayer.Visibility=Visibility.Visible;
         UpdateBackButton();
         overlaySearchInput=QuickSearch();
-        overlaySearchInput.Focus();
+        FocusSearchInput();
         InterfaceMotion.Reveal(SearchLayer);
+    }
+
+    void FocusSearchInput()
+    {
+        if(overlaySearchInput is not {} input || input.IsKeyboardFocused)return;
+        // لا ترتبط خانة البحث بالشجرة المرئية إلا بعد تطبيق قالب لوحة البحث.
+        if(!input.IsVisible)SearchLayer.UpdateLayout();
+        if(input.Focus())return;
+        var previous=Keyboard.FocusedElement;
+        Dispatcher.InvokeAsync(()=>{
+            if(IsActive && SearchIsOpen && overlaySearchInput==input && input.IsVisible &&
+               Keyboard.FocusedElement==previous)input.Focus();
+        },DispatcherPriority.Loaded);
     }
 
     bool refreshAfterSearch;
