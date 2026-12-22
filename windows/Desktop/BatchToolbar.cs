@@ -12,13 +12,22 @@ public partial class MainWindow
     static Button SectionTab(string title,Action open,string icon,bool current)
     {
         var tab=ButtonFor(title,open,icon);
-        tab.SetResourceReference(Control.BackgroundProperty,current?"DeskSelected":"DeskPaper");
-        tab.SetResourceReference(Control.ForegroundProperty,current?"DeskSelectedText":"DeskDim");
+        if(current)tab.SetResourceReference(Control.BackgroundProperty,"DeskPrimaryFill");
+        else tab.Background=Brushes.Transparent;
+        tab.SetResourceReference(Control.ForegroundProperty,current?"DeskPrimaryText":"DeskDim");
         tab.BorderThickness=new Thickness(0);
         if(tab.Content is StackPanel label && label.Children[0] is CenteredIcon symbol)
-            symbol.SetResourceReference(Control.ForegroundProperty,current?"DeskSelectedText":"DeskDim");
+            symbol.SetResourceReference(Control.ForegroundProperty,current?"DeskPrimaryText":"DeskDim");
         AutomationProperties.SetItemStatus(tab,current?"القسم الحالي":"");
         return tab;
+    }
+
+    static Border SegmentGroup(Panel tabs)
+    {
+        var frame=new Border{Child=tabs,Margin=tabs.Margin,HorizontalAlignment=tabs.HorizontalAlignment};
+        tabs.Margin=new Thickness(0);
+        frame.SetResourceReference(StyleProperty,"GlassSegments");
+        return frame;
     }
 
     static FrameworkElement BatchField(string title, Control input)
@@ -83,14 +92,14 @@ public partial class MainWindow
                 caption.TextAlignment=TextAlignment.Center;
                 Grid.SetColumn(caption,1);
                 content.Children.Add(icon);content.Children.Add(caption);
-                button.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+                button.HorizontalContentAlignment=HorizontalAlignment.Center;
                 button.Content=content;
             }
         }
         button.ToolTip=name;
         button.MinHeight=36;
         button.Margin=new Thickness(2,0,2,0);
-        button.Padding=new Thickness(4,2,4,2);
+        button.Padding=new Thickness(10,2,10,2);
         actions.Children.Add(button);
     }
 
@@ -141,7 +150,7 @@ public partial class MainWindow
             if(actions==null)return base.MeasureOverride(available);
             SetRow(actions,separateField?2:stacked?1:0);SetColumn(actions,stacked?0:2);SetColumnSpan(actions,stacked?3:1);
             actions.Margin=new Thickness(0,stacked?7:0,0,0);
-            actions.Columns=stacked && buttonWidth>0 ? Math.Max(1,(int)Math.Min(count,available.Width/buttonWidth)) : Math.Max(count,1);
+            actions.Columns=Math.Max(count,1);
             return base.MeasureOverride(available);
         }
     }

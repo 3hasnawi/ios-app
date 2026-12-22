@@ -22,7 +22,7 @@ public partial class MainWindow
                 else values[key]=input.Text;
                 restore.IsEnabled=values.ContainsKey(key);
             };
-            fields.Children.Add(Column(Bar(Text(label,16,true),restore),input));
+            fields.Children.Add(Column(CommandRow(Text(label,16,true),restore),input));
         }
         foreach(var row in rows)
             AddField(Arabic.Money(row.Amount),FoodContractNotes.Field(month,row),row.PayrollNotes,"استعادة ملاحظة الرواتب");
@@ -50,7 +50,7 @@ public partial class MainWindow
             }catch(Exception ex){DeskMessage.Show(dialog,ex.Message,dialog.Title);}
             finally{saving=false;layout.IsEnabled=true;}
         }
-        var actions=Bar(Text(month),ButtonFor("حفظ",Save,FluentIcons.Save,true, acceptOnEnter:true),ButtonFor("إلغاء",()=>dialog.DialogResult=false));
+        var actions=CommandRow(Text(month),ButtonFor("حفظ",Save,FluentIcons.Save,true, acceptOnEnter:true),ButtonFor("إلغاء",()=>dialog.DialogResult=false));
         DockPanel.SetDock(actions,Dock.Top);layout.Children.Add(actions);
         layout.Children.Add(new ScrollViewer { Content=fields,VerticalScrollBarVisibility=ScrollBarVisibility.Auto });
         dialog.Content=layout;dialog.ShowDialog();return result;

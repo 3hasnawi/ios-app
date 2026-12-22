@@ -12,8 +12,12 @@ internal static class Program
 
     [STAThread]
     static void Main(string[] args){
+        if(args is ["--refund-ui",var inputs,var destination]){ GlassChecks.Run(inputs,destination,refunds:true);return; }
+        if(args is ["--command-rows",var sourceRows,var rowShots]){ GlassChecks.Run(sourceRows,rowShots,rows:true);return; }
+        if(args is ["--glass",var samples,var shots]){ GlassChecks.Run(samples,shots);return; }
         if(args is ["--contract-search"]){ ContractSearchChecks.Run();return; }
         if(args is ["--adasa",var sample,var query]){ AdasaProbe.Run(sample,query); return; }
+        if(args is ["--glass-flyouts",var data]){ FlyoutGallery.Run(data,renderDirectly:true);return; }
         if(args is ["--flyout-gallery",var fixtures]){ FlyoutGallery.Run(fixtures); return; }
         if(args is ["--wifi-pairing",var fixture]){ FlyoutGallery.CheckQuickPairing(fixture); return; }
         if(args is ["--flyouts"]){ FlyoutChecks.Run(); return; }

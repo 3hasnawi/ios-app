@@ -109,9 +109,11 @@ internal static class FlyoutGallery
         }
     }
 
-    public static void Run(string fixture)
+    public static void Run(string fixture,bool renderDirectly=false)
     {
-        var app=new App{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+        var app=new PairingCheckApp{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+        InterfaceMotion.Register(app);
+        EventManager.RegisterClassHandler(typeof(Window),Keyboard.KeyDownEvent,new KeyEventHandler(App.CloseOnEscape));
         app.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("/AnbarPayroll;component/DeskTheme.xaml",UriKind.Relative)});
         typeof(App).GetProperty("DeviceLock",Private)!.SetValue(app,new DeviceLock());
         EventManager.RegisterClassHandler(typeof(Window),FrameworkElement.LoadedEvent,new RoutedEventHandler(WindowPlacement.OnLoaded));
@@ -120,7 +122,7 @@ internal static class FlyoutGallery
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(main.Dispatcher));
         main.WindowState=WindowState.Maximized;
         main.Show();
-        SetCursorPos(1,1);
+        if(!renderDirectly)SetCursorPos(1,1);
         main.Dispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);
         string month="تشرين الثاني 2026";
         var snapshot=store.Snapshot(month);
@@ -154,7 +156,7 @@ internal static class FlyoutGallery
                 bool captured=false;
                 var file=id+"-"+theme+".png";
                 timer.Tick+=(_,_)=>{
-                    var win=app.Windows.OfType<ActionWindow>().Where(w=>w.IsVisible).OrderByDescending(w=>w.IsActive).FirstOrDefault();
+                    var win=app.Windows.OfType<ActionWindow>().Where(w=>w.IsVisible).OrderByDescending(w=>w.Title==title).ThenByDescending(w=>w.IsActive).FirstOrDefault();
                     // A nested confirmation may still be opening above its owner.
                     bool waiting=DateTime.UtcNow-start<TimeSpan.FromSeconds(25);
                     if((win==null || (title!=null && title!=win.Title)) && waiting)return;
@@ -176,7 +178,12 @@ internal static class FlyoutGallery
                             return;
                         }
                         ready?.Invoke(win);
-                        FlyoutPreview.Verify(win,file);
+                        if(renderDirectly){
+                            CommandChecks.Verify(win,id+"-"+theme);
+                            if(id=="letter-editor")CommandChecks.Editor(win,theme);
+                        }
+                        if(renderDirectly)FlyoutPreview.RenderSurface(win,file);
+                        else FlyoutPreview.Verify(win,file);
                         manifest.Add(new{id,label,theme,file,title=win.Title});
                         captured=true;
                     }catch(Exception ex){failure=ex;}
@@ -225,7 +232,7 @@ internal static class FlyoutGallery
             Shot("case-reference","توحيد رقم الإضبارة",()=>Open("UnifyCaseReference",row));
             Shot("review","تفاصيل مراجعة الاستقطاعات",()=>Open("DeductionReviewDetails","الاستقطاعات الجديدة",month,review));
             Open("ShowPage","البحث الشامل",null,false);
-            Shot("employee","معلومات المنتسب",()=>Open("OpenPerson",person,null,null,false),title:person.Name,
+            Shot("employee","معلومات المنتسب",()=>Open("OpenPerson",person,null,null,false,Store.PersonSource.All),title:"ملف المنتسب",
                 loaded:w=>Children<TabControl>(w).Any());
             Shot("refund","مبلغ الإعادة",()=>Open("SearchRefund",refund.Name,refund.Month,main),title:"مبلغ الإعادة");
             Open("ShowPage","الرئيسية",null,false);
@@ -238,8 +245,18 @@ internal static class FlyoutGallery
             Shot("payroll-import","استيراد ملف الرواتب والاستقطاعات",()=>Open("ReviewPayrollFile",Path.Combine(fixture,"monthly.xlsx"),ImportData.Salaries|ImportData.Deductions));
             var template=new A.LetterTemplate{Title="كتاب تجريبي",Body="يرجى التفضل بمراجعة الكشف المرفق وتدقيق البيانات الواردة فيه\u2028وإعلامنا بنتيجة المطابقة.",FirstSigner="عضو اللجنة"};
             var fonts=(A.LetterFonts)Call("DocumentFonts")!;
+            Task<bool>? painted=null;
+            bool LetterReady(ActionWindow window)
+            {
+                if(window is not LetterWindow {DocumentVisible:true} editor)return false;
+                if(!renderDirectly)return FlyoutPreview.DocumentPainted(editor);
+                if(painted is {IsCompleted:false})return false;
+                if(painted?.GetAwaiter().GetResult()==true)return true;
+                painted=FlyoutPreview.BrowserPainted(editor);
+                return false;
+            }
             Shot("letter-editor","محرّر الكتب",()=>new LetterWindow(template,"custom",snapshot,true,t=>t.Validate(),
-                t=>A.TemplateLetterPdf.Custom(t,snapshot,month,fonts),month){Owner=main}.ShowDialog(),loaded:w=>w is LetterWindow {DocumentVisible:true} editor && FlyoutPreview.DocumentPainted(editor));
+                t=>A.TemplateLetterPdf.Custom(t,snapshot,month,fonts),month){Owner=main}.ShowDialog(),loaded:LetterReady);
             Shot("agency-name","توحيد تسمية جهة التنفيذ",()=>Open("RenameAgency",entry.Title));
             Shot("choose-book","ربط الجهة بكتاب",()=>Open("ChooseBookForEntry",snapshot,entry,plan.Entries.ToArray()));
             Shot("review-agency","اختيار جهة التنفيذ للمراجعة",()=>Open("AgencyReview",(object)new[]{new Review("جهات جديدة",entry.Title,month),new Review("جهات جديدة","جهة تجريبية",month)}));
@@ -261,6 +278,7 @@ internal static class FlyoutGallery
             void TrustAction(string caption,bool full=false){
                 main.Dispatcher.InvokeAsync(()=>{
                     var parent=app.Windows.OfType<ActionWindow>().Single(w=>w.IsVisible);
+                    parent.UpdateLayout();
                     try{
                         Button ButtonNamed(string name)=>Children<Button>(parent).First(b=>AutomationProperties.GetName(b)==name);
                         if(full)Click(ButtonNamed("صرف كامل المتبقي لكل الأشهر"));

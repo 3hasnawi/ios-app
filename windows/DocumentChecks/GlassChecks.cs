@@ -1,0 +1,275 @@
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using AnbarPayroll;
+using A=SalaryDesktop.Core;
+using AnbarPayroll.Desktop;
+
+internal static class GlassChecks
+{
+    sealed class TestApp : App { protected override void OnStartup(StartupEventArgs e) {} }
+
+    public static void Run(string fixture,string output,bool refunds=false,bool rows=false)
+    {
+        var app=new TestApp { ShutdownMode=ShutdownMode.OnExplicitShutdown };
+#pragma warning disable WPF0001
+        app.ThemeMode=ThemeMode.System;
+#pragma warning restore WPF0001
+        app.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("/AnbarPayroll;component/DeskTheme.xaml",UriKind.Relative)});
+        InterfaceMotion.Register(app);
+        const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic;
+        typeof(App).GetProperty("DeviceLock",flags)!.SetValue(app,new DeviceLock());
+        Directory.CreateDirectory(output);
+        var store=new Store(Path.Combine(output,"store-"+Guid.NewGuid().ToString("N")));
+        store.Import(Path.Combine(fixture,"valid.zip"));
+        string[] states=["مطرود","متقاعد","هارب","مستمر بالخدمة","مستقيل","متوفى","غير متقاعد"];
+        string[] names=["أول","ثاني","ثالث","رابع","خامس","سادس","سابع"];
+        store.ImportStaff(states.Select((state,i)=>StaffInput.Member(new Dictionary<string,string>{
+            {"الاسم الكامل","منتسب افتراضي "+names[i]},{"الرقم الاحصائي",(700001+i).ToString()},
+            {i==2?"حالة الخدمة":"الحالة الوظيفية",state},{"القسم","قسم تجريبي"},{"الرتبة","موظف"}})).ToList(),
+            "test.accdb",store.Active);
+        var main=new MainWindow(store){WindowStartupLocation=WindowStartupLocation.Manual,WindowState=WindowState.Normal,
+            ShowInTaskbar=false,ShowActivated=false,Left=-10000,Top=-10000,Width=1280,Height=800};
+        var type=typeof(MainWindow);
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(main.Dispatcher));
+        using var lens=new AdasaDesk(Path.Combine(output,"test-index"));
+        type.GetField("adasaDesk",flags)!.SetValue(main,lens);
+        object? Get(string key)=>type.GetField(key,flags)!.GetValue(main);
+        void Call(string method,params object?[] args)=>type.GetMethod(method,flags)!.Invoke(main,args);
+        var pages=new (string Id,string Name)[]{
+            ("home","الرئيسية"),("ledger","الاستقطاعات"),("transfers","تحويلات مالية"),
+            ("deferred","الدفعات المؤجلة"),("refund","إعادة المبالغ"),("drafts","مسودات"),
+            ("bank","كشف البنك"),("archive","الأرشيف"),("iban","حسابات IBAN"),("search","البحث الشامل"),("adasa","عدسة"),("settings","الإعدادات")};
+        void Save(FrameworkElement root,RenderTargetBitmap shot,string id)
+        {
+            var image=new DrawingVisual();
+            using(var context=image.RenderOpen()){
+                if(root.FlowDirection==FlowDirection.RightToLeft)
+                    context.PushTransform(new MatrixTransform(-1,0,0,1,shot.PixelWidth,0));
+                context.DrawImage(shot,new Rect(0,0,shot.PixelWidth,shot.PixelHeight));
+            }
+            var screen=new RenderTargetBitmap(shot.PixelWidth,shot.PixelHeight,96,96,PixelFormats.Pbgra32);
+            screen.Render(image);
+            var enc=new PngBitmapEncoder();enc.Frames.Add(BitmapFrame.Create(screen));
+            using var file=File.Create(Path.Combine(output,id+".png"));enc.Save(file);
+        }
+        void Capture(FrameworkElement root,string id){
+            root.UpdateLayout();
+            var frame=new RenderTargetBitmap((int)root.ActualWidth,(int)root.ActualHeight,96,96,PixelFormats.Pbgra32);
+            frame.Render(root);Save(root,frame,id);
+        }
+        static IEnumerable<T> Children<T>(DependencyObject node) where T:DependencyObject
+        {
+            if(node is T match)yield return match;
+            for(int i=0;i<VisualTreeHelper.GetChildrenCount(node);i++)
+                foreach(var child in Children<T>(VisualTreeHelper.GetChild(node,i)))yield return child;
+        }
+        void Click(string name){
+            var button=Children<Button>(main).First(b=>b.IsVisible && System.Windows.Automation.AutomationProperties.GetName(b)==name);
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));main.UpdateLayout();
+        }
+        async Task RunPages()
+        {
+            main.Show();
+            if(!await ((TaskCompletionSource<bool>)Get("workspaceReady")!).Task.WaitAsync(TimeSpan.FromSeconds(25)))throw new InvalidOperationException();
+            if(rows){
+                var more=new (string Id,string Name)[]{
+                    ("agency","تنفيذات مجمعة"),("command","استقطاعات القيادة"),("contracts","ضمان العقود 17٪"),
+                    ("trust-ledger","أمانات الرواتب"),("health","الرعاية الصحية"),("fund","صندوق الشهداء"),
+                    ("food","شركة عراق الجوال"),("tax","أمانات ضريبية"),("leave","الإجازات المتراكمة"),
+                    ("csv","csv"),("audit","تدقيق الرواتب")};
+                foreach(string theme in new[]{"light","dark"}){
+                    new Appearance(Theme:theme).Apply();
+                    foreach(var (id,name) in pages.Concat(more)){
+                        main.Width=1280;main.Height=800;
+                        if(id=="search")Call("OpenKeyboardSearch");
+                        else Call("ShowPage",name,null,true);
+                        foreach(string key in new[]{"homeLoad","workPageLoad","bankLoad"})
+                            if(Get(key) is Task task)await task.WaitAsync(TimeSpan.FromSeconds(20));
+                        foreach(int width in new[]{1280,820}){
+                            main.Width=width;main.Height=width==1280?800:650;
+                            await Task.Delay(260);
+                            await main.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
+                            var root=(FrameworkElement)main.Content;
+                            var key=id+(width==1280?"":"-narrow")+"-"+theme;
+                            CommandChecks.Verify(root,key);
+                            Capture(root,key);
+                            Console.WriteLine("PASS page "+key);
+                        }
+                    }
+                }
+                main.Close();return;
+            }
+            if(refunds){
+                await RefundChecks.Run(main,store,Capture);
+                main.Close();return;
+            }
+            foreach(string theme in new[]{"light","dark"}){
+                new Appearance(Theme:theme).Apply();
+                for(int pass=0;pass<4;pass++){
+                    foreach(var (id,name) in pages){
+                        var clock=Stopwatch.StartNew();
+                        if(id=="search")Call("OpenKeyboardSearch");
+                        else Call("ShowPage",name,null,true);
+                        foreach(string key in new[]{"homeLoad","workPageLoad","bankLoad"})
+                            if(Get(key) is Task task)await task.WaitAsync(TimeSpan.FromSeconds(20));
+                        await main.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
+                        main.UpdateLayout();
+                        var layout=clock.Elapsed.TotalMilliseconds;
+                        if(pass==0)await Task.Delay(350);
+                        var root=(FrameworkElement)main.Content;
+                        main.UpdateLayout();
+                        var shot=new RenderTargetBitmap((int)root.ActualWidth,(int)root.ActualHeight,96,96,PixelFormats.Pbgra32);
+                        clock.Restart();
+                        shot.Render(root);
+                        double render=clock.Elapsed.TotalMilliseconds;
+                        if(pass==0){
+                            Save(root,shot,id+"-"+theme);
+                        }
+                        Console.WriteLine(FormattableString.Invariant($"{theme},{pass},{id},{layout:F2},{render:F2}"));
+                    }
+                }
+            }
+            var source=store.Snapshot();
+            foreach(var title in new[]{"كشف حساب","تحويل الرواتب","إشعار تسوية","طلب تأييد"})
+                source=store.SaveLetterTemplate(source,null,new SalaryDesktop.Core.LetterTemplate{Title=title,Body="نص تجريبي",Subject=title+" لشهر تشرين الثاني"});
+            var sample=store.Find(new Filters()).First().Name;
+            var periods=A.BankReconciliation.ReadFromBackup(source).ToList();
+            var template=periods.First();
+            var previous=template with{Id=Guid.NewGuid(),Month="تشرين الأول 2026",
+                Start=template.Start.AddMonths(-1),End=template.End.AddMonths(-1),
+                Movements=template.Movements.Select(m=>m with{Id=Guid.NewGuid(),Date=m.Date.AddMonths(-1)}).ToArray()};
+            periods.Add(A.BankReconciliation.Confirm(previous,new DateTime(2026,10,31,22,30,0,DateTimeKind.Utc)));
+            periods.Add(template with{Id=Guid.NewGuid(),Month="أيلول 2026",Movements=[],
+                Start=template.Start.AddMonths(-2),End=template.End.AddMonths(-2)});
+            store.SaveBank(source,periods);
+            foreach(var mode in new[]{"light","dark"}){
+                new Appearance(Theme:mode).Apply();
+                Call("ShowPage","مسودات",null,true);
+                await (Task)Get("workPageLoad")!;
+                await Task.Delay(350);
+                Capture((FrameworkElement)main.Content,"cards-"+mode);
+                Click("عرض القائمة");
+                if(!Children<DataGrid>(main.CanvasArea).Any(g=>g.IsVisible && g.Items.Count>=4))throw new InvalidOperationException("Draft list is missing");
+                Click("عرض البطاقات");
+                if(!Children<ListBox>(main.CanvasArea).Any(g=>g.IsVisible && g.Items.Count>=4))throw new InvalidOperationException("Draft cards are missing");
+                Click("بحث عن منتسب");
+                var quick=(PersonSearch)main.SearchLayer.Children[0];
+                quick.Query.Text="غير موجود";
+                quick.Query.Text=sample;
+                async Task WaitHit(){
+                    var deadline=Task.Delay(6000);
+                    while(quick.Matches.Items.Count==0){
+                        if(deadline.IsCompleted)throw new InvalidOperationException("Search timed out: "+quick.Feedback.Text);
+                        await Task.Delay(40);
+                    }
+                    await Task.Delay(180);
+                }
+                await WaitHit();
+                if(quick.Matches.SelectedItem is not Store.SearchResult hit || hit.Name!=sample)throw new InvalidOperationException("Stale result");
+                Capture((FrameworkElement)main.Content,"people-"+mode);
+                Action<FrameworkElement> capture=root=>{
+                    Capture(root,"profile-"+mode);
+                    var tabs=Children<TabControl>(root).First();
+                    if(tabs.SelectedItem is not TabItem {Header:"نظرة عامة"})throw new InvalidOperationException("Missing overview");
+                    var card=Children<Button>(root).First(b=>System.Windows.Automation.AutomationProperties.GetName(b)=="الاستقطاعات");
+                    card.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    if(tabs.SelectedItem is not TabItem {Header:"الاستقطاعات"})throw new InvalidOperationException("Overview navigation");
+                    Capture(root,"person-deductions-"+mode);
+                };
+                await (Task)type.GetMethod("OpenPerson",flags)!.Invoke(main,new object?[]{hit,capture,null,false,Store.PersonSource.All})!;
+                void Press(System.Windows.Input.Key key){
+                    quick.Query.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
+                        PresentationSource.FromVisual(main),0,key){RoutedEvent=System.Windows.Input.Keyboard.PreviewKeyDownEvent});
+                }
+                Press(System.Windows.Input.Key.Tab);Press(System.Windows.Input.Key.Left);
+                await WaitHit();
+                if(quick.Scope!=Store.PersonSource.Deductions || quick.Matches.Items.OfType<Store.SearchResult>().Any(h=>!h.Deductions))
+                    throw new InvalidOperationException("Incorrect scope");
+                Capture((FrameworkElement)main.Content,"scoped-"+mode);
+                Press(System.Windows.Input.Key.Escape);
+                if(quick.Scope!=Store.PersonSource.All)throw new InvalidOperationException("Scope was not reset");
+                quick.Query.Clear();
+                if(quick.Matches.Items.Count!=0)throw new InvalidOperationException("Clear failed");
+                quick.Query.Text="منتسب افتراضي";
+                await WaitHit();
+                void CheckBadges(string id){
+                    main.UpdateLayout();
+                    Capture((FrameworkElement)main.Content,id+"-"+mode);
+                    var labels=Children<TextBlock>(main.SearchLayer).Where(t=>t.IsVisible && t.Name=="ServiceLabel").ToList();
+                    foreach(string state in states){
+                        var badge=labels.SingleOrDefault(t=>t.Text==state)??throw new InvalidOperationException("Missing status "+state+" in "+id+" "+string.Join(",",labels.Select(t=>t.Text)));
+                        string ink=state switch{"مستمر بالخدمة"=>"DeskCurrentInk","غير متقاعد"=>"DeskDim",_=>"DeskAlertInk"};
+                        if(!Equals(badge.Foreground,main.FindResource(ink)))throw new InvalidOperationException("Wrong status color "+state+" in "+id+" "+badge.Foreground);
+                    }
+                }
+                for(int i=0;i<100 && Children<TextBlock>(quick.Matches).Count(t=>t.IsVisible && t.Name=="ServiceLabel")<states.Length;i++)await Task.Delay(50);
+                CheckBadges("badges");
+                quick.Details.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                for(int i=0;i<100 && !Children<DataGrid>(main.SearchLayer).Any(g=>g.IsVisible && g.Items.Count==states.Length);i++)await Task.Delay(50);
+                await Task.Delay(200);
+                if(!Children<DataGrid>(main.SearchLayer).Any(g=>g.IsVisible && g.Items.Count==states.Length))throw new InvalidOperationException("Full table missing");
+                CheckBadges("badges-table");
+                Console.WriteLine("PASS "+mode+" staff service badges in quick search and full table");
+                Call("CloseKeyboardSearch",false);
+                type.GetField("bankLedgerSelected",flags)!.SetValue(main,false);
+                Call("ShowPage","كشف البنك",null,true);
+                await (Task)Get("bankLoad")!;
+                main.Width=820;main.Height=570;
+                await Task.Delay(300);
+                Capture((FrameworkElement)main.Content,"compact-"+mode);
+                Click("مطابقة كشف المصرف");await (Task)Get("bankLoad")!;
+                await Task.Delay(300);Capture((FrameworkElement)main.Content,"periods-"+mode);
+                main.Width=1280;main.Height=800;
+                await Task.Delay(220);
+                Capture((FrameworkElement)main.Content,"period-cards-"+mode);
+                var scope=Children<ComboBox>(main.CanvasArea).Single(c=>System.Windows.Automation.AutomationProperties.GetName(c)=="عرض المطابقة");
+                var periodSearch=Children<TextBox>(main.CanvasArea).Single(c=>System.Windows.Automation.AutomationProperties.GetName(c)=="البحث في الفترات");
+                periodSearch.Text="أيلول";main.UpdateLayout();
+                if(!Children<TextBlock>(main.CanvasArea).Any(c=>c.IsVisible && c.Text=="أضف حركة لعرض الكشف") ||
+                   Children<Button>(main.CanvasArea).Any(b=>b.IsVisible && Equals(b.Tag,"preview")))
+                    throw new InvalidOperationException("Empty period should show guidance without preview");
+                periodSearch.Clear();
+                scope.SelectedIndex=5;main.UpdateLayout();
+                var list=Children<ListBox>(main.CanvasArea).Single(b=>b.IsVisible);
+                if(list.Items.Count!=1 || !Children<TextBlock>(list).Any(label=>label.Text.Contains("معتمدة · 2026/11/01")))
+                    throw new InvalidOperationException("Approval filter or Baghdad day incorrect");
+                Capture((FrameworkElement)main.Content,"approved-"+mode);
+                Click("فتح الفترة");
+                if(Children<Button>(main.CanvasArea).Any(b=>System.Windows.Automation.AutomationProperties.GetName(b)=="إضافة حركة"))
+                    throw new InvalidOperationException("Locked period is editable");
+                await Task.Delay(300);
+                Capture((FrameworkElement)main.Content,"approved-detail-"+mode);
+                Call("NavigateBack");main.UpdateLayout();
+                scope.SelectedIndex=6;main.UpdateLayout();
+                if(list.Items.Count!=2)throw new InvalidOperationException("Unconfirmed list incorrect");
+                periodSearch.Text="تشرين";main.UpdateLayout();
+                if(list.Items.Count!=1)throw new InvalidOperationException("Period name filter incorrect");
+                Click("فتح الفترة");
+                if(!Children<DataGrid>(main.CanvasArea).Any(grid=>grid.IsVisible))throw new InvalidOperationException("Missing movements");
+                Call("NavigateBack");
+                await Task.Delay(150);
+                if(!Children<ListBox>(main.CanvasArea).Any(list=>list.IsVisible))throw new InvalidOperationException("Period list did not return");
+                scope.SelectedIndex=4;
+                if(periodSearch.Text.Length!=0)throw new InvalidOperationException("Period search leaked into movements");
+                for(int i=0;i<60 && !Children<DataGrid>(main.CanvasArea).Any(g=>g.Items.Count==template.Movements.Count);i++)await Task.Delay(50);
+                if(!Children<DataGrid>(main.CanvasArea).Any(g=>g.Items.Count==template.Movements.Count))
+                    throw new InvalidOperationException("Missing monthly movement list");
+                scope.SelectedIndex=6;main.UpdateLayout();
+                if(periodSearch.Text!="تشرين" || list.Items.Count!=1)throw new InvalidOperationException("Period search was lost");
+                Console.WriteLine("PASS "+mode+" period cards, Baghdad time, locked and open filters, movements and back");
+                Console.WriteLine("PASS "+mode+" drafts, person overview, live search, source navigation and clearing");
+            }
+            main.Close();
+        }
+        Exception? error=null;
+        app.Dispatcher.InvokeAsync(async ()=>{try{await RunPages();}catch(Exception e){error=e;}finally{app.Shutdown();}});
+        app.Run();
+        if(error!=null)System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw();
+    }
+}

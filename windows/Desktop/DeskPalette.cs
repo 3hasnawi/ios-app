@@ -50,33 +50,55 @@ internal static class DeskPalette
         {
             resources[key] = contrast ? accessible : Solid(dark ? night : light);
         }
-        // WPF mirrors these logical coordinates in the RTL shell: navy starts at the physical right edge.
-        var brand = new LinearGradientBrush { StartPoint = new Point(0, .5), EndPoint = new Point(1, .5) };
-        brand.GradientStops.Add(new GradientStop(Color.FromRgb(0x10, 0x2B, 0x46), 0));
-        brand.GradientStops.Add(new GradientStop(Color.FromRgb(0x14, 0x39, 0x4A), .56));
-        brand.GradientStops.Add(new GradientStop(Color.FromRgb(0x18, 0x46, 0x4A), 1));
-        brand.Freeze();
-        Brush BrandSurface(string night, Brush accessible) => contrast ? accessible : dark ? Solid(night) : brand;
-        resources["DeskBrandSurface"] = BrandSurface("#1D2125", SystemColors.WindowBrush);
-        resources["DeskRailSurface"] = BrandSurface("#171A1E", SystemColors.WindowBrush);
-        resources["DeskPrimaryFill"] = BrandSurface("#303438", SystemColors.HighlightBrush);
+        // فرش ثابتة تشترك بها النوافذ. لا نعيد إنشاء التدرجات أثناء التمرير.
+        static LinearGradientBrush Gradient(string first, string middle, string last, bool vertical = false)
+        {
+            var brush = new LinearGradientBrush {
+                StartPoint = new Point(0, 0), EndPoint = vertical ? new Point(0, 1) : new Point(1, .15)
+            };
+            brush.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(first), 0));
+            brush.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(middle), .52));
+            brush.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(last), 1));
+            brush.Freeze();
+            return brush;
+        }
+        var brand = Gradient("#102B46", "#14394A", "#18464A");
+        var rail = dark ? Gradient("#273F56", "#294851", "#2D5153") : brand;
+        var action = dark ? Gradient("#375772", "#355C6B", "#336162") : brand;
+        resources["DeskBrandSurface"] = resources["DeskRailSurface"] = contrast ? SystemColors.WindowBrush : rail;
+        resources["DeskPrimaryFill"] = contrast ? SystemColors.HighlightBrush : action;
+        resources["DeskGlassFill"] = contrast ? SystemColors.WindowBrush : dark
+            ? Gradient("#45535F", "#3D4B56", "#35424D", true)
+            : Gradient("#F8FBFC", "#EDF2F5", "#DFE8EC", true);
+        resources["DeskGlassEdge"] = contrast ? SystemColors.WindowTextBrush : dark
+            ? Gradient("#788996", "#5A6D79", "#32404D", true)
+            : Gradient("#FEFFFF", "#C1D0D8", "#ACBEC8", true);
+        resources["DeskGlassLight"] = contrast ? Brushes.Transparent :
+            Gradient("#28FFFFFF", "#02FFFFFF", "#050C3543", true);
+        resources["DeskRailSelected"] = contrast ? SystemColors.HighlightBrush :
+            Gradient("#39FFFFFF", "#20FFFFFF", "#15FFFFFF", true);
+        resources["DeskRailEdge"] = contrast ? SystemColors.HighlightTextBrush :
+            Gradient("#77FFFFFF", "#29FFFFFF", "#19FFFFFF", true);
+        Set("DeskRailIcon", "#12FFFFFF", "#11FFFFFF", Brushes.Transparent);
+        Set("DeskRailIconActive", "#25FFFFFF", "#27FFFFFF", Brushes.Transparent);
+        Set("DeskGlassLine", "#B1C3CC", "#637784", SystemColors.WindowTextBrush);
         Set("DeskTransferTabOutline", "#B4C6C5", "#59636E", SystemColors.WindowTextBrush);
         Set("DeskSectionDivider", "#628284", "#3A4046", SystemColors.WindowTextBrush);
-        Set("DeskPaper", "#E6E9EC", "#15181B", SystemColors.WindowBrush);
-        Set("DeskCaptionFill", "#DDE2E6", "#191E23", SystemColors.WindowBrush);
-        Set("DeskRailText", "#F3F8F9", "#9AA6B3", SystemColors.WindowTextBrush);
-        Set("DeskReviewSurface", "#EDF0F2", "#202428", SystemColors.WindowBrush);
-        Set("DeskFieldFill", "#F0F2F3", "#303438", SystemColors.WindowBrush);
+        Set("DeskPaper", "#E6E9EC", "#2B323A", SystemColors.WindowBrush);
+        Set("DeskCaptionFill", "#DDE2E6", "#29343F", SystemColors.WindowBrush);
+        Set("DeskRailText", "#F3F8F9", "#E0EBEF", SystemColors.WindowTextBrush);
+        Set("DeskReviewSurface", "#FFFFFF", "#343D46", SystemColors.WindowBrush);
+        Set("DeskFieldFill", "#F0F2F3", "#3D4852", SystemColors.WindowBrush);
         Set("DeskInk", "#262D33", "#EEF0F2", SystemColors.WindowTextBrush);
-        Set("DeskDim", "#515E66", "#A2ABB5", SystemColors.WindowTextBrush);
-        Set("DeskDisabledInk", "#667179", "#8E99A4", SystemColors.GrayTextBrush);
-        Set("DeskAccentInk", "#346574", "#A5BDD8", SystemColors.HotTrackBrush);
-        Set("DeskHover", "#DAE2E7", "#343A40", SystemColors.HighlightBrush);
+        Set("DeskDim", "#45535C", "#CBD9E3", SystemColors.WindowTextBrush);
+        Set("DeskDisabledInk", "#59656D", "#C3CFD9", SystemColors.GrayTextBrush);
+        Set("DeskAccentInk", "#285867", "#C0DAF2", SystemColors.HotTrackBrush);
+        Set("DeskHover", "#DAE2E7", "#435462", SystemColors.HighlightBrush);
         Set("DeskBackdrop", "#30262D33", "#740A0C0E", Brushes.Transparent);
         Set("DeskLoadingArc", "#49676C", "#EEF0F2", SystemColors.WindowTextBrush);
-        Set("DeskLoadingTrack", "#C9D0D5", "#32373C", SystemColors.WindowBrush);
-        Set("DeskLine", "#C9D0D5", "#32373C", SystemColors.WindowTextBrush);
-        Set("DeskMonthFill", "#F0F2F3", "#303438", SystemColors.WindowBrush);
+        Set("DeskLoadingTrack", "#C9D0D5", "#495864", SystemColors.WindowBrush);
+        Set("DeskLine", "#C9D0D5", "#495864", SystemColors.WindowTextBrush);
+        Set("DeskMonthFill", "#F0F2F3", "#3D4852", SystemColors.WindowBrush);
         Brush Rim(string navy, string teal, Brush accessible)
         {
             if (contrast) return accessible;
@@ -94,27 +116,30 @@ internal static class DeskPalette
             Set("DeskCardInk"+tone,ink,nightInk,SystemColors.WindowTextBrush);
             Set("DeskCardFill"+tone,fill,nightFill,SystemColors.WindowBrush);
         }
-        CardTone("Teal","#146965","#E0E9EA","#9BC8C3","#2A3035");
-        CardTone("Blue","#355F96","#E3EBF6","#A7BFDC","#2A3035");
-        CardTone("Rose","#9E425C","#F6E5EB","#D3AAB4","#2A3035");
-        CardTone("Violet","#655791","#EAE5F4","#BBB4CE","#2A3035");
-        CardTone("Amber","#84591F","#F3E8D3","#D8BB93","#2A3035");
-        Set("DeskSoft", "#F0F2F3", "#202428", SystemColors.WindowBrush);
-        Set("DeskSelected", "#CEDEE4", "#2B2F34", SystemColors.HighlightBrush);
+        CardTone("Teal","#146965","#E0E9EA","#9BC8C3","#303B46");
+        CardTone("Blue","#355F96","#E3EBF6","#A7BFDC","#303B46");
+        CardTone("Rose","#9E425C","#F6E5EB","#D3AAB4","#303B46");
+        CardTone("Violet","#655791","#EAE5F4","#BBB4CE","#303B46");
+        CardTone("Amber","#84591F","#F3E8D3","#D8BB93","#303B46");
+        Set("DeskSoft", "#EDF2F5", "#404D59", SystemColors.WindowBrush);
+        Set("DeskSelected", "#CEDEE4", "#455A68", SystemColors.HighlightBrush);
         Set("DeskCellFocus", "#537C7E", "#A5BDD8", SystemColors.WindowTextBrush);
         resources["DeskSelectedCellFocus"] = contrast ? SystemColors.HighlightTextBrush : resources["DeskCellFocus"];
         Set("DeskSelectedText", "#153646", "#F6F7F8", SystemColors.HighlightTextBrush);
         Set("DeskPrimaryText", "#FFFFFF", "#FFFFFF", SystemColors.HighlightTextBrush);
+        Set("DeskAlertInk", "#A1192B", "#FFB7BA", SystemColors.WindowTextBrush);
+        Set("DeskAlertFill", "#FCE6E8", "#58313B", SystemColors.WindowBrush);
+        Set("DeskCurrentInk", "#105D36", "#A0EDBD", SystemColors.WindowTextBrush);
+        Set("DeskCurrentFill", "#DDF3E7", "#214B3C", SystemColors.WindowBrush);
         Set("DeskActivitySuccess", "#237748", "#82D6A3", SystemColors.WindowTextBrush);
         Set("DeskActivityFailure", "#B53535", "#FF9696", SystemColors.WindowTextBrush);
-        Set("DeskBrandSecondaryText", "#C6D8DA", "#A2ABB5", SystemColors.WindowTextBrush);
-        Set("DeskBrandHighlight", "#81DCD1", "#F6F7F8", SystemColors.HighlightTextBrush);
-        Set("DeskRailSelected", "#18FFFFFF", "#2B2F34", SystemColors.HighlightBrush);
+        Set("DeskBrandSecondaryText", "#C6D8DA", "#B8CBD8", SystemColors.WindowTextBrush);
+        Set("DeskBrandHighlight", "#94ECE0", "#A2F2EA", SystemColors.HighlightTextBrush);
         Set("DeskRailResultSuccess", "#91E4AE", "#91E4AE", SystemColors.WindowTextBrush);
         Set("DeskRailResultFailure", "#FFB6B4", "#FFB6B4", SystemColors.WindowTextBrush);
-        Set("DeskAmountText", "#155458", "#C9D6DF", SystemColors.WindowTextBrush);
+        Set("DeskAmountText", "#146965", "#9BC8C3", SystemColors.WindowTextBrush);
         Set("DeskBrandText", "#F3F8F9", "#EEF0F2", SystemColors.WindowTextBrush);
-        Set("DeskBrandLine", "#3DFFFFFF", "#32373C", SystemColors.WindowTextBrush);
+        Set("DeskBrandLine", "#3DFFFFFF", "#495864", SystemColors.WindowTextBrush);
         Set("DeskStorage0", "#195660", "#72B6B1", SystemColors.WindowTextBrush);
         Set("DeskStorage1", "#478A8A", "#9FC7BD", SystemColors.HighlightBrush);
         Set("DeskStorage2", "#7998B1", "#90A9C5", SystemColors.HotTrackBrush);

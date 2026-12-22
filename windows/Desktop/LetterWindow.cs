@@ -8,6 +8,7 @@ using System.Windows.Automation;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Input;
+using System.Windows.Data;
 using A=SalaryDesktop.Core;
 
 namespace AnbarPayroll.Desktop;
@@ -98,13 +99,20 @@ internal sealed class LetterWindow:ActionWindow
         string[] icons=[FluentIcons.DocumentData,FluentIcons.TextBulletListLtr,FluentIcons.Color,FluentIcons.Edit,FluentIcons.DocumentMultiple];
         for(int i=0;i<sections.Length;i++){
             var header=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center};
-            header.Children.Add(SectionIcon(icons[i],20));
-            header.Children.Add(new TextBlock{Text=sections[i],FontSize=12,Margin=new Thickness(0,4,0,0),
-                FlowDirection=FlowDirection.RightToLeft,TextAlignment=TextAlignment.Center,TextWrapping=TextWrapping.Wrap});
+            var icon=SectionIcon(icons[i],20);
+            header.Children.Add(icon);
+            var titleText=new TextBlock{Text=sections[i],FontSize=12,FontWeight=FontWeights.SemiBold,Margin=new Thickness(0,4,0,0),
+                FlowDirection=FlowDirection.RightToLeft,TextAlignment=TextAlignment.Center,TextWrapping=TextWrapping.Wrap};
+            header.Children.Add(titleText);
             pages[i].FlowDirection=FlowDirection.RightToLeft;
             var panel=new ScrollViewer{Content=pages[i],VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
             var tab=new TabItem{Header=header,Content=panel,Padding=new Thickness(2,7,2,7)};
+            // Only the header takes the selection color. The fields on the page keep their own ink.
+            var ink=new Binding{Path=new PropertyPath("(0)",TextBlock.ForegroundProperty),
+                RelativeSource=new RelativeSource(RelativeSourceMode.FindAncestor,typeof(ContentPresenter),1)};
+            icon.SetBinding(ForegroundProperty,ink);
+            titleText.SetBinding(TextBlock.ForegroundProperty,ink);
             AutomationProperties.SetName(tab,sections[i]);
             tabs.Items.Add(tab);
         }
@@ -212,6 +220,7 @@ internal sealed class LetterWindow:ActionWindow
         page=pages[4];
         Field("attachments","المرفقات",template.Attachments??"",true,refund);
         Field("footer","نسخة منه إلى",template.Footer,true,refund);
+        bold.SetResourceReference(StyleProperty,"LetterToggle");
         tabs.SelectedIndex=1;
         foreach(var field in fields.Values)field.TextChanged+=(_,_)=>QueuePreview();
         spacing.SelectionChanged+=(_,_)=>QueuePreview();
@@ -324,7 +333,7 @@ internal sealed class LetterWindow:ActionWindow
     void KashidaChoices(string? saved){
         kashida=saved;
         Label("الكشيدة");
-        var row=new WrapPanel();page.Children.Add(row);
+        var row=new StackPanel{Orientation=Orientation.Horizontal};page.Children.Add(new CommandStrip{Content=row});
         var choices=new List<ToggleButton>();
         string[] values=["none","low","medium","high"], labels=["ضبط","صغيرة","متوسطة","كبيرة"];
         for(int index=0;index<values.Length;index++){
@@ -332,10 +341,11 @@ internal sealed class LetterWindow:ActionWindow
             var glyph=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center,FlowDirection=FlowDirection.LeftToRight};
             for(int line=0;line<3;line++){
                 var stroke=new Border{Width=line==1?10+index*4:22,Height=1.5,Margin=new Thickness(0,1,0,1)};
-                stroke.SetResourceReference(Border.BackgroundProperty,"DeskInk");glyph.Children.Add(stroke);
+                stroke.SetBinding(Border.BackgroundProperty,new Binding("Foreground"){RelativeSource=new RelativeSource(RelativeSourceMode.FindAncestor,typeof(ToggleButton),1)});glyph.Children.Add(stroke);
             }
             glyph.Children.Add(new TextBlock{Text=label,HorizontalAlignment=HorizontalAlignment.Center});
             var choice=new ToggleButton{Content=glyph,ToolTip="الكشيدة "+label,Margin=new Thickness(2),MinWidth=48,Padding=new Thickness(4),IsChecked=(saved??"none")==value};
+            choice.SetResourceReference(StyleProperty,"LetterToggle");
             choices.Add(choice);
             AutomationProperties.SetName(choice,"الكشيدة "+label);
             choice.Click+=(_,_)=>{

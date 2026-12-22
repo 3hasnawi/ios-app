@@ -199,7 +199,7 @@ public partial class MainWindow
             var stack=Column(Text("الأشهر المعتمدة فقط",14),
                 Labeled("بحث بالاسم",search,460),list,Bar(all,range),dates,summary,preview);
             stack.Width=490;
-            dialog.Content=new ScrollViewer{Content=Box(stack),VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+            dialog.Content=new ScrollViewer{Content=DialogBody(stack),VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
             dialog.Loaded+=(_,_)=>search.Focus();
             Filter();dialog.ShowDialog();
         }catch(Exception ex){Error(ex);}

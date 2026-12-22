@@ -132,7 +132,7 @@ public partial class MainWindow
         var body=Column(header,frame);body.VerticalAlignment=VerticalAlignment.Center;
         var surface=new Grid();
         var sheen=new Border{CornerRadius=new CornerRadius(14),IsHitTestVisible=false};
-        if(!SystemParameters.HighContrast)sheen.SetResourceReference(Border.BackgroundProperty,"GlassSheen");
+        if(!SystemParameters.HighContrast)sheen.SetResourceReference(Border.BackgroundProperty,"DeskGlassLight");
         surface.Children.Add(sheen);
         body.Margin=new Thickness(8,4,8,4);
         surface.Children.Add(body);
@@ -337,7 +337,7 @@ public partial class MainWindow
                 var card=Cards.First(c=>c.Name==name);
                 var button=HomeAction(name,()=>OpenReportCard(name));
                 button.HorizontalContentAlignment=HorizontalAlignment.Stretch;
-                button.SetResourceReference(Control.BackgroundProperty,"DeskSoft");
+                button.SetResourceReference(Control.BackgroundProperty,"DeskReviewSurface");
                 button.Resources["GlassButtonRadius"]=new CornerRadius(15);
                 var label=Text(name,14,true);label.TextAlignment=TextAlignment.Center;label.TextWrapping=TextWrapping.NoWrap;label.TextTrimming=TextTrimming.CharacterEllipsis;
                 var badge=new Border{

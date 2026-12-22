@@ -19,6 +19,7 @@ public partial class MainWindow
         void Select(bool ledger)
         {
             if (bankLedgerSelected == ledger) return;
+            subpageBack=null;UpdateBackButton();
             bankLedgerSelected = ledger;
             BankPage();
             InterfaceMotion.Reveal(content);
@@ -31,14 +32,14 @@ public partial class MainWindow
             AddBatchAction(menu,SectionTab(MonthlyBank,()=>Select(false),FluentIcons.BuildingBank,!bankLedgerSelected));
             AddBatchAction(menu,SectionTab(BankLedger,()=>Select(true),FluentIcons.ClipboardCheckmark,bankLedgerSelected));
             var actions=new UniformGrid{Rows=1,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(4)};
-            var rail=new Grid();
-            rail.ColumnDefinitions.Add(new(){Width=new GridLength(2,GridUnitType.Star)});
-            rail.ColumnDefinitions.Add(new(){Width=new GridLength(3,GridUnitType.Star)});
-            rail.Children.Add(menu);
-            Grid.SetColumn(actions,1);rail.Children.Add(actions);
+            var rail=new TransferToolbarPanel();
+            rail.Children.Add(SegmentGroup(menu));
+            actions.VerticalAlignment=VerticalAlignment.Center;
+            rail.Children.Add(actions);
             System.Windows.Automation.AutomationProperties.SetAutomationId(actions,"BankSectionActions");
-            DockPanel.SetDock(rail,Dock.Top);
-            dock.Children.Add(rail);
+            var commands=new CommandStrip{Content=rail};
+            DockPanel.SetDock(commands,Dock.Top);
+            dock.Children.Add(commands);
             dock.Children.Add(content);
             // Each request owns a separate host: even a quick round trip cannot display stale results.
             var host = new Grid();
@@ -58,8 +59,7 @@ public partial class MainWindow
                     {
                         var snapshot = await Task.Run(() => store.Snapshot(token),token);
                         if (!Current()) return;
-                        host.Children.Clear();
-                        Reconciliation(host,actions,snapshot,month,Current);
+                        await ShowBankPeriods(host,actions,snapshot,month,Current,token);
                     }
                     else
                     {
@@ -157,11 +157,23 @@ public partial class MainWindow
         var sheet = A.MonthlyBankReport.Sheet(source,summary);
         var dock = new DockPanel();
         host.Children.Add(dock);
-        var figures=BatchMetrics(0,true,("مجموع كشف البنك",Arabic.Money(summary.BankTotal)),
-            ("صافي الرواتب",Arabic.Money(summary.Net)),("استقطاعات المصارف",Arabic.Money(summary.BankDeductions)));
-        var summaryCard=Box(figures);
-        summaryCard.Padding=new Thickness(10,7,10,7);
-        var head=Column(summaryCard);
+        var figures=new UniformGrid{Rows=1,Columns=3};
+        void Figure(string label,string amount,bool total=false)
+        {
+            var value=Text(amount,20,true);
+            value.TextWrapping=TextWrapping.NoWrap;
+            if(total)value.SetResourceReference(TextBlock.ForegroundProperty,"DeskAmountText");
+            var caption=Text(label,14,true);
+            caption.SetResourceReference(TextBlock.ForegroundProperty,"DeskDim");
+            var fitted=new Viewbox{Child=value,StretchDirection=StretchDirection.DownOnly,HorizontalAlignment=HorizontalAlignment.Left};
+            var card=Box(Column(caption,fitted));
+            card.Padding=new Thickness(14,7,14,7);
+            figures.Children.Add(card);
+        }
+        Figure("مجموع كشف البنك",Arabic.Money(summary.BankTotal),true);
+        Figure("صافي الرواتب",Arabic.Money(summary.Net));
+        Figure("استقطاعات المصارف",Arabic.Money(summary.BankDeductions));
+        var head=Column(figures);
         if(!summary.ExecutionMatched || summary.ContractOverrideStale || summary.MissingNet>0)
             head.Children.Add(Text(string.Join("　·　", new[]{
                 !summary.ExecutionMatched?"مطابقة استقطاعات المصارف مع ملف التنفيذ غير مكتملة":null,
@@ -217,9 +229,8 @@ public partial class MainWindow
         public override string ToString()=>$"{Month} · {Range} · {Status}";
     }
 
-    void Reconciliation(Grid host,UniformGrid ops,A.BackupSnapshot source,string month,Func<bool> current)
+    void Reconciliation(Grid host,UniformGrid ops,A.BackupSnapshot source,string month,Func<bool> current,List<A.BankPeriod> periods,Action back)
     {
-        var periods=A.BankReconciliation.ReadFromBackup(source).OrderByDescending(p=>p.Start).ToList();
         var dock=new DockPanel();host.Children.Add(dock);
         var picker=new ComboBox{
             ItemsSource=periods.Select(p=>new SavedBankPeriodItem(p.Month,
@@ -236,10 +247,7 @@ public partial class MainWindow
         table.CanUserSortColumns=false;
         dock.Children.Add(new SectionDivider());
         dock.Children.Add(table);
-        async Task Save(A.BankPeriod updated,decimal? judicial=null){
-            var after=periods.Where(p=>p.Id!=updated.Id).Append(updated).ToList();
-            await Working(()=>store.SaveBank(source,after,judicial),"حُفظت المطابقة ضمن النسخة.",()=>{bankPeriodId=updated.Id;ShowPage("كشف البنك");});
-        }
+        Task Save(A.BankPeriod updated,decimal? judicial=null)=>SaveBankPeriod(source,periods,updated,judicial);
         void Draw(){
             var p=Period();ops.Children.Clear();metrics.Children.Clear();
             void NewPeriod(){
@@ -317,6 +325,7 @@ public partial class MainWindow
                     var item=new MenuItem{Header=label,Icon=icon,IsEnabled=enabled};
                     item.Click+=(_,_)=>{if(StillSelected())Guard(action);};menu.Items.Add(item);
                 }
+                Item("كل الفترات",FluentIcons.ArrowUndo,back);
                 Item("فترة جديدة",FluentIcons.CalendarLtr,NewPeriod);
                 if(!p.IsConfirmed){
                     Item("تعديل الفترة",FluentIcons.Edit,EditPeriod);

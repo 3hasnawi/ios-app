@@ -46,6 +46,7 @@ internal static class PrintPreviewShortcut
 
     internal static bool TryOpen(Window window,bool repeat=false)
     {
+        if(window is MainWindow { SearchIsOpen:true })return false;
         var choices=Find(window).ToArray();
         if(choices.Length==0)return false;
         if(repeat)return true;

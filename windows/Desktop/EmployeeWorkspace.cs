@@ -5,10 +5,10 @@ using A=SalaryDesktop.Core;
 namespace AnbarPayroll.Desktop;
 public partial class MainWindow
 {
-    async Task OpenPerson(Store.SearchResult hit,Action<FrameworkElement>? capture=null,Func<bool>? current=null,bool openTrust=false)
+    async Task OpenPerson(Store.SearchResult hit,Action<FrameworkElement>? capture=null,Func<bool>? current=null,bool openTrust=false,Store.PersonSource scope=Store.PersonSource.All)
     {
         var revision=store.Active;
-        var window=new ActionWindow{Owner=this,Title=hit.Name,WindowStartupLocation=WindowStartupLocation.CenterOwner,
+        var window=new ActionWindow{Owner=this,Title="ملف المنتسب",WindowStartupLocation=WindowStartupLocation.CenterOwner,
             Width=Math.Min(900,SystemParameters.WorkArea.Width*.94),Height=Math.Min(690,SystemParameters.WorkArea.Height*.94),
             MinWidth=350,MinHeight=280,FlowDirection=FlowDirection.RightToLeft,
             Content=new DataLoadingState("جارٍ فتح ملف المنتسب…")};
@@ -18,7 +18,8 @@ public partial class MainWindow
             if(current?.Invoke()==false || revision!=store.Active || (!SearchIsOpen&&page!=SearchName)){window.Close();return;}
             var ledger=profile.Trust;var trust=ledger.Entries;var header=profile.Header;
             var members=profile.Staff;var deductions=profile.Deductions;
-            var tabs=new TabControl();
+            var tabs=new TabControl{Margin=new Thickness(8,0,8,8)};
+            tabs.SetResourceReference(Control.TemplateProperty,"ProfileTabs");
             DataGrid ProfileGrid(int[] amountColumns, params (string Title,string Field,double Width)[] columns){
                 var grid=GridViewWithAmounts(amountColumns,columns);
                 double weights=columns.Sum(c=>c.Width);
@@ -33,8 +34,15 @@ public partial class MainWindow
             var facts=members.Select(A.StaffProfileFacts.Read).ToArray();
             var staffTabs=new Dictionary<TabItem,int>();
             int salaryIndex=0;
+            ComboBox? salaryMonths=null;
+            var overview=new StackPanel();
+            var overviewTab=new TabItem{Header="نظرة عامة",Content=new ScrollViewer{
+                VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Content=overview}};
+            tabs.Items.Add(overviewTab);
             var workplace=Text("",14);
-            workplace.SetResourceReference(TextBlock.ForegroundProperty,"DeskBrandSecondaryText");
+            workplace.SetResourceReference(TextBlock.ForegroundProperty,"DeskDim");
+            var badge=new ContentPresenter{ContentTemplate=(DataTemplate)FindResource("ServiceBadge"),
+                MaxWidth=185,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(8,0,0,0)};
             var identity=new ContentControl{HorizontalContentAlignment=HorizontalAlignment.Stretch};
             void RefreshIdentity(){
                 int index=members.Count==1?0:-1;
@@ -42,11 +50,16 @@ public partial class MainWindow
                 var roster=index>=0?facts[index]:null;
                 string? fromPay=salaries.ElementAtOrDefault(salaryIndex)?.Employee?.Workplace;
                 string? place=tabs.SelectedItem is TabItem t && staffTabs.ContainsKey(t)?roster?.Workplace:fromPay;
-                workplace.Text="محل العمل  ·  "+ProfileValue(string.IsNullOrWhiteSpace(place)?roster?.Workplace:place);
-                identity.Content=ProfileIdentity(roster,members.Count>1);
+                var rank=members.Count==1?members[0].Rank:salaries.ElementAtOrDefault(salaryIndex)?.Employee?.Rank;
+                workplace.Text=string.Join("  ·  ",new[]{rank,place}.Where(v=>!string.IsNullOrWhiteSpace(v)));
+                if(workplace.Text.Length==0)workplace.Text="ملف المنتسب";
+                badge.Visibility=string.IsNullOrWhiteSpace(roster?.Status)?Visibility.Collapsed:Visibility.Visible;
+                badge.Content=roster==null?null:hit with{Status=roster.Status,StatusDate=roster.Date,HighlightStatus=roster.HighlightStatus};
+                identity.Visibility=tabs.SelectedItem==overviewTab?Visibility.Collapsed:Visibility.Visible;
+                if(identity.Visibility==Visibility.Visible)identity.Content=ProfileIdentity(roster,members.Count>1);
             }
             if(salaries.Length>0){
-                var months=Choices(salaries.Select(m=>m.Month));if(SelectedMonth is {} selected && salaries.Any(m=>m.Month==selected.Name))months.SelectedItem=selected.Name;
+                var months=salaryMonths=Choices(salaries.Select(m=>m.Month));if(SelectedMonth is {} selected && salaries.Any(m=>m.Month==selected.Name))months.SelectedItem=selected.Name;
                 var pane=new DockPanel();
                 var preview=PreviewButton("تقرير راتب - "+profile.Name,()=>{
                     var month=salaries[months.SelectedIndex];
@@ -60,7 +73,7 @@ public partial class MainWindow
                 menu.Items.Add(saveImage);menu.Items.Add(copyImage);image.Click+=(_,_)=>menu.IsOpen=true;
                 var refund=ButtonFor("مبلغ الإعادة",()=>{},FluentIcons.Add);
                 refund.Click+=async (_,_)=>{refund.IsEnabled=false;try{await SearchRefund(profile.Name,salaries[months.SelectedIndex].Month,window);}finally{refund.IsEnabled=true;}};
-                var actions=Bar(months,preview,image,refund);DockPanel.SetDock(actions,Dock.Top);pane.Children.Add(actions);pane.Children.Add(new SectionDivider());
+                var actions=CommandRow(months,preview,image,refund);DockPanel.SetDock(actions,Dock.Top);pane.Children.Add(actions);pane.Children.Add(new SectionDivider());
                 var summary=new StackPanel();
                 pane.Children.Add(new ScrollViewer{Content=summary,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
                 void Draw(){
@@ -89,7 +102,7 @@ public partial class MainWindow
                     summary.Children.Add(new Expander{Header="تفاصيل الاستحقاقات والاستقطاعات",Margin=new Thickness(4),
                         Content=ProfileColumns(ProfileCard("الاستحقاقات",slip.Allowances, monetary:true),ProfileCard("الاستقطاعات",slip.Deductions, monetary:true))});
                 }
-                months.SelectionChanged+=(_,_)=>Draw();Draw();Tab("الملخص",pane);
+                months.SelectionChanged+=(_,_)=>Draw();Draw();Tab("الراتب",pane);
             }
             if(deductions.Count>0){
                 var grid=ProfileGrid([2], ("الشهر","Month",1),("جهة التنفيذ","Agency",1.3),("المبلغ","Value",.7),("رقم وتاريخ الإضبارة","Reference",1.4));
@@ -109,7 +122,7 @@ public partial class MainWindow
                 grid.ItemsSource=trust.Select(e=>new{Month=A.SalaryTrust.MonthLabel(e.Year,e.Month),Amount=Arabic.Money(e.Amount),Status=A.SalaryTrust.PaymentStatus(e),Date=e.ImportedPaymentDate??string.Join("، ",e.Payments.Select(p=>p.BookDate)),Note=string.Join(" · ",new[]{e.CaseStatus,e.Note}.Where(x=>x.Length>0).Distinct())});
                 var body=new DockPanel();var sum=Text("مجموع الأمانات　"+Arabic.Money(trust.Sum(e=>(decimal)e.Amount)),16,true);string reportName="كشف أمانات الرواتب - "+profile.Name;
                 A.ReportSheet Sheet()=>A.SalaryTrustReports.Sheet(ledger,trust,header,"كل الأشهر","كل الحالات",profile.Name);
-                var actions=Bar(sum,PreviewButton(reportName,()=>Task.Run(()=>A.SalaryTrustReports.Pdf(Sheet(),Fonts(),DateTime.Now)),excel:()=>A.SalaryTrustReports.Excel(Sheet(),trust)),
+                var actions=CommandRow(sum,PreviewButton(reportName,()=>Task.Run(()=>A.SalaryTrustReports.Pdf(Sheet(),Fonts(),DateTime.Now)),excel:()=>A.SalaryTrustReports.Excel(Sheet(),trust)),
                     ButtonFor("تصدير Excel",()=>_=SaveFile(reportName,"xlsx",()=>A.SalaryTrustReports.Excel(Sheet(),trust),owner:Window.GetWindow(grid))));
                 DockPanel.SetDock(actions,Dock.Top);body.Children.Add(actions);body.Children.Add(new SectionDivider());body.Children.Add(grid);Tab("أمانات الرواتب",body);
             }
@@ -126,18 +139,119 @@ public partial class MainWindow
                 Tab(members.Count==1?"الملاك":"ملاك "+(string.IsNullOrWhiteSpace(member.Stat)?(i+1).ToString():member.Stat),pane);
                 staffTabs.Add((TabItem)tabs.Items[tabs.Items.Count-1],i);
             }
-            var target=openTrust?"أمانات الرواتب":hit.Leave?LeaveName:hit.Payroll?"الملخص":hit.Deductions?"الاستقطاعات":hit.Staff?"الملاك":"أمانات الرواتب";
-            foreach(TabItem item in tabs.Items)if(Equals(item.Header,target)){tabs.SelectedItem=item;break;}
+            if(salaries.Length>1 && salaryMonths!=null){
+                var current=Choices(salaries.Select(m=>m.Month));
+                var earlier=new ComboBox();
+                var changes=ProfileGrid([],("البند","Title",1.2),("السابق","Before",1),("الحالي","After",1),("الفرق","Difference",1));
+                var message=Text("",14,true);
+                void Compare(){
+                    changes.ItemsSource=null;
+                    if(current.SelectedItem is not string selected || earlier.SelectedItem is not string prior){
+                        message.Text="لا يوجد شهر أقدم للمقارنة.";return;
+                    }
+                    var pair=salaries.Where(m=>m.Month==selected||m.Month==prior).ToArray();
+                    if(pair.Length!=2 || pair.Any(m=>m.Ambiguous)){
+                        message.Text="تعذّرت المقارنة لوجود أكثر من راتب بالاسم نفسه.";return;
+                    }
+                    var record=new A.PersonProfile(A.PersonProfiles.Key(profile.Name),profile.Name,pair,null);
+                    var rows=A.PersonProfiles.Changes(record,selected);
+                    message.Text=rows.Count==0?"لا توجد تغييرات بين الشهرين.":"";
+                    changes.ItemsSource=rows;
+                }
+                void SelectPrior(){
+                    if(current.SelectedItem is not string selected)return;
+                    earlier.ItemsSource=salaries.Where(m=>A.MonthNames.SortKey(m.Month)<A.MonthNames.SortKey(selected))
+                        .OrderByDescending(m=>A.MonthNames.SortKey(m.Month)).Select(m=>m.Month).ToArray();
+                    earlier.SelectedIndex=earlier.Items.Count==0?-1:0;Compare();
+                }
+                current.SelectedIndex=salaryIndex;
+                earlier.SelectionChanged+=(_,_)=>Compare();
+                current.SelectionChanged+=(_,_)=>{salaryMonths.SelectedIndex=current.SelectedIndex;SelectPrior();};
+                salaryMonths.SelectionChanged+=(_,_)=>current.SelectedIndex=salaryMonths.SelectedIndex;
+                SelectPrior();
+                var comparison=new DockPanel();
+                var selectors=Bar(Labeled("شهر الراتب",current,210),Labeled("مقارنة مع",earlier,210),message);
+                DockPanel.SetDock(selectors,Dock.Top);
+                comparison.Children.Add(selectors);comparison.Children.Add(SectionDivider.Above(changes));
+                Tab("المقارنة",comparison);
+            }
+            var target=openTrust?"أمانات الرواتب":scope switch{
+                Store.PersonSource.Payroll=>"الراتب",Store.PersonSource.Deductions=>"الاستقطاعات",
+                Store.PersonSource.Trust=>"أمانات الرواتب",Store.PersonSource.Leave=>LeaveName,
+                Store.PersonSource.Staff=>"الملاك",_=>"نظرة عامة"};
+            void Switch(string destination){
+                foreach(TabItem item in tabs.Items){
+                    if(Equals(item.Header,destination) || destination=="الملاك" && staffTabs.ContainsKey(item)){
+                        tabs.SelectedItem=item;
+                        return;
+                    }
+                }
+            }
+            var tiles=new System.Windows.Controls.Primitives.UniformGrid{Columns=2};
+            tiles.SizeChanged+=(_,_)=>tiles.Columns=tiles.ActualWidth<540 || tiles.Children.Count<2?1:2;
+            void DrawOverview(){
+                tiles.Children.Clear();
+                var salary=salaries.ElementAtOrDefault(salaryIndex);
+                var slip=salary?.Employee==null?null:A.PersonProfiles.Payslip(salary);
+                if(salary!=null)
+                    tiles.Children.Add(OverviewCard("صافي الراتب",FluentIcons.Payment,"Teal",()=>Switch("الراتب"),
+                        slip?.Net is {} net?Arabic.Money(net):null,("الشهر",salary.Month),
+                        ("الاستحقاق",slip?.Gross?.Value),("مراجعة",salary.Ambiguous?"أكثر من راتب بالاسم نفسه":null)));
+                if(trust.Count>0)
+                    tiles.Children.Add(OverviewCard("أمانات الرواتب",FluentIcons.Vault,"Violet",()=>Switch("أمانات الرواتب"),null,
+                        ("المتبقي",Arabic.Money(trust.Where(t=>!t.ReviewPending).Sum(A.SalaryTrust.Remaining))),
+                        ("المصروف",Arabic.Money(trust.Where(t=>!t.ReviewPending).Sum(A.SalaryTrust.Paid))),
+                        ("قيد المراجعة",Arabic.Money(trust.Where(t=>t.ReviewPending).Sum(t=>t.Amount)))));
+                if(deductions.Count>0 || slip?.TotalDeductions!=null)
+                    tiles.Children.Add(OverviewCard("الاستقطاعات",FluentIcons.ReceiptMoney,"Amber",
+                        ()=>Switch(deductions.Count>0?"الاستقطاعات":"الراتب"),slip?.TotalDeductions?.Value,
+                        ("الشهر",salary?.Month),("عدد القيود",deductions.Count.ToString())));
+                if(members.Count>0){
+                    var member=members.Count==1?members[0]:null;
+                    tiles.Children.Add(OverviewCard("الملاك",FluentIcons.Person,"Blue",()=>Switch("الملاك"),null,
+                        ("الرقم الإحصائي",member?.Stat),("الرقم الموحّد",member?.Unified),("اسم الأم",member?.Mother),
+                        ("عدد السجلات",member==null?members.Count.ToString():null)));
+                }
+                if(profile.Leave.Count>0)
+                    tiles.Children.Add(OverviewCard(LeaveName,FluentIcons.CalendarClock,"Teal",()=>Switch(LeaveName),null,
+                        ("عدد الدفعات",profile.Leave.Count.ToString()),("المستلم",Arabic.Money(profile.Leave.Sum(p=>p.Amount)))));
+            }
+            if(salaryMonths!=null){
+                var period=Choices(salaries.Select(m=>m.Month));
+                period.SelectedIndex=salaryIndex;
+                period.SelectionChanged+=(_,_)=>salaryMonths.SelectedIndex=period.SelectedIndex;
+                salaryMonths.SelectionChanged+=(_,_)=>{period.SelectedIndex=salaryMonths.SelectedIndex;DrawOverview();};
+                overview.Children.Add(Bar(Labeled("شهر الراتب",period,220)));
+            }
+            overview.Children.Add(tiles);
+            DrawOverview();
+            overview.Children.Add(Text("اختر بطاقة لعرض التفاصيل · المبالغ بالدينار العراقي",13));
+            Switch(target);
             var panel=new DockPanel();
-            var title=Text(profile.Name,22);title.SetResourceReference(TextBlock.ForegroundProperty,"DeskBrandText");
-            var banner=Box(Column(title,workplace),"DeskBrandSurface");banner.Padding=new Thickness(14,7,14,8);
-            var top=Column(banner,identity);DockPanel.SetDock(top,Dock.Top);panel.Children.Add(top);panel.Children.Add(tabs);
+
+            panel.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty,"DeskInk");
+            var title=Text(profile.Name,21,true);
+            var symbol=Glyph(FluentIcons.Person);
+            symbol.FontSize=26;
+            symbol.SetResourceReference(Control.ForegroundProperty,"DeskPrimaryText");
+            var avatar=new Border{Width=52,Height=52,CornerRadius=new CornerRadius(16),Child=symbol,Margin=new Thickness(0,0,14,0)};
+            avatar.SetResourceReference(Border.BackgroundProperty,"DeskPrimaryFill");
+            var heading=new DockPanel{Margin=new Thickness(8,6,8,10)};
+            heading.Children.Add(avatar);
+            var close=ButtonFor("إغلاق",window.Close);
+            SetButtonIcon(close,FluentIcons.Dismiss,36);
+            DockPanel.SetDock(close,Dock.Right);
+            heading.Children.Add(close);
+            DockPanel.SetDock(badge,Dock.Right);heading.Children.Add(badge);
+            heading.Children.Add(Column(title,workplace));
+            var top=Column(heading,identity);DockPanel.SetDock(top,Dock.Top);panel.Children.Add(top);panel.Children.Add(tabs);
             tabs.SelectionChanged+=(_,e)=>{if(ReferenceEquals(e.OriginalSource,tabs))RefreshIdentity();};
             RefreshIdentity();
-            window.Title=profile.Name;window.Content=panel;
+            System.Windows.Automation.AutomationProperties.SetName(window,"ملف المنتسب · "+profile.Name);
+            window.Content=panel;
             if(capture!=null){
                 await window.Dispatcher.InvokeAsync(()=>window.UpdateLayout(),System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-                if(identity.Content is Grid cards && cards.ActualWidth>=470 &&
+                if(identity.IsVisible && identity.Content is Grid cards && cards.ActualWidth>=470 &&
                     (cards.ColumnDefinitions.Count!=2 || cards.Children.Cast<FrameworkElement>().Any(c=>c.ActualWidth<200)))
                     throw new InvalidOperationException("لم تظهر بيانات الملاك والعائلة جنباً إلى جنب.");
                 capture((FrameworkElement)window.Content);
@@ -151,7 +265,7 @@ public partial class MainWindow
             async void OnFirstRender(object? sender,EventArgs args){
                 window.ContentRendered-=OnFirstRender;
                 try{await Load();}
-                catch(Exception ex){if(window.IsVisible)window.Content=Box(Column(Text(hit.Name,21,true),Text("تعذّر فتح الملف. "+ex.Message)));}
+                catch(Exception ex){if(window.IsVisible)window.Content=DialogBody(Column(Text(hit.Name,21,true),Text("تعذّر فتح الملف. "+ex.Message)));}
             }
             window.ShowDialog();
         }

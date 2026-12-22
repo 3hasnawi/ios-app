@@ -91,7 +91,24 @@ internal static class FlyoutPreview
         var rect=new Rect(viewer.PointToScreen(new Point()),viewer.PointToScreen(new Point(viewer.ActualWidth,viewer.ActualHeight)));
         var pane=new Bounds{Left=(int)(rect.Left+rect.Width*.12),Right=(int)(rect.Right-rect.Width*.12),
             Top=(int)(rect.Top+rect.Height*.15),Bottom=(int)(rect.Bottom-rect.Height*.1)};
-        var frame=Screen(pane,0);
+        return HasDocumentContent(Screen(pane,0));
+    }
+
+    internal static async Task<bool> BrowserPainted(LetterWindow editor)
+    {
+        var viewer=(Microsoft.Web.WebView2.Wpf.WebView2CompositionControl)editor.PreviewSurface;
+        if(!viewer.IsVisible || viewer.ActualWidth<100 || viewer.ActualHeight<150)return false;
+        using var stream=new MemoryStream();
+        await viewer.CoreWebView2.CapturePreviewAsync(Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat.Png,stream);
+        stream.Position=0;
+        var raw=BitmapFrame.Create(stream,BitmapCreateOptions.None,BitmapCacheOption.OnLoad);
+        var crop=new Int32Rect((int)(raw.PixelWidth*.12),(int)(raw.PixelHeight*.15),
+            (int)(raw.PixelWidth*.76),(int)(raw.PixelHeight*.75));
+        return HasDocumentContent(new FormatConvertedBitmap(new CroppedBitmap(raw,crop),PixelFormats.Bgr32,null,0));
+    }
+
+    static bool HasDocumentContent(BitmapSource frame)
+    {
         int stride=frame.PixelWidth*4;
         var pixels=new byte[stride*frame.PixelHeight];
         frame.CopyPixels(pixels,stride,0);
@@ -107,12 +124,36 @@ internal static class FlyoutPreview
         return white>samples/2 && gold>10 && ink>30;
     }
 
+    // نرسم محتوى نافذة الاختبار وحدها دون التقاط أي جزء من سطح المكتب.
+    internal static void RenderSurface(Window window,string filename)
+    {
+        Verify(window);
+        var edge=(FlyoutSurface)window.Template.FindName("FlyoutEdge",window);
+        int w=(int)Math.Ceiling(edge.ActualWidth),h=(int)Math.Ceiling(edge.ActualHeight);
+        var layer=new RenderTargetBitmap(w,h,96,96,PixelFormats.Pbgra32);
+        layer.Render(edge);
+        var frame=new DrawingVisual();
+        using(var draw=frame.RenderOpen()){
+            if(edge.FlowDirection==FlowDirection.RightToLeft)draw.PushTransform(new MatrixTransform(-1,0,0,1,w,0));
+            draw.DrawImage(layer,new Rect(0,0,w,h));
+        }
+        var image=new RenderTargetBitmap(w,h,96,96,PixelFormats.Pbgra32);
+        image.Render(frame);Save(image,filename);
+    }
+
     public static void Verify(Window window,string? filename=null)
     {
         Present(window);
         var edge=(FlyoutSurface)window.Template.FindName("FlyoutEdge",window);
+        // قد يصل ContentRendered قبل نهاية حركة الفتح. نقيس الحدود بعد استقرار الحجم والشفافية.
+        if(edge.Opacity<1 || !edge.RenderTransform.Value.IsIdentity)WaitForComposition(window);
         if (!ReferenceEquals(edge.BorderBrush, window.FindResource("DeskFlyoutRim")) || edge.BorderThickness != new Thickness(1))
             throw new InvalidOperationException("Unexpected flyout rim");
+        var title=(System.Windows.Controls.TextBlock)window.Template.FindName("FlyoutCaption",window);
+        if(window is ActionWindow flyout && (title.IsVisible!=flyout.ShowFlyoutCaption ||
+            title.IsVisible && (title.TextAlignment!=TextAlignment.Center || title.Background!=null ||
+                Math.Abs(title.ActualWidth-edge.ActualWidth+2)>2 || title.Text!=flyout.Title)))
+            throw new InvalidOperationException("Unexpected separate or misaligned flyout caption");
         var hwnd=new WindowInteropHelper(window).Handle;
         if(!GetWindowRect(hwnd,out var r))throw new InvalidOperationException("Missing window bounds");
         var edgeBounds=new Rect(edge.PointToScreen(new Point()),edge.PointToScreen(new Point(edge.ActualWidth,edge.ActualHeight)));

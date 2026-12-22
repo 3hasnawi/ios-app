@@ -1,10 +1,11 @@
 <UserControl x:Class="AnbarPayroll.Desktop.AdasaDesk"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:local="clr-namespace:AnbarPayroll.Desktop"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  FlowDirection="RightToLeft" Foreground="{DynamicResource DeskInk}">
  <UserControl.Resources>
   <Style x:Key="Pane" TargetType="Border">
-   <Setter Property="Background" Value="{DynamicResource DeskPaper}"/>
+   <Setter Property="Background" Value="{DynamicResource DeskReviewSurface}"/>
    <Setter Property="BorderBrush" Value="{DynamicResource DeskLine}"/>
    <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="18"/>
    <Setter Property="Padding" Value="12"/>
@@ -15,8 +16,9 @@
   <Grid Margin="0,0,0,12">
    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="1.1*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
    <Button Grid.Column="2" Content="المجلدات" Click="FoldersClick" Padding="16,4"/>
-   <TextBox x:Name="Query" Margin="0,0,8,0" AutomationProperties.Name="بحث في الصور والملفات" KeyDown="QueryKey"/>
-   <TextBlock Text="بحث داخل الصور وملفات PDF" Foreground="{DynamicResource DeskDim}" IsHitTestVisible="False" Margin="12,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+   <TextBox x:Name="Query" MinHeight="40" Padding="38,4,12,4" Margin="0,0,8,0" AutomationProperties.Name="بحث في الصور والملفات" KeyDown="QueryKey"/>
+   <local:CenteredIcon xmlns:local="clr-namespace:AnbarPayroll.Desktop" Text="{x:Static local:FluentIcons.Search}" FontSize="18" Margin="12,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" Foreground="{DynamicResource DeskDim}" IsHitTestVisible="False"/>
+   <TextBlock Text="بحث داخل الصور وملفات PDF" Foreground="{DynamicResource DeskDim}" IsHitTestVisible="False" Margin="40,0,18,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
     <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text,ElementName=Query}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
    </TextBlock>
    <Grid Grid.Column="1">
@@ -74,14 +76,16 @@
       <TextBlock x:Name="Message" TextWrapping="Wrap" TextAlignment="Center" Margin="10" FontSize="16"/>
       <Button x:Name="Pick" HorizontalAlignment="Center" Content="اختيار مجلدات البحث" Click="FoldersClick"/>
      </StackPanel>
-     <WrapPanel x:Name="Tools" Grid.Row="2" Margin="0,10,0,0" HorizontalAlignment="Center" VerticalAlignment="Center">
+     <local:CommandStrip Grid.Row="2" Margin="0,10,0,0" VerticalAlignment="Center">
+     <StackPanel x:Name="Tools" Orientation="Horizontal" HorizontalAlignment="Center">
       <Button Content="السابق" x:Name="Prev" Click="Move"/>
       <TextBlock x:Name="Position" VerticalAlignment="Center" Margin="7,0"/>
       <Button Content="التالي" x:Name="Next" Click="Move"/>
       <Button Content="−" Click="ZoomOut" Margin="12,0,0,0"/>
       <Button x:Name="Ratio" Content="100%" Click="Reset" ToolTip="ملاءمة حجم الصفحة" Margin="4,0"/>
       <Button Content="+" Click="ZoomIn"/>
-     </WrapPanel>
+     </StackPanel>
+     </local:CommandStrip>
     </Grid>
    </Border>
   </Grid>

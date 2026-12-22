@@ -81,7 +81,7 @@ public partial class MainWindow : Window
     Action? subpageBack;
     IInputElement? focusBeforeSearch;
     TextBox? overlaySearchInput;
-    bool SearchIsOpen=>SearchLayer.Visibility==Visibility.Visible;
+    internal bool SearchIsOpen=>SearchLayer.Visibility==Visibility.Visible;
 
     void UpdateBackButton()=>BackButton.IsEnabled=SearchIsOpen || subpageBack!=null || pageHistory.Count>0;
 
@@ -109,14 +109,24 @@ public partial class MainWindow : Window
         if(!e.IsRepeat)NavigateBack();
     }
 
+    void FindPersonClick(object sender,RoutedEventArgs e)=>OpenKeyboardSearch();
+
+    void SearchBackdrop(object sender,MouseButtonEventArgs e)
+    {
+        if(!ReferenceEquals(e.OriginalSource,SearchLayer))return;
+        e.Handled=true;
+        CloseKeyboardSearch();
+    }
+
     void OpenKeyboardSearch()
     {
         if(SearchIsOpen){overlaySearchInput?.Focus();return;}
         focusBeforeSearch=Keyboard.FocusedElement;
-        BodyViewport.Visibility=PageTitle.Visibility=Visibility.Hidden;TransferRail.Visibility=Visibility.Collapsed;
+
         SearchLayer.Visibility=Visibility.Visible;
         UpdateBackButton();
-        overlaySearchInput=SearchAll(SearchLayer);
+        overlaySearchInput=QuickSearch();
+        overlaySearchInput.Focus();
         InterfaceMotion.Reveal(SearchLayer);
     }
 
@@ -132,9 +142,8 @@ public partial class MainWindow : Window
         if(!SearchIsOpen)return;
         overlaySearchInput=null;
         SearchLayer.Children.Clear();SearchLayer.Visibility=Visibility.Collapsed;
-        BodyViewport.Visibility=PageTitle.Visibility=Visibility.Visible;TransferRail.Visibility=IsTransferPage(page)?Visibility.Visible:Visibility.Collapsed;
+
         UpdateBackButton();
-        InterfaceMotion.Reveal(BodyViewport);
         if(focusBeforeSearch is UIElement {IsVisible:true,IsEnabled:true} target)target.Focus();
         focusBeforeSearch=null;
         if(refreshAfterSearch){
@@ -244,8 +253,8 @@ public partial class MainWindow : Window
             var recovery=Column();
             CanvasArea.Children.Add(recovery);
             recovery.Children.Add(Text("تعذّر فتح البيانات. "+ex.Message,16));
-            recovery.Children.Add(ButtonFor("إعادة المحاولة",async ()=>await OpenWorkspace(),FluentIcons.ArrowSync));
-            recovery.Children.Add(ButtonFor("استعادة نسخة محفوظة",async ()=>{
+            recovery.Children.Add(CommandRow(ButtonFor("إعادة المحاولة",async ()=>await OpenWorkspace(),FluentIcons.ArrowSync),
+                ButtonFor("استعادة نسخة محفوظة",async ()=>{
                 var file=new OpenFileDialog{Filter="نسخة احتياطية (*.zip)|*.zip"};
                 if(file.ShowDialog(this)!=true)return;
                 if(DeskMessage.Show(this,"اعتماد النسخة المختارة لاستعادة بيانات التطبيق؟","استعادة نسخة",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
@@ -253,7 +262,7 @@ public partial class MainWindow : Window
                 try{await Task.Run(()=>store.RestoreAtStartup(file.FileName));await OpenWorkspace();}
                 catch(Exception error){Error(error);}
                 finally{CanvasArea.IsEnabled=true;}
-            },FluentIcons.FolderOpen));
+            },FluentIcons.FolderOpen)));
             return;
         }
         try{
@@ -313,6 +322,9 @@ public partial class MainWindow : Window
         button.Width=button.Height=size;
         button.Content=new CenteredIcon{Text=glyph,FontSize=iconSize};
     }
+    // DialogSurface already supplies the rounded outline. The form only needs insets.
+    static Border DialogBody(UIElement content)=>new(){Child=content,Padding=new Thickness(16,6,16,14)};
+
     static Border Box(UIElement content,string background="DeskReviewSurface"){
         var card=new Border{Child=content,Padding=new Thickness(17),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(14),Margin=new Thickness(4)};
         card.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty,"DeskInk");
@@ -405,15 +417,16 @@ public partial class MainWindow : Window
         if(name is DeductionsName or EmployeePage or HistoryPage)name=AgencyPage;
         LedgerPeriodHeader.Visibility=name==AgencyPage?Visibility.Visible:Visibility.Collapsed;
         ContractYearHeader.Visibility=name==WorkReports.ContractGuaranteeTitle?Visibility.Visible:Visibility.Collapsed;
-        Period.Visibility=name==AdasaName || name==AgencyPage || name==WorkReports.ContractGuaranteeTitle?Visibility.Collapsed:Visibility.Visible;
+        Period.Visibility=name==RefundTransfers || name==AdasaName || name==AgencyPage || name==WorkReports.ContractGuaranteeTitle?Visibility.Collapsed:Visibility.Visible;
         CloseKeyboardSearch(navigating:true);
+        if(name!=RefundTransfers)refundQuery="";
         if(name=="الرئيسية")pageHistory.Clear();
         else if(page!=name && !goingBack)pageHistory.Push(page);
         subpageBack=null;UpdateBackButton();
         pageReads.Cancel();pageReads.Dispose();pageReads=new();
         query?.Cancel();generation++;debounce.Stop();page=name;
         SetSectionTitle(name switch{AgencyPage when reportOwner!=null && Title is (AgencyPage or EmployeePage or HistoryPage)=>Title,AgencyPage=>DeductionsName,CurrentTransfers or DeferredTransfers=>TransfersName,DirectoryName=>DirectoryTitle,_=>name});CanvasArea.Children.Clear();grid=null;
-        bool fitViewport=name is AdasaName or "الرئيسية" or "الإعدادات" or AgencyPage;
+        bool fitViewport=name is RefundTransfers or AdasaName or "الرئيسية" or "الإعدادات" or AgencyPage;
         CanvasArea.MinWidth=fitViewport || name==FoodName?0:628;
         CanvasArea.MinHeight=fitViewport?0:400;
         UpdateTransferTabs(name);
@@ -507,7 +520,7 @@ public partial class MainWindow : Window
             var check=new CheckBox{Content=name,IsChecked=pending.Contains(name),Width=200,VerticalAlignment=VerticalAlignment.Center};
             check.Click+=(_,_)=>{if(check.IsChecked==true)pending.Add(name);else pending.Remove(name);Draw();};
             var up=ButtonFor("تحريك لأعلى",()=>{var i=pending.IndexOf(name);(pending[i-1],pending[i])=(pending[i],pending[i-1]);Draw();});SetButtonIcon(up,FluentIcons.ArrowUp,32);up.ToolTip="تحريك لأعلى";up.IsEnabled=pending.IndexOf(name)>0;
-            var down=ButtonFor("تحريك لأسفل",()=>{var i=pending.IndexOf(name);(pending[i+1],pending[i])=(pending[i],pending[i+1]);Draw();});SetButtonIcon(down,FluentIcons.ArrowDown,32);down.ToolTip="تحريك لأسفل";down.IsEnabled=pending.Contains(name)&&pending.IndexOf(name)<pending.Count-1;body.Children.Add(Bar(check,up,down));}
+            var down=ButtonFor("تحريك لأسفل",()=>{var i=pending.IndexOf(name);(pending[i+1],pending[i])=(pending[i],pending[i+1]);Draw();});SetButtonIcon(down,FluentIcons.ArrowDown,32);down.ToolTip="تحريك لأسفل";down.IsEnabled=pending.Contains(name)&&pending.IndexOf(name)<pending.Count-1;body.Children.Add(CommandRow(check,up,down));}
             body.Children.Add(ButtonFor("حفظ التخصيص",()=>dialog.DialogResult=true,FluentIcons.Save,true, acceptOnEnter:true));}
         Draw();if(dialog.ShowDialog()==true)Guard(()=>{SavePins(pending);ShowPage(page);});
     }
@@ -722,10 +735,6 @@ public partial class MainWindow : Window
             var toolbar=Controls<BatchToolbarGrid>(CanvasArea).Single();
             foreach(string name in requiredActions)FindAction(TransferRail,name);
             var commands=(FrameworkElement)TransferIcons.Parent;
-            var natural=new Size(double.PositiveInfinity,double.PositiveInfinity);
-            TransferNavigation.Measure(natural);
-            commands.Measure(natural);
-            double singleRowWidth=TransferNavigation.DesiredSize.Width+commands.DesiredSize.Width+8;
             double previousMax=TransferRail.MaxWidth;
             try{
                 foreach(double width in new[]{Math.Min(previousMax,800),Math.Min(previousMax,480),previousMax}){
@@ -734,15 +743,11 @@ public partial class MainWindow : Window
                     UpdateLayout();
                     var tabs=ScreenBounds(TransferNavigation);
                     var actions=ScreenBounds(commands);
-                    if(TransferRail.ActualWidth>=singleRowWidth){
-                        if(Math.Abs(tabs.Top-actions.Top)>1 || actions.Right>tabs.Left+1)
-                            throw new InvalidDataException("لم يستغل شريط التحويلات المساحة المتاحة في صف واحد.");
-                    }else if(actions.Top<tabs.Bottom-1){
-                        throw new InvalidDataException("تداخلت تبويبات التحويلات وأوامرها في النافذة الضيقة.");
-                    }
+                    if(Math.Abs(tabs.Top-actions.Top)>1 || actions.Right>tabs.Left+1)
+                        throw new InvalidDataException("اختل صف تبويبات التحويلات وأوامرها.");
                     foreach(Button tab in TransferTabs.Children){
                         var label=(TextBlock)((Grid)tab.Content).Children[1];
-                        if(label.Text!=AutomationProperties.GetName(tab) || label.ActualHeight>Math.Ceiling(label.FontSize*2))
+                        if((label.Text!=AutomationProperties.GetName(tab) && tab.ToolTip?.ToString()!=AutomationProperties.GetName(tab)) || label.ActualHeight>Math.Ceiling(label.FontSize*2))
                             throw new InvalidDataException("لم يظهر عنوان تبويب التحويل كاملاً في سطر واحد.");
                     }
                 }
@@ -1184,43 +1189,48 @@ public partial class MainWindow : Window
                 }
             }else if(name=="إعادة المبالغ"){
                 ShowPage(TransfersName);Click(TransferTabs,RefundTransfers);await workPageLoad;
-                var history=store.Refunds().Where(b=>b.ArchiveId!="draft").OrderByDescending(b=>b.Date).ToArray();
+                var history=RefundEntries(store.Refunds());
                 UpdateLayout();
-                var entries=Controls<Button>(CanvasArea).Where(b=>AutomationProperties.GetAutomationId(b).StartsWith("RefundBatch-")).ToArray();
-                if(!entries.Select(AutomationProperties.GetAutomationId).SequenceEqual(history.Select(b=>"RefundBatch-"+b.Id)))
+                var register=Controls<ListBox>(CanvasArea).Single(b=>AutomationProperties.GetName(b)=="دفعات الإعادة");
+                if(!register.Items.Cast<RefundEntry>().Select(r=>r.AutomationId).SequenceEqual(history.Select(r=>r.AutomationId)))
                     throw new InvalidDataException("سجل الإعادات لا يعرض كل الدفعات بترتيب التاريخ.");
-                var saved=history.First();
-                entries.First().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var entry=history.First(r=>!r.Draft);
+                var saved=entry.Batch;
+                register.ScrollIntoView(register.Items.Cast<RefundEntry>().First(r=>r.AutomationId==entry.AutomationId));
                 UpdateLayout();
-                var picker=Controls<ComboBox>(CanvasArea).Single(c=>AutomationProperties.GetName(c)=="الدفعات المحفوظة");
+                var card=Controls<Button>(register).First(b=>AutomationProperties.GetAutomationId(b)==entry.AutomationId);
+                card.RaiseEvent(new RoutedEventArgs(Button.ClickEvent,card));
+                var detail=refundWindow??throw new InvalidDataException("لم تفتح تفاصيل الدفعة.");
+                await Dispatcher.InvokeAsync(()=>detail.UpdateLayout(),DispatcherPriority.ApplicationIdle);
+                var picker=Controls<ComboBox>(detail).Single(c=>AutomationProperties.GetName(c)=="الدفعات المحفوظة");
                 if(picker.SelectedIndex!=0)throw new InvalidDataException("لم تفتح أحدث دفعة محفوظة.");
-                var toolbar=CheckBatchToolbar("دفعة جديدة","خيارات");
-                var expectedTotal=DisplayNumerals.Format(Arabic.Money(saved.People.Sum(p=>(decimal)p.Amount)));
-                if(Controls<Viewbox>(toolbar).FirstOrDefault()?.Child is not TextBlock total || total.Text!=expectedTotal)
+                FindAction(detail,"تعديل الدفعة");FindAction(detail,"حذف الدفعة");
+                var expectedTotal=DisplayNumerals.Format(Arabic.Money(saved.People.Sum(p=>(decimal)p.Amount))+" د.ع");
+                if(Controls<TextBlock>(detail).Single(t=>AutomationProperties.GetAutomationId(t)=="RefundTotal").Text!=expectedTotal)
                     throw new InvalidDataException("مبلغ الشريط لا يطابق الدفعة المختارة.");
                 var banks=saved.Groups();
-                var batchTabs=Controls<TabControl>(CanvasArea).Single();
+                var batchTabs=Controls<TabControl>(detail).Single();
                 if(!batchTabs.Items.Cast<TabItem>().Select(t=>t.Header as string).SequenceEqual(new[]{"مصارف الدفعة","الكشف","الكتب وملفات CSV"}) ||
                     batchTabs.SelectedIndex!=0 || Controls<DataGrid>((TabItem)batchTabs.Items[0]).Single().Items.Count!=banks.Count)
                     throw new InvalidDataException("تبويبات الإعادة أو عدد المصارف غير مطابق.");
                 batchTabs.SelectedIndex=1;
-                await Dispatcher.InvokeAsync(()=>UpdateLayout(),DispatcherPriority.ApplicationIdle);
-                var roster=Controls<DataGrid>(CanvasArea).Single(t=>AutomationProperties.GetName(t)=="منتسبو الدفعة");
+                await Dispatcher.InvokeAsync(()=>detail.UpdateLayout(),DispatcherPriority.ApplicationIdle);
+                var roster=Controls<DataGrid>(detail).Single(t=>AutomationProperties.GetName(t)=="منتسبو الدفعة");
                 var bankGrid=Controls<DataGrid>((TabItem)batchTabs.Items[1]).Single(t=>t!=roster);
                 if(bankGrid.Items.Count!=banks.Count || ScreenBounds(bankGrid).Height<=0 ||
                     ScreenBounds(roster).Height<=0 || ScreenBounds(bankGrid).Bottom>=ScreenBounds(roster).Top)
                     throw new InvalidDataException("لم ينفصل ملخص المصارف عن أسماء المنتسبين.");
-                FindAction(CanvasArea,"تصدير قائمة المنتسبين إلى Excel");
-                await CheckPreview("معاينة قائمة منتسبي إعادة المبالغ",expectExcel:true);
+                FindAction(detail,"تصدير قائمة المنتسبين إلى Excel");
+                await CheckPreview("معاينة الكشف وطباعته",expectExcel:true,open:()=>Click(detail,"معاينة الكشف وطباعته"));
                 TracePreview("switching to refund documents");
                 batchTabs.SelectedIndex=2;
                 TracePreview("selected refund documents");
-                await Dispatcher.InvokeAsync(()=>UpdateLayout(),DispatcherPriority.ApplicationIdle);
+                await Dispatcher.InvokeAsync(()=>detail.UpdateLayout(),DispatcherPriority.ApplicationIdle);
                 TracePreview("laid out refund documents");
-                FindAction(CanvasArea,"تصدير جميع الملفات");
-                var commands=Controls<Button>(CanvasArea).Select(AutomationProperties.GetName).ToArray();
+                FindAction(detail,"تصدير جميع الملفات");
+                var commands=Controls<Button>(detail).Select(AutomationProperties.GetName).ToArray();
                 var letters=commands.Where(n=>n.StartsWith("معاينة كتاب إعادة مبالغ")).ToArray();
-                var cards=Controls<Border>(CanvasArea);
+                var cards=Controls<Border>(detail);
                 var letterBounds=ScreenBounds(cards.Single(c=>AutomationProperties.GetName(c)=="كتب الدفعة"));
                 var csvBounds=ScreenBounds(cards.Single(c=>AutomationProperties.GetName(c)=="ملفات المصارف · CSV"));
                 if(letterBounds.Height<=0 || csvBounds.Height<=0 || csvBounds.Top<letterBounds.Bottom)
@@ -1230,12 +1240,13 @@ public partial class MainWindow : Window
                     commands.Count(n=>n.StartsWith("تصدير CSV"))!=banks.Count)
                     throw new InvalidDataException("ملفات الدفعة أو جدول المنتسبين لا يطابقان الدفعة المحفوظة.");
                 foreach(var letter in letters){
-                    var button=FindAction(CanvasArea,letter);
-                    if(button.Content is not string caption || !caption.StartsWith("كتاب ") || caption.Contains("معاينة"))
-                        throw new InvalidDataException("يجب أن يظهر اسم الكتاب فقط.");
-                    await CheckPreview(letter,expectTemplate:true);
+                    var button=FindAction(detail,letter);
+                    if(!Controls<TextBlock>(button).Any(t=>t.Text.StartsWith("كتاب ")))
+                        throw new InvalidDataException("يجب أن يظهر اسم الكتاب.");
+                    await CheckPreview(letter,open:()=>Click(detail,letter),expectTemplate:true);
                 }
 
+                detail.Close();
             }else if(name==FundingName){
                 await CheckPreview(expectExcel:true,open:()=>Activate(FundingName),capture:w=>CaptureWindow((FrameworkElement)w.Content,file));
                 continue;
@@ -1578,7 +1589,7 @@ public partial class MainWindow : Window
                         var bounds=ScreenBounds(button);
                         var icon=(CenteredIcon)((Grid)button.Content).Children[0];
                         var offset=icon.TranslatePoint(new Point(),button);first??=offset;
-                        if(Math.Abs(bounds.Top-tabBounds.Top)>1 || Math.Abs(bounds.Height-tabBounds.Height)>1 || bounds.Right>tabBounds.Left+1 ||
+                        if((Math.Abs(bounds.Top-tabBounds.Top)>1?bounds.Top<tabBounds.Bottom:bounds.Right>tabBounds.Left+1) || Math.Abs(bounds.Height-tabBounds.Height)>1 ||
                             Math.Abs(offset.X-first.Value.X)>1 || Math.Abs(offset.Y-first.Value.Y)>1 || Math.Abs(icon.ActualWidth-22)>1 || Math.Abs(icon.ActualHeight-22)>1)
                             throw new InvalidDataException("اختلت محاذاة أوامر كشف البنك وتبويباته.");
                     }
@@ -1591,6 +1602,21 @@ public partial class MainWindow : Window
                 await CheckPreview(expectExcel:true,printFile:"bank-month.pdf");
                 Click(CanvasArea,BankLedger);
                 await bankLoad;
+                UpdateLayout();
+                var savedCards=Controls<ListBox>(CanvasArea).Single(c=>c.SelectedItem is PeriodCard);
+                var selectedCard=(PeriodCard)savedCards.SelectedItem;
+                savedCards.ScrollIntoView(selectedCard);UpdateLayout();
+                var container=(ListBoxItem)savedCards.ItemContainerGenerator.ContainerFromItem(selectedCard);
+                var openPeriod=VisualTreeHelper.GetChildrenCount(container)>0?FindVisualButton(container,"فتح الفترة"):null;
+                if(openPeriod==null)throw new InvalidDataException("تعذّر عرض بطاقة الفترة المحفوظة.");
+                openPeriod.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                UpdateLayout();
+                static Button? FindVisualButton(DependencyObject node,string name){
+                    if(node is Button button && AutomationProperties.GetName(button)==name)return button;
+                    for(int i=0;i<VisualTreeHelper.GetChildrenCount(node);i++)
+                        if(FindVisualButton(VisualTreeHelper.GetChild(node,i),name) is {} match)return match;
+                    return null;
+                }
                 var movements=Controls<DataGrid>(CanvasArea).Single();
                 if(movements.CanUserSortColumns || !movements.Items.Cast<MovementView>().SequenceEqual(movements.ItemsSource.Cast<MovementView>()))
                     throw new InvalidDataException("يجب أن تبقى حركات المطابقة بترتيب احتساب الرصيد.");
@@ -1615,7 +1641,7 @@ public partial class MainWindow : Window
                             if(bounds.Left<0 || bounds.Right>savedPeriod.ActualWidth+1 || bounds.IntersectsWith(arrowBounds) || label.ActualWidth+1<label.DesiredSize.Width)
                                 throw new InvalidDataException("مدى الفترة المحفوظة لا يظهر كاملاً في حقل الاختيار.");
                             var state=VisualLabels(savedPeriod).Single(t=>t.Text==shown.Status);
-                            if(shown.Confirmed && !Equals(state.Foreground,savedPeriod.FindResource("SystemFillColorSuccessBrush")))
+                            if(shown.Confirmed && !Equals(state.Foreground,savedPeriod.FindResource("DeskCurrentInk")))
                                 throw new InvalidDataException("حالة الفترة المعتمدة لا تستخدم لون الاعتماد.");
                         }
                     }finally{CanvasArea.MaxWidth=originalMax;UpdateLayout();}

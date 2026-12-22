@@ -63,7 +63,7 @@ public partial class MainWindow
         var start=ButtonFor("إظهار رمز الاقتران",()=>{},FluentIcons.QrCode);
         start.Visibility=Visibility.Collapsed;
         var cancel=ButtonFor("إلغاء",window.Close,FluentIcons.Dismiss);
-        var actions=Bar(start,cancel);
+        var actions=CommandRow(start,cancel);
         actions.HorizontalAlignment=HorizontalAlignment.Center;
         var header=Column(connection,status);
         var body=new DockPanel{Margin=new Thickness(12,6,12,10)};

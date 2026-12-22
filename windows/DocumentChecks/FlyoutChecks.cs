@@ -23,7 +23,7 @@ internal static class FlyoutChecks
     {
         var picker=(ComboBox)flyout.Content;
         var edge=(FlyoutSurface)flyout.Template.FindName("FlyoutEdge",flyout);
-        var caption=(Border)flyout.Template.FindName("CaptionBand",flyout);
+        var caption=(TextBlock)flyout.Template.FindName("FlyoutCaption",flyout);
         void ColorMatches(Brush actual,string expected,string surface)
         {
             Check(actual is SolidColorBrush solid && solid.Color==(Color)ColorConverter.ConvertFromString(expected),
@@ -35,15 +35,19 @@ internal static class FlyoutChecks
             Drain();
             picker.IsDropDownOpen=true;Drain();
             var list=(Border)picker.Template.FindName("ChoicePopupSurface",picker);
-            var shadePoint=owner.PointToScreen(new Point(50,85));
-            var shade=HwndSource.FromHwnd(WindowFromPoint(new ScreenPoint{X=(int)shadePoint.X,Y=(int)shadePoint.Y}))?.RootVisual as Border;
+            var shade=HwndSource.FromHwnd(BackdropAt(owner))?.RootVisual as Border;
             Check(shade!=null,"Missing live modal backdrop");
             ColorMatches(shade!.Background,dark?"#740A0C0E":"#30262D33","backdrop");
-            ColorMatches(edge.Background,dark?"#202428":"#EDF0F2","open flyout");
-            ColorMatches(caption.Background,dark?"#191E23":"#DDE2E6","open caption");
-            ColorMatches(list.Background,dark?"#202428":"#EDF0F2","open dropdown");
+            ColorMatches(edge.Background,dark?"#343D46":"#FFFFFF","open flyout");
+            Check(caption.Background==null && caption.TextAlignment==TextAlignment.Center &&
+                  caption.Text==flyout.Title && caption.IsVisible,"Flyout title must share the body surface");
+            ColorMatches(caption.Foreground,dark?"#EEF0F2":"#262D33","flyout heading");
+            ColorMatches(list.Background,dark?"#343D46":"#FFFFFF","open dropdown");
             ColorMatches(picker.Foreground,dark?"#EEF0F2":"#262D33","field text");
-            ColorMatches(picker.Background,dark?"#303438":"#F0F2F3","field");
+            Check(picker.Background is LinearGradientBrush {IsFrozen:true} fill && fill.GradientStops.Count==3 &&
+                  fill.GradientStops[0].Color==(Color)ColorConverter.ConvertFromString(dark?"#45535F":"#F8FBFC") &&
+                  fill.GradientStops[2].Color==(Color)ColorConverter.ConvertFromString(dark?"#35424D":"#DFE8EC"),
+                  "Open picker lost its shared glass gradient");
             picker.IsDropDownOpen=false;Drain();
         }
     }
@@ -60,9 +64,15 @@ internal static class FlyoutChecks
         Dispatcher.CurrentDispatcher.InvokeAsync(()=>frame.Continue=false,DispatcherPriority.ApplicationIdle);
         Dispatcher.PushFrame(frame);
     }
-    internal static void ClickBackdrop(Window owner){
+    static IntPtr BackdropAt(Window owner){
+        // ApplicationIdle can precede the first composition of a transparent HWND.
         var point=owner.PointToScreen(new Point(50,85));
-        var hwnd=WindowFromPoint(new ScreenPoint{X=(int)point.X,Y=(int)point.Y});
+        var screen=new ScreenPoint{X=(int)point.X,Y=(int)point.Y};
+        InterfaceChecks.WaitUntil(()=>HwndSource.FromHwnd(WindowFromPoint(screen))?.RootVisual is Border);
+        return WindowFromPoint(screen);
+    }
+    internal static void ClickBackdrop(Window owner){
+        var hwnd=BackdropAt(owner);
         Check(HwndSource.FromHwnd(hwnd)?.RootVisual is Border,"Outside hit did not land on the backdrop");
         SendMessage(hwnd,0x0201,1,0);SendMessage(hwnd,0x0202,0,0);Drain();
     }
@@ -199,6 +209,11 @@ internal static class FlyoutChecks
         var input=new TextBox{Text="قيد تجريبي"};
         owner.Content=input;
         owner.Show();Drain();
+        Check(owner.Template.FindName("DialogEdge",owner) is FlyoutSurface regular &&
+              regular.CornerRadius==(CornerRadius)owner.FindResource("DeskWindowRadius") &&
+              ReferenceEquals(regular.BorderBrush,owner.FindResource("DeskFlyoutRim")) &&
+              owner.Template.FindName("DialogCaption",owner) is CaptionControls,
+              "Native report and settings windows must share the rounded dialog style and keep caption controls");
         foreach(string name in new[]{Appearance.Noto,Appearance.Segoe,Appearance.Tahoma,Appearance.Arial,Appearance.Plex}){
             InterfaceTypography.Current.Select(name);Drain();
             var family=InterfaceTypography.Current.Family;

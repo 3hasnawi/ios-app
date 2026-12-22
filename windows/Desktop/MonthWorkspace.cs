@@ -105,29 +105,23 @@ public partial class MainWindow
         if(!Form("تأكيد توحيد الجهة",Text(old+"　←　"+name)))return;
         _=Working(()=>store.RenameAgency(snapshot,old,name),"حُدّثت تسمية الجهة.",()=>{Reload();ShowPage(AgencyPage);});
     }
-    async Task RecoverRefund(A.BackupSnapshot source,string month,bool hasRows)
+    async Task RecoverRefund(A.BackupSnapshot source,string month)
     {
         var dialog=new OpenFileDialog{Multiselect=true,Filter="ملفات إعادة المبالغ|*.csv"};
         if(dialog.ShowDialog(this)!=true)return;
         try{
-            var files=dialog.FileNames;var batch=await InspectImport(()=>RefundRecovery.Read(files,month,source.Employees));
+            var files=dialog.FileNames;
+            var batch=await InspectImport(()=>RefundRecovery.Read(files,month,store.RefundPayroll(month).Employees));
             if(store.Active!=Path.GetDirectoryName(source.SourcePath))throw new IOException("تغيّرت البيانات أثناء قراءة الدفعة. أعد فتح الملف.");
-            if(!Form("استرجاع دفعة للمراجعة",Text(batch.Date.ToString("yyyy/MM/dd")+"　·　"+batch.People.Count+" منتسب　·　"+Arabic.Money(batch.People.Sum(p=>(decimal)p.Amount))),
-                Text(hasRows?"سيُستبدل محتوى المحرر الحالي. تُحفظ الدفعة المسترجعة عند اختيار حفظ الدفعة.":"راجع الجهة والمستفيدين ثم اختر حفظ الدفعة.")))return;
+            if(page!=RefundTransfers || SearchIsOpen)return;
+            if(!ConfirmForm("استرجاع دفعة للمراجعة","استرجاع كمسودة",
+                Text(batch.Date.ToString("yyyy/MM/dd")+"　·　"+batch.People.Count+" منتسب　·　"+Arabic.Money(batch.People.Sum(p=>(decimal)p.Amount))),
+                Text("ستُحفظ مسودة لمراجعتها قبل إصدار ملفات المصارف.")))return;
             foreach(var code in batch.People.Where(p=>p.Bank==p.Iban.Substring(4,4)).Select(p=>p.Bank).Distinct().ToArray()){
                 var name=new TextBox();if(!InputForm("اسم المصرف للكتاب","متابعة",Labeled(code,name,340))||string.IsNullOrWhiteSpace(name.Text))return;
                 batch=batch with{People=batch.People.Select(p=>p.Bank==code?p with{Bank=name.Text.Trim()}:p).ToList()};
             }
-            if(page!=RefundTransfers || SelectedMonth?.Name!=month || SearchIsOpen){
-                var selected=months.Single(m=>m.Name==month);
-                initializing=true;
-                try{Period.SelectedItem=selected;}finally{initializing=false;}
-                ShowPage(RefundTransfers);
-                int request=generation;
-                await workPageLoad;
-                if(generation!=request || store.Active!=Path.GetDirectoryName(source.SourcePath))return;
-            }
-            RefundDesk(source,month,batch);
+            await StartRefundDraft(source,batch with{ArchiveId="draft"});
         }catch(Exception e){Error(e);}
     }
 }

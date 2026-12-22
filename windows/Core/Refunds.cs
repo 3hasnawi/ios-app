@@ -186,10 +186,11 @@ public sealed partial class Store
         var date=AppleEpoch.AddSeconds((double)data["date"]!).ToLocalTime();
         return new((string)data["batchID"]!,(string)data["source"]!,DateOnly.FromDateTime(date),(string)data["payer"]!,(string)data["account"]!,entries,data,archiveId);
     }
-    public List<RefundBatch> Refunds(bool draftOnly=false){
+    public List<RefundBatch> Refunds(bool draftOnly=false,string? archiveId=null){
         var result=new List<RefundBatch>();using var zip=System.IO.Compression.ZipFile.OpenRead(Archive);
         Records(zip,"refunds.jsonl",line=>{
             if(draftOnly && line.GetProperty("id").GetString()!="draft")return;
+            if(archiveId!=null && line.GetProperty("id").GetString()!=archiveId)return;
             var bytes=line.GetProperty("contents").GetBytesFromBase64();
             var data=JsonNode.Parse(bytes)!.AsObject();
             result.Add(DecodeRefund(data,line.GetProperty("id").GetString()) with {ArchiveDigest=Convert.ToHexStringLower(SHA256.HashData(bytes))});

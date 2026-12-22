@@ -1,99 +1,203 @@
 using System.IO;
+using System.Text.Json.Nodes;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using A=SalaryDesktop.Core;
 
 namespace AnbarPayroll.Desktop;
 public partial class MainWindow
 {
-    void RefundDesk(A.BackupSnapshot source,string month,RefundBatch? editing=null,bool hasHistory=true)
+    sealed class RefundView(ActionWindow window,A.BackupSnapshot source,RefundBatch batch,RefundEntry[] history)
     {
-        TransferActions.Children.Clear();CanvasArea.Children.Clear();SetSectionTitle("إعادة المبالغ");var revision=Path.GetDirectoryName(source.SourcePath);
-        var pay=A.TransferPreparation.Payer(source);var rows=editing?.People.ToList()??[];
-        var id=editing?.Id??Guid.NewGuid().ToString().ToUpperInvariant();
-        var styles=new Dictionary<bool,A.GroupLetterSettings>();
-        var payer=new TextBox{Text=editing?.Payer??pay.Name};var account=new TextBox{Text=editing?.Account??pay.Iban};var agency=new TextBox{Text=editing?.Source??""};
-        var date=new DatePicker{SelectedDate=editing?.Date.ToDateTime(TimeOnly.MinValue)??DateTime.Today};
-        var searchBox=new TextBox();var amounts=new TextBox();var results=new ComboBox{DisplayMemberPath="Name"};
-        var dock=new DockPanel();var note=Text("",16,true);
-        var selected=GridViewWithAmounts([4], ("المنتسب","Name",1.8),("المصرف","Bank",1.3),("آيبان المستفيد","Iban",1.7),("سويفت الفرع","Bic",1),("مبلغ الإعادة","Amount",1));
-        void Redraw(){selected.ItemsSource=rows.ToArray();note.Text=rows.Count+" منتسب　·　المجموع　"+Arabic.Money(rows.Sum(p=>(decimal)p.Amount));}
-        var available=source.Employees.Where(e=>e.Month==month).Select(e=>(Key:Arabic.Match(e.Name),Person:e)).ToArray();
-        searchBox.TextChanged+=(_,_)=>{string q=Arabic.Match(searchBox.Text);results.ItemsSource=q.Length<2?[]:available.Where(x=>x.Key.Contains(q)).Take(60).Select(x=>RefundBatch.Employee(x.Person)).ToArray();results.SelectedIndex=results.Items.Count==1?0:-1;};
-        long Value()=>RefundBatch.ParseAmount(amounts.Text);
-        selected.SelectionChanged+=(_,_)=>{if(selected.SelectedItem is RefundPayee row)amounts.Text=row.Amount.ToString();};
-        RefundBatch Model()=>new(id,agency.Text.Trim(),DateOnly.FromDateTime(date.SelectedDate??throw new InvalidDataException("اختر التاريخ.")),payer.Text.Trim(),A.TransferPreparation.NormalizeAccount(account.Text),rows.ToList(),editing?.Original,editing?.ArchiveId);
-        Func<RefundBatch>? reader=null;
-        if(editing?.ArchiveId is null or "draft"){
-            reader=()=>{
-                if(revision!=store.Active)throw new IOException("تغيّرت النسخة. أعد فتح الدفعة.");
-                var draft=Model();
-                foreach(var (raf,style) in styles)draft=draft.WithLetter(raf,style);
-                return draft;
-            };
-            readOpenDraft=reader;openDraftMonth=month;
+        public readonly ActionWindow Window=window;
+        public A.BackupSnapshot Source=source;
+        public RefundBatch Batch=batch;
+        public RefundEntry[] History=history;
+        public string Month="";
+        public string Revision=>Path.GetDirectoryName(Source.SourcePath)!;
+        public bool Draft=>Batch.ArchiveId=="draft";
+        public bool Writing;
+        public bool Changed;
+    }
+
+    static string RefundMonth(RefundBatch batch,string[] available)
+    {
+        var saved=batch.People.FirstOrDefault()?.Month;
+        if(!string.IsNullOrWhiteSpace(saved))return saved;
+        return available.FirstOrDefault(m=>Arabic.Period(m)==batch.Date.Year*100+batch.Date.Month)
+            ??available.FirstOrDefault()??"";
+    }
+
+    ActionWindow? refundWindow;
+    void OpenRefund(A.BackupSnapshot source,RefundBatch batch,RefundEntry[] entries)
+    {
+        if(refundWindow is {IsVisible:true}){refundWindow.Activate();return;}
+        if(Path.GetDirectoryName(source.SourcePath)!=store.Active){
+            ShowPage(RefundTransfers);return;
         }
-        Action<RefundBatch,string> apply=(draft,nextRevision)=>{
-            if(reader!=null){
-                revision=nextRevision;
-                editing=draft;
-                rows.Clear();rows.AddRange(draft.People);Redraw();
+        var window=new ActionWindow{Owner=this,Title="تفاصيل الإعادة",ShowInTaskbar=false,
+            Width=Math.Min(SystemParameters.WorkArea.Width*.94,1020),Height=Math.Min(SystemParameters.WorkArea.Height*.92,758),
+            MinWidth=560,MinHeight=430,WindowStartupLocation=WindowStartupLocation.CenterOwner,UseLayoutRounding=true};
+        var view=new RefundView(window,source,batch,entries){Month=RefundMonth(batch,RefundMonths(source))};
+        window.Closing+=(_,e)=>{if(view.Writing)e.Cancel=true;};
+        window.Closed+=(_,_)=>{
+            refundWindow=null;
+            if(IsLoaded && page==RefundTransfers && (view.Changed || store.Active!=view.Revision))ShowPage(RefundTransfers);
+        };
+        window.PreviewKeyDown+=(_,e)=>{
+            if(e.Key==Key.Escape && !view.Writing && Keyboard.FocusedElement is not ComboBox {IsDropDownOpen:true}){
+                e.Handled=true;window.Close();
             }
         };
-        applySearchDraft=apply;
-        dock.Unloaded+=(_,_)=>{
-            if(applySearchDraft!=apply)return;
-            readOpenDraft=null;openDraftMonth=null;applySearchDraft=null;
-        };
-        void Save(){
-            var original=Model();
-            var batch=original;
-            foreach(var raf in original.Groups().Select(g=>g.Code=="RAFB").Distinct())
-                batch=batch.WithLetter(raf,styles.GetValueOrDefault(raf)??RefundStyle(original,raf,source));
-            A.BackupSnapshot? latest=null;
-            RefundBatch[] history=[];
-            _=Working(()=>{
-                store.SaveRefund(batch,revision);
-                latest=store.Snapshot();
-                history=store.Refunds().Where(b=>b.ArchiveId!="draft").ToArray();
-            },"حُفظت الدفعة بتاريخها.",()=>RefundFiles(latest!,month,history.Single(b=>b.Id==id),history));
+        RefundDetails(view);
+        refundWindow=window;
+        window.Show();
+    }
+
+    RefundBatch? RefundMetadata(Window owner,RefundBatch batch,string title)
+    {
+        var source=new TextBox{Text=batch.Source};
+        var date=new DatePicker{SelectedDate=batch.Date.ToDateTime(TimeOnly.MinValue)};
+        var payer=new TextBox{Text=batch.Payer};
+        var account=new TextBox{Text=batch.Account,FlowDirection=FlowDirection.LeftToRight};
+        if(!ConfirmFormFor(owner,title,batch.ArchiveId=="draft"?"حفظ المسودة":"حفظ تعديلات الدفعة",
+            Labeled("مصدر الإعادة",source,360),Labeled("تاريخ الإعادة",date,360),
+            Labeled("الدافع",payer,360),Labeled("آيبان الدافع",account,360)))return null;
+        return batch with{Source=source.Text.Trim(),Date=DateOnly.FromDateTime(date.SelectedDate??throw new InvalidDataException("اختر تاريخ الإعادة.")),
+            Payer=payer.Text.Trim(),Account=A.TransferPreparation.NormalizeAccount(account.Text)};
+    }
+
+    async Task StartRefundDraft(A.BackupSnapshot source,RefundBatch draft)
+    {
+        var revision=Path.GetDirectoryName(source.SourcePath);
+        RefundEntry[] entries=[];
+        await Working(()=>{
+            if(revision!=store.Active || store.Refunds(draftOnly:true).Count!=0)
+                throw new InvalidDataException("تغيّر سجل الإعادة. افتح السجل وتحقّق من المسودة الحالية.");
+            var next=store.SaveRefund(draft,revision,asDraft:true);
+            source=store.Snapshot();
+            entries=RefundEntries(store.Refunds());
+            if(next!=store.Active)throw new IOException("تغيّرت النسخة. أعد فتح السجل.");
+        },"حُفظت مسودة الإعادة.",()=>{
+            refundQuery="";
+            RefundHistory(source,entries);
+            OpenRefund(source,entries.Single(r=>r.Draft).Batch,entries);
+        });
+    }
+
+    async Task ChangeRefund(RefundView view,RefundBatch updated,int tab=0,bool finish=false,bool remove=false,
+        A.LetterTemplate? template=null,bool raf=false)
+    {
+        if(view.Writing || !view.Window.IsVisible)return;
+        if(busy || syncing){DeskMessage.Show(view.Window,"أكمل العملية الجارية ثم أعد المحاولة.","إعادة المبالغ");return;}
+        view.Writing=true;
+        view.Window.IsEnabled=false;
+        busy=true;
+        bool close=false;
+        using var activity=BeginActivity(ActivityKind.Save,"حفظ دفعة الإعادة…");
+        try{
+            if(remove)await MarkWorkspacePoint("delete");
+            var result=await Task.Run(()=>{
+                var revision=view.Revision;
+                var draft=view.Draft && !finish;
+                if(finish){
+                    // Older backups may contain a draft and a saved batch with the same internal ID.
+                    if(view.History.Any(r=>!r.Draft && string.Equals(r.Batch.ArchiveId,updated.Id,StringComparison.OrdinalIgnoreCase)))
+                        updated=updated with{Id=Guid.NewGuid().ToString().ToUpperInvariant()};
+                    foreach(bool bank in updated.Groups().Select(g=>g.Code=="RAFB").Distinct())
+                        updated=updated.WithLetter(bank,RefundStyle(updated,bank,view.Source));
+                }
+                string next=template!=null
+                    ? store.SaveRefundTemplate(updated,revision,raf,template).Revision
+                    : store.SaveRefund(updated,revision,remove:remove,asDraft:draft);
+                if(remove)return (Next:next,Value:(RefundBatch?)null);
+                var entry=store.Refunds(archiveId:finish?updated.Id:updated.ArchiveId).Single();
+                return (Next:next,Value:(RefundBatch?)entry);
+            });
+            view.Changed=true;
+            if(result.Next!=store.Active)throw new IOException("تغيّرت النسخة. أعد فتح السجل.");
+            if(result.Value is {} value){
+                var old=view.Batch.ArchiveId;
+                view.Source=view.Source with{SourcePath=Path.Combine(result.Next,Path.GetFileName(view.Source.SourcePath)),
+                    SourceDigest=File.ReadAllText(Path.Combine(result.Next,"archive.sha256"))};
+                view.Batch=value;
+                view.History=RefundEntries(view.History.Select(r=>r.Batch.ArchiveId==old?value:r.Batch));
+                RefundDetails(view,tab);
+            }else close=true;
+            Status.Text=remove?"حُذفت الدفعة.":view.Draft?"حُفظت تغييرات المسودة.":"حُفظت الدفعة بتاريخها.";
+            activity.Complete();
+        }catch(Exception ex){
+            activity.Cancel();
+            view.Window.IsEnabled=true;
+            DeskMessage.Show(view.Window,ex.Message,"إعادة المبالغ",MessageBoxButton.OK,MessageBoxImage.Warning);
+            close=view.Revision!=store.Active;
+        }finally{
+            busy=false;view.Writing=false;view.Window.IsEnabled=true;
+            if(close)view.Window.Close();
         }
-        void EditTemplate(bool raf){
-            var batch=Model();
-            var banks=batch.Groups().Where(g=>(g.Code=="RAFB")==raf).ToList();
-            if(banks.Count==0)throw new InvalidDataException("لا يوجد منتسب لهذا الكتاب في الدفعة.");
-            var style=styles.GetValueOrDefault(raf)??RefundStyle(batch,raf,source);
-            var committee=RefundCommittee(source,raf);
-            var t=RefundBatch.RefundEditor(styles.ContainsKey(raf)?style:batch.ForRefundEdit(raf,style,committee));
-            var changed=EditLetter(t,"refund",source,month,committee:committee,render:x=>{RefundBatch.ValidateRefundTemplate(x);return batch.Letter(banks,x.Style(),DocumentFonts());});
-            if(changed!=null)styles[raf]=changed.Style();
+    }
+
+    async Task AddRefundPerson(RefundView view)
+    {
+        var batch=view.Batch;
+        string month=view.Month;
+        try{
+            var candidates=await Task.Run(()=>store.RefundPayroll(month).Employees
+                .Select(p=>(Person:p,Key:Arabic.Match(p.Name+" "+p.Workplace))).ToArray());
+            if(!view.Window.IsVisible || view.Batch!=batch || view.Month!=month)return;
+            if(store.Active!=view.Revision)throw new IOException("تغيّرت النسخة. أعد فتح السجل.");
+            var search=new TextBox();
+            var list=GridView(("المنتسب","Name",1.65),("الرتبة","Rank",.85),("محل العمل","Workplace",1.5));
+            list.Width=Math.Min(560,SystemParameters.WorkArea.Width*.8);list.Height=245;
+            void Filter(){
+                var key=Arabic.Match(search.Text);
+                list.ItemsSource=candidates.Where(c=>c.Key.Contains(key)).Select(c=>c.Person).ToArray();
+                if(list.Items.Count==1)list.SelectedIndex=0;
+            }
+            search.TextChanged+=(_,_)=>Filter();Filter();
+            if(!ConfirmFormFor(view.Window,"اختيار منتسب","اختيار",Labeled("بحث في رواتب "+month,search,420),list))return;
+            if(list.SelectedItem is not A.Employee chosen)throw new InvalidDataException("اختر المنتسب من النتائج.");
+            var p=RefundBatch.Employee(chosen);
+            var prior=batch.People.FirstOrDefault(x=>x.Iban==p.Iban);
+            var amount=new TextBox{Text=prior?.Amount.ToString()??""};
+            if(!ConfirmFormFor(view.Window,p.Name,prior==null?"إضافة":"تحديث المبلغ",Text(p.Workplace),
+                Text(p.Iban+"  ·  "+p.Bic),Labeled("المبلغ بالدينار",amount,350)))return;
+            long value=RefundBatch.ParseAmount(amount.Text);
+            RefundBatch changed;
+            if(view.Draft)changed=batch.SetSearchAmount(p,value);
+            else{
+                if(prior!=null)throw new InvalidDataException("الحساب موجود في الدفعة. استخدم تعديل مبلغ المنتسب.");
+                changed=batch with{People=[..batch.People,p with{Amount=value}]};
+            }
+            await ChangeRefund(view,changed,1);
+        }catch(Exception ex){if(view.Window.IsVisible)DeskMessage.Show(view.Window,ex.Message,"إضافة منتسب");}
+    }
+
+    void EditRefundPerson(RefundView view,RefundPayee p,bool remove)
+    {
+        var batch=view.Batch;
+        var people=batch.People.ToList();
+        int i=people.IndexOf(p);
+        if(i<0)return;
+        if(remove){
+            if(!ConfirmFormFor(view.Window,"إزالة المنتسب","إزالة",Text(p.Name),Text(p.Iban)))return;
+            people.RemoveAt(i);
+        }else{
+            var value=new TextBox{Text=p.Amount.ToString()};
+            var bank=new TextBox{Text=p.Bank};
+            var bic=new TextBox{Text=p.Bic,FlowDirection=FlowDirection.LeftToRight};
+            if(!ConfirmFormFor(view.Window,p.Name,"حفظ",Text(p.Month+" · "+p.Iban),Labeled("المبلغ بالدينار",value,350),
+                Labeled("المصرف",bank,350),Labeled("سويفت الفرع",bic,350)))return;
+            var swift=A.TransferPreparation.NormalizeAccount(bic.Text);
+            var original=p.Original?.DeepClone().AsObject();
+            if(original?["candidate"]?["person"] is JsonObject info){
+                info["bank"]=bank.Text.Trim();
+                info["payrollBIC"]=new JsonObject{["value"]=new JsonObject{["_0"]=swift}};
+            }
+            people[i]=p with{Amount=RefundBatch.ParseAmount(value.Text),Bank=bank.Text.Trim(),Bic=swift,BicState="value",Original=original};
         }
-        var add=ButtonFor("إضافة",()=>Guard(()=>{
-                if(results.SelectedItem is not RefundPayee p)throw new InvalidDataException("اختر المنتسب من النتائج.");
-                if(rows.Any(x=>x.Iban==p.Iban))throw new InvalidDataException("الحساب موجود في الدفعة.");
-                if(!A.TransferPreparation.ValidIban(p.Iban))throw new InvalidDataException("راجع آيبان المنتسب في الرواتب.");
-                if(editing?.ArchiveId is null or "draft" && rows.Any(row=>row.Month!=p.Month))throw new InvalidDataException("اختر منتسباً من شهر المسودة.");
-                rows.Add(p with{Amount=Value()});Redraw();searchBox.Clear();amounts.Clear();searchBox.Focus();
-            }),FluentIcons.Add);
-        SetSectionTitle(editing?.ArchiveId is null or "draft"?"دفعة جديدة":"تعديل الدفعة");
-        if(hasHistory)SetSubpageBack(()=>{if(editing?.ArchiveId is null or "draft")ShowPage(RefundTransfers);else RefundFiles(source,month,editing);});
-        var head=Column(
-            FilterBar(("ابحث في رواتب "+month,searchBox,1),("المنتسب",results,1.2),("المبلغ",amounts,.75),("",add,0)),
-            FilterBar(("جهة الإعادة",agency,1),("تاريخ الدفعة",date,0),("الجهة الدافعة",payer,1),("آيبان الجهة الدافعة",account,1.5)),note);
-        AddBatchAction(TransferActions,ButtonFor("حفظ وفتح ملفات الدفعة",()=>Guard(Save),FluentIcons.Save,true, acceptOnEnter:true),"حفظ الدفعة");
-        if(reader!=null)AddBatchAction(TransferActions,ButtonFor("حفظ المسودة",()=>Guard(()=>{
-            var draft=reader() with{ArchiveId="draft"};
-            var expected=revision;string? updated=null;
-            _=Working(()=>{updated=store.SaveRefund(draft,expected,asDraft:true);},"حُفظت مسودة الإعادة.",()=>apply(draft,updated!));
-        }),FluentIcons.Save));
-        AddBatchAction(TransferActions,OptionsButton(menu=>{
-            MenuAction(menu,"الدفعات المحفوظة",()=>ShowPage(RefundTransfers),hasHistory);
-            MenuAction(menu,"استرجاع دفعة من CSV",()=>_=RecoverRefund(source,month,rows.Count>0));
-            MenuAction(menu,"تعديل مبلغ المنتسب",()=>{if(selected.SelectedItem is RefundPayee p){rows[rows.IndexOf(p)]=p with{Amount=Value()};Redraw();}},selected.SelectedItem!=null);
-            MenuAction(menu,"إزالة المنتسب",()=>{if(selected.SelectedItem is RefundPayee p){rows.Remove(p);Redraw();}},selected.SelectedItem!=null);
-            MenuAction(menu,"قالب الرافدين",()=>EditTemplate(true));
-            MenuAction(menu,"قالب الرشيد والمصارف الأخرى",()=>EditTemplate(false));
-        }));
-        DockPanel.SetDock(head,Dock.Top);dock.Children.Add(head);dock.Children.Add(new SectionDivider());dock.Children.Add(selected);CanvasArea.Children.Add(dock);Redraw();
+        _=ChangeRefund(view,batch with{People=people},1);
     }
 }

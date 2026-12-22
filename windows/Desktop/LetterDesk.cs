@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using A=SalaryDesktop.Core;
 namespace AnbarPayroll.Desktop;
 public partial class MainWindow
@@ -19,7 +20,7 @@ public partial class MainWindow
         }
         return A.LetterTemplate.From(saved,BookTitles[id],DefaultBody(id));
     }
-    A.LetterTemplate? EditLetter(A.LetterTemplate t,string kind,A.BackupSnapshot s,string month,bool account=false,Func<A.LetterTemplate,byte[]>? render=null,Action<A.LetterTemplate>? extra=null,A.GroupLetterSettings? committee=null){
+    A.LetterTemplate? EditLetter(A.LetterTemplate t,string kind,A.BackupSnapshot s,string month,bool account=false,Func<A.LetterTemplate,byte[]>? render=null,Action<A.LetterTemplate>? extra=null,A.GroupLetterSettings? committee=null,Window? owner=null){
         void Validate(A.LetterTemplate result){
             if(kind=="refund")RefundBatch.ValidateRefundTemplate(result);
             else result.Validate(kind!="custom");
@@ -30,10 +31,11 @@ public partial class MainWindow
         var plan=new Lazy<A.TransferSnapshot>(()=>store.LetterTransfers(s,month));
         var source=new Lazy<A.BackupSnapshot>(()=>Store.CustomBookData(s,month,t.Source));
         byte[] Custom(A.LetterTemplate book)=>A.TemplateLetterPdf.Custom(book,book.TransferLink==null?source.Value:s,month,DocumentFonts(),book.TransferLink==null?null:plan.Value);
-        var dialog=new LetterWindow(t,kind,s,account,Validate,render??Custom,month,committee){Owner=this};
+        var dialog=new LetterWindow(t,kind,s,account,Validate,render??Custom,month,committee){Owner=owner??this};
         return dialog.ShowDialog()==true?dialog.Result:null;
     }
     Guid? selectedCustomBook;
+    bool? showDraftCards;
     void TemplatesDesk(A.BackupSnapshot s,string month){
         var custom=Store.LetterLibrary(s);
         var table=GridView(("اسم المسودة","Title",1));
@@ -62,15 +64,17 @@ public partial class MainWindow
         var create=ButtonFor("إنشاء مسودة",()=>EditTransferTemplate(s,month,"custom",Store.CustomLetterHeading(s,new A.LetterTemplate{Title="مسودة"})),FluentIcons.Add,true);
         AddBatchAction(TransferActions,create,"مسودة جديدة");
         var menu=new ContextMenu();
-        menu.Opened+=(_,_)=>{
+        void FillOptions(ContextMenu menu,A.LetterTemplate t){
             menu.Items.Clear();
-            if(menu.PlacementTarget is not DataGridRow {Item:A.LetterTemplate t})return;
             table.SelectedItem=t;
             MenuAction(menu,"تعديل المسودة",()=>EditTransferTemplate(s,month,"custom",t));
             MenuAction(menu,"نسخ المسودة",()=>EditTransferTemplate(s,month,"custom",t with{Id=Guid.NewGuid(),Title=t.Title+" (نسخة)"}));
             MenuAction(menu,"حذف المسودة",()=>{
                 if(Form("حذف المسودة",Text(t.Title)))_=Working(()=>store.SaveLetterTemplate(s,null,t,true),"حُذفت المسودة.",()=>ShowPage(CustomBooks),kind:ActivityKind.Execute);
             });
+        }
+        menu.Opened+=(_,_)=>{
+            if(menu.PlacementTarget is DataGridRow {Item:A.LetterTemplate t})FillOptions(menu,t);
         };
         DeskOptionsButton.AddTo(table,(row,anchor)=>{
             menu.PlacementTarget=row;
@@ -104,7 +108,87 @@ public partial class MainWindow
         card.Padding=new Thickness(8);
         var results=new DockPanel();
         results.Children.Add(new SectionDivider());
-        results.Children.Add(card);
+        if(custom.Count==0){
+            results.Children.Add(card);
+        }else{
+            var views=new Grid();
+            views.Children.Add(card);
+            var tiles=new ListBox{
+                Background=System.Windows.Media.Brushes.Transparent,BorderThickness=new Thickness(0),
+                ItemTemplate=(DataTemplate)FindResource("DraftTile"),
+                ItemContainerStyle=(Style)FindResource("DraftCard"),
+                ItemsPanel=(ItemsPanelTemplate)FindResource("DraftLayout"),
+                HorizontalContentAlignment=HorizontalAlignment.Stretch
+            };
+            ScrollViewer.SetHorizontalScrollBarVisibility(tiles,ScrollBarVisibility.Disabled);
+            ScrollViewer.SetVerticalScrollBarVisibility(tiles,ScrollBarVisibility.Auto);
+            views.Children.Add(tiles);
+            var options=new ContextMenu();
+            void Select(A.LetterTemplate book){tiles.SelectedItem=table.SelectedItem=book;}
+            tiles.SelectionChanged+=(_,_)=>{
+                if(tiles.SelectedItem is A.LetterTemplate book)table.SelectedItem=book;
+            };
+            tiles.ContextMenu=options;
+            tiles.ContextMenuOpening+=(_,e)=>{
+                var item=e.CursorLeft<0?tiles.SelectedItem:
+                    e.OriginalSource is DependencyObject hit && ItemsControl.ContainerFromElement(tiles,hit) is ListBoxItem row?row.Content:null;
+                if(item is not A.LetterTemplate book){e.Handled=true;return;}
+                Select(book);FillOptions(options,book);
+                FieldCopy.AddCellAction(options,book.Title,tiles);
+            };
+            tiles.AddHandler(Button.ClickEvent,new RoutedEventHandler((_,e)=>{
+                if(e.OriginalSource is not Button {DataContext:A.LetterTemplate book} button)return;
+                Select(book);
+                if(button is DeskOptionsButton){
+                    var popup=new ContextMenu{PlacementTarget=button,Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom};
+                    FillOptions(popup,book);DeskOptionsButton.Open(popup,button);
+                }else _=Preview(book);
+                e.Handled=true;
+            }));
+            tiles.MouseDoubleClick+=(_,e)=>{
+                if(e.ChangedButton!=MouseButton.Left || e.OriginalSource is not DependencyObject hit)return;
+                for(var node=hit;node!=null && node!=tiles;node=ElementTree.Parent(node)){
+                    if(node is Button)return;
+                    if(node is ListBoxItem {Content:A.LetterTemplate book}){
+                        e.Handled=true;Select(book);_=Preview(book);break;
+                    }
+                }
+            };
+            tiles.PreviewKeyDown+=(_,e)=>{
+                if(tiles.SelectedItem is not A.LetterTemplate book)return;
+                if(e.Key==Key.Enter && Keyboard.FocusedElement is ListBoxItem){
+                    e.Handled=true;_=Preview(book);
+                }else if(e.Key==Key.C && Keyboard.Modifiers==ModifierKeys.Control){
+                    e.Handled=true;Guard(()=>Clipboard.SetText(book.Title));
+                }
+            };
+            PrintPreviewShortcut.Enable(tiles,"معاينة المسودة المحددة",()=>{
+                if(tiles.SelectedItem is A.LetterTemplate book)_=Preview(book);
+            },()=>tiles.SelectedItem is A.LetterTemplate);
+            // يبقى الجدول الافتراضي للمكتبات الكبيرة لتجنّب إنشاء كل البطاقات عند فتح القسم.
+            bool cards=showDraftCards??custom.Count<=60;
+            var switcher=new Button{Margin=new Thickness(3),HorizontalContentAlignment=HorizontalAlignment.Center};
+            switcher.Click+=(_,_)=>{cards=!cards;showDraftCards=cards;ShowView();};
+            void ShowView(){
+                card.Visibility=cards?Visibility.Collapsed:Visibility.Visible;
+                tiles.Visibility=cards?Visibility.Visible:Visibility.Collapsed;
+                switcher.Content=cards?"عرض القائمة":"عرض البطاقات";
+                System.Windows.Automation.AutomationProperties.SetName(switcher,(string)switcher.Content);
+                if(!cards){table.ScrollIntoView(table.SelectedItem);return;}
+                var selected=table.SelectedItem;
+                tiles.ItemsSource=custom;
+                tiles.SelectedItem=selected;
+                tiles.ScrollIntoView(selected);
+            }
+            tiles.SizeChanged+=(_,_)=>{
+                double width=Math.Max(1,tiles.ActualWidth-SystemParameters.VerticalScrollBarWidth-4);
+                var style=new Style(typeof(ListBoxItem),(Style)FindResource("DraftCard"));
+                style.Setters.Add(new Setter(WidthProperty,Math.Max(1,Math.Floor(width/Math.Max(1,Math.Floor(width/282)))-12)));
+                tiles.ItemContainerStyle=style;
+            };
+            TransferActions.Children.Add(switcher);
+            ShowView();results.Children.Add(views);
+        }
         CanvasArea.Children.Add(results);
     }
     async void EditTransferTemplate(A.BackupSnapshot s,string month,string kind,A.LetterTemplate? initial=null){

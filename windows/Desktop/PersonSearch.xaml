@@ -1,0 +1,96 @@
+<UserControl x:Class="AnbarPayroll.Desktop.PersonSearch"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:AnbarPayroll.Desktop"
+ FlowDirection="RightToLeft" KeyboardNavigation.TabNavigation="Cycle" Foreground="{DynamicResource DeskInk}">
+ <UserControl.Resources>
+  <BooleanToVisibilityConverter x:Key="VisibleWhen"/>
+  <Style x:Key="SourceIcon" TargetType="local:CenteredIcon" BasedOn="{StaticResource {x:Type local:CenteredIcon}}">
+   <Setter Property="FontSize" Value="17"/><Setter Property="Margin" Value="4,0"/>
+  </Style>
+ </UserControl.Resources>
+ <Grid x:Name="Sheet" MaxWidth="640" Margin="24,68,24,20" VerticalAlignment="Top">
+  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+  <DockPanel>
+   <UniformGrid x:Name="Sources" DockPanel.Dock="Right" Rows="1" Visibility="Collapsed"/>
+   <Border x:Name="Pill" CornerRadius="30" BorderThickness="1" BorderBrush="{DynamicResource DeskGlassEdge}"
+           Background="{DynamicResource DeskGlassFill}" MinHeight="59" Padding="11,3">
+    <DockPanel>
+     <Button x:Name="Filter" Style="{StaticResource DeskIconButton}" Width="40" Height="40"
+             AutomationProperties.Name="تصفية حسب المصدر" ToolTip="تصفية حسب المصدر">
+      <local:CenteredIcon Text="{x:Static local:FluentIcons.Search}" FontSize="24"/>
+     </Button>
+     <Button DockPanel.Dock="Right" x:Name="ScopeTitle" Content="كل السجلات" Foreground="{DynamicResource DeskAccentInk}"
+             Style="{StaticResource DeskIconButton}" FontWeight="SemiBold" Padding="6,2" Margin="3,0" ToolTip="تبديل نطاق البحث"/>
+     <Button DockPanel.Dock="Right" x:Name="Clear" Style="{StaticResource DeskIconButton}" Width="32" Height="32"
+             AutomationProperties.Name="مسح البحث" ToolTip="مسح البحث" Visibility="Collapsed">
+      <local:CenteredIcon Text="{x:Static local:FluentIcons.Dismiss}" FontSize="17"/>
+     </Button>
+     <Grid>
+      <TextBox x:Name="Query" Background="Transparent" BorderThickness="0" Padding="5,0" VerticalContentAlignment="Center"
+               FontSize="{DynamicResource UiFont21}" AutomationProperties.Name="الاسم أو اسم الأم أو الرقم الوظيفي أو الآيبان"/>
+      <TextBlock x:Name="Hint" Margin="7,0" IsHitTestVisible="False" VerticalAlignment="Center"
+                 FontSize="{DynamicResource UiFont17}" Foreground="{DynamicResource DeskDim}"
+                 Text="الاسم، اسم الأم، الرقم الوظيفي أو الآيبان" TextTrimming="CharacterEllipsis"/>
+     </Grid>
+    </DockPanel>
+   </Border>
+  </DockPanel>
+  <Border Grid.Row="1" Margin="0,10,0,0" x:Name="Results" Visibility="Collapsed" Padding="9"
+          CornerRadius="22" Background="{DynamicResource DeskReviewSurface}" BorderThickness="1" BorderBrush="{DynamicResource DeskGlassEdge}">
+   <DockPanel>
+    <DockPanel DockPanel.Dock="Bottom" Margin="9,6,9,1">
+     <TextBlock x:Name="Count" VerticalAlignment="Center" FontSize="{DynamicResource UiFont12}" Foreground="{DynamicResource DeskDim}"/>
+     <Button x:Name="Details" DockPanel.Dock="Right" Content="عرض الجدول" Margin="5,0" Padding="12,3" FontSize="{DynamicResource UiFont13}"/>
+     <TextBlock Text="↑ ↓  تنقّل     Enter  فتح الملف     Esc  رجوع" TextTrimming="CharacterEllipsis" Margin="12,0"
+                VerticalAlignment="Center" FontSize="{DynamicResource UiFont12}" Foreground="{DynamicResource DeskDim}"/>
+    </DockPanel>
+    <Grid>
+     <TextBlock x:Name="Feedback" Margin="10,14" TextAlignment="Center" VerticalAlignment="Center"/>
+     <DataGrid x:Name="Matches" HeadersVisibility="None" GridLinesVisibility="None" RowHeight="NaN" MinRowHeight="55"
+               SelectionUnit="FullRow" BorderThickness="0" Background="Transparent" CanUserResizeRows="False"
+               ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.VirtualizationMode="Recycling">
+      <DataGrid.CellStyle>
+       <Style TargetType="DataGridCell">
+        <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="DataGridCell">
+         <Border CornerRadius="13" Margin="0,1" Background="{TemplateBinding Background}" Padding="12,6"><ContentPresenter/></Border>
+        </ControlTemplate></Setter.Value></Setter>
+        <Style.Triggers>
+         <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource DeskHover}"/></Trigger>
+         <Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="{DynamicResource DeskSelected}"/><Setter Property="Foreground" Value="{DynamicResource DeskSelectedText}"/></Trigger>
+        </Style.Triggers>
+       </Style>
+      </DataGrid.CellStyle>
+      <DataGrid.Columns>
+       <DataGridTemplateColumn Width="*" ClipboardContentBinding="{Binding Name}">
+        <DataGridTemplateColumn.CellTemplate><DataTemplate>
+         <DockPanel VerticalAlignment="Center">
+          <Border Width="36" Height="36" CornerRadius="18" Background="{DynamicResource DeskCardFillTeal}">
+           <local:CenteredIcon Text="{x:Static local:FluentIcons.Person}" FontSize="20" Foreground="{DynamicResource DeskCardInkTeal}"/>
+          </Border>
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" ToolTip="{Binding Sources}">
+           <local:CenteredIcon Style="{StaticResource SourceIcon}" Text="{x:Static local:FluentIcons.Money}" Visibility="{Binding Payroll,Converter={StaticResource VisibleWhen}}"/>
+           <local:CenteredIcon Style="{StaticResource SourceIcon}" Text="{x:Static local:FluentIcons.ReceiptMoney}" Visibility="{Binding Deductions,Converter={StaticResource VisibleWhen}}"/>
+           <local:CenteredIcon Style="{StaticResource SourceIcon}" Text="{x:Static local:FluentIcons.People}" Visibility="{Binding Staff,Converter={StaticResource VisibleWhen}}"/>
+           <local:CenteredIcon Style="{StaticResource SourceIcon}" Text="{x:Static local:FluentIcons.Vault}" Visibility="{Binding Trust,Converter={StaticResource VisibleWhen}}"/>
+           <local:CenteredIcon Style="{StaticResource SourceIcon}" Text="{x:Static local:FluentIcons.CalendarClock}" Visibility="{Binding Leave,Converter={StaticResource VisibleWhen}}"/>
+          </StackPanel>
+          <StackPanel Margin="10,0" VerticalAlignment="Center">
+           <DockPanel>
+            <ContentPresenter DockPanel.Dock="Right" VerticalAlignment="Center" MaxWidth="154"
+                              Content="{Binding}" ContentTemplate="{StaticResource ServiceBadge}"/>
+            <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" Margin="0,0,5,0" VerticalAlignment="Center" FontSize="{DynamicResource UiFont15}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+           </DockPanel>
+           <TextBlock Text="{Binding Summary}" ToolTip="{Binding Summary}" FontSize="{DynamicResource UiFont13}" TextTrimming="CharacterEllipsis"/>
+          </StackPanel>
+         </DockPanel>
+        </DataTemplate></DataGridTemplateColumn.CellTemplate>
+       </DataGridTemplateColumn>
+      </DataGrid.Columns>
+     </DataGrid>
+    </Grid>
+   </DockPanel>
+  </Border>
+ </Grid>
+</UserControl>

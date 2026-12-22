@@ -59,6 +59,7 @@ public partial class MainWindow
 
     void UpdateTransferTabs(string route)
     {
+        TransferRail.ResetCaptions();
         TransferTabs.Children.Clear();
         TransferHistory.Children.Clear();
         TransferActions.Children.Clear();TransferIcons.Children.Clear();
@@ -67,7 +68,6 @@ public partial class MainWindow
         if(!visible)return;
         foreach(var (name,icon) in new[]{(CurrentTransfers,FluentIcons.DocumentMultiple),(DeferredTransfers,FluentIcons.Clock),(RefundTransfers,FluentIcons.ArrowUndo),(CustomBooks,FluentIcons.Library)}){
             var tab=SectionTab(name,()=>{if(page!=name || subpageBack!=null)ShowPage(name);},icon,route==name);
-            if(route!=name)tab.Background=Brushes.Transparent;
             AddBatchAction(TransferTabs,tab);
         }
     }
@@ -231,10 +231,10 @@ public partial class MainWindow
                 }else group.SelectedIndex=(int)(origin?.Month==month?origin.Value.Group:A.TransferGroup.Rafidain);
             }
         },FluentIcons.Checkmark);
-        var warningActions=new WrapPanel();
+        var warningActions=new StackPanel{Orientation=Orientation.Horizontal};
         warningActions.Children.Add(reviewWarning);
         warningActions.Children.Add(confirmWarning);
-        warningPanel.Children.Add(warningActions);
+        warningPanel.Children.Add(new CommandStrip{Content=warningActions});
         head.Children.Add(warningPanel);
         async void ShowCoverageWarning(object sender,RoutedEventArgs e){
             head.Loaded-=ShowCoverageWarning;
@@ -503,9 +503,9 @@ public partial class MainWindow
                 preview.IsEnabled=rows.Length>0;groupTools.Children.Add(preview);
             }
             if(groupTools.Children.Count>0){
-                var frame=new Border{Child=groupTools,CornerRadius=new CornerRadius(10),Padding=new Thickness(2),
+                var frame=new Border{Child=groupTools,CornerRadius=new CornerRadius(21),Padding=new Thickness(2),
                     BorderThickness=new Thickness(1),VerticalAlignment=VerticalAlignment.Center,SnapsToDevicePixels=true};
-                frame.SetResourceReference(Border.BackgroundProperty,"DeskMonthFill");
+                frame.SetResourceReference(Border.BackgroundProperty,"DeskGlassFill");
                 frame.SetResourceReference(Border.BorderBrushProperty,"DeskTransferTabOutline");
                 TransferIcons.Children.Add(frame);
             }

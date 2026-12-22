@@ -260,6 +260,7 @@ public sealed partial class Store(string root)
         using(var db=Connect(revision)){using var cmd=db.CreateCommand();cmd.CommandText="PRAGMA user_version";if(Convert.ToInt32(cmd.ExecuteScalar())>=2&&File.Exists(Path.Combine(revision,"archive.sha256")))return;}
         Install(Path.Combine(revision,BackupName),null,default,true,revision);
     }
+    public enum PersonSource { All, Payroll, Deductions, Staff, Trust, Leave }
     public record SearchResult(string Name,bool Payroll,bool Deductions,bool Staff,bool Trust,bool Leave=false)
     {
         public string Rank {get;init;}="";
@@ -268,12 +269,15 @@ public sealed partial class Store(string root)
         public string Status {get;init;}="";
         public string StatusDate {get;init;}="";
         public bool HighlightStatus {get;init;}
+        public SalaryDesktop.Core.StaffProfileFacts.ServiceState Service=>SalaryDesktop.Core.StaffProfileFacts.Classify(Status);
+        public bool AlertBadge=>HighlightStatus || Service is SalaryDesktop.Core.StaffProfileFacts.ServiceState.Deceased or SalaryDesktop.Core.StaffProfileFacts.ServiceState.Resigned;
         public long? OutstandingTrust {get;init;}
         public long TrustForReview {get;init;}
         public long TrustPaid {get;init;}
         public int TrustMonths {get;init;}
         public string TrustDetails=>OutstandingTrust.HasValue?$"عدد الأشهر · {TrustMonths}\nالمصروف · {Arabic.Money(TrustPaid)}":"";
         public string MotherLabel=>Mother.Length==0?"":"اسم الأم · "+Mother;
+        public string Summary=>string.Join(" · ",new[]{Rank,Workplace, MotherLabel, TrustText}.Where(s=>s.Length>0));
         public string JobText=>string.Join("\n",new[]{Rank,Workplace}.Where(s=>s.Length>0));
         public string StatusText=>StatusDate.Length==0?Status:Status+"\n"+StatusDate;
         public string TrustText=>OutstandingTrust is not {} amount?"":string.Join(" · ",new[]{
@@ -281,7 +285,7 @@ public sealed partial class Store(string root)
             TrustForReview>0?"قيد المراجعة "+Arabic.Money(TrustForReview):""}.Where(s=>s.Length>0));
         public string Sources=>string.Join(" · ",new[]{Payroll?"الرواتب":null,Deductions?"الاستقطاعات":null,Staff?"الملاك":null,Trust?"أمانات الرواتب":null,Leave?"الإجازات المتراكمة":null}.Where(s=>s!=null));
     }
-    public List<SearchResult> SearchPeople(string query,CancellationToken token=default,string? month=null)
+    public List<SearchResult> SearchPeople(string query,CancellationToken token=default,string? month=null,PersonSource? scope=null,int limit=301)
     {
         var words=Arabic.Key(query).Split(' ',StringSplitOptions.RemoveEmptyEntries).Distinct().OrderByDescending(w=>w.Length).ToArray();
         if(words.Length==0||Active is not {} dir)return [];
@@ -293,8 +297,16 @@ public sealed partial class Store(string root)
         string where=string.Join(" AND ",words.Select((w,i)=>"instr(search,$w"+i+")>0"));
         for(int i=0;i<words.Length;i++)cmd.Parameters.AddWithValue("$w"+i,words[i]);
         cmd.Parameters.AddWithValue("$name",SalaryDesktop.Core.PersonProfiles.Key(query));
-        // نحسب مفتاح الهوية بعد تجميع القيود المتكررة، ويمنع OFFSET دمج هذه المرحلة في الاستعلام الخارجي.
-        cmd.CommandText=$"""
+        // قبل حد النتائج نختبر وجود الملف في المصدر حتى عند مطابقة حقل من مصدر آخر مثل اسم الأم.
+        string InSource(PersonSource source)=>source switch{
+            PersonSource.All=>"1",
+            PersonSource.Deductions=>"EXISTS(SELECT 1 FROM deductions d WHERE person_key(d.person)=person_key(p.name) AND profile_key(d.person)=p.identity)",
+            _=>"EXISTS(SELECT 1 FROM profile_rows r WHERE r.person=p.identity AND r.kind='"+(source switch{
+                PersonSource.Payroll=>"pay",PersonSource.Staff=>"staff",PersonSource.Trust=>"trust",
+                PersonSource.Leave=>"leave",_=>throw new ArgumentOutOfRangeException(nameof(scope))})+"')"
+        };
+        cmd.Parameters.AddWithValue("$limit",Math.Clamp(limit,1,301));
+        cmd.CommandText=scope==null?$"""
             WITH matches(person,kind) AS (
                 SELECT DISTINCT person,kind FROM people WHERE {where}
                 UNION ALL
@@ -306,7 +318,24 @@ public sealed partial class Store(string root)
             FROM keyed WHERE identity<>''
             GROUP BY identity
             ORDER BY (identity=$name) DESC,(instr(identity,$name)>0) DESC,
-                     min(person) COLLATE ARABIC,min(person) LIMIT 301
+                     min(person) COLLATE ARABIC,min(person) LIMIT $limit
+            """:$"""
+            WITH matches(person) AS (
+                SELECT person FROM people WHERE {where}
+                UNION
+                SELECT person FROM deductions WHERE {where}
+            ), keyed AS (
+                SELECT person,profile_key(person) AS identity FROM matches LIMIT -1 OFFSET 0
+            ), persons AS (
+                SELECT min(person) AS name,identity FROM keyed WHERE identity<>'' GROUP BY identity
+            ), limited AS (
+                SELECT name,identity FROM persons p WHERE {InSource(scope.Value)}
+                ORDER BY (identity=$name) DESC,(instr(identity,$name)=1) DESC,(instr(identity,$name)>0) DESC,
+                         name COLLATE ARABIC,name LIMIT $limit OFFSET 0
+            )
+            SELECT name,{InSource(PersonSource.Payroll)},{InSource(PersonSource.Deductions)},
+                   {InSource(PersonSource.Staff)},{InSource(PersonSource.Trust)},{InSource(PersonSource.Leave)}
+            FROM limited p
             """;
         var hits=new List<SearchResult>();
         using(var rows=cmd.ExecuteReader())while(rows.Read())hits.Add(new(rows.GetString(0),rows.GetBoolean(1),rows.GetBoolean(2),rows.GetBoolean(3),rows.GetBoolean(4),rows.GetBoolean(5)));

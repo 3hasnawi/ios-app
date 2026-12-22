@@ -154,7 +154,7 @@ public partial class MainWindow
         });
         System.Windows.Automation.AutomationProperties.SetName(files,"الملفات المعتمدة");files.Content=Text("الملفات المعتمدة",14,true);
         files.IsEnabled=record.Files.Length>0;
-        var actions=Bar(preview,files,ButtonFor("كل البنود",()=>ShowRows(false)),ButtonFor("حسابات الدفعة",()=>DeskMessage.Show(this,
+        var actions=CommandRow(preview,files,ButtonFor("كل البنود",()=>ShowRows(false)),ButtonFor("حسابات الدفعة",()=>DeskMessage.Show(this,
             string.Join("\n",new[]{record.Payer+" · "+record.PayerAccount}.Concat(record.Entries.Select(e=>(e.Beneficiary??e.Title)+" · "+e.Account?.Branch+" · "+e.Account?.Iban+" · "+Arabic.Money(e.Amount)))),"حسابات الدفعة")));
         top.Children.Add(actions);
         if(record.CancelledAt==null && documents.Length==0)

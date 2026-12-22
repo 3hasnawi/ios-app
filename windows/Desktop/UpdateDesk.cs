@@ -100,7 +100,7 @@ public partial class MainWindow
         var dock=new DockPanel{Margin=new Thickness(14)};
         var header=Text("إصدار ويندوز "+WindowsRelease.DisplayVersion(release.Version)+"　·　"+(release.Bytes/1048576d).ToString("N1")+" ميغابايت",18,true);
         DockPanel.SetDock(header,Dock.Top);dock.Children.Add(header);
-        var actions=Column(status,Bar(action,back));DockPanel.SetDock(actions,Dock.Bottom);dock.Children.Add(actions);
+        var actions=Column(status,CommandRow(action,back));DockPanel.SetDock(actions,Dock.Bottom);dock.Children.Add(actions);
         dock.Children.Add(new ScrollViewer{Content=notes,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Margin=new Thickness(2,12,2,12)});dialog.Content=dock;
         action.Click+=async (_,_)=>{
             if(downloading){updateDownload?.Cancel();dialog.Close();return;}

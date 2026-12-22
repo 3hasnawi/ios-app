@@ -20,7 +20,7 @@ internal sealed class ReportWindow : Window
         loading.Visibility=Visibility.Collapsed;
         status.Text=message;status.Visibility=Visibility.Visible;
     }
-    readonly WrapPanel actions=new(){Margin=new Thickness(8),Visibility=Visibility.Collapsed};
+    readonly StackPanel actions=new(){Orientation=Orientation.Horizontal,Margin=new Thickness(8),Visibility=Visibility.Collapsed};
     readonly string folder=Path.Combine(Path.GetTempPath(),"AnbarPayroll",Guid.NewGuid().ToString("N"));
     readonly string fileName;
     readonly Button? exportAction;
@@ -161,9 +161,9 @@ internal sealed class ReportWindow : Window
         var name=A.ReportSheet.FileName(documentName);
         fileName="كشف - "+(name.Length>90?name[..90]:name);
         var layout=new DockPanel();
-        var toolbar=new Border{Child=actions,Padding=new Thickness(4,1,4,1)};
+        var toolbar=new Border{Child=new CommandStrip{Content=actions},Padding=new Thickness(4,1,4,1)};
         toolbar.SetBinding(VisibilityProperty,new System.Windows.Data.Binding("Visibility"){Source=actions});
-        toolbar.SetResourceReference(Border.BackgroundProperty,"DeskCaptionFill");
+
         var divider=new SectionDivider();
         divider.SetBinding(VisibilityProperty,new System.Windows.Data.Binding("Visibility"){Source=actions});
         DockPanel.SetDock(toolbar,Dock.Top);layout.Children.Add(toolbar);layout.Children.Add(divider);

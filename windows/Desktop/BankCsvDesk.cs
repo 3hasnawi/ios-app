@@ -171,7 +171,7 @@ public partial class MainWindow
             var tabs=new UniformGrid{Rows=1,Columns=2};
             AddBatchAction(tabs,SectionTab("دفعة جديدة",()=>Select(false),FluentIcons.Add,!savedSection));
             AddBatchAction(tabs,SectionTab("دفعات محفوظة",()=>Select(true),FluentIcons.FolderOpen,savedSection));
-            toolbar.Children.Add(tabs);
+            toolbar.Children.Add(SegmentGroup(tabs));
             if(savedSection){
                 batches.IsEnabled=library.Batches.Count>0;
                 toolbar.Children.Add(batches);
@@ -206,7 +206,7 @@ public partial class MainWindow
             FieldCopy.AddCellAction(batchMenu,current?.Name,batches);
             if(batchMenu.Items.Count==0)e.Handled=true;
         };
-        var strip=new ScrollViewer{Content=toolbar,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Disabled};
+        var strip=new CommandStrip{Content=toolbar};
         DockPanel.SetDock(strip,Dock.Top);panel.Children.Add(strip);
         DockPanel.SetDock(fields,Dock.Top);panel.Children.Add(fields);
         panel.Children.Add(new SectionDivider());

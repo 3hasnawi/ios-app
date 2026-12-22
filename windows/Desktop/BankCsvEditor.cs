@@ -90,7 +90,7 @@ public partial class MainWindow
         }
         GridEnter.OnSelectedRow<CsvEditRow>(table, _ => Accept());
         var body = new DockPanel { Margin = new Thickness(12) };
-        var actions = Column(feedback, Bar(ButtonFor(canSave ? "حفظ" : "تطبيق على الدفعة", Accept, FluentIcons.Save, true, acceptOnEnter:true),
+        var actions = Column(feedback, CommandRow(ButtonFor(canSave ? "حفظ" : "تطبيق على الدفعة", Accept, FluentIcons.Save, true, acceptOnEnter:true),
             ButtonFor("إلغاء", () => window.DialogResult = false)));
         DockPanel.SetDock(actions, Dock.Bottom);
         body.Children.Add(actions);

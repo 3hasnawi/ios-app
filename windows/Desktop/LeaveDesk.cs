@@ -58,7 +58,7 @@ public partial class MainWindow
             },FluentIcons.Add,true);
             search.TextChanged+=(_,_)=>Draw();
             var panel=new DockPanel();
-            var head=Column(Bar(add,import),FilterBar(("بحث باسم المنتسب",search,1)));
+            var head=Column(CommandRow(add,import),FilterBar(("بحث باسم المنتسب",search,1)));
             DockPanel.SetDock(head,Dock.Top);panel.Children.Add(head);
             panel.Children.Add(new SectionDivider());
             DockPanel.SetDock(count,Dock.Bottom);panel.Children.Add(count);

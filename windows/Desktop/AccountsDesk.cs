@@ -65,7 +65,7 @@ public partial class MainWindow
                 for(var hit=args.OriginalSource as DependencyObject;hit!=null&&hit!=table;hit=ElementTree.Parent(hit))
                     if(hit is DataGridRow {Item:A.ExecutionAccount row}){Edit(row);break;}
             };
-            var toolbar=HomeHeading(DirectoryTitle,Bar(add,edit,exportButton));
+            var toolbar=HomeHeading(DirectoryTitle,CommandRow(add,edit,exportButton));
             var head=Column(toolbar,FilterBar(("ابحث عن جهة أو مصرف أو رقم حساب",searchBox,1)),count);DockPanel.SetDock(head,Dock.Top);host.Children.Add(head);host.Children.Add(new SectionDivider());host.Children.Add(table);
             Filter();
             if(selected!=null&&visible.Contains(selected)){table.SelectedItem=selected;table.ScrollIntoView(selected);}
@@ -109,9 +109,9 @@ public partial class MainWindow
             finally{saving=false;if(dialog.IsVisible)dialog.IsEnabled=true;}
         },FluentIcons.Save,true, acceptOnEnter:true);
         dialog.Closing+=(_,args)=>{if(saving)args.Cancel=true;};
-        dialog.Content=new ScrollViewer{VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Content=Box(Column(
+        dialog.Content=new ScrollViewer{VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Content=DialogBody(Column(
             Labeled("الجهة المستفيدة",entity,320),Labeled("IBAN",iban,320),hint,Labeled("المصرف والفرع",branch,320),
-            Labeled("SWIFT",swift,320),Labeled("الحساب المحلي",local,320),feedback,Bar(save,ButtonFor("إلغاء",dialog.Close))))};
+            Labeled("SWIFT",swift,320),Labeled("الحساب المحلي",local,320),feedback,CommandRow(save,ButtonFor("إلغاء",dialog.Close))))};
         dialog.ShowDialog();
         return result;
     }

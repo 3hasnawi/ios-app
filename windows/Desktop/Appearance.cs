@@ -146,11 +146,13 @@ public partial class MainWindow
             field.Margin=new Thickness(2,0,2,0);fields.Children.Add(field);
         }
         fields.SizeChanged+=(_,_)=>{
-            fields.Columns=dialog==null && fields.ActualWidth>=520 || fields.ActualWidth>=780?4:2;
+            // Leave room for the full family name, the arrow and both field insets.
+            double fieldWidth=204*(1+appearance.Level*.05);
+            fields.Columns=fields.ActualWidth>=4*fieldWidth?4:fields.ActualWidth>=2*fieldWidth?2:1;
         };
         var example=new Border{Child=sample,Padding=new Thickness(8,3,8,3),Margin=new Thickness(2,6,2,0),CornerRadius=new CornerRadius(4)};
         example.SetResourceReference(Border.BackgroundProperty,"SystemFillColorSuccessBackgroundBrush");
-        if(sfAvailable)return SettingsCard("المظهر والأرقام",FluentIcons.Color,fields,example);
+        if(sfAvailable)return SettingsCard(dialog!=null,"المظهر والأرقام",FluentIcons.Color,fields,example);
         var install=ButtonFor("خطوط ويندوز",()=>{
             try{
                 using var process=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:fonts"){UseShellExecute=true});
@@ -161,6 +163,6 @@ public partial class MainWindow
         DockPanel.SetDock(install,Dock.Left);
         footer.Children.Add(install);
         footer.Children.Add(example);
-        return SettingsCard("المظهر والأرقام",FluentIcons.Color,fields,footer);
+        return SettingsCard(dialog!=null,"المظهر والأرقام",FluentIcons.Color,fields,footer);
     }
 }

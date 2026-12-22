@@ -80,7 +80,7 @@ public partial class MainWindow
                 end.SelectedIndex=labels.Length-1;
             };
             start.SelectionChanged+=(_,_)=>Draw();end.SelectionChanged+=(_,_)=>Draw();
-            var dock=new DockPanel();var top=Column(Bar(preview,import),FilterBar(("السنة",year,1),("من شهر",start,1),("إلى شهر",end,1)));
+            var dock=new DockPanel();var top=Column(CommandRow(preview,import),FilterBar(("السنة",year,1),("من شهر",start,1),("إلى شهر",end,1)));
             foreach(var r in latest.Where(r=>r.CancelledAt!=null && r.Tax!=null))top.Children.Add(Text(r.Month+" · بانتظار إعادة الاعتماد"));
             if(monthStatus.Length>0)top.Children.Add(Text(monthStatus,14));
             DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);DockPanel.SetDock(info,Dock.Bottom);dock.Children.Add(info);

@@ -101,8 +101,8 @@ public partial class MainWindow
         }
         if(cloudFailed){
             string action=cloudUpload?"backup-upload":"history";
-            syncPanel.Children.Add(ButtonFor("إعادة المحاولة",()=>_=WorkspaceRun(action),FluentIcons.ArrowSync));
-            syncPanel.Children.Add(ButtonFor("إعادة ربط الحساب",()=>_=WorkspaceRun(action,reconnect:true),FluentIcons.Person));
+            syncPanel.Children.Add(CommandRow(ButtonFor("إعادة المحاولة",()=>_=WorkspaceRun(action),FluentIcons.ArrowSync),
+                ButtonFor("إعادة ربط الحساب",()=>_=WorkspaceRun(action,reconnect:true),FluentIcons.Person)));
         }
     }
     void SetSyncStatus(string message)

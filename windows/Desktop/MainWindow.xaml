@@ -26,7 +26,7 @@
       <Setter.Value>
         <ControlTemplate TargetType="Button">
           <Grid Background="Transparent">
-            <Border x:Name="Tint" Margin="2" CornerRadius="7" Background="{TemplateBinding Foreground}" Opacity="0"/>
+            <Border x:Name="Tint" Margin="2" CornerRadius="18" Background="{TemplateBinding Foreground}" Opacity="0"/>
             <local:CenteredIcon Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}"
                        FontFamily="{TemplateBinding FontFamily}" FontSize="{TemplateBinding FontSize}" FlowDirection="LeftToRight" HorizontalAlignment="Center" VerticalAlignment="Center"/>
           </Grid>
@@ -45,7 +45,7 @@
     <Setter Property="Foreground" Value="{DynamicResource DeskRailText}"/>
     <Setter Property="BorderBrush" Value="Transparent"/>
     <Setter Property="Margin" Value="0,0,0,3"/>
-    <Setter Property="MinHeight" Value="43"/>
+    <Setter Property="MinHeight" Value="48"/>
     <Setter Property="Cursor" Value="Hand"/>
     <Setter Property="FontFamily" Value="{Binding Family, Source={x:Static local:InterfaceTypography.Current}, Mode=OneWay}"/>
     <Setter Property="FontSize" Value="{DynamicResource UiFont16}"/>
@@ -53,12 +53,12 @@
       <Setter.Value>
         <ControlTemplate TargetType="Button">
           <Grid>
-            <Border Background="{TemplateBinding Background}" CornerRadius="10"/>
-            <Border x:Name="Hover" Background="{TemplateBinding Foreground}" Opacity="0" CornerRadius="10"/>
+            <Border x:Name="RailSurface" Background="{TemplateBinding Background}" CornerRadius="16" BorderThickness="1"/>
+            <Border x:Name="Hover" Background="{TemplateBinding Foreground}" Opacity="0" CornerRadius="16"/>
             <Grid>
               <Grid.ColumnDefinitions><ColumnDefinition Width="46"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
               <Border Background="{TemplateBinding BorderBrush}" Width="3" HorizontalAlignment="Left" Height="20" CornerRadius="1.5"/>
-              <Border x:Name="IconSlot" Width="32" Height="32" VerticalAlignment="Center" HorizontalAlignment="Center">
+              <Border x:Name="IconSlot" CornerRadius="9" BorderThickness="1" BorderBrush="{DynamicResource DeskBrandLine}" Background="{DynamicResource DeskRailIcon}" Width="32" Height="32" VerticalAlignment="Center" HorizontalAlignment="Center">
                 <local:CenteredIcon x:Name="NavigationGlyph" Text="{Binding Icon}" FontWeight="Normal" FlowDirection="LeftToRight" FontFamily="{StaticResource FluentRegular}"
                            FontSize="21" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
               </Border>
@@ -70,6 +70,8 @@
           </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="AutomationProperties.ItemStatus" Value="القسم الحالي">
+              <Setter TargetName="RailSurface" Property="BorderBrush" Value="{DynamicResource DeskRailEdge}"/>
+              <Setter TargetName="IconSlot" Property="Background" Value="{DynamicResource DeskRailIconActive}"/>
               <Setter TargetName="NavigationGlyph" Property="FontFamily" Value="{StaticResource FluentFilled}"/>
               <Setter TargetName="NavigationGlyph" Property="Text" Value="{Binding Filled}"/>
               <Setter TargetName="NavigationGlyph" Property="Foreground" Value="{DynamicResource DeskBrandHighlight}"/>
@@ -120,7 +122,20 @@
       </Grid>
     </Grid>
     <Border Grid.Row="0" Height="1" VerticalAlignment="Bottom" Margin="6,0,6,6" Background="{DynamicResource DeskBrandLine}"/>
-    <ScrollViewer x:Name="NavScroller" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch"><StackPanel x:Name="Nav"/></ScrollViewer>
+    <DockPanel Grid.Row="1">
+    <Button x:Name="FindPerson" DockPanel.Dock="Top" Margin="0,0,0,10" Height="36" MinHeight="0" Padding="0"
+            Click="FindPersonClick" AutomationProperties.Name="بحث عن منتسب" AutomationProperties.AcceleratorKey="Ctrl+F"
+            ToolTip="البحث الشامل (Ctrl+F)" Background="{DynamicResource DeskRailSelected}"
+            BorderBrush="{DynamicResource DeskRailEdge}" Foreground="{DynamicResource DeskRailText}" HorizontalContentAlignment="Stretch">
+      <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="44"/><ColumnDefinition/></Grid.ColumnDefinitions>
+        <local:CenteredIcon Text="{x:Static local:FluentIcons.Search}" FontSize="18" FlowDirection="LeftToRight"/>
+        <TextBlock Grid.Column="1" Text="بحث عن منتسب" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                   FontWeight="SemiBold" FontSize="{DynamicResource UiFont14}"/>
+      </Grid>
+    </Button>
+    <ScrollViewer x:Name="NavScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch"><StackPanel x:Name="Nav"/></ScrollViewer>
+    </DockPanel>
     <StackPanel x:Name="SyncTransferIndicator" Grid.Row="2" Width="46" Visibility="Collapsed"
                 HorizontalAlignment="{Binding HorizontalAlignment, ElementName=SettingsShortcut}" AutomationProperties.Name="تقدم العمليات">
       <Grid x:Name="ActivityDial" Width="34" Height="34" FlowDirection="LeftToRight">
@@ -146,8 +161,6 @@
         Click="BackClick" IsEnabled="False" ToolTip="الرجوع (Backspace أو Esc)" AutomationProperties.Name="الرجوع"/>
 <Grid Grid.Column="1" ClipToBounds="True">
   <TextBlock x:Name="PageTitle" Style="{StaticResource SectionTitleStyle}" IsVisibleChanged="SectionTitleVisibilityChanged"/>
-  <TextBlock Text="البحث الشامل" Style="{StaticResource SectionTitleStyle}" Visibility="{Binding Visibility, ElementName=SearchLayer}"
-             IsVisibleChanged="SectionTitleVisibilityChanged"/>
 </Grid>
 <StackPanel x:Name="PeriodTools" Grid.Column="2" HorizontalAlignment="Right" Orientation="Horizontal" VerticalAlignment="Center"><Grid Width="188">
   <ComboBox x:Name="ContractYearHeader" Style="{StaticResource HeaderMonthPicker}" Visibility="Collapsed" ToolTip="سنة ضمان العقود" AutomationProperties.Name="سنة ضمان العقود"/>
@@ -158,26 +171,29 @@
 </Grid></StackPanel></Grid></Border>
 <DockPanel Grid.Row="1">
   <Button x:Name="UpdateNotice" DockPanel.Dock="Top" Visibility="Collapsed" Click="OpenUpdate" HorizontalContentAlignment="Center" Margin="8,4" Background="{DynamicResource SystemFillColorSuccessBackgroundBrush}"/>
-  <local:TransferToolbarPanel x:Name="TransferRail" DockPanel.Dock="Top" Margin="10,6,10,0" Visibility="Collapsed">
-    <WrapPanel x:Name="TransferNavigation">
-      <Border CornerRadius="10" BorderThickness="1" Padding="2"
-              Background="{DynamicResource DeskMonthFill}" BorderBrush="{DynamicResource DeskTransferTabOutline}">
-        <WrapPanel x:Name="TransferTabs" AutomationProperties.Name="تبويبات قسم تحويلات مالية"/>
+  <local:CommandStrip x:Name="TransferRail" DockPanel.Dock="Top" Margin="10,6,10,0" Visibility="Collapsed">
+    <local:TransferToolbarPanel>
+    <StackPanel Orientation="Horizontal" x:Name="TransferNavigation">
+      <Border Style="{StaticResource GlassSegments}">
+        <StackPanel Orientation="Horizontal" x:Name="TransferTabs" AutomationProperties.Name="تبويبات قسم تحويلات مالية"/>
       </Border>
-      <WrapPanel x:Name="TransferHistory" VerticalAlignment="Center"/>
-    </WrapPanel>
+      <StackPanel Orientation="Horizontal" x:Name="TransferHistory" VerticalAlignment="Center"/>
+    </StackPanel>
     <DockPanel>
       <StackPanel x:Name="TransferIcons" DockPanel.Dock="Right" Orientation="Horizontal"/>
-      <WrapPanel x:Name="TransferActions" AutomationProperties.Name="أوامر قسم تحويلات مالية"/>
+      <StackPanel Orientation="Horizontal" x:Name="TransferActions" AutomationProperties.Name="أوامر قسم تحويلات مالية"/>
     </DockPanel>
-  </local:TransferToolbarPanel>
+    </local:TransferToolbarPanel>
+  </local:CommandStrip>
   <Grid>
   <ScrollViewer x:Name="BodyViewport" Margin="26,22,26,10" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
     <Grid x:Name="CanvasArea" Width="{Binding ViewportWidth, ElementName=BodyViewport}" Height="{Binding ViewportHeight, ElementName=BodyViewport}" MinWidth="628" MinHeight="400"/>
   </ScrollViewer>
-  <Grid x:Name="SearchLayer" Visibility="Collapsed" Margin="{Binding Margin, ElementName=BodyViewport}"/>
   </Grid>
 </DockPanel>
 <Border x:Name="StatusBand" Grid.Row="2" Background="{DynamicResource DeskPaper}" Padding="25,6">
   <local:DisplayText x:Name="Status" Foreground="{DynamicResource DeskDim}" FontSize="{DynamicResource UiFont12}" TextWrapping="Wrap"/></Border></Grid>
+<Grid x:Name="SearchLayer" Grid.Row="1" Grid.ColumnSpan="2" Visibility="Collapsed"
+      Background="{DynamicResource DeskBackdrop}" MouseLeftButtonDown="SearchBackdrop"
+      KeyboardNavigation.TabNavigation="Cycle"/>
 </Grid></Window>

@@ -153,7 +153,7 @@ public partial class MainWindow
         previous.IsEnabled=next.IsEnabled=false;
         previous.Visibility=next.Visibility=Visibility.Collapsed;
         footer=Text("",12);
-        var pager=new WrapPanel{VerticalAlignment=VerticalAlignment.Center};
+        var pager=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
         pager.Children.Add(footer);pager.Children.Add(previous);pager.Children.Add(next);
         var metrics=new WrapPanel{VerticalAlignment=VerticalAlignment.Center};
         TextBlock Metric(string label,string icon){

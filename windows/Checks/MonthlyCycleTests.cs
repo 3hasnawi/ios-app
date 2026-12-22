@@ -38,6 +38,8 @@ static class MonthlyCycleTests
         store.ChangeFunding(source,month,false);
         check(Store.FundingHistory(store.Snapshot(),month).Single().Snapshot.BankTotal==claim.BankTotal,"funding approval records the reviewed bank total");
         foreach(var (status,dateKey,red) in new[]{("محال إلى التقاعد","تاريخ الاحالة على التقاعد",true),
+                ("طرد","تاريخ الطرد",true),("مطرود من الخدمة","تاريخ الطرد",true),("تم طرده","تاريخ طرده",true),
+                ("المتقاعد","تاريخ التقاعد",true),("الهارب","تاريخ الهروب",true),
                 ("هارب","تاريخ الهروب",true),("متوفى","تاريخ الوفاة",false),("مستقيل","تاريخ قبول الاستقالة",false)}){
             var row=new Dictionary<string,string>{{"الاسم الكامل",name},{"الحالة الوظيفية",status},{"اسم الام","والدة تجريبية"},
                 {"القسم","القسم التجريبي"},{"اسم الزوجة/ الزوج","زوجة تجريبية"},{dateKey,"2026/03/12"},
@@ -49,6 +51,10 @@ static class MonthlyCycleTests
             facts=A.StaffProfileFacts.Read(StaffInput.Member(row));
             check(facts.Date=="" && facts.Spouse=="","no unrelated update date or missing spouse in "+status);
         }
+        check(A.StaffProfileFacts.Classify("مُـطرود")==A.StaffProfileFacts.ServiceState.Dismissed &&
+            A.StaffProfileFacts.Classify("إلغاء أمر الطرد")==A.StaffProfileFacts.ServiceState.Other &&
+            A.StaffProfileFacts.Classify("غير متقاعد")==A.StaffProfileFacts.ServiceState.Other &&
+            A.StaffProfileFacts.Classify("مستمر بالخدمة")==A.StaffProfileFacts.ServiceState.Current,"roster state normalization and no inferred dismissal");
         var staff=StaffInput.Member(new Dictionary<string,string>{{"الاسم الكامل",name},{"الرقم الاحصائي","900123"},{"اسم الام","والدة تجريبية"},{"الرتبة","عقود"}});
         store.ImportStaff([staff],"test.accdb",store.Active);
         check(store.SearchPeople("900123").Any(p=>p.Name==name)&&A.StaffRecords.Read(store.Snapshot()).Single().Name==name,"staff fields indexed and readable from archive");
@@ -74,6 +80,10 @@ static class MonthlyCycleTests
         check(hits[0].Name==name&&hits.Where(h=>h.Name==name).ToArray() is [{Payroll:true,Staff:true,Deductions:true,Trust:true}],"single result across four sources and multiple periods");
         check(store.SearchPeople("والدة تجريبية") is [{Staff:true,Trust:false,OutstandingTrust:101,TrustForReview:0,TrustPaid:100,TrustMonths:2} mother]
             &&mother.Name==name&&mother.Mother==staff.Mother&&mother.Rank==staff.Rank,"mother search shows the employee and unpaid trust independently of matched sources");
+        foreach(var scope in new[]{Store.PersonSource.Payroll,Store.PersonSource.Deductions,Store.PersonSource.Staff,Store.PersonSource.Trust})
+            check(store.SearchPeople("والدة تجريبية",scope:scope,limit:1) is [{Payroll:true,Deductions:true,Staff:true,Trust:true} found] && found.Name==name,
+                "profile source before result limit: "+scope);
+        check(store.SearchPeople("والدة تجريبية",scope:Store.PersonSource.Leave).Count==0,"exclude missing leave records");
         var details=store.EmployeeDetails(name);
         check(details.Staff.Single().Stat=="900123"&&details.Months.Length==3&&details.Trust.Entries.Sum(e=>e.Amount)==201&&details.Deductions.All(e=>e.Name==name),
             "profile links the salary, roster, deductions and imported trusts of one employee");

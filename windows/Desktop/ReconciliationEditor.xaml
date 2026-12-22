@@ -1,7 +1,7 @@
 <local:ActionWindow x:Class="AnbarPayroll.Desktop.ReconciliationEditor" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:local="clr-namespace:AnbarPayroll.Desktop" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="بيانات المطابقة" Width="560" Height="720" MinHeight="460" MinWidth="480" WindowStartupLocation="CenterOwner" FlowDirection="RightToLeft" FontFamily="{Binding Family, Source={x:Static local:InterfaceTypography.Current}, Mode=OneWay}" FontSize="{DynamicResource UiFont14}"
         Foreground="{DynamicResource DeskInk}" UseLayoutRounding="True" TextOptions.TextFormattingMode="Ideal" ShowInTaskbar="False">
-  <DockPanel Margin="22">
+  <DockPanel Margin="20,8,20,16">
     <Grid DockPanel.Dock="Top" Margin="0,0,0,14">
       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
       <Border Width="44" Height="44"><local:CenteredIcon x:Name="HeadIcon" FontFamily="{StaticResource FluentRegular}" Text="{x:Static local:FluentIcons.CalendarLtr}" FontSize="24" VerticalAlignment="Center" Foreground="{DynamicResource DeskInk}" HorizontalAlignment="Center"/></Border>
@@ -16,7 +16,7 @@
         <StackPanel Orientation="Horizontal"><local:CenteredIcon FontFamily="{StaticResource FluentRegular}" Text="{x:Static local:FluentIcons.Save}" FontSize="13" Foreground="{DynamicResource DeskPrimaryText}" Margin="0,0,8,0"/><TextBlock Text="حفظ"/></StackPanel>
       </Button>
     </DockPanel>
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,12,0">
       <StackPanel>
         <TextBlock x:Name="FirstLabel" FontWeight="SemiBold" Margin="0,0,0,4"/><TextBox x:Name="First" Height="36" VerticalContentAlignment="Center"/>
         <TextBlock x:Name="DateLabel" FontWeight="SemiBold" Margin="0,12,0,4"/><DatePicker x:Name="Date" Height="36" VerticalContentAlignment="Center"/>

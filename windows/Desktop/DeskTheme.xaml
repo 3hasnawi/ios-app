@@ -25,7 +25,7 @@
           <TextBlock.Style><Style TargetType="TextBlock">
             <Setter Property="Foreground" Value="{DynamicResource DeskDim}"/>
             <Style.Triggers><DataTrigger Binding="{Binding Confirmed}" Value="True">
-              <Setter Property="Foreground" Value="{DynamicResource SystemFillColorSuccessBrush}"/>
+              <Setter Property="Foreground" Value="{DynamicResource DeskCurrentInk}"/>
               <Setter Property="FontWeight" Value="SemiBold"/>
             </DataTrigger></Style.Triggers>
           </Style></TextBlock.Style>
@@ -61,6 +61,20 @@
                 ResizeBorderThickness="8"/>
   <WindowChrome x:Key="DeskFixedChrome" CaptionHeight="46" GlassFrameThickness="0"
                 CornerRadius="{StaticResource DeskWindowRadius}" UseAeroCaptionButtons="False" ResizeBorderThickness="0"/>
+  <Style x:Key="DialogHeading" TargetType="TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
+    <Setter Property="FontSize" Value="{DynamicResource UiFont14}"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="TextAlignment" Value="Center"/>
+    <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+    <Setter Property="FlowDirection" Value="RightToLeft"/>
+  </Style>
+  <Style x:Key="DialogSurface" TargetType="local:FlyoutSurface">
+    <Setter Property="CornerRadius" Value="{StaticResource DeskWindowRadius}"/>
+    <Setter Property="Background" Value="{DynamicResource DeskReviewSurface}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource DeskFlyoutRim}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+  </Style>
   <Style TargetType="Window" BasedOn="{StaticResource DeskBaseWindow}">
     <Setter Property="Background" Value="{DynamicResource DeskReviewSurface}"/>
     <Setter Property="WindowChrome.WindowChrome" Value="{StaticResource DeskResizableChrome}"/>
@@ -68,18 +82,27 @@
     <Setter Property="Template"><Setter.Value>
       <ControlTemplate TargetType="Window">
         <AdornerDecorator>
-          <DockPanel Background="{TemplateBinding Background}">
-            <Border DockPanel.Dock="Top" Style="{StaticResource DeskCaptionSurface}">
-              <DockPanel FlowDirection="LeftToRight">
-                <local:CaptionControls x:Name="DialogCaption" DockPanel.Dock="Left"/>
-                <TextBlock Text="{TemplateBinding Title}" FlowDirection="RightToLeft" TextAlignment="Right"
-                           FontSize="{DynamicResource UiFont16}" FontWeight="SemiBold" Margin="8,0,18,0"
-                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-              </DockPanel>
-            </Border>
-            <ContentPresenter/>
-          </DockPanel>
+          <local:FlyoutSurface x:Name="DialogEdge" Style="{StaticResource DialogSurface}">
+            <DockPanel>
+              <Grid DockPanel.Dock="Top" FlowDirection="LeftToRight" Height="46">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="Auto"/><ColumnDefinition Width="2*"/>
+                  <ColumnDefinition Width="*" MaxWidth="{Binding ActualWidth, ElementName=DialogCaption}"/>
+                </Grid.ColumnDefinitions>
+                <local:CaptionControls x:Name="DialogCaption"/>
+                <TextBlock Grid.Column="1" Style="{StaticResource DialogHeading}" Text="{TemplateBinding Title}"
+                           VerticalAlignment="Center" Margin="6,0"/>
+              </Grid>
+              <ContentPresenter/>
+            </DockPanel>
+          </local:FlyoutSurface>
         </AdornerDecorator>
+        <ControlTemplate.Triggers>
+          <Trigger Property="WindowState" Value="Maximized">
+            <Setter TargetName="DialogEdge" Property="CornerRadius" Value="0"/>
+            <Setter TargetName="DialogEdge" Property="BorderThickness" Value="0"/>
+          </Trigger>
+        </ControlTemplate.Triggers>
       </ControlTemplate>
     </Setter.Value></Setter>
     <Style.Triggers>
@@ -89,35 +112,33 @@
   </Style>
   <ControlTemplate x:Key="DeskFlyoutTemplate" TargetType="{x:Type local:ActionWindow}">
     <AdornerDecorator>
-      <local:FlyoutSurface x:Name="FlyoutEdge" CornerRadius="{StaticResource DeskWindowRadius}"
-                           Background="{DynamicResource DeskReviewSurface}" BorderBrush="{DynamicResource DeskFlyoutRim}" BorderThickness="1">
+      <local:FlyoutSurface x:Name="FlyoutEdge" Style="{StaticResource DialogSurface}">
         <DockPanel>
-          <Border x:Name="CaptionBand" DockPanel.Dock="Top" Background="{DynamicResource DeskCaptionFill}"
-                  BorderBrush="{DynamicResource DeskLine}" BorderThickness="0,0,0,1">
-            <TextBlock x:Name="FlyoutCaption" Text="{TemplateBinding Title}" Height="32" Padding="14,3,14,0"
-                       Foreground="{DynamicResource DeskInk}" FontSize="{DynamicResource UiFont14}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-          </Border>
+          <TextBlock x:Name="FlyoutCaption" DockPanel.Dock="Top" Style="{StaticResource DialogHeading}"
+                     Text="{TemplateBinding Title}" Padding="16,9,16,3" MinHeight="32"/>
           <ContentPresenter/>
         </DockPanel>
       </local:FlyoutSurface>
     </AdornerDecorator>
     <ControlTemplate.Triggers>
       <Trigger Property="ShowFlyoutCaption" Value="False">
-        <Setter TargetName="CaptionBand" Property="Visibility" Value="Collapsed"/>
+        <Setter TargetName="FlyoutCaption" Property="Visibility" Value="Collapsed"/>
       </Trigger>
       <Trigger Property="WindowState" Value="Maximized"><Setter TargetName="FlyoutEdge" Property="CornerRadius" Value="0"/></Trigger>
     </ControlTemplate.Triggers>
   </ControlTemplate>
-  <CornerRadius x:Key="GlassButtonRadius">10</CornerRadius>
-  <LinearGradientBrush x:Key="GlassSheen" StartPoint="0,0" EndPoint="1,1">
-    <GradientStop Color="#0BFFFFFF" Offset="0"/>
-    <GradientStop Color="#00FFFFFF" Offset=".55"/>
-    <GradientStop Color="#0681DCD1" Offset="1"/>
-  </LinearGradientBrush>
+  <CornerRadius x:Key="GlassButtonRadius">18</CornerRadius>
+  <Style x:Key="GlassSegments" TargetType="Border">
+    <Setter Property="CornerRadius" Value="21"/>
+    <Setter Property="Padding" Value="2"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Background" Value="{DynamicResource DeskGlassFill}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource DeskGlassEdge}"/>
+  </Style>
   <Style x:Key="DeskKeyboardFocus" TargetType="Control">
     <Setter Property="Template"><Setter.Value>
       <ControlTemplate TargetType="Control">
-        <Border Margin="2" CornerRadius="7" BorderThickness="2" IsHitTestVisible="False"
+        <Border Margin="2" CornerRadius="14" BorderThickness="2" IsHitTestVisible="False"
                 BorderBrush="{Binding AdornedElement.Foreground, RelativeSource={RelativeSource AncestorType=Adorner}}"/>
       </ControlTemplate>
     </Setter.Value></Setter>
@@ -125,22 +146,22 @@
   <Style TargetType="Button">
     <Setter Property="FocusVisualStyle" Value="{StaticResource DeskKeyboardFocus}"/>
     <Setter Property="FontFamily" Value="{Binding Family, Source={x:Static local:InterfaceTypography.Current}, Mode=OneWay}"/>
-    <Setter Property="Padding" Value="14,9"/>
-    <Setter Property="Background" Value="{DynamicResource DeskFieldFill}"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Padding" Value="14,6"/>
+    <Setter Property="Background" Value="{DynamicResource DeskGlassFill}"/>
     <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
-    <Setter Property="BorderBrush" Value="{DynamicResource DeskLine}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource DeskGlassEdge}"/>
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="Cursor" Value="Hand"/>
     <Setter Property="Template"><Setter.Value>
       <ControlTemplate TargetType="Button">
         <Grid>
-          <Border CornerRadius="{DynamicResource GlassButtonRadius}" Background="{TemplateBinding Background}"/>
-          <Border CornerRadius="{DynamicResource GlassButtonRadius}" Background="{StaticResource GlassSheen}" IsHitTestVisible="False"/>
-          <Border x:Name="Tint" CornerRadius="{DynamicResource GlassButtonRadius}" Background="{DynamicResource DeskDim}" Opacity="0" IsHitTestVisible="False"/>
-          <Border x:Name="Edge" CornerRadius="{DynamicResource GlassButtonRadius}" BorderBrush="{TemplateBinding BorderBrush}"
+          <Border x:Name="Edge" CornerRadius="{DynamicResource GlassButtonRadius}" BorderBrush="{TemplateBinding BorderBrush}" Background="{TemplateBinding Background}"
                   BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
-            <ContentPresenter RecognizesAccessKey="True" VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+            <ContentPresenter RecognizesAccessKey="True" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
           </Border>
+          <Border x:Name="Tint" CornerRadius="{DynamicResource GlassButtonRadius}" Background="{DynamicResource DeskDim}" Opacity="0" IsHitTestVisible="False"/>
         </Grid>
         <ControlTemplate.Triggers>
           <Trigger Property="IsMouseOver" Value="True">
@@ -148,7 +169,7 @@
             <Setter TargetName="Edge" Property="BorderBrush" Value="{DynamicResource DeskDim}"/>
           </Trigger>
           <Trigger Property="IsPressed" Value="True"><Setter TargetName="Tint" Property="local:InterfaceMotion.Tint" Value=".18"/></Trigger>
-          <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".72"/></Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate>
     </Setter.Value></Setter>
@@ -172,13 +193,13 @@
     <Setter Property="Template"><Setter.Value>
       <ControlTemplate TargetType="Button">
         <Grid Background="Transparent">
-          <Border x:Name="Tint" CornerRadius="8" Background="{TemplateBinding Foreground}" Opacity="0"/>
-          <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          <Border x:Name="Tint" CornerRadius="16" Background="{TemplateBinding Foreground}" Opacity="0"/>
+          <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
         </Grid>
         <ControlTemplate.Triggers>
           <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tint" Property="local:InterfaceMotion.Tint" Value=".10"/></Trigger>
           <Trigger Property="IsPressed" Value="True"><Setter TargetName="Tint" Property="local:InterfaceMotion.Tint" Value=".18"/></Trigger>
-          <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".72"/></Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate>
     </Setter.Value></Setter>
@@ -197,24 +218,24 @@
     </local:DeskOptionsButton>
   </DataTemplate>
   <Style x:Key="FieldSurface" TargetType="Border">
-    <Setter Property="Background" Value="{DynamicResource DeskFieldFill}"/>
-    <Setter Property="BorderBrush" Value="{DynamicResource DeskDim}"/>
-    <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="9"/>
+    <Setter Property="Background" Value="{DynamicResource DeskGlassFill}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource DeskGlassLine}"/>
+    <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="16"/>
   </Style>
   <Style x:Key="FieldControl" TargetType="Control">
     <Setter Property="FontFamily" Value="{Binding Family, Source={x:Static local:InterfaceTypography.Current}, Mode=OneWay}"/>
-    <Setter Property="MinHeight" Value="34"/><Setter Property="Padding" Value="8,4"/>
+    <Setter Property="MinHeight" Value="34"/><Setter Property="Padding" Value="11,4"/>
     <Setter Property="VerticalContentAlignment" Value="Center"/>
     <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
-    <Setter Property="Background" Value="{DynamicResource DeskFieldFill}"/>
-    <Setter Property="BorderBrush" Value="{DynamicResource DeskDim}"/>
+    <Setter Property="Background" Value="{DynamicResource DeskGlassFill}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource DeskGlassLine}"/>
     <Setter Property="BorderThickness" Value="1"/>
   </Style>
   <Style TargetType="ComboBoxItem"><Setter Property="FontFamily" Value="{Binding Family, Source={x:Static local:InterfaceTypography.Current}, Mode=OneWay}"/>
     <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
     <Setter Property="Padding" Value="9,6"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem">
-      <Border x:Name="ItemSurface" Padding="{TemplateBinding Padding}" CornerRadius="4" Background="Transparent">
+      <Border x:Name="ItemSurface" Padding="{TemplateBinding Padding}" CornerRadius="10" Background="Transparent">
         <ContentPresenter ContentSource="Content" VerticalAlignment="Center"/>
       </Border>
       <ControlTemplate.Triggers>
@@ -231,7 +252,7 @@
     <Setter Property="Padding" Value="9,4"/>
     <Setter Property="MinHeight" Value="34"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem">
-      <Border x:Name="MonthRow" Margin="0,1" Padding="{TemplateBinding Padding}" CornerRadius="6" Background="Transparent">
+      <Border x:Name="MonthRow" Margin="0,1" Padding="{TemplateBinding Padding}" CornerRadius="10" Background="Transparent">
         <Grid>
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <ContentPresenter VerticalAlignment="Center" ContentSource="Content"/>
@@ -257,7 +278,7 @@
   <ControlTemplate x:Key="ChoiceField" TargetType="ComboBox">
     <Grid>
       <Border x:Name="Surface" Style="{StaticResource FieldSurface}" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"/>
-      <Border Background="{StaticResource GlassSheen}" CornerRadius="7" IsHitTestVisible="False"/>
+      <Border Background="{DynamicResource DeskGlassLight}" CornerRadius="16" Margin="1" IsHitTestVisible="False"/>
       <ToggleButton x:Name="FieldToggle" Style="{x:Null}" OverridesDefaultStyle="True"
                     HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Margin="0" Padding="0" BorderThickness="0"
                     Height="{TemplateBinding Height}" Background="Transparent" Focusable="False" ClickMode="Release" IsTabStop="False"
@@ -278,7 +299,7 @@
         </TextBox>
         <local:CenteredIcon x:Name="DropDownChevron" Grid.Column="2" IsHitTestVisible="False" Text="{x:Static local:FluentIcons.ChevronDown}" FontFamily="{StaticResource FluentRegular}" FontSize="11" Margin="7,0,0,0" VerticalAlignment="Center"/>
       </Grid>
-      <Popup x:Name="PART_Popup" Placement="Bottom" PopupAnimation="{DynamicResource DeskPopupAnimation}" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False">
+      <Popup x:Name="PART_Popup" Placement="Bottom" VerticalOffset="3" PopupAnimation="{DynamicResource DeskPopupAnimation}" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False">
         <Border x:Name="ChoicePopupSurface" Style="{StaticResource FieldSurface}" Background="{DynamicResource DeskReviewSurface}"
                 MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" MaxHeight="{TemplateBinding MaxDropDownHeight}" Padding="5">
           <ScrollViewer VerticalScrollBarVisibility="Auto" CanContentScroll="True"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/></ScrollViewer>
@@ -297,8 +318,8 @@
         <Setter TargetName="PART_Popup" Property="VerticalOffset" Value="3"/>
         <Setter TargetName="ChoicePopupSurface" Property="BorderBrush" Value="{DynamicResource DeskMonthOutline}"/>
         <Setter TargetName="ChoicePopupSurface" Property="Background" Value="{DynamicResource DeskReviewSurface}"/>
-        <Setter TargetName="ChoicePopupSurface" Property="CornerRadius" Value="10"/>
-        <Setter TargetName="Surface" Property="CornerRadius" Value="10"/>
+        <Setter TargetName="ChoicePopupSurface" Property="CornerRadius" Value="15"/>
+        <Setter TargetName="Surface" Property="CornerRadius" Value="19"/>
         <Setter TargetName="CalendarIcon" Property="Visibility" Value="Visible"/>
         <Setter TargetName="CalendarIcon" Property="Foreground" Value="{DynamicResource DeskAmountText}"/>
         <Setter TargetName="CalendarIcon" Property="FontSize" Value="17"/>
@@ -342,7 +363,7 @@
     <Setter Property="Height" Value="40"/>
     <Setter Property="HorizontalAlignment" Value="Stretch"/>
     <Setter Property="VerticalAlignment" Value="Center"/>
-    <Setter Property="Background" Value="{DynamicResource DeskMonthFill}"/>
+    <Setter Property="Background" Value="{DynamicResource DeskGlassFill}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource DeskMonthIdleRim}"/>
   </Style>
   <Style TargetType="TextBox" BasedOn="{StaticResource FieldControl}">
@@ -352,6 +373,7 @@
         <ScrollViewer x:Name="PART_ContentHost" Focusable="False" HorizontalScrollBarVisibility="{TemplateBinding HorizontalScrollBarVisibility}" VerticalScrollBarVisibility="{TemplateBinding VerticalScrollBarVisibility}"/>
       </Border>
       <ControlTemplate.Triggers>
+        <Trigger Property="AcceptsReturn" Value="True"><Setter TargetName="Surface" Property="CornerRadius" Value="10"/><Setter TargetName="Surface" Property="Background" Value="{DynamicResource DeskFieldFill}"/></Trigger>
         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource DeskDim}"/></Trigger>
         <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource DeskAccentInk}"/></Trigger>
         <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource DeskDisabledInk}"/></Trigger>
@@ -378,6 +400,31 @@
     <Setter Property="Background" Value="{DynamicResource DeskFieldFill}"/>
     <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource DeskLine}"/>
+  </Style>
+  <Style x:Key="LetterToggle" TargetType="ToggleButton" BasedOn="{StaticResource {x:Type ToggleButton}}">
+    <Setter Property="Background" Value="{DynamicResource DeskGlassFill}"/>
+    <Setter Property="FocusVisualStyle" Value="{StaticResource DeskKeyboardFocus}"/>
+    <Setter Property="Padding" Value="10,5"/>
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="ToggleButton">
+        <Border BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="12"
+                Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+          <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+        </Border>
+      </ControlTemplate>
+    </Setter.Value></Setter>
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource DeskAccentInk}"/></Trigger>
+      <Trigger Property="IsChecked" Value="True">
+        <Setter Property="Background" Value="{DynamicResource DeskPrimaryFill}"/>
+        <Setter Property="Foreground" Value="{DynamicResource DeskPrimaryText}"/>
+      </Trigger>
+      <Trigger Property="IsPressed" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource DeskInk}"/></Trigger>
+      <Trigger Property="IsEnabled" Value="False">
+        <Setter Property="Background" Value="{DynamicResource DeskSoft}"/>
+        <Setter Property="Foreground" Value="{DynamicResource DeskDisabledInk}"/>
+      </Trigger>
+    </Style.Triggers>
   </Style>
   <Style x:Key="DeskCalendar" TargetType="Calendar">
     <Setter Property="Background" Value="{DynamicResource DeskReviewSurface}"/>
@@ -430,12 +477,12 @@
   </Style>
   <Style TargetType="ContextMenu">
     <Setter Property="FontFamily" Value="{Binding Family, Source={x:Static local:InterfaceTypography.Current}, Mode=OneWay}"/>
-    <Setter Property="Background" Value="{DynamicResource DeskReviewSurface}"/>
+    <Setter Property="Background" Value="{DynamicResource DeskGlassFill}"/>
     <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
-    <Setter Property="BorderBrush" Value="{DynamicResource DeskLine}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource DeskGlassEdge}"/>
     <Setter Property="Padding" Value="5"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ContextMenu">
-      <Border CornerRadius="12" Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
+      <Border CornerRadius="16" Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="True"><ItemsPresenter/></ScrollViewer>
       </Border>
     </ControlTemplate></Setter.Value></Setter>
@@ -460,9 +507,9 @@
   </ControlTemplate>
   <ControlTemplate x:Key="GlassMenuAction" TargetType="MenuItem">
     <Grid Margin="1">
-      <Border Background="{TemplateBinding Background}" CornerRadius="7"/>
-      <Border Background="{StaticResource GlassSheen}" CornerRadius="7"/>
-      <Border x:Name="MenuTint" Background="{DynamicResource DeskHover}" CornerRadius="7" Opacity="0"/>
+      <Border Background="{TemplateBinding Background}" CornerRadius="10"/>
+      <Border Background="{DynamicResource DeskGlassLight}" CornerRadius="10"/>
+      <Border x:Name="MenuTint" Background="{DynamicResource DeskHover}" CornerRadius="10" Opacity="0"/>
       <Grid Margin="{TemplateBinding Padding}">
         <Grid.ColumnDefinitions><ColumnDefinition Width="22"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <ContentPresenter x:Name="MenuIcon" ContentSource="Icon" VerticalAlignment="Center" HorizontalAlignment="Center"/>
@@ -494,7 +541,7 @@
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
         <Grid Width="20" Height="20" VerticalAlignment="Center">
           <Border x:Name="CheckSurface" Background="{DynamicResource DeskFieldFill}" BorderBrush="{DynamicResource DeskDim}" BorderThickness="1" CornerRadius="6"/>
-          <Border Background="{StaticResource GlassSheen}" CornerRadius="6"/>
+          <Border Background="{DynamicResource DeskGlassLight}" CornerRadius="6"/>
           <Border x:Name="CheckTint" Background="{DynamicResource DeskHover}" CornerRadius="6" Opacity="0"/>
           <local:CenteredIcon FontSize="14" x:Name="Mark" Text="{x:Static local:FluentIcons.Checkmark}" FontFamily="{StaticResource FluentRegular}" FontWeight="Normal" Visibility="Hidden" Foreground="{DynamicResource DeskPrimaryText}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
         </Grid>
@@ -505,7 +552,7 @@
         <Trigger Property="IsChecked" Value="{x:Null}"><Setter TargetName="Mark" Property="Text" Value="−"/><Setter TargetName="Mark" Property="FontFamily" Value="{Binding Family, Source={x:Static local:InterfaceTypography.Current}, Mode=OneWay}"/><Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource DeskInk}"/><Setter TargetName="Mark" Property="Visibility" Value="Visible"/></Trigger>
         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="CheckTint" Property="local:InterfaceMotion.Tint" Value=".6"/></Trigger>
         <Trigger Property="IsPressed" Value="True"><Setter TargetName="CheckTint" Property="local:InterfaceMotion.Tint" Value="1"/></Trigger>
-        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger>
+        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".72"/></Trigger>
       </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
@@ -516,10 +563,18 @@
       </Border>
       <ControlTemplate.Triggers>
         <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="PasswordSurface" Property="BorderBrush" Value="{DynamicResource DeskAccentInk}"/></Trigger>
-        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger>
+        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".72"/></Trigger>
       </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
+  <ControlTemplate x:Key="ProfileTabs" TargetType="TabControl">
+    <DockPanel KeyboardNavigation.TabNavigation="Local">
+      <Border DockPanel.Dock="Top" Margin="4,2,4,8" Style="{StaticResource GlassSegments}">
+        <TabPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+      </Border>
+      <ContentPresenter x:Name="PART_SelectedContentHost" TextElement.Foreground="{DynamicResource DeskInk}" ContentSource="SelectedContent"/>
+    </DockPanel>
+  </ControlTemplate>
   <ControlTemplate x:Key="LetterEditorTabs" TargetType="TabControl">
     <DockPanel KeyboardNavigation.TabNavigation="Local">
       <Border DockPanel.Dock="Top" Padding="6,8" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource DeskLine}">
@@ -538,13 +593,17 @@
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TabItem">
       <Grid Margin="2">
         <Border x:Name="TabSurface" Style="{StaticResource FieldSurface}" CornerRadius="{StaticResource GlassButtonRadius}"/>
-        <Border Background="{StaticResource GlassSheen}" CornerRadius="{StaticResource GlassButtonRadius}" IsHitTestVisible="False"/>
-        <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center" HorizontalAlignment="Center" ContentSource="Header" RecognizesAccessKey="True"/>
+        <Border x:Name="TabShine" Background="{DynamicResource DeskGlassLight}" CornerRadius="{StaticResource GlassButtonRadius}" IsHitTestVisible="False"/>
+        <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center" HorizontalAlignment="Center" ContentSource="Header" RecognizesAccessKey="True" x:Name="TabCaption"/>
       </Grid>
       <ControlTemplate.Triggers>
         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="TabSurface" Property="BorderBrush" Value="{DynamicResource DeskDim}"/></Trigger>
-        <Trigger Property="IsSelected" Value="True"><Setter TargetName="TabSurface" Property="BorderBrush" Value="{DynamicResource DeskAccentInk}"/><Setter TargetName="TabSurface" Property="Background" Value="{DynamicResource DeskSoft}"/></Trigger>
-        <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource DeskDisabledInk}"/></Trigger>
+        <Trigger Property="IsSelected" Value="True"><Setter TargetName="TabShine" Property="Visibility" Value="Collapsed"/><Setter TargetName="TabSurface" Property="BorderBrush" Value="{DynamicResource DeskAccentInk}"/><Setter TargetName="TabSurface" Property="Background" Value="{DynamicResource DeskPrimaryFill}"/><Setter TargetName="TabCaption" Property="TextElement.Foreground" Value="{DynamicResource DeskPrimaryText}"/></Trigger>
+        <Trigger Property="IsEnabled" Value="False">
+          <Setter TargetName="TabSurface" Property="Background" Value="{DynamicResource DeskSoft}"/>
+          <Setter TargetName="TabCaption" Property="TextElement.Foreground" Value="{DynamicResource DeskDisabledInk}"/>
+          <Setter Property="Foreground" Value="{DynamicResource DeskDisabledInk}"/>
+        </Trigger>
       </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
@@ -579,15 +638,32 @@
       <TextBlock Text="{Binding Workplace, Converter={StaticResource NumeralConverter}}" Style="{StaticResource SearchResultSecondary}"/>
     </StackPanel>
   </DataTemplate>
+  <DataTemplate x:Key="ServiceBadge">
+    <Border x:Name="Badge" CornerRadius="12" Padding="8,3" VerticalAlignment="Center"
+            Background="{DynamicResource DeskSoft}" TextElement.Foreground="{DynamicResource DeskDim}"
+            ToolTip="{Binding StatusText}" AutomationProperties.Name="{Binding StatusText}">
+      <DockPanel>
+        <Ellipse Width="6" Height="6" Margin="0,0,6,0" VerticalAlignment="Center"
+                 Fill="{Binding Foreground,ElementName=ServiceLabel}"/>
+        <TextBlock x:Name="ServiceLabel" Text="{Binding Status}" FontSize="{DynamicResource UiFont13}"
+                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontWeight="SemiBold"/>
+      </DockPanel>
+    </Border>
+    <DataTemplate.Triggers>
+      <DataTrigger Binding="{Binding Status}" Value=""><Setter TargetName="Badge" Property="Visibility" Value="Collapsed"/></DataTrigger>
+      <DataTrigger Binding="{Binding Service}" Value="Current">
+        <Setter TargetName="Badge" Property="Background" Value="{DynamicResource DeskCurrentFill}"/>
+        <Setter TargetName="ServiceLabel" Property="Foreground" Value="{DynamicResource DeskCurrentInk}"/>
+      </DataTrigger>
+      <DataTrigger Binding="{Binding AlertBadge}" Value="True">
+        <Setter TargetName="Badge" Property="Background" Value="{DynamicResource DeskAlertFill}"/>
+        <Setter TargetName="ServiceLabel" Property="Foreground" Value="{DynamicResource DeskAlertInk}"/>
+      </DataTrigger>
+    </DataTemplate.Triggers>
+  </DataTemplate>
   <DataTemplate x:Key="SearchStatusCell">
     <StackPanel Margin="8,6" VerticalAlignment="Center">
-      <TextBlock Text="{Binding Status}">
-        <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource SearchResultLine}">
-          <Style.Triggers><DataTrigger Binding="{Binding HighlightStatus}" Value="True">
-            <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}"/><Setter Property="FontWeight" Value="SemiBold"/>
-          </DataTrigger></Style.Triggers>
-        </Style></TextBlock.Style>
-      </TextBlock>
+      <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource ServiceBadge}" HorizontalAlignment="Left"/>
       <TextBlock Text="{Binding StatusDate, Converter={StaticResource NumeralConverter}}" Style="{StaticResource SearchResultSecondary}"/>
     </StackPanel>
   </DataTemplate>
@@ -622,6 +698,173 @@
       <Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="{DynamicResource DeskSelected}"/><Setter Property="Foreground" Value="{DynamicResource DeskSelectedText}"/></Trigger>
     </Style.Triggers>
   </Style>
+  <Style x:Key="DraftCard" TargetType="ListBoxItem">
+    <Setter Property="Margin" Value="6"/>
+    <Setter Property="Padding" Value="15,13"/>
+    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+    <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
+    <Setter Property="Background" Value="{DynamicResource DeskReviewSurface}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource DeskLine}"/>
+    <Setter Property="FocusVisualStyle" Value="{StaticResource DeskKeyboardFocus}"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+      <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+              BorderThickness="1" CornerRadius="16" Padding="{TemplateBinding Padding}">
+        <ContentPresenter/>
+      </Border>
+    </ControlTemplate></Setter.Value></Setter>
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource DeskSoft}"/></Trigger>
+      <Trigger Property="IsSelected" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource DeskAccentInk}"/></Trigger>
+      <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource DeskCellFocus}"/></Trigger>
+    </Style.Triggers>
+  </Style>
+  <DataTemplate x:Key="RefundPerson">
+    <StackPanel Margin="8,5">
+      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" ToolTip="{Binding Name}"/>
+      <TextBlock Text="{Binding Details}" TextWrapping="Wrap" ToolTip="{Binding Details}"
+                 FontSize="{DynamicResource UiFont13}" Foreground="{DynamicResource DeskDim}"/>
+    </StackPanel>
+  </DataTemplate>
+  <DataTemplate x:Key="RefundPersonActions">
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+      <Button Content="تعديل" Tag="EditPayee" Margin="2,0" Padding="10,4" FontSize="{DynamicResource UiFont13}"/>
+      <Button Content="إزالة" Tag="DropPayee" Margin="2,0" Padding="10,4" FontSize="{DynamicResource UiFont13}"
+              Foreground="{DynamicResource DeskAlertInk}"/>
+    </StackPanel>
+  </DataTemplate>
+  <DataTemplate x:Key="RefundCard">
+    <StackPanel Margin="2,3">
+      <TextBlock x:Name="GroupTitle" Text="{Binding Heading, Converter={StaticResource NumeralConverter}}"
+                 FontWeight="SemiBold" FontSize="{DynamicResource UiFont16}" Margin="3,8,3,5" Foreground="{DynamicResource DeskCardInkTeal}"/>
+      <Button AutomationProperties.AutomationId="{Binding AutomationId}" AutomationProperties.Name="{Binding Description}"
+              HorizontalContentAlignment="Stretch" Padding="14,10" Background="{DynamicResource DeskReviewSurface}"
+              BorderThickness="0" ToolTip="{Binding Description}" Tag="OpenRefund">
+        <Button.Resources><CornerRadius x:Key="GlassButtonRadius">14</CornerRadius></Button.Resources>
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
+          </Grid.ColumnDefinitions>
+          <Border Background="{DynamicResource DeskCardFillTeal}" Width="38" Height="38" CornerRadius="11" VerticalAlignment="Center">
+            <TextBlock Text="{Binding Day,Converter={StaticResource NumeralConverter}}" FontSize="{DynamicResource UiFont18}"
+                       Foreground="{DynamicResource DeskCardInkTeal}" FontWeight="Bold" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+          </Border>
+          <StackPanel Grid.Column="1" Margin="12,0" VerticalAlignment="Center">
+            <DockPanel HorizontalAlignment="Left">
+              <Border x:Name="DraftMark" DockPanel.Dock="Right" Padding="9,2" CornerRadius="12" VerticalAlignment="Center"
+                      Margin="6,0,0,0" Background="{DynamicResource DeskCardFillAmber}" Visibility="Collapsed">
+                <TextBlock Text="مسودة" Foreground="{DynamicResource DeskCardInkAmber}" FontSize="{DynamicResource UiFont13}" FontWeight="Bold"/>
+              </Border>
+              <TextBlock Text="{Binding Source}" FontWeight="SemiBold" FontSize="{DynamicResource UiFont16}" VerticalAlignment="Center"
+                         MaxHeight="56" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+            <TextBlock Text="{Binding Detail, Converter={StaticResource NumeralConverter}}" Margin="0,4,0,0" FontSize="{DynamicResource UiFont14}"
+                       Foreground="{DynamicResource DeskDim}" TextTrimming="CharacterEllipsis"/>
+          </StackPanel>
+          <TextBlock Grid.Column="2" Text="{Binding Amount, Converter={StaticResource NumeralConverter}}" FontWeight="SemiBold"
+                     FontSize="{DynamicResource UiFont16}" VerticalAlignment="Center"/>
+          <local:CenteredIcon Grid.Column="3" Text="{x:Static local:FluentIcons.ChevronLeft}" Margin="12,0,0,0"
+                              FontSize="16" Foreground="{DynamicResource DeskDim}" VerticalAlignment="Center"/>
+        </Grid>
+      </Button>
+    </StackPanel>
+    <DataTemplate.Triggers>
+      <DataTrigger Binding="{Binding Heading}" Value=""><Setter TargetName="GroupTitle" Property="Visibility" Value="Collapsed"/></DataTrigger>
+      <DataTrigger Binding="{Binding Draft}" Value="True"><Setter TargetName="DraftMark" Property="Visibility" Value="Visible"/></DataTrigger>
+    </DataTemplate.Triggers>
+  </DataTemplate>
+  <Style x:Key="RefundItem" TargetType="ListBoxItem">
+    <Setter Property="Focusable" Value="False"/>
+    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><ContentPresenter/></ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <DataTemplate x:Key="PeriodCard">
+    <StackPanel>
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button Tag="open" Content="فتح الفترة" AutomationProperties.Name="فتح الفترة" Margin="4,0" Padding="14,5"/>
+          <Button x:Name="PreviewPeriod" Tag="preview" Content="معاينة الكشف" AutomationProperties.Name="معاينة الكشف" Margin="4,0"
+                  Background="{DynamicResource DeskPrimaryFill}" Foreground="{DynamicResource DeskPrimaryText}"
+                  Padding="14,5" FontWeight="SemiBold"/>
+          <TextBlock x:Name="EmptyPeriod" Text="أضف حركة لعرض الكشف" Visibility="Collapsed"
+                     VerticalAlignment="Center" Foreground="{DynamicResource DeskDim}" Margin="6,0"/>
+        </StackPanel>
+        <WrapPanel VerticalAlignment="Center">
+          <TextBlock Text="{Binding Period.Month, Converter={StaticResource NumeralConverter}}" FontWeight="SemiBold" FontSize="{DynamicResource UiFont16}" Margin="0,0,14,0"/>
+          <StackPanel Orientation="Horizontal">
+            <local:CenteredIcon x:Name="Seal" Visibility="Collapsed" Text="{x:Static local:FluentIcons.Shield}" FontSize="17" Foreground="{DynamicResource DeskCardInkTeal}" Margin="0,0,6,0"/>
+            <TextBlock x:Name="State" Text="{Binding Status, Converter={StaticResource NumeralConverter}}" Foreground="{DynamicResource DeskDim}" VerticalAlignment="Center"/>
+          </StackPanel>
+        </WrapPanel>
+      </DockPanel>
+      <StackPanel Orientation="Horizontal" Margin="0,4,0,10">
+        <TextBlock FlowDirection="LeftToRight" Text="{Binding Range, Converter={StaticResource NumeralConverter}}" Foreground="{DynamicResource DeskDim}"/>
+        <TextBlock Text="{Binding Count, Converter={StaticResource NumeralConverter}}" Margin="12,0" Foreground="{DynamicResource DeskDim}"/>
+      </StackPanel>
+      <Border Height="1" Background="{DynamicResource DeskLine}" Margin="0,0,0,9"/>
+      <UniformGrid Rows="1">
+        <StackPanel Margin="0,0,6,0">
+          <TextBlock Text="الافتتاحي" FontSize="{DynamicResource UiFont13}" Foreground="{DynamicResource DeskDim}"/>
+          <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left"><TextBlock FontWeight="SemiBold" FontSize="{DynamicResource UiFont17}" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Text="{Binding Opening, Converter={StaticResource NumeralConverter}}"/></Viewbox>
+        </StackPanel>
+        <StackPanel Margin="0,0,6,0">
+          <TextBlock Text="التمويل" FontSize="{DynamicResource UiFont13}" Foreground="{DynamicResource DeskDim}"/>
+          <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left"><TextBlock FontWeight="SemiBold" FontSize="{DynamicResource UiFont17}" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Text="{Binding Funding, Converter={StaticResource NumeralConverter}}"/></Viewbox>
+        </StackPanel>
+        <StackPanel Margin="0,0,6,0">
+          <TextBlock Text="الدائن" FontSize="{DynamicResource UiFont13}" Foreground="{DynamicResource DeskDim}"/>
+          <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left"><TextBlock FontWeight="SemiBold" FontSize="{DynamicResource UiFont17}" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Text="{Binding Credits, Converter={StaticResource NumeralConverter}}"/></Viewbox>
+        </StackPanel>
+        <StackPanel Margin="0,0,6,0">
+          <TextBlock Text="المدين" FontSize="{DynamicResource UiFont13}" Foreground="{DynamicResource DeskDim}"/>
+          <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left"><TextBlock FontWeight="SemiBold" FontSize="{DynamicResource UiFont17}" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Text="{Binding Debits, Converter={StaticResource NumeralConverter}}"/></Viewbox>
+        </StackPanel>
+        <StackPanel Margin="0,0,6,0">
+          <TextBlock Text="الختامي" FontSize="{DynamicResource UiFont13}" Foreground="{DynamicResource DeskDim}"/>
+          <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left"><TextBlock FontWeight="SemiBold" FontSize="{DynamicResource UiFont17}" Foreground="{DynamicResource DeskAmountText}" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Text="{Binding Balance, Converter={StaticResource NumeralConverter}}"/></Viewbox>
+        </StackPanel>
+      </UniformGrid>
+    </StackPanel>
+    <DataTemplate.Triggers>
+      <DataTrigger Binding="{Binding CanPreview}" Value="False">
+        <Setter TargetName="PreviewPeriod" Property="Visibility" Value="Collapsed"/>
+        <Setter TargetName="EmptyPeriod" Property="Visibility" Value="Visible"/>
+      </DataTrigger>
+      <DataTrigger Binding="{Binding Period.IsConfirmed}" Value="True">
+        <Setter TargetName="Seal" Property="Visibility" Value="Visible"/>
+        <Setter TargetName="State" Property="Foreground" Value="{DynamicResource DeskCardInkTeal}"/>
+        <Setter TargetName="State" Property="FontWeight" Value="SemiBold"/>
+      </DataTrigger>
+    </DataTemplate.Triggers>
+  </DataTemplate>
+  <DataTemplate x:Key="DraftTile">
+    <StackPanel>
+      <DockPanel Margin="0,0,0,10">
+        <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource DeskCardFillTeal}">
+          <local:CenteredIcon Text="{x:Static local:FluentIcons.Document}" Foreground="{DynamicResource DeskCardInkTeal}" FontSize="20"/>
+        </Border>
+        <local:DeskOptionsButton DockPanel.Dock="Right" Style="{StaticResource {x:Type Button}}"
+                Width="32" Height="32" Padding="0" HorizontalContentAlignment="Center" VerticalAlignment="Center"
+                AutomationProperties.Name="خيارات المسودة" ToolTip="خيارات المسودة">
+          <local:CenteredIcon Text="{x:Static local:FluentIcons.MoreHorizontal}" FontSize="18"/>
+        </local:DeskOptionsButton>
+        <TextBlock Text="{Binding Title}" Margin="10,0" VerticalAlignment="Center" FontWeight="SemiBold"
+                   FontSize="{DynamicResource UiFont16}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/>
+      </DockPanel>
+      <TextBlock Foreground="{DynamicResource DeskDim}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Recipient}">
+        <Run Text="إلى  "/><Run Text="{Binding Recipient,Mode=OneWay}"/>
+      </TextBlock>
+      <TextBlock Text="{Binding Subject}" Margin="0,4,0,0" ToolTip="{Binding Subject}" TextTrimming="CharacterEllipsis"/>
+      <Border Height="1" Background="{DynamicResource DeskLine}" Margin="0,12,0,6"/>
+      <Button HorizontalAlignment="Left" Style="{StaticResource DeskIconButton}" MinHeight="30" MinWidth="116" AutomationProperties.Name="معاينة المسودة"
+              Foreground="{DynamicResource DeskCardInkTeal}">
+        <StackPanel Orientation="Horizontal">
+          <local:CenteredIcon Text="{x:Static local:FluentIcons.Eye}" FontSize="17" Margin="0,0,7,0"/>
+          <TextBlock Text="معاينة المسودة" FontWeight="SemiBold" FontSize="{DynamicResource UiFont14}"/>
+        </StackPanel>
+      </Button>
+    </StackPanel>
+  </DataTemplate>
+  <ItemsPanelTemplate x:Key="DraftLayout"><WrapPanel/></ItemsPanelTemplate>
   <Style x:Key="CustomBookCell" TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
     <Setter Property="Background" Value="{DynamicResource DeskPaper}"/>
   </Style>
@@ -636,7 +879,7 @@
   <Style TargetType="DataGrid">
     <Setter Property="CellStyle" Value="{StaticResource {x:Type DataGridCell}}"/>
     <Setter Property="ColumnHeaderStyle" Value="{StaticResource {x:Type DataGridColumnHeader}}"/>
-    <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/><Setter Property="RowBackground" Value="{DynamicResource DeskPaper}"/><Setter Property="VirtualizingPanel.ScrollUnit" Value="Pixel"/><Setter Property="AutoGenerateColumns" Value="False"/><Setter Property="IsReadOnly" Value="True"/><Setter Property="CanUserAddRows" Value="False"/><Setter Property="HeadersVisibility" Value="Column"/><Setter Property="RowHeaderWidth" Value="0"/><Setter Property="GridLinesVisibility" Value="Horizontal"/><Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource DeskLine}"/><Setter Property="AlternatingRowBackground" Value="{DynamicResource DeskPaper}"/><Setter Property="RowHeight" Value="{DynamicResource TableRowHeight}"/><Setter Property="ColumnHeaderHeight" Value="{DynamicResource TableHeaderHeight}"/><Setter Property="BorderBrush" Value="{DynamicResource DeskLine}"/><Setter Property="Background" Value="{DynamicResource DeskPaper}"/><Setter Property="EnableRowVirtualization" Value="True"/><Setter Property="EnableColumnVirtualization" Value="True"/><Setter Property="SelectionMode" Value="Single"/></Style>
+    <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/><Setter Property="RowBackground" Value="{DynamicResource DeskReviewSurface}"/><Setter Property="VirtualizingPanel.ScrollUnit" Value="Pixel"/><Setter Property="AutoGenerateColumns" Value="False"/><Setter Property="IsReadOnly" Value="True"/><Setter Property="CanUserAddRows" Value="False"/><Setter Property="HeadersVisibility" Value="Column"/><Setter Property="RowHeaderWidth" Value="0"/><Setter Property="GridLinesVisibility" Value="Horizontal"/><Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource DeskLine}"/><Setter Property="AlternatingRowBackground" Value="{DynamicResource DeskReviewSurface}"/><Setter Property="RowHeight" Value="{DynamicResource TableRowHeight}"/><Setter Property="ColumnHeaderHeight" Value="{DynamicResource TableHeaderHeight}"/><Setter Property="BorderBrush" Value="{DynamicResource DeskLine}"/><Setter Property="Background" Value="{DynamicResource DeskReviewSurface}"/><Setter Property="EnableRowVirtualization" Value="True"/><Setter Property="EnableColumnVirtualization" Value="True"/><Setter Property="SelectionMode" Value="Single"/></Style>
   <Style TargetType="ToolTip">
     <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/><Setter Property="Background" Value="{DynamicResource DeskReviewSurface}"/>
     <Setter Property="FontFamily" Value="{Binding Family, Source={x:Static local:InterfaceTypography.Current}, Mode=OneWay}"/>

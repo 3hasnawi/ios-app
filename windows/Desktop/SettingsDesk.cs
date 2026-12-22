@@ -23,8 +23,13 @@ public partial class MainWindow
         return heading;
     }
 
-    static Border SettingsCard(string title,string glyph,params UIElement[] fields)
+    static Border SettingsCard(bool embedded,string title,string glyph,params UIElement[] fields)
     {
+        if(embedded){
+            var body=DialogBody(Column(fields));
+            AutomationProperties.SetName(body,title);
+            return body;
+        }
         var heading=SettingsHeading(title,glyph);heading.Margin=new Thickness(0,0,0,6);
         var content=Column(heading);foreach(var field in fields)content.Children.Add(field);
         var card=Box(content);card.Padding=new Thickness(10);AutomationProperties.SetName(card,title);
@@ -91,12 +96,12 @@ public partial class MainWindow
             WindowStartupLocation=WindowStartupLocation.CenterOwner,ShowInTaskbar=false,FlowDirection=FlowDirection.RightToLeft,
             SizeToContent=SizeToContent.Height,Width=Math.Min(560,ActualWidth*.94),MinWidth=300,
             MaxHeight=SystemParameters.WorkArea.Height*.9};
-        var panel=new StackPanel{Margin=new Thickness(8)};
-        var host=new ContentControl();
+        var panel=new StackPanel();
+        var host=new ContentControl{HorizontalContentAlignment=HorizontalAlignment.Stretch};
         if(index==null){
             var picker=Choices(SettingsTitles);
             AutomationProperties.SetName(picker,"قسم الإعدادات");
-            picker.Margin=new Thickness(4);
+            picker.Margin=new Thickness(16,6,16,10);
             picker.SelectionChanged+=(_,_)=>{
                 if(picker.SelectedIndex>=0)host.Content=SettingsSection(picker.SelectedIndex,dialog);
             };
@@ -135,8 +140,10 @@ public partial class MainWindow
         switch(index){
             case 0:
                 var metrics=new Grid();
-                var backup=BatchToolbar(SettingsHeading(SettingsTitles[0],FluentIcons.FolderOpen),metrics,
-                    SettingsActions(BackupLocationButton(true,leave),BackupLocationButton(false,leave)),150,335);
+                var actions=SettingsActions(BackupLocationButton(true,leave),BackupLocationButton(false,leave));
+                var backup=dialog==null
+                    ? BatchToolbar(SettingsHeading(SettingsTitles[0],FluentIcons.FolderOpen),metrics,actions,150,335)
+                    : DialogBody(Column(metrics,actions));
                 AutomationProperties.SetName(backup,SettingsTitles[0]);
                 metrics.Children.Add(active==null?Text("تظهر تفاصيل النسخة بعد إنشائها أو استيرادها.",13):new DataLoadingState("جارٍ قراءة تفاصيل النسخة…"));
                 if(active!=null)_=WithSettingsDetails(active,result=>{
@@ -153,7 +160,7 @@ public partial class MainWindow
                 space.ToolTip="تفصيل حجم محتويات النسخة الاحتياطية";space.IsEnabled=false;
                 if(active!=null)_=WithSettingsDetails(active,result=>{details=result;space.IsEnabled=true;},
                     ()=>space.ToolTip="تعذّرت قراءة تفاصيل ملف النسخة.");
-                return SettingsCard(SettingsTitles[2],FluentIcons.Database,
+                return SettingsCard(dialog!=null,SettingsTitles[2],FluentIcons.Database,
                     StorageRow("ملف النسخة الاحتياطية",active==null?"—":BackupSize(new FileInfo(store.Archive).Length)),
                     StorageRow("فهرس البحث المحلي",active==null?"—":BackupSize(new FileInfo(Path.Combine(active,"lookup.db")).Length)),
                     SettingsActions(space,ButtonFor("استيراد ملف بيانات",()=>{leave?.Invoke();_=ImportDataFile(dialog!=null);},FluentIcons.DocumentArrowDown)));
@@ -166,7 +173,7 @@ public partial class MainWindow
                     try{await CheckForUpdate(true,dialog,feedback);}finally{check.IsEnabled=true;}
                 };
                 feedback.Visibility=dialog==null?Visibility.Collapsed:Visibility.Visible;
-                return SettingsCard(SettingsTitles[4],FluentIcons.ArrowSync,
+                return SettingsCard(dialog!=null,SettingsTitles[4],FluentIcons.ArrowSync,
                 StorageRow("الإصدار المثبّت",WindowsRelease.DisplayVersion(InstalledVersion)),
                 SettingsActions(check),feedback);
             default:throw new ArgumentOutOfRangeException(nameof(index));
@@ -198,7 +205,7 @@ public partial class MainWindow
                 changePin.IsEnabled=deviceLock.Enabled;lockTime.IsEnabled=true;
             }
         };
-        return SettingsCard(SettingsTitles[3],FluentIcons.LockClosed,lockTime,changePin,lockStatus);
+        return SettingsCard(owner!=this,SettingsTitles[3],FluentIcons.LockClosed,lockTime,changePin,lockStatus);
     }
 
     void Settings()

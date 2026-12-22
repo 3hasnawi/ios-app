@@ -97,11 +97,10 @@ public partial class MainWindow
         type.SelectionChanged+=(_,_)=>Reset();
         Reset();
         var layout=new DockPanel{Margin=new Thickness(16)};
-        var actions=Bar(review,save,cancel);
+        var actions=CommandRow(review,save,cancel);
         DockPanel.SetDock(actions,Dock.Bottom);
         layout.Children.Add(actions);
-        var heading=Bar(Glyph(FluentIcons.DocumentArrowDown,besideText:true),Text("استيراد ملف Excel",19,true));
-        layout.Children.Add(new ScrollViewer{Content=Column(heading,Box(inputs),feedback),VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
+        layout.Children.Add(new ScrollViewer{Content=Column(inputs,feedback),VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
         dialog.Content=layout;
         dialog.Closed+=(_,_)=>completion.TrySetResult(approved?preview:null);
         dialog.Show();

@@ -124,7 +124,8 @@ public partial class MainWindow
         FrameworkElement Toolbar(string status,params Button[] actions){
             var caption=Text(status,14);
             caption.Margin=new Thickness(8,0,8,0);
-            var controls=Bar(monthPicker,caption);
+            var controls=new StackPanel{Orientation=Orientation.Horizontal};
+            controls.Children.Add(monthPicker);
             if(ContractBankMonth.UsesBank(month) && source.Months.Any(m=>m.Name==month && m.EmployeeCount>0)){
                 var sourcePicker=OptionsButton(menu=>{
                     var letter=link.Linked?link.Transferred:link.AvailableLetter;
@@ -137,15 +138,35 @@ public partial class MainWindow
                 controls.Children.Add(sourcePicker);
             }
             foreach(var action in actions)controls.Children.Add(action);
-            if(review.Rows.Any(r=>r[0]!=null))controls.Children.Add(ContractSearchField(search));
-            var tools=Bar(PrintPreviewShortcut.Enable(export),statistics,more);
+            var searchField=review.Rows.Any(r=>r[0]!=null)?ContractSearchField(search):null;
+            var tools=new StackPanel{Orientation=Orientation.Horizontal};
+            tools.Children.Add(PrintPreviewShortcut.Enable(export));tools.Children.Add(statistics);tools.Children.Add(more);
             var header=new Grid();
             header.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
             header.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
             Grid.SetColumn(tools,1);
             header.Children.Add(controls);
             header.Children.Add(tools);
-            var body=Column(header);
+            // Status and search may move below the commands, never a second line of buttons.
+            var fields=new DockPanel();
+            if(searchField!=null){DockPanel.SetDock(searchField,Dock.Right);fields.Children.Add(searchField);}
+            fields.Children.Add(caption);
+            var body=Column(new CommandStrip{Content=header},fields);
+            void PlaceFields(){
+                double width=body.ActualWidth;
+                if(width<=0)return;
+                var natural=new Size(double.PositiveInfinity,double.PositiveInfinity);
+                fields.Measure(natural);
+                double commands=controls.Children.Cast<FrameworkElement>().Where(x=>x!=fields).Sum(x=>x.DesiredSize.Width)+tools.DesiredSize.Width;
+                bool inline=commands+fields.DesiredSize.Width+18<=width;
+                if(inline && fields.Parent==body){
+                    body.Children.Remove(fields);controls.Children.Insert(1,fields);
+                }else if(!inline && fields.Parent==controls){
+                    controls.Children.Remove(fields);body.Children.Insert(1,fields);
+                }
+            }
+            body.SizeChanged+=(_,e)=>{if(e.WidthChanged)PlaceFields();};
+            body.Loaded+=(_,_)=>PlaceFields();
             if(names.ContainsKey(active)){
                 decimal? namesTotal=saved?.NamesTotal;
                 var totalRow=review.Rows.FirstOrDefault(r=>r.Length>=6 && r[0]==null && (Equals(r[2],"مجموع الأسماء") || Equals(r[2],"مجموع القيم المتاحة")));
@@ -155,15 +176,15 @@ public partial class MainWindow
                 string Money(decimal? value)=>value is {} n?Arabic.Money(n):"—";
                 var metrics=BatchMetrics(2,true,(partial?"مجموع الأسماء المقروءة":"مجموع الأسماء",Money(namesTotal)),
                     (link.Linked?"مبلغ كتاب التحويل المعتمد":"المحوّل يدوياً",Money(paid)),(partial?"الفرق الأولي":"الفرق",Money(paid-namesTotal)));
-                var strip=new Border{Child=metrics,Padding=new Thickness(4,6,4,6),Margin=new Thickness(0,5,0,5),CornerRadius=new CornerRadius(8)};
-                strip.SetResourceReference(BackgroundProperty,"DeskMonthFill");
+                var strip=new Border{Child=metrics,Padding=new Thickness(4,6,4,6),Margin=new Thickness(0,5,0,5),CornerRadius=new CornerRadius(15)};
+                strip.SetResourceReference(Border.BackgroundProperty,"DeskGlassFill");
                 body.Children.Add(strip);
             }
             if(suggestion is {} offer && saved!=null){
                 var proposal=ContractProposal(offer,saved.Actual);
                 var card=Box(proposal);
                 string accept=offer.Remaining==0?"قبول الاقتراح واعتماد الشهر":"قبول التسوية الجزئية";
-                proposal.Children.Add(Bar(ButtonFor(accept,async ()=>await Working(()=>{
+                proposal.Children.Add(CommandRow(ButtonFor(accept,async ()=>await Working(()=>{
                     var people=ContractArchive.List(source,month).People;
                     store.SaveContractSettlement(source,month,saved.Accept(month,people,offer));
                 },offer.Remaining==0?"اعتُمد الشهر.":"حُفظت التسوية الجزئية.",()=>ShowPage(WorkReports.ContractGuaranteeTitle)),FluentIcons.Checkmark,true),

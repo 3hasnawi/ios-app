@@ -26,9 +26,10 @@ internal static class DeskMessage
         window.MinHeight = 170;
         window.FlowDirection = FlowDirection.RightToLeft;
         var layout = new DockPanel { Margin = new Thickness(18) };
-        var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0,16,0,0) };
-        DockPanel.SetDock(actions, Dock.Bottom);
-        layout.Children.Add(actions);
+        var actions = new StackPanel { Orientation=Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0,16,0,0) };
+        var strip=new CommandStrip{Content=actions};
+        DockPanel.SetDock(strip, Dock.Bottom);
+        layout.Children.Add(strip);
         var text = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap };
         var content = new DockPanel();
         if (image != MessageBoxImage.None) {

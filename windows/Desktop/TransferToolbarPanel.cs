@@ -7,7 +7,6 @@ namespace AnbarPayroll.Desktop;
 public sealed class TransferToolbarPanel : Panel
 {
     const double Gap = 8;
-    bool separateRows;
 
     protected override Size MeasureOverride(Size available)
     {
@@ -19,14 +18,7 @@ public sealed class TransferToolbarPanel : Panel
         commands.Measure(natural);
         double gap = commands.DesiredSize.Width > 0 && tabs.DesiredSize.Width > 0 ? Gap : 0;
         double required = tabs.DesiredSize.Width + gap + commands.DesiredSize.Width;
-        separateRows = required > available.Width && gap > 0;
-        var row = new Size(available.Width, double.PositiveInfinity);
-        tabs.Measure(row);
-        commands.Measure(row);
-        return separateRows
-            ? new Size(Math.Max(tabs.DesiredSize.Width, commands.DesiredSize.Width),
-                       tabs.DesiredSize.Height + Gap + commands.DesiredSize.Height)
-            : new Size(Math.Min(available.Width, required), Math.Max(tabs.DesiredSize.Height, commands.DesiredSize.Height));
+        return new Size(required,Math.Max(tabs.DesiredSize.Height,commands.DesiredSize.Height));
     }
 
     protected override Size ArrangeOverride(Size finalSize)
@@ -34,11 +26,9 @@ public sealed class TransferToolbarPanel : Panel
         if (InternalChildren.Count != 2) return finalSize;
         var tabs = InternalChildren[0];
         var commands = InternalChildren[1];
-        double tabHeight = separateRows ? tabs.DesiredSize.Height : finalSize.Height;
-        tabs.Arrange(new Rect(0, 0, tabs.DesiredSize.Width, tabHeight));
-        double commandY = separateRows ? tabHeight + Gap : 0;
-        commands.Arrange(new Rect(finalSize.Width - commands.DesiredSize.Width, commandY,
-                                  commands.DesiredSize.Width, Math.Max(0, finalSize.Height - commandY)));
+        tabs.Arrange(new Rect(0,0,tabs.DesiredSize.Width,finalSize.Height));
+        commands.Arrange(new Rect(finalSize.Width-commands.DesiredSize.Width,0,
+            commands.DesiredSize.Width,finalSize.Height));
         return finalSize;
     }
 }

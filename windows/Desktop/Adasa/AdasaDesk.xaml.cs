@@ -21,10 +21,11 @@ public partial class AdasaDesk : UserControl, IDisposable
     double zoom=1;
     bool paused,disposed,binding;
     bool Active=>roots.Length>0;
-    public AdasaDesk(){
+    public AdasaDesk():this(null) {}
+    internal AdasaDesk(string? indexRoot){
         InitializeComponent();
         try{
-            index=new AdasaIndex(AdasaIndex.Home(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)));
+            index=new AdasaIndex(indexRoot??AdasaIndex.Home(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)));
             scope=index.Load();
         }catch{State.Text="تعذّر فتح فهرس عدسة المحلي";IsEnabled=false;return;}
         LoadFolders();

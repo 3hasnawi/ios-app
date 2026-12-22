@@ -134,9 +134,9 @@ public partial class MainWindow
     bool ShowForm(Window owner,string title,string accept,bool acceptOnEnter,params FrameworkElement[] fields)
     {
         var dialog=new ActionWindow{Title=title,Owner=owner,MaxHeight=SystemParameters.WorkArea.Height*.9,SizeToContent=SizeToContent.WidthAndHeight,WindowStartupLocation=WindowStartupLocation.CenterOwner,FlowDirection=FlowDirection.RightToLeft};
-        var stack=Column(Text(title,19,true));foreach(var f in fields)stack.Children.Add(f);
-        stack.Children.Add(Bar(ButtonFor(accept,()=>dialog.DialogResult=true,FluentIcons.Checkmark,true,acceptOnEnter:acceptOnEnter),ButtonFor("إلغاء",()=>dialog.DialogResult=false)));
-        dialog.Content=new ScrollViewer{Content=Box(stack),HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};return dialog.ShowDialog()==true;
+        var stack=new StackPanel();foreach(var f in fields)stack.Children.Add(f);
+        stack.Children.Add(CommandRow(ButtonFor(accept,()=>dialog.DialogResult=true,FluentIcons.Checkmark,true,acceptOnEnter:acceptOnEnter),ButtonFor("إلغاء",()=>dialog.DialogResult=false)));
+        dialog.Content=new ScrollViewer{Content=DialogBody(stack),HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};return dialog.ShowDialog()==true;
     }
     string? auditFilter;
     delegate void ResultFeedback(string text,bool searching=false);
@@ -165,10 +165,10 @@ public partial class MainWindow
             feedback.Visibility=text.Length==0 || searching?Visibility.Collapsed:Visibility.Visible;
         };
     }
-    TextBox SearchAll(Grid? overlay=null)
+    TextBox SearchAll(Grid? overlay=null,Store.PersonSource scope=Store.PersonSource.All)
     {
         const string prompt="ابحث بالاسم أو اسم الأم أو الرقم الإحصائي أو الجهة أو الإضبارة";
-        var dock=new DockPanel();var input=new TextBox{MinHeight=36,VerticalContentAlignment=VerticalAlignment.Center};
+        var dock=new DockPanel();var input=new TextBox{MinHeight=40,VerticalContentAlignment=VerticalAlignment.Center,Background=System.Windows.Media.Brushes.Transparent,BorderThickness=new Thickness(0),Padding=new Thickness(3,0,3,0)};
         System.Windows.Automation.AutomationProperties.SetName(input,prompt);
         input.ToolTip=prompt;
         var title=Text("نتائج البحث",14,true);
@@ -177,7 +177,13 @@ public partial class MainWindow
         System.Windows.Automation.AutomationProperties.SetAutomationId(searchBar,"ReportFilterRow");
         var icon=Glyph(FluentIcons.Search,besideText:true);DockPanel.SetDock(icon,Dock.Left);searchBar.Children.Add(icon);
         DockPanel.SetDock(title,Dock.Right);searchBar.Children.Add(title);searchBar.Children.Add(input);
-        var top=Box(searchBar);top.Padding=new Thickness(12,8,12,8);DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
+        var top=Box(searchBar,"DeskGlassFill");
+        top.CornerRadius=new CornerRadius(24);
+        top.Padding=new Thickness(16,3,12,3);
+        top.SetResourceReference(Border.BorderBrushProperty,"DeskGlassEdge");
+        input.GotKeyboardFocus+=(_,_)=>top.SetResourceReference(Border.BorderBrushProperty,"DeskAccentInk");
+        input.LostKeyboardFocus+=(_,_)=>top.SetResourceReference(Border.BorderBrushProperty,"DeskGlassEdge");
+        DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
 
         var list=GridViewWithAmounts([1],("مصادر المطابقة","Sources",1.15),("أمانات الرواتب","TrustText",1.15));
         list.RowHeight=double.NaN;list.MinRowHeight=52;
@@ -221,7 +227,7 @@ public partial class MainWindow
             try{
                 await Task.Delay(150,search.Token);
                 var month=SelectedMonth?.Name;
-                var hits=await Task.Run(()=>store.SearchPeople(q,search.Token,month),search.Token);
+                var hits=await Task.Run(()=>store.SearchPeople(q,search.Token,month,scope),search.Token);
                 if(current!=serial||!dock.IsLoaded)return;
                 var visible=hits.Take(300).ToArray();
                 trustColumn.Visibility=visible.Any(h=>h.OutstandingTrust.HasValue)?Visibility.Visible:Visibility.Collapsed;
@@ -241,9 +247,67 @@ public partial class MainWindow
             if(opening)return;
             opening=true;
             int version=serial;
-            try{await OpenPerson(hit,current:()=>dock.IsLoaded && serial==version,openTrust:openTrust);}
+            try{await OpenPerson(hit,current:()=>dock.IsLoaded && serial==version,openTrust:openTrust,scope:scope);}
             finally{opening=false;}
         }
+        WireSearchActions(list,trustColumn,Open);
+        input.Focus();
+        return input;
+    }
+
+    TextBox QuickSearch()
+    {
+        var panel=new PersonSearch();
+        SearchLayer.Children.Add(panel);
+        int serial=0;
+        CancellationTokenSource? pending=null;
+        panel.Unloaded+=(_,_)=>pending?.Cancel();
+        panel.Changed+=async ()=>{
+            var text=panel.Query.Text;
+            int request=++serial;
+            pending?.Cancel();
+            if(string.IsNullOrWhiteSpace(text)){panel.Present("");return;}
+            panel.Present("جارٍ البحث في جميع الأشهر…");
+            using var job=new CancellationTokenSource();
+            pending=job;
+            try{
+                await Task.Delay(80,job.Token);
+                var month=SelectedMonth?.Name;
+                var scope=panel.Scope;
+                var hits=await Task.Run(()=>store.SearchPeople(text,job.Token,month,scope,51),job.Token);
+                if(request==serial && panel.IsLoaded)
+                    panel.Present(hits.Count==0?"لا توجد نتائج":"",hits);
+            }catch(Exception) when(job.IsCancellationRequested){}
+            catch(Exception ex){
+                if(request==serial && panel.IsLoaded){panel.Present("تعذّر البحث");Error(ex);}
+            }finally{if(pending==job)pending=null;}
+        };
+        bool opening=false;
+        async Task Open(Store.SearchResult hit,bool trust){
+            if(opening)return;
+            opening=true;
+            int version=serial;
+            try{await OpenPerson(hit,current:()=>panel.IsLoaded && serial==version,openTrust:trust,scope:panel.Scope);}
+            finally{opening=false;if(panel.IsLoaded)panel.Query.Focus();}
+        }
+        panel.Open+=hit=>_=Open(hit,false);
+        WireSearchActions(panel.Matches,null,Open);
+        panel.Details.Click+=(_,_)=>{
+            var text=panel.Query.Text;
+            pending?.Cancel();
+            SearchLayer.Children.Clear();
+            var frame=Box(new Grid(),"DeskPaper");
+            frame.Margin=new Thickness(24);
+            SearchLayer.Children.Add(frame);
+            overlaySearchInput=SearchAll((Grid)frame.Child,panel.Scope);
+            overlaySearchInput.Text=text;
+            overlaySearchInput.CaretIndex=text.Length;
+        };
+        return panel.Query;
+    }
+
+    void WireSearchActions(DataGrid list,DataGridColumn? trustColumn,Func<Store.SearchResult,bool,Task> Open)
+    {
         var refundMenu=new ContextMenu{FlowDirection=FlowDirection.RightToLeft};
         var refundAction=new MenuItem{Header="إضافة أو تعديل مبلغ في دفعة الإعادة"};
         var trustAction=new MenuItem{Header="عرض أمانات الرواتب"};
@@ -281,13 +345,12 @@ public partial class MainWindow
             var started=pressed;
             pressed=null;
             var point=e.GetPosition(list);
-            if(started!=null && !Dragged(point) && ReferenceEquals(started,Hit(point)))await Open(started,started.OutstandingTrust.HasValue && list.CurrentCell.Column==trustColumn);
+            if(started!=null && !Dragged(point) && ReferenceEquals(started,Hit(point)))await Open(started,started.OutstandingTrust.HasValue && trustColumn!=null && list.CurrentCell.Column==trustColumn);
         };
         list.PreviewKeyDown+=async (_,e)=>{
-            if(e.Key==System.Windows.Input.Key.Enter && list.SelectedItem is Store.SearchResult hit){e.Handled=true;await Open(hit,hit.OutstandingTrust.HasValue && list.CurrentCell.Column==trustColumn);}
+            if(e.Key==System.Windows.Input.Key.Enter && list.SelectedItem is Store.SearchResult hit){e.Handled=true;await Open(hit,hit.OutstandingTrust.HasValue && trustColumn!=null && list.CurrentCell.Column==trustColumn);}
         };
-        input.Focus();
-        return input;
+
     }
     Task workPageLoad=Task.CompletedTask;
     async Task WorkPage(string key)
@@ -316,11 +379,9 @@ public partial class MainWindow
                 return;
             }
             if(key==RefundTransfers){
-                var saved=await Task.Run(()=>(Source:store.Snapshot(token),Batches:store.Refunds()));
-                if(page!=key || revision!=store.Active || !CanvasArea.Children.Contains(loading))return;
-                var history=saved.Batches.Where(b=>b.ArchiveId!="draft").ToArray();
-                if(history.Length>0)RefundHistory(saved.Source,month,history);
-                else await OpenRefundEditor(saved.Source,month,saved.Batches.FirstOrDefault(b=>b.ArchiveId=="draft"),hasHistory:false);
+                var saved=await Task.Run(()=>(Source:store.Snapshot(token),Entries:RefundEntries(store.Refunds())),token);
+                if(requestGeneration!=generation || page!=key || revision!=store.Active || !CanvasArea.Children.Contains(loading))return;
+                RefundHistory(saved.Source,saved.Entries);
                 return;
             }
             if(key==GroupAgencyName){
@@ -397,7 +458,7 @@ public partial class MainWindow
             if(requestGeneration!=generation||page!=key||revision!=store.Active||CurrentMonth()!=month)return;
             var panel=new DockPanel();
             var search=contracts?new TextBox():null;
-            var reportBar=contracts ? ContractActions(book!,month,link!,report.Sheets[0],suggestion,search!) : Bar(Text(month,18,true),
+            var reportBar=contracts ? ContractActions(book!,month,link!,report.Sheets[0],suggestion,search!) : CommandRow(Text(month,18,true),
                 PrintPreviewShortcut.Enable(ButtonFor("معاينة الكشف",()=>new ReportWindow(report){Owner=this}.ShowDialog(),FluentIcons.Eye,true)));
             DockPanel.SetDock(reportBar,Dock.Top);panel.Children.Add(reportBar);
             if(contracts && !contractPeriodNames.ContainsKey(Arabic.Period(month))){
@@ -542,7 +603,7 @@ public partial class MainWindow
         ApplyNotes(FoodContractNotes.Read(snapshot));
         Task<byte[]> Pdf()=>Task.Run(()=>A.FoodContractReport.Pdf(rows,A.ReportSheet.HeaderFor(snapshot),month,Fonts(),DateTime.Now,leaveNote,leaveSize));
         byte[] Excel()=>A.FoodContractReport.Excel(rows,title,leaveNote,leaveSize);
-        var actions=Bar(ButtonFor("المنتسبون حسب مبلغ الاستقطاع",OpenSubscribers),
+        var actions=CommandRow(ButtonFor("المنتسبون حسب مبلغ الاستقطاع",OpenSubscribers),
             PreviewButton(name,Pdf,excel:Excel,configurePreview:preview=>preview.AddNoteEditor(async ()=>{
                 var edited=EditFoodNotes(preview,snapshot,month,sourceRows);
                 if(edited==null)return null;
@@ -565,7 +626,7 @@ public partial class MainWindow
         if(items.Length==0){CanvasArea.Children.Add(Text("لم يُعثر على بند لهذا الكشف في رواتب الشهر."));return;}
         var picker=Choices(items);var dock=new DockPanel();var top=Column(FilterBar(("بند الرواتب",picker,1)));DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
         var rows=GridViewWithAmounts([2], ("الاسم أو الفئة","Name",2),("الحالة أو العدد","State",1.4),("المبلغ","Value",1));dock.Children.Add(new SectionDivider());dock.Children.Add(rows);CanvasArea.Children.Add(dock);
-        var actions=Bar();top.Children.Add(actions);
+        var actions=new StackPanel{Orientation=Orientation.Horizontal};top.Children.Add(new CommandStrip{Content=actions});
         void Draw(){
             string item=(string)picker.SelectedItem;actions.Children.Clear();Func<byte[]> excel,pdf;string name;
             if(health){
@@ -634,7 +695,7 @@ public partial class MainWindow
             _=ShowPreparedPreview(g,"الأمانات المحددة",()=>Task.Run(()=>A.SalaryTrustReports.Pdf(
                 A.SalaryTrustReports.Sheet(selectedLedger,entries,header,"القيود المحددة","",""),Fonts(),DateTime.Now)),null);
         });
-        top.Children.Add(Bar(pdf,excel,monthlyPdf));
+        top.Children.Add(CommandRow(pdf,excel,monthlyPdf));
         void OpenTrust(TrustPerson person){
             TrustDetails(s,person.Key,person.Name,updated=>{
                 s=updated;ledger=A.SalaryTrust.ReadFromBackup(s);
