@@ -785,7 +785,7 @@ func TestMisreportedOneDriveSizesAndConditionalRepair(t *testing.T) {
 	if server.repairAttempts != 1 || !bytes.Equal(server.blobs[key], original) {
 		t.Fatal("corruption not repaired from the verified source")
 	}
-	server.blobs[indexPrefix+id] = []byte("bad")
+	server.blobs[indexPrefix+id] = bytes.Repeat([]byte{'?'}, len(indexBytes))
 	if g.put(indexPrefix, indexBytes) != id || !bytes.Equal(server.blobs[indexPrefix+id], indexBytes) {
 		t.Fatal("index repair failed")
 	}
@@ -830,7 +830,7 @@ func TestTransferIndicatorTracksPayload(t *testing.T) {
 	checkEvents(true, false)
 	d.indexFor(id)
 	d.upload(path, id)
-	checkEvents()
+	checkEvents(true, false)
 	d.download(id, filepath.Join(t.TempDir(), "received.zip"))
 	checkEvents(true, false)
 	idx := d.indexFor(id)
@@ -869,7 +869,7 @@ func TestIncrementalTransferAndResume(t *testing.T) {
 	}
 	d.cacheDir = filepath.Join(dir, "cache")
 	d.sources = []string{oldPath}
-	server.failGetAt = 2
+	server.failGetAt = server.payloadGets + 2
 	func() {
 		defer func() {
 			if recover() == nil {

@@ -103,17 +103,14 @@ public partial class MainWindow
                 var revision=view.Revision;
                 var draft=view.Draft && !finish;
                 if(finish){
-                    // Older backups may contain a draft and a saved batch with the same internal ID.
-                    if(view.History.Any(r=>!r.Draft && string.Equals(r.Batch.ArchiveId,updated.Id,StringComparison.OrdinalIgnoreCase)))
-                        updated=updated with{Id=Guid.NewGuid().ToString().ToUpperInvariant()};
                     foreach(bool bank in updated.Groups().Select(g=>g.Code=="RAFB").Distinct())
                         updated=updated.WithLetter(bank,RefundStyle(updated,bank,view.Source));
                 }
-                string next=template!=null
-                    ? store.SaveRefundTemplate(updated,revision,raf,template).Revision
-                    : store.SaveRefund(updated,revision,remove:remove,asDraft:draft);
+                var (next,savedKey)=template!=null
+                    ? (store.SaveRefundTemplate(updated,revision,raf,template).Revision,updated.ArchiveId!)
+                    : store.SaveRefundRecord(updated,revision,remove:remove,asDraft:draft);
                 if(remove)return (Next:next,Value:(RefundBatch?)null);
-                var entry=store.Refunds(archiveId:finish?updated.Id:updated.ArchiveId).Single();
+                var entry=store.Refunds(archiveId:savedKey).Single();
                 return (Next:next,Value:(RefundBatch?)entry);
             });
             view.Changed=true;

@@ -331,7 +331,8 @@ public sealed partial class Store
                     updates.Add("accounts.jsonl",lines.ToArray());
                     manifest["accounts"]=accounts.Count;
                     if(accounts.Count==0)BackupReader.RequireContents(JsonSerializer.SerializeToElement(manifest),
-                        (int)manifest["version"]! >= 15 && archive.GetEntry(BackupReader.TrustFile)!=null);
+                        (int)manifest["version"]! >= 15 && archive.GetEntry(BackupReader.TrustFile)!=null,
+                        ()=>BackupReader.HasBankPeriods(ReadSettings(archive)));
                 }
                 changeManifest?.Invoke(manifest);
                 if(source.SettingsPlists.ContainsKey(ContractSettlement.Key) || changes.ContainsKey(ContractSettlement.Key))manifest["contentVersion"]=14;
@@ -348,6 +349,8 @@ public sealed partial class Store
             using(var input=expected==null?null:File.OpenRead(Path.Combine(expected,BackupName)))
             using(var source=input==null?null:new ZipArchive(input,ZipArchiveMode.Read,true))
             using(var target=ZipFile.Open(output,ZipArchiveMode.Create)){
+                // نتحقق من المصدر قبل إعادة حساب البصمات حتى عند استيراد رواتب جديدة.
+                if(input!=null)VerifyArchive(input,expected!);
                 var manifest=ReadJson<JsonObject>(source,"manifest.json")??new JsonObject{["version"]=12,["contentVersion"]=5,["staff"]=0,["accounts"]=0,["books"]=0};
                 int version=(int)manifest["version"]!;
                 var settings=ReadLedgerSettings(source,version);
@@ -366,10 +369,6 @@ public sealed partial class Store
                 bool copyPayroll=source!=null&&version>=12&&!(payroll?.Employees.Count>0);
                 bool copyDeductions=source!=null && !(payroll?.Deductions.Count>0) && rename==null && editDeduction==null;
                 if(copyPayroll){
-                    // نعيد استخدام فهرس المراجعة نفسها بعد توثيق الملف المفتوح الذي ننسخ منه.
-                    input!.Position=0;
-                    if(Convert.ToHexString(SHA256.HashData(input))!=File.ReadAllText(Path.Combine(expected!,"archive.sha256")))
-                        throw new InvalidDataException("تغيّرت بيانات النسخة أثناء الحفظ.");
                     retainedIndex=new(copyDeductions,staff==null,changes?.ContainsKey(A.SalaryTrust.SettingsKey)!=true,changes?.ContainsKey(A.LeaveRegister.Key)!=true);
                 }
                 int schemaBytes=0;

@@ -125,20 +125,26 @@ public sealed partial class Store
         var root=(NSDictionary)SalaryDesktop.Core.AccountingPlist.Parse(((NSData)SalaryDesktop.Core.AccountingPlist.Parse(bytes)).Bytes);
         return ((NSArray)root["records"]).Cast<NSDictionary>().ToList();
     }
-    static void CheckRestoredTransfers(string before,string after){
+    static bool CheckRestoredTransfers(string before,string after,bool startupRecovery=false){
         static byte[]? Ledger(string path){
             using var zip=ZipFile.OpenRead(path);
             var settings=ReadSettings(zip);
             return settings?.GetValueOrDefault(ContractKey) is {} raw?((NSData)SalaryDesktop.Core.AccountingPlist.Parse(raw)).Bytes:null;
         }
-        var old=Ledger(before);if(old==null)return;
+        byte[]? old;
+        // عزل مصدر غير مقروء مسموح في الاسترداد الصريح فقط. لا نتجاوز خلافاً مع دفعة مقروءة.
+        try{old=Ledger(before);}
+        catch(Exception ex) when(startupRecovery && ex is InvalidDataException or JsonException or EndOfStreamException){
+            return false;
+        }
+        if(old==null)return true;
         static Dictionary<string,(string Month,byte[] Payload)> Batches(byte[] ledger){
             var root=(NSDictionary)SalaryDesktop.Core.AccountingPlist.Parse(ledger);
             return ((NSArray)root["records"]).Cast<NSDictionary>().ToDictionary(r=>r["id"].ToString()!,
                 r=>(r["month"].ToString()!,((NSData)r["compressed"]).Bytes),StringComparer.OrdinalIgnoreCase);
         }
         var saved=Batches(old);
-        if(saved.Count==0)return;
+        if(saved.Count==0)return true;
         var next=Ledger(after);
         var recovered=next==null?new Dictionary<string,(string Month,byte[] Payload)>():Batches(next);
         foreach(var (id,batch) in saved){
@@ -156,6 +162,7 @@ public sealed partial class Store
                 var k when k.StartsWith("confirmed|")=>"تاريخ تأكيد "+k[10..],_=>"حالة التنفيذ"};
             throw new InvalidDataException($"دفعة عقود {saved[key.Item1].Month} · {field} مفقود أو مختلف في النسخة المختارة. أُوقفت العملية لحفظ حالة الدفعة.");
         }
+        return true;
     }
     public sealed record CancelledContract(string Id,string Month,decimal Held,DateTime Cancelled,int Prepared,int Confirmed)
     {

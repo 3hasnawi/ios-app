@@ -164,11 +164,8 @@ func publicationError(f func()) (failure any) {
 	return nil
 }
 
-// Run these release gates explicitly while evaluating automatic incremental backups.
+// حالات صغيرة لحماية النشر حتى عند عدم تفعيل تجربة الأرشيف الكبير.
 func TestTrialIncrementalPublicationGuards(t *testing.T) {
-	if os.Getenv("PAYROLL_BACKUP_TRIAL") == "" {
-		t.Skip("incremental publication qualification")
-	}
 	newCloud := func() (*backupGraph, *drive) {
 		server := &backupGraph{mockDrive: &mockDrive{blobs: map[string][]byte{}}}
 		return server, server.open("test")

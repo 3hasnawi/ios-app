@@ -12,13 +12,27 @@ public sealed partial class Store(string root)
     public string? Active
     {
         get {
-            if(!File.Exists(Pointer))return null;
-            var id=File.ReadAllText(Pointer);
+            string id;
+            try{ id=File.ReadAllText(Pointer); }
+            catch(IOException e) when(e is FileNotFoundException or DirectoryNotFoundException){
+                if(Directory.Exists(Root) && Directory.EnumerateDirectories(Root).Any(d=>Guid.TryParseExact(Path.GetFileName(d),"N",out _)))
+                    throw new InvalidDataException("تعذّر تحديد النسخة النشطة. حُفظت ملفات البيانات للاستعادة.",e);
+                return null;
+            }
             if(!Guid.TryParseExact(id,"N",out _))throw new InvalidDataException("فهرس النسخة المحلية غير صالح.");
             return Path.Combine(Root,id);
         }
     }
     public const string BackupName="نسخة الرواتب.zip";
+    static string VerifyArchive(FileStream file,string revision,CancellationToken token=default)
+    {
+        file.Position=0;
+        var digest=Convert.ToHexString(System.Security.Cryptography.SHA256.HashDataAsync(file,token).AsTask().GetAwaiter().GetResult());
+        file.Position=0;
+        if(digest!=File.ReadAllText(Path.Combine(revision,"archive.sha256")))
+            throw new InvalidDataException("تغيّر ملف النسخة بعد التحقق منه. أُوقفت العملية لحماية البيانات.");
+        return digest;
+    }
     public string Archive=>Path.Combine(Active??throw new InvalidOperationException("اختر نسخة أولاً."),BackupName);
     public void Import(string source,IProgress<string>? progress=null,CancellationToken token=default) => Install(source,progress,token, false,null,imported:true);
     public void RestoreAtStartup(string source)=>Install(source,null,default,false,null,imported:true,startupRecovery:true);
@@ -47,6 +61,9 @@ public sealed partial class Store(string root)
                 output.Flush(true);
             }
             var digest=Convert.ToHexString(fileHash.GetHashAndReset());
+            if(changeSupportingFiles==null && checkRevision && !restoring && expected!=null && source==Path.Combine(expected,BackupName)
+                && File.Exists(Path.Combine(expected,"archive.sha256")) && digest!=File.ReadAllText(Path.Combine(expected,"archive.sha256")))
+                throw new InvalidDataException("تغيّر ملف النسخة أثناء التجهيز.");
             if(changeSupportingFiles!=null){
                 if(expected==null || digest!=File.ReadAllText(Path.Combine(expected,"archive.sha256")))
                     throw new InvalidDataException("تغيّرت بيانات النسخة أثناء الحفظ.");
@@ -75,9 +92,10 @@ public sealed partial class Store(string root)
                 BackupReader.Index(zip,db,progress,token,localLedger:!imported && !restoring,retained:retainedIndex);
             }
             File.WriteAllText(Path.Combine(stage,"archive.sha256"),digest);
-            if((restoring || !checkRevision) && !unresolved && previous is {} before)CheckRestoredTransfers(Path.Combine(before,BackupName),zip);
+            if((restoring || !checkRevision) && !unresolved && previous is {} before)
+                unresolved=!CheckRestoredTransfers(Path.Combine(before,BackupName),zip,startupRecovery);
             token.ThrowIfCancellationRequested();
-            if(!unresolved)MigrateDevicePreferences();
+            if(!unresolved)MigrateDevicePreferences(previous);
             var receipt=Path.Combine(stage,BackupDetails.ImportReceipt);
             if(imported || restoring)
                 File.WriteAllText(receipt,JsonSerializer.Serialize(DateTimeOffset.UtcNow));
@@ -85,13 +103,14 @@ public sealed partial class Store(string root)
                 File.Copy(Path.Combine(prior,BackupDetails.ImportReceipt),receipt);
             File.WriteAllText(next,id);
             if(unresolved){
-                // Preserve the original revisions for recovery even after subsequent saves.
+                // لا تُحذف الملفات التي تعذّر تحديدها أو قراءتها حتى بعد عمليات الحفظ التالية.
                 foreach(var dir in Directory.EnumerateDirectories(Root))
                     if(dir!=stage && Guid.TryParseExact(Path.GetFileName(dir),"N",out _))
                         File.WriteAllText(Path.Combine(dir,"preserve-for-recovery"),"");
             }
             File.Move(next,Pointer,true);
             committed=true;
+            if(imported || restoring)lastValidatedUpload=digest;
         } finally {
             if(!committed)Directory.Delete(stage,true);
             if(File.Exists(next))File.Delete(next);
@@ -257,8 +276,19 @@ public sealed partial class Store(string root)
     public void UpgradeIndex()
     {
         if(Active is not {} revision)return;
-        using(var db=Connect(revision)){using var cmd=db.CreateCommand();cmd.CommandText="PRAGMA user_version";if(Convert.ToInt32(cmd.ExecuteScalar())>=2&&File.Exists(Path.Combine(revision,"archive.sha256")))return;}
-        Install(Path.Combine(revision,BackupName),null,default,true,revision);
+        var path=Path.Combine(revision,BackupName);
+        if(File.Exists(Path.Combine(revision,"archive.sha256"))){
+            using(var input=File.OpenRead(path))VerifyArchive(input,revision);
+            try{
+                using var db=Connect(revision);
+                using var cmd=db.CreateCommand();
+                cmd.CommandText="PRAGMA user_version";
+                if(Convert.ToInt32(cmd.ExecuteScalar())>=2)return;
+            }catch(SqliteException ex) when(ex.SqliteErrorCode is 11 or 26 || !File.Exists(Path.Combine(revision,"lookup.db"))){
+                // يمكن إعادة إنشاء الفهرس من الأرشيف الذي تحقّقنا منه.
+            }
+        }
+        Install(path,null,default,true,revision);
     }
     public enum PersonSource { All, Payroll, Deductions, Staff, Trust, Leave }
     public record SearchResult(string Name,bool Payroll,bool Deductions,bool Staff,bool Trust,bool Leave=false)

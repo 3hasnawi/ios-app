@@ -235,7 +235,8 @@ public sealed partial class Store
                 if(ids.Count>10000 && (int)manifest["version"]! != BackupSettings.Version)
                     updates[BackupSettings.Index]="[]"u8.ToArray();
                 BackupReader.RequireContents(JsonSerializer.SerializeToElement(manifest),
-                    (int)manifest["version"]!>=15 && zip.GetEntry(BackupReader.TrustFile)!=null);
+                    (int)manifest["version"]!>=15 && zip.GetEntry(BackupReader.TrustFile)!=null,
+                    ()=>BackupReader.HasBankPeriods(ReadSettings(zip)));
                 updates[file]=output.ToArray();
             }));
     }
@@ -248,10 +249,27 @@ public sealed partial class Store
         var saved=WriteRefunds(revision,new Dictionary<string,byte[]?>{[batch.ArchiveId]=bytes});
         return (saved,updated with{ArchiveDigest=Convert.ToHexStringLower(SHA256.HashData(bytes))});
     }
-    public string SaveRefund(RefundBatch batch,string? revision,bool remove=false,bool asDraft=false){
+    public string SaveRefund(RefundBatch batch,string? revision,bool remove=false,bool asDraft=false) =>
+        SaveRefundRecord(batch,revision,remove,asDraft).Revision;
+
+    public (string Revision,string ArchiveId) SaveRefundRecord(RefundBatch batch,string? revision,bool remove=false,bool asDraft=false){
+        if(revision!=Active)throw new IOException("تغيّرت النسخة بعد فتح الشاشة.");
         if(asDraft && batch.ArchiveId!="draft")throw new InvalidDataException("اختر مسودة إعادة المبالغ.");
+        if(!remove && !asDraft && revision!=null && batch.ArchiveId is null or "draft"){
+            // قد يختلف اسم الملف المستلم عن معرّف الدفعة داخله.
+            var used=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            using var archive=System.IO.Compression.ZipFile.OpenRead(Path.Combine(revision,BackupName));
+            Records(archive,"refunds.jsonl",row=>{
+                var name=row.GetProperty("id").GetString()!;
+                if(name=="draft")return;
+                used.Add(name);
+                using var payload=JsonDocument.Parse(row.GetProperty("contents").GetBytesFromBase64());
+                used.Add(payload.RootElement.GetProperty("batchID").GetString()!);
+            });
+            while(used.Contains(batch.Id))batch=batch with{Id=Guid.NewGuid().ToString().ToUpperInvariant()};
+        }
         var key=batch.ArchiveId??batch.Id;
-        if(remove)return WriteRefunds(revision,new Dictionary<string,byte[]?>{{key,null}});
+        if(remove)return (WriteRefunds(revision,new Dictionary<string,byte[]?>{{key,null}}),key);
         var groups=asDraft?null:batch.Groups();var data=batch.Original?.DeepClone().AsObject()??new();
         data["batchID"]=batch.Id;data["payer"]=batch.Payer;data["account"]=batch.Account;data["source"]=batch.Source;
         data["date"]=(batch.Date.ToDateTime(new TimeOnly(12,0)).ToUniversalTime()-AppleEpoch).TotalSeconds;
@@ -273,9 +291,10 @@ public sealed partial class Store
             }
         }else data["banks"]=JsonSerializer.SerializeToNode(groups!.ToDictionary(g=>g.Code,g=>new{name=g.Name,bic=g.Bic}));
         data["letters"]??=RefundBatch.DefaultLetters();
-        var changes=new Dictionary<string,byte[]?>{[key=="draft"&&!asDraft?batch.Id:key]=JsonSerializer.SerializeToUtf8Bytes(data,IosJson)};
+        var savedKey=key=="draft"&&!asDraft?batch.Id:key;
+        var changes=new Dictionary<string,byte[]?>{[savedKey]=JsonSerializer.SerializeToUtf8Bytes(data,IosJson)};
         if(key=="draft"&&!asDraft)changes[key]=null;
-        return WriteRefunds(revision,changes);
+        return (WriteRefunds(revision,changes),savedKey);
     }
     static object SwiftIdentity(string storage,string pk)=>new{implementation=new{storeIdentifier=storage,entityName="Employee",primaryKey=pk,isTemporary=false,uriRepresentation="x-coredata://"+storage+"/Employee/"+pk}};
 }

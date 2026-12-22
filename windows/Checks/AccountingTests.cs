@@ -550,6 +550,8 @@ static class AccountingTests
         try{s.SaveRefund(returned,rev,true);throw new Exception("stale writer");}catch(IOException){check(true,"concurrent stale changes blocked");}
         var cancelled=s.Active;
         try{s.Import(Path.Combine(exchange,"windows-exchange.zip"));throw new Exception("rolled back a prepared batch");}catch(InvalidDataException){check(s.Active==cancelled,"restore cannot erase a prepared or cancelled payment");}
+        try{s.RestoreAtStartup(Path.Combine(exchange,"windows-exchange.zip"));throw new Exception("emergency restore bypassed contract history");}
+        catch(InvalidDataException ex){check(s.Active==cancelled && ex.Message.Contains("عقود",StringComparison.Ordinal),"emergency recovery still protects readable contract evidence");}
         var firstSize=new FileInfo(s.Archive).Length;for(int i=0;i<2;i++)s.ApplyExcel(s.PreviewExcel(xlsx,month),s.Active);
         check(Math.Abs(new FileInfo(s.Archive).Length-firstSize)<400&&s.Refunds().Count==1,"reimport does not inflate archive or discard saved refund");
         check(s.SearchPeople("ثاني").Where(h=>h.Name==names[1]).ToArray() is [{Payroll:true,Deductions:true}],"one name across payroll and deductions");

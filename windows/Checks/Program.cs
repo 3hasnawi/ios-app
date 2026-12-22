@@ -12,6 +12,7 @@ if(args is ["--bank-save",var syntheticArchive]){
     return;
 }
 if(args is ["--custom-letter-save"]){CustomLetterSaveChecks.Run();return;}
+if(args is ["--backup-safety",var backupFixtures]){BackupSafetyChecks.Run(backupFixtures,Check);return;}
 if(args is ["--windows-update"]){
     var folder=Directory.CreateTempSubdirectory();
     try{await WindowsUpdateChecks.Run(folder.FullName,Check);}finally{folder.Delete(true);}
@@ -84,6 +85,7 @@ FoodContractChecks.Run();
 if(args is ["--food-contract"])return;
 var path=args.Single();PreferenceExchange.CheckLegacy(Path.Combine(path,"legacy-preferences.zip"));LeavePaymentChecks.Run(path,Check);MobileTaxChecks.Run(path);ArchiveBookChecks.Run(path,Check);GroupAgencyReportChecks.Run(path);var store=new Store(Path.Combine(path,"store"));
 void Check(bool condition,string name){if(!condition)throw new Exception(name);Console.WriteLine("PASS "+name);}
+BackupSafetyChecks.Run(path,Check);
 var trustStore=new Store(Path.Combine(path,"trust-storage"));
 trustStore.Import(Path.Combine(path,"embedded-trust.zip"));
 var originalTrust=trustStore.Snapshot().SettingsPlists[SalaryDesktop.Core.SalaryTrust.SettingsKey];

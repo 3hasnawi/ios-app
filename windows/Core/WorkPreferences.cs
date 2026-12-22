@@ -16,11 +16,11 @@ public sealed partial class Store
         ?? throw new InvalidDataException("تعذّرت قراءة إعدادات الجهاز.");
 
     // تحت قفل المخزن، قبل تبديل النسخة القديمة أو قراءة تفضيلات الجهاز لأول مرة.
-    void MigrateDevicePreferences()
+    void MigrateDevicePreferences(string? current)
     {
         if(File.Exists(PreferencesPath))return;
         var result=new Dictionary<string,string>();
-        if(Active is {} revision){
+        if(current is {} revision){
             using var zip=ZipFile.OpenRead(Path.Combine(revision,BackupName));
             var stored=ReadSettings(zip);
             string path=Path.Combine(revision,"portable-settings.json");
@@ -47,7 +47,7 @@ public sealed partial class Store
         if(!File.Exists(PreferencesPath)){
             Directory.CreateDirectory(Root);
             using var lease=new FileStream(Path.Combine(Root,"import.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
-            MigrateDevicePreferences();
+            MigrateDevicePreferences(Active);
         }
         return LoadDevicePreferences();
     }
@@ -56,7 +56,7 @@ public sealed partial class Store
     {
         using var lease=new FileStream(Path.Combine(Root,"import.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
         if(Active!=revision)throw new IOException("تغيّرت النسخة. أعد فتح الإعدادات.");
-        MigrateDevicePreferences();
+        MigrateDevicePreferences(revision);
         var preferences=LoadDevicePreferences();
         foreach(var (key,value) in values){
             if(!PreferenceKeys.Contains(key))throw new ArgumentException(nameof(values));
@@ -88,14 +88,16 @@ public sealed partial class Store
         if(!forInstall){
             using var input=File.OpenRead(archive);
             var digest=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(input));
-            var activeHash=revision==null ? null : Path.Combine(revision,"archive.sha256");
-            if(digest==lastValidatedUpload || (File.Exists(activeHash) && digest==File.ReadAllText(activeHash!)))
-                return null;
+            if(digest==lastValidatedUpload)return null;
         }
+        return StageWorkspace(archive,progress,default);
+    }
+    WorkspaceValidation StageWorkspace(string archive,IProgress<string>? progress,CancellationToken token)
+    {
         var root=Directory.CreateTempSubdirectory("payroll-sync-check-");
         try {
             var staging=new Store(root.FullName);
-            staging.Import(archive,progress);
+            staging.Import(archive,progress,token);
             var verified=staging.Active!;
             lastValidatedUpload=File.ReadAllText(Path.Combine(verified,"archive.sha256"));
             return new WorkspaceValidation(root,verified);
@@ -127,6 +129,16 @@ public sealed partial class Store
         return revision;
     }
 
+    // لا تكفي بصمة الحفظ المحلي، إذ يُسمح محلياً بحذف آخر قيد وإبقاء دفتر فارغ.
+    void CheckPortable(FileStream file,string revision,CancellationToken token=default)
+    {
+        var digest=VerifyArchive(file,revision,token);
+        if(digest==lastValidatedUpload)return;
+        using var staged=StageWorkspace(file.Name,null,token);
+        if(File.ReadAllText(Path.Combine(staged.Revision,"archive.sha256"))!=digest)
+            throw new InvalidDataException("تغيّر ملف النسخة أثناء التحقق.");
+    }
+
     // يمنع مقبض القراءة تعديل الملف أو حذفه حتى يكتمل إرسال نفس النسخة المفحوصة.
     public FileStream OpenWiFiExport(out string stamp,CancellationToken cancellationToken=default)
     {
@@ -135,12 +147,7 @@ public sealed partial class Store
         if(Active!=revision)throw new IOException("تغيّرت البيانات أثناء تجهيز النسخة.");
         var file=File.OpenRead(Path.Combine(revision,BackupName));
         try {
-            var receipt=Path.Combine(revision,"archive.sha256");
-            if(File.Exists(receipt)){
-                string digest=Convert.ToHexString(System.Security.Cryptography.SHA256.HashDataAsync(file,cancellationToken).AsTask().GetAwaiter().GetResult());
-                if(digest!=File.ReadAllText(receipt))throw new InvalidDataException("تغيّر ملف النسخة بعد التحقق منه.");
-            }else ValidateWorkspace(file.Name);
-            file.Position=0;
+            CheckPortable(file,revision,cancellationToken);
             stamp=Stamp(revision);
             return file;
         }catch{file.Dispose();throw;}
@@ -153,18 +160,22 @@ public sealed partial class Store
         if (Active != revision) throw new IOException("تغيّرت الإعدادات أثناء الحفظ. أعد حفظ النسخة.");
         var temp = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try {
-            if(progress==null)File.Copy(Archive,temp);
-            else{
-                using var input=File.OpenRead(Archive);
-                using var output=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None);
+            using var input=File.OpenRead(Path.Combine(revision,BackupName));
+            using(var output=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
                 var buffer=new byte[128*1024];
+                using var hash=System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
                 int last=-1,count;
                 while((count=input.Read(buffer))>0){
                     output.Write(buffer,0,count);
+                    hash.AppendData(buffer,0,count);
                     int percent=(int)(100m*input.Position/input.Length);
-                    if(last!=percent){progress.Report(percent/100d);last=percent;}
+                    if(last!=percent){progress?.Report(percent/100d);last=percent;}
                 }
+                if(Convert.ToHexString(hash.GetHashAndReset())!=File.ReadAllText(Path.Combine(revision,"archive.sha256")))
+                    throw new InvalidDataException("تغيّر ملف النسخة. أُوقف التصدير وحُفظ الملف السابق.");
+                output.Flush(true);
             }
+            using(var staged=File.OpenRead(temp))CheckPortable(staged,revision);
             File.Move(temp, destination, true);
         } finally { File.Delete(temp); }
         return Stamp(revision);
