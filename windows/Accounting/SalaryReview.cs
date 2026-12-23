@@ -8,6 +8,7 @@ public sealed record SalaryReviewRow(string Kind, string Name, string Detail, de
 {
     // Textual fields (including IBANs) retain their source values for comparison reports.
     public (string Previous,string Current)? ComparedField { get; init; }
+    public (string Label,string Number)? DuplicateKey { get; init; }
     public string? FieldNote { get; init; }
 }
 public sealed record SalaryReviewResult(string Month, string? PreviousMonth, int EmployeeCount, int ExcludedAmbiguous, IReadOnlyList<SalaryReviewRow> Rows, IReadOnlyList<string> Notes)
@@ -33,7 +34,7 @@ public static class SalaryReview
         }
         catch (JsonException ex) { throw new InvalidDataException("تعذّر قراءة بيانات أحد الرواتب للتدقيق.", ex); }
     }
-    private static string Identifier(string value)
+    public static string Identifier(string value)
     {
         var digits = string.Concat(value.Select(c => CharUnicodeInfo.GetDecimalDigitValue(c)).Where(n => n >= 0).Select(n => (char)('0' + n))).TrimStart('0');
         return digits;
@@ -97,7 +98,7 @@ public static class SalaryReview
         {
             var shared = details.Select(x => (x.Employee, Printed: x.Data.GetValueOrDefault(label) ?? "", Number: Identifier(x.Data.GetValueOrDefault(label) ?? ""))).Where(x => x.Number.Length > 0)
                 .GroupBy(x => x.Number).Where(g => g.Select(x => Key(x.Employee.Name)).Distinct(StringComparer.Ordinal).Count() > 1);
-            foreach (var group in shared) foreach (var person in group) rows.Add(new("رقم مكرر", person.Employee.Name, label + " مستخدم لأكثر من اسم؛ راجع الهوية.", null, person.Employee.Net) { ComparedField=("", person.Printed), FieldNote=label+" مستخدم لأكثر من اسم" });
+            foreach (var group in shared) foreach (var person in group) rows.Add(new("رقم مكرر", person.Employee.Name, label + " مستخدم لأكثر من اسم؛ راجع الهوية.", null, person.Employee.Net) { DuplicateKey=(label,group.Key), ComparedField=("", person.Printed), FieldNote=label+" مستخدم لأكثر من اسم" });
         }
         var calculations = new List<SalaryReviewRow>(); int calculated = 0, healthFound = 0;
         foreach (var (employee, data) in details)
@@ -151,7 +152,7 @@ public static class SalaryReview
                     var oldIban=Iban(previousDetails);var newIban=Iban(currentDetails);
                     var oldBank=previousDetails.GetValueOrDefault("توطين المصرف","");var newBank=currentDetails.GetValueOrDefault("توطين المصرف","");
                     if(oldIban!=newIban||PayrollAnalysis.Normalize(oldBank)!=PayrollAnalysis.Normalize(newBank))
-                        rows.Add(new("تغيّر الحساب",after.Name,$"السابق {oldBank} {oldIban} — الجديد {newBank} {newIban}",null,null) { ComparedField=((oldBank+" "+oldIban).Trim(), (newBank+" "+newIban).Trim()) });
+                        rows.Add(new("تغيّر الحساب",after.Name,$"السابق {oldBank} {oldIban} — الجديد {newBank} {newIban}",null,null) { ComparedField=((oldBank.Trim()+"\n"+oldIban).Trim(), (newBank.Trim()+"\n"+newIban).Trim()) });
                     foreach(var fields in new[]{new[]{"عدد الاطفال","عدد الأطفال"},new[]{"مخصصات الأطفال","الاطفال"},new[]{"الحالة الزوجية","الحالة الاجتماعية"},new[]{"مخصصات الزوجية","الزوجية"},new[]{"اسم الشهادة","اسم الشهدة","التحصيل الدراسي"},new[]{"مخصصات الشهادة","الشهادة"}}){
                         string? Read(Dictionary<string,string> data){
                             foreach(var label in fields)if(data.TryGetValue(label,out var value))return value;

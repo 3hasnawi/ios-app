@@ -48,6 +48,17 @@ public partial class MainWindow
         var filter = Choices(new[] { all }.Concat(entries.Select(r => r.Category).Distinct()));
         if (initial != null && filter.Items.Contains(initial)) filter.SelectedItem = initial;
         var search = new TextBox();
+        bool Shared() => Equals(filter.SelectedItem, ReviewTitle("رقم مكرر"));
+        var groups = GridView(("نوع الرقم", "Label", 1), ("الرقم المكرّر", "Printed", 1.3),
+            ("عدد الأسماء", "Names.Length", 0.8), ("الأسماء المشتركة", "NameList", 2.5));
+        AutomationProperties.SetName(groups, "الأرقام المشتركة");
+        groups.RowHeight = double.NaN;
+        foreach (var column in groups.Columns.OfType<DataGridTextColumn>())
+        {
+            var style = new Style(typeof(TextBlock), column.ElementStyle);
+            style.Setters.Add(new Setter(TextBlock.TextWrappingProperty, TextWrapping.Wrap));
+            column.ElementStyle = style;
+        }
         var table = GridViewWithAmounts([2], ("المنتسب", "Name", 2), ("الحالة", "Kind", 1.55), ("الفرق", "DisplayDifference", 1));
         AutomationProperties.SetName(table, "سجل تدقيق الرواتب");
         table.Columns[2].SortMemberPath = nameof(AuditLedgerEntry.Difference);
@@ -67,11 +78,19 @@ public partial class MainWindow
         }
         var preview = ButtonFor("معاينة الكشف", () => Guard(() =>
         {
+            if (Shared())
+            {
+                var selectedGroups = groups.Items.Cast<AuditStatements.SharedNumber>().ToArray();
+                var report = AuditStatements.SharedNumberReport(ReportHeader(),
+                    "الأرقام الوظيفية والموحّدة المكرّرة · " + result.Month, selectedGroups);
+                new ReportWindow(report) { Owner = this }.ShowDialog();
+                return;
+            }
             var rows = table.Items.Cast<AuditLedgerEntry>().Select(r => r.Source).ToArray();
             string period = result.PreviousMonth is {} previous ? previous+" ← "+result.Month : result.Month;
             string title = AuditName + " · " + filter.SelectedItem + " · " + period;
             if (!string.IsNullOrWhiteSpace(search.Text)) title += " · " + search.Text.Trim();
-            new ReportWindow(AuditStatements.Payroll(ReportHeader(),title,rows)) { Owner = this }.ShowDialog();
+            new ReportWindow(AuditStatements.Payroll(ReportHeader(),title,rows,showStatus:filter.SelectedItem is all or "IBAN")) { Owner = this }.ShowDialog();
         }), FluentIcons.Eye, primary: true);
         PrintPreviewShortcut.Enable(preview);
 
@@ -82,7 +101,7 @@ public partial class MainWindow
         header.Children.Add(preview);
         header.Children.Add(Column(Text(result.Month, 20, true), comparison));
         DockElement(header, Dock.Top);
-        DockElement(FilterBar(("بحث باسم المنتسب", search, 1.5), ("نوع الحالة", filter, 1)), Dock.Top);
+        DockElement(FilterBar(("بحث بالاسم أو الرقم المكرّر", search, 1.5), ("نوع الحالة", filter, 1)), Dock.Top);
 
         if (result.Notes.Count > 0)
         {
@@ -113,6 +132,7 @@ public partial class MainWindow
         empty.IsHitTestVisible = false;
         var surface = new Grid();
         surface.Children.Add(table);
+        surface.Children.Add(groups);
         surface.Children.Add(empty);
         var frame = Box(surface);
         frame.Padding = new Thickness(5);
@@ -123,6 +143,19 @@ public partial class MainWindow
 
         void FilterRows()
         {
+            groups.Visibility = Shared() ? Visibility.Visible : Visibility.Collapsed;
+            table.Visibility = Shared() ? Visibility.Collapsed : Visibility.Visible;
+            if (Shared())
+            {
+                var matches = AuditStatements.SharedNumbers(result.Rows, search.Text);
+                groups.ItemsSource = matches;
+                preview.IsEnabled = matches.Length > 0;
+                empty.Text = "لا توجد أرقام مكرّرة تطابق البحث.";
+                empty.Visibility = matches.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+                details.Visibility = Visibility.Collapsed;
+                Status.Text = $"عدد الأرقام المكرّرة {matches.Length:N0}";
+                return;
+            }
             string name = A.PayrollAnalysis.Normalize(search.Text);
             var rows = entries.Where(r => (filter.SelectedIndex == 0 || Equals(r.Category, filter.SelectedItem))
                 && r.SearchName.Contains(name, StringComparison.Ordinal)).ToList();

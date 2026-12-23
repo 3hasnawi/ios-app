@@ -171,6 +171,23 @@ using(var wb=new XLWorkbook(auditPath)){
           sheet.Cell("D5").GetString()=="00120" && sheet.Cell("E5").GetString()=="00121" &&
           !auditReport.Html().Contains("السابق 60000"),"audit workbook separates numeric changes and preserves account text");
 }
+{
+    var bankChangeSheet=AuditStatements.Payroll("رأس","تغيّر الحساب المصرفي",[
+        new("تغيّر الحساب","اسم وهمي","",null,null){ComparedField=("مصرف أول\nIQ00123","مصرف ثان\nIQ00456")}],showStatus:false);
+    Check(!bankChangeSheet.Landscape && bankChangeSheet.Sheets[0].Columns.Length==4 &&
+          bankChangeSheet.Html().Contains("<bdi dir='ltr'") && !bankChangeSheet.Html().Contains(">الحالة<"),
+          "portrait bank audit with stacked identifiers");
+    SalaryDesktop.Core.SalaryReviewRow SharedRow(string name,string label,string printed) =>
+        new("رقم مكرر",name,"",null,null){DuplicateKey=(label,"123"),ComparedField=("",printed)};
+    SalaryDesktop.Core.SalaryReviewRow[] duplicateFixture=[
+        SharedRow("زيد مثال","الموحد","00123"),SharedRow("علي مثال","الموحد","١٢٣"),
+        SharedRow("اسم ثالث","الوظيفي","123"),SharedRow("اسم رابع","الوظيفي","123")];
+    var foundNumbers=AuditStatements.SharedNumbers(duplicateFixture,"علي");
+    Check(AuditStatements.SharedNumbers(duplicateFixture,"١٢٣").Length==2 &&
+        foundNumbers.Length==1 && foundNumbers[0].Names.Length==2,"shared number search keeps peers and separates types");
+    var sharedSheet=AuditStatements.SharedNumberReport("رأس","الأرقام",foundNumbers);
+    Check(!sharedSheet.Landscape && sharedSheet.Html().Contains("<br>") && sharedSheet.Html().Contains("00123"),"shared names and original zeros");
+}
 var deductionCase=AuditStatements.Deductions("رأس","اختبار",[
     new("اسم أول","جهة","001",500,0),new("اسم ثان","جهة","002",null,200,2)]);
 Check(deductionCase.Sheets[0].Rows[0][6] is -500m && deductionCase.Sheets[0].Rows[1][6] is "—" &&

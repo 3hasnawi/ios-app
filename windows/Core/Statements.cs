@@ -9,6 +9,8 @@ namespace AnbarPayroll;
 public record Sheet(string Name,string Title,string[] Columns,List<object?[]> Rows,int AmountColumn,decimal Total,bool Annual=false,bool ShowTotal=true,bool Command=false)
 {
     public double[]? CompactWidths {get;init;}
+    public bool BankChange {get;init;}
+    public bool SharedIdentifiers {get;init;}
     public bool ContractRoster {get;init;}
     public bool ContractStatistics {get;init;}
     public int[] ComparisonYears {get;init;}=[];
@@ -248,7 +250,20 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
                         column+=3;
                         continue;
                     }
+                    if(s.BankChange && column is 2 or 3 && value is string account){
+                        var split=account.LastIndexOf('\n');
+                        b.Append("<td style='text-align:center;padding:2pt 1pt;font-size:10.5pt'>");
+                        if(split>=0)b.Append(Display(account[..split]));
+                        var line=account[(split+1)..];
+                        if(split>=0 || line.StartsWith("IQ",StringComparison.OrdinalIgnoreCase))
+                            b.Append("<bdi dir='ltr' style='display:block;font-size:9.5pt;overflow-wrap:anywhere'>"+Display(line)+"</bdi>");
+                        else b.Append(Display(line));
+                        b.Append("</td>");
+                        continue;
+                    }
                     var text=Display(value);
+                    if(s.SharedIdentifiers && column==4)
+                        text=text.Replace("\n","<br>");
                     if(s.Command && value is (int or decimal))text=Arabic.Eastern(text);
                     bool numeric=value is decimal || (s.Command && column>=2 && value is int);
                     b.Append((numbered && column==0 && !totalRow ? "<td class=sequence>" : numeric ? "<td class=num>" : "<td>")+text+"</td>");
@@ -491,6 +506,12 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
                 var grid=w.Range(head,1,row,width);
                 grid.Style.Border.InsideBorderColor=grid.Style.Border.OutsideBorderColor=XLColor.FromHtml("#4A6259");
                 for(int c=0;c<width;c++)w.Column(c+1).Width=compactWidths[c];
+                if(s.BankChange && row>head){
+                    var accounts=w.Range(head+1,3,row,4);
+                    accounts.Style.Alignment.WrapText=true;
+                    accounts.Style.Alignment.Horizontal=XLAlignmentHorizontalValues.Center;
+                    accounts.Style.Font.FontSize=10;
+                }
                 if(s.ContractRoster && row>head){
                     w.Range(head+1,1,row,width).Style.Font.FontSize=10.5;
                     var serials=w.Range(head+1,1,row,1);
