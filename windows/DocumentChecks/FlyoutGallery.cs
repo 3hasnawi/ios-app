@@ -109,7 +109,42 @@ internal static class FlyoutGallery
         }
     }
 
-    public static void Run(string fixture,bool renderDirectly=false)
+    static async Task CheckTreasury(MainWindow main,Store store,string fixture)
+    {
+        const string month="كانون الأول 2026",id="treasury_guarantee";
+        store.ApplyExcel(store.PreviewExcel(Path.Combine(fixture,"monthly.xlsx"),month,ImportData.Salaries),store.Active);
+        store.SaveBankStatementSettings(store.Snapshot(month),month,null,"جهة تجريبية","IQ20RAFB000000000000001");
+        var template=new A.LetterTemplate{Title="كتاب التضمين",Body=A.IndividualLetterBody.Default(id),
+            Account="IQ90RAFB000000000000002",FirstSigner="اسم تجريبي"};
+        store.SaveLetterTemplate(store.Snapshot(month),id,template);
+        var snapshot=store.Snapshot(month);
+        if(A.TemplateLetterPdf.Summary(snapshot,month)["تضمين"]!=new A.TemplateLetterPdf.ItemSummary(3,27))
+            throw new InvalidDataException("Unexpected fixture amounts");
+        var preview=Enum.Parse(Desk.GetNestedType("BookCommand",BindingFlags.NonPublic)!,"Preview");
+        var opening=main.Dispatcher.InvokeAsync(()=>Invoke(main,"TreasuryBook",snapshot,month,id,preview));
+        var until=DateTime.UtcNow.AddSeconds(30);
+        Window? window=null;
+        while(window==null && DateTime.UtcNow<until){
+            await Task.Delay(60);
+            if(opening.Task.IsFaulted)await opening;
+            window=main.OwnedWindows.OfType<Window>().FirstOrDefault(w=>w.IsVisible);
+        }
+        try{
+            if(window is not ReportWindow report)
+                throw new InvalidDataException("Expected direct preview, got "+window?.Title);
+            if(!await report.Ready.WaitAsync(TimeSpan.FromSeconds(30)))
+                throw new InvalidDataException("Preview failed "+string.Join(" ",Children<TextBlock>(report).Where(t=>t.IsVisible).Select(t=>t.Text)));
+            var file=Path.Combine(fixture,"guarantee.pdf");
+            await report.PrintPdf(file);
+            using var pdf=UglyToad.PdfPig.PdfDocument.Open(file);
+            var text=string.Concat(pdf.GetPage(1).Letters.Select(l=>l.Value));
+            if(pdf.NumberOfPages!=1 || text.Contains('{') || text.Contains('}') || !text.Contains("٢٧"))
+                throw new InvalidDataException("Guarantee preview fields, total or page count");
+        }finally{window?.Close();}
+        Console.WriteLine("PASS December guarantee preview without prompts, saved template, one page, total 27");
+    }
+
+    public static void Run(string fixture,bool renderDirectly=false,bool treasuryOnly=false)
     {
         var app=new PairingCheckApp{ShutdownMode=ShutdownMode.OnExplicitShutdown};
         InterfaceMotion.Register(app);
@@ -117,13 +152,18 @@ internal static class FlyoutGallery
         app.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("/AnbarPayroll;component/DeskTheme.xaml",UriKind.Relative)});
         typeof(App).GetProperty("DeviceLock",Private)!.SetValue(app,new DeviceLock());
         EventManager.RegisterClassHandler(typeof(Window),FrameworkElement.LoadedEvent,new RoutedEventHandler(WindowPlacement.OnLoaded));
-        var store=new Store(Path.Combine(fixture,"print-source"));
+        var store=new Store(Path.Combine(fixture,treasuryOnly?"treasury-"+Guid.NewGuid().ToString("N"):"print-source"));
         var main=new MainWindow(store);
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(main.Dispatcher));
         main.WindowState=WindowState.Maximized;
         main.Show();
         if(!renderDirectly)SetCursorPos(1,1);
         main.Dispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);
+        if(treasuryOnly){
+            try{Finish(CheckTreasury(main,store,fixture));}
+            finally{main.Close();}
+            return;
+        }
         string month="تشرين الثاني 2026";
         var snapshot=store.Snapshot(month);
         var period=A.BankReconciliation.ReadFromBackup(snapshot).First();
