@@ -7,6 +7,20 @@ private func customLetterStyle(_ data: Data, _ draft: CustomTransferTemplate, ne
     return styles.customHeading(draft, newLetter: newLetter)
 }
 
+@MainActor
+func commitTransferDraft(_ edited: CustomTransferTemplate, opening: Data, creating: Bool) throws {
+    let key = CustomTransferTemplate.settingsKey
+    let defaults = UserDefaults.standard
+    let latest = defaults.data(forKey: key) ?? Data()
+    let merged = try CustomTransferTemplate.mergingDraft(edited, opening: opening, latest: latest, creating: creating)
+    guard !BackupManager.shared.isWorking, !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting,
+          (defaults.data(forKey: key) ?? Data()) == latest else {
+        throw CustomTransferTemplate.invalid(tr("البيانات قيد التحديث. انتظر ثم أعد الحفظ.", "Data is updating. Try saving again shortly."))
+    }
+    defaults.set(merged, forKey: key)
+    BackupManager.shared.markSettingChanged(key)
+}
+
 struct CustomTransferTemplatesView: View {
     @AppStorage(TransferLetterCustomizationStore.settingsKey) private var letterStyles = Data()
     let monthName: String
@@ -19,36 +33,37 @@ struct CustomTransferTemplatesView: View {
         List {
             Section {
                 Button { editSnapshot = savedData; editing = customLetterStyle(letterStyles, CustomTransferTemplate(), newLetter: true) } label: {
-                    Label(tr("إضافة قالب كتاب", "Add letter template"), systemImage: "doc.badge.plus")
+                    Label(tr("مسودة جديدة", "New draft"), systemImage: "doc.badge.plus")
                 }.disabled(templates == nil)
                 if let templates {
+                    if templates.isEmpty {
+                        Text(tr("لا توجد مسودات بعد.", "No drafts yet.")).foregroundStyle(.secondary)
+                    }
                     ForEach(templates) { item in
                         NavigationLink {
                             CustomTransferLetterView(template: item, monthName: monthName)
                         } label: {
                             VStack(alignment: .leading) {
                                 Text(item.title).font(.headline)
-                                if !item.sourceName.isEmpty { Text(item.sourceName).font(.caption).foregroundStyle(.secondary) }
+                                if let detail = [item.sourceName, item.recipient, item.subject, String(item.body.prefix(100))]
+                                    .first(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0 != item.title }) {
+                                    Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                }
                             }
                         }
                     }
                 } else {
-                    Text(tr("تعذّرت قراءة القوالب المحفوظة؛ لم تُغيّر بياناتك. استعد نسخة احتياطية سليمة.", "Saved templates could not be read. Your data was not changed; restore a valid backup."))
+                    Text(tr("تعذّرت قراءة المسودات المحفوظة؛ لم تُغيّر بياناتك. استعد نسخة احتياطية سليمة.", "Saved drafts could not be read. Your data was not changed; restore a valid backup."))
                         .foregroundStyle(.red)
                 }
-            } footer: { Text(tr("تُحفظ القوالب ضمن النسخة الاحتياطية.", "Templates are included in backups.")) }
+            } footer: { Text(tr("تُحفظ المسودات ضمن النسخة الاحتياطية.", "Drafts are included in backups.")) }
         }
-        .navigationTitle(tr("الكتب المخصصة", "Custom letters"))
+        .navigationTitle(tr("مسودات", "Drafts"))
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $editing) { item in
             NavigationStack {
                 CustomTransferTemplateEditor(template: item, monthName: monthName) { updated in
-                    guard savedData == editSnapshot, !BackupManager.shared.isWorking,
-                          !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting else {
-                        throw CustomTransferTemplate.invalid(tr("تغيّرت البيانات أو توجد عملية جارية؛ افتح القالب مجدداً بعد انتهائها.", "Data changed or an operation is in progress. Reopen the template afterwards."))
-                    }
-                    savedData = try CustomTransferTemplate.saving(updated, in: savedData)
-                    BackupManager.shared.markSettingChanged(CustomTransferTemplate.settingsKey)
+                    try commitTransferDraft(updated, opening: editSnapshot, creating: true)
                     editing = nil
                 }
             }
@@ -136,7 +151,7 @@ struct CustomTransferTemplateEditor: View {
                 .onDisappear { closeTemplatePreview() }
         }
         .navigationBarTitleDisplayMode(.inline)
-        .navigationTitle(tr("قالب الكتاب", "Letter template"))
+        .navigationTitle(bookID == nil ? tr("مسودة", "Draft") : tr("قالب الكتاب", "Letter template"))
         .sheet(isPresented: $choosingAccount) {
             SavedLetterAccountPicker(accounts: accounts) { account in
                 template.account = account.iban.isEmpty ? (account.localAccount ?? "") : account.iban
@@ -160,7 +175,7 @@ struct CustomTransferTemplateEditor: View {
                     .disabled(saving)
             }
         }
-        .alert(tr("تعذّر حفظ القالب", "Couldn't save template"), isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })) {
+        .alert(bookID == nil ? tr("تعذّر حفظ المسودة", "Couldn't save draft") : tr("تعذّر حفظ القالب", "Couldn't save template"), isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })) {
             Button(tr("حسناً", "OK"), role: .cancel) { saveError = nil }
         } message: { Text(saveError ?? "") }
         .disabled(saving)
@@ -188,7 +203,7 @@ struct CustomTransferTemplateEditor: View {
                             }.buttonStyle(.glass).padding(8)
                         }
                 }
-                Picker(tr("أقسام القالب", "Template sections"), selection: $part) {
+                Picker(bookID == nil ? tr("أقسام المسودة", "Draft sections") : tr("أقسام القالب", "Template sections"), selection: $part) {
                     ForEach(LetterEditorPart.allCases, id: \.self) { Text($0.shortTitle).tag($0) }
                 }
                 .pickerStyle(.segmented)
@@ -251,8 +266,8 @@ struct CustomTransferTemplateEditor: View {
             .onDisappear { closeTemplatePreview() }
     }
     @ViewBuilder private var infoFields: some View {
-        Section(tr("بيانات القالب", "Template details")) {
-            TextField(tr("اسم القالب", "Template name"), text: $template.title).disabled(isRefund)
+        Section(bookID == nil ? tr("بيانات المسودة", "Draft details") : tr("بيانات القالب", "Template details")) {
+            TextField(bookID == nil ? tr("اسم المسودة", "Draft name") : tr("اسم القالب", "Template name"), text: $template.title).disabled(isRefund)
             TextField(tr("الترويسة", "Header"), text: $template.header, axis: .vertical)
             TextField(tr("العدد", "Reference number"), text: $template.number).disabled(isRefund)
             TextField(tr("إلى", "To"), text: $template.recipient)
@@ -482,7 +497,7 @@ struct CustomTransferLetterView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button(tr("تعديل القالب", "Edit template"), systemImage: "pencil") {
+                Button(tr("تعديل المسودة", "Edit draft"), systemImage: "pencil") {
                     editDataSnapshot = savedTemplateData; editTemplateFromPreview = true
                 }.disabled(request.unavailable)
             }
@@ -502,13 +517,8 @@ struct CustomTransferLetterView: View {
         .sheet(isPresented: $editTemplateFromPreview) {
             NavigationStack {
                 CustomTransferTemplateEditor(template: request.template, monthName: monthName, phase: phase) { updated in
-                    let all = try CustomTransferTemplate.decode(savedTemplateData)
-                    guard savedTemplateData == editDataSnapshot, !request.unavailable,
-                          all.contains(template) else {
-                        throw CustomTransferTemplate.invalid(tr("تغيّرت البيانات؛ أعد فتح القالب.", "Data changed; reopen the template."))
-                    }
-                    savedTemplateData = try CustomTransferTemplate.saving(updated, in: savedTemplateData)
-                    BackupManager.shared.markSettingChanged(CustomTransferTemplate.settingsKey)
+                    guard !request.unavailable else { throw CustomTransferTemplate.invalid() }
+                    try commitTransferDraft(updated, opening: editDataSnapshot, creating: false)
                     template = updated; editTemplateFromPreview = false
                 }
             }
@@ -601,7 +611,7 @@ struct CustomTransferLetterView: View {
         blocks.append(.paragraph(.init(text: TransferWordGroupDraft.footerWritingSpace(CustomTransferTemplate.formatBodyNumbers(selected.footer), adaptivePDF: true), halfPoints: selected.halfPoints(.footer, default: 24), bold: true)))
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("custom-letter-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let url = dir.appendingPathComponent("كتاب مخصص.pdf")
+        let url = dir.appendingPathComponent("مسودة.pdf")
         do {
             try TransferAdaptivePDF.write(blocks: blocks, destination: url, sakkalBold: nil, group: false,
                 signatureOffset: selected.signatureVerticalOffset ?? 0, signatureHorizontalOffset: selected.signatureHorizontalOffset ?? 0, template: selected)

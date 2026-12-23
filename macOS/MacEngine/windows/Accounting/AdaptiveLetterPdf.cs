@@ -25,7 +25,8 @@ public sealed record LetterFonts(byte[] TimesRegular, byte[] TimesBold, byte[] A
 
 public sealed record LetterParagraph(string Text, string Font = "Times New Roman", int HalfPoints = 28, bool Bold = false, bool Centered = false, bool FitWritingSpace = false);
 public sealed record LetterTable(IReadOnlyList<string> Headers, IReadOnlyList<string[]> Rows, string Font = "Arial", int HalfPoints = 22,
-    int[]? ColumnWeights = null, bool ShowBorders = true, bool BoldLastRow = false, double WidthFraction = 1, bool AlignRight = false);
+    int[]? ColumnWeights = null, bool ShowBorders = true, bool BoldLastRow = false, double WidthFraction = 1, bool AlignRight = false,
+    bool TreasuryNames = false);
 public sealed record LetterBlock(LetterParagraph? Paragraph = null, LetterTable? Table = null, bool PageBreak = false)
 {
     public static LetterBlock Of(LetterParagraph paragraph) => new(paragraph);
@@ -78,8 +79,8 @@ public static class AdaptiveLetterPdf
     }
     private sealed record TextLine(string Text, Face Face, float Size, bool Underline, bool Justify, float Height, float Ascent);
     private abstract record Draw;
-    private sealed record LineDraw(TextLine Line, SKRect Rect, float Flush) : Draw;
-    private sealed record BoxDraw(SKRect Rect, bool Shaded) : Draw;
+    private sealed record LineDraw(TextLine Line, SKRect Rect, float Flush, bool White = false) : Draw;
+    private sealed record BoxDraw(SKRect Rect, bool Shaded, bool Treasury = false, bool Header = false) : Draw;
     private sealed record LogoDraw(SKRect Rect) : Draw;
 
     private sealed class Fonts(LetterFonts source) : IDisposable
@@ -425,6 +426,12 @@ public static class AdaptiveLetterPdf
             }
             if (block.Table is not { } table) throw new InvalidDataException("بيانات الكتاب غير مكتملة.");
             if (needsClosing && table.ShowBorders && !afterBreak) { AddClosing(); y += compact ? 4 : 18; }
+            if(table.TreasuryNames){
+                y-=12;
+                AddLines(Lines("الأسماء",fonts.For("Times New Roman",true),11,ContentWidth,underline:true),
+                    Margin,ContentWidth,1);
+                y+=9;
+            }
             var count = table.Headers.Count == 0 ? (table.Rows.FirstOrDefault()?.Length ?? 0) : table.Headers.Count;
             var weights = table.ColumnWeights ?? Enumerable.Repeat(1, count).ToArray();
             if (count is <= 0 or > 12 || weights.Length != count || weights.Any(w => w <= 0) || table.Rows.Any(r => r.Length != count) || table.Rows.Count >= 50_000 || table.WidthFraction is <= 0 or > 1)
@@ -441,8 +448,8 @@ public static class AdaptiveLetterPdf
             (List<TextLine>[] Cells, float Height) Layout(IReadOnlyList<string> values, bool bold, int halfPoints)
             {
                 if (values.Count != count) throw new InvalidDataException("بيانات الكتاب غير مكتملة.");
-                var face = fonts.For(table.Font, bold); var size = SizeOf(halfPoints);
-                bool tight = groupTable || (compact && !signature);
+                var face = fonts.For(table.Font, bold || table.TreasuryNames); var size = SizeOf(halfPoints);
+                bool tight = groupTable || table.TreasuryNames || (compact && !signature);
                 float spacing = tight ? 0.5f : (signature ? 1 : 3), padding = tight ? 2 : 6, tallest = 0;
                 var cells = new List<TextLine>[count];
                 for (int i = 0; i < count; i++)
@@ -479,9 +486,11 @@ public static class AdaptiveLetterPdf
                 {
                     right -= widths[i];
                     var rect = SKRect.Create(right, y, widths[i], height);
-                    if (table.ShowBorders) Add(new BoxDraw(rect, bold));
+                    bool headerCell=table.TreasuryNames && ReferenceEquals(values,table.Headers);
+                    if (table.ShowBorders) Add(new BoxDraw(rect, bold, table.TreasuryNames, headerCell));
                     var top = y + (height - cells[i].Sum(l => l.Height)) / 2;
-                    foreach (var line in cells[i]) { Add(new LineDraw(line, SKRect.Create(right + 4, top, widths[i] - 8, line.Height), 0.5f)); top += line.Height; }
+                    var align=table.TreasuryNames && !headerCell && i is 2 or 4 ? 1f : 0.5f;
+                    foreach (var line in cells[i]) { Add(new LineDraw(line, SKRect.Create(right + 4, top, widths[i] - 8, line.Height), align, headerCell)); top += line.Height; }
                 }
                 y += height;
             }
@@ -554,11 +563,19 @@ public static class AdaptiveLetterPdf
                     switch (operation)
                     {
                         case LogoDraw logoDraw: canvas.DrawBitmap(logo, logoDraw.Rect, image); break;
-                        case BoxDraw box: if (box.Shaded) canvas.DrawRect(box.Rect, shade); canvas.DrawRect(box.Rect, stroke); break;
+                        case BoxDraw box:
+                            if(box.Shaded){
+                                shade.Color=box.Header?new SKColor(31,78,120):box.Treasury?new SKColor(221,235,247):new SKColor(240,240,240);
+                                canvas.DrawRect(box.Rect,shade);
+                            }
+                            stroke.StrokeWidth=box.Treasury?0.45f:ReportTableStyle.BorderWidth;
+                            canvas.DrawRect(box.Rect,stroke);
+                            break;
                         case LineDraw draw:
                         {
                             var line = draw.Line; if (line.Text.Length == 0) break;
                             using var paint = Paint(line.Face, line.Size);
+                            if(draw.White)paint.Color=SKColors.White;
                             var baseline = draw.Rect.Top + line.Ascent;
                             var width = Width(line.Text, line.Face, paint);
                             var gaps = line.Justify ? Pieces(line.Text).Count(p => p.SpaceBefore) : 0;

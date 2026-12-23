@@ -2,10 +2,13 @@ import SwiftData
 import Foundation
 
 @ModelActor actor ContractPaymentReader {
-    func load(ledger: [String:ContractSettlement], archive: ContractArchive) throws -> [ContractPaymentPerson] {
-        var index = try ContractPaymentIndex(ledger: ledger, archive: archive)
+    func load(ledger: [String:ContractSettlement], archive: ContractArchive, exactName: String? = nil) throws -> [ContractPaymentPerson] {
+        var index = try ContractPaymentIndex(ledger: ledger, archive: archive, exactName: exactName)
         guard !index.payments.isEmpty else { return [] }
         var query = FetchDescriptor<Employee>(predicate: #Predicate { $0.rank.contains("ع") })
+        if let exactName {
+            query.predicate = #Predicate { $0.name.contains(exactName) && $0.rank.contains("ع") }
+        }
         query.propertiesToFetch = [\.month, \.rank, \.name, \.workplace]
         try modelContext.enumerate(query, batchSize: 500) { employee in
             try Task.checkCancellation()
@@ -28,7 +31,7 @@ nonisolated struct ContractPaymentIndex {
     private var jobs = [String:[Int:String]]()
     private var ambiguous = Set<String>()
 
-    init(ledger: [String:ContractSettlement], archive: ContractArchive) throws {
+    init(ledger: [String:ContractSettlement], archive: ContractArchive, exactName: String? = nil) throws {
         var seen = Set<Int>()
         for (month, entry) in ledger.sorted(by: { MonthName.sortKey($0.key) < MonthName.sortKey($1.key) }) {
             guard let rows = entry.approvedRows else { continue }
@@ -38,7 +41,7 @@ nonisolated struct ContractPaymentIndex {
             }
             for row in rows {
                 let name = row.name.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !name.isEmpty else { continue }
+                guard !name.isEmpty, exactName == nil || name == exactName else { continue }
                 if payments[name]?[key] != nil { ambiguous.insert(name); continue }
                 payments[name,default:[:]][key] = row.amount
                 ranks[name] = row.rank

@@ -14,6 +14,7 @@ import (
 )
 
 type Request struct {
+	UploadKey                                     []byte
 	NativePlan                                    *nativePlan
 	Automatic                                     bool
 	SHA                                           string
@@ -193,6 +194,9 @@ func runWith(r Request, openDrive func(string) *drive) Result {
 	}
 	if r.Action == "backup-upload" {
 		check(r.Local != "", "اختر نسخة كاملة للرفع.")
+		if len(r.UploadKey) > 0 {
+			return resumableBackup(r, g, h, &s, stateFile)
+		}
 		idx := g.uploadBackup(r.Local, h.Hash)
 		revision := g.put(indexPrefix, encode(idx))
 		generation := sum([]byte(revision))

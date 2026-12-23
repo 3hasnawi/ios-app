@@ -19,6 +19,22 @@ struct BankReconciliationView: View {
     @AppStorage("bankStatementBranch") private var accountBranch = "الأنبار"
     @AppStorage("bankStatementLocalAccount") private var localAccount = ""
     @State private var period: BankReconciliation.Period
+    // Only reuse a validated ledger while its source still matches the stored bytes.
+    @State private var validatedLedger: BankReconciliation.Ledger?
+    @State private var loadedBytes: Data?
+    @State private var calculations = PeriodTotals()
+    private final class PeriodTotals {
+        private var input: BankReconciliation.Period?
+        private var result: BankReconciliation.Totals?
+
+        func value(for period: BankReconciliation.Period) -> BankReconciliation.Totals? {
+            if input != period {
+                result = try? BankReconciliation.calculate(period)
+                input = period
+            }
+            return result
+        }
+    }
     @State private var isLoaded = false
     @State private var editor: MovementDraft?
     @State private var pdf: URL?
@@ -52,7 +68,7 @@ struct BankReconciliationView: View {
     private var account: BankReconciliation.AccountDetails {
         .init(name: accountName, branch: accountBranch, localAccount: localAccount, iban: accountIBAN)
     }
-    private var totals: BankReconciliation.Totals? { try? BankReconciliation.calculate(period) }
+    private var totals: BankReconciliation.Totals? { calculations.value(for: period) }
     private var unmatched: Int { period.movements.filter { !$0.matched }.count }
     private var unresolvedCount: Int { entities?.filter { $0.category == .unresolved }.count ?? 0 }
     private var incompleteSources: Int {
@@ -101,7 +117,7 @@ struct BankReconciliationView: View {
         totals?.lines.map(\.movement) ?? period.movements
     }
     private var savedPeriods: [BankReconciliation.Period] {
-        ((try? BankReconciliation.decode(stored))?.periods ?? []).filter { $0.month == month }
+        (validatedLedger?.periods ?? []).filter { $0.month == month }
     }
     var body: some View {
         List {
@@ -253,9 +269,11 @@ struct BankReconciliationView: View {
         } footer: { Text(tr("أدخل تاريخ التنفيذ كما يظهر في كشف المصرف؛ تأكيد كتاب أو احتساب راتب لا يثبت تنفيذ حركة مصرفية.", "Enter the execution date shown on the bank statement; a confirmed letter or calculated salary is not proof of a bank movement.")) }
     }
     @ViewBuilder private var movementSection: some View {
+        let movements = visibleMovements
+        let staleIDs = Set(staleSources.map(\.id))
         Section {
             if period.movements.isEmpty { Text(tr("لا توجد حركات بعد.", "No movements yet.")).foregroundStyle(.secondary) }
-            ForEach(visibleMovements) { movement in
+            ForEach(movements) { movement in
                 HStack(alignment: .top) {
                     Button {
                         var candidate = period
@@ -267,7 +285,7 @@ struct BankReconciliationView: View {
                     Button { editor = MovementDraft(movement) } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(movement.description).foregroundStyle(.primary)
-                            if !period.isConfirmed && staleSources.contains(where: { $0.id == movement.id }) { Text(tr("تغيّر المصدر؛ احذف الحركة وأعد إضافتها.", "Source changed; delete and re-add this movement.")).font(.caption).foregroundStyle(.red) }
+                            if !period.isConfirmed && staleIDs.contains(movement.id) { Text(tr("تغيّر المصدر؛ احذف الحركة وأعد إضافتها.", "Source changed; delete and re-add this movement.")).font(.caption).foregroundStyle(.red) }
                             Text("\(BankReconciliation.displayDate(movement.date)) · \(movement.direction.title)")
                                 .font(.caption).foregroundStyle(.secondary)
                         }.frame(maxWidth: .infinity, alignment: .leading)
@@ -295,12 +313,12 @@ struct BankReconciliationView: View {
                                 persist(candidate)
                             }
                         }
-                        if let index = visibleMovements.firstIndex(where: { $0.id == movement.id }) {
-                            if index > 0 && BankReconciliation.day(visibleMovements[index - 1].date) == BankReconciliation.day(movement.date) {
-                                ContextAction(tr("تحريك للأعلى", "Move up"), systemImage: "arrow.up") { moveMovement(movement.id, to: visibleMovements[index - 1].id) }
+                        if let index = movements.firstIndex(where: { $0.id == movement.id }) {
+                            if index > 0 && BankReconciliation.day(movements[index - 1].date) == BankReconciliation.day(movement.date) {
+                                ContextAction(tr("تحريك للأعلى", "Move up"), systemImage: "arrow.up") { moveMovement(movement.id, to: movements[index - 1].id) }
                             }
-                            if index + 1 < visibleMovements.count && BankReconciliation.day(visibleMovements[index + 1].date) == BankReconciliation.day(movement.date) {
-                                ContextAction(tr("تحريك للأسفل", "Move down"), systemImage: "arrow.down") { moveMovement(movement.id, to: visibleMovements[index + 1].id) }
+                            if index + 1 < movements.count && BankReconciliation.day(movements[index + 1].date) == BankReconciliation.day(movement.date) {
+                                ContextAction(tr("تحريك للأسفل", "Move down"), systemImage: "arrow.down") { moveMovement(movement.id, to: movements[index + 1].id) }
                             }
                         }
                     }
@@ -398,7 +416,7 @@ struct BankReconciliationView: View {
         add("unclassified", tr("رواتب غير مصنفة", "Unclassified salaries"), summary.unclassifiedNet)
         add("leave", tr("الإجازات المتراكمة", "Accumulated leave"), manual.accumulatedLeave)
         add("rewards", tr("مكافآت منتسبين", "Employee rewards"), manual.employeeRewards)
-        add("single", tr("قائمة مفردة", "Single list"), manual.singleList)
+        for item in manual.additions { add(item.sourceKey, item.label, item.amount) }
         if let figures {
             func payrollIDs(_ values: [String]) -> [String] { values.map { "payroll|\(month)|\($0)" } }
             add("foodCompany", tr("شركة عراق الجوال", "Iraq Al-Jawwal Company"), figures.foodCompany, sourceLines: payrollIDs(["foodCompany"]))
@@ -425,7 +443,10 @@ struct BankReconciliationView: View {
     }
     private func load() {
         do {
-            let data = try BankReconciliation.decode(stored)
+            let bytes = stored
+            let data = try BankReconciliation.decode(bytes)
+            loadedBytes = bytes
+            validatedLedger = data
             if let value = data.periods.last(where: { $0.month == month }) {
                 period = BankReconciliation.preparedSignatures(value)
             }
@@ -436,7 +457,11 @@ struct BankReconciliationView: View {
         guard canEdit else { return false }
         do {
             _ = try BankReconciliation.calculate(value)
-            var ledger = try BankReconciliation.decode(stored)
+            guard var ledger = validatedLedger, loadedBytes == stored else {
+                isLoaded = false
+                error = tr("تغيّر دفتر المطابقة. أعد فتح الفترة قبل الحفظ.", "The ledger changed. Reopen the period before saving.")
+                return false
+            }
             let before = ledger.periods
             if let index = ledger.periods.firstIndex(where: { $0.id == value.id }) { ledger.periods[index] = value }
             else { ledger.periods.append(value) }
@@ -449,7 +474,10 @@ struct BankReconciliationView: View {
                 ledger.taxMonths = (ledger.taxMonths ?? []) + [snapshot]
             }
             let data = try JSONEncoder().encode(ledger)
-            stored = data; period = value
+            validatedLedger = ledger
+            loadedBytes = data
+            stored = data
+            period = value
             BackupManager.shared.markChanged(); return true
         } catch { self.error = error.localizedDescription; return false }
     }
@@ -462,7 +490,7 @@ struct BankReconciliationView: View {
         candidate.confirmedAt = Date()
         let key = MonthName.sortKey(candidate.month)
         if (202601...202606).contains(key), foodTotal != nil, judicial == nil,
-           (try? BankReconciliation.decode(stored).taxMonths?.contains { $0.period == key }) != true {
+           validatedLedger?.taxMonths?.contains(where: { $0.period == key }) != true {
             stampText = ""; showStamp = true; return
         }
         persist(candidate, judicial: judicial)

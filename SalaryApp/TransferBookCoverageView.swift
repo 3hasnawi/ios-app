@@ -246,7 +246,7 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
                         metric(tr("رواتب البطاقة", "Card salaries"), value.bank.cardNet)
                         metric(tr("الإجازات المتراكمة", "Accumulated leave"), value.manual.accumulatedLeave)
                         metric(tr("المكافآت", "Rewards"), value.manual.employeeRewards)
-                        metric(tr("القائمة المنفردة", "Individual list"), value.manual.singleList)
+                        ForEach(value.manual.additions) { item in metric(item.label, item.amount) }
                     }
                     ForEach(report.warnings, id: \.self) { Text($0).foregroundStyle(.orange) }
                 } header: { Text(month.name) } footer: {
@@ -359,7 +359,7 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
                 let templates = try source.revision.customization.isEmpty ? TransferLetterCustomizationStore() :
                     JSONDecoder().decode(TransferLetterCustomizationStore.self, from: source.revision.customization)
                 var treasury: [String: [String: Double]] = [:]
-                for id in ["treasury_guarantee", "treasury_schools"] {
+                for id in ["treasury_schools"] {
                     let names = TreasuryLetterRules.sources(book: id, saved: templates.effective(for: id).letterTemplate?.treasuryItems, available: available)
                     let selected = names.compactMap { $0 }
                     if Set(selected).count == names.count {

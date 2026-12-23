@@ -201,7 +201,11 @@ public static class BankReconciliation
     }
     public static IReadOnlyList<BankPeriod> ReadFromBackup(BackupSnapshot snapshot)
     {
-        if (!snapshot.SettingsPlists.TryGetValue("bankReconciliations", out var plist)) return [];
+        return snapshot.SettingsPlists.TryGetValue(SettingsKey, out var plist) ? ReadLedger(plist) : [];
+    }
+
+    public static IReadOnlyList<BankPeriod> ReadLedger(byte[] plist)
+    {
         try
         {
             if (AccountingPlist.Parse(plist) is not NSData data) throw Invalid("صيغة دفتر المطابقة غير صالحة.");

@@ -180,3 +180,38 @@ private extension View {
             .background(.regularMaterial).overlay(alignment:.bottom){Divider()}
     }
 }
+
+struct RefundRosterPreview: View {
+    let original: PersonDocument
+    let call: FinanceCall
+    @State private var alternate: PersonDocument?
+    @State private var workplace = false
+    @State private var failure: String?
+
+    var body: some View {
+        let item = workplace ? alternate ?? original : original
+        PersonPreview(item:item, refundWorkplace:$workplace)
+            .id(item.id)
+            .disabled(workplace && alternate == nil)
+            .overlay { if workplace && alternate == nil { ProgressView() } }
+            .task(id:workplace) {
+                guard workplace, alternate == nil else { return }
+                do {
+                    var request = call
+                    request.fields["workplace"] = "1"
+                    let run = request
+                    let result = try await letterTask { try run.run() }
+                    try Task.checkCancellation()
+                    guard let data = result.data, let excel = result.excel else { throw StoreProblem.damaged }
+                    alternate = PersonDocument(title:original.title,data:data,png:nil,excel:excel)
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    workplace = false
+                    failure = error.localizedDescription
+                }
+            }
+            .alert("تعذّر عرض محل العمل",isPresented:Binding(get:{failure != nil},set:{if !$0 {failure=nil}})) {
+                Button("حسناً") {}
+            } message: { Text(failure ?? "") }
+    }
+}

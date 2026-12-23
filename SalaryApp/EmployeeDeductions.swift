@@ -553,12 +553,17 @@ struct StatementPDF: Identifiable {
 struct StatementPreview: View {
     let file: StatementPDF
     var contractShares: Binding<Bool>? = nil
+    var refundWorkplace: Binding<Bool>? = nil
     var editTemplate: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationStack {
             PDFPreview(url: file.url)
                 .safeAreaInset(edge:.top,spacing:0) {
+                    if let refundWorkplace {
+                        Toggle(tr("محل العمل بدل المصرف", "Workplace instead of bank"), isOn: refundWorkplace)
+                            .padding(.horizontal).padding(.vertical,6).background(.regularMaterial)
+                    }
                     if let contractShares {
                         Toggle("تفصيل ٥٪ و١٢٪",isOn:contractShares)
                             .padding(.horizontal).padding(.vertical,6).background(.regularMaterial)

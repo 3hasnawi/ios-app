@@ -55,7 +55,7 @@ import CryptoKit
             NSAttributedString.Key(kCTFontAttributeName as String): face
         ]))
         let sampleWidth = CGFloat(CTLineGetTypographicBounds(sampleLine, nil, nil, nil)) + 60
-        let unchanged = TransferAdaptivePDF.stretchArabic(sample, font: face, width: sampleWidth, mode: .none)
+        let unchanged = TransferAdaptivePDF.stretchArabic(sample, font: face, width: sampleWidth, mode: .some(.none))
         let small = TransferAdaptivePDF.stretchArabic(sample, font: face, width: sampleWidth, mode: .low)
         let large = TransferAdaptivePDF.stretchArabic(sample, font: face, width: sampleWidth, mode: .high)
         try check(unchanged == sample && small.replacingOccurrences(of: "ـ", with: "") == sample &&
@@ -562,13 +562,12 @@ import CryptoKit
             phase = "treasury-\(label)-plan"
             let draft = try TreasuryLetterDraft.make(kind: kind, monthName: month, payerIBAN: payer, beneficiaryIBAN: beneficiary,
                 header: "ترويسة وهمية", number: "عدد وهمي", firstSigner: "عضو أول", secondSigner: "عضو ثان", thirdSigner: "عضو ثالث",
-                guaranteeReason: "تضمين وهمي", firstRows: [fakeRow], secondRows: kind == .schools ? [schoolRow] : [],
-                notes: [42: "إضبارة وهمية"])
+                linkedIBAN: beneficiary, firstRows: [fakeRow], secondRows: kind == .schools ? [schoolRow] : [])
             guard case let .table(table) = draft.blocks[5] else { throw Failure(errorDescription: "missing treasury table") }
             if kind == .schools {
                 try check(table.rows.count == 3 && table.rows[0][1] == "١,٠٠٠" && table.rows[1][1] == "٦٠٠" && table.rows[2][1] == "١,٦٠٠", "school amounts and total")
             } else {
-                try check(table.rows.count == 2 && table.rows[0][2] == "اسم وهمي" && table.rows[0][5] == "إضبارة وهمية", "guarantee name and manual note")
+                try check(table.rows.count == 2 && table.rows[0][2] == "اسم وهمي" && table.treasuryNames && table.rows[0].count == 5 && table.rows[0][4] == "خزينة الأنبار", "guarantee five-column names table")
             }
             let url = documents.appendingPathComponent("treasury-test-\(UUID().uuidString).pdf")
             defer { try? FileManager.default.removeItem(at: url) }
@@ -589,8 +588,7 @@ import CryptoKit
             let id = kind == .guarantee ? "treasury_guarantee" : "treasury_schools"
             let unified = try TreasuryLetterDraft.make(kind: kind, monthName: month, payerIBAN: payer, beneficiaryIBAN: beneficiary,
                 header: "", number: "", firstSigner: "", secondSigner: "", thirdSigner: "",
-                guaranteeReason: "تضمين وهمي", firstRows: [fakeRow], secondRows: kind == .schools ? [schoolRow] : [],
-                notes: [42: "إضبارة وهمية"], template: unifiedCustomization(id).letterTemplate)
+                linkedIBAN: beneficiary, firstRows: [fakeRow], secondRows: kind == .schools ? [schoolRow] : [], template: unifiedCustomization(id).letterTemplate)
             let unifiedURL = documents.appendingPathComponent("unified-treasury-\(UUID().uuidString).pdf")
             defer { try? FileManager.default.removeItem(at: unifiedURL) }
             try TransferAdaptivePDF.write(blocks: unified.blocks, destination: unifiedURL, sakkalBold: nil, group: false, verifyNumericTableCells: true, signatureHorizontalOffset: 10)

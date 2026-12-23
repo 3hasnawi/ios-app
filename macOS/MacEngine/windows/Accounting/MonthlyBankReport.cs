@@ -20,8 +20,9 @@ public static class MonthlyBankReport
         Add(pay, "مجموع صافي الرواتب", summary.Net);
         Add(additions, "الإجازات المتراكمة", summary.Manual.AccumulatedLeave);
         Add(additions, "مكافآت المنتسبين", summary.Manual.EmployeeRewards);
-        Add(additions, "قائمة مفردة", summary.Manual.SingleList);
+        foreach (var item in summary.Additions) Add(item.Category.Length == 0 ? additions : item.Category, item.Title, item.Amount);
         Add(deductions, "مجموع استقطاعات المصارف", summary.BankDeductions);
+        if(summary.Treasury.Total>0)Add(deductions,"التضمين",summary.Treasury.Total);
         foreach (var (label, amount) in summary.Breakdown) Add(deductions, label, amount);
         Add(contracts, "مجموع الاسمي للعقود", summary.ContractNominal);
         Add(contracts, "١٢٪ من اسمي العقود", summary.ContractNominalShare);
@@ -29,6 +30,7 @@ public static class MonthlyBankReport
         Add(contracts, "المبلغ المحسوب تلقائياً", summary.CalculatedContractContribution);
         Add(contracts, "المبلغ النهائي المستخدم", summary.ContractContribution);
         Add(execution, "مجموع ملف جهات التنفيذ", summary.ExecutionDeductions);
+        if(summary.Treasury.Total>0)Add(execution,"جهات التنفيذ دون التضمين",summary.BankExecution);
         Add(execution, "الفرق مع استقطاعات المصارف", summary.ExecutionDifference);
         Add("الإجمالي", "مجموع كشف حساب البنك", summary.BankTotal);
 

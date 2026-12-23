@@ -801,7 +801,12 @@ struct UnifiedCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(highlightedName).font(.body.weight(.semibold))
+            HStack {
+                Text(highlightedName).font(.body.weight(.semibold)).layoutPriority(1)
+                if let status = person.hit.staffStatus, !status.isEmpty {
+                    StatusChip(status: status)
+                }
+            }
             if !person.subtitle.isEmpty { Text(person.subtitle).font(.subheadline).foregroundStyle(.secondary) }
             if let label = person.hit.matchLabel { Text(label).font(.caption).foregroundStyle(.secondary) }
         }

@@ -213,11 +213,12 @@ import PDFKit
         precondition(cancelled.rows.isEmpty && cancelled.date == editor.date && cancelled.source == editor.source)
         do { _ = try await cancelled.saveArchiveEdit(container: container); fatalError("Saved empty batch") } catch {}
         try storage.archive(original.snapshot)
+        try storage.archive(original.snapshot)
         let separate = try storage.archived()
         precondition(separate.count == 2)
         try storage.delete(updated)
         let remaining = try storage.archived()
-        precondition(remaining.count == 1 && remaining[0].revision == original.revision)
+        precondition(remaining.count == 1 && remaining[0].snapshot.batchID != original.snapshot.batchID && remaining[0].snapshot.rows.map(\.candidate) == original.snapshot.rows.map(\.candidate))
         precondition(RefundDraft(storage: storage).rows.isEmpty)
         try draft.add(one, amount: "1")
         for value in ["٢", "٢٣", "٢٣٤", "", "٨٥"] { draft.setAmount(value, for: one.id) }

@@ -2,6 +2,7 @@ import Foundation
 
 /// القيم nil تعني استخدام نص القالب أو القيمة العامة، لا استبدال النص بنص فارغ.
 nonisolated struct TransferLetterCustomization: Codable, Equatable, Sendable {
+    var manualCommittee: Bool? = nil
     var header: String?
     var committeeFirst: String?
     var committeeSecond: String?
@@ -25,6 +26,7 @@ nonisolated struct TransferLetterCustomization: Codable, Equatable, Sendable {
 
     func applying(over base: Self) -> Self {
         var result = base
+        result.manualCommittee = manualCommittee ?? base.manualCommittee
         result.header = header ?? base.header
         result.committeeFirst = committeeFirst ?? base.committeeFirst
         result.committeeSecond = committeeSecond ?? base.committeeSecond
@@ -52,10 +54,39 @@ nonisolated struct TransferLetterCustomization: Codable, Equatable, Sendable {
 /// ويحدد بيانات الكتاب وملف التحويل معاً.
 nonisolated struct TransferLetterCustomizationStore: Codable, Equatable, Sendable {
     static let settingsKey = "transferLetterCustomizations"
+    struct BankCommittee: Codable, Equatable, Sendable {
+        var first, second, third: String
+    }
+    var bankCommittee: BankCommittee? = nil
     var common = TransferLetterCustomization()
     var individual: [String: TransferLetterCustomization] = [:]
     /// بصمات المراجع التي استُخرجت منها الإعدادات؛ تحفظ مع النسخة الاحتياطية.
     var wordReferenceHashes: [String: String]? = nil
+
+    // Only replace fields owned by this version. Preserve Windows extensions at every level.
+    func encoded(over original: Data) throws -> Data {
+        if original.isEmpty { return try JSONEncoder().encode(self) }
+        let old = try JSONDecoder().decode(Self.self, from: original)
+        typealias Object = [String: Any]
+        func object(_ data: Data) throws -> Object {
+            guard let value = try JSONSerialization.jsonObject(with: data) as? Object else { throw CocoaError(.fileReadCorruptFile) }
+            return value
+        }
+        func merge(_ raw: Object, _ before: Object, _ after: Object) -> Object {
+            var result = raw
+            for key in before.keys where after[key] == nil { result.removeValue(forKey: key) }
+            for (key, value) in after {
+                if let child = value as? Object {
+                    result[key] = merge(raw[key] as? Object ?? [:], before[key] as? Object ?? [:], child)
+                } else { result[key] = value }
+            }
+            return result
+        }
+        let merged = try merge(object(original), object(JSONEncoder().encode(old)), object(JSONEncoder().encode(self)))
+        let data = try JSONSerialization.data(withJSONObject: merged, options: [.sortedKeys])
+        guard try JSONDecoder().decode(Self.self, from: data) == self else { throw CocoaError(.fileWriteUnknown) }
+        return data
+    }
 
     var hasUnifiedTemplates: Bool { common.letterTemplate != nil || individual.values.contains { $0.letterTemplate != nil } }
 
@@ -90,6 +121,28 @@ nonisolated struct TransferLetterCustomizationStore: Codable, Equatable, Sendabl
 
     func effective(for id: String) -> TransferLetterCustomization {
         var result = (individual[id] ?? TransferLetterCustomization()).applying(over: common)
+        func lines(_ value: String) -> String {
+            value.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        }
+        if let bankCommittee, individual[id]?.manualCommittee != true {
+            result.committeeFirst = lines(bankCommittee.first)
+            result.committeeSecond = lines(bankCommittee.second)
+            result.committeeThird = lines(bankCommittee.third)
+        } else if let template = result.letterTemplate {
+            // The unified template is the source used by the desktop renderers.
+            result.committeeFirst = template.firstSigner
+            result.committeeSecond = template.secondSigner
+            result.committeeThird = template.thirdSigner
+        }
+        result.committeeFirst = result.committeeFirst.map(lines)
+        result.committeeSecond = result.committeeSecond.map(lines)
+        result.committeeThird = result.committeeThird.map(lines)
+        if var template = result.letterTemplate {
+            template.firstSigner = lines(bankCommittee == nil ? template.firstSigner : result.committeeFirst ?? template.firstSigner)
+            template.secondSigner = lines(bankCommittee == nil ? template.secondSigner : result.committeeSecond ?? template.secondSigner)
+            template.thirdSigner = lines(bankCommittee == nil ? template.thirdSigner : result.committeeThird ?? template.thirdSigner)
+            result.letterTemplate = template
+        }
         if let header = result.header { result.header = CustomTransferTemplate.completeHeading(header) }
         if let header = result.letterTemplate?.header { result.letterTemplate?.header = CustomTransferTemplate.completeHeading(header) }
         // العدد ومرجع عقد الإطعام موحّدان لجميع الكتب.
@@ -121,6 +174,22 @@ nonisolated struct TransferLetterCustomizationStore: Codable, Equatable, Sendabl
             if changes.letterTemplate != nil { value.letterTemplate = nil }
             individual[key] = value
         }
+    }
+
+    // Preserve the override even if the manual names happen to match today's committee.
+    mutating func saveTemplate(_ form: CustomTransferTemplate, original: CustomTransferTemplate?,
+                               changes: TransferLetterCustomization, for id: String) {
+        var update = changes
+        update.letterTemplate = form
+        let signers = [form.firstSigner, form.secondSigner, form.thirdSigner]
+        let previous = original.map { [$0.firstSigner, $0.secondSigner, $0.thirdSigner] }
+        if signers != previous {
+            if bankCommittee != nil { update.manualCommittee = true }
+            update.committeeFirst = form.firstSigner
+            update.committeeSecond = form.secondSigner
+            update.committeeThird = form.thirdSigner
+        }
+        apply(update, to: id)
     }
 
     mutating func apply(_ changes: TransferLetterCustomization, to id: String) {

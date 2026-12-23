@@ -183,7 +183,11 @@ struct PayrollSnapshot: Sendable {
         let manifest = try decoder.decode(BackupFormat.Manifest.self, from:
             CheckedArchive.data(entry("manifest.json"), from: archive, limit: 8 * 1024 * 1024))
         try manifest.validateFormat()
-        guard manifest.hasData else { throw BackupError.empty }
+        var bank: Data?
+        if !manifest.hasData {
+            struct Settings:Decodable { let bankReconciliations:Data? }
+            bank = try decoder.decode(Settings.self,from:CheckedArchive.data(entry("settings.json"),from:archive,limit:64_000_000)).bankReconciliations
+        }
         guard manifest.version < 2 || manifest.accounts != nil,
               manifest.version < 3 || manifest.books != nil,
               manifest.version >= 17 || (manifest.books ?? 0) <= 10_000,
@@ -204,11 +208,27 @@ struct PayrollSnapshot: Sendable {
             for (i,part) in parts.enumerated() {
                 guard part.size > 0, !part.key.isEmpty, ["setting","payroll","history","settlement"].contains(part.kind),
                       (part.size-1)/8_000_000 < pieces.count else { throw BackupError.notBackup }
+                let readBank = !manifest.hasData && part.kind == "setting" && part.key == "bankReconciliations"
+                if readBank {
+                    guard bank == nil, part.size <= 128_000_000 else { throw BackupError.notBackup }
+                    bank = Data()
+                }
                 for j in 0...((part.size-1)/8_000_000) {
                     let name = "ledger-part-\(i)-\(j).bin"
+                    if readBank { bank?.append(try CheckedArchive.data(entry(name),from:archive,limit:8_000_000)) }
                     guard pieces.remove(name) != nil,index[name]?.uncompressedSize == UInt64(min(8_000_000,part.size-j*8_000_000)) else { throw BackupError.notBackup }
                 }
             }
+        }
+        if !manifest.hasData {
+            struct Period:Decodable { let id:UUID, month:String, start:Date, end:Date }
+            struct Ledger:Decodable { let version:Int, periods:[Period] }
+            guard let bank, let raw = try PropertyListSerialization.propertyList(from:bank,format:nil) as? Data,
+                  !raw.isEmpty else { throw BackupError.empty }
+            let ledger = try decoder.decode(Ledger.self,from:raw)
+            guard ledger.version == 1, !ledger.periods.isEmpty,
+                  Set(ledger.periods.map(\.id)).count == ledger.periods.count,
+                  ledger.periods.allSatisfy({ !$0.month.isEmpty && $0.start <= $0.end }) else { throw BackupError.notBackup }
         }
         guard pieces.isEmpty else { throw BackupError.notBackup }
         guard manifest.employees <= 1_500_000, manifest.deductions <= 1_500_000 - manifest.employees,

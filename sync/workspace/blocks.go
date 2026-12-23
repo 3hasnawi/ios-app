@@ -76,7 +76,7 @@ type blockUpload struct {
 	inspect bool
 }
 
-// نفحص حتى عشرين جزءاً في الطلب الواحد، ونقرأ المحتوى عند اختلاف الحجم الوصفي.
+// تطابق الحجم وحده لا يثبت سلامة الجزء المعاد استخدامه.
 func (g *drive) blocksToUpload(ids []string, refs map[string]blockRef) []blockUpload {
 	var missing []blockUpload
 	for len(ids) > 0 {
@@ -109,12 +109,10 @@ func (g *drive) blocksToUpload(ids []string, refs map[string]blockRef) []blockUp
 			case 404:
 				missing = append(missing, blockUpload{id: r.ID})
 			case 200:
-				if r.Body.Size != int64(refs[r.ID].size) {
-					g.setTransferring(true)
-					exists, matches := g.blobMatches(g.root+chunkPrefix+r.ID, r.ID, refs[r.ID].size)
-					if !matches {
-						missing = append(missing, blockUpload{id: r.ID, inspect: exists})
-					}
+				g.setTransferring(true)
+				exists, matches := g.blobMatches(g.root+chunkPrefix+r.ID, r.ID, refs[r.ID].size)
+				if !matches {
+					missing = append(missing, blockUpload{id: r.ID, inspect: exists})
 				}
 			case 429, 503:
 				var delay string

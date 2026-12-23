@@ -193,7 +193,7 @@ public static class TransferPreparation
                 GroupFor(item.Title, account, false), account?.Entity, duplicate));
         }
         var warnings = bank.TransferWarnings.ToList();
-        if (!bank.ExecutionMatched) warnings.Add("استقطاعات المصارف لا تطابق ملف جهات التنفيذ أو المطابقة غير مكتملة.");
+        if (!bank.ExecutionMatched) warnings.Add(bank.Treasury.Error ?? "استقطاعات المصارف لا تطابق ملف جهات التنفيذ أو المطابقة غير مكتملة.");
         return new TransferSnapshot(month, SettingString(snapshot, "bankStatementAccountName"), SettingString(snapshot, "bankStatementIBAN"), entries, warnings);
     }
     internal const string CsvHeader = "Reference|Value Date|Payer Name|Payer Account|Amount|Currency|Receiver BIC|Beneficiary Name|Beneficiary Account|Remittance Information|Details of Charges";

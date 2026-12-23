@@ -16,7 +16,10 @@ static partial class MacLetters {
         if(manual!=null){
             Form("leave","الإجازات المتراكمة",manual.AccumulatedLeave.ToString());
             Form("reward","مكافآت المنتسبين",manual.EmployeeRewards.ToString());
-            Form("single","القائمة المفردة",manual.SingleList.ToString());
+            var items=A.BankStatementCalculator.ReadManual(s,month).Items;
+            Form("items","البنود الإضافية",System.Text.Json.JsonSerializer.Serialize(items.Select(x=>new {
+                id=x.Id,title=x.Title,category=x.Category,amount=x.Amount.ToString("0",CultureInfo.InvariantCulture)
+            })));
         }
         page.Actions.Add(new Cmd("حفظ الإعدادات","bankSettingsSave",Mode:"write"));return page;
     }
@@ -43,7 +46,8 @@ static partial class MacLetters {
             page.Title="مطابقة حساب البنك";
             Page Save(A.BankPeriod next,decimal? judicial=null){
                 store.SaveBank(s,periods.Where(x=>x.Id!=next.Id).Append(next).ToArray(),judicial);
-                return Done("حُفظت المطابقة",next.Id.ToString());
+                store.ExportBookCopy(Path.Combine(dir,"backup.zip"));
+                return new Page{Changed=true,Title="حُفظت المطابقة",Marker=next.Id.ToString()};
             }
             if(op=="bank"){
                 Action("فترة جديدة","bankPeriod");Action("إعدادات الكشف","bankSettings");
@@ -58,8 +62,21 @@ static partial class MacLetters {
             if(op is "bankSettings" or "bankSettingsSave"){
                 var manual=s.Months.Any(m=>m.Name==month && m.EmployeeCount>0)?A.BankStatementCalculator.Manual(s,month):null;
                 if(op=="bankSettingsSave"){
-                    decimal Read(string field)=>A.PayrollSpreadsheet.ParseMoney(V(field))??throw new InvalidDataException("راجع مبالغ الكشف وأدخل صفراً للحقل الفارغ.");
-                    store.SaveBankStatementSettings(s,month,manual==null?null:new A.BankManualAmounts(Read("leave"),Read("reward"),Read("single")),V("payer"),V("iban"),new(V("sign1"),V("sign2"),V("sign3")));
+                    decimal Money(string value){
+                        var text=string.Concat(value.Trim().Select(c=>char.IsDigit(c)?(char)('0'+char.GetNumericValue(c)):c));
+                        if(!System.Text.RegularExpressions.Regex.IsMatch(text,@"^([0-9]+|[0-9]{1,3}([,٬][0-9]{3})+)$") ||
+                           !decimal.TryParse(text.Replace(",","").Replace("٬",""),out var amount))
+                            throw new InvalidDataException("راجع المبالغ وأدخل أعداداً صحيحة بالدينار.");
+                        return amount;
+                    }
+                    A.BankAddition[]? items=null;
+                    if(manual!=null){
+                        using var json=System.Text.Json.JsonDocument.Parse(V("items"));
+                        items=json.RootElement.EnumerateArray().Select(x=>new A.BankAddition(
+                            x.GetProperty("id").GetGuid(),x.GetProperty("title").GetString()!.Trim(),
+                            Money(x.GetProperty("amount").GetString()!),x.GetProperty("category").GetString()!.Trim())).ToArray();
+                    }
+                    store.SaveBankStatementSettings(s,month,manual==null?null:new A.BankManualAmounts(Money(V("leave")),Money(V("reward")),A.BankStatementCalculator.AdditionTotal(items!)),V("payer"),V("iban"),new(V("sign1"),V("sign2"),V("sign3")),items);
                     store.ExportBookCopy(Path.Combine(dir,"backup.zip"));
                     return new Page{Changed=true,Title="حُفظت إعدادات الكشف"};
                 }

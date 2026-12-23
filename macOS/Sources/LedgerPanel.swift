@@ -19,6 +19,8 @@ struct LedgerPanel:View {
     let page:FinancePage
     @Binding var values:[String:String]
     @Binding var query:String
+    @Binding var bankRows: [FinanceDesk.BankRow]
+    @LocalState private var bankTab = 0
     var profile:((String)->Void)?=nil
     let perform:(FinanceCommand,String)->Void
     let printRows:([Int])->Void
@@ -89,16 +91,50 @@ struct LedgerPanel:View {
                 .onSubmit{if filters,let cmd=page.actions.first(where:{$0.op==section.rawValue}){perform(cmd,"")}}
         }
     }
+    @ViewBuilder private var bankForm: some View {
+        if values["items"] != nil {
+            Picker("إعدادات الكشف", selection: $bankTab) {
+                Text("الحساب والتواقيع").tag(0)
+                Text("مبالغ الشهر").tag(1)
+            }.pickerStyle(.segmented).labelsHidden()
+        }
+        ForEach(page.fields.filter { $0.key != "items" && (["leave","reward"].contains($0.key) == (bankTab == 1)) }, id: \.key) { item in
+            HStack(alignment: .top, spacing: 16) {
+                Text(item.title).frame(width:180,alignment:.leading)
+                input(item).frame(maxWidth:.infinity,alignment:.leading)
+            }
+        }
+        if bankTab == 1 {
+            Divider()
+            HStack {
+                Text("بنود إضافية").font(.headline)
+                Text("\(bankRows.count)").monospacedDigit().foregroundStyle(.secondary)
+                Spacer()
+                Button { bankRows.append(.init()) } label: { Label("إضافة مبلغ", systemImage:"plus") }.buttonStyle(.bordered)
+            }
+            ForEach($bankRows) { $row in
+                HStack {
+                    TextField("عنوان البند",text:$row.title)
+                    TextField("التصنيف (اختياري)",text:$row.category)
+                    TextField("المبلغ بالدينار",text:$row.amount).monospacedDigit().frame(width:160)
+                    Button(role:.destructive) {
+                        let id = row.id
+                        bankRows.removeAll { $0.id == id }
+                    } label: { Image(systemName:"trash") }.buttonStyle(.borderless).help("حذف البند")
+                }.textFieldStyle(.roundedBorder)
+            }
+        }
+    }
     private var form:some View{
         VStack(alignment:.leading,spacing:13){
-            ForEach(page.fields,id:\.key){f in
-                if section == .bank && (f.key=="sign1" || f.key=="leave") {
-                    Divider()
-                    Text(f.key=="sign1" ? "تواقيع كتب الدفعات الشاملة والإعادات" : "المبالغ الإضافية").font(.headline)
-                }
-                HStack(spacing:16){
-                    Text(f.title).frame(width:180,alignment:.leading)
-                    input(f).frame(maxWidth:.infinity,alignment:.leading)
+            if page.actions.contains(where: { $0.op == "bankSettingsSave" }) {
+                bankForm
+            } else {
+                ForEach(page.fields,id:\.key){f in
+                    HStack(spacing:16){
+                        Text(f.title).frame(width:180,alignment:.leading)
+                        input(f).frame(maxWidth:.infinity,alignment:.leading)
+                    }
                 }
             }
         }.padding(16).background(DeskPalette.card,in:RoundedRectangle(cornerRadius:12))

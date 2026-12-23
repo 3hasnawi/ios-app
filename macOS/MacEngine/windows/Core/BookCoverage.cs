@@ -48,7 +48,7 @@ public sealed class BookCoverage
             report.Warnings.Add("راجع مبلغ ضمان العقود.");
         var execution=live.Entries.Where(e=>e.Id.StartsWith("deduction|")).ToArray();
         foreach(var entry in execution)report.Get(entry.Id,entry.Title).Expected+=entry.Amount;
-        var sourceDifference=bank.BankDeductions-execution.Sum(e=>e.Amount);
+        var sourceDifference=bank.BankDeductions+bank.Treasury.Total-execution.Sum(e=>e.Amount);
         if(sourceDifference!=0){
             var row=report.Get("bank-difference","فرق استقطاعات المصارف وملف الجهات");
             row.Expected=sourceDifference;row.Notes.Add("راجع مصادر الشهر");

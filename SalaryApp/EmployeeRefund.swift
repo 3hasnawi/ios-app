@@ -56,6 +56,7 @@ nonisolated enum EmployeeRefund {
         let amount: Int64
         let bic: String
         var recoveredReference: RecoveredReference? = nil
+        var workplace = ""
     }
     struct Group: Sendable {
         let code: String
@@ -160,7 +161,7 @@ nonisolated enum EmployeeRefund {
                 throw error("راجع المبلغ بالدينار للمنتسب: " + name, "Check the IQD amount for " + name)
             }
             total += value
-            groups[code, default: []].append(Payment(name: name, iban: iban, amount: value, bic: bic, recoveredReference: entry.recoveredReference))
+            groups[code, default: []].append(Payment(name: name, iban: iban, amount: value, bic: bic, recoveredReference: entry.recoveredReference, workplace: entry.person.workplace))
         }
         let result: [Group] = try groups.keys.sorted().map { code in
             guard let bank = (code == rafidainCode ? rafidainBank : banks[code]), let payments = groups[code] else { throw error("بيانات المصرف ناقصة: " + code, "Missing bank: " + code) }

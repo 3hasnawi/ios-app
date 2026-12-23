@@ -3,7 +3,37 @@ import Foundation
 func tr(_ arabic: String, _ english: String) -> String { arabic }
 enum Num { static func format(_ value: Int) -> String { String(value) } }
 enum MonthName { static func sortKey(_ month: String) -> Int { 202611 } }
-struct CustomTransferTemplate: Codable, Equatable { var header = "" }
+struct CustomTransferTemplate: Codable, Equatable { var header = "", firstSigner = "", secondSigner = "", thirdSigner = "" }
+
+let legacy = Data(#"{"common":{},"future":7,"bankCommittee":{"first":"A\r\nB","second":"C","third":"D"},"individual":{"one":{"manualCommittee":true,"extra":1,"letterTemplate":{"header":"","firstSigner":"X","secondSigner":"Y","thirdSigner":"Z","more":2}}}}"#.utf8)
+var bankStore = try JSONDecoder().decode(TransferLetterCustomizationStore.self, from: legacy)
+bankStore.individual["one"]?.footer = "تجربة"
+let exchanged = try bankStore.encoded(over: legacy)
+let again = try JSONDecoder().decode(TransferLetterCustomizationStore.self, from: exchanged)
+precondition(again.effective(for: "one").letterTemplate?.firstSigner == "X")
+precondition(again.effective(for: "two").committeeFirst == "A\nB")
+// Coincident names must not silently cancel manual signatures.
+var inherited = again
+let form = inherited.effective(for: "one").letterTemplate!
+inherited.bankCommittee = .init(first: "X", second: "Y", third: "Z")
+inherited.saveTemplate(form, original: form, changes: .init(footer: "تذييل"), for: "one")
+inherited.bankCommittee?.third = "جديد"
+let persistedCommittee = try inherited.encoded(over: exchanged)
+var editedCommittee = try JSONDecoder().decode(TransferLetterCustomizationStore.self, from: persistedCommittee)
+precondition(editedCommittee.effective(for: "one").letterTemplate?.thirdSigner == "Z")
+editedCommittee.individual["one"]?.manualCommittee = false
+let inheritedForm = editedCommittee.effective(for: "one").letterTemplate!
+precondition(inheritedForm.thirdSigner == "جديد")
+var manualForm = inheritedForm
+manualForm.secondSigner = "خاص"
+editedCommittee.saveTemplate(manualForm, original: inheritedForm, changes: .init(), for: "one")
+editedCommittee.bankCommittee?.second = "آخر"
+precondition(editedCommittee.effective(for: "one").committeeSecond == "خاص")
+precondition(editedCommittee.effective(for: "two").committeeSecond == "آخر")
+let raw = try JSONSerialization.jsonObject(with: exchanged) as! [String:Any]
+let one = (raw["individual"] as! [String:[String:Any]])["one"]!
+precondition(raw["future"] as? Int == 7 && one["extra"] as? Int == 1 && (one["letterTemplate"] as! [String:Any])["more"] as? Int == 2)
+
 
 var headings = TransferLetterCustomizationStore()
 headings.common.letterTemplate = CustomTransferTemplate(header: CustomTransferTemplate.legacyHeading)
@@ -25,6 +55,12 @@ bank.executionCount = 2
 bank.cashNet = 120
 bank.cardNet = 800
 let manual = BankManualAmounts(accumulatedLeave: 10, employeeRewards: 20, singleList: 30)
+let detailed = Data(#"{"m":{"singleList":55000,"employeeRewards":0,"accumulatedLeave":0,"customItems":[{"id":"00000000-0000-4000-8000-000000000001","title":"تجريبي","amount":55000,"category":"جلسة","extension":42}]}}"#.utf8)
+let revised = try BankManualAmounts.updating(detailed, month: "m", field: \.employeeRewards, value: 25)
+let manualRow = (try JSONSerialization.jsonObject(with: revised) as! [String:[String:Any]])["m"]!
+precondition((manualRow["customItems"] as! [[String:Any]])[0]["extension"] as? Int == 42)
+precondition(manualRow["employeeRewards"] as? Int == 25)
+precondition((try? BankManualAmounts.updating(detailed, month: "m", field: \.singleList, value: 0)) == nil)
 let figures = try TransferLetterFigureRules.make(summary: bank, available: ["الرعاية الصحية", "صندوق شهداء الشرطة", "النشاط الرياضي", "الضريبة", "الحماية الاجتماعية", "شركة عراق الجوال", "طريقة الدفع"])
 var contractBank = bank
 contractBank.contractCount = 2
@@ -132,3 +168,57 @@ do {
     fatalError("Accepted two active approvals for one month")
 } catch {}
 print("Monthly approval freeze, cancellation, tax replacement and offsetting differences passed")
+
+// The ledger amount belongs to one transfer only. Equal totals alone are insufficient.
+func guaranteeFixture(_ amounts: [Double?], payrollBank: Double = 50) -> TreasuryMatch {
+    var builder = TreasuryMatch.Builder()
+    let names = ["حسن", "علي", "سعد"]
+    for name in names {
+        builder.salary(name: name, bank: payrollBank, columns: ["تضمين": "٩"], items: ["تضمين": 9], normalize: ArabicText.normalize)
+    }
+    for (name, amount) in zip(names, amounts) {
+        builder.deduction(name: name, rank: "ملازم", title: "مصرف", amount: 50, isTreasury: false)
+        builder.deduction(name: name, rank: "ملازم", title: "تضمين", amount: amount, isTreasury: true)
+    }
+    return builder.finish()
+}
+let verified = guaranteeFixture([9, 9, 9])
+precondition(verified.total == 27 && verified.rows.count == 3)
+for bad in [guaranteeFixture([8, 10, 9]), guaranteeFixture([9, nil, 9]),
+            guaranteeFixture([9, 9]), guaranteeFixture([9, 9, 9], payrollBank: 59)] {
+    precondition(bad.total == 0 && bad.error != nil)
+}
+var withGuarantee = bank
+withGuarantee.treasury = verified
+withGuarantee.executionDeductions += 27
+precondition(withGuarantee.executionMatched && withGuarantee.bankTotal == bank.bankTotal + 27)
+let guaranteeEntry = TransferEntity(group: ReportGroup(kind: .deductions, month: month, title: "تضمين", count: 3, total: 27, byEntity: false),
+    account: SavedExecutionAccount(entity: "تضمين", iban: "", branch: "الرافدين / فرع الأنبار", swift: "", localAccount: "000000000000033"),
+    category: .anbar, missingAmounts: 0)
+let single = TransferBookCoverage.calculate(bank: withGuarantee, figures: figures, entities: [a, b, guaranteeEntry], batch: nil,
+    individual: [a.id: ["أ"], b.id: ["ب"], guaranteeEntry.id: ["كتاب التضمين"]], stale: false, treasury: ["treasury_guarantee": ["تضمين": 27]])
+precondition(single.complete && single.covered == 247 && single.required == 247)
+withGuarantee.executionDeductions += 7
+precondition(!withGuarantee.executionMatched && withGuarantee.executionDifference == -7)
+print("Verified per-person guarantee, duplicate prevention, and independent bank differences")
+
+let originalItems = try JSONDecoder().decode([String: BankManualAmounts].self, from: detailed)["m"]!
+let savedID = originalItems.additions[0].id
+let line1 = BankManualAmounts.Addition(id: savedID, title: "تعديل", amount: 3000, category: "تصنيف")
+let line2 = BankManualAmounts.Addition(id: UUID(), title: "ثان", amount: 10000, category: "")
+let monthItems = BankManualAmounts(singleList: 13000, customItems: [line1, line2])
+let savedItems = try monthItems.replacing(detailed, month: "m")
+let reloadedItems = try JSONDecoder().decode([String: BankManualAmounts].self, from: savedItems)["m"]!
+precondition(reloadedItems == monthItems && reloadedItems.total == 13000)
+precondition(reloadedItems.additions[0].sourceKey == "custom|00000000000040008000000000000001")
+let savedObject = try JSONSerialization.jsonObject(with: savedItems) as! [String: [String: Any]]
+precondition((savedObject["m"]!["customItems"] as! [[String: Any]])[0]["extension"] as? Int == 42)
+precondition(manual.additions.first?.sourceKey == "single")
+precondition((try? BankManualAmounts(singleList: 6000, customItems: [line1,line1]).replacing(savedItems, month: "m")) == nil)
+let mismatch = Data(String(decoding: savedItems, as: UTF8.self).replacingOccurrences(of: "13000", with: "13001").utf8)
+precondition((try? JSONDecoder().decode([String: BankManualAmounts].self, from: mismatch)) == nil)
+let withOld = try manual.replacing(savedItems, month: "old")
+let removed = try BankManualAmounts().replacing(withOld, month: "m")
+let finalItems = try JSONDecoder().decode([String: BankManualAmounts].self, from: removed)
+precondition(finalItems["m"]?.customItems == nil && finalItems["m"]?.singleList == 0 && finalItems["old"]?.total == 60)
+print("Passed manual item identity, extension, total, legacy, deletion and invalid amount checks")

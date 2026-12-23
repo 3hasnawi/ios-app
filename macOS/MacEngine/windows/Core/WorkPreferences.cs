@@ -165,6 +165,12 @@ public sealed partial class Store
                     if(last!=percent){progress.Report(percent/100d);last=percent;}
                 }
             }
+            using(var saved=File.OpenRead(temp)){
+                var receipt=Path.Combine(revision,"archive.sha256");
+                var digest=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(saved));
+                if(!File.Exists(receipt) || digest!=File.ReadAllText(receipt) || Active!=revision)
+                    throw new InvalidDataException("تغيّرت النسخة قبل التصدير. بقي الملف السابق محفوظاً.");
+            }
             File.Move(temp, destination, true);
         } finally { File.Delete(temp); }
         return Stamp(revision);

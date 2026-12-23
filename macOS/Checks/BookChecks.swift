@@ -35,6 +35,49 @@ import Foundation
     do {_=try work.commit(book,kind:"custom");throw CancellationError()}catch is StoreProblem {print("PASS stale")}
    }
   }
+  var a=book, b=book
+  a.id=UUID(); b.id=UUID(); a.title="أول"; b.title="ثاني"
+  _=try session().commit(a,kind:"custom")
+  _=try session().commit(b,kind:"custom")
+  let simultaneous=try session()
+  let startBooks=try simultaneous.list().custom
+  let first=startBooks.first{$0.id==a.id}!,second=startBooks.first{$0.id==b.id}!
+  a.title="أول بعد التعديل"; b.title="ثاني بعد التعديل"
+  _=try simultaneous.commit(a,kind:"custom",original:first)
+  _=try simultaneous.commit(b,kind:"custom",original:second)
+  do { _=try simultaneous.commit(first,kind:"custom",original:first); throw CancellationError() } catch is StoreProblem {}
+  let both=try session().list().custom
+  guard both.contains(where:{$0.title==a.title}),both.contains(where:{$0.title==b.title}) else{throw StoreProblem.damaged}
+  _=try session().commit(a,kind:"custom",delete:true)
+  _=try session().commit(b,kind:"custom",delete:true)
+  print("PASS simultaneous independent edits and rejection of stale edit")
+  do { _=try simultaneous.commit(first,kind:"custom",original:first);throw CancellationError() } catch is StoreProblem {}
+  // Same titles do not imply identity. A changed profile, however, must block a stale save.
+  var linked=book, peer=book
+  linked.id=UUID();peer.id=UUID()
+  linked.transferLink = .init(entity:"جهة تجريبية",branch:"فرع",entryId:nil)
+  linked.account="123456789012345"
+  let creation=try session()
+  _=try creation.commit(linked,kind:"custom")
+  _=try creation.commit(peer,kind:"custom")
+  let editing=try session()
+  let baseline=try editing.list().custom
+  guard let original=baseline.first(where:{$0.id==linked.id}) else{throw StoreProblem.damaged}
+  peer.footer="تعديل مستقل"
+  _=try session().commit(peer,kind:"custom")
+  linked.footer="نسخة للمستفيد"
+  _=try editing.commit(linked,kind:"custom",original:original)
+  let cached=try session()
+  try cached.stageLinkedLibrary()
+  let updated=try session().list().custom
+  guard let linkedCurrent=updated.first(where:{$0.id==linked.id}),linkedCurrent.footer==linked.footer,
+        updated.contains(where:{$0.id==peer.id && $0.footer==peer.footer}) else{throw StoreProblem.damaged}
+  var shared=linkedCurrent;shared.id=UUID();shared.footer="إعداد أحدث"
+  _=try session().commit(shared,kind:"custom")
+  do {_=try cached.commit(linkedCurrent,kind:"custom",original:linkedCurrent);throw CancellationError()}
+  catch let error as StoreProblem {guard error.localizedDescription.contains("المستفيد") else{throw error}}
+  for item in [peer,linked,shared] {_=try session().commit(item,kind:"custom",delete:true)}
+  print("PASS identical titles, stale deletion and beneficiary conflict")
   let reloaded=try session().list()
   guard reloaded.custom.count==count else{throw StoreProblem.damaged}
   func index()throws->ArchiveIndex {try ArchiveIndex(db.archive(revision().id))}

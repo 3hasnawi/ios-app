@@ -61,7 +61,7 @@ struct LetterCanvas:View {
                 Image(systemName:"doc.richtext").font(.title2).foregroundStyle(DeskPalette.teal).frame(width:38,height:38).background(DeskPalette.teal.opacity(0.12),in:RoundedRectangle(cornerRadius:10))
                 VStack(alignment:.leading,spacing:2) {
                     Text(draft.title.isEmpty ? "قالب الكتاب":draft.title).font(.headline).lineLimit(1)
-                    Text((selection.kind=="custom" ? "كتاب مخصص":selection.kind=="refund" ? "كتاب إعادة مبالغ":"قالب أساسي")+"  ·  "+month).font(.callout).foregroundStyle(.secondary)
+                    Text((selection.kind=="custom" ? "مسودة":selection.kind=="refund" ? "كتاب إعادة مبالغ":"قالب أساسي")+"  ·  "+month).font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
                 if let undoStyle {
@@ -71,7 +71,7 @@ struct LetterCanvas:View {
                 Button(action:assist){Label("تنسيق ذكي",systemImage:"sparkles")}
                     .disabled(busy || draft.body.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                 Button("إلغاء",action:cancel).keyboardShortcut(.cancelAction)
-                Button(action:save){Label(saving ? "جارٍ الحفظ":"حفظ القالب",systemImage:"checkmark")}.deskButtons(primary:true).keyboardShortcut("s").disabled(!canSave || saving)
+                Button(action:save){Label(saving ? "جارٍ الحفظ":(selection.kind=="custom" ? "حفظ المسودة":"حفظ القالب"),systemImage:"checkmark")}.deskButtons(primary:true).keyboardShortcut("s").disabled(!canSave || saving)
             }.controlSize(.large).padding(.horizontal,20).padding(.vertical,14)
             Divider()
             GeometryReader {space in
@@ -107,7 +107,7 @@ struct LetterCanvas:View {
             }
             Divider()
             HStack {
-                Label(canSave ? "يُحفظ القالب في النسخة المحلية":"وضع التجربة · افتح نسخة محفوظة لتعديلها",systemImage:canSave ? "internaldrive":"eye")
+                Label(canSave ? (selection.kind=="custom" ? "تُحفظ المسودة في النسخة المحلية":"يُحفظ القالب في النسخة المحلية"):"وضع التجربة · افتح نسخة محفوظة لتعديلها",systemImage:canSave ? "internaldrive":"eye")
                 Spacer()
                 if saving {ProgressView().controlSize(.small)}
                 else {Text("⌘ S   حفظ").environment(\.layoutDirection,.leftToRight)}
@@ -145,14 +145,14 @@ struct LetterEditor:View {
         VStack(spacing:0) {
             if viewing {
                 if let preview,rendered==draft {
-                    PersonPreview(item:preview,editTemplate:{viewing=false},closeLetter:close,layoutOnly:selection.kind != "custom" && selection.kind != "refund")
+                    PersonPreview(item:preview,editTemplate:{viewing=false},closeLetter:close,editTitle:selection.kind=="custom" ? "تعديل المسودة":"تعديل القالب",layoutOnly:selection.kind != "custom" && selection.kind != "refund")
                         .environment(\.layoutDirection,.leftToRight)
                 } else {
                     VStack(spacing:16){
                         HStack {
                             Text(draft.title).font(.headline).lineLimit(1)
                             Spacer()
-                            Button("تعديل القالب"){viewing=false}
+                            Button(selection.kind=="custom" ? "تعديل المسودة":"تعديل القالب"){viewing=false}
                             Button("إغلاق",action:close).keyboardShortcut(.cancelAction)
                         }.padding(12)
                         Divider()
@@ -191,7 +191,7 @@ struct LetterEditor:View {
             Button("متابعة التحرير",role:.cancel){}
             Button("تجاهل التعديلات",role:.destructive){dismiss()}
         }
-        .alert("تعذّر حفظ القالب",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){
+        .alert(selection.kind=="custom" ? "تعذّر حفظ المسودة":"تعذّر حفظ القالب",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){
             Button("موافق"){}
         } message:{Text(error ?? "")}
     }
@@ -226,7 +226,7 @@ struct LetterEditor:View {
         let book=draft, savedPreview=preview
         Task { @MainActor in
             do {
-                let next=try await letterTask { [session,selection] in try session.commit(book,kind:selection.kind) }
+                let next=try await letterTask { [session,selection] in try session.commit(book,kind:selection.kind,original:selection.isNewDraft ? nil:selection.draft) }
                 if let savedPreview {refundSaved?(book,savedPreview)}
                 dismiss()
                 saved(next)

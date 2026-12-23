@@ -59,6 +59,7 @@ nonisolated enum TransferWordDefaults {
     static func merging(_ imported: TransferLetterCustomizationStore,
                         preserving existing: TransferLetterCustomizationStore) -> TransferLetterCustomizationStore {
         var result = imported
+        result.bankCommittee = existing.bankCommittee ?? imported.bankCommittee
         result.applyToAll(existing.common)
         for (id, custom) in existing.individual { result.apply(custom, to: id) }
         return result

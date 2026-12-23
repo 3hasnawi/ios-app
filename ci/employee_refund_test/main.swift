@@ -110,7 +110,11 @@ for group in batch.groups {
 precondition(expectedAmounts.isEmpty && csvSum == batch.total && offset == 4)
 precondition((try? plan([entries[0], entry("RSHD", 2, "")])) == nil)
 let refundSheet = EmployeeRefundExport.roster(batch, date: "2026/01/01")
-precondition(refundSheet.auditLayout && refundSheet.refundBankCount == 3)
+precondition(refundSheet.auditLayout && refundSheet.refundBankCount == 3 && !refundSheet.landscape)
+let workplaceSheet = EmployeeRefundExport.roster(batch, date: "2026/01/01", workplace: true)
+precondition(workplaceSheet.columns.last?.title == "محل العمل" && refundSheet.columns.last?.title == "المصرف")
+precondition(workplaceSheet.rows.prefix(3) == refundSheet.rows.prefix(3) && workplaceSheet.amounts == refundSheet.amounts)
+precondition(workplaceSheet.rows.dropFirst(4).allSatisfy { $0.last == "—" })
 precondition(refundSheet.rows.count == 8 && refundSheet.total == Double(batch.total))
 precondition(refundSheet.rows[3][1] == "اسم المنتسب" && refundSheet.serialNumber(4) == 1)
 precondition(refundSheet.rows.prefix(3).compactMap { Int($0[3]) }.reduce(0,+) == 4)
@@ -380,3 +384,40 @@ do {
     }
 }
 print("Verified tax and social protection PDF amounts, accounts and combined total.")
+
+func checkDraftConflicts() throws {
+    typealias Draft = CustomTransferTemplate
+    var a = Draft()
+    a.title = "مسودة تجريبية"
+    a.account = "123456789012345"
+    a.transferLink = .init(entity: "جهة", branch: "فرع", entryId: nil)
+    var b = Draft()
+    b.title = a.title
+    let opening = try Draft.encode([a, b])
+    b.footer = "تعديل ب"
+    let latest = try Draft.mergingDraft(b, opening: opening, latest: opening, creating: false)
+    a.footer = "تعديل أ"
+    let merged = try Draft.mergingDraft(a, opening: opening, latest: latest, creating: false)
+    let result = try Draft.decode(merged)
+    precondition(result == [a, b])
+    func reject(_ data: Data) {
+        let attempt = try? Draft.mergingDraft(a, opening: opening, latest: data, creating: false)
+        precondition(attempt == nil)
+    }
+    reject(merged)
+    reject(try Draft.encode([b]))
+    reject(Data([0]))
+    var shared = a
+    shared.id = UUID()
+    shared.footer = "تغيير إعدادات الجهة"
+    reject(try Draft.saving(shared, in: latest))
+    shared.account = "123456789012346"
+    let unrelated = try Draft.saving(shared, in: latest)
+    let saved = try Draft.mergingDraft(a, opening: opening, latest: unrelated, creating: false)
+    let all = try Draft.decode(saved)
+    precondition(all == [a, b, shared])
+    let collision = try? Draft.mergingDraft(b, opening: Data(), latest: merged, creating: true)
+    precondition(collision == nil)
+    print("PASS concurrent drafts, identity, deletion and beneficiary defaults")
+}
+try checkDraftConflicts()

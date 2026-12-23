@@ -23,9 +23,9 @@ enum ProfileDisplay {
 }
 
 struct ServiceStatus {
-    enum State { case current, retired, resigned, deceased, absent, other }
     let title: String
-    let state: State
+    let service: StaffService
+    var state: StaffService.State { service.state }
     let date: String?
     let dateKeys: Set<String>
     static let statusKeys = Set(["الحالة الوظيفية", "حالة المنتسب", "حالة العمل", "حالة الخدمة"].map(ProfileDisplay.key))
@@ -44,28 +44,8 @@ struct ServiceStatus {
 
     private init(title status: String, fields: some Sequence<PersonFile.Field>) {
         title = status
-        let key = ArabicText.normalize(status)
-        let labels: [String]
-        if key.hasPrefix("هارب") || key.hasPrefix("هروب") || key == "الهروب" || key == "الهارب" || key.hasPrefix("فار من الخدمه") {
-            state = .absent
-            labels = ["تاريخ الهروب", "تاريخ هروبه", "تاريخ الهروب من الخدمة", "تاريخ وقوع الهروب"]
-        } else if key.hasPrefix("متقاعد") || key.hasPrefix("تقاعد") || key == "التقاعد" || key == "المتقاعد" ||
-                    (key.contains("تقاعد") && (key.hasPrefix("محال") || key.hasPrefix("احاله"))) {
-            state = .retired
-            labels = ["تاريخ التقاعد", "تاريخ الإحالة إلى التقاعد", "تاريخ الاحالة على التقاعد", "تاريخ الاحالة للتقاعد", "تاريخ احالته الى التقاعد", "تاريخ الإحالة"]
-        } else if key.hasPrefix("مستقيل") || key.hasPrefix("استقاله") || key == "الاستقاله" || key == "المستقيل" {
-            state = .resigned
-            labels = ["تاريخ الاستقالة", "تاريخ قبول الاستقالة"]
-        } else if key.hasPrefix("متوف") || key.hasPrefix("المتوف") || ["وفاه","الوفاه","توفي"].contains(key) {
-            state = .deceased
-            labels = []
-        } else if key.hasPrefix("مستمر") || key == "بالخدمه" || key == "علي راس الخدمه" {
-            state = .current
-            labels = []
-        } else {
-            state = .other
-            labels = []
-        }
+        service = StaffService(status)
+        let labels = service.labels
         let ordered = (labels.isEmpty ? [] : labels + ["تاريخ الحالة الوظيفية", "تاريخ حالة المنتسب", "تاريخ الحالة", "تاريخ حالة الخدمة"]).map(ProfileDisplay.key)
         dateKeys = Set(ordered)
         var dates = [String:String]()
@@ -78,13 +58,8 @@ struct ServiceStatus {
         date = ordered.compactMap { dates[$0] }.first
     }
 
-    func tint(_ scheme: ColorScheme) -> Color {
-        switch state {
-        case .current: scheme == .dark ? .green : Color(red:0.02,green:0.42,blue:0.20)
-        case .retired, .resigned, .deceased, .absent: scheme == .dark ? Color(red:1,green:0.45,blue:0.43) : Color(red:0.76,green:0.10,blue:0.13)
-        case .other: .secondary
-        }
-    }
+    func tint(_ scheme: ColorScheme) -> Color { service.tint(scheme) }
+
 }
 
 struct ServiceBadge: View {

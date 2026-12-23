@@ -74,7 +74,7 @@ nonisolated struct CustomTransferTemplate: Codable, Identifiable, Equatable, Sen
     var committeeDate: String? = nil
 
     static let settingsKey = "customTransferTemplatesV1"
-    struct BeneficiaryDefaults: Codable {
+    struct BeneficiaryDefaults: Codable, Equatable {
         var attachments: String
         var copies: String
     }
@@ -90,8 +90,30 @@ nonisolated struct CustomTransferTemplate: Codable, Identifiable, Equatable, Sen
         guard !data.isEmpty else { return nil }
         return try JSONDecoder().decode(Archive.self, from: data).beneficiaryDefaults?[defaultsKey(entity: entity, account: account)]
     }
+    // Only the edited draft and the beneficiary profile it would overwrite can conflict.
+    static func mergingDraft(_ edited: Self, opening: Data, latest: Data, creating: Bool) throws -> Data {
+        let templates = try decode(latest)
+        let current = templates.first { $0.id == edited.id }
+        let before = opening == latest ? current : try decode(opening).first { $0.id == edited.id }
+        guard creating == (before == nil), current == before else {
+            if current == nil {
+                throw invalid(tr("حُذفت المسودة. يمكنك نسخ نصك قبل الإغلاق.", "This draft was deleted. Copy your text before closing."))
+            }
+            throw invalid(tr("تغيّرت المسودة. انسخ تعديلاتك وراجع النسخة الأحدث.", "This draft changed. Copy your edits and review the latest version."))
+        }
+        if let link = edited.transferLink,
+           try defaults(entity: link.entity, account: edited.account, data: opening) != defaults(entity: link.entity, account: edited.account, data: latest) {
+            throw invalid(tr("تغيّرت إعدادات المستفيد. انسخ تعديلاتك وراجع المسودة.", "Beneficiary settings changed. Copy your edits and review the draft."))
+        }
+        return try saving(edited, in: latest, templates: templates)
+    }
+
     static func saving(_ edited: Self, in data: Data) throws -> Data {
-        var templates = try decode(data)
+        try saving(edited, in: data, templates: decode(data))
+    }
+
+    private static func saving(_ edited: Self, in data: Data, templates original: [Self]) throws -> Data {
+        var templates = original
         if let index = templates.firstIndex(where: { $0.id == edited.id }) { templates[index] = edited }
         else { templates.append(edited) }
         var defaults = data.isEmpty ? nil : try JSONDecoder().decode(Archive.self, from: data).beneficiaryDefaults

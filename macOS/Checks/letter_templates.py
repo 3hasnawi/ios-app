@@ -100,3 +100,28 @@ with tempfile.TemporaryDirectory() as temp:
             for key in ("rafidain", "otherBanks"):
                 assert [letters[key][k] for k in ("first", "second", "third")] == ["الجديد", "الثاني", "الثالث"]
         print("PASS cached settings, bank committee, manual override and both refund groups")
+
+        # Matching committee names must not implicitly remove a manual override.
+        def change_bank(first):
+            fields["sign1"] = first
+            run(operation="finance", op="bankSettingsSave", page="bank", **fields)
+            (root / "backup.zip").replace(root / "base.zip")
+
+        def group_form():
+            books = run(operation="letters", action="list")["builtin"]
+            return next(b["template"] for b in books if b["kind"] == "rafidain_group")
+
+        def save_group(**changes):
+            form = group_form()
+            form.update(changes)
+            run(operation="letters", action="save", kind="rafidain_group", template=form)
+            (root / "backup.zip").replace(root / "base.zip")
+
+        save_group(firstSigner="الجديد")
+        save_group(footer="تعديل التذييل")
+        change_bank("لجنة جديدة")
+        assert group_form()["firstSigner"] == "الجديد"
+        save_group(firstSigner="لجنة جديدة", useBankCommittee=True)
+        change_bank("لجنة لاحقة")
+        assert group_form()["firstSigner"] == "لجنة لاحقة"
+        print("PASS matching manual committee and explicit reset")

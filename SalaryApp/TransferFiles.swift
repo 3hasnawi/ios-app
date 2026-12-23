@@ -348,7 +348,7 @@ struct TransferFilesView: View {
                 allEntities: Binding(get: { entities }, set: { _ in }),
                 accounts: Binding(get: { accounts }, set: { _ in }),
                 month: month?.name ?? "", sourceKey: loadKey, sourceRevision: loadedRevision,
-                figures: figures, figuresError: figuresError, groupTotal: groupTotals[category],
+                initialFigures: figures, figuresError: figuresError, initialGroupTotal: groupTotals[category],
                 changeCategory: setCategory, setTransferAccount: setTransferAccount, splitActive: splitRecord != nil)
         } label: {
             categoryLabel(category)
@@ -427,7 +427,7 @@ struct TransferFilesView: View {
                     Button(tr("الدفعات المؤجلة", "Deferred batches"), systemImage: "clock") { destination = .contracts }
                     Button(tr("إعادة المبالغ", "Employee refunds"), systemImage: "arrow.uturn.backward.circle") { destination = .refunds }
                         .accessibilityIdentifier("transferRefundBatch")
-                    Button(tr("الكتب المخصصة", "Custom letters"), systemImage: "doc.text") { destination = .custom }
+                    Button(tr("مسودات", "Drafts"), systemImage: "doc.text") { destination = .custom }
                     Button(tr("تدقيق الكتب الصادرة", "Issued letter review"), systemImage: "checklist") { destination = .audit }
                         .disabled(figures == nil || error != nil || loadedArchive != heldData || archiveError != nil || splitRecord != nil)
                 } label: { Label(tr("المزيد", "More"), systemImage: "ellipsis") }
@@ -668,9 +668,9 @@ private struct TransferCategoryView: View {
     let month: String
     let sourceKey: String
     let sourceRevision: Int
-    let figures: TransferLetterFigures?
+    let initialFigures: TransferLetterFigures?
     let figuresError: String?
-    let groupTotal: Double?
+    let initialGroupTotal: Double?
     let changeCategory: (TransferCategory, TransferEntity) -> Bool
     let setTransferAccount: (TransferEntity, String?) -> Bool
     var splitActive = false
@@ -688,6 +688,23 @@ private struct TransferCategoryView: View {
     @State private var bankCache = BankStatementCache.shared
     @State private var importCenter = ImportCenter.shared
     @State private var error: String?
+    @State private var contractRequest: ContractOverrideEditor.Request?
+    @State private var checkingContract = false
+    private struct ContractSave {
+        let entry: ContractOverride?
+        let revision: Int
+    }
+    private struct BranchSnapshot {
+        let revision: Int
+        let figures: TransferLetterFigures
+        let total: Double?
+    }
+    @State private var savedContract: ContractSave?
+    @State private var refreshedBranch: BranchSnapshot?
+    private var figures: TransferLetterFigures? { refreshedBranch?.figures ?? initialFigures }
+    private var groupTotal: Double? { refreshedBranch?.total ?? initialGroupTotal }
+    private var branchRevision: Int { refreshedBranch?.revision ?? sourceRevision }
+    @State private var previewContract = false
     @State private var linkEntity: TransferEntity?
     @State private var linkAccountsSnapshot = Data()
     @State private var linkCategoriesSnapshot = Data()
@@ -705,9 +722,12 @@ private struct TransferCategoryView: View {
             payerIBAN: payerIBAN, boldFont: currentBoldFont, regularFont: currentRegularFont)
     }
     private var sourceIsCurrent: Bool {
+        samePayroll && branchRevision == bankCache.revision(for: month)
+    }
+    private var samePayroll: Bool {
         let record = months.first { $0.name == month }
         let active = months.first { $0.name == selectedMonth } ?? months.first
-        return record != nil && active?.name == month && sourceRevision == bankCache.revision(for: month) &&
+        return record != nil && active?.name == month &&
             "\(String(describing: record?.persistentModelID))|\(record?.name ?? "")|\(record?.importedAt.timeIntervalSince1970 ?? 0)" == sourceKey
     }
     private var canExport: Bool {
@@ -749,6 +769,24 @@ private struct TransferCategoryView: View {
                 reviewLoaded = inputs
             } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
+        .sheet(item: $contractRequest, onDismiss: reopenApprovedContract) { request in
+            ContractOverrideEditor(request: request) { entry, previousRevision in
+                guard previousRevision == branchRevision else {
+                    error = TreasuryLetterRules.Failure.sourceChanged.localizedDescription
+                    return
+                }
+                savedContract = ContractSave(entry: entry, revision: bankCache.revision(for: month))
+            }
+        }
+        .navigationDestination(isPresented: $previewContract) {
+            if let fresh = refreshedBranch?.figures {
+                TransferLetterDraftView(kind: .contracts, month: fresh.month, figures: fresh,
+                    entities: allEntities, sourceKey: sourceKey, sourceAccounts: currentAccounts,
+                    sourceCategories: currentCategories, sourceLinks: currentPayrollLinks,
+                    sourceCustomization: currentCustomization, references: currentReferences, payerName: payerName,
+                    payerIBAN: payerIBAN, boldFont: currentBoldFont, regularFont: currentRegularFont, opensInViewer: true)
+            }
+        }
         .sheet(item: $linkEntity) { entity in
             NavigationStack {
                 TransferAccountLinkPicker(entity: entity, accounts: accounts,
@@ -784,7 +822,9 @@ private struct TransferCategoryView: View {
             LinkedTransferLettersSection(month: month, entries: entities)
         }
         if category == .anbar {
-            if !sourceIsCurrent {
+            if !sourceIsCurrent && (savedContract != nil || checkingContract) {
+                Section { ProgressView(tr("تحديث مبلغ العقود…", "Updating contract amount…")) }
+            } else if !sourceIsCurrent {
                 Section { Text(tr("تغيّرت البيانات؛ ارجع إلى «تحويلات مالية» لإعادة التحميل.", "Data changed; return to Financial transfers to reload.")).foregroundStyle(.orange) }
             }
             if let context = anbarContext {
@@ -1075,7 +1115,7 @@ private struct TransferCategoryView: View {
                 }
             }
             ForEach(TransferLetterDraftKind.allCases.filter { $0 != .rafidain && $0 != .otherBanks && (!splitActive || (!$0.requiresEntity && $0 != .contracts)) }) { kind in
-                NavigationLink {
+                let link = NavigationLink {
                     TransferLetterDraftView(kind: kind, month: context.figures.month, figures: context.figures,
                         entities: context.entities, sourceKey: context.sourceKey, sourceAccounts: context.accounts,
                         sourceCategories: context.categories, sourceLinks: context.links, sourceCustomization: context.customization,
@@ -1087,8 +1127,66 @@ private struct TransferCategoryView: View {
                         bookSource(kind, figures: context.figures)
                     }
                 }
+                if kind == .contracts && !splitActive {
+                    Group {
+                        if context.figures.contractOverrideStale || context.figures.needsContractNominalReview {
+                            Button { reviewContractAmount() } label: {
+                                Label(tr("ضمان العقود · راجع المبلغ قبل المعاينة", "Review contract amount before preview"), systemImage: "exclamationmark.circle")
+                            }
+                        } else { link }
+                    }
+                    .contextMenu {
+                        Button(context.figures.contractOverrideTotal == nil
+                            ? tr("اعتماد المبلغ ومعاينة الكتاب", "Approve amount and preview")
+                            : tr("تعديل المبلغ ومعاينة الكتاب", "Edit amount and preview"),
+                            systemImage: "checkmark.circle") { reviewContractAmount() }
+                    }
+                    .disabled(checkingContract || !sourceIsCurrent)
+                } else { link }
             }
         } header: { Text(tr("كتب فردية", "Individual letters")) }
+    }
+    private func reopenApprovedContract() {
+        guard let saved = savedContract else { return }
+        let expected = saved.entry
+        savedContract = nil
+        guard !splitActive, let record = months.first(where: { $0.name == month }) else { return }
+        checkingContract = true
+        Task {
+            defer { checkingContract = false }
+            do {
+                let key = bankCache.key(for: record)
+                let fresh = try await bankCache.figures(for: key)
+                guard !splitActive, samePayroll, fresh.month == month, key.revision == saved.revision, key == bankCache.key(for: record),
+                      fresh.contractOverrideSnapshot == expected, expected == nil || fresh.contractTotal == expected?.total,
+                      try ContractOverrides.read(month: month) == expected,
+                      try ContractTransferArchive.read(UserDefaults.standard.data(forKey: ContractTransferArchive.key) ?? Data()).activeRecord(for: month) == nil
+                else { throw TreasuryLetterRules.Failure.sourceChanged }
+                // Only the unfrozen contract line changed. Replace its contribution once,
+                // keeping the same coverage for linked letters and the other books.
+                let previous = figures?.contractTotal ?? 0
+                let total = groupTotal.map { $0 - previous + (fresh.contractTotal ?? 0) }
+                refreshedBranch = BranchSnapshot(revision: key.revision, figures: fresh, total: total)
+                if expected != nil { previewContract = true }
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+    private func reviewContractAmount() {
+        guard !checkingContract, !splitActive, sourceIsCurrent,
+              let record = months.first(where: { $0.name == month }) else { return }
+        checkingContract = true
+        Task {
+            defer { checkingContract = false }
+            do {
+                let basis = try await bankCache.summary(for: bankCache.key(for: record))
+                guard sourceIsCurrent, !splitActive, basis.month == month, basis.contractCount > 0,
+                      basis.manualContractOverride == figures?.contractOverrideSnapshot else {
+                    error = tr("راجع شهر العقود وبياناته قبل الاعتماد.", "Review the contract month and its data before approval.")
+                    return
+                }
+                contractRequest = .init(summary: basis, editing: true)
+            } catch { self.error = error.localizedDescription }
+        }
     }
     @ViewBuilder private var treasuryBooks: some View {
         NavigationLink { TreasuryLetterView(kind: .guarantee, monthName: month, opensInViewer: true) } label: {

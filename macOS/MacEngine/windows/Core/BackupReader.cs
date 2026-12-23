@@ -64,13 +64,14 @@ internal static class BackupReader
         }
         Finish();return count;
     }
-    internal static void RequireContents(JsonElement manifest,bool localTrust)
+    internal static void RequireContents(JsonElement manifest,bool localTrust,byte[]? bank)
     {
         if(manifest.TryGetProperty("hasAccountZeroForm",out var form) && form.ValueKind==JsonValueKind.True)return;
         if(Count(manifest,"contentVersion") is 14 or 15 || localTrust || (Count(manifest,"contentVersion")>=13 && manifest.TryGetProperty("csvBatchCount",out _)) || manifest.GetProperty("months").GetArrayLength()>0)return;
         string[] counts=["employees","deductions","staff","accounts","books","leavePayments","approvalCount","taxDepositMonths","salaryTrustEntries","contractBatchCount","refundBatchCount"];
         if(counts.Any(key=>Count(manifest,key)>0))return;
         if(manifest.TryGetProperty("hasRefundDraft",out var draft) && draft.ValueKind==JsonValueKind.True)return;
+        if(bank!=null && SalaryDesktop.Core.BankReconciliation.ReadLedger(bank).Count>0)return;
         throw new InvalidDataException("النسخة فارغة.");
     }
 
@@ -91,7 +92,6 @@ internal static class BackupReader
         if(version==ApprovalVersion && (Count(m,"approvalCount")<=0 ||
             m.TryGetProperty("salaryTrustEntries",out _)!=entries.ContainsKey(TrustFile)))throw Invalid();
         if(version==BackupSettings.Version && m.TryGetProperty("salaryTrustEntries",out _)!=entries.ContainsKey(TrustFile))throw Invalid();
-        RequireContents(m,localLedger && version>=15 && entries.ContainsKey(TrustFile));
         int bookCount=Count(m,"books");
         if(bookCount<0 || bookCount>entries.Count)throw Invalid();
         long bookLimit=version>=BackupSettings.Version?Math.Max(1,bookCount)*10_000_000L:10_000_000;
@@ -196,6 +196,7 @@ internal static class BackupReader
             if(ids.Count!=m.GetProperty("refundBatchCount").GetInt32()||draft!=m.GetProperty("hasRefundDraft").GetBoolean())throw Invalid();
         }
         var settings=BackupSettings.Read(zip,m);
+        RequireContents(m,localLedger && version>=15 && entries.ContainsKey(TrustFile),settings.GetValueOrDefault("bankReconciliations"));
         using var meta=Command("INSERT INTO meta VALUES($key,$value)","$key","$value");
         Insert(meta,"format",version.ToString());Insert(meta,"refunds",Count(m,"refundBatchCount").ToString());
         if(MonthlyApproval.FromPlist(settings.GetValueOrDefault(MonthlyApproval.Key)).Count!=Count(m,"approvalCount"))throw Invalid();

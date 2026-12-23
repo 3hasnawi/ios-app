@@ -271,7 +271,7 @@ struct MacLibrary: Sendable {
         for path in ["accounts.jsonl","staff.jsonl","refunds.jsonl","books/index.json","settings.json","salary-trust.plist","ledger-parts.json"] where index[path] != nil {
             if bookPage == .refunds && path != "refunds.jsonl" {continue}
             if bookPage == .archive && path != "books/index.json" {continue}
-            if bookPage == .custom && path != "settings.json" && path != "ledger-parts.json" {continue}
+            if (bookPage == .custom || bookPage == .bank) && path != "settings.json" && path != "ledger-parts.json" {continue}
             if transfersOnly && path != "settings.json" && path != "ledger-parts.json" {continue}
             do {
                 try Task.checkCancellation()
@@ -335,6 +335,7 @@ struct MacLibrary: Sendable {
                 } else if path == "ledger-parts.json" {
                     guard let parts = try json(data(path)) as? [Object] else { throw BackupError.notBackup }
                     for (i,part) in parts.enumerated() where ["setting","settlement"].contains(part.s("kind")) {
+                        if bookPage == .bank && (part.s("kind") != "setting" || part.s("key") != "bankReconciliations") {continue}
                         if bookPage == .custom && (part.s("kind") != "setting" || part.s("key") != "customTransferTemplatesV1") {continue}
                         if transfersOnly && (part.s("kind") != "setting" || part.s("key") != "monthlyTransferApprovalsV1") {continue}
                         let size = (part["size"] as? NSNumber)?.intValue ?? 0
@@ -358,6 +359,12 @@ struct MacLibrary: Sendable {
                         struct Selected:Decodable {let monthlyTransferApprovalsV1:Data?}
                         let selected=try JSONDecoder().decode(Selected.self,from:data(path))
                         if let bytes=selected.monthlyTransferApprovalsV1 {try setting("monthlyTransferApprovalsV1",bytes)}
+                        continue
+                    }
+                    if bookPage == .bank {
+                        struct BankSettings:Decodable {let bankReconciliations:Data?}
+                        let settings=try JSONDecoder().decode(BankSettings.self,from:data(path))
+                        if let bytes=settings.bankReconciliations {try setting("bankReconciliations",bytes)}
                         continue
                     }
                     if bookPage == .custom {

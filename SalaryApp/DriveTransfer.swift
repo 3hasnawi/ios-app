@@ -23,6 +23,7 @@ private struct DriveJob: Codable {
     var automatic: Bool? = nil
     var head, revision, stamp: String
     var step: Step = .prepare
+    var checkedSHA: String?
     var plan: DriveTransferPlan?
     var offset: Int64 = 0
     var transaction: String?
@@ -167,7 +168,11 @@ final class DriveTransfer: NSObject, @preconcurrency URLSessionDownloadDelegate,
         reconnectJournal()
         guard var j = job, !pumping, !j.needsReview || acceptChanges else { return }
         guard !acceptChanges || (!AppLock.shared.isLocked && UIApplication.shared.applicationState == .active) else { return }
-        if j.upload && j.step == .prepare && j.stamp != BackupManager.shared.workSyncStamp {
+        if j.upload && (j.step == .prepare || j.checkedSHA == nil || j.error == BackupError.sourceChanged.localizedDescription) {
+            j.step = .prepare
+            j.plan = nil
+            j.checkedSHA = nil
+            j.offset = 0
             do {
                 let old = file(j, "backup.zip")
                 if files.fileExists(atPath: old.path) { try files.removeItem(at: old) }
@@ -209,6 +214,7 @@ final class DriveTransfer: NSObject, @preconcurrency URLSessionDownloadDelegate,
     }
     func resume() async {
         reconnectJournal()
+        inspectedUpload = nil
         if let j = job, activity == nil, j.error == nil { attachActivity(j) }
         await pump()
     }
@@ -268,16 +274,17 @@ final class DriveTransfer: NSObject, @preconcurrency URLSessionDownloadDelegate,
                 if !files.fileExists(atPath: archive.path) {
                     let source = try await store.workSyncExport()
                     defer { BackupFormat.removeExport(source) }
-                    let validated = try await store.workSyncValidate(source)
-                    defer { try? files.removeItem(at: validated) }
-                    guard j.stamp == store.workSyncStamp else { return try changed() }
                     try files.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: source.path)
                     try files.moveItem(at: source, to: archive)
-                    if let receipt = try? Data(contentsOf: validated.appendingPathComponent(BackupSizes.receipt)) {
-                        try receipt.write(to: file(j, BackupSizes.receipt), options: .atomic)
-                    }
                 }
                 let (hash, size) = try await digest(archive)
+                let validated = try await store.workSyncValidate(archive, rehearse: true)
+                defer { try? files.removeItem(at: validated) }
+                guard try await digest(archive) == (hash, size), j.stamp == store.workSyncStamp else { return try changed() }
+                j.checkedSHA = hash
+                if let receipt = try? Data(contentsOf: validated.appendingPathComponent(BackupSizes.receipt)) {
+                    try receipt.write(to: file(j, BackupSizes.receipt), options: .atomic)
+                }
                 args["sha"] = hash; args["size"] = size
             }
             let reply = try await cloud.driveCall(j.upload ? "native-upload" : "native-download", fields: args)
@@ -299,10 +306,14 @@ final class DriveTransfer: NSObject, @preconcurrency URLSessionDownloadDelegate,
                     let count = active.originalRequest?.value(forHTTPHeaderField: "Range") == nil ? active.countOfBytesReceived : j.offset + active.countOfBytesReceived
                     display(.downloading, min(plan.size, max(j.offset, count)), plan.size)
                 }
-                if active.state == .suspended { active.resume() }
+                if active.state == .suspended {
+                    if j.upload { try await verifyUpload(j, plan: plan) }
+                    active.resume()
+                }
                 return false
             }
             if j.upload {
+                try await verifyUpload(j, plan: plan)
                 try await queueUpload(&j, plan: plan)
                 return j.step == .publish
             }
@@ -341,6 +352,7 @@ final class DriveTransfer: NSObject, @preconcurrency URLSessionDownloadDelegate,
         case .publish:
             display(.checking)
             guard let plan = j.plan else { throw BackupError.sourceChanged }
+            try await verifyUpload(j, plan: plan, publishing: true)
             let result = try await cloud.driveCall("native-finish", fields: ["nativePlan": plan.fields, "stamp": j.stamp])
             guard result.status == "uploaded" else { throw AccountError(tr("لم يؤكّد OneDrive النسخة المرفوعة.", "OneDrive has not confirmed the uploaded backup.")) }
             store.rememberTransfer(from: archive.deletingLastPathComponent())
@@ -393,16 +405,36 @@ final class DriveTransfer: NSObject, @preconcurrency URLSessionDownloadDelegate,
         return true
     }
 
+    // البصمة الكاملة عند الاستئناف وقبل النشر، دون إعادة قراءة كامل الملف لكل جزء.
+    @ObservationIgnored private var inspectedUpload: (UUID, Date, UInt64)?
+    private func verifyUpload(_ job: DriveJob, plan: DriveTransferPlan, publishing: Bool = false) async throws {
+        let url = file(job, "backup.zip")
+        let attrs = try files.attributesOfItem(atPath: url.path)
+        guard job.checkedSHA == plan.sha, let date = attrs[.modificationDate] as? Date,
+              let inode = attrs[.systemFileNumber] as? NSNumber,
+              (attrs[.size] as? NSNumber)?.int64Value == plan.size else { throw BackupError.sourceChanged }
+        let key = (job.id, date, inode.uint64Value)
+        if publishing || inspectedUpload.map({ $0 != key }) ?? true {
+            guard try await digest(url) == (plan.sha, plan.size) else { throw BackupError.sourceChanged }
+            try Task.checkCancellation()
+            guard self.job?.id == job.id, self.job?.error == nil else { throw CancellationError() }
+            inspectedUpload = key
+        }
+        if publishing && BackupManager.shared.workSyncStamp != job.stamp { throw BackupError.sourceChanged }
+    }
+
     private func digest(_ url: URL) async throws -> (String, Int64) {
-        try await Task.detached(priority: .utility) {
+        let task = Task.detached(priority: .utility) {
             let input = try FileHandle(forReadingFrom: url)
             defer { try? input.close() }
             var hash = SHA256(), size: Int64 = 0
             while let chunk = try input.read(upToCount: 1 << 20), !chunk.isEmpty {
+                try Task.checkCancellation()
                 hash.update(data: chunk); size += Int64(chunk.count)
             }
             return (hash.finalize().map { String(format: "%02x", $0) }.joined(), size)
-        }.value
+        }
+        return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
     }
     private func complete(_ j: DriveJob) throws {
         try clear(j)
@@ -423,6 +455,7 @@ final class DriveTransfer: NSObject, @preconcurrency URLSessionDownloadDelegate,
         let (data, response) = try await URLSession.shared.data(from: plan.url)
         let code = (response as? HTTPURLResponse)?.statusCode
         if code == 404 || code == 410 {
+            try await verifyUpload(j, plan: plan, publishing: true)
             let final = try await WorkspaceSync.shared.driveCall("native-finish", fields: ["nativePlan": plan.fields, "stamp": j.stamp])
             if final.status == "uploaded" {
                 BackupManager.shared.rememberTransfer(from: file(j, "backup.zip").deletingLastPathComponent())

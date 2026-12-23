@@ -21,6 +21,12 @@ func TestWiFiBackupRoundTrip(t *testing.T) {
 	var ip string
 	for _, a := range addresses {
 		if p, e := netip.ParsePrefix(a.String()); e == nil && localIP(p.Addr()) {
+			// قد يعلن ويندوز عنوان محوّل غير متاح للاستماع.
+			probe, err := net.Listen("tcp4", net.JoinHostPort(p.Addr().String(), "0"))
+			if err != nil {
+				continue
+			}
+			probe.Close()
 			ip = p.Addr().String()
 			break
 		}

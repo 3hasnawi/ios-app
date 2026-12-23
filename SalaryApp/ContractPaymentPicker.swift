@@ -207,3 +207,91 @@ struct ContractSharePreview<Document: Identifiable, Content: View>: View {
             } message: { Text(failure ?? "") }
     }
 }
+
+// A row opens all approved years immediately. Changing the range replaces the
+// preview, so an export can never refer to the previous range.
+struct ContractPaymentTarget: Identifiable {
+    let name: String
+    var id: String { name }
+    static func searchKey(_ text: String) -> String {
+        ArabicText.matchKey(ArabicText.latinDigits(text))
+    }
+}
+
+struct ContractDirectPreview: View {
+    #if os(macOS)
+    typealias Document = PersonDocument
+    #else
+    typealias Document = StatementPDF
+    #endif
+    let name: String
+    let periods: [Int]
+    let make: (Int, Int, Bool) async throws -> Document
+    @Environment(\.dismiss) private var dismiss
+    @SwiftUI.State private var start = 0
+    @SwiftUI.State private var end = 0
+    @SwiftUI.State private var document: Document?
+    @SwiftUI.State private var failure: String?
+
+    private func period(_ title: String, selection: Binding<Int>, options: [Int]) -> some View {
+        Menu {
+            ForEach(options, id: \.self) { key in
+                Button(ContractPaymentPerson.label(key)) { selection.wrappedValue = key }
+            }
+        } label: {
+            Text(title + " " + ContractPaymentPerson.label(selection.wrappedValue)).lineLimit(1).minimumScaleFactor(0.7)
+        }.fixedSize(horizontal: false, vertical: true)
+    }
+
+    var body: some View {
+        let from = start, to = end
+        VStack(spacing: 0) {
+            HStack {
+                if from == 0 {
+                    Text(name).font(.headline).lineLimit(1)
+                    Spacer()
+                    Button("كل السنوات", systemImage: "calendar") {
+                        if let first = periods.first, let last = periods.last { start = first; end = last }
+                    }.disabled(periods.isEmpty).help("اختيار فترة محددة")
+                } else {
+                    period("من", selection: $start, options: periods.filter { $0 <= to })
+                    period("إلى", selection: $end, options: periods.filter { $0 >= from })
+                    Button("الكل") { start = 0; end = 0 }
+                }
+            }.padding(.horizontal).padding(.vertical, 8)
+            Divider()
+            Group {
+                if let document {
+                    ContractSharePreview(original: document, load: { try await make(from, to, true) }) { file, split in
+                        #if os(macOS)
+                        PersonPreview(item: file, contractShares: split)
+                        #else
+                        StatementPreview(file: file, contractShares: split)
+                        #endif
+                    }.id(document.id)
+                } else {
+                    VStack(spacing: 16) {
+                        if let failure { Text(failure).multilineTextAlignment(.center) }
+                        else { ProgressView("جارٍ تجهيز التسديدات…") }
+                        Button("إغلاق") { dismiss() }
+                    }.padding().frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .task(id: [from, to]) {
+                document = nil
+                failure = nil
+                do {
+                    let result = try await make(from, to, false)
+                    try Task.checkCancellation()
+                    document = result
+                } catch {
+                    if !Task.isCancelled { failure = error.localizedDescription }
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 540, minHeight: 440)
+        #endif
+        .environment(\.layoutDirection, .rightToLeft)
+    }
+}

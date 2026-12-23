@@ -46,9 +46,9 @@ static partial class MacLetters{
             if(!remove && (value.ArchiveId is null or "draft" || value.Original?["letters"]==null)){
                 value=value.SeedCommittee(Committee);
             }
-            store.SaveRefund(value,store.Active,remove:remove,asDraft:!final&&!remove);
+            store.SaveRefund(value,store.Active,out var savedKey,remove:remove,asDraft:!final&&!remove);
             var saved=Saved(store,dir,remove?"حُذفت الدفعة":final?"حُفظت دفعة الإعادة":"حُفظت المسودة");
-            if(final && !remove)saved.Marker=value.ArchiveId=="draft"?value.Id:value.ArchiveId??value.Id;
+            if(final && !remove)saved.Marker=savedKey;
             return saved;
         }
         if(op is "refundProfile" or "refundProfileSave"){
@@ -138,7 +138,7 @@ static partial class MacLetters{
             try{groups=batch.Groups();}catch(InvalidDataException ex){page.Warnings.Add(ex.Message);}
             if(op=="refundList"){
                 Check(groups.Count>0,"راجع بيانات الدفعة قبل إصدار الكشف.");
-                var sheet=batch.ListSheet(batch.Payer,groups);
+                var sheet=batch.ListSheet(batch.Payer,groups,get("workplace")=="1");
                 File.WriteAllBytes(Path.Combine(dir,"out.xlsx"),A.XlsxReport.Generate(sheet));
                 return FilePage(dir,"كشف الإعادة","pdf",A.ReportPdf.Generate([sheet],Fonts(),DateTime.Now));
             }

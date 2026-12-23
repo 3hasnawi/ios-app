@@ -703,7 +703,7 @@ private struct PayrollWindow: View {
             defer{withExtendedLifetime(copy){}}
             try await background{
                 try db.export(current,to:copy.url)
-                _=try PayrollSnapshot.open(copy.url)
+                try PayrollStore.verifyForUpload(copy.url,digest:current.digest)
             }
             guard !AppLock.shared.locked,try db.history().current?.id==current.id else{throw DriveIssue("افتح التطبيق وتحقق من البيانات ثم أعد الرفع.")}
             let progress=DriveMeter(total:current.bytes)
@@ -1458,7 +1458,9 @@ private struct PayrollBrowser: View {
                     }
                     if i == 0 && line?.pdf != nil { Image(systemName:"doc.richtext").foregroundStyle(.red) }
                     let text=Text(TableAppearance.display(values[i].orDash,eastern:tableStyle.eastern && !(page == .accounts && i>=2))).monospacedDigit()
-                    if account && i>=2 {
+                    if page == .people, i == 3, line != nil, let status = ServiceStatus(summary:values[i]) {
+                        ServiceBadge(status:status,compact:true).help(status.title)
+                    } else if account && i>=2 {
                         text.font(.system(size:points,weight:i==3 ? .medium:.regular,design:.monospaced)).lineLimit(1).minimumScaleFactor(0.55)
                             .environment(\.layoutDirection,.leftToRight)
                             .help(values[i])
@@ -1576,9 +1578,13 @@ private struct PayrollBrowser: View {
                 ForEach(Array(page.columns.prefix(page == .accounts ? 3:4).indices),id:\.self) { i in
                     VStack(alignment:.leading,spacing:4) {
                         Text(page == .transfers && line.pdf != nil && i == 3 ? "مبلغ الشاملة":page.columns[i]).foregroundStyle(.secondary)
+                        if page == .people, i == 3, let status = ServiceStatus(summary:values[i]) {
+                            ServiceBadge(status:status)
+                        } else {
                         Text(TableAppearance.display(values[i].orDash,eastern:tableStyle.eastern && !(page == .accounts && i>=2))).fontWeight(.medium)
                             .monospacedDigit().lineLimit(page == .transfers && i == 3 ? 1:nil)
                             .minimumScaleFactor(0.72).fixedSize(horizontal:false,vertical:true)
+                        }
                     }.frame(maxWidth:.infinity,alignment:.leading)
                 }
                 }

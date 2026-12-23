@@ -39,6 +39,11 @@ struct FinanceDesk:View {
     var initialCommand:FinanceCommand?=nil
     var initialPage:FinancePage?=nil
     var refundMonths:[String]=[]
+    struct BankRow: Codable, Identifiable, Equatable {
+        var id = UUID()
+        var title = "", category = "", amount = ""
+    }
+    @LocalState private var bankRows: [BankRow] = []
     @LocalState private var refundTab=0
     @LocalState private var refundPeriod=""
     var accountTool=""
@@ -63,12 +68,15 @@ struct FinanceDesk:View {
     @LocalState private var pending:FinanceCommand?
     @LocalState private var input:FinanceInput?
     @LocalState private var preview:PersonDocument?
+    @LocalState private var refundRoster:FinanceCall?
     @LocalState private var letter:FinancePage?
     @LocalState private var templateSaved=false
     private struct TrustRoute:Identifiable {
         let command:FinanceCommand
         var id:String {command.id}
     }
+    @LocalState private var contractEdit:ContractEdit?
+    @LocalState private var contractSession:LocalSession?
     @LocalState private var trustPerson:TrustRoute?
     @LocalState private var personSession:LocalSession?
     @LocalState private var trustRevision:LocalRevision?
@@ -85,17 +93,40 @@ struct FinanceDesk:View {
             else {if screenBeforeLeaveEdit {leaveSearch=query};query=""}
         } else {query=""}
         values=Dictionary(uniqueKeysWithValues:page.fields.map{($0.key,$0.value)})
+        if page.actions.contains(where: { $0.op == "bankSettingsSave" }) {
+            bankRows = (try? JSONDecoder().decode([BankRow].self, from: Data((values["items"] ?? "[]").utf8))) ?? []
+        }
     }
     private func select(_ command:FinanceCommand,detail:String=""){
+        if command.op == "bankSettingsSave", let raw = screen?.fields.first(where: { $0.key == "items" })?.value {
+            guard let original = try? JSONDecoder().decode([BankRow].self, from: Data(raw.utf8)),
+                  let encoded = try? JSONEncoder().encode(bankRows) else {
+                error = "تعذّرت قراءة البنود. لم تُحفظ التعديلات."
+                return
+            }
+            values["items"] = original == bankRows ? raw : String(decoding: encoded, as: UTF8.self)
+        }
         if command.op=="bankSettingsSave",let screen,screen.fields.allSatisfy({values[$0.key]==$0.value}){
             if initialCommand?.op=="bankSettings"{dismiss()}else{start(home)}
+            return
+        }
+        if command.op=="contractBank" {
+            guard revision != nil, !busy else { return }
+            contractEdit=ContractEdit(action:"bank",title:command.title)
             return
         }
         if command.op=="trustPerson" {trustPerson=TrustRoute(command:command);return}
         if ["write","delete","repeat"].contains(command.mode) || (command.op=="csvExport" && screen?.warnings.isEmpty==false) {
             pending=command
-            let summary=screen?.fields.compactMap{f in values[f.key].flatMap{$0.isEmpty ? nil:f.title+"  "+$0}}.prefix(10).joined(separator:"\n")
+            let summary=screen?.fields.filter{command.op != "bankSettingsSave" || $0.key != "items"}.compactMap{f in values[f.key].flatMap{$0.isEmpty ? nil:f.title+"  "+$0}}.prefix(10).joined(separator:"\n")
             context=([section == .trust || section == .refunds ? "":month,screen?.title,detail,screen?.info,screen?.warnings.first,section.hasLedger ? summary:nil].compactMap{$0}.filter{!$0.isEmpty}).joined(separator:"\n")
+            if command.op == "bankSettingsSave", values["items"] != nil {
+                context += "\nالبنود الإضافية: \(bankRows.count)"
+                for row in bankRows.prefix(4) {
+                    context += "\n" + [row.category, row.title, row.amount].filter{!$0.isEmpty}.joined(separator: " · ")
+                }
+                if bankRows.count > 4 { context += "\n…" }
+            }
             asking=true
         }else{start(command)}
     }
@@ -174,6 +205,7 @@ struct FinanceDesk:View {
                 var document=try await WindowsReport(kind:"finance",month:month,revision:revision).document(output,title:page.title)
                 document.printAtActualSize = page.letterKind != nil || (command.op=="original" && page.file=="pdf")
                 letter=page.letterKind == nil ? nil:page
+                refundRoster = command.op == "refundList" ? call : nil
                 preview=document
                 if command.op=="book",command.key=="pdf",let first=values.keys.first(where:{$0.hasSuffix("first")}){
                     let prefix=String(first.dropLast(5))
@@ -364,7 +396,7 @@ struct FinanceDesk:View {
                 }else if section == .trust && screen.actions.contains(where:{$0.op=="trustImport" || $0.op=="trustPersonReport"}){
                     TrustPanel(page:screen,filters:$values,search:$trustSearch,month:month){cmd,detail in select(cmd,detail:detail)}
                 }else if section.hasLedger{
-                    LedgerPanel(section:section,page:screen,values:$values,query:$query,profile:profile,perform:{cmd,detail in select(cmd,detail:detail)},printRows:{indices in
+                    LedgerPanel(section:section,page:screen,values:$values,query:$query,bankRows:$bankRows,profile:profile,perform:{cmd,detail in select(cmd,detail:detail)},printRows:{indices in
                         busy=true;error=""
                         Task {
                             defer{busy=false}
@@ -392,6 +424,34 @@ struct FinanceDesk:View {
             guard screen==nil else{return}
             if let initialPage {show(initialPage)} else {start(initialCommand ?? home)}
         }
+        .sheet(item:$contractEdit,onDismiss:{
+            guard let session=contractSession else{return}
+            contractSession=nil
+            latest=session
+            reviewed=[:]
+            stack=[]
+            previousValues=[]
+            values=[:]
+            screen=nil
+            busy=true
+            Task {
+                defer {busy=false}
+                do {
+                    guard let saved=session.history.current, revision?.id==saved.id else {throw StoreProblem.damaged}
+                    try await perform(home)
+                    guard revision?.id==saved.id,
+                          let command=screen?.rows.flatMap({$0.commands}).first(where:{$0.op=="book" && $0.mode=="approvedContract"})
+                    else {throw StoreProblem("راجع مبلغ ضمان العقود وشهره قبل المعاينة.")}
+                    try await perform(command)
+                } catch {self.error=error.localizedDescription}
+            }
+        }){edit in
+            if let revision {
+                ContractForm(revision:revision,month:month,record:nil,edit:edit){session,_ in
+                    contractSession=session
+                }
+            }
+        }
         .sheet(item:$trustPerson,onDismiss:{
             if let session=personSession{
                 personSession=nil
@@ -406,6 +466,7 @@ struct FinanceDesk:View {
         }
         .sheet(item:$preview,onDismiss:{
             letter=nil
+            refundRoster=nil
             if accountTool=="print" || templateSaved {dismiss()}
         }){item in
             if let letter,let draft=letter.refundTemplate {
@@ -416,6 +477,8 @@ struct FinanceDesk:View {
                     latest=session
                     templateSaved=true
                 }
+            }else if let refundRoster {
+                RefundRosterPreview(original:item,call:refundRoster)
             }else{PersonPreview(item:item)}
         }
         .alert(pending?.title ?? "تأكيد",isPresented:$asking){

@@ -13,6 +13,7 @@ nonisolated enum EntityDeductionPDF {
         let columnsHeight: CGFloat
         var rowHeights: [CGFloat]
         var pages: [Range<Int>]
+        var smallRefundText = false
     }
     private static let refundGap: CGFloat = 12
     private static let margin: CGFloat = 28
@@ -21,7 +22,8 @@ nonisolated enum EntityDeductionPDF {
     private static let headingFont = ReportFont.bold(11)
     private static let amountFont = ReportFont.bold(11)
 
-    static func dataFont(_ column: ReportSheet.Column, sheet: ReportSheet) -> UIFont {
+    static func dataFont(_ column: ReportSheet.Column, sheet: ReportSheet, smallRefundText: Bool = false) -> UIFont {
+        if smallRefundText && column.kind == .text { return isName(column) ? ReportFont.bold(10) : ReportFont.regular(10) }
         if sheet.accountZeroLayout { return ReportFont.regular(8.5) }
         if sheet.deductionList || (sheet.fitMonthlyTrustRows && column.kind == .text &&
             ["الرتبة", "Rank", "الاسم الكامل", "Full name"].contains(column.title)) { return nameFont }
@@ -116,7 +118,7 @@ nonisolated enum EntityDeductionPDF {
         return widths
     }
 
-    static func prepare(_ sheet: ReportSheet, forContinuousBook: Bool = false) throws -> Layout {
+    static func prepare(_ sheet: ReportSheet, forContinuousBook: Bool = false, smallRefundText: Bool = false) throws -> Layout {
         guard !sheet.columns.isEmpty, sheet.rows.count == sheet.amounts.count,
               sheet.rows.allSatisfy({ $0.count == sheet.columns.count }), sheet.amounts.allSatisfy({ $0.isFinite }), sheet.total.isFinite,
               (sheet.columns.filter({ $0.kind == .amount }).count == 1 || (!sheet.showTotal && sheet.columns.allSatisfy { $0.kind != .amount })),
@@ -166,7 +168,7 @@ nonisolated enum EntityDeductionPDF {
             for c in sheet.columns.indices {
                 let column = sheet.columns[c]
                 let value: String = switch column.kind { case .serial: String(sheet.serialNumber(index)); case .amount: index < sheet.refundBankCount ? row[c] : money(sheet.amounts[index]); case .text: row[c] }
-                let font = dataFont(column, sheet: sheet)
+                let font = dataFont(column, sheet: sheet, smallRefundText: smallRefundText)
                 let count = isAccountIdentifier(c, in: sheet) ? 1 : try lines(value, width: widths[c] - 8, font: font)
                 if column.kind != .text && count > 1 { throw invalid("مبلغ أو تسلسل لا يتسع في الكشف؛ صدّر Excel.") }
                 height = max(height, ceil(CGFloat(count) * font.lineHeight))
@@ -175,6 +177,14 @@ nonisolated enum EntityDeductionPDF {
         }
         let totalHeight = sheet.showTotal ? columnsHeight : 0
         var rowHeights = textHeights.map { max(sheet.deductionList ? 20 : 24, $0 + (sheet.deductionList ? 4 : 8)) }
+        if sheet.refundBankCount > 0 && rowHeights.reduce(0, +) + totalHeight > room {
+            for i in rowHeights.indices where !sheet.refundDivider(i) {
+                rowHeights[i] = max(16, textHeights[i] + 2)
+            }
+            if !smallRefundText && rowHeights.reduce(0, +) + totalHeight > room {
+                return try prepare(sheet, forContinuousBook: forContinuousBook, smallRefundText: true)
+            }
+        }
         if sheet.fitMonthlyTrustRows {
             // نختار أوسع تباعد يتّسع للمجموع، ونحمي ارتفاع النص الملتف في كل صف.
             for reduction in 1...9 {
@@ -192,6 +202,7 @@ nonisolated enum EntityDeductionPDF {
             layout.pages=[0..<sheet.rows.count]
             return layout
         }
+        layout.smallRefundText = smallRefundText
         layout.pages = try pageRanges(rowHeights, room: room, totalHeight: totalHeight, embeddedTotal: sheet.highlightLastRow, divider: sheet.refundBankCount)
         if sheet.deductionList && !forContinuousBook && layout.pages.count > 1 {
             let compact = try compactDeductionLayout(layout, totalHeight: totalHeight, embeddedTotal: sheet.highlightLastRow)
@@ -385,7 +396,7 @@ nonisolated enum EntityDeductionPDF {
                 case .amount: text(index < sheet.refundBankCount ? sheet.rows[index][c] : money(sheet.amounts[index]), rect, dataFont(sheet.columns[c], sheet: sheet))
                 case .text:
                     let value = sheet.rows[index][c]
-                    let font = dataFont(sheet.columns[c], sheet: sheet)
+                    let font = dataFont(sheet.columns[c], sheet: sheet, smallRefundText: layout.smallRefundText)
                     if isAccountIdentifier(c, in: sheet) {
                         drawIdentifier(value, in: rect.insetBy(dx: 2, dy: 0), font: font, context: cg)
                     } else {

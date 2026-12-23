@@ -108,6 +108,10 @@ nonisolated enum BackupFormat {
                 guard [5, 6, 8, 9, 10, 11, 12, 13, 14, 15].contains(dataVersion), payrollDigest?.count == 32, supportingDigest?.count == 32 else { throw BackupError.notBackup }
             }
         }
+        func requireContents(in folder: URL) throws {
+            if hasData { return }
+            guard try BankBackupContents.preview(in: folder, version: version).periods > 0 else { throw BackupError.emptyRestore }
+        }
         var hasData: Bool {
             dataVersion == 14 || dataVersion == 15 || hasAccountZeroForm == true || (approvalCount ?? 0) > 0 || csvBatchCount != nil || !months.isEmpty || employees > 0 || deductions > 0 || staff > 0 ||
             (accounts ?? 0) > 0 || (books ?? 0) > 0 || (taxDepositMonths ?? 0) > 0 || (leavePayments ?? 0) > 0 || (salaryTrustEntries ?? 0) > 0 || (contractBatchCount ?? 0) > 0 ||
@@ -360,12 +364,39 @@ actor BackupActor {
         return (out, manifest)
     }
 
+    static func rehearseUpload(from folder: URL) async throws {
+        try Task.checkCancellation()
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("UploadCheck-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let url = scratch.appendingPathComponent("validation.store")
+        let attachments = scratch.appendingPathComponent("files")
+        try FileManager.default.createDirectory(at: attachments, withIntermediateDirectories: false)
+        do {
+            let candidate = try SharedModel.makeDriveStore(at: url)
+            let settings = try await BackupActor(modelContainer: candidate).restore(from: folder, progress: nil, staging: attachments)
+            for bytes in settings.values {
+                try Task.checkCancellation()
+                _ = try PropertyListSerialization.propertyList(from: bytes, format: nil)
+            }
+        }
+        try Task.checkCancellation()
+        let reopened = try SharedModel.makeDriveStore(at: url)
+        let context = ModelContext(reopened)
+        let manifest = try JSONDecoder().decode(BackupFormat.Manifest.self, from: Data(contentsOf: folder.appendingPathComponent("manifest.json")))
+        guard try context.fetchCount(FetchDescriptor<Employee>()) == manifest.employees,
+              try context.fetchCount(FetchDescriptor<Deduction>()) == manifest.deductions,
+              try context.fetchCount(FetchDescriptor<StaffMember>()) == manifest.staff,
+              try context.fetch(FetchDescriptor<PayrollMonth>()).map(\.name).sorted() == manifest.months.sorted()
+        else { throw BackupError.notBackup }
+    }
+
     /// يستبدل كل البيانات بمحتوى النسخة. يعيد الإعدادات المحفوظة فيها.
     func restore(from folder: URL, progress: ProgressSink?, recoverable: Bool = false, validateOnly: Bool = false, staging: URL? = nil) throws -> [String: Data] {
         let decoder = JSONDecoder()
         let manifest = try decoder.decode(BackupFormat.Manifest.self, from: Data(contentsOf: folder.appendingPathComponent("manifest.json")))
         try manifest.validateFormat()
-        guard manifest.hasData else { throw BackupError.emptyRestore }
+        try manifest.requireContents(in: folder)
         // Modern archives carry a payroll digest. A private candidate can verify it while writing.
         let verifyPayrollDuringInsert = staging != nil && !validateOnly && manifest.version >= 12
         let passes = validateOnly ? 1.0 : 2.0
@@ -932,7 +963,7 @@ final class BackupManager {
             throw BackupError.sourceChanged
         }
         // حاوية جديدة فارغة بعد إعادة تثبيت التطبيق لا يجوز أن تمحو آخر نسخة صالحة.
-        guard result.1.hasData else {
+        guard result.1.hasData || (try? BankReconciliation.decode(UserDefaults.standard.data(forKey: BankReconciliation.settingsKey) ?? Data()).periods.isEmpty) == false else {
             BackupFormat.removeExport(result.0)
             throw BackupError.emptyData
         }
@@ -1000,7 +1031,7 @@ final class BackupManager {
                 try await BackupActor(modelContainer: container).safetyManifest()
             }.value
             guard UserDefaults.standard.data(forKey: Self.safetyManifestKey) == nil,
-                  manifest.hasData else { return }
+                  manifest.hasData || (try? BankReconciliation.decode(UserDefaults.standard.data(forKey: BankReconciliation.settingsKey) ?? Data()).periods.isEmpty) == false else { return }
             Self.rememberSafetyManifest(manifest)
             integrityWarning = false
         } catch { /* لا ننشئ خط أساس من قراءة ناقصة. */ }
@@ -1238,7 +1269,6 @@ final class BackupManager {
             let data = try CheckedArchive.data(metadata, from: archive, limit: entries.manifestLimit)
             let manifest = try JSONDecoder().decode(BackupFormat.Manifest.self, from: data)
             try manifest.validateFormat()
-            guard manifest.hasData else { throw BackupError.emptyRestore }
             try data.write(to: dir.appendingPathComponent("manifest.json"))
             var required = ["settings.json", "months.jsonl", "employees.jsonl", "deductions.jsonl", "staff.jsonl"]
             if manifest.hasSeparateTrust { required.append(BackupFormat.trustFile) }
@@ -1260,6 +1290,7 @@ final class BackupManager {
                 try CheckedArchive.write(entry, from: archive, to: dir.appendingPathComponent(name),
                                          limit: manifest.entryLimit(name, index: entries))
             }
+            try manifest.requireContents(in: dir)
             if manifest.version >= 3 {
                 guard let expected = manifest.books, expected >= 0 && expected <= entries.entries.count, manifest.version >= BackupLedgerPart.version || expected <= 10_000,
                       let index = entries["books/index.json"], index.type == .file,
@@ -1368,12 +1399,13 @@ final class BackupManager {
         return try await makeBackup(title: tr("تجهيز النسخة الكاملة", "Preparing full backup"), forCloudTransfer: true, validateForTransfer: session != nil, transferProgress: progress).0
     }
 
-    func workSyncValidate(_ file: URL, progress: ProgressSink? = nil) async throws -> URL {
+    func workSyncValidate(_ file: URL, progress: ProgressSink? = nil, rehearse: Bool = false) async throws -> URL {
         let folder = try await Self.extractForRestore(file)
         do {
             let container = SharedModel.container
             let validation = Task.detached(priority: .utility) {
                 _ = try await BackupActor(modelContainer: container).restore(from: folder, progress: progress, validateOnly: true)
+                if rehearse { try await BackupActor.rehearseUpload(from: folder) }
             }
             try await withTaskCancellationHandler {
                 try await validation.value

@@ -85,6 +85,9 @@ nonisolated final class ArchivePageIndex {
         return result as String
     }
 
+    // A non-searchable marker in the local cache only, never in the original PDF.
+    static let possiblePrefix = "\u{2063}\u{2063}"
+
     static func fold(_ text: String) -> String {
         let plain = text.precomposedStringWithCompatibilityMapping.unicodeScalars.filter {
             $0.properties.generalCategory != .format && $0.properties.generalCategory != .nonspacingMark
@@ -204,6 +207,9 @@ nonisolated final class ArchivePageIndex {
                 let key = Data(Self.fold(String(line)).utf8)
                 if lookup.matches(key) { snippet = String(line); break }
                 if snippet.isEmpty && lookup.terms.contains(where:{key.range(of:$0) != nil}) { snippet = String(line) }
+            }
+            if snippet.hasPrefix(Self.possiblePrefix) {
+                snippet = "قراءة محتملة · " + String(snippet.dropFirst(Self.possiblePrefix.count))
             }
             hits.append(.init(book:book,digest:self.string(row,1),page:Int(sqlite3_column_int(row,2)),snippet:snippet))
         }

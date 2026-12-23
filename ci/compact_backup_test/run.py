@@ -9,7 +9,9 @@ app = root / "SalaryApp"
 tests = Path(__file__).resolve().parent
 
 def read(name):
-    return (app / (name + ".swift")).read_text()
+    # The macOS CLI test process lacks the iOS file-protection entitlement.
+    # Only the disposable host copies are adapted. SwiftData and ZIP checks stay active.
+    return (app / (name + ".swift")).read_text().replace(".completeFileProtection", "[]")
 
 def section(text, start, end):
     return text[text.index(start):text.index(end, text.index(start))]
@@ -37,6 +39,7 @@ with tempfile.TemporaryDirectory(prefix="payroll-backup-test-") as folder:
     books = section(books, "nonisolated struct OfficialBook:", "    static var root: URL") + '    static var root: URL { URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("test-books") }\n' + books[books.index("    static func file("):]
     imports = 'import Foundation\nimport SwiftData\nimport ZIPFoundation\nimport CryptoKit\nimport CoreGraphics\n'
     code = [
+        "enum SharedModel {\n" + section(read("Shortcuts"), "    nonisolated private static func makeRecoveredContainer", "    static func selectDriveStore") + "}\n",
         section(read("FundingExpenses"), "nonisolated struct FundingExpenses", "    static func build(") + "}",
         section(read("Reports"), "nonisolated enum ReportKind", "/// حسابات التقارير"),
         section(read("TransferFiles"), "nonisolated enum TransferCategory", "@ModelActor"),

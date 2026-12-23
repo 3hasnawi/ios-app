@@ -8,7 +8,13 @@ enum AppSettings {
 struct ProgressSink:Sendable { func callAsFunction(_ value:Double) {} }
 enum Color { case indigo,blue,orange,green,teal,gray }
 struct SavedExecutionAccount { let entity:String,iban:String,branch:String,swift:String }
-enum BackupError:Error { case notBackup,dataLossRisk,newerVersion }
+enum BackupError:Error { case notBackup,dataLossRisk,newerVersion,emptyRestore }
+// These isolated trust fixtures have no bank periods. Full bank archives
+// are exercised by compact_backup_test using the production reader.
+struct BankBackupContents {
+    let periods = 0
+    static func preview(in folder: URL, version: Int) throws -> Self { Self() }
+}
 struct TransferLetterCustomizationStore:Codable { static let settingsKey="test-unified";var hasUnifiedTemplates=false }
 enum CustomTransferTemplate { static let settingsKey="test-custom" }
 enum FundingApproval { static let settingsKey="test-funding" }

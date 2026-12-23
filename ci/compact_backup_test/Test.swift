@@ -41,6 +41,29 @@ import CoreGraphics
         func database() throws -> ModelContainer {
             try ModelContainer(for: schema, configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
         }
+        do {
+            let isolated = BackupActor(modelContainer: try database())
+            let day = Date(timeIntervalSinceReferenceDate: 815000000)
+            let entry = BankReconciliation.Movement(date: day, description: "اختبار", amount: 55000, direction: .credit, matched: true)
+            var period = BankReconciliation.Period(month: "تشرين الثاني 2026", start: day, end: day)
+            period.movements = [entry]
+            let ledger = try JSONEncoder().encode(BankReconciliation.Ledger(periods: [period]))
+            let plist = try PropertyListSerialization.data(fromPropertyList: ledger, format: .binary, options: 0)
+            let (bankOnly, info) = try await isolated.export(settings: [BankReconciliation.settingsKey: plist], progress: nil)
+            defer { BackupFormat.removeExport(bankOnly) }
+            precondition(!info.hasData)
+            let folder = try await Restore.extractForRestore(bankOnly)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            try await BackupActor.rehearseUpload(from: folder)
+            let restored = try await isolated.restore(from: folder, progress: nil, validateOnly: true)
+            precondition(restored[BankReconciliation.settingsKey] == plist)
+            if let out = ProcessInfo.processInfo.environment["BANK_ONLY_TEST_ZIP"] {
+                try FileManager.default.copyItem(at: bankOnly, to: URL(fileURLWithPath: out))
+            }
+            try Data("{}".utf8).write(to: folder.appendingPathComponent("settings.json"))
+            do { try info.requireContents(in: folder); fatalError("accepted empty ledger") } catch BackupError.emptyRestore {}
+            print("PASS bank-only credit, rehearsal and rejection of empty settings")
+        }
         try verifyGrowingRefundHistory(at: root)
         if let input = ProcessInfo.processInfo.environment["PREFERENCES_FROM_WINDOWS"],
            let output = ProcessInfo.processInfo.environment["PREFERENCES_FOR_WINDOWS"] {
@@ -548,6 +571,8 @@ import CoreGraphics
         await rejected { _ = try await actor.restore(from: unpacked, progress: nil) }
         let pristine = try await Restore.extractForRestore(url)
         defer { try? FileManager.default.removeItem(at: pristine) }
+        try await BackupActor.rehearseUpload(from: pristine)
+        await rejected { try await BackupActor.rehearseUpload(from: unpacked) }
         _ = try await actor.restore(from: pristine, progress: nil)
         let retained = try Data(contentsOf: batch)
         precondition(retained == batchData)

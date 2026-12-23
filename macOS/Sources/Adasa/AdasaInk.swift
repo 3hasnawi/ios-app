@@ -20,17 +20,38 @@ extension AdasaReader {
                 }
             }
         }
-        var regions=[CGRect]()
+        var regions=[(CGRect,CGRect)]()
         for word in anchors.prefix(2) {
             let h=max(height*0.014,word.rect.height)
             let r=CGRect(x:word.rect.minX-min(h*14,width*0.52),y:word.rect.midY-h*1.04,width:min(h*14,width*0.52)+h*0.25,height:h*2.08).intersection(canvas)
-            if r.width>2*h && !regions.contains(where:{$0.intersects(r)}){regions.append(r.integral)}
+            if r.width>2*h && !regions.contains(where:{$0.0.intersects(r)}) {
+                // Stop at the label for blue strokes. Keep the wider legacy crop for black ink.
+                let field = CGRect(x:r.minX,y:r.minY,width:word.rect.minX-r.minX,height:r.height)
+                regions.append((r.integral,field.integral.intersection(canvas)))
+            }
         }
         var additions=[AdasaLine]()
-        for region in regions {
+        for (region,field) in regions {
             try Task.checkCancellation()
             let crop=CGRect(x:region.minX,y:height-region.maxY,width:region.width,height:region.height)
             guard let fragment=image.cropping(to:crop),let prepared=Self.darkInk(fragment) else{continue}
+            // Preserve primary reads. A single isolated number can precede the
+            // existing enlarged crop, with coordinates relative to the same field.
+            let inkCrop = CGRect(x:field.minX,y:height-field.maxY,width:field.width,height:field.height)
+            if let original = image.cropping(to:inkCrop), let blue = ReferenceInk.blueLayer(original),
+               let observations = try? recognizeText(blue,languages:languages,correct:false,minimum:0.06),
+               observations.count == 1, let observation = observations.first,
+               let first = observation.topCandidates(1).first, first.confidence >= 0.25 {
+                let value = first.string.trimmingCharacters(in:.whitespacesAndNewlines)
+                let box = observation.boundingBox
+                let rect = CGRect(x:field.minX+box.minX*field.width,y:field.minY+box.minY*field.height,
+                                  width:field.width*box.width,height:field.height*box.height)
+                if (2...12).contains(value.count), value.allSatisfy({$0.isWholeNumber}),
+                   !covered(AdasaArchiveText.fold(value),rect,lines+additions) {
+                    additions.append(AdasaLine(words:[AdasaWord(text:value,rect:rect)],possible:true))
+                    continue
+                }
+            }
             for lang in [languages,["en-US"]] {
                 for observation in try recognizeText(prepared,languages:lang,correct:false,minimum:0.06) {
                     guard let first=observation.topCandidates(1).first,first.confidence>=0.25 else{continue}

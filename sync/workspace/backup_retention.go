@@ -57,10 +57,16 @@ func (g *drive) pruneBackups(current string) (warning string) {
 			warning = "اكتمل الرفع، وتعذّر إكمال حذف النسخ الأقدم. ستُعاد محاولة التنظيف عند الرفع التالي."
 		}
 	}()
+	// ربما استأنف جهاز قديم عمله بعد نشر نسخة أحدث من جهاز آخر.
+	if g.marker(false).Hash != current {
+		return ""
+	}
 	protected := map[string]bool{}
+	usesBlocks := false
 	cursor := current
 	for n := 0; n < retainedBackups && cursor != ""; n++ {
 		idx := g.indexFor(cursor)
+		usesBlocks = usesBlocks || idx.Format == 1
 		protected[idx.FileID] = true
 		for _, id := range idx.Blocks {
 			protected[id] = true
@@ -82,12 +88,19 @@ func (g *drive) pruneBackups(current string) (warning string) {
 		if !found {
 			continue
 		}
+		if g.marker(false).Hash != current {
+			return ""
+		}
 		if idx.Format == 2 && !protected[idx.FileID] {
 			g.removeWholeArchive(idx)
 		}
 		for _, block := range idx.Blocks {
 			check(validHash(block), "فهرس النسخة القديمة غير صالح.")
-			if !protected[block] {
+			// قد يكون الجزء مرجعاً لرفع جزئي جارٍ لم ينشر فهرسه بعد.
+			if !usesBlocks && !protected[block] {
+				if g.marker(false).Hash != current {
+					return ""
+				}
 				g.removeBackupObject(g.root+chunkPrefix+block, nil)
 			}
 		}

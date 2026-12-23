@@ -150,11 +150,11 @@ nonisolated enum BankReconciliation {
         var fullyDisbursed: Bool { funding > 0 && balance == 0 }
         var canConfirm: Bool { fullyDisbursed || (!lines.isEmpty && lines.allSatisfy { $0.movement.matched }) }
     }
-    static var dayCalendar: Calendar {
+    static let dayCalendar: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "Asia/Baghdad") ?? .current
         return calendar
-    }
+    }()
     static func previousMonthKey(_ label: String) -> Int? {
         let key = MonthName.sortKey(label), year = key / 100, month = key % 100
         guard year >= 1900, (1...12).contains(month) else { return nil }
@@ -211,8 +211,9 @@ nonisolated enum BankReconciliation {
         return ledger
     }
     static func calculate(_ period: Period) throws -> Totals {
+        let firstDay = day(period.start), lastDay = day(period.end)
         guard period.confirmedAt.map({ $0.timeIntervalSinceReferenceDate.isFinite && (0...7_000_000_000).contains($0.timeIntervalSinceReferenceDate) }) ?? true,
-              !period.month.isEmpty, day(period.start) <= day(period.end),
+              !period.month.isEmpty, firstDay <= lastDay,
               period.openingBalance >= 0, period.openingBalance <= maximumAmount,
               period.memberFirst.count <= 150, period.memberSecond.count <= 150,
               [period.firstRank, period.firstPosition, period.firstDate, period.secondRank, period.secondPosition, period.secondDate].allSatisfy({ value in
@@ -236,14 +237,17 @@ nonisolated enum BankReconciliation {
         }
         let covered = period.movements.flatMap { $0.sourceLineIDs ?? [] }
         guard covered.allSatisfy({ !$0.isEmpty && $0.count <= 1000 }), Set(covered).count == covered.count else { throw Failure.duplicated }
-        let ordered = period.movements.enumerated().sorted {
-            let left = day($0.element.date), right = day($1.element.date)
-            return left == right ? $0.offset < $1.offset : left < right
-        }.map(\.element)
+        let dated: [(index: Int, movement: Movement, date: Date)] = period.movements.enumerated().map {
+            (index: $0.offset, movement: $0.element, date: day($0.element.date))
+        }
+        let ordered = dated.sorted { left, right in
+            left.date == right.date ? left.index < right.index : left.date < right.date
+        }
         var credits: Int64 = 0, debits: Int64 = 0, funding: Int64 = 0, balance = period.openingBalance
         var lines: [Line] = []
-        for movement in ordered {
-            guard contains(movement.date, in: period) else { throw Failure.outOfPeriod }
+        for row in ordered {
+            let movement = row.movement
+            guard row.date >= firstDay && row.date <= lastDay else { throw Failure.outOfPeriod }
             guard movement.amount > 0, movement.amount <= maximumAmount,
                   movement.isRefund != true || movement.direction == .credit,
                   movement.isFunding != true || (movement.direction == .credit && movement.isRefund != true),
@@ -267,7 +271,8 @@ nonisolated enum BankReconciliation {
             }
             lines.append(Line(movement: movement, balance: balance))
         }
-        let outstanding = ordered.compactMap { movement -> OutstandingRefund? in
+        let outstanding = ordered.compactMap { row -> OutstandingRefund? in
+            let movement = row.movement
             guard movement.direction == .credit, movement.isRefund == true else { return nil }
             let remaining = movement.amount - (refunded[movement.id] ?? 0)
             return remaining > 0 ? OutstandingRefund(movement: movement, remaining: remaining) : nil

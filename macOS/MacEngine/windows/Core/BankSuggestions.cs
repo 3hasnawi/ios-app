@@ -25,7 +25,8 @@ public static class BankSuggestions
         var batch=Store.ActiveBatch(source,month);
         Add("card","رواتب البطاقة",bank.Card);Add("cash","رواتب الكاش",bank.Cash,Payroll("cashSalary"));
         Add("unclassified","رواتب غير مصنفة",bank.Unclassified);Add("leave","الإجازات المتراكمة",bank.Manual.AccumulatedLeave);
-        Add("rewards","مكافآت المنتسبين",bank.Manual.EmployeeRewards);Add("single","قائمة مفردة",bank.Manual.SingleList);
+        foreach(var item in bank.Additions)Add(item.SourceKey,item.Label,item.Amount);
+        Add("rewards","مكافآت المنتسبين",bank.Manual.EmployeeRewards);
         var food=new A.FoodContractReport.Split(bank.Breakdown.GetValueOrDefault("شركة عراق الجوال"));
         Add("foodCompany","شركة عراق الجوال",food.Company,Payroll("foodCompany"));Add("foodTax","ضريبة عقد الإطعام",food.Tax,Payroll("foodTax"));
         Add("treasury","الضريبة والحماية الاجتماعية",bank.Breakdown.GetValueOrDefault("الضريبة")+bank.Breakdown.GetValueOrDefault("الحماية الاجتماعية"),Payroll("incomeTax","socialProtection"));

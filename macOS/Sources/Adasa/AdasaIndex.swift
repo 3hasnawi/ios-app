@@ -44,7 +44,7 @@ struct AdasaFileInfo {
     // Older OCR results remain viewable while the same file awaits a rescan.
     func matchesContent(_ indexed:String)->Bool{
         if stamp==indexed{return true}
-        guard indexed.hasPrefix("ink1-") || indexed.hasPrefix("ink2-") else{return false}
+        guard indexed.hasPrefix("ink1-") || indexed.hasPrefix("ink2-") || indexed.hasPrefix("ink3-") else{return false}
         return indexed.dropFirst(5)==stamp.dropFirst(5)
     }
     let stamp:String,date:Double,cloud:Bool,directory:Bool
@@ -55,7 +55,7 @@ struct AdasaFileInfo {
         guard mode==S_IFREG || mode==S_IFDIR else{return nil}
         directory=mode==S_IFDIR
         date=Double(s.st_mtimespec.tv_sec)
-        stamp="ink3-\(s.st_ino)-\(s.st_size)-\(s.st_mtimespec.tv_sec)-\(s.st_mtimespec.tv_nsec)"
+        stamp="ink4-\(s.st_ino)-\(s.st_size)-\(s.st_mtimespec.tv_sec)-\(s.st_mtimespec.tv_nsec)"
         cloud=(s.st_flags & UInt32(SF_DATALESS)) != 0
     }
 }
@@ -131,6 +131,7 @@ final class AdasaIndex {
                 if scope.localOnly && info.cloud && info.directory{walk.skipDescendants();complete=false;status.cloud+=1;continue}
                 guard !info.directory,Self.types.contains(url.pathExtension.lowercased()),seen.insert(url.path).inserted else{continue}
                 if scope.localOnly && info.cloud{status.cloud+=1;continue}
+                if info.cloud, let stamp = old[url.path], info.matchesContent(stamp) { continue }
                 if old[url.path] != info.stamp{files.append((url,info))}
             }
         }
@@ -156,6 +157,7 @@ final class AdasaIndex {
             do{
                 guard var current=AdasaFileInfo(url),!current.directory else{throw AdasaArchiveFailure("ملف غير متاح")}
                 if scope.localOnly && current.cloud{status.cloud+=1;status.done+=1;continue}
+                if current.cloud, let stamp = old[url.path], current.matchesContent(stamp) { status.done+=1;continue }
                 if current.cloud {
                     status.detail="تنزيل · "+url.lastPathComponent
                     progress(status)

@@ -1,7 +1,31 @@
 import Foundation
+import CryptoKit
+import Security
 
 // Same desktop workspace protocol used by Windows. Credentials only travel via stdin.
 enum DriveWorkspace {
+    // Keep the session URL encrypted outside the backup. The key stays on this Mac.
+    private static func uploadKey() throws -> Data {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: (Bundle.main.bundleIdentifier ?? "Mahasibi") + ".upload-session",
+            kSecAttrAccount as String: "v1"
+        ]
+        var lookup = query
+        lookup[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(lookup as CFDictionary, &result)
+        if status == errSecSuccess, let key = result as? Data, key.count == 32 { return key }
+        let problem = DriveIssue("تعذّر فتح مفتاح استئناف الرفع في سلسلة المفاتيح.")
+        guard status == errSecItemNotFound else { throw problem }
+        let key = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
+        var item = query
+        item[kSecValueData as String] = key
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else { throw problem }
+        return key
+    }
+
     struct Reply:Decodable,Sendable {
         let status,error,warning,head,file,transaction:String?
         struct Point:Decodable,Sendable{let id:String}
@@ -13,6 +37,9 @@ enum DriveWorkspace {
         var values:[String:Any]=fields
         values["action"]=action;values["dir"]=dir.path;values["stamp"]=stamp
         values["recentBackups"]=true
+        if action == "backup-upload" {
+            values["uploadKey"] = try uploadKey().base64EncodedString()
+        }
         if action != "backup-ack"{values["token"]=client.token}
         let payload=try JSONSerialization.data(withJSONObject:values)
         let process=Process(),input=Pipe(),events=Pipe(),output=Pipe()
@@ -21,12 +48,18 @@ enum DriveWorkspace {
         process.standardInput=input;process.standardError=events;process.standardOutput=output
         process.environment=["HOME":dir.path,"TMPDIR":FileManager.default.temporaryDirectory.path]
         try Task.checkCancellation()
+        // Register before launching: a fast helper can exit while we drain
+        // the progress pipe on another thread. Buffer its status for the caller.
+        let (exitStatus, completion) = AsyncStream<Int32>.makeStream()
+        process.terminationHandler = { task in
+            completion.yield(task.terminationStatus)
+            completion.finish()
+        }
         try process.run()
         return try await withTaskCancellationHandler{
             defer{
                 try? input.fileHandleForWriting.close()
                 if process.isRunning{process.terminate()}
-                process.waitUntilExit()
             }
             try Task.checkCancellation()
             try input.fileHandleForWriting.write(contentsOf:payload)
@@ -41,9 +74,10 @@ enum DriveWorkspace {
             }
             let result=try output.fileHandleForReading.readToEnd() ?? Data()
             try await observer.value
-            process.waitUntilExit()
+            var exit = exitStatus.makeAsyncIterator()
+            let status = await exit.next()
             try Task.checkCancellation()
-            guard process.terminationStatus==0,!result.isEmpty else{throw DriveIssue("تعذّر تشغيل محرك OneDrive.")}
+            guard status==0,!result.isEmpty else{throw DriveIssue("تعذّر تشغيل محرك OneDrive.")}
             let reply=try JSONDecoder().decode(Reply.self,from:result)
             if let error=reply.error,!error.isEmpty{throw DriveIssue(error)}
             return reply

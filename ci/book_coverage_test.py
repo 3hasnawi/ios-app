@@ -29,7 +29,7 @@ rules = [
     section("TransferDraftCoverage", "nonisolated struct TransferDraftRevision", "@MainActor"),
     section("ContractTransferBatch", "nonisolated enum ContractTransferPhase", "    func validate(") + "}",
     section("TransferLetterCustomization", "nonisolated struct TransferLetterCustomization", "    var hasUnifiedTemplates"),
-    section("TransferLetterCustomization", "    func effective(", "    /// التطبيق على الكل") + "}",
+    section("TransferLetterCustomization", "    func effective("),
     section("TransferLetterCustomValues", "nonisolated enum TransferLetterCustomValues", "    static func bodyMonth"),
     section("TransferLetterCustomValues", "    static func normalizedAccount"),
     section("TransferAccountLinks", "nonisolated enum TransferAccountLinks"),

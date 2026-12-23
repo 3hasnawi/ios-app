@@ -214,15 +214,13 @@ enum PayrollDatabase {
             }
         }
         var library=MacLibrary()
-        // Bank settings never change bank reconciliation rows. Preserve them.
-        if page != .bank {
-            try library.load(zip,archive,index,fingerprints,manifest,bookPage:page,verifiedPDFs:verifiedPDFs)
-        }
+        // Movements and tax deposits come from the same ledger. Refresh both atomically.
+        try library.load(zip,archive,index,fingerprints,manifest,bookPage:page,verifiedPDFs:verifiedPDFs)
         try sql.run("PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL; BEGIN IMMEDIATE")
         do {
             var count=previousHeader.lines
             let encoder=JSONEncoder()
-            if page != .bank {
+            for page in (page == .bank ? [Desk.bank, .tax] : [page]) {
                 let remove=try sql.statement("DELETE FROM reports WHERE page=?")
                 try remove.put(1,page.rawValue)
                 try remove.finish()
@@ -241,7 +239,7 @@ enum PayrollDatabase {
             }
             guard count<=1_500_000 else{throw StoreProblem.damaged}
             var months=previousHeader.months
-            if page == .archive {
+            if page == .archive || page == .bank {
                 var all=Set(manifest.months)
                 try sql.read("SELECT DISTINCT month FROM reports WHERE month<>''"){all.insert(try $0.text(0))}
                 months=all.sorted{
@@ -575,6 +573,19 @@ struct PayrollStore: Sendable {
             }
         }
         deinit{try? FileManager.default.removeItem(at:directory)}
+    }
+
+    static func verifyForUpload(_ file:URL, digest:String) throws {
+        let probe = try Incoming(file:file,name:"upload.zip",digest:digest)
+        let isolated = PayrollStore(root:probe.directory)
+        let revision = probe.revision
+        let db = isolated.database(revision.id)
+        guard try Self.digest(db) == revision.databaseDigest,
+              try PayrollDatabase.hasPersonLookup(db) else { throw StoreProblem.damaged }
+        _ = try PayrollDatabase.read(db, archive:isolated.archive(revision.id), digest:digest)
+        try Task.checkCancellation()
+        guard try Self.digest(file) == digest else { throw StoreProblem.damaged }
+        withExtendedLifetime(probe) {}
     }
 
     func accept(_ incoming:Incoming,expected:UUID?)throws->LocalSession{

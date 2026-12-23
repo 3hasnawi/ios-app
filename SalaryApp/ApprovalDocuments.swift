@@ -81,9 +81,18 @@ extension MonthlyTransferApproval {
             }
         }
         for id in ["treasury_guarantee", "treasury_schools"] {
-            let rows = report.rows.filter { $0.id.hasPrefix(id + "|") && $0.current > 0 }
+            let rows = report.rows.filter { line in
+                guard line.current > 0 else { return false }
+                if id == "treasury_guarantee" {
+                    return batch == nil && line.id.hasPrefix("deduction|") &&
+                        TreasuryMatch.isTitle(ArabicText.normalize(line.title)) &&
+                        line.books == [tr("كتاب التضمين", "Guarantee letter")]
+                }
+                return line.id.hasPrefix(id + "|")
+            }
             guard let title = rows.first?.books.first, let copy = ReviewedTreasuryLetter.recent[id],
                   copy.key == BankStatementCache.shared.key(for: month), copy.payer == revision.payerIBAN,
+                  (id != "treasury_guarantee" || (copy.accounts == revision.accounts && copy.categories == revision.categories && copy.payrollLinks == revision.payrollLinks)),
                   copy.settings == revision.customization, copy.references == revision.references,
                   copy.items == Set(rows.map(\.title)) else { continue }
             files.append(.init(title: title, ext: "pdf", data: copy.pdf))

@@ -51,8 +51,8 @@ nonisolated enum TransferAdaptivePDF {
         let ascent: CGFloat
     }
     private enum Draw {
-        case line(TextLine, CGRect, CGFloat)
-        case box(CGRect, Bool)
+        case line(TextLine, CGRect, CGFloat, white: Bool = false)
+        case box(CGRect, Bool, treasury: Bool, header: Bool)
         case logo(CGRect)
     }
     private static func font(_ paragraph: TransferWordDocument.Paragraph, sakkal: Data?) throws -> CTFont {
@@ -335,6 +335,12 @@ nonisolated enum TransferAdaptivePDF {
                     try addClosing()
                     y += compact ? 4 : 18
                 }
+                if table.treasuryNames {
+                    y -= compact ? 0 : 12
+                    let titleFont = try font(.init(text: "", font: "Times New Roman", halfPoints: 22, bold: true), sakkal: sakkalBold)
+                    try addLines(lines("الأسماء", font: titleFont, width: contentWidth, underline: true), x: margin, width: contentWidth, flush: 1)
+                    y += 9
+                }
                 let count = table.headers.isEmpty ? (table.rows.first?.count ?? 0) : table.headers.count
                 let weights = table.columnWeights ?? Array(repeating: 1, count: count)
                 guard count > 0, count <= 12, weights.count == count, weights.allSatisfy({ $0 > 0 }),
@@ -355,7 +361,7 @@ nonisolated enum TransferAdaptivePDF {
                     let cellFont: CTFont
                     if let cached = fonts[fontKey] { cellFont = cached }
                     else {
-                        cellFont = try font(.init(text: "", font: table.font, halfPoints: halfPoints, bold: bold), sakkal: sakkalBold)
+                        cellFont = try font(.init(text: "", font: table.font, halfPoints: halfPoints, bold: bold || table.treasuryNames), sakkal: sakkalBold)
                         fonts[fontKey] = cellFont
                     }
                     let tightRows = table.compactRows || groupTable || (compact && !signature)
@@ -390,21 +396,21 @@ nonisolated enum TransferAdaptivePDF {
                     guard height <= bottom - margin else { throw fitFailure("row-height") }
                     return (cells, height)
                 }
-                func drawRow(_ values: [String], bold: Bool) throws {
+                func drawRow(_ values: [String], bold: Bool, header: Bool = false) throws {
                     let (cells, height) = try layout(values, bold: bold, halfPoints: chosenHalfPoints)
                     guard y + height <= limit else { throw fitFailure("row-position") }
                     var right = tableRight
                     for index in 0..<count {
                         right -= widths[index]
                         let rect = CGRect(x: right, y: y, width: widths[index], height: height)
-                        if table.showBorders { add(.box(rect, bold)) }
+                        if table.showBorders { add(.box(rect, bold, treasury: table.treasuryNames, header: header)) }
                         let value = values[index]
                         if verifyNumericTableCells && table.showBorders, let expected = tableAmountKey(value) {
                             numericCells.append((pages.count - 1, rect, expected))
                         }
                         var baseline = y + (height - cells[index].reduce(CGFloat.zero) { $0 + $1.height }) / 2
                         for line in cells[index] {
-                            add(.line(line, CGRect(x: right + 4, y: baseline, width: widths[index] - 8, height: line.height), 0.5))
+                            add(.line(line, CGRect(x: right + 4, y: baseline, width: widths[index] - 8, height: line.height), table.treasuryNames && !header && (index == 2 || index == 4) ? 1 : 0.5, white: table.treasuryNames && header))
                             baseline += line.height
                         }
                     }
@@ -448,7 +454,7 @@ nonisolated enum TransferAdaptivePDF {
                 if !table.headers.isEmpty {
                     let h = try layout(table.headers, bold: true, halfPoints: chosenHalfPoints).1
                     if y + h > limit { try nextPage() }
-                    try drawRow(table.headers, bold: true)
+                    try drawRow(table.headers, bold: true, header: true)
                 }
                 for (index, row) in table.rows.enumerated() {
                     if index.isMultiple(of: 128) { try Task.checkCancellation() }
@@ -457,7 +463,7 @@ nonisolated enum TransferAdaptivePDF {
                     if y + height > limit {
                         guard !groupTable else { throw Failure.groupTableDoesNotFit }
                         try nextPage()
-                        if !table.headers.isEmpty { try drawRow(table.headers, bold: true) }
+                        if !table.headers.isEmpty { try drawRow(table.headers, bold: true, header: true) }
                     }
                     try drawRow(row, bold: bold)
                 }
@@ -479,10 +485,17 @@ nonisolated enum TransferAdaptivePDF {
                     case .logo(let rect):
                         cg.saveGState(); cg.translateBy(x: rect.minX, y: rect.maxY); cg.scaleBy(x: 1, y: -1)
                         cg.draw(logo, in: CGRect(origin: .zero, size: rect.size)); cg.restoreGState()
-                    case .box(let rect, let shaded):
-                        if shaded { UIColor(white: 0.94, alpha: 1).setFill(); cg.fill(rect) }
-                        UIColor.black.setStroke(); cg.stroke(rect, width: ReportTableStyle.borderWidth)
-                    case .line(let item, let rect, let flush):
+                    case .box(let rect, let shaded, let treasury, let header):
+                        if shaded {
+                            let fill = !treasury ? UIColor(white: 0.94, alpha: 1) :
+                                (header ? UIColor(red: 31/255, green: 78/255, blue: 120/255, alpha: 1) :
+                                    UIColor(red: 221/255, green: 235/255, blue: 247/255, alpha: 1))
+                            fill.setFill()
+                            cg.fill(rect)
+                        }
+                        UIColor.black.setStroke()
+                        cg.stroke(rect, width: treasury ? 0.45 : ReportTableStyle.borderWidth)
+                    case .line(let item, let rect, let flush, let white):
                         let displayed = item.justify ? stretchArabic(item.text, font: item.font, width: rect.width, mode: item.kashida, manual: item.manual) : item.text
                         // Keep the thousands separator in the same Arabic numeric run for PDF text extraction.
                         let rendered = displayed.contains(",") ? displayed.replacingOccurrences(
@@ -490,6 +503,7 @@ nonisolated enum TransferAdaptivePDF {
                         ) : displayed
                         let text = NSAttributedString(string: rendered, attributes: [
                             NSAttributedString.Key(kCTFontAttributeName as String): item.font,
+                            NSAttributedString.Key(kCTForegroundColorAttributeName as String): (white ? UIColor.white : UIColor.black).cgColor,
                             NSAttributedString.Key(kCTParagraphStyleAttributeName as String): rtl
                         ])
                         let originalLine = CTLineCreateWithAttributedString(text)

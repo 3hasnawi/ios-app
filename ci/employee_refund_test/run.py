@@ -82,7 +82,15 @@ with tempfile.TemporaryDirectory() as tmp:
     target = work / "Target.swift"
     target.write_text("import SwiftData\n" + section("RefundSearchEntrySheet.swift", "struct RefundSearchTarget:", "struct RefundSearchEntrySheet:"))
     shared = [str(app / "RefundBackup.swift"), str(app / "BackupLineReader.swift"), str(app / "RefundStorage.swift"), str(ios), str(app / "RefundPayrollSearch.swift"), str(app / "RefundDraft.swift")]
-    subprocess.run(["swiftc", "-parse-as-library", "-o", str(work / "draft-test"), *mac, *files, *shared,
+    # Avoid iOS-only protection flags in the unsigned macOS test harness.
+    # The iPhone type check below still reads the original sources.
+    host_shared = list(shared)
+    for index, file in enumerate(shared):
+        if Path(file).name in ("RefundBackup.swift", "RefundStorage.swift"):
+            local = work / Path(file).name
+            local.write_text(Path(file).read_text().replace(".completeFileProtection", "[]"))
+            host_shared[index] = str(local)
+    subprocess.run(["swiftc", "-parse-as-library", "-o", str(work / "draft-test"), *mac, *files, *host_shared,
                     str(target), str(tests / "DraftTest.swift")], check=True)
     subprocess.run([str(work / "draft-test")], check=True)
     preview = work / "StatementPreview.swift"

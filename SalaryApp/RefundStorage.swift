@@ -84,13 +84,30 @@ nonisolated struct RefundStorage: Sendable {
     }
 
     func archive(_ snapshot: RefundSnapshot) throws {
-        let data = try encoded(snapshot)
+        var data = try encoded(snapshot)
         try RefundBackup.lock.withLock {
+            struct Identity: Decodable { let batchID: UUID }
+            var used = Set<UUID>()
+            var fingerprints = Set<Data>()
+            for file in try historyFiles() {
+                let bytes = try BoundedFile.read(file, limit: RefundBackup.rowLimit)
+                if bytes == data { return }
+                fingerprints.insert(Data(SHA256.hash(data: bytes)))
+                used.insert(try JSONDecoder().decode(Identity.self, from: bytes).batchID)
+                if let key = UUID(uuidString: file.deletingPathExtension().lastPathComponent) { used.insert(key) }
+            }
+            // Replaying the same imported draft must resolve to the same alternate identity.
+            var pending = snapshot
+            while used.contains(pending.batchID) {
+                var bytes = Array(SHA256.hash(data: data).prefix(16))
+                bytes[6] = (bytes[6] & 0x0f) | 0x80
+                bytes[8] = (bytes[8] & 0x3f) | 0x80
+                pending.batchID = UUID(uuid: bytes.withUnsafeBytes { $0.loadUnaligned(as: uuid_t.self) })
+                data = try encoded(pending)
+                if fingerprints.contains(Data(SHA256.hash(data: data))) { return }
+            }
             let id = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-            let files = try historyFiles()
             var url = history.appendingPathComponent(id + ".json")
-            // قد تكون نسخة مطابقة محفوظة الآن باسمها القديم بعد تعديلها.
-            for file in files where try Data(contentsOf: file) == data { return }
             if FileManager.default.fileExists(atPath: url.path) {
                 url = history.appendingPathComponent(UUID().uuidString + ".json")
             }

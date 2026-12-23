@@ -229,19 +229,10 @@ func (g *drive) ensureBlob(prefix, hash string, data []byte, inspect bool) {
 func (g *drive) put(prefix string, b []byte) string {
 	id := sum(b)
 	path := g.root + prefix + id
-	code, data := g.request("GET", path+"?$select=size", nil, nil, 1<<20)
-	if code == 200 {
-		var i item
-		must(decode(data, &i))
-		if i.Size != int64(len(b)) {
-			g.ensureBlob(prefix, id, b, true)
-		}
-		return id
+	exists, matches := g.blobMatches(path, id, len(b))
+	if !matches {
+		g.ensureBlob(prefix, id, b, exists)
 	}
-	if code != 404 {
-		ok(code)
-	}
-	g.ensureBlob(prefix, id, b, false)
 	return id
 }
 

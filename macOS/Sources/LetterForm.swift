@@ -54,7 +54,7 @@ struct LetterForm:View {
         }
     }
     @ViewBuilder private var identity:some View {
-        field("اسم القالب",$draft.title).disabled(kind=="refund")
+        field(kind=="custom" ? "اسم المسودة":"اسم القالب",$draft.title).disabled(kind=="refund")
         field("الترويسة",$draft.header,4)
         HStack(alignment:.top){
             field("العدد",$draft.number).disabled(kind=="refund")
@@ -164,7 +164,8 @@ struct LetterForm:View {
         Text("اكتب العنوان الوظيفي والاسم والمنصب في ثلاثة أسطر لكل توقيع.").font(.callout).foregroundStyle(.secondary)
         if let names=refundCommittee,names.count==3 {
             if names.contains(where:{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}) {
-                Button("استرجاع التواقيع الافتراضية"){
+                Button(kind == "refund" ? "استرجاع التواقيع الافتراضية" : "الرجوع لتواقيع كشف البنك"){
+                    if kind != "refund" { draft.useBankCommittee=true }
                     draft.firstSigner=names[0];draft.secondSigner=names[1];draft.thirdSigner=names[2]
                 }
             }else{

@@ -34,9 +34,9 @@ static class WindowsReports {
         var now=DateTime.Now;
         if(kind is "contractPeople" or "contractPerson" or "contractShares"){
             var snapshot=store.Snapshot();
-            var people=store.ContractPeople(snapshot);
+            var people=store.ContractPeople(snapshot,kind=="contractPeople"?null:name);
             if(kind=="contractPeople")return new {people=people.Select(p=>new {name=p.Name,rank=p.Rank,workplace=p.Workplace,first=p.First,last=p.Last,payments=p.Payments,ambiguous=p.Ambiguous})};
-            var person=people.SingleOrDefault(p=>p.Name==name)??throw new InvalidDataException("لم يعد الاسم ضمن المعتمدين.");
+            var person=people.SingleOrDefault(p=>p.Name==name)??throw new InvalidDataException("لا توجد تسديدات معتمدة لهذا الاسم.");
             var statement=store.ContractPersonReport(snapshot,person,int.Parse(compare),int.Parse(entity));
             return Print(kind=="contractShares"?statement.SeparateContractShares():statement);
         }

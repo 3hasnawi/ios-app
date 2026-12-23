@@ -31,7 +31,7 @@ enum Desk: String, CaseIterable, Identifiable, Sendable {
         case .deferred: ["البند","الحالة","الكتب","المؤجل"]
         case .grouped: ["البند","الحالة","الكتب","الحالي"]
         case .refunds: ["الاسم","الرتبة","الحالة","الإعادة"]
-        case .custom: ["اسم القالب","رقم الكتاب","المخاطب","الموضوع"]
+        case .custom: ["اسم المسودة","رقم الكتاب","المخاطب","الموضوع"]
         case .archive: ["عنوان الكتاب","الشهر","الجهة","الصفحات"]
         case .accounts: ["الجهة المستفيدة","المصرف والفرع","SWIFT","IBAN"]
         case .people: ["الاسم","الرتبة","مكان العمل","الحالة"]
@@ -81,7 +81,7 @@ enum Desk: String, CaseIterable, Identifiable, Sendable {
         case .csv: ("حوالات CSV","tablecells.fill")
         case .deferred: ("الدفعات المؤجلة","clock.fill")
         case .refunds: ("إعادة المبالغ","arrow.uturn.backward.circle.fill")
-        case .custom: ("كتب مخصصة","doc.richtext.fill")
+        case .custom: ("مسودات","doc.richtext.fill")
         case .settings: ("الإعدادات","gearshape.fill")
         }
     }

@@ -89,7 +89,8 @@ try {
         }
         return 0;
     }
-    var financeCopy=operation=="finance" && Get("op") is ("refundTemplateSave" or "bankSettingsSave") && Get("bookDigest").Length==64;
+    var financeCopy=operation=="finance" && Get("op") is ("refundTemplateSave" or "bankSettingsSave" or
+        "bank" or "bankOpen" or "bankMove" or "bankPeriod" or "bankReview" or "bankPeriodSave" or "bankMoveSave" or "bankConfirm" or "bankUnlock" or "bankPost") && Get("bookDigest").Length==64;
     if(financeCopy || (operation is "letters" or "archiveBook" && Get("bookDigest").Length==64))
         store.OpenBookCopy(FileAt("base.zip"),Get("bookDigest"));
     if(operation=="letters"){

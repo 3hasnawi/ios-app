@@ -41,6 +41,10 @@ enum LinkedLetterTransfers {
                 return entities.filter { LinkedLetterTransfers.matches(template, $0) }.count == 1 ? template.title : nil
             }
             if !titles.isEmpty { result[entry.id, default: []].append(contentsOf: titles) }
+            else if result[entry.id] == nil, entry.category == .anbar, entry.payrollRecipient == nil,
+                    TreasuryMatch.isTitle(ArabicText.normalize(entry.group.title)) {
+                result[entry.id] = [tr("كتاب التضمين", "Guarantee letter")]
+            }
         }
         return result
     }
@@ -120,7 +124,7 @@ struct CreateEntityLetterButton: View {
         .sheet(item: $editing) { book in
             NavigationStack {
                 CustomTransferTemplateEditor(template: book, monthName: month) { edited in
-                    guard library == openingLibrary, bookLinks == openingLinks,
+                    guard bookLinks == openingLinks,
                           !BackupManager.shared.isWorking, !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting,
                           try ContractTransferArchive.read(UserDefaults.standard.data(forKey: ContractTransferArchive.key) ?? Data()).activeRecord(for: month) == nil,
                           let link = edited.transferLink, link.entryId == LinkedLetterTransfers.sourceID(entry),
@@ -134,14 +138,13 @@ struct CreateEntityLetterButton: View {
                     try edited.validate()
                     let pdf = try await CustomLetterDocument.make(edited, month: period, monthName: month, phase: .current)
                     defer { try? FileManager.default.removeItem(at: pdf.deletingLastPathComponent()) }
-                    guard library == openingLibrary, bookLinks == openingLinks, !BackupManager.shared.isWorking,
+                    guard bookLinks == openingLinks, !BackupManager.shared.isWorking,
                           !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting,
                           (UserDefaults.standard.data(forKey: "transferPayrollAccountLinks") ?? Data()) == revision.payrollLinks,
                           (UserDefaults.standard.data(forKey: ExecutionAccountStore.storageKey) ?? Data()) == revision.accounts,
                           try ContractTransferArchive.read(UserDefaults.standard.data(forKey: ContractTransferArchive.key) ?? Data()).activeRecord(for: month) == nil
                     else { throw TransferWordDraftGenerator.Failure.sourceChanged }
-                    library = try CustomTransferTemplate.saving(edited, in: library)
-                    BackupManager.shared.markSettingChanged(CustomTransferTemplate.settingsKey)
+                    try commitTransferDraft(edited, opening: openingLibrary, creating: true)
                     editing = nil
                 }
             }

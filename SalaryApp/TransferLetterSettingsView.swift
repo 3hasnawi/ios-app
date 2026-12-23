@@ -201,6 +201,16 @@ struct TransferLetterSettingsView: View {
                 Button(tr("حفظ التخصيص", "Save customization"), systemImage: "checkmark.circle") { save() }
                     .disabled(selected.isEmpty || busy)
                 if target != "all" {
+                    if let store = try? readStore(), store.bankCommittee != nil, store.individual[target]?.manualCommittee == true {
+                        Button(tr("الرجوع لتواقيع كشف البنك", "Use bank committee")) {
+                            do {
+                                var current = try readStore()
+                                current.individual[target]?.manualCommittee = false
+                                storedData = try current.encoded(over: storedData)
+                                BackupManager.shared.markChanged(); loadTarget(); saved = true
+                            } catch { self.error = error.localizedDescription }
+                        }.disabled(busy)
+                    }
                     Button(tr("إزالة تخصيص هذا الكتاب", "Remove this letter's overrides"), role: .destructive) { removeIndividual() }
                         .disabled(busy)
                 }
@@ -310,8 +320,29 @@ struct TransferLetterSettingsView: View {
         }
         do {
             var store = try readStore()
-            if target == "all" { store.applyToAll(changes) } else { store.apply(changes, to: target) }
-            storedData = try JSONEncoder().encode(store)
+            if target == "all" {
+                if store.bankCommittee != nil {
+                    if let value = changes.committeeFirst { store.bankCommittee?.first = value }
+                    if let value = changes.committeeSecond { store.bankCommittee?.second = value }
+                    if let value = changes.committeeThird { store.bankCommittee?.third = value }
+                    changes.committeeFirst = nil; changes.committeeSecond = nil; changes.committeeThird = nil
+                }
+                store.applyToAll(changes)
+            } else {
+                if store.bankCommittee != nil && !selected.isDisjoint(with: ["first", "second", "third"]) {
+                    changes.manualCommittee = true
+                    changes.committeeFirst = first; changes.committeeSecond = second; changes.committeeThird = third
+                }
+                if var form = store.individual[target]?.letterTemplate {
+                    if let first = changes.committeeFirst { form.firstSigner = first }
+                    if let second = changes.committeeSecond { form.secondSigner = second }
+                    if let third = changes.committeeThird { form.thirdSigner = third }
+                    if let footer = changes.footer { form.footer = footer }
+                    changes.letterTemplate = form
+                }
+                store.apply(changes, to: target)
+            }
+            storedData = try store.encoded(over: storedData)
             BackupManager.shared.markChanged(); loadTarget(); saved = true
         } catch { self.error = tr("تعذّر قراءة التخصيصات المحفوظة؛ لم يتم استبدالها.", "Could not read saved customizations; they were not replaced.") }
     }
@@ -319,7 +350,7 @@ struct TransferLetterSettingsView: View {
         guard !busy, target != "all" else { return }
         do {
             var store = try readStore(); store.individual.removeValue(forKey: target)
-            storedData = try JSONEncoder().encode(store); BackupManager.shared.markChanged(); loadTarget(); saved = true
+            storedData = try store.encoded(over: storedData); BackupManager.shared.markChanged(); loadTarget(); saved = true
         } catch { self.error = tr("تعذّر قراءة التخصيصات المحفوظة؛ لم يتم استبدالها.", "Could not read saved customizations; they were not replaced.") }
     }
     private func loadReferenceAccount() async {
@@ -375,7 +406,7 @@ struct TransferLetterSettingsView: View {
                     }
                     var merged = TransferWordDefaults.merging(imported.defaults, preserving: try readStore())
                     merged.wordReferenceHashes = imported.referenceHashes
-                    storedData = try JSONEncoder().encode(merged)
+                    storedData = try merged.encoded(over: storedData)
                     BackupManager.shared.markChanged(); loadTarget(); saved = true
                 } catch { self.error = error.localizedDescription }
             }

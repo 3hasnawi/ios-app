@@ -546,17 +546,18 @@ struct StaffRow: View {
 }
 
 struct StatusChip: View {
+    @Environment(\.colorScheme) private var scheme
     let status: String
 
     var body: some View {
-        let active = status.contains("مستمر")
+        let tint = StaffService(status).tint(scheme)
         Text(status)
             .font(.caption.weight(.medium))
             .lineLimit(1)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .foregroundStyle(active ? Color.green : Color.orange)
-            .background((active ? Color.green : Color.orange).opacity(0.15), in: Capsule())
+            .foregroundStyle(tint)
+            .background(tint.opacity(0.15), in: Capsule())
     }
 }
 
@@ -618,7 +619,8 @@ struct StaffDetailView: View {
             Text(member.name)
                 .font(.title3.bold())
             HStack(spacing: 8) {
-                ForEach([member.rank, member.status, member.statNumber.isEmpty ? "" : tr("الرقم الإحصائي \(member.statNumber)", "Stat. no. \(member.statNumber)")]
+                if !member.status.isEmpty { StatusChip(status:member.status).background(.background,in:Capsule()) }
+                ForEach([member.rank, member.statNumber.isEmpty ? "" : tr("الرقم الإحصائي \(member.statNumber)", "Stat. no. \(member.statNumber)")]
                     .filter { !$0.isEmpty }, id: \.self) { chip in
                     Text(Num.digits(chip))
                         .font(.caption.weight(.medium))

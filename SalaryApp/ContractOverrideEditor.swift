@@ -8,13 +8,15 @@ import SwiftUI
         let editing: Bool
     }
     let request: Request
+    let onSave: ((ContractOverride?, Int) -> Void)?
     private var summary: BankStatementSummary { request.summary }
     @Environment(\.dismiss) private var dismiss
     @State private var input: String
     @State private var error: String?
     @State private var working = false
 
-    init(request: Request) {
+    init(request: Request, onSave: ((ContractOverride?, Int) -> Void)? = nil) {
+        self.onSave = onSave
         self.request = request
         let value = request.summary.contractContribution
         _input = State(initialValue: value.formatted(.number.grouping(.never).precision(.fractionLength(0)).locale(Locale(identifier: "en_US_POSIX"))))
@@ -88,6 +90,7 @@ import SwiftUI
             UserDefaults.standard.set(encoded, forKey: ContractOverrides.settingsKey)
             BackupManager.shared.markSettingChanged(ContractOverrides.settingsKey)
             BankStatementCache.shared.invalidate()
+            onSave?(entry, revision)
             dismiss()
         } catch { self.error = error.localizedDescription }
     }

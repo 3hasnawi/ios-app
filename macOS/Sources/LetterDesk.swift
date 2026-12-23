@@ -13,6 +13,7 @@ struct LetterDesk:View {
     @LocalState private var requested:(Int,Intent)?
     @LocalState private var newPending=false
     private struct Opening:Identifiable {
+        let session:LetterSession
         let selection:LetterSelection
         let preview:Bool
         var id:UUID {selection.id}
@@ -30,19 +31,19 @@ struct LetterDesk:View {
     var body:some View {
         VStack(alignment:.leading,spacing:14){
             HStack(spacing:12){
-                DeskTabs("مكتبة الكتب", selection: $builtins, options: [(false,"كتبي المخصصة"), (true,"القوالب الأساسية")]).frame(maxWidth:320)
+                DeskTabs("مكتبة الكتب", selection: $builtins, options: [(false,"مسوداتي"), (true,"القوالب الأساسية")]).frame(maxWidth:320)
                 Spacer()
                 if busy || newPending || requested != nil {ProgressView().controlSize(.small)}
                 Button {
                     if let library,session != nil {create(library)}
                     else {newPending=true;if loadError != nil {retry+=1}}
-                }label:{Label("كتاب جديد",systemImage:"plus")}.deskButtons(primary:true).disabled(newPending || requested != nil)
+                }label:{Label("مسودة جديدة",systemImage:"plus")}.deskButtons(primary:true).disabled(newPending || requested != nil)
             }
             if let library {
                 let custom=library.custom.filter{matches([$0.title,$0.recipient,$0.subject,$0.number,$0.body].joined(separator:" "))}
                 let standard=library.builtin.filter{matches($0.label+" "+$0.template.title)}
                 if builtins ? standard.isEmpty:custom.isEmpty {
-                    ContentUnavailableView(query.isEmpty ? "أنشئ أول كتاب مخصص":"لا توجد قوالب مطابقة",systemImage:"doc.badge.plus",description:Text(query.isEmpty ? "ابدأ بكتاب جديد أو انتقل إلى القوالب الأساسية.":"جرّب اسماً أو موضوعاً آخر."))
+                    ContentUnavailableView(query.isEmpty ? "أنشئ أول مسودة":"لا توجد نتائج مطابقة",systemImage:"doc.badge.plus",description:Text(query.isEmpty ? "ابدأ بمسودة جديدة أو انتقل إلى القوالب الأساسية.":"جرّب اسماً أو موضوعاً آخر."))
                 }else{
                     ScrollView {
                         LazyVGrid(columns:[GridItem(.adaptive(minimum:275),spacing:14)],spacing:14){
@@ -70,7 +71,7 @@ struct LetterDesk:View {
                 }description:{Text(loadError)}actions:{Button("إعادة المحاولة"){retry+=1}}
             }else if !builtins,let indexed {
                 indexedCards(indexed)
-            }else{ProgressView("جارٍ فتح القوالب…").frame(maxWidth:.infinity,maxHeight:.infinity)}
+            }else{ProgressView("جارٍ فتح المكتبة…").frame(maxWidth:.infinity,maxHeight:.infinity)}
         }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
         .background {
             if !builtins,let selected=library?.custom.first(where:{$0.id==focused && matches([$0.title,$0.recipient,$0.subject,$0.number,$0.body].joined(separator:" "))}){
@@ -88,7 +89,13 @@ struct LetterDesk:View {
                 }
                 let (work,books)=try await letterTask { [month,revision,library] in
                     let work=try LetterSession(month:month,revision:revision)
-                    return (work,try library ?? work.list())
+                    if let library {
+                        if library.custom.contains(where: { $0.transferLink != nil }) {
+                            try work.stageLinkedLibrary()
+                        }
+                        return (work,library)
+                    }
+                    return (work,try work.list())
                 }
                 try Task.checkCancellation()
                 session=work
@@ -117,13 +124,13 @@ struct LetterDesk:View {
         }
         .sheet(item:$edit){opening in
             let selection=opening.selection
-            if let session,let library{
-                LetterEditor(selection:selection,session:session,accounts:library.accounts,showPreview:opening.preview){next in saved(next,selection.kind != "custom")}
+            if let library{
+                LetterEditor(selection:selection,session:opening.session,accounts:library.accounts,showPreview:opening.preview){next in saved(next,selection.kind != "custom")}
             }
         }
-        .alert("حذف الكتاب المخصص؟",isPresented:Binding(get:{pending != nil},set:{if !$0{pending=nil}}),presenting:pending){book in
+        .alert("حذف المسودة؟",isPresented:Binding(get:{pending != nil},set:{if !$0{pending=nil}}),presenting:pending){book in
             Button("إلغاء",role:.cancel){}
-            Button("حذف القالب",role:.destructive){remove(book)}
+            Button("حذف المسودة",role:.destructive){remove(book)}
         }message:{book in Text("سيُحذف «"+book.title+"» من النسخة المحلية.")}
         .alert("تعذّرت العملية",isPresented:Binding(get:{failure != nil},set:{if !$0{failure=nil}})){
             Button("موافق"){}
@@ -139,7 +146,7 @@ struct LetterDesk:View {
                     .frame(width:34,height:34).background(DeskPalette.teal.opacity(0.1),in:RoundedRectangle(cornerRadius:9))
                 Text(label).font(.headline).lineLimit(2)
                 Spacer()
-                if !builtin {Menu{menu()}label:{Image(systemName:"ellipsis.circle")}.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("خيارات الكتاب")}
+                if !builtin {Menu{menu()}label:{Image(systemName:"ellipsis.circle")}.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("خيارات المسودة")}
             }
             Text(recipient).foregroundStyle(.secondary).lineLimit(1)
             Text(subject).lineLimit(1)
@@ -157,7 +164,7 @@ struct LetterDesk:View {
             return matches([row.first,row.third,row.last,row.second,row.note].joined(separator:" "))
         }
         if indices.isEmpty {
-            ContentUnavailableView(query.isEmpty ? "أنشئ أول كتاب مخصص":"لا توجد قوالب مطابقة",systemImage:"doc.badge.plus")
+            ContentUnavailableView(query.isEmpty ? "أنشئ أول مسودة":"لا توجد نتائج مطابقة",systemImage:"doc.badge.plus")
         }else{
             ScrollView {
                 LazyVGrid(columns:[GridItem(.adaptive(minimum:275),spacing:14)],spacing:14){
@@ -179,9 +186,9 @@ struct LetterDesk:View {
     }
     @ViewBuilder private func options(_ action:@escaping(Intent)->Void)->some View{
         Button("معاينة الكتاب"){action(.preview)}
-        Button("نسخ الكتاب"){action(.copy)}
+        Button("نسخ المسودة"){action(.copy)}
         Divider()
-        Button("حذف الكتاب",role:.destructive){action(.delete)}.disabled(revision==nil)
+        Button("حذف المسودة",role:.destructive){action(.delete)}.disabled(revision==nil)
     }
     private func actions(_ book:LetterDraft)->some View {options{act($0,book)}}
     private func act(_ intent:Intent,_ book:LetterDraft){
@@ -191,13 +198,16 @@ struct LetterDesk:View {
         case .delete:pending=book
         }
     }
-    private func present(_ book:LetterDraft,preview:Bool){edit=Opening(selection:LetterSelection(draft:book),preview:preview)}
+    private func present(_ book:LetterDraft,preview:Bool){
+        guard let session else{return}
+        edit=Opening(session:session,selection:LetterSelection(draft:book,isNewDraft:!preview),preview:preview)
+    }
     private func open(_ kind:String){
         guard let session,!busy else{return}
         busy=true
         Task { @MainActor in
             defer {busy=false}
-            do{edit=Opening(selection:try await letterTask {try session.open(kind)},preview:true)}
+            do{edit=Opening(session:session,selection:try await letterTask {try session.open(kind)},preview:true)}
             catch{failure=error.localizedDescription}
         }
     }
@@ -206,7 +216,7 @@ struct LetterDesk:View {
         busy=true
         Task { @MainActor in
             defer {busy=false}
-            do{saved(try await letterTask{try session.commit(book,kind:"custom",delete:true)},false)}
+            do{saved(try await letterTask{try session.commit(book,kind:"custom",delete:true,original:book)},false)}
             catch{failure=error.localizedDescription}
         }
     }

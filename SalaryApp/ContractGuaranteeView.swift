@@ -180,6 +180,22 @@ struct ContractGuaranteeView: View {
     let month: PayrollMonth?
     @Environment(\.modelContext) private var context
     @State private var paymentPicker = false
+    @State private var paymentTarget: ContractPaymentTarget?
+    @State private var paymentQuery = ""
+    @State private var paymentRows: [PaymentRow] = []
+
+    private struct PaymentRow: Identifiable, Sendable {
+        let id: Int
+        let name, rank, key: String
+        let amount: Decimal?
+        init(_ index: Int, _ name: String, _ rank: String, _ amount: Decimal?) {
+            self.id = index
+            self.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            self.rank = rank
+            self.amount = amount
+            self.key = ContractPaymentTarget.searchKey(name)
+        }
+    }
     @Query(sort: \PayrollMonth.sortKey, order:.reverse) private var months: [PayrollMonth]
     @AppStorage(MonthlyTransferApproval.key) private var approvalLedger = Data()
     @State private var archive=ContractArchive()
@@ -280,6 +296,7 @@ struct ContractGuaranteeView: View {
 
     private var moreMenu: some View {
         Menu {
+            Button("البحث في تسديدات كل السنوات", systemImage:"person.text.rectangle") { paymentPicker = true }
             exportMenu
             Menu {
                 ForEach(statisticsYears,id: \.self) { selectedYear in
@@ -366,12 +383,54 @@ struct ContractGuaranteeView: View {
         } else if error == nil && !active.isEmpty { ProgressView() }
     }
 
+    @ViewBuilder private var paymentsSection: some View {
+        if let loaded, loaded.bank.month == active {
+            let key = ContractPaymentTarget.searchKey(paymentQuery)
+            let results = key.isEmpty ? paymentRows : paymentRows.filter { $0.key.contains(key) }
+            Section {
+                if results.isEmpty {
+                    Text(key.isEmpty ? "لا توجد أسماء لهذا الشهر" : "لا توجد نتائج لهذا الشهر").foregroundStyle(.secondary)
+                    Button("البحث في كل السنوات") { paymentPicker = true }
+                }
+                ForEach(results) { row in
+                    Button {
+                        paymentTarget = ContractPaymentTarget(name:row.name)
+                    } label: {
+                        HStack {
+                            VStack(alignment:.leading) {
+                                Text(row.name).foregroundStyle(.primary)
+                                Text(row.rank).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if let amount=row.amount { Text(amount.formatted()).monospacedDigit() }
+                            Image(systemName:"doc.text.magnifyingglass")
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain).disabled(row.name.isEmpty)
+                        .accessibilityHint("فتح كشف تسديدات المنتسب")
+                }
+            } header: {
+                Text((loaded.saved?.approvedRows == nil ? "أسماء الشهر · قبل الاعتماد" : "أسماء الشهر · معتمد") + " · " + String(results.count))
+            }
+        }
+    }
+
     private var monthList: some View {
         List {
-            Button("كشف تسديدات منتسب",systemImage:"person.text.rectangle") { paymentPicker = true }
+            if loaded?.bank.month == active {
+                TextField("بحث باسم المنتسب في الشهر", text:$paymentQuery)
+                    .autocorrectionDisabled().submitLabel(.search)
+                    .overlay(alignment:.trailing) {
+                        if !paymentQuery.isEmpty {
+                            Button("مسح البحث",systemImage:"xmark.circle.fill"){paymentQuery=""}
+                                .labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.secondary)
+                        }
+                    }
+            }
+            if !paymentQuery.isEmpty { paymentsSection }
             monthSummary
             settlementSuggestion
             reconciliationDetails
+            if paymentQuery.isEmpty { paymentsSection }
             if let error { Text(error).foregroundStyle(.red) }
         }
     }
@@ -381,6 +440,9 @@ struct ContractGuaranteeView: View {
         .navigationTitle(WorkReport.contractGuarantee.title)
         .navigationBarTitleDisplayMode(.inline)
         .disabled(busy)
+        .sheet(item:$paymentTarget) { target in
+            SelectedContractPayments(name:target.name,ledger:ledger,archive:archive,make:personPayments)
+        }
         .sheet(isPresented:$paymentPicker) {
             ContractPaymentPicker(load:{
                 let container = context.container
@@ -464,14 +526,20 @@ struct ContractGuaranteeView: View {
             try Task.checkCancellation()
             let period=MonthName.sortKey(name)
             let imported=history.sources.keys.contains { MonthName.sortKey($0)==period }
-            let (link,sheet,offer,total,incomplete,approvable)=try await PDFWork.run {
+            let (link,sheet,offer,total,incomplete,approvable,rows)=try await PDFWork.run {
                 let link=try ContractBankMonth.resolve(bank,amounts:amounts,previous:book[name])
                 let saved=link.record,people=bank.contractPeople
                 let current=saved?.current(people)==true
                 let total:Decimal? = current || (people.isEmpty && saved?.approvedRows != nil) ? saved?.namesTotal :
                     (people.isEmpty && bank.contractCount==0 ? nil : people.reduce(Decimal.zero) { $0+($1.original ?? 0) })
+                let rows: [PaymentRow]
+                if let approved=saved?.approvedRows {
+                    rows=approved.enumerated().map { PaymentRow($0.offset,$0.element.name,$0.element.rank,$0.element.amount) }
+                } else {
+                    rows=people.enumerated().map { PaymentRow($0.offset,$0.element.name,$0.element.rank,$0.element.original) }
+                }
                 return (link,bank.contractGuaranteeSheet(header:"",settlement:saved,historicalPayroll:imported,includeNames:false),
-                        saved?.suggestion(month:name,people:people),total,people.contains { $0.original==nil },current && saved?.canApprove==true)
+                        saved?.suggestion(month:name,people:people),total,people.contains { $0.original==nil },current && saved?.canApprove==true,rows)
             }
             guard try stillCurrent(), try !ContractBankMonth.usesBank(name) || ContractOverrides.read(month:name)==bank.manualContractOverride else { edition += 1; return }
             var refreshed=book
@@ -482,6 +550,7 @@ struct ContractGuaranteeView: View {
                 ledger=refreshed
             }
             namesTotal=total;partial=incomplete;canApprove=approvable
+            paymentRows=rows
             review=sheet
             loaded = .init(bank:bank,saved:link.record,suggestion:offer,letterAmount:amounts[period],link:link)
 
@@ -649,6 +718,46 @@ nonisolated enum ContractYearFiles {
                 if format == .excel { try XLSXWriter.writeWorkbook(sheets,to:url) }
                 else { try PDFReportWriter.write(sheets.map(\.sheet),to:url);try PDFDecor.apply(to:url) }
             }
+        }
+    }
+}
+
+private struct SelectedContractPayments: View {
+    let name: String
+    let ledger: [String:ContractSettlement]
+    let archive: ContractArchive
+    let make: (ContractPaymentPerson,Int,Int,Bool) async throws -> StatementPDF
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    @State private var person: ContractPaymentPerson?
+    @State private var failure: String?
+
+    var body: some View {
+        Group {
+            if let person {
+                ContractDirectPreview(name:name,periods:person.payments.keys.sorted()) { from,to,split in
+                    try await make(person,from,to,split)
+                }
+            } else {
+                VStack(spacing:16) {
+                    if let failure { Text(failure).multilineTextAlignment(.center) }
+                    else { ProgressView("جارٍ مراجعة الاعتمادات…") }
+                    Button("إغلاق"){dismiss()}
+                }.padding()
+            }
+        }.task {
+            do {
+                let container=context.container
+                let reader=await Task.detached { ContractPaymentReader(modelContainer:container) }.value
+                let matches=try await reader.load(ledger:ledger,archive:archive,exactName:name)
+                guard let found=matches.first,found.name==name else {
+                    failure="لا توجد تسديدات معتمدة لهذا الاسم.";return
+                }
+                guard !found.ambiguous else {
+                    failure="تكرّر الاسم في الشهر نفسه. راجع القيود قبل إصدار الكشف.";return
+                }
+                person=found
+            } catch { failure=error.localizedDescription }
         }
     }
 }

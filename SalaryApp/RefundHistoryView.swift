@@ -15,7 +15,11 @@ struct RefundHistoryView: View {
         List {
             if let creationMonth {
                 NavigationLink { EmployeeRefundView(month: creationMonth) } label: {
-                    Label(tr("دفعة جديدة", "New batch"), systemImage: "plus.circle")
+                    if RefundDraft.shared.rows.isEmpty {
+                        Label(tr("دفعة جديدة", "New batch"), systemImage: "plus.circle")
+                    } else {
+                        Label(tr("متابعة المسودة", "Resume draft"), systemImage: "square.and.pencil")
+                    }
                 }
             }
             if let error { Text(error).foregroundStyle(.red) }
@@ -239,6 +243,8 @@ struct RefundArchivedDetail: View {
         }) { file in
             if let raf = previewBank {
                 RefundBookPreview(file: file, record: record, rafidain: raf, storage: storage) { record = $0; onSaved($0) }
+            } else if let batch = try? snapshot.plan() {
+                RefundRosterPreview(original: file, batch: batch, date: snapshot.date)
             } else { StatementPreview(file: file) }
         }
         .navigationTitle(tr("تفاصيل الدفعة", "Batch details"))
@@ -329,5 +335,45 @@ private struct RefundBookPreview: View {
         BackupManager.shared.markChanged()
         editing = false
         if let previous { try? FileManager.default.removeItem(at: previous.url.deletingLastPathComponent()) }
+    }
+}
+
+private struct RefundRosterPreview: View {
+    let original: StatementPDF
+    let batch: EmployeeRefund.Batch
+    let date: Date
+    @State private var workplace = false
+    @State private var alternate: StatementPDF?
+    @State private var failure: String?
+
+    var body: some View {
+        let file = workplace ? alternate ?? original : original
+        StatementPreview(file: file, refundWorkplace: $workplace)
+            .id(file.id)
+            .disabled(workplace && alternate == nil)
+            .overlay { if workplace && alternate == nil { ProgressView() } }
+            .task(id: workplace) {
+                guard workplace, alternate == nil else { return }
+                do {
+                    let url = original.url.deletingLastPathComponent().appendingPathComponent("كشف إعادة المبالغ - محل العمل.pdf")
+                    let current = batch, issued = date
+                    try await PDFWork.run {
+                        try PDFReportWriter.write(EmployeeRefundExport.roster(current, on: issued, workplace: true), to: url)
+                    }
+                    try Task.checkCancellation()
+                    alternate = StatementPDF(url: url, excel: {
+                        try await ReportFiles.table(name: "قائمة منتسبي إعادة المبالغ", format: .excel) {
+                            EmployeeRefundExport.roster(current, on: issued, workplace: true)
+                        }
+                    })
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    workplace = false
+                    failure = error.localizedDescription
+                }
+            }
+            .alert(tr("تعذّر عرض محل العمل", "Unable to display workplace"), isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+                Button(tr("حسناً", "OK")) {}
+            } message: { Text(failure ?? "") }
     }
 }

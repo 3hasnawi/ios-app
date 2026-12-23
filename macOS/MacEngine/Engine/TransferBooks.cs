@@ -41,11 +41,15 @@ static partial class MacLetters {
             foreach(var entry in entities){
                 var matches=templates.Where(t=>A.TemplateLetterPdf.MatchesBeneficiary(t,entry) &&
                     (t.TransferLink!.EntryId==entry.Id || t.TransferLink.EntryId==null && transfer.Entries.Count(e=>A.TemplateLetterPdf.MatchesBeneficiary(t,e))==1)).ToArray();
-                if(matches.Length==0 && !linked.Contains(entry.Id))books.Add(new(entry.Title,"entry_only",entry));
+                if(matches.Length==0 && !linked.Contains(entry.Id)){
+                    if(entry.Id.StartsWith("deduction|") && A.TreasuryGuarantee.IsTitle(entry.Title))
+                        books.Add(new(BookTitles["treasury_guarantee"],"treasury_guarantee",entry));
+                    else books.Add(new(entry.Title,"entry_only",entry));
+                }
                 else books.AddRange(matches.Select(t=>new IndividualBook(t.Title,"beneficiary",entry,t)));
             }
         }
-        if(!held)foreach(var id in new[]{"food_company","food_tax","tax_social","cash_salary","treasury_guarantee","treasury_schools"})
+        if(!held)foreach(var id in new[]{"food_company","food_tax","tax_social","cash_salary","treasury_schools"})
             books.Add(new(BookTitles[id],id));
         if(split==null||held&&split.Guarantee>0)books.Add(new(BookTitles["contracts"],"contracts"));
         return books;
@@ -93,7 +97,7 @@ static partial class MacLetters {
         return Generate;
     }
 
-    static string?[] TreasurySources(A.LetterTemplate template,string id,IEnumerable<string> names)
+    static string?[] SchoolSources(A.LetterTemplate template,IEnumerable<string> names)
     {
         var available=names.ToHashSet(StringComparer.Ordinal);
         string? Resolve(int index,params string[] labels){
@@ -103,13 +107,13 @@ static partial class MacLetters {
             var matches=available.Where(n=>keys.Contains(A.PayrollAnalysis.Normalize(n))).Take(2).ToArray();
             return matches.Length==1?matches[0]:null;
         }
-        return id=="treasury_guarantee"?[Resolve(0,"تضمين","التضمين")]:
+        return
             [Resolve(0,"رسم طابع","رسم الطابع","رسم الطابع الضريبي"),Resolve(1,"بناء المدارس","بناء مدارس")];
     }
 
     static BookCoverage MonthlyCoverage(A.BankSummary bank,A.TransferSnapshot live,ContractBatch? batch,
         List<IndividualBook> books,A.BackupSnapshot source,bool hasPayroll,IReadOnlyDictionary<string,A.TemplateLetterPdf.ItemSummary> items,bool staleSplit){
-        var links=books.Where(b=>b.Entry!=null && (b.Template!=null || LinkableBooks.Contains(b.Id))).GroupBy(b=>b.Entry!.Id)
+        var links=books.Where(b=>b.Entry!=null && (b.Template!=null || b.Id=="treasury_guarantee" || LinkableBooks.Contains(b.Id))).GroupBy(b=>b.Entry!.Id)
             .ToDictionary(g=>g.Key,g=>g.Select(b=>b.Template?.Title??BookTitles[b.Id]).ToArray());
         if(batch==null){
             var custom=Store.LetterLibrary(source).Where(t=>t.TransferLink!=null);
@@ -123,8 +127,8 @@ static partial class MacLetters {
             }
         }
         var report=BookCoverage.Calculate(bank,live,batch,hasPayroll,staleSplit,links);
-        foreach(var id in new[]{"treasury_guarantee","treasury_schools"}){
-            var names=TreasurySources(Builtin(source,id),id,items.Where(p=>p.Value.Total>0).Select(p=>p.Key));
+        foreach(var id in new[]{"treasury_schools"}){
+            var names=SchoolSources(Builtin(source,id),items.Where(p=>p.Value.Total>0).Select(p=>p.Key));
             if(names.All(n=>n!=null) && names.Distinct().Count()==names.Length)
                 foreach(var name in names)report.AddTreasuryItem(id,BookTitles[id],name!,items[name!].Total);
         }
@@ -156,7 +160,10 @@ static partial class MacLetters {
             try{
                 byte[] pdf;
                 if(book.Template!=null)pdf=A.TemplateLetterPdf.Custom(book.Template,source,plan.Month,DocumentFonts(),plan);
-                else if(id.StartsWith("treasury_")){
+                else if(id=="treasury_guarantee" && book.Entry!=null){
+                    pdf=TreasuryDocument(source,plan.Month,id,book.Entry.Title,"");
+                }
+                else if(id=="treasury_schools"){
                     var items=report.Rows.Where(r=>r.Key.StartsWith(id+"|") && r.Current>0).Select(r=>r.Title).ToHashSet();
                     if(!reviewedTreasury.TryGetValue(id,out var reviewed) || 
                          !items.SetEquals(reviewed.Items))
@@ -181,12 +188,12 @@ static partial class MacLetters {
             System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(e.Group.ToString()))).ToArray(),tax,[..files]);
     }
 
-    static byte[] TreasuryDocument(A.BackupSnapshot s,string month,string id,string firstName,string secondName,string description,Func<string,string> get){
+    static byte[] TreasuryDocument(A.BackupSnapshot s,string month,string id,string firstName,string secondName){
         var template=Builtin(s,id);
         bool schools=id=="treasury_schools";
-        if(!schools && description.Length==0)throw new InvalidDataException("أدخل سبب التضمين.");
+        string? linkedIban=null;
         if(schools && firstName==secondName)throw new InvalidDataException("اختر بندين مختلفين.");
-        var report=A.StandardReports.ItemList(s,month,firstName);
+
         string Money(long value)=>A.AdaptiveLetterPdf.Eastern(A.AdaptiveLetterPdf.Grouped(value));
         long Total(A.ReportSheet sheet)=>A.TemplateLetterPdf.Whole(sheet.Amounts!.Sum(v=>(decimal)A.TemplateLetterPdf.Whole(v)));
         var summaries=A.TemplateLetterPdf.Summary(s,month);
@@ -194,17 +201,31 @@ static partial class MacLetters {
             if(!summaries.TryGetValue(item,out var summary)||summary.Count!=sheet.Rows.Count||summary.Total!=sheet.Total)
                 throw new InvalidDataException("تفاصيل الرواتب لا تطابق ملخص بند "+item);
         }
-        Verify(firstName,report);
-        long total=Total(report);
+        long total;
         A.LetterTable table;
         if(schools){
+            var report=A.StandardReports.ItemList(s,month,firstName);
+            Verify(firstName,report);
+            total=Total(report);
             var secondReport=A.StandardReports.ItemList(s,month,secondName);Verify(secondName,secondReport);long other=Total(secondReport);var stamp=total;total=A.TemplateLetterPdf.Whole((decimal)total+other);
             table=new([], [new[]{"رسم طابع ضريبي",Money(stamp)},new[]{"بناء المدارس",Money(other)},new[]{"المجموع",Money(total)}],"Times New Roman",22,[2,1],BoldLastRow:true,WidthFraction:.5,AlignRight:true);
         }else{
-            var ordered=report.Rows.Select((r,i)=>(r,amount:report.Amounts![i])).OrderBy(x=>A.PayrollAnalysis.Normalize(x.r[2])).ToList();
-            var rows=ordered.Select((p,i)=>new[]{A.AdaptiveLetterPdf.Eastern((i+1).ToString()),p.r[1],p.r[2],Money(A.TemplateLetterPdf.Whole(p.amount)),"خزينة الأنبار",get("note"+i)}).ToList();
-            rows.Add(["","","المجموع",Money(total),"",""]);
-            table=new(["ت","الرتبة","الاسم الكامل","المبلغ","جهة التنفيذ","رقم وتاريخ الإضبارة"],rows,"Times New Roman",20,[30,70,150,80,110,130],BoldLastRow:true);
+            var treasury=A.BankStatementCalculator.Calculate(s,month).Treasury;
+            if(treasury.Error!=null || treasury.Title!=firstName || treasury.Total<=0)
+                throw new InvalidDataException(treasury.Error??"راجع قيد التضمين للشهر.");
+            var entry=A.TransferPreparation.Prepare(s,month).Entries.SingleOrDefault(e=>e.Id=="deduction|"+firstName);
+            if(entry==null || entry.Group!=A.TransferGroup.Anbar || entry.Amount!=treasury.Total || A.TransferPreparation.Issues(entry).Count>0)
+                throw new InvalidDataException("راجع ربط قيد التضمين وحسابه في فرع الأنبار.");
+            if(entry.Account?.Iban is {Length:>0} iban){
+                linkedIban=A.TransferPreparation.NormalizeAccount(iban);
+                if(string.IsNullOrWhiteSpace(template.Account))template=template with{Account=linkedIban};
+            }
+            if(treasury.Rows.Any(r=>string.IsNullOrWhiteSpace(r.Rank)))throw new InvalidDataException("راجع الرتبة في استقطاعات التضمين.");
+            total=A.TemplateLetterPdf.Whole(treasury.Total);
+            var ordered=treasury.Rows.OrderBy(x=>A.PayrollAnalysis.Normalize(x.Name));
+            var rows=ordered.Select((p,i)=>new[]{(i+1).ToString(System.Globalization.CultureInfo.InvariantCulture),p.Rank,p.Name,A.AdaptiveLetterPdf.Grouped(A.TemplateLetterPdf.Whole(p.Amount!.Value)),"خزينة الأنبار"}).ToList();
+            rows.Add(["","","المجموع",A.AdaptiveLetterPdf.Grouped(total),""]);
+            table=new(["ت","الرتبة","الاسم الكامل","المبلغ","جهة التنفيذ"],rows,"Arial",18,[34,75,190,101,169],BoldLastRow:true,TreasuryNames:true);
         }
         template=template with{TreasuryItems=schools?[firstName,secondName]:[firstName]};
         var payer=A.TransferPreparation.Payer(s).Iban;
@@ -213,9 +234,10 @@ static partial class MacLetters {
         byte[] Render(A.LetterTemplate t){
             t.Validate();A.IndividualLetterBody.Validate(id,t.Body);
             var beneficiary=A.TransferPreparation.NormalizeAccount(t.Account);
+            if(linkedIban!=null && beneficiary!=linkedIban)throw new InvalidDataException("حساب الكتاب لا يطابق حساب جهة التضمين.");
             if(!A.TransferPreparation.ValidIban(payer)||!A.TransferPreparation.ValidIban(beneficiary)||beneficiary==payer)throw new InvalidDataException("راجع آيبان الجهة الدافعة والخزينة.");
             int key=A.LetterDates.BodyKey(month,t.BodyMonth);
-            var values=new Dictionary<string,string>{{"المبلغ",Money(total)},{"المبلغ كتابة",A.ArabicAmountWords.Dinars(total)},{"الشهر",A.AdaptiveLetterPdf.MonthName(key%100)},{"السنة",A.AdaptiveLetterPdf.Eastern((key/100).ToString())},{"حسابنا",payer},{"حساب المستفيد",beneficiary},{"سبب التضمين",description}};
+            var values=new Dictionary<string,string>{{"المبلغ",Money(total)},{"المبلغ كتابة",A.ArabicAmountWords.Dinars(total)},{"الشهر",A.AdaptiveLetterPdf.MonthName(key%100)},{"السنة",A.AdaptiveLetterPdf.Eastern((key/100).ToString())},{"حسابنا",payer},{"حساب المستفيد",beneficiary},{"سبب التضمين","مبالغ الإيراد النهائي للتضمين لمنسوبي قيادتنا المدرجة أسماؤهم أدناه"}};
             var result=A.TemplateLetterPdf.Document(t,A.LetterTemplate.Fill(A.LetterTemplate.FormatNumbers(t.Body),values),DocumentFonts(),table,[payer,beneficiary,total.ToString()]);
             using var document=UglyToad.PdfPig.PdfDocument.Open(result);
             if(document.NumberOfPages!=1)throw new InvalidDataException("لا يتسع كتاب الخزينة في صفحة واحدة. راجع حجم الخط وطول المتن والجدول.");

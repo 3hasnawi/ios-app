@@ -41,7 +41,7 @@ struct ContractDesk:View {
                         FittingScrollPanel(limit:max(0,bounds.size.height-120)) {
                             controls(r)
                         }
-                        ContractGrid(record:r,query:query).id(r.month)
+                        ContractGrid(record:r,query:query,revision:revision).id(gridID)
                     }
                     .frame(width:bounds.size.width,height:bounds.size.height,alignment:.topLeading)
                 }.clipped()
@@ -85,6 +85,7 @@ struct ContractDesk:View {
             }.frame(height:100).background(.quaternary,in:RoundedRectangle(cornerRadius:9))
         }
     }
+    @LocalState private var gridID = UUID()
     private func load() async {
         busy=true;error=nil;rejected=false;history=false;details=false
         let call=ContractCall(revision:revision,month:selected)
@@ -94,6 +95,7 @@ struct ContractDesk:View {
             if let session=reply.session {saved(session,reply.month);return}
             try Task.checkCancellation()
             record=reply.month.isEmpty ? nil:try reply.decode(ContractMonth.self)
+            gridID = UUID()
         } catch {
             if Task.isCancelled {return}
             self.error=error.localizedDescription
@@ -181,9 +183,14 @@ private struct ContractGrid:View {
     private var style=DeskTableStyle()
     let record:ContractMonth
     let query:String
+    let revision:LocalRevision?
+    @LocalState private var target:ContractPaymentTarget?
+    @LocalState private var keys:[String]=[]
     var body:some View {
-        let key=PayrollSnapshot.key(query)
-        let indices=record.rows.indices.filter{key.isEmpty || PayrollSnapshot.key(record.rows[$0].joined(separator:" ")).contains(key)}
+        let key=ContractPaymentTarget.searchKey(query)
+        let indices=record.rows.indices.filter { i in
+            key.isEmpty || (keys.indices.contains(i) ? keys[i] : ContractPaymentTarget.searchKey(record.rows[i].joined(separator:" "))).contains(key)
+        }
         GeometryReader {g in
             let widths=columnWidths(g.size.width)
             ScrollView([.horizontal,.vertical]) {
@@ -201,6 +208,20 @@ private struct ContractGrid:View {
             }.frame(width:g.size.width,height:g.size.height).environment(\.layoutDirection,.rightToLeft)
             .overlay {if indices.isEmpty {Text(query.isEmpty ? "لا توجد أسماء لهذا الشهر":"لا توجد نتائج مطابقة").foregroundStyle(.secondary)}}
         }.background(DeskPalette.card,in:RoundedRectangle(cornerRadius:10)).clipShape(RoundedRectangle(cornerRadius:10))
+        .task {
+            keys=record.rows.map {ContractPaymentTarget.searchKey($0.joined(separator:" "))}
+        }
+        .sheet(item:$target) { selected in
+            ContractDirectPreview(name:selected.name,periods:record.approvals.sorted()) { start,end,split in
+                let request=WindowsReport(kind:split ? "contractShares":"contractPerson",month:record.month,
+                    revision:revision,name:selected.name,compare:String(start),entity:String(end))
+                if let cached=RecentReports.shared.get(request){return cached}
+                let output=try await letterTask { try request.load(mode:"preview") }
+                let doc=try await request.document(output,title:"تسديدات ضمان العقود · "+selected.name)
+                RecentReports.shared.put(doc,request)
+                return doc
+            }
+        }
     }
     // Six columns normally, plus adjustment and final amount after settlement.
     private func columnWidths(_ available:CGFloat)->[CGFloat] {
@@ -217,13 +238,21 @@ private struct ContractGrid:View {
         HStack(spacing:0){
             ForEach(widths.indices,id:\.self){i in
                 let value=values.indices.contains(i) ? values[i]:""
-                Text(style.display(value)).monospacedDigit().textSelection(.enabled)
+                let person = !header && values.indices.contains(2) ? values[2].trimmingCharacters(in:.whitespacesAndNewlines) : ""
+                Text(style.display(value)).monospacedDigit()
                     .lineLimit(header || i==1 || i==2 ? nil:1)
                     .minimumScaleFactor(0.65)
                     .fixedSize(horizontal:false,vertical:true)
                     .padding(.horizontal,4).frame(width:widths[i],alignment:i>=3 ? .trailing:.leading)
-                    .help(value)
-                    .contextMenu{Button("نسخ قيمة الحقل"){NSPasteboard.general.clearContents();NSPasteboard.general.setString(value,forType:.string)}}
+                    .contentShape(Rectangle())
+                    .onTapGesture(count:2){if !person.isEmpty {target = .init(name:person)}}
+                    .help(person.isEmpty ? value : value+" · انقر مرتين لكشف التسديدات")
+                    .contextMenu{
+                        if !person.isEmpty {
+                            Button("كشف تسديدات المنتسب"){target = .init(name:person)}
+                            Divider()
+                        }
+                        Button("نسخ قيمة الحقل"){NSPasteboard.general.clearContents();NSPasteboard.general.setString(value,forType:.string)}}
             }
         }.padding(.vertical,style.rowInset)
     }

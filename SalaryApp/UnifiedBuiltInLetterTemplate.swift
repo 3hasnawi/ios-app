@@ -50,7 +50,9 @@ struct UnifiedBuiltInLetterTemplate: View {
                 form.recipient = "مصرف الرافدين / فرع الأنبار"; form.subject = "تحويل مبلغ"
                 form.body = custom.bodyTemplate ?? TransferLetterBody.template(for: bookID) ?? ""
                 form.footer = isTreasury ? "نسخة منه إلى:\nمديرية خزينة الأنبار للاطلاع وإعلامنا الاستلام ... مع التقدير.\nشعبة المصروفات / شعبة الموازنة / شعبة الرواتب / إجراء اللازم والمتابعة.\nالأرشيف إجراء اللازم." : (custom.footer ?? "")
-                form.firstSigner = fallback.committeeFirst ?? ""; form.secondSigner = fallback.committeeSecond ?? ""; form.thirdSigner = fallback.committeeThird ?? ""
+                form.firstSigner = custom.committeeFirst ?? fallback.committeeFirst ?? ""
+                form.secondSigner = custom.committeeSecond ?? fallback.committeeSecond ?? ""
+                form.thirdSigner = custom.committeeThird ?? fallback.committeeThird ?? ""
                 form.signatureVerticalOffset = isTreasury ? nil : custom.signatureOffset
             }
             if bookID == "food_company" || bookID == "food_tax" { form.foodContractReference = custom.foodContractReference }
@@ -121,8 +123,7 @@ struct UnifiedBuiltInLetterTemplate: View {
                 changes.beneficiaryReference = TransferLetterCustomValues.normalizedAccount(reference)
             }
         }
-        changes.letterTemplate = form
-        store.apply(changes, to: bookID)
+        store.saveTemplate(form, original: initial, changes: changes, for: bookID)
         if bookID == "food_company" || bookID == "food_tax" {
             guard let reference = form.foodContractReference, reference.count <= 200, !reference.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 throw CustomTransferTemplate.invalid(tr("أدخل رقم عقد الإطعام وتاريخه.", "Enter the food contract reference and date."))
@@ -132,7 +133,7 @@ struct UnifiedBuiltInLetterTemplate: View {
         return store
     }
     private func save(_ form: CustomTransferTemplate) throws {
-        stored = try JSONEncoder().encode(editedStore(form))
+        stored = try editedStore(form).encoded(over: stored)
         BackupManager.shared.markChanged()
         snapshot = stored
     }
@@ -169,7 +170,7 @@ struct UnifiedLetterTemplateList: View {
                 NavigationLink(tr("رسم الطابع وبناء المدارس", "Stamp duty and school construction")) {
                     TreasuryLetterView(kind: .schools, monthName: month)
                 }
-                NavigationLink(tr("الكتب المخصصة", "Custom letters")) {
+                NavigationLink(tr("مسودات", "Drafts")) {
                     CustomTransferTemplatesView(monthName: month)
                 }
             }

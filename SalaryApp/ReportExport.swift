@@ -51,7 +51,7 @@ nonisolated struct ReportSheet: Sendable {
     var total: Double { amounts.reduce(0, +) }
     var amountColumn: Int { columns.firstIndex { $0.kind == .amount } ?? 0 }
     /// A4 بالعرض إذا كان مجموع عرض الأعمدة أكبر مما تتسعه الصفحة بالطول.
-    var landscape: Bool { contractStatistics || (!entityDeduction && columns.reduce(0) { $0 + $1.width } > 96) }
+    var landscape: Bool { if refundBankCount > 0 { return false }; return contractStatistics || (!entityDeduction && columns.reduce(0) { $0 + $1.width } > 96) }
 
     /// عرض كل عمود بحسب أطول قيمة فيه (مع حد أدنى وأعلى).
     func fitted() -> ReportSheet {
@@ -498,7 +498,7 @@ nonisolated enum XLSXWriter {
         <mergeCells count="\(merges.count)">\(merges.map { "<mergeCell ref=\"\($0)\"/>" }.joined())</mergeCells>
         <printOptions horizontalCentered="1"/>
         <pageMargins left="\(execution == nil ? 0.4 : 13/25.4)" right="\(execution == nil ? 0.4 : 13/25.4)" top="\(execution == nil ? 0.5 : 12/25.4)" bottom="0.5" header="0.3" footer="0.3"/>
-        <pageSetup paperSize="9" orientation="\(sheet.landscape ? "landscape" : "portrait")" fitToWidth="1" fitToHeight="\(sheet.contractStatistics ? 1 : 0)"/>
+        <pageSetup paperSize="9" orientation="\(sheet.landscape ? "landscape" : "portrait")" fitToWidth="1" fitToHeight="\(sheet.contractStatistics || sheet.refundBankCount > 0 ? 1 : 0)"/>
         </worksheet>
         """
     }

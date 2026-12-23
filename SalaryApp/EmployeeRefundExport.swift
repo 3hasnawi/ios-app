@@ -80,7 +80,7 @@ nonisolated enum EmployeeRefundExport {
         case csv(String), letter(rafidain: Bool), roster
     }
 
-    static func make(_ batch: EmployeeRefund.Batch, date: Date, letters: RefundLetters, only: Output? = nil, issuedAt: Date = Date()) throws -> [URL] {
+    static func make(_ batch: EmployeeRefund.Batch, date: Date, letters: RefundLetters, only: Output? = nil, workplace: Bool = false, issuedAt: Date = Date()) throws -> [URL] {
         let day = TransferRules.bankValueDay(issuedAt)
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("refund-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
@@ -106,7 +106,7 @@ nonisolated enum EmployeeRefundExport {
             }
             if let only, only != .roster { return urls }
             let rosterURL = folder.appendingPathComponent("قائمة منتسبي إعادة المبالغ.pdf")
-            let sheet = roster(batch, on: date)
+            let sheet = roster(batch, on: date, workplace: workplace)
             try PDFReportWriter.write(sheet, to: rosterURL)
             urls.append(rosterURL)
             if only == nil {
@@ -120,33 +120,35 @@ nonisolated enum EmployeeRefundExport {
             throw error
         }
     }
-    static func roster(_ batch: EmployeeRefund.Batch, on date: Date) -> ReportSheet {
+    static func roster(_ batch: EmployeeRefund.Batch, on date: Date, workplace: Bool = false) -> ReportSheet {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.dateFormat = "yyyy/MM/dd"
-        return roster(batch, date: ReportSheet.easternDigits(formatter.string(from: date)))
+        return roster(batch, date: ReportSheet.easternDigits(formatter.string(from: date)), workplace: workplace)
     }
 
-    static func roster(_ batch: EmployeeRefund.Batch, date: String) -> ReportSheet {
+    static func roster(_ batch: EmployeeRefund.Batch, date: String, workplace: Bool = false) -> ReportSheet {
+        let lastColumn = workplace ? "محل العمل" : "المصرف"
         var rows: [[String]] = batch.groups.enumerated().map { index, group in
             [String(index + 1), group.bank.name, group.total.formatted(.number.locale(Locale(identifier: "en_US"))),
              String(group.payments.count), group.bank.bic]
         }
-        rows.append(["ت", "اسم المنتسب", "المبلغ", "آيبان المنتسب", "المصرف"])
+        rows.append(["ت", "اسم المنتسب", "المبلغ", "آيبان المنتسب", lastColumn])
         var amounts = Array(repeating: 0.0, count: rows.count)
         for group in batch.groups {
             let bank = group.isRafidain ? "مصرف الرافدين" : group.bank.name
             for person in group.payments {
-                rows.append([String(rows.count - batch.groups.count), person.name, "", person.iban, bank])
+                let unit = person.workplace.trimmingCharacters(in: .whitespacesAndNewlines)
+                rows.append([String(rows.count - batch.groups.count), person.name, "", person.iban, workplace ? (unit.isEmpty ? "—" : unit) : bank])
                 amounts.append(Double(person.amount))
             }
         }
-        let title = ["كشف إعادة المبالغ", date, batch.source].filter { !$0.isEmpty }.joined(separator: " — ")
+        let title = ["كشف إعادة المبالغ", date, batch.source == batch.payer ? "" : batch.source].filter { !$0.isEmpty }.joined(separator: " — ")
         return ReportSheet(header: batch.payer, title: title,
                            columns: [.init(title: "ت", width: 5, kind: .serial), .init(title: "اسم المنتسب", width: 32, kind: .text),
                                      .init(title: "المبلغ", width: 16, kind: .amount), .init(title: "آيبان المنتسب", width: 35, kind: .text),
-                                     .init(title: "المصرف", width: 30, kind: .text)], rows: rows, amounts: amounts,
+                                     .init(title: lastColumn, width: 30, kind: .text)], rows: rows, amounts: amounts,
                            auditLayout: true, refundBankCount: batch.groups.count)
     }
     static func letter(_ groups: [EmployeeRefund.Group], batch: EmployeeRefund.Batch,

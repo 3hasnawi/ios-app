@@ -25,6 +25,7 @@ nonisolated enum TransferWordDocument {
         var widthFraction: Double = 1
         var alignRight = false
         var compactRows = false
+        var treasuryNames = false
     }
     enum Block: Sendable {
         case paragraph(Paragraph)

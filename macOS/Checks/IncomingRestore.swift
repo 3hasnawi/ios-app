@@ -11,6 +11,11 @@ import Foundation
         let digest=try PayrollStore.digest(b)
         let original=try db.install(a,name:"original",expected:nil).history.current!
         precondition(digest != original.digest)
+        try PayrollStore.verifyForUpload(b,digest:digest)
+        do {
+            try PayrollStore.verifyForUpload(b,digest:original.digest)
+            fatalError("accepted a changed upload")
+        } catch is StoreProblem {}
         let staging=Task.detached{try PayrollStore.Incoming(file:b,name:"test",digest:digest)}
         let existing=try db.resume()
         precondition(existing?.history.current==original)
@@ -42,6 +47,37 @@ import Foundation
         precondition(reopened?.history.current==current)
         let files=try FileManager.default.contentsOfDirectory(atPath:root.path).filter{UUID(uuidString:$0) != nil}
         precondition(files==[current.id.uuidString])
+        try FileManager.default.removeItem(at: root.appendingPathComponent("current.json"))
+        let recovered = try db.resume()
+        precondition(recovered?.history.current == current)
+        let database = root.appendingPathComponent(current.id.uuidString).appendingPathComponent("records.sqlite")
+        try Data("broken test index".utf8).write(to: database)
+        let rebuilt = try db.resume()
+        precondition(rebuilt?.history.current?.digest == digest && rebuilt?.rebuilt == true)
+        let output = root.appendingPathExtension("zip")
+        defer { try? FileManager.default.removeItem(at: output) }
+        try db.export(rebuilt!.history.current!, to: output)
+        try Data("damaged test archive".utf8).write(to: db.archive(current.id))
+        do { try db.export(rebuilt!.history.current!, to: output); fatalError("replaced good ZIP") }
+        catch is StoreProblem {}
+        let retained = try PayrollStore.digest(output)
+        precondition(retained == digest)
+        print("PASS pointer recovery, index rebuild and export protection")
+        if CommandLine.arguments.count > 3 {
+            let bank = URL(fileURLWithPath:CommandLine.arguments[3])
+            try PayrollStore.verifyForUpload(bank,digest:PayrollStore.digest(bank))
+            let snapshot = try PayrollSnapshot.open(bank)
+            let credits = try snapshot.lines(.bank,month:"تشرين الثاني 2026")
+            precondition(credits.count == 1)
+            print("PASS iPhone bank-only ZIP on Mac")
+        }
+        for file in CommandLine.arguments.dropFirst(4) {
+            let invalid = URL(fileURLWithPath:file)
+            do {
+                try PayrollStore.verifyForUpload(invalid,digest:PayrollStore.digest(invalid))
+                fatalError("published corrupt ledger")
+            } catch { print("PASS rejected",invalid.lastPathComponent) }
+        }
         print("PASS staging while open, hash mismatch, lazy queries, stale restore, duplicate, cancellation, single revision and reopen")
     }
 }

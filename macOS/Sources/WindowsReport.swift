@@ -67,7 +67,7 @@ struct ContractReports:View {
         let expected=year==2023 ? 2:12
         let years=Set(periods.map{$0/100}).sorted(by:>)
         let monthly=HStack(spacing:8) {
-            Button("كشف تسديدات منتسب"){paymentPicker=true}
+            Menu("المزيد"){Button("البحث في تسديدات كل السنوات"){paymentPicker=true}}.fixedSize()
             ReportButton(title:"كشف التسوية",request:.init(kind:"contracts",month:month,revision:revision))
                 .disabled(month.isEmpty)
             ReportButton(title:"الكشف الشهري",request:.init(kind:"contractMonth",month:month,revision:revision))

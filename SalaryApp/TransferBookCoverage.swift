@@ -76,7 +76,7 @@ nonisolated struct TransferBookCoverage {
         for entity in deductions {
             update(key(entity), entity.group.title) { $0.expected += entity.group.total }
         }
-        let delta = bank.bankDeductions - deductions.reduce(0) { $0 + $1.group.total }
+        let delta = bank.bankDeductions + bank.treasury.total - deductions.reduce(0) { $0 + $1.group.total }
         if delta != 0 {
             update("bank-difference", tr("فرق استقطاعات المصارف وملف الجهات", "Bank and execution deductions difference")) {
                 $0.expected = delta; $0.notes.append(tr("راجع مصادر الشهر", "Review monthly sources"))
@@ -141,8 +141,8 @@ nonisolated struct TransferBookCoverage {
         for key in ["cash", "company", "foodTax", "income", "social", "contracts"] {
             groupTotals[.anbar, default: 0] += lines[key]?.current ?? 0
         }
-        for id in treasury.keys.sorted() {
-            let book = id == "treasury_guarantee" ? tr("كتاب التضمين", "Guarantee letter") : tr("رسم الطابع وبناء المدارس", "Stamp duty and school construction")
+        for id in treasury.keys.sorted() where id == "treasury_schools" {
+            let book = tr("رسم الطابع وبناء المدارس", "Stamp duty and school construction")
             for (source, amount) in (treasury[id] ?? [:]).sorted(by: { $0.key < $1.key }) {
                 update(id + "|" + source, source) { $0.books = [book]; $0.current = amount }
                 groupTotals[.anbar, default: 0] += amount
@@ -151,7 +151,7 @@ nonisolated struct TransferBookCoverage {
         let required = bank.bankTotal - bank.cardNet // BankStatementSummary excludes the three manual amounts.
         let rows = order.compactMap { lines[$0] }.filter { $0.expected != 0 || $0.current != 0 || $0.deferred != 0 || !$0.notes.isEmpty }
         var warnings: [String] = []
-        if !bank.executionMatched { warnings.append(tr("راجع مطابقة استقطاعات المصارف مع ملف الجهات.", "Review bank deductions against the execution file.")) }
+        if !bank.executionMatched { warnings.append(bank.treasury.error ?? tr("راجع مطابقة استقطاعات المصارف مع ملف الجهات.", "Review bank deductions against the execution file.")) }
         if bank.payrollCount == 0 || bank.missingNet > 0 || bank.unclassifiedCount > 0 { warnings.append(tr("راجع صافي الرواتب وطريقة الدفع.", "Review payroll net and payment methods.")) }
         if figures.contractOverrideStale || (bank.contractCount > 0 && figures.contractTotal == nil) { warnings.append(tr("راجع مبلغ ضمان العقود.", "Review the contract guarantee.")) }
         if stale { warnings.append(tr("تغيّر استيراد الشهر بعد اعتماد الفصل.", "Monthly data changed after the split.")) }

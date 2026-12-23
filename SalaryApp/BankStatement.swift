@@ -50,9 +50,75 @@ nonisolated struct BankStatementSummary: Sendable {
               Int64(exactly: share + figures.contractRetirement) == acceptedAmount else { return nil }
         return Double(acceptedAmount)
     }
-    var executionDifference: Double { bankDeductions - executionDeductions }
-    var executionMatched: Bool { executionCount > 0 && missingExecutionAmount == 0 && abs(executionDifference) < 1 }
-    var bankTotal: Double { netSalary + bankDeductions + breakdown.values.reduce(0, +) + contractContribution }
+    var treasury = TreasuryMatch()
+    var bankExecution: Double { executionDeductions - treasury.total }
+    var executionDifference: Double { bankDeductions - bankExecution }
+    var executionMatched: Bool { treasury.error == nil && executionCount > 0 && missingExecutionAmount == 0 && abs(executionDifference) < 1 }
+    var bankTotal: Double { netSalary + bankDeductions + treasury.total + breakdown.values.reduce(0, +) + contractContribution }
+}
+
+/// The monthly deduction is the source. Payroll verifies each beneficiary independently.
+nonisolated struct TreasuryMatch: Sendable {
+    struct Row: Sendable {
+        let name: String
+        let rank: String
+        let title: String
+        let amount: Double
+    }
+    var rows: [Row] = []
+    var error: String?
+    var total: Double { error == nil ? rows.reduce(0) { $0 + $1.amount } : 0 }
+    static func isTitle(_ normalized: String) -> Bool {
+        normalized == "تضمين" || normalized == "التضمين"
+    }
+
+    struct Builder {
+        private var expected: [String: (amount: Double, bank: Double)] = [:]
+        private var other: [String: Double] = [:]
+        private var paid: [String: Double] = [:]
+        private var rows: [Row] = []
+        private var invalid = false
+        mutating func salary(name: String, bank: Double, columns: [String: String], items: [String: Double],
+                             normalize: (String) -> String) {
+            var column: Double?, item: Double?
+            for (key, raw) in columns where TreasuryMatch.isTitle(normalize(key)) && !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                guard column == nil, let n = ArabicText.number(from: raw) else { invalid = true; return }
+                column = n
+            }
+            for (key, n) in items where TreasuryMatch.isTitle(normalize(key)) {
+                guard item == nil, column == nil || column == n else { invalid = true; return }
+                item = n
+            }
+            guard let amount = column ?? item, amount != 0 else { return }
+            let key = ArabicText.matchKey(name)
+            guard amount > 0, !key.isEmpty, expected[key] == nil else { invalid = true; return }
+            expected[key] = (amount, bank)
+        }
+        mutating func deduction(name: String, rank: String, title: String, amount: Double?, isTreasury: Bool) {
+            guard isTreasury || !expected.isEmpty else { return }
+            let key = ArabicText.matchKey(name)
+            if !isTreasury {
+                if expected[key] != nil, let amount { other[key, default: 0] += amount }
+                return
+            }
+            let value = amount ?? 0
+            if key.isEmpty || value <= 0 || value.rounded() != value || !value.isFinite ||
+                (!rows.isEmpty && rows.first?.title != title) { invalid = true }
+            rows.append(Row(name: name, rank: rank, title: title, amount: value))
+            paid[key, default: 0] += value
+        }
+        func finish() -> TreasuryMatch {
+            guard !rows.isEmpty else { return TreasuryMatch() }
+            guard !invalid, paid.count == expected.count,
+                  expected.allSatisfy({ paid[$0.key] == $0.value.amount }) else {
+                return TreasuryMatch(error: "راجع أسماء ومبالغ التضمين لكل منتسب في الرواتب والاستقطاعات.")
+            }
+            guard expected.allSatisfy({ other[$0.key, default: 0] == $0.value.bank }) else {
+                return TreasuryMatch(error: "يجب أن تطابق استقطاعات المصارف بقية استقطاعات كل منتسب دون التضمين.")
+            }
+            return TreasuryMatch(rows: rows)
+        }
+    }
 }
 
 nonisolated struct ContractGuaranteeRow: Sendable, Hashable {
@@ -97,6 +163,92 @@ nonisolated struct BankManualAmounts: Codable, Equatable, Sendable {
     var singleList = 0.0
 
     var total: Double { accumulatedLeave + employeeRewards + singleList }
+    struct Addition: Codable, Equatable, Sendable, Identifiable {
+        var sourceKey: String { id == BankManualAmounts.legacyID ? "single" : "custom|" + id.uuidString.lowercased().replacingOccurrences(of: "-", with: "") }
+        var label: String { [category ?? "", title].filter { !$0.isEmpty }.joined(separator: " · ") }
+        let id: UUID
+        let title: String
+        let amount: Double
+        var category: String?
+    }
+    var customItems: [Addition]? = nil
+
+    static let legacyID = UUID(uuidString: "4ecf55c9-47bb-4286-a79c-81efcf8db7fa")!
+    var additions: [Addition] {
+        customItems ?? (singleList == 0 ? [] : [Addition(id: Self.legacyID, title: "قائمة مفردة", amount: singleList, category: "")])
+    }
+
+    init(accumulatedLeave: Double = 0, employeeRewards: Double = 0, singleList: Double = 0, customItems: [Addition]? = nil) {
+        self.accumulatedLeave = accumulatedLeave
+        self.employeeRewards = employeeRewards
+        self.singleList = singleList
+        self.customItems = customItems
+    }
+
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        accumulatedLeave = try box.decode(Double.self, forKey: .accumulatedLeave)
+        employeeRewards = try box.decode(Double.self, forKey: .employeeRewards)
+        singleList = try box.decode(Double.self, forKey: .singleList)
+        customItems = try box.decodeIfPresent([Addition].self, forKey: .customItems)
+        try validate()
+    }
+
+    private func validate() throws {
+        let error = CocoaError(.fileReadCorruptFile)
+        guard [accumulatedLeave, employeeRewards, singleList, total].allSatisfy({ (0...9007199254740991).contains($0) && $0.rounded() == $0 }) else { throw error }
+        guard let items = customItems else { return }
+        guard Set(items.map(\.id)).count == items.count, items.reduce(0, { $0 + $1.amount }) == singleList else { throw error }
+        for item in items {
+            let category = item.category ?? ""
+            guard item.id.uuidString != "00000000-0000-0000-0000-000000000000",
+                  !ArabicText.normalize(item.title).isEmpty, item.title.utf16.count <= 80, category.utf16.count <= 40,
+                  [item.title, category].allSatisfy({ $0 == $0.trimmingCharacters(in: .whitespacesAndNewlines) && $0.rangeOfCharacter(from: .controlCharacters) == nil }),
+                  item.amount > 0, item.amount.rounded() == item.amount else { throw error }
+        }
+    }
+
+    func replacing(_ data: Data, month: String) throws -> Data {
+        try validate()
+        let input = data.isEmpty ? Data("{}".utf8) : data
+        let previous = try JSONDecoder().decode([String: Self].self, from: input)
+        guard !month.isEmpty, var root = try JSONSerialization.jsonObject(with: input) as? [String: Any] else { throw CocoaError(.fileReadCorruptFile) }
+        var row = root[month] as? [String: Any] ?? [:]
+        let raw = row["customItems"] as? [[String: Any]] ?? []
+        let originals = Dictionary(uniqueKeysWithValues: zip((previous[month]?.customItems ?? []).map(\.id), raw))
+        row["accumulatedLeave"] = accumulatedLeave
+        row["employeeRewards"] = employeeRewards
+        row["singleList"] = singleList
+        row["customItems"] = additions.isEmpty ? nil : additions.map { item in
+            var result = originals[item.id] ?? [:]
+            result["id"] = item.id.uuidString.lowercased()
+            result["title"] = item.title
+            result["category"] = item.category ?? ""
+            result["amount"] = item.amount
+            return result
+        }
+        root[month] = row
+        return try JSONSerialization.data(withJSONObject: root)
+    }
+
+    // تعديل حقل واحد دون إعادة ترميز بقية الأشهر أو إسقاط حقول نسخة أحدث.
+    static func updating(_ data: Data, month: String, field: WritableKeyPath<Self, Double>, value: Double) throws -> Data {
+        let input = data.isEmpty ? Data("{}".utf8) : data
+        let all = try JSONDecoder().decode([String: Self].self, from: input)
+        guard var root = try JSONSerialization.jsonObject(with: input) as? [String: Any],
+              value.isFinite, value >= 0, value <= 9007199254740991 else { throw CocoaError(.fileReadCorruptFile) }
+        let current = all[month] ?? Self()
+        if let items = current.customItems {
+            guard field != \.singleList, Set(items.map(\.id)).count == items.count,
+                  items.allSatisfy({ !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.amount > 0 && $0.amount.rounded() == $0.amount }),
+                  items.reduce(0, { $0 + $1.amount }) == current.singleList else { throw CocoaError(.fileReadCorruptFile) }
+        }
+        var row = root[month] as? [String: Any] ?? ["accumulatedLeave": 0, "employeeRewards": 0, "singleList": 0]
+        let key = field == \.singleList ? "singleList" : field == \.employeeRewards ? "employeeRewards" : "accumulatedLeave"
+        row[key] = value
+        root[month] = row
+        return try JSONSerialization.data(withJSONObject: root)
+    }
 }
 
 /// القراءة نفسها للكشف وقائمة السجلات التي تحتاج مراجعة.
@@ -184,8 +336,9 @@ actor BankStatementEngine {
     func summary(month: String, includingContractPeople: Bool = false, contractsOnly: Bool = false) throws -> BankStatementSummary {
         var result = BankStatementSummary(month: month)
         var payroll = FetchDescriptor<Employee>(predicate: #Predicate { $0.month == month })
-        payroll.propertiesToFetch = [\.rank, \.netSalary, \.detailsData, \.itemsData]
-        if includingContractPeople { payroll.propertiesToFetch += [\.name, \.workplace] }
+        var treasury = TreasuryMatch.Builder()
+        payroll.propertiesToFetch = [\.name, \.rank, \.netSalary, \.detailsData, \.itemsData]
+        if includingContractPeople { payroll.propertiesToFetch += [\.workplace] }
         var normalizedHeaders: [String: String] = [:]
         func headerKey(_ name: String) -> String {
             if let existing = normalizedHeaders[name] { return existing }
@@ -238,7 +391,9 @@ actor BankStatementEngine {
                 else if payment.contains("كاش") || payment.contains("نقد") { result.cashNet += net }
                 else { result.unclassifiedNet += net; result.unclassifiedCount += 1 }
             } else { result.missingNet += 1 }
-            result.bankDeductions += amount(["مجموع استقطاعات المصارف"]) ?? 0
+            let bank = amount(["مجموع استقطاعات المصارف"]) ?? 0
+            result.bankDeductions += bank
+            treasury.salary(name: employee.name, bank: bank, columns: details, items: items, normalize: headerKey)
             for (sources, label) in [(["صندوق الشهداء", "صندوق شهداء الشرطة"], "صندوق شهداء الشرطة"),
                                      (["الرعاية الصحية", "رعاية صحية"], "الرعاية الصحية"),
                                      (["نشاط رياضي", "النشاط الرياضي"], "النشاط الرياضي"),
@@ -253,14 +408,17 @@ actor BankStatementEngine {
         result.manualContractOverride = try ContractOverrides.read(month: month)
         if contractsOnly { return result }
         var deductions = FetchDescriptor<Deduction>(predicate: #Predicate { $0.month == month })
-        deductions.propertiesToFetch = [\.amount, \.note]
+        deductions.propertiesToFetch = [\.amount, \.note, \.employeeName, \.title, \.rank]
         try modelContext.enumerate(deductions, batchSize: 256) { item in
             try Task.checkCancellation()
             if DeductionStatus.read(item.note, amount: item.amount) != nil { return }
             if let value = item.amount { result.executionDeductions += value }
             else { result.missingExecutionAmount += 1 }
             result.executionCount += 1
+            treasury.deduction(name: item.employeeName, rank: item.rank, title: item.title, amount: item.amount,
+                               isTreasury: TreasuryMatch.isTitle(headerKey(item.title)))
         }
+        result.treasury = treasury.finish()
         return result
     }
 }
@@ -281,26 +439,10 @@ struct BankStatementView: View {
 
     private var month: PayrollMonth? { months.first { $0.name == selectedMonth } ?? months.first }
     private var loadKey: BankStatementCache.Key? { month.map { cache.key(for: $0) } }
-    private var manualAmounts: BankManualAmounts { amounts(for: month?.name ?? "") }
-
-    private func amounts(for name: String) -> BankManualAmounts {
-        guard !name.isEmpty else { return BankManualAmounts() }
-        let saved = (try? JSONDecoder().decode([String: BankManualAmounts].self, from: manualAmountsData)) ?? [:]
-        return saved[name] ?? BankManualAmounts()
-    }
-
-    private func amountBinding(_ field: WritableKeyPath<BankManualAmounts, Double>, month name: String) -> Binding<Double> {
-        Binding(
-            get: { amounts(for: name)[keyPath: field] },
-            set: { value in
-                guard !name.isEmpty, value.isFinite else { return }
-                var saved = (try? JSONDecoder().decode([String: BankManualAmounts].self, from: manualAmountsData)) ?? [:]
-                var entry = saved[name] ?? BankManualAmounts()
-                entry[keyPath: field] = max(0, value)
-                saved[name] = entry
-                if let encoded = try? JSONEncoder().encode(saved) { manualAmountsData = encoded }
-            }
-        )
+    private var storedAmounts: BankManualAmounts? {
+        guard !manualAmountsData.isEmpty else { return .init() }
+        guard let saved = try? JSONDecoder().decode([String: BankManualAmounts].self, from: manualAmountsData) else { return nil }
+        return saved[month?.name ?? ""] ?? .init()
     }
 
     var body: some View {
@@ -310,7 +452,9 @@ struct BankStatementView: View {
                     Section { Text(tr("تعذّر تحديث الكشف: \(loadError)", "Couldn't refresh the statement: \(loadError)"))
                         .foregroundStyle(.secondary) }
                 }
-                if let key = loadKey, let summary = displayedKey == key ? summary : cache.readySummary(for: key) {
+                if storedAmounts == nil {
+                    Text(tr("تعذّر التحقق من مبالغ الشهر. راجع النسخة المحفوظة.", "Invalid monthly amounts. Check the backup.")).foregroundStyle(.red)
+                } else if let manualAmounts = storedAmounts, let key = loadKey, let summary = displayedKey == key ? summary : cache.readySummary(for: key) {
                     Section {
                         VStack(alignment: .leading, spacing: 10) {
                             Text(accountName.isEmpty ? tr("حساب البنك", "Bank account") : accountName)
@@ -348,12 +492,13 @@ struct BankStatementView: View {
                     Section(tr("مبالغ تُضاف للرواتب", "Amounts added to payroll")) {
                         copyAmountRow(tr("الإجازات المتراكمة", "Accumulated leave"), amount: manualAmounts.accumulatedLeave)
                         copyAmountRow(tr("مكافآت منتسبين", "Employee rewards"), amount: manualAmounts.employeeRewards)
-                        copyAmountRow(tr("قائمة مفردة", "Single list"), amount: manualAmounts.singleList)
+                        ForEach(manualAmounts.additions) { item in copyAmountRow(item.label, amount: item.amount) }
                         Text(tr("مبالغ هذا الشهر تُدخل من إعداد الحساب.", "Enter this month's amounts in Account settings."))
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     Section(tr("الاستقطاعات المحتسبة", "Included deductions")) {
                         copyAmountRow(tr("مجموع استقطاعات المصارف", "Bank deductions"), amount: summary.bankDeductions)
+                        if summary.treasury.total > 0 { copyAmountRow("التضمين", amount: summary.treasury.total) }
                         ForEach(["الرعاية الصحية", "صندوق شهداء الشرطة", "النشاط الرياضي", "الضريبة", "الحماية الاجتماعية", "شركة عراق الجوال"], id: \.self) { key in
                             copyAmountRow(key, amount: summary.breakdown[key] ?? 0)
                         }
@@ -401,7 +546,12 @@ struct BankStatementView: View {
                     }
                     Section(tr("مطابقة الاستقطاعات التنفيذية", "Execution deduction reconciliation")) {
                         copyAmountRow(tr("ملف جهات التنفيذ", "Execution file"), amount: summary.executionDeductions)
-                        if summary.executionCount == 0 {
+                        if summary.treasury.total > 0 {
+                            copyAmountRow("جهات التنفيذ دون التضمين", amount: summary.bankExecution)
+                        }
+                        if let error = summary.treasury.error {
+                            Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                        } else if summary.executionCount == 0 {
                             Label(tr("لا توجد قيود تنفيذية للمطابقة في هذا الشهر.", "No execution entries are available for this month."), systemImage: "exclamationmark.triangle")
                                 .foregroundStyle(.orange)
                         } else if summary.missingExecutionAmount > 0 {
@@ -421,8 +571,8 @@ struct BankStatementView: View {
                             Label(tr("المبلغان متطابقان", "Amounts match"), systemImage: "checkmark.circle.fill")
                                 .foregroundStyle(.green)
                         }
-                        Text(tr("يُحتسب مبلغ عمود المصارف مرة واحدة فقط؛ ملف جهات التنفيذ للمطابقة.",
-                                "The payroll bank-deduction amount is counted once; the execution file is used for reconciliation."))
+                        Text(tr("نطابق المصارف مع استقطاعات الجهات دون التضمين المطابق لكل منتسب. نضيف التضمين مرة واحدة إلى المطلوب.",
+                                "Bank deductions exclude individually verified guarantees. The verified amount is added once."))
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     if summary.missingNet > 0 || summary.unreviewedContractNominal > 0 || summary.unclassifiedCount > 0 {
@@ -453,7 +603,7 @@ struct BankStatementView: View {
             .navigationTitle(tr("كشف حساب البنك", "Bank account statement"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if let summary, displayedKey == loadKey, loadError == nil {
+                if let manualAmounts = storedAmounts, let summary, displayedKey == loadKey, loadError == nil {
                     ToolbarItem(placement: .primaryAction) {
                         let manual = manualAmounts, name = accountName, account = iban
                         ReportFileShareMenu(pdf: { try await summary.shareFile(.pdf, manual: manual, name: name, iban: account) },
@@ -480,7 +630,7 @@ struct BankStatementView: View {
                     .buttonBorderShape(.circle)
                 }
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(tr("إعداد الحساب", "Account settings"), systemImage: "slider.horizontal.3") { showSettings = true }
+                    Button(tr("إعدادات الكشف", "Statement settings"), systemImage: "slider.horizontal.3") { showSettings = true }
                 }
             }
             .sheet(isPresented: $showSettings) { bankSettingsSheet }
@@ -488,7 +638,6 @@ struct BankStatementView: View {
                 ContractOverrideEditor(request: request)
             }
             .task(id: loadKey) { await loadSummary(force: false) }
-            .onChange(of: manualAmountsData) { BackupManager.shared.markSettingChanged("bankStatementManualAmounts") }
             .task {
                 if UserDefaults.standard.bool(forKey: "openBankSettings") { showSettings = true }
             }
@@ -537,26 +686,7 @@ struct BankStatementView: View {
     }
 
     private var bankSettingsSheet: some View {
-        NavigationStack {
-            Form {
-                BankStatementAccountFields()
-                if let month {
-                    BankManualAmountFields(
-                        month: month.name,
-                        accumulatedLeave: amountBinding(\.accumulatedLeave, month: month.name),
-                        employeeRewards: amountBinding(\.employeeRewards, month: month.name),
-                        singleList: amountBinding(\.singleList, month: month.name)
-                    )
-                }
-                Section(tr("طريقة الاحتساب", "Calculation")) {
-                    Text(tr("صافي الرواتب (كاش وبطاقة) + المبالغ اليدوية للشهر + الرعاية الصحية + صندوق الشهداء + النشاط الرياضي + الضريبة + الحماية الاجتماعية + شركة عراق الجوال + مجموع استقطاعات المصارف + التقاعد والضمان الاجتماعي (12% من اسمي رتبة عقود فقط + توقيفاتهم التقاعدية). لا يُستخدم مجموع الاستقطاعات. يجب أن يطابق عمود المصارف ملف الاستقطاعات التنفيذية.",
-                            "Cash and card net payroll + this month's manual amounts + health care + martyrs fund + sport + tax + social protection + Iraq Mobile + bank deductions + pension/social security (12% of nominal pay for the عقود rank only, plus their retirement deductions). The overall deduction total is not used. Bank deductions must match the execution file."))
-                }
-            }
-            .navigationTitle(tr("مصادر كشف البنك", "Bank statement sources"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("تم", "Done")) { showSettings = false } } }
-        }
+        BankSettingsEditor(month: month?.name ?? "")
     }
 }
 
@@ -581,66 +711,171 @@ struct BankStatementAccountFields: View {
     }
 }
 
-private struct BankManualAmountFields: View {
+struct BankSettingsDraft {
+    typealias Letters = TransferLetterCustomizationStore
+    static let keys = ["bankStatementAccountName", "bankStatementIBAN", "bankStatementBranch", "bankStatementLocalAccount"]
+    static let manualKey = "bankStatementManualAmounts"
+    struct Row: Identifiable {
+        var id = UUID()
+        var title = "", category = "", amount = ""
+    }
     let month: String
-    @Binding var accumulatedLeave: Double
-    @Binding var employeeRewards: Double
-    @Binding var singleList: Double
+    private let account: [String]
+    private let rawLetters, rawAmounts: Data
+    private var letters: Letters
+    var fields, signatures: [String]
+    var leave, rewards: String
+    var rows: [Row]
 
-    var body: some View {
-        Section {
-            BankManualAmountRow(title: tr("الإجازات المتراكمة", "Accumulated leave"), amount: $accumulatedLeave)
-            BankManualAmountRow(title: tr("مكافآت منتسبين", "Employee rewards"), amount: $employeeRewards)
-            BankManualAmountRow(title: tr("قائمة مفردة", "Single list"), amount: $singleList)
-        } header: {
-            Text(tr("مبالغ يدوية · \(month)", "Manual amounts · \(month)"))
-        } footer: {
-            Text(tr("تُحفظ هذه المبالغ لهذا الشهر فقط وتُضاف إلى إجمالي كشف البنك والنسخة الاحتياطية.",
-                    "These amounts belong to this month only and are included in the bank total and backup."))
+    private static func accountValues(_ defaults: UserDefaults) -> [String] {
+        keys.map { defaults.string(forKey: $0) ?? ($0 == "bankStatementBranch" ? "الأنبار" : "") }
+    }
+
+    init(month: String, defaults: UserDefaults = .standard) throws {
+        self.month = month
+        account = Self.accountValues(defaults)
+        fields = account
+        rawLetters = defaults.data(forKey: Letters.settingsKey) ?? Data()
+        rawAmounts = defaults.data(forKey: Self.manualKey) ?? Data()
+        letters = rawLetters.isEmpty ? Letters() : try JSONDecoder().decode(Letters.self, from: rawLetters)
+        let names = letters.bankCommittee
+        signatures = [names?.first ?? "", names?.second ?? "", names?.third ?? ""]
+        let saved = rawAmounts.isEmpty ? [:] : try JSONDecoder().decode([String: BankManualAmounts].self, from: rawAmounts)
+        let entry = saved[month] ?? .init()
+        leave = String(Int64(entry.accumulatedLeave))
+        rewards = String(Int64(entry.employeeRewards))
+        rows = entry.additions.map { Row(id: $0.id, title: $0.title, category: $0.category ?? "", amount: String(Int64($0.amount))) }
+    }
+
+    func save(to defaults: UserDefaults = .standard) throws -> [String] {
+        func invalid(_ ar: String, _ en: String) -> NSError {
+            NSError(domain: "BankSettings", code: 1, userInfo: [NSLocalizedDescriptionKey: tr(ar, en)])
         }
+        func trim(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+        func money(_ text: String) throws -> Double {
+            let digits = trim(text).map { $0.wholeNumberValue.map(String.init) ?? String($0) }.joined()
+            guard digits.range(of: #"^([0-9]+|[0-9]{1,3}([,٬][0-9]{3})+)$"#, options: .regularExpression) != nil,
+                  let number = Int64(digits.filter(\.isNumber)), number <= 9007199254740991 else {
+                throw invalid("أدخل مبلغاً صحيحاً بالدينار.", "Enter a whole amount in IQD.")
+            }
+            return Double(number)
+        }
+        var changes: [String: Any] = [:]
+        var values = fields.map(trim)
+        if fields[1] != account[1] {
+            values[1] = SalaryAuditRules.iban(values[1])
+            guard SalaryAuditRules.validIban(values[1]) else { throw invalid("راجع آيبان الدافع.", "Check the payer IBAN.") }
+        }
+        if fields[0] != account[0] && values[0].isEmpty { throw invalid("أدخل الجهة الدافعة.", "Enter payer name.") }
+        for index in fields.indices where fields[index] != account[index] { changes[Self.keys[index]] = values[index] }
+        let names = signatures.map { $0.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n") }
+        guard names.allSatisfy({ $0.utf16.count <= 500 && !$0.contains("\0") }) else {
+            throw invalid("الحد الأعلى لكل توقيع ٥٠٠ حرف.", "Each signature allows up to 500 characters.")
+        }
+        var next = letters
+        next.bankCommittee = names.allSatisfy { trim($0).isEmpty } ? nil : .init(first: names[0], second: names[1], third: names[2])
+        if next != letters { changes[Letters.settingsKey] = try next.encoded(over: rawLetters) }
+        if !month.isEmpty {
+            let items = try rows.map { row in
+                BankManualAmounts.Addition(id: row.id, title: trim(row.title), amount: try money(row.amount), category: trim(row.category))
+            }
+            let entry = try BankManualAmounts(accumulatedLeave: money(leave), employeeRewards: money(rewards),
+                                               singleList: items.reduce(0) { $0 + $1.amount }, customItems: items.isEmpty ? nil : items)
+            let original = rawAmounts.isEmpty ? [:] : try JSONDecoder().decode([String: BankManualAmounts].self, from: rawAmounts)
+            if entry != (original[month] ?? .init()) {
+                do { changes[Self.manualKey] = try entry.replacing(rawAmounts, month: month) }
+                catch { throw invalid("راجع عنوان كل بند وتصنيفه ومبلغه الموجب والمجموع.", "Check item titles, categories, positive amounts and total.") }
+            }
+        }
+        guard Self.accountValues(defaults) == account,
+              (defaults.data(forKey: Letters.settingsKey) ?? Data()) == rawLetters,
+              (defaults.data(forKey: Self.manualKey) ?? Data()) == rawAmounts else {
+            throw invalid("تغيّرت الإعدادات. أعد فتح النافذة.", "Settings changed. Reopen the editor.")
+        }
+        for (key, value) in changes { defaults.set(value, forKey: key) }
+        return Array(changes.keys)
     }
 }
 
-private struct BankManualAmountRow: View {
-    let title: String
-    @Binding var amount: Double
-    @State private var input: String
-
-    init(title: String, amount: Binding<Double>) {
-        self.title = title
-        _amount = amount
-        // حالة التحرير منفصلة عن القيمة المحفوظة كي لا يعيد التنسيق ضبط المؤشر مع كل رقم.
-        _input = State(initialValue: amount.wrappedValue == 0 ? "" :
-            amount.wrappedValue.formatted(.number.grouping(.never).precision(.fractionLength(0...2)).locale(Locale(identifier: "en_US_POSIX"))))
-    }
-
+private struct BankSettingsEditor: View {
+    let month: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: BankSettingsDraft?
+    @State private var tab = 0
+    @State private var message = ""
     var body: some View {
-        HStack(spacing: 12) {
-            Text(title)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            TextField(tr("المبلغ", "Amount"), text: $input)
-                .keyboardType(.decimalPad)
-                .multilineTextAlignment(.trailing)
-                .frame(minWidth: 100)
-                .accessibilityLabel(title)
-                .onChange(of: input) {
-                    let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if trimmed.isEmpty { amount = 0 }
-                    else if let value = ArabicText.number(from: trimmed), value.isFinite, value >= 0 {
-                        amount = value
+        NavigationStack {
+            Form {
+                if let binding = Binding($draft) {
+                    if !month.isEmpty {
+                        Picker(tr("الإعدادات", "Settings"), selection: $tab) {
+                            Text(tr("الحساب والتواقيع", "Account & signatures")).tag(0)
+                            Text(tr("مبالغ الشهر", "Monthly amounts")).tag(1)
+                        }.pickerStyle(.segmented)
                     }
+                    if tab == 0 { account(binding) } else { amounts(binding) }
+                } else if !message.isEmpty { Text(message).foregroundStyle(.red) }
+            }
+            .navigationTitle(tr("إعدادات كشف البنك", "Bank settings"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(tr("إلغاء", "Cancel")) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(tr("حفظ", "Save")) {
+                        guard let draft else { return }
+                        do {
+                            for key in try draft.save() { BackupManager.shared.markSettingChanged(key) }
+                            dismiss()
+                        } catch { message = error.localizedDescription }
+                    }.disabled(draft == nil)
                 }
-            if !input.isEmpty {
-                Button {
-                    input = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(tr("مسح \(title)", "Clear \(title)"))
+            }
+            .alert(message, isPresented: Binding(get: { draft != nil && !message.isEmpty }, set: { if !$0 { message = "" } })) {
+                Button(tr("حسناً", "OK")) { message = "" }
+            }
+            .onAppear {
+                guard draft == nil else { return }
+                do { draft = try BankSettingsDraft(month: month) }
+                catch { message = tr("تعذّرت قراءة الإعدادات. لم تتغير البيانات.", "Invalid settings. Data was left unchanged.") }
             }
         }
+    }
+
+    @ViewBuilder private func account(_ draft: Binding<BankSettingsDraft>) -> some View {
+        Section(tr("حساب الدافع لكل الأشهر", "Payer for all months")) {
+            TextField(tr("الجهة الدافعة", "Payer"), text: draft.fields[0])
+            TextField("IBAN", text: draft.fields[1]).textInputAutocapitalization(.characters)
+            TextField(tr("الفرع", "Branch"), text: draft.fields[2])
+            TextField(tr("رقم الحساب المحلي", "Local account"), text: draft.fields[3]).keyboardType(.numberPad)
+        }
+        Section(tr("تواقيع كتب التحويلات", "Transfer signatures")) {
+            ForEach(0..<3, id: \.self) { i in
+                TextField(tr("التوقيع ", "Signature ") + Num.format(i + 1), text: draft.signatures[i], axis: .vertical).lineLimit(2...6)
+            }
+        }
+    }
+
+    @ViewBuilder private func amounts(_ draft: Binding<BankSettingsDraft>) -> some View {
+        Section(month) {
+            LabeledContent(tr("الإجازات المتراكمة", "Accumulated leave")) { TextField("IQD", text: draft.leave).multilineTextAlignment(.trailing) }
+            LabeledContent(tr("مكافآت المنتسبين", "Rewards")) { TextField("IQD", text: draft.rewards).multilineTextAlignment(.trailing) }
+        }.keyboardType(.numberPad)
+        ForEach(draft.rows) { row in
+            Section {
+                TextField(tr("عنوان البند", "Title"), text: row.title)
+                TextField(tr("التصنيف (اختياري)", "Category (optional)"), text: row.category)
+                TextField(tr("المبلغ بالدينار", "Amount in IQD"), text: row.amount).keyboardType(.numberPad)
+                Button(role: .destructive) {
+                    let id = row.wrappedValue.id
+                    draft.wrappedValue.rows.removeAll { $0.id == id }
+                } label: { Label(tr("حذف البند", "Delete item"), systemImage: "trash") }
+            }
+        }
+        Button { draft.wrappedValue.rows.append(.init()) } label: { Label(tr("إضافة مبلغ", "Add amount"), systemImage: "plus.circle") }
+                Section(tr("طريقة الاحتساب", "Calculation")) {
+                    Text(tr("صافي الرواتب (كاش وبطاقة) + المبالغ اليدوية للشهر + الرعاية الصحية + صندوق الشهداء + النشاط الرياضي + الضريبة + الحماية الاجتماعية + شركة عراق الجوال + مجموع استقطاعات المصارف + التضمين المطابق + التقاعد والضمان الاجتماعي (12% من اسمي رتبة عقود فقط + توقيفاتهم التقاعدية). لا يُستخدم مجموع الاستقطاعات. يجب أن يطابق عمود المصارف بقية استقطاعات الجهات دون التضمين المطابق.",
+                            "Cash and card net payroll + this month's manual amounts + health care + martyrs fund + sport + tax + social protection + Iraq Mobile + bank deductions + verified guarantees + pension/social security (12% of nominal pay for the عقود rank only, plus their retirement deductions). The overall deduction total is not used. Bank deductions must match execution entries excluding verified guarantees."))
+                }
     }
 }
 
@@ -661,8 +896,9 @@ extension BankStatementSummary {
             add(pay, "مجموع الصافي", netSalary)
             add(additions, "الإجازات المتراكمة", manual.accumulatedLeave)
             add(additions, "مكافآت منتسبين", manual.employeeRewards)
-            add(additions, "قائمة مفردة", manual.singleList)
+            for item in manual.additions { add(item.category.flatMap { $0.isEmpty ? nil : $0 } ?? additions, item.title, item.amount) }
             add(deductions, "مجموع استقطاعات المصارف", bankDeductions)
+            if treasury.total > 0 { add(deductions, "التضمين", treasury.total) }
             for key in ["الرعاية الصحية", "صندوق شهداء الشرطة", "النشاط الرياضي", "الضريبة", "الحماية الاجتماعية", "شركة عراق الجوال"] {
                 add(deductions, key, breakdown[key] ?? 0)
             }
@@ -675,6 +911,7 @@ extension BankStatementSummary {
             }
             add(contracts, "مبلغ العقود النهائي المستخدم", contractContribution)
             add(execution, "ملف جهات التنفيذ", executionDeductions)
+            if treasury.total > 0 { add(execution, "جهات التنفيذ دون التضمين", bankExecution) }
             add(execution, "فرق مطابقة التنفيذ", executionDifference)
             add("الإجمالي", executionMatched && !contractOverrideStale ? "المبلغ المطلوب" : "مبلغ أولي", bankTotal + manual.total)
             var notes: [String] = []

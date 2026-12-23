@@ -97,7 +97,7 @@ public sealed partial class Store
 {
     // Approval snapshots contain names and final individual amounts, but no employee IDs.
     // Only search is fuzzy. Do not merge distinct names or sum duplicate monthly entries.
-    public List<ContractPaymentPerson> ContractPeople(A.BackupSnapshot snapshot)
+    public List<ContractPaymentPerson> ContractPeople(A.BackupSnapshot snapshot,string? exactName=null)
     {
         var ledger=ContractSettlement.Read(snapshot.SettingsPlists.GetValueOrDefault(ContractSettlement.Key));
         var history=ContractArchive.Read(snapshot.SettingsPlists.GetValueOrDefault(ContractArchive.Key));
@@ -112,12 +112,13 @@ public sealed partial class Store
                 throw new InvalidDataException("راجع أشهر اعتماد العقود المكررة أو غير الصالحة.");
             foreach(var row in item.ApprovedRows){
                 string name=row.Name.Trim();
-                if(name.Length==0)continue;
+                if(name.Length==0 || (exactName!=null && name!=exactName))continue;
                 if(!paid.TryGetValue(name,out var payments))paid[name]=payments=new();
                 if(!payments.TryAdd(key,row.Amount))ambiguous.Add(name);
                 ranks[name]=row.Rank;
             }
         }
+        if(paid.Count==0)return [];
         var jobs=new Dictionary<string,SortedDictionary<int,string>>();
         void Salary(string name,int key,string place){
             name=name.Trim();
@@ -134,6 +135,11 @@ public sealed partial class Store
         using var db=Open();
         using var cmd=db.CreateCommand();
         cmd.CommandText="SELECT p.person,m.key,p.info FROM people p JOIN months m ON m.name=p.month WHERE p.kind='راتب' AND p.info LIKE '%ع%ق%و%د%'";
+        if(exactName!=null){
+            // Keep the same Trim + ordinal comparison in Salary, including padded source names.
+            cmd.CommandText+=" AND instr(p.person,$person)>0";
+            cmd.Parameters.AddWithValue("$person",exactName);
+        }
         using var reader=cmd.ExecuteReader();
         while(reader.Read()){
             int key=reader.GetInt32(1);

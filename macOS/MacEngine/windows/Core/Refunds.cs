@@ -118,19 +118,22 @@ public sealed record RefundBatch(string Id,string Source,DateOnly Date,string Pa
         }
         return Encoding.UTF8.GetBytes(string.Join("\r\n",lines));
     }
-    public A.ReportSheet ListSheet(string header,IReadOnlyList<RefundBank> banks){
+    public A.ReportSheet ListSheet(string header,IReadOnlyList<RefundBank> banks,bool showWorkplace=false){
         A.ReportColumn[] columns=[new("ت",5,A.ReportColumnKind.Serial),new("اسم المنتسب",32,A.ReportColumnKind.Text),
-            new("المبلغ",16,A.ReportColumnKind.Amount),new("آيبان المنتسب",35,A.ReportColumnKind.Text),new("المصرف",30,A.ReportColumnKind.Text)];
+            new("المبلغ",16,A.ReportColumnKind.Amount),new("آيبان المنتسب",35,A.ReportColumnKind.Text),new(showWorkplace?"محل العمل":"المصرف",30,A.ReportColumnKind.Text)];
         // Summary amounts are display values. Only individual payments feed the total.
         var rows=banks.Select(b=>new[]{"",b.Name,A.ReportSheet.Money(b.Total),b.People.Count.ToString(),b.Bic}).ToList();
         rows.Add(columns.Select(c=>c.Title).ToArray());
         var amounts=Enumerable.Repeat(0m,rows.Count).ToList();
         foreach(var bank in banks)foreach(var p in bank.People){
-            rows.Add(["",p.Name,"",p.Iban,bank.Name]);
+            var last=showWorkplace?(string.IsNullOrWhiteSpace(p.Workplace)?"—":p.Workplace):bank.Name;
+            rows.Add(["",p.Name,"",p.Iban,last]);
             amounts.Add(p.Amount);
         }
-        return new(header,"كشف إعادة المبالغ",columns,rows,amounts){
-            StatementDate=Date.ToString("yyyy/MM/dd",CultureInfo.InvariantCulture),BoldDetailRows=true,
+        var title="كشف إعادة المبالغ";
+        if(!string.IsNullOrWhiteSpace(Source) && Source.Trim()!=header.Trim())title+=" — "+Source.Trim();
+        return new(header,title,columns,rows,amounts,ForcePortrait:true){
+            StatementDate=Date.ToString("yyyy/MM/dd",CultureInfo.InvariantCulture),BoldDetailRows=true,IsRefundRoster=true,
             SummaryCount=banks.Count,SummaryTitles=["ت","ملخص المصارف","المبلغ","عدد المنتسبين","SWIFT"]};
     }
     public const string RefundBody="نرجو تحويل مبلغ قدره ({{المبلغ}}) ({{كتابة}}) لا غيرها من حسابنا المرقم ({{الحساب}}) المفتوح لديكم {{الوجهة}}، والذي يمثل إعادة مبالغ{{المصدر}} لمنتسبي قيادة شرطة محافظة الأنبار والبالغ عددهم ({{العدد}})، وتزويدنا بالإشعار اللازم بذلك.";
@@ -230,7 +233,22 @@ public sealed partial class Store
         return Rewrite(revision,null,null,refunds:new Dictionary<string,byte[]?>{
             [batch.ArchiveId]=JsonSerializer.SerializeToUtf8Bytes(updated.Original,IosJson)});
     }
-    public string SaveRefund(RefundBatch batch,string? revision,bool remove=false,bool asDraft=false){
+    public string SaveRefund(RefundBatch batch,string? revision,bool remove=false,bool asDraft=false)
+        =>SaveRefund(batch,revision,out _,remove,asDraft);
+    public string SaveRefund(RefundBatch batch,string? revision,out string savedKey,bool remove=false,bool asDraft=false){
+        if(!remove && !asDraft && (batch.ArchiveId is null or "draft")){
+            var used=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            using var zip=System.IO.Compression.ZipFile.OpenRead(Archive);
+            Records(zip,"refunds.jsonl",line=>{
+                var keyInFile=line.GetProperty("id").GetString()!;
+                if(keyInFile=="draft")return;
+                used.Add(keyInFile);
+                using var stored=JsonDocument.Parse(line.GetProperty("contents").GetBytesFromBase64());
+                used.Add(stored.RootElement.GetProperty("batchID").GetGuid().ToString());
+            });
+            while(used.Contains(batch.Id))batch=batch with{Id=Guid.NewGuid().ToString().ToUpperInvariant()};
+        }
+        savedKey=batch.ArchiveId is null or "draft" ? batch.Id : batch.ArchiveId;
         if(asDraft && batch.ArchiveId!="draft")throw new InvalidDataException("اختر مسودة إعادة المبالغ.");
         var key=batch.ArchiveId??batch.Id;
         if(remove)return Rewrite(revision,null,null,refunds:new Dictionary<string,byte[]?>{{key,null}});

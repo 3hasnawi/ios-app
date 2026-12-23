@@ -166,7 +166,9 @@ public sealed partial class Store
     {
         var before=A.BankReconciliation.ReadFromBackup(snapshot);
         A.BankReconciliation.CheckLocked(before,periods);
-        foreach(var p in periods)A.BankReconciliation.Calculate(p);
+        var ids=periods.Select(p=>p.Id).ToHashSet();
+        if(before.Any(p=>!ids.Contains(p.Id)))throw new InvalidDataException("دفتر المطابقة غير مكتمل. أعد فتح الفترة.");
+        // LedgerPlist validates all periods and rejects duplicate IDs before writing.
         var ledger=A.MobileTaxLedger.Read(snapshot.SettingsPlists.GetValueOrDefault(A.BankReconciliation.SettingsKey));
         foreach(var period in periods.Where(p=>p.IsConfirmed && !before.Any(old=>old.Id==p.Id && old.IsConfirmed))){
             int key=A.MonthNames.SortKey(period.Month);
@@ -177,7 +179,10 @@ public sealed partial class Store
             ledger.Add(key,row);
         }
         var changes=new Dictionary<string,byte[]>{{A.BankReconciliation.SettingsKey,A.BankReconciliation.LedgerPlist(periods,ledger.Values)}};
-        Rewrite(Path.GetDirectoryName(snapshot.SourcePath),null,changes);
+        if(bookWorkspace)
+            SaveUnindexedSettings(snapshot,changes,manifest=>manifest["taxDepositMonths"]=ledger.Count);
+        else
+            Rewrite(Path.GetDirectoryName(snapshot.SourcePath),null,changes);
     }
     public void ImportMobileTax(string? revision,IReadOnlyList<A.MobileTaxMonth> rows)
     {
@@ -340,7 +345,8 @@ public sealed partial class Store
                     updates.Add("accounts.jsonl",lines.ToArray());
                     manifest["accounts"]=accounts.Count;
                     if(accounts.Count==0)BackupReader.RequireContents(JsonSerializer.SerializeToElement(manifest),
-                        (int)manifest["version"]! >= 15 && archive.GetEntry(BackupReader.TrustFile)!=null);
+                        (int)manifest["version"]! >= 15 && archive.GetEntry(BackupReader.TrustFile)!=null,
+                        changes.GetValueOrDefault(A.BankReconciliation.SettingsKey) ?? source.SettingsPlists.GetValueOrDefault(A.BankReconciliation.SettingsKey));
                 }
                 changeManifest?.Invoke(manifest);
                 if(source.SettingsPlists.ContainsKey(ContractSettlement.Key) || changes.ContainsKey(ContractSettlement.Key))manifest["contentVersion"]=14;
@@ -365,6 +371,13 @@ public sealed partial class Store
             using(var input=expected==null?null:File.OpenRead(Path.Combine(expected,BackupName)))
             using(var source=input==null?null:new ZipArchive(input,ZipArchiveMode.Read,true))
             using(var target=ZipFile.Open(output,ZipArchiveMode.Create)){
+                // Also verify the source when replacing the payroll or removing a period.
+                if(input!=null){
+                    input.Position=0;
+                    if(Convert.ToHexString(SHA256.HashData(input))!=File.ReadAllText(Path.Combine(expected!,"archive.sha256")))
+                        throw new InvalidDataException("تغيّرت بيانات النسخة أثناء الحفظ.");
+                    input.Position=0;
+                }
                 var manifest=ReadJson<JsonObject>(source,"manifest.json")??new JsonObject{["version"]=12,["contentVersion"]=5,["staff"]=0,["accounts"]=0,["books"]=0};
                 int version=(int)manifest["version"]!;
                 var settings=ReadLedgerSettings(source,version);
@@ -383,10 +396,6 @@ public sealed partial class Store
                 bool copyPayroll=removePeriod==null&&source!=null&&version>=12&&!(payroll?.Employees.Count>0);
                 bool copyDeductions=removePeriod==null&&source!=null && !(payroll?.Deductions.Count>0) && rename==null && editDeduction==null;
                 if(copyPayroll){
-                    // نعيد استخدام فهرس المراجعة نفسها بعد توثيق الملف المفتوح الذي ننسخ منه.
-                    input!.Position=0;
-                    if(Convert.ToHexString(SHA256.HashData(input))!=File.ReadAllText(Path.Combine(expected!,"archive.sha256")))
-                        throw new InvalidDataException("تغيّرت بيانات النسخة أثناء الحفظ.");
                     retainedIndex=new(copyDeductions,staff==null,changes?.ContainsKey(A.SalaryTrust.SettingsKey)!=true,changes?.ContainsKey(A.LeaveRegister.Key)!=true);
                 }
                 int schemaBytes=0;

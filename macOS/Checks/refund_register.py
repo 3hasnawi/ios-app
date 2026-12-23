@@ -65,13 +65,18 @@ assert [(r['count'],r['total']) for r in batch['banks']]==[(2,'45,000'),(1,'4,00
 assert any(a['op']=='refundRemove' and a['mode']=='delete' for a in opened['actions'])
 report,output=detail('refundList')
 assert output['.pdf'].startswith(b'%PDF')
-def inspect_sheet(blob):
+def inspect_sheet(blob, workplace=False):
  with zipfile.ZipFile(io.BytesIO(blob)) as book:
     style=book.read('xl/styles.xml')
     assert all(color in style for color in (b'FF4A6259',b'FFE4EEE9',b'FF193C32',b'FFDFEAE4'))
     assert b'FF1F4E79' not in style
     doc=ET.fromstring(book.read('xl/worksheets/sheet1.xml'))
     rows=[[''.join(c.itertext()) for c in r] for r in doc.findall('.//{*}row')]
+    setup=doc.find('.//{*}pageSetup')
+    assert setup.get('orientation')=='portrait' and setup.get('fitToHeight')=='1'
+    assert 'دفعة تجريبية 2' in rows[1][0]
+    assert rows[5][-1]==('محل العمل' if workplace else 'المصرف')
+    if workplace:assert all(row[-1]=='قسم' for row in rows[6:9])
     assert 'كشف إعادة المبالغ' in rows[1][0] and '2026/02/03' in rows[1][0]
     assert rows[2][1]=='ملخص المصارف' and [r[2] for r in rows[3:5]]==['45,000','4,000'],rows
     assert doc.findall('.//{*}row')[5].get('r')=='7'
@@ -79,6 +84,9 @@ def inspect_sheet(blob):
     assert rows[5][1]=='اسم المنتسب' and [r[0] for r in rows[6:9]]==['1','2','3']
     assert sum(int(r[2]) for r in rows[6:9])==49000 and rows[9][2].endswith('49000')
 inspect_sheet(output['.xlsx'])
+_,alternate=detail('refundList',workplace='1')
+inspect_sheet(alternate['.xlsx'],True)
+assert alternate['.pdf'].startswith(b'%PDF')
 _,archive=detail('refundBundle')
 with zipfile.ZipFile(io.BytesIO(archive['.zip'])) as z:
  assert len(z.namelist())==6,z.namelist()

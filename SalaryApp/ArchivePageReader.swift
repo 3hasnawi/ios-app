@@ -64,7 +64,7 @@ nonisolated private struct ArchiveVision {
             return try read(crop,variants:false)
         }
         let scan=ArchiveScan(image)
-        let first=try autoreleasepool {try read(image,variants:scan?.weak==true)}
+        let first=try autoreleasepool {try read(image,variants:scan?.weak==true, references:page.string?.contains(where: { $0.isNumber }) != true)}
         guard let scan,scan.weak || (first.text.isEmpty && scan.ink>0.0001) else{return first}
         try Task.checkCancellation()
         guard let enhanced=scan.enhanced(image),let retry=try? read(enhanced,variants:true) else{return first}
@@ -79,7 +79,71 @@ nonisolated private struct ArchiveVision {
         return ArchivePageText(text:first.text,alternatives:alternatives.joined(separator:"\n"))
     }
 
-    private func read(_ image:CGImage,variants:Bool)throws->ArchivePageText {
+    // Like Adasa on Mac: isolate only a header reference, never alter primary OCR.
+    private func referenceNumbers(_ image: CGImage, _ observations: [VNRecognizedTextObservation]) throws -> [String] {
+        let width = CGFloat(image.width), height = CGFloat(image.height)
+        var anchors = [CGRect](), occupied = [CGRect]()
+        for observation in observations where observation.boundingBox.midY > 0.48 {
+            guard let candidate = observation.topCandidates(1).first else { continue }
+            let text = candidate.string
+            for part in text.split(whereSeparator: { $0.isWhitespace }) {
+                let key = ArchivePageIndex.fold(String(part))
+                let anchor = ["العدد","الرقم","عدد","رقم"].contains(key)
+                guard anchor || key.contains(where: { $0.isNumber }) else { continue }
+                let box = (try? candidate.boundingBox(for: part.startIndex..<part.endIndex))?.boundingBox ?? observation.boundingBox
+                let rect = box.applying(CGAffineTransform(scaleX: width, y: height))
+                if anchor && rect.midY > height * 0.52 { anchors.append(rect.integral) }
+                else { occupied.append(rect) }
+            }
+        }
+        var guesses = [String]()
+        let canvas = CGRect(x: 0, y: 0, width: width, height: height)
+        for anchor in anchors.prefix(2) {
+            try Task.checkCancellation()
+            let h = max(height * 0.014, anchor.height), span = min(h * 14, width * 0.52)
+            let field = CGRect(x: anchor.minX - span, y: anchor.midY - h * 1.04,
+                               width: span, height: h * 2.08).integral.intersection(canvas)
+            guard field.width > h * 2, !occupied.contains(where: { field.contains(CGPoint(x: $0.midX, y: $0.midY)) }) else { continue }
+            let crop = CGRect(x: field.minX, y: height - field.maxY, width: field.width, height: field.height)
+            guard let fragment = image.cropping(to: crop), let prepared = ReferenceInk.blueLayer(fragment) ?? Self.darkInk(fragment) else { continue }
+            for languages in Self.languages.count > 1 ? [Self.languages, ["en-US"]] : [Self.languages] {
+                try Task.checkCancellation()
+                let request = VNRecognizeTextRequest()
+                request.recognitionLevel = .accurate
+                request.recognitionLanguages = languages
+                request.usesLanguageCorrection = false
+                request.minimumTextHeight = 0.06
+                try VNImageRequestHandler(cgImage: prepared, options: [:]).perform([request])
+                let numbers = (request.results ?? []).compactMap { observation -> String? in
+                    guard let first = observation.topCandidates(1).first, first.confidence >= 0.25 else { return nil }
+                    let value = ArabicText.latinDigits(first.string).trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard (2...12).contains(value.count), value.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
+                    return value
+                }
+                if numbers.count == 1 {
+                    guesses.append(numbers[0])
+                    break
+                }
+            }
+        }
+        return guesses
+    }
+
+    static func darkInk(_ image:CGImage)->CGImage?{
+        let scale=min(3.0,1700/CGFloat(image.width))
+        let w=Int(CGFloat(image.width)*scale),h=Int(CGFloat(image.height)*scale)
+        guard w>0,h>0,let ctx=CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:4*w,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.noneSkipLast.rawValue),let data=ctx.data?.assumingMemoryBound(to:UInt8.self) else{return nil}
+        ctx.interpolationQuality = .high
+        ctx.draw(image,in:CGRect(x:0,y:0,width:w,height:h))
+        for j in stride(from:0,to:4*w*h,by:4){
+            let tone=Int(min(data[j],data[j+1],data[j+2]))
+            let v=UInt8(clamping:min((tone-95)*2,255-(Int(data[j+2])-Int(data[j])-10)*9))
+            data[j]=v;data[j+1]=v;data[j+2]=v
+        }
+        return ctx.makeImage()
+    }
+
+    private func read(_ image:CGImage,variants:Bool, references:Bool = false)throws->ArchivePageText {
         let request=VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.recognitionLanguages=Self.languages
@@ -104,6 +168,14 @@ nonisolated private struct ArchiveVision {
                 guard edits.count==1,let pair=edits.first,
                       [pair.0,pair.1].allSatisfy({$0.isLetter && $0.unicodeScalars.allSatisfy{(0x0600...0x06ff).contains($0.value)}}) else{continue}
                 alternatives.append(b)
+            }
+        }
+        if references {
+            // A failed optional pass must not discard usable Vision results.
+            let guesses = (try? referenceNumbers(image, observations)) ?? []
+            try Task.checkCancellation()
+            for number in guesses where !lines.contains(where: { ArchivePageIndex.fold($0).contains(number) }) {
+                alternatives.append(ArchivePageIndex.possiblePrefix + number)
             }
         }
         return ArchivePageText(text:lines.joined(separator:"\n"),alternatives:alternatives.joined(separator:"\n"))
@@ -266,7 +338,7 @@ nonisolated enum ArchivePageReader {
 
     static func prepare(_ book: OfficialBook, index: ArchivePageIndex, directory: URL = OfficialBookFiles.root, progress: (Int,Int) async -> Void) async throws -> String {
         let bytes = try Data(contentsOf:OfficialBookFiles.file(book.id,in:directory),options:.mappedIfSafe)
-        let digest = "v5-vision:" + SHA256.hash(data:bytes).map { String(format:"%02x",$0) }.joined()
+        let digest = "v6-vision:" + SHA256.hash(data:bytes).map { String(format:"%02x",$0) }.joined()
         if try index.contains(book.id,digest:digest) { return digest }
         guard let document = PDFDocument(data:bytes), document.pageCount==book.pages else { throw OfficialBookError.damagedPDF }
         let engine = ArchiveVision()

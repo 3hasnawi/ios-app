@@ -4,6 +4,8 @@ struct LetterDraft:Codable,Identifiable,Equatable,Sendable {
     struct Link:Codable,Equatable,Sendable {let entity,branch:String;let entryId:String?}
     var id:UUID
     var title,header,number,recipient,subject,body,firstSigner,secondSigner,thirdSigner,footer,source,sourceName,account:String
+    // Transient editor intent. It never becomes part of the saved template.
+    var useBankCommittee:Bool?=nil
     var treasuryItems:[String]?
     var bodyAlignment,bodyKashida,bodySpacing:String?
     var bodyBold:Bool?
@@ -77,6 +79,7 @@ struct LetterLibrary:Decodable,Sendable {
 struct LetterSelection:Identifiable,Sendable {
     let id=UUID()
     let draft:LetterDraft
+    var isNewDraft=false
     var kind="custom"
     var accountEnabled=true
     var refundCommittee:[String]?=nil
@@ -102,16 +105,27 @@ final class LetterSession:Sendable {
         self.store=store
         copy=try ScratchSpace(.ledger, revision: revision?.id)
     }
-    // Cached cards do not need a backup clone. Stage only the first operation
+    // Unlinked cards stage on first use. Linked cards also stage on a cache hit
     // under the session lock, including after returning from a different page.
     private func stage(_ root:URL)throws {
         let url=root.appendingPathComponent("base.zip")
         if FileManager.default.fileExists(atPath:root.appendingPathComponent("scratch/current").path) {return}
-        if FileManager.default.fileExists(atPath:url.path) {try FileManager.default.removeItem(at:url)}
+        if FileManager.default.fileExists(atPath:url.path) {return}
         try? FileManager.default.removeItem(at:url.appendingPathExtension("hashes"))
-        if let revision {try store.bookCopy(revision,to:url)}
-        else if let demo=Bundle.main.url(forResource:"valid",withExtension:"zip"){try FileManager.default.copyItem(at:demo,to:url)}
+        let pending=root.appendingPathComponent("staging.zip")
+        defer { try? FileManager.default.removeItem(at:pending) }
+        if let revision {try store.bookCopy(revision,to:pending)}
+        else if let demo=Bundle.main.url(forResource:"valid",withExtension:"zip"){try FileManager.default.copyItem(at:demo,to:pending)}
         else {throw StoreProblem.damaged}
+        try FileManager.default.moveItem(at:pending,to:url)
+        try? FileManager.default.moveItem(at:pending.appendingPathExtension("hashes"),to:url.appendingPathExtension("hashes"))
+    }
+    // A cached list normally has no snapshot. Keep the original beneficiary
+    // settings available even after another editor replaces the live archive.
+    func stageLinkedLibrary() throws {
+        lock.lock()
+        defer { lock.unlock() }
+        try stage(copy.root)
     }
     private func call(_ action:String,kind:String="custom",draft:LetterDraft?=nil)throws->Data {
         lock.lock()
@@ -122,7 +136,9 @@ final class LetterSession:Sendable {
         if action=="preview",let draft=request.template,
            kind != "custom" || (draft.transferLink==nil && ["manual","none"].contains(draft.source)){
             request.operation="letterLayout"
-        }else{try stage(root)}
+        }else{
+            try stage(root)
+        }
         try JSONEncoder().encode(request).write(to:root.appendingPathComponent("request.json"),options:.atomic)
         let result=root.appendingPathComponent("result.json")
         if FileManager.default.fileExists(atPath:result.path){try FileManager.default.removeItem(at:result)}
@@ -149,15 +165,37 @@ final class LetterSession:Sendable {
         }
         return try call("preview",kind:kind,draft:draft)
     }
-    func commit(_ draft:LetterDraft,kind:String,delete:Bool=false)throws->LocalSession {
+    private struct ProfileReply:Decodable,Equatable {
+        struct Profile:Decodable,Equatable { let attachments,copies:String }
+        let profile:Profile?
+    }
+    private func profile(_ draft:LetterDraft)throws->ProfileReply {
+        try JSONDecoder().decode(ProfileReply.self,from:call("draftProfile",draft:draft))
+    }
+    func commit(_ draft:LetterDraft,kind:String,delete:Bool=false,original:LetterDraft?=nil)throws->LocalSession {
         guard let revision else {throw StoreProblem("افتح نسخة محفوظة أولاً. بيانات التجربة للمعاينة.")}
         if kind=="refund" {
             guard !delete,let next=try refundCall(draft,save:true).session else{throw StoreProblem.damaged}
             return next
         }
         // Isolate writes from cancelled previews and from retries after a failed install.
-        let transaction=try LetterSession(month:month,revision:revision,store:store)
-        return try store.editBook(transaction.copy.url,name:"قوالب الكتب · "+month,revision:revision,page:.custom){
+        guard let current = try store.history().current else { throw StoreProblem.busy }
+        let transaction=try LetterSession(month:month,revision:current,store:store)
+        if current != revision {
+            guard kind == "custom" else {throw StoreProblem.busy}
+            let latest = try transaction.list().custom.first { $0.id == draft.id }
+            guard latest == original, original == nil || original?.id == draft.id else {
+                throw StoreProblem(latest == nil ? "حُذفت المسودة من مكان آخر. يمكنك نسخ نصك قبل الإغلاق." :
+                    "تغيّرت المسودة من مكان آخر. انسخ تعديلاتك وراجع النسخة الأحدث.")
+            }
+            // Compare the shared profile at the destination key, including a newly chosen account.
+            if !delete, draft.transferLink != nil {
+                guard try profile(draft) == transaction.profile(draft) else {
+                    throw StoreProblem("تغيّرت إعدادات المستفيد. انسخ تعديلاتك وراجع المسودة قبل الحفظ.")
+                }
+            }
+        }
+        return try store.editBook(transaction.copy.url,name:"قوالب الكتب · "+month,revision:current,page:.custom){
             _=try transaction.call(delete ? "delete":"save",kind:kind,draft:draft)
         }
     }

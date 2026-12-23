@@ -6,6 +6,7 @@ import PDFKit
     struct Copy {
         let key: BankStatementCache.Key
         let payer: String
+        let accounts, categories, payrollLinks: Data
         let settings, references: Data
         let items: Set<String>
         let pdf: Data
@@ -28,17 +29,17 @@ struct TreasuryLetterView: View {
     @State private var loadedItems = ""
     @State private var firstRows: [ReportRow] = []
     @State private var secondRows: [ReportRow] = []
-    @State private var notes: [Int: String] = [:]
+    @AppStorage(TransferRules.settingsKey) private var categories = Data()
+    @AppStorage("transferPayrollAccountLinks") private var payrollLinks = Data()
+    @AppStorage(ContractTransferArchive.key) private var splitData = Data()
+    @State private var linkedIBAN = ""
     @State private var beneficiaryIBAN = ""
     @State private var automaticallySelectedAccount: String?
-    @State private var guaranteeReason = "مبالغ الإيراد النهائي لتضمين الأسلحة لمنسوبي قيادتنا المدرجة أسماؤهم أدناه"
     @State private var header = ""
     @State private var number = ""
     @State private var firstSigner = ""
     @State private var secondSigner = ""
     @State private var thirdSigner = ""
-    @State private var pendingFirstItem: String?
-    @State private var confirmDiscardNotes = false
     @State private var initialized = false
     @State private var checkedInitialRows = false
     @State private var openedInitialPreview = false
@@ -68,7 +69,7 @@ struct TreasuryLetterView: View {
         guard let month else { return "" }
         return "\(month.name)|\(String(describing: month.persistentModelID))|\(month.importedAt.timeIntervalSince1970)|\(bankCache.revision(for: month.name))"
     }
-    private var loadKey: String { sourceRevision + "|" + firstItem + "|" + secondItem }
+    private var loadKey: String { kind == .guarantee ? sourceRevision + "|\(accountsData.hashValue)|\(categories.hashValue)|\(payrollLinks.hashValue)|\(splitData.hashValue)" : sourceRevision + "|" + firstItem + "|" + secondItem }
     private var previewKey: String { loadKey + "|" + payerIBAN + "|" + beneficiaryIBAN + "|\(customizationData.hashValue)" }
     private var isReady: Bool {
         !sourceRevision.isEmpty && loadedItems == loadKey && !firstRows.isEmpty &&
@@ -85,21 +86,13 @@ struct TreasuryLetterView: View {
             amountSection
             namesSection
             accountsSection
-            if kind == .guarantee {
-                Section(tr("بيانات الكتاب", "Letter details")) {
-                    TextField(tr("سبب التضمين في متن الكتاب", "Reason in the letter"), text: $guaranteeReason, axis: .vertical).lineLimit(2...5)
-                }
-            }
             previewSection
         }
         .transferLetterPreview(inline: opensInViewer, presented: Binding(get: { preview != nil || previewError != nil }, set: { if !$0 { closePreview() } }),
             preparing: working || (!openedInitialPreview && (!checkedInitialRows || loading || lookupKey != nil || readyForFirstPreview)), onClose: previewClosed) { letterViewer }
         .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
         .overlay { if working && !opensInViewer { ProgressView().padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16)) } }
-        .confirmationDialog(tr("تغيير البند يمسح الإضبارات المدخلة لهذه المسودة.", "Changing the item clears the file numbers entered for this draft."), isPresented: $confirmDiscardNotes, titleVisibility: .visible) {
-            Button(tr("تغيير البند", "Change item"), role: .destructive) { if let pendingFirstItem { firstItem = pendingFirstItem }; pendingFirstItem = nil }
-            Button(tr("إلغاء", "Cancel"), role: .cancel) { pendingFirstItem = nil }
-        }
+
         .onAppear { initialize() }
         .onChange(of: payerIBAN) { _, _ in refreshAutomaticallySelectedAccount() }
         .onChange(of: referenceData) { _, _ in refreshAutomaticallySelectedAccount() }
@@ -128,11 +121,11 @@ struct TreasuryLetterView: View {
     @ViewBuilder private var amountSection: some View {
             Section(tr("الشهر ومصدر المبلغ", "Month and amount source")) {
                 LabeledContent(tr("الشهر", "Month"), value: monthName.isEmpty ? "—" : monthName)
-                itemPicker(kind == .guarantee ? tr("بند التضمين", "Guarantee item") : tr("بند رسم الطابع", "Stamp duty item"), selection: Binding(get: { firstItem }, set: { value in
-                    if kind == .guarantee && value != firstItem && notes.values.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
-                        pendingFirstItem = value; confirmDiscardNotes = true
-                    } else { firstItem = value }
-                }))
+                if kind == .guarantee {
+                    LabeledContent(tr("مصدر المبلغ", "Amount source"), value: tr("استقطاعات الشهر · التضمين", "Monthly deductions · Guarantee"))
+                } else {
+                    itemPicker(tr("بند رسم الطابع", "Stamp duty item"), selection: $firstItem)
+                }
                 if kind == .schools { itemPicker(tr("بند بناء المدارس", "School construction item"), selection: $secondItem) }
                 if loading { ProgressView() }
                 if isReady {
@@ -146,7 +139,7 @@ struct TreasuryLetterView: View {
                     Text(tr("اختر بنداً مستقلاً لكل مبلغ؛ لا تُحسب نسبة تلقائية.", "Select a separate payroll item for each amount; no percentage is applied.")).font(.footnote).foregroundStyle(.secondary)
                     if !firstItem.isEmpty && firstItem == secondItem { Text(tr("اختر بندين مختلفين لتجنب تكرار المبلغ.", "Choose two different items to avoid counting the same amount twice.")).foregroundStyle(.red) }
                 }
-                if summary == nil { Text(tr("ملخص بنود هذا الشهر غير متاح؛ راجع استيراد الرواتب.", "The payroll item summary is unavailable for this month; review the payroll import.")).foregroundStyle(.orange) }
+                if kind == .schools && summary == nil { Text(tr("ملخص بنود هذا الشهر غير متاح؛ راجع استيراد الرواتب.", "The payroll item summary is unavailable for this month; review the payroll import.")).foregroundStyle(.orange) }
                 if let error { Text(error).foregroundStyle(.red) }
             }
     }
@@ -158,11 +151,9 @@ struct TreasuryLetterView: View {
                         VStack(alignment: .leading) {
                             Text("\(row.rank) · \(row.name)")
                             LabeledContent(tr("المبلغ", "Amount"), value: Money.format(row.amount))
-                            TextField(tr("رقم وتاريخ الإضبارة أو الملاحظة", "File number, date or note"), text: Binding(get: { notes[row.id] ?? "" }, set: { notes[row.id] = $0 }))
                         }
                     }
-                } header: { Text(tr("الأسماء والإضبارة", "Names and file numbers")) }
-                footer: { Text(tr("الإضبارات التي تدخلها تخص هذه المسودة وتبقى أثناء فتح الصفحة فقط؛ راجعها قبل المشاركة.", "File numbers apply to this draft and remain while this page is open; review them before sharing.")) }
+                } header: { Text(tr("الأسماء", "Names")) }
             }
     }
 
@@ -188,7 +179,7 @@ struct TreasuryLetterView: View {
     }
 
     @ViewBuilder private func itemPicker(_ label: String, selection: Binding<String>) -> some View {
-        let options = kind == .guarantee ? itemNames.filter { ArabicText.normalize($0).contains(ArabicText.normalize("تضمين")) } : itemNames
+        let options = itemNames
         Picker(label, selection: selection) {
             Text(tr("اختر البند", "Choose item")).tag("")
             if !selection.wrappedValue.isEmpty && !options.contains(selection.wrappedValue) { Text(selection.wrappedValue + " ⚠").tag(selection.wrappedValue) }
@@ -249,12 +240,16 @@ struct TreasuryLetterView: View {
             // نستخدم ترويسة وتواقيع كتاب الخزينة الموجود مع الإعدادات المشتركة.
             let common = store.effective(for: "food_tax")
             header = common.header ?? ""; number = common.fixedNumber ?? ""
-            firstSigner = common.committeeFirst ?? ""; secondSigner = common.committeeSecond ?? ""; thirdSigner = common.committeeThird ?? ""
+            let current = store.effective(for: templateID)
+            firstSigner = current.committeeFirst ?? common.committeeFirst ?? ""
+            secondSigner = current.committeeSecond ?? common.committeeSecond ?? ""
+            thirdSigner = current.committeeThird ?? common.committeeThird ?? ""
         }
+        guard kind == .schools else { return }
         let names = TreasuryLetterRules.sources(book: templateID, saved: savedTemplate?.treasuryItems,
             available: Set((summary ?? [:]).filter { $0.value.total > 0 }.keys))
         firstItem = names[0] ?? ""
-        if kind == .schools { secondItem = names[1] ?? "" }
+        secondItem = names[1] ?? ""
     }
     private func loadTreasuryAccountIfAvailable() {
         guard beneficiaryIBAN.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
@@ -281,7 +276,44 @@ struct TreasuryLetterView: View {
     }
     private func loadRows() async {
         let key = loadKey, selected = kind == .schools ? [firstItem, secondItem] : [firstItem]
-        firstRows = []; secondRows = []; notes = [:]; loadedItems = ""; error = nil
+        firstRows = []; secondRows = []; linkedIBAN = ""; loadedItems = ""; error = nil
+        if kind == .guarantee {
+            guard let month else { return }
+            loading = true
+            defer { if key == loadKey { loading = false } }
+            do {
+                let match = try await bankCache.summary(for: bankCache.key(for: month)).treasury
+                guard !Task.isCancelled, key == loadKey else { return }
+                guard let source = match.rows.first, match.error == nil else {
+                    error = match.error ?? tr("لا توجد قيود تضمين نافذة لهذا الشهر.", "No active guarantee deductions this month.")
+                    return
+                }
+                guard try ContractTransferArchive.read(splitData).activeRecord(for: month.name) == nil else {
+                    error = tr("استخدم كتب الدفعة المفصولة.", "Use the split batch letters.")
+                    return
+                }
+                let (groups, missing) = try await bankCache.groups(for: bankCache.key(for: month))
+                guard !Task.isCancelled, key == loadKey else { return }
+                let entries = try TransferEntityResolution.make(groups: groups, missing: missing, figures: nil, accounts: accounts,
+                    categories: categories.isEmpty ? [:] : JSONDecoder().decode([String: String].self, from: categories),
+                    payrollLinks: TransferAccountLinks.decode(payrollLinks), linksValid: true)
+                guard let entry = entries.first(where: { $0.payrollRecipient == nil && $0.group.title == source.title }),
+                      entry.category == .anbar, entry.group.total == match.total, TransferRules.issues(entry).isEmpty,
+                      match.rows.allSatisfy({ !$0.rank.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
+                    error = tr("راجع الرتب وربط قيد التضمين بفرع الأنبار.", "Check ranks and the guarantee account in Anbar.")
+                    return
+                }
+                linkedIBAN = entry.account?.iban ?? ""
+                if !linkedIBAN.isEmpty && (savedTemplate?.account ?? "").isEmpty { beneficiaryIBAN = linkedIBAN }
+                firstItem = source.title
+                firstRows = match.rows.enumerated().map { i, row in
+                    ReportRow(id: i, name: row.name, rank: row.rank, workplace: "", amount: row.amount, note: "", entity: row.title)
+                }.sorted(by: ReportRow.nameOrder)
+                loadedItems = key
+            } catch is CancellationError { return }
+            catch { if !Task.isCancelled && key == loadKey { self.error = error.localizedDescription } }
+            return
+        }
         guard !sourceRevision.isEmpty, !selected.contains(""), Set(selected).count == selected.count,
               let summary, selected.allSatisfy({ summary[$0] != nil }) else { return }
         loading = true
@@ -317,7 +349,7 @@ struct TreasuryLetterView: View {
         let account = template.account.isEmpty ? beneficiaryIBAN : template.account
         let draft = try TreasuryLetterDraft.make(kind: kind, monthName: monthName, payerIBAN: payerIBAN, beneficiaryIBAN: account,
             header: header, number: number, firstSigner: firstSigner, secondSigner: secondSigner, thirdSigner: thirdSigner,
-            guaranteeReason: guaranteeReason, firstRows: firstRows, secondRows: secondRows, notes: notes, template: template)
+            linkedIBAN: linkedIBAN, firstRows: firstRows, secondRows: secondRows, template: template)
         return try await writeLetter(blocks: draft.blocks, required: draft.required, template: template)
     }
     private func writeLetter(blocks: [TransferWordDocument.Block], required: [String], template: CustomTransferTemplate?) async throws -> URL {
@@ -346,7 +378,7 @@ struct TreasuryLetterView: View {
             let template = store.effective(for: templateID).letterTemplate
             let draft = try TreasuryLetterDraft.make(kind: kind, monthName: monthName, payerIBAN: payerIBAN, beneficiaryIBAN: beneficiaryIBAN,
                 header: header, number: number, firstSigner: firstSigner, secondSigner: secondSigner, thirdSigner: thirdSigner,
-                guaranteeReason: guaranteeReason, firstRows: firstRows, secondRows: secondRows, notes: notes, template: template)
+                linkedIBAN: linkedIBAN, firstRows: firstRows, secondRows: secondRows, template: template)
             let blocks = draft.blocks, required = draft.required
             let key = loadKey, payerSnapshot = payerIBAN, accountSnapshot = beneficiaryIBAN
             working = true; error = nil
@@ -360,7 +392,7 @@ struct TreasuryLetterView: View {
                           !BackupManager.shared.isWorking, !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting else { throw TreasuryLetterRules.Failure.sourceChanged }
                     if let month {
                         ReviewedTreasuryLetter.recent[templateID] = .init(key: bankCache.key(for: month), payer: payerSnapshot,
-                            settings: settings, references: referenceData, items: Set(kind == .schools ? [firstItem, secondItem] : [firstItem]),
+                            accounts: accountsData, categories: categories, payrollLinks: payrollLinks, settings: settings, references: referenceData, items: Set(kind == .schools ? [firstItem, secondItem] : [firstItem]),
                             pdf: try Data(contentsOf: url))
                     }
                     previewRevision = previewKey; preview = url; temporary = nil
@@ -378,15 +410,23 @@ struct TreasuryLetterView: View {
 @MainActor enum TreasuryLetterDraft {
     static func make(kind: TreasuryLetterView.Kind, monthName: String, payerIBAN: String, beneficiaryIBAN: String,
                      header: String, number: String, firstSigner: String, secondSigner: String, thirdSigner: String,
-                     guaranteeReason: String, firstRows: [ReportRow], secondRows: [ReportRow], notes: [Int: String],
+                     linkedIBAN: String, firstRows: [ReportRow], secondRows: [ReportRow],
                      template: CustomTransferTemplate? = nil) throws
         -> (blocks: [TransferWordDocument.Block], required: [String]) {
+        let guaranteeReason = "مبالغ الإيراد النهائي للتضمين لمنسوبي قيادتنا المدرجة أسماؤهم أدناه"
         let signers = template.map { [$0.firstSigner, $0.secondSigner, $0.thirdSigner] } ?? [firstSigner, secondSigner, thirdSigner]
         let values = [template?.header ?? header, template?.number ?? number] + (template == nil ? signers : []) + (kind == .guarantee ? [guaranteeReason] : [])
         guard values.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }),
               TransferRules.validIBAN(payerIBAN), TransferRules.validIBAN(beneficiaryIBAN) else { throw TreasuryLetterRules.Failure.incomplete }
         let payer = ArabicText.latinDigits(payerIBAN).uppercased().filter { !$0.isWhitespace && $0 != "-" }
         let beneficiary = ArabicText.latinDigits(beneficiaryIBAN).uppercased().filter { !$0.isWhitespace && $0 != "-" }
+        if kind == .guarantee {
+            for value in [linkedIBAN, template?.account ?? ""] where !value.isEmpty {
+                guard ArabicText.latinDigits(value).uppercased().filter({ !$0.isWhitespace && $0 != "-" }) == beneficiary else {
+                    throw CustomTransferTemplate.invalid(tr("حساب الكتاب لا يطابق حساب جهة التضمين.", "The guarantee account does not match the letter."))
+                }
+            }
+        }
         guard payer != beneficiary else { throw TreasuryLetterRules.Failure.incomplete }
         let firstAmount = try TreasuryLetterRules.total(firstRows.map(\.amount))
         let secondAmount = kind == .schools ? try TreasuryLetterRules.total(secondRows.map(\.amount)) : 0
@@ -411,11 +451,11 @@ struct TreasuryLetterView: View {
         if kind == .guarantee {
             var rows: [[String]] = []
             for (i, row) in firstRows.enumerated() {
-                rows.append([ReportSheet.easternDigits(String(i + 1)), row.rank, row.name, try display(row.amount), "خزينة الأنبار", notes[row.id] ?? ""])
+                rows.append([ReportSheet.easternDigits(String(i + 1)), row.rank, row.name, try display(row.amount), "خزينة الأنبار"])
             }
-            rows.append(["", "", "المجموع", try display(total), "", ""])
-            table = .init(headers: ["ت", "الرتبة", "الاسم الكامل", "المبلغ", "جهة التنفيذ", "رقم وتاريخ الإضبارة"], rows: rows,
-                          font: "Times New Roman", halfPoints: 20, columnWeights: [30, 70, 150, 80, 110, 130], boldLastRow: true)
+            rows.append(["", "", "المجموع", try display(total), ""])
+            table = .init(headers: ["ت", "الرتبة", "الاسم الكامل", "المبلغ", "جهة التنفيذ"], rows: rows,
+                          font: "Arial", halfPoints: 18, columnWeights: [34, 75, 190, 101, 169], boldLastRow: true, compactRows: true, treasuryNames: true)
         } else {
             table = .init(headers: [], rows: [["رسم طابع ضريبي", try display(firstAmount)],
                                                ["بناء مدارس", try display(secondAmount)],
