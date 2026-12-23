@@ -23,6 +23,7 @@ public sealed record BankSummary(string Month, decimal Cash, decimal Card, decim
     IReadOnlyDictionary<string, decimal> Breakdown, BankManualAmounts Manual, IReadOnlyList<string> Warnings, IReadOnlyList<string> TransferWarnings)
 {
     public decimal? FoodPayrollTotal { get; init; }
+    public TreasuryGuarantee Treasury { get; init; } = TreasuryGuarantee.Empty;
     public decimal Net => Cash + Card + Unclassified;
     public decimal ContractNominalShare => decimal.Round(ContractNominal * 12m / 1000m, 0, MidpointRounding.AwayFromZero) * 10m;
     public ContractOverride? ManualContractOverride { get; init; }
@@ -31,9 +32,10 @@ public sealed record BankSummary(string Month, decimal Cash, decimal Card, decim
     public decimal? ApprovedContractTotal => ManualContractOverride is { } manual && manual.Matches(this) ? manual.Total : null;
     public int UnreviewedContractNominal => ApprovedContractTotal.HasValue ? 0 : MissingContractNominal;
     public decimal ContractContribution => ApprovedContractTotal ?? CalculatedContractContribution;
-    public decimal BankTotal => Net + BankDeductions + Breakdown.Values.Sum() + ContractContribution + Manual.Total;
-    public decimal ExecutionDifference => BankDeductions - ExecutionDeductions;
-    public bool ExecutionMatched => ExecutionCount > 0 && MissingExecutionAmounts == 0 && Math.Abs(ExecutionDifference) < 1m;
+    public decimal BankTotal => Net + BankDeductions + Treasury.Total + Breakdown.Values.Sum() + ContractContribution + Manual.Total;
+    public decimal BankExecution => ExecutionDeductions - Treasury.Total;
+    public decimal ExecutionDifference => BankDeductions - BankExecution;
+    public bool ExecutionMatched => Treasury.Error == null && ExecutionCount > 0 && MissingExecutionAmounts == 0 && Math.Abs(ExecutionDifference) < 1m;
 }
 
 public static class BankStatementCalculator
@@ -160,6 +162,10 @@ public static class BankStatementCalculator
         var foodObserved = false;
         bool hasFoodAmount = false;
         var peopleCount = 0;
+        var guarantees = snapshot.Deductions.Where(d=>d.Month==month && !PayrollAnalysis.IsInactive(d) &&
+            TreasuryGuarantee.IsTitle(d.Title)).ToArray();
+        var guaranteePay = new List<(string Name,decimal Amount,decimal Bank)>();
+        bool badGuarantee = false;
         foreach (var employee in snapshot.Employees.Where(x => x.Month == month))
         {
             peopleCount++;
@@ -204,7 +210,23 @@ public static class BankStatementCalculator
                 else { unclassified += net; unclassifiedCount++; }
             }
             else missingNet++;
-            bank += FindAmount(details, items, ["مجموع استقطاعات المصارف"]) ?? 0m;
+            var individualBank=FindAmount(details, items, ["مجموع استقطاعات المصارف"]) ?? 0m;
+            bank+=individualBank;
+            if(guarantees.Length>0){
+                decimal? column=null,itemValue=null;
+                foreach(var pair in details){
+                    if(Key(pair.Key) is not ("تضمين" or "التضمين") || string.IsNullOrWhiteSpace(pair.Value))continue;
+                    if(column!=null || ParseAmount(pair.Value) is not decimal value)badGuarantee=true;
+                    else column=value;
+                }
+                foreach(var pair in items){
+                    if(Key(pair.Key) is not ("تضمين" or "التضمين"))continue;
+                    if(itemValue!=null || column.HasValue && column!=pair.Value)badGuarantee=true;
+                    itemValue=pair.Value;
+                }
+                decimal amount=column??itemValue??0;
+                if(amount!=0)guaranteePay.Add((employee.Name,amount,individualBank));
+            }
             if (Key(employee.Rank) == ContractsKey)
             {
                 contractCount++;
@@ -237,7 +259,9 @@ public static class BankStatementCalculator
         var transferWarnings = new List<string>();
         var summary = new BankSummary(month, cash, card, unclassified, unclassifiedCount, missingNet, bank, execution, executionCount,
             missingExecution, nominal, retirement, contractCount, missingNominal, breakdown, Manual(snapshot, month), warnings, transferWarnings)
-            { ManualContractOverride = ContractOverrides.Read(snapshot, month), FoodPayrollTotal = hasFoodAmount ? breakdown["شركة عراق الجوال"] : null };
+            { ManualContractOverride = ContractOverrides.Read(snapshot, month), FoodPayrollTotal = hasFoodAmount ? breakdown["شركة عراق الجوال"] : null,
+              Treasury=TreasuryGuarantee.Match(guarantees,guaranteePay,badGuarantee,snapshot,month) };
+        if(summary.Treasury.Error is {} error)warnings.Add(error);
         if (missingNet > 0) warnings.Add($"{missingNet} منتسب بلا صافي راتب.");
         if (unclassifiedCount > 0) warnings.Add($"{unclassifiedCount} منتسب بلا طريقة دفع مصنفة.");
         if (summary.UnreviewedContractNominal > 0) warnings.Add($"{missingNominal} عقد بلا اسمي؛ حصة 12% غير مكتملة.");

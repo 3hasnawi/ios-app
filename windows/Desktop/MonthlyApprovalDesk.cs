@@ -54,7 +54,7 @@ public partial class MainWindow
                 byte[] pdf;
                 if(book.Template!=null)pdf=A.TemplateLetterPdf.Custom(book.Template,source,plan.Month,DocumentFonts(),plan);
                 else if(id.StartsWith("treasury_")){
-                    var items=report.Rows.Where(r=>r.Key.StartsWith(id+"|") && r.Current>0).Select(r=>r.Title).ToHashSet();
+                    var items=report.Rows.Where(r=>r.Current>0 && (r.Key==book.Entry?.Id || r.Key.StartsWith(id+"|"))).Select(r=>r.Title).ToHashSet();
                     if(!reviewedTreasury.TryGetValue(id,out var reviewed) || reviewed.Source!=source.SourcePath ||
                         reviewed.Month!=plan.Month || !items.SetEquals(reviewed.Items))
                         throw new InvalidDataException("افتح معاينة الكتاب لحفظ ملفه مع الاعتماد.");

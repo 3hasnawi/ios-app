@@ -453,6 +453,33 @@ static class AccountingTests
         using(var zip=ZipFile.OpenRead(s.Archive)){using var schemas=JsonDocument.Parse(zip.GetEntry("payroll-headers.json")!.Open());check(schemas.RootElement.GetArrayLength()==1,"one shared header for all payroll months");}
         var payer=Iban("RAFB",42);s.SaveAccounts(snapshot,"جهة دافعة تجريبية",payer,[new(bank,Iban("RDBA",31),bank,"RDBAIQBA111",null),new(other,Iban("RAFB",32),"مصرف الرافدين / فرع تجريبي","RAFBIQBA111",null)]);
         var snap=s.Snapshot(month);
+        var guarantors=snap.Employees.Select(e=>new A.Deduction(month,e.Name,"تضمين",9,"",e.Rank)).ToArray();
+        var treasury=snap with{Deductions=[..snap.Deductions,..guarantors,
+            new(month,"موقوف","تضمين",null,"⟦حالة الاستقطاع:موقوف⟧","عقود")]};
+        var baseline=A.BankStatementCalculator.Calculate(snap,month);
+        var reconciled=A.BankStatementCalculator.Calculate(treasury,month);
+        check(reconciled.ExecutionMatched && reconciled.BankDeductions==baseline.BankDeductions &&
+            reconciled.Treasury.Total==27 && reconciled.Treasury.Rows.Count==3 && reconciled.BankTotal==baseline.BankTotal+27 &&
+            reconciled.BankExecution==baseline.ExecutionDeductions && WorkReports.FundingData(treasury,month).Rows.Sum(r=>r.Amount)==reconciled.BankTotal,
+            "treasury deductions reconcile to payroll and enter bank and funding totals once");
+        var bankSheet=A.MonthlyBankReport.Sheet(treasury,reconciled);
+        check(bankSheet.Rows.Count(r=>r[1]=="التضمين")==1 && bankSheet.Amounts!.Last()==reconciled.BankTotal,
+            "bank report shows separate guarantee and reconciled total");
+        var mismatch=treasury with{Deductions=[..snap.Deductions,guarantors[0] with{Amount=8},guarantors[1] with{Amount=10},guarantors[2]]};
+        var bad=A.BankStatementCalculator.Calculate(mismatch,month);
+        check(!bad.ExecutionMatched && bad.Treasury.Error!=null && bad.Treasury.Total==0 &&
+            A.TransferPreparation.Prepare(mismatch,month).SourceWarnings.Contains(bad.Treasury.Error),
+            "matching totals with different individual guarantees cannot clear review");
+        var unrelated=treasury with{Deductions=[..treasury.Deductions,new(month,"مثال","تضمين آخر",7,"","عقود")]};
+        var remaining=A.BankStatementCalculator.Calculate(unrelated,month);
+        check(!remaining.ExecutionMatched && remaining.ExecutionDifference==-7 && remaining.Treasury.Total==27,
+            "non-treasury imbalance remains visible for similar agency names");
+        var missing=treasury with{Deductions=[..snap.Deductions,guarantors[0] with{Amount=null},..guarantors.Skip(1)]};
+        check(A.BankStatementCalculator.Calculate(missing,month).Treasury.Error!=null,"missing guarantee deduction blocks issue");
+        var included=treasury with{Deductions=treasury.Deductions.Select((d,i)=>i==0?d with{Amount=d.Amount-9}:d).ToArray()};
+        var duplicateBank=A.BankStatementCalculator.Calculate(included,month);
+        check(duplicateBank.Treasury.Error!=null && duplicateBank.Treasury.Total==0 && !duplicateBank.ExecutionMatched,
+            "a bank amount already including a guarantee is not counted twice");
         check(new[]{"ر.ع","ر . ع","ر ع","ع.م","ن.ع","ش١.م","عقد"}.All(rank=>A.RankOrder.IsDeferredContract(rank)==false)
             && A.RankOrder.IsDeferredContract("عقود")==true && A.RankOrder.IsDeferredContract("رتبة للمراجعة")==null,
             "contract classification matches the iPhone rank abbreviations and flags unknown ranks");

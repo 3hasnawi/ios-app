@@ -38,11 +38,15 @@ public partial class MainWindow
             foreach(var entry in entities){
                 var matches=templates.Where(t=>A.TemplateLetterPdf.MatchesBeneficiary(t,entry) &&
                     (t.TransferLink!.EntryId==entry.Id || t.TransferLink.EntryId==null && transfer.Entries.Count(e=>A.TemplateLetterPdf.MatchesBeneficiary(t,e))==1)).ToArray();
-                if(matches.Length==0 && !linked.Contains(entry.Id))books.Add(new(entry.Title,"entry_only",entry));
+                if(matches.Length==0 && !linked.Contains(entry.Id)){
+                    if(entry.Id.StartsWith("deduction|") && A.TreasuryGuarantee.IsTitle(entry.Title))
+                        books.Add(new(BookTitles["treasury_guarantee"],"treasury_guarantee",entry));
+                    else books.Add(new(entry.Title,"entry_only",entry));
+                }
                 else books.AddRange(matches.Select(t=>new IndividualBook(t.Title,"beneficiary",entry,t)));
             }
         }
-        if(!held)foreach(var id in new[]{"food_company","food_tax","tax_social","cash_salary","treasury_guarantee","treasury_schools"})
+        if(!held)foreach(var id in new[]{"food_company","food_tax","tax_social","cash_salary","treasury_schools"})
             books.Add(new(BookTitles[id],id));
         if(split==null||held&&split.Guarantee>0)books.Add(new(BookTitles["contracts"],"contracts"));
         return books;
@@ -60,18 +64,29 @@ public partial class MainWindow
                 sourceName=entry.Title;
                 var notes=A.TransferPreparation.Issues(entry).ToList();
                 if(book.Id=="entry_only")notes.Add("قيد تحويل بلا كتاب منفرد مرتبط");
+                else if(book.Id=="treasury_guarantee"){
+                    sourceName="الاستقطاعات · "+entry.Title;
+                    if(bank.Value.Treasury.Error is {} error)notes.Add(error);
+                }
                 else if(book.Template!=null)notes.Insert(0,"كتاب الجهة");
                 else if(LinkableBooks.Contains(book.Id))notes.Insert(0,"مرتبط بكتاب «"+BookTitles[book.Id]+"»");
                 issue=string.Join("، ",notes);
             }else if(book.NeedsLink)issue="اختر جهة استقطاع الشهر من خيارات الربط";
             else if(book.Id.StartsWith("treasury_")){
                 var summaries=items.Value;
-                var names=TreasurySources(Builtin(source,book.Id),book.Id,summaries.Where(kv=>kv.Value.Total>0).Select(kv=>kv.Key));
+                var names=SchoolSources(Builtin(source,book.Id),summaries.Where(kv=>kv.Value.Total>0).Select(kv=>kv.Key));
                 sourceName=string.Join(" + ",names.OfType<string>());
                 if(names.All(n=>n!=null) && names.Distinct().Count()==names.Length)
                     amount=names.Sum(n=>summaries[n!].Total);
                 else issue="اختر بنود الرواتب داخل الكتاب";
             }else if(book.Id=="contracts" && split!=null)amount=split.Guarantee;
+            else if(book.Id=="contracts" && hasPayroll){
+                var summary=bank.Value;
+                amount=summary.ContractContribution;
+                sourceName=summary.ApprovedContractTotal.HasValue?"كشف البنك · معتمد":"كشف البنك · محتسب";
+                if(summary.ContractOverrideStale)issue="تغيّر أساس العقود. راجع المبلغ واعتمده من خيارات الصف.";
+                else if(summary.UnreviewedContractNominal>0)issue=$"بلا راتب اسمي {summary.UnreviewedContractNominal} · راجع المبلغ واعتمده قبل المعاينة";
+            }
             else if(hasPayroll){
                 amount=A.IndividualLetterPreparation.PayrollFigures(book.Id,bank.Value).Total;
                 sourceName="رواتب "+month;

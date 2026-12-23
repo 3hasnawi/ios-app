@@ -122,7 +122,8 @@ public static class SalaryReview
         {
             var bank = BankStatementCalculator.Calculate(source, month);
             if (bank.MissingExecutionAmounts > 0) notes.Add("توجد مبالغ استقطاع ناقصة؛ لم تُعتمد مطابقة المجموع.");
-            else if (bank.BankDeductions > 0 && Math.Abs(bank.ExecutionDifference) >= 1) rows.Add(new("مجموع الاستقطاعات", "مجموع الشهر", "مجموع الجهات لا يطابق استقطاعات المصارف في الرواتب.", bank.BankDeductions, bank.ExecutionDeductions));
+            else if (bank.Treasury.Error is {} issue) notes.Add(issue);
+            else if (bank.BankDeductions > 0 && Math.Abs(bank.ExecutionDifference) >= 1) rows.Add(new("مجموع الاستقطاعات", "مجموع الشهر", "مجموع الجهات لا يطابق استقطاعات المصارف في الرواتب.", bank.BankDeductions, bank.BankExecution));
             else if (bank.BankDeductions == 0) notes.Add("لم يتوفر مجموع استقطاعات المصارف للمقارنة مع الجهات.");
         }
         var previousKey = MonthNames.Previous(month); var previousMatches = source.Months.Where(m => MonthNames.SortKey(m.Name) == previousKey).Select(m => m.Name).ToArray();

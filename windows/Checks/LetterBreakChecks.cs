@@ -36,6 +36,22 @@ static class LetterBreakChecks
             check(Text(output).Contains('ـ') && Text(preview)==Text(output),"letter preview after restore "+id);
         }
         var payer=A.TransferPreparation.Payer(snapshot);
+        const string signer="صفة\r\nاسم تجريبي\r\nمنصب";
+        var legacyBytes=JsonSerializer.SerializeToUtf8Bytes(new{common=new{},bankCommittee=new{first=signer,second=signer,third=signer}});
+        using var plist=new MemoryStream();
+        Claunia.PropertyList.PropertyListParser.SaveAsBinary(new Claunia.PropertyList.NSData(legacyBytes),plist);
+        var legacy=snapshot with{SettingsPlists=new Dictionary<string,byte[]>(snapshot.SettingsPlists){["transferLetterCustomizations"]=plist.ToArray()}};
+        var inherited=A.GroupLetterSettingsReader.BankCommittee(legacy)!;
+        check(inherited.First==signer.Replace("\r","") && ids.Where(id=>id!="custom").All(id=>{
+            var t=A.LetterTemplate.From(A.GroupLetterSettingsReader.Read(legacy,id),id,drafts[id].Body);
+            t.Validate();
+            return t.FirstSigner==inherited.First && t.SecondSigner==inherited.First && t.ThirdSigner==inherited.First;
+        }),"all built-in letters accept restored Windows CRLF bank signatures");
+        var own=JsonSerializer.Deserialize<A.LetterTemplate>(JsonSerializer.Serialize(new{title="تجربة",body="المتن",firstSigner=signer}),A.LetterTemplate.Json)!;
+        own.Validate();
+        check(own.FirstSigner==inherited.First,"saved manual signature keeps its three lines");
+        try{(own with{FirstSigner="اسم\0تجريبي"}).Validate();throw new Exception("accepted control in signature");}
+        catch(InvalidDataException){check(true,"other controls still rejected in signatures");}
         var committee=new A.GroupLetterSettingsReader.Committee("الأول","الثاني","الثالث");
         restored.SaveBankStatementSettings(snapshot,month,null,payer.Name,payer.Iban,committee);
         snapshot=restored.Snapshot();

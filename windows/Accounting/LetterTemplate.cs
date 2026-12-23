@@ -25,9 +25,12 @@ public sealed record LetterTemplate
     // ReplaceLineEndings and Trim would erase a trailing Shift+Enter.
     public static string EditorBody(string text) =>
         text.Replace("\r\n","\n").Replace('\r','\n').Trim(' ', '\t', '\n');
-    public string FirstSigner {get;init;} = "";
-    public string SecondSigner {get;init;} = "";
-    public string ThirdSigner {get;init;} = "";
+    // Saved signatures can come from a Windows text box or another device.
+    // Only normalize line endings. Other control characters must still fail validation.
+    internal static string SignerLines(string value) => value is null ? value! : value.Replace("\r\n","\n").Replace('\r','\n');
+    public string FirstSigner {get;init=>field=SignerLines(value);} = "";
+    public string SecondSigner {get;init=>field=SignerLines(value);} = "";
+    public string ThirdSigner {get;init=>field=SignerLines(value);} = "";
     public string Footer {get;init;} = "نسخة منه إلى\nشعبة المصروفات / شعبة الموازنة / شعبة الرواتب / إجراء اللازم والمتابعة.";
     public string Source {get;init;} = "none";
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

@@ -22,6 +22,9 @@ public sealed record LetterDates(string Outgoing,string Committee)
 public static class GroupLetterSettingsReader
 {
     public sealed record Committee(string First,string Second,string Third){
+        public string First {get;init;} = LetterTemplate.SignerLines(First);
+        public string Second {get;init;} = LetterTemplate.SignerLines(Second);
+        public string Third {get;init;} = LetterTemplate.SignerLines(Third);
         public GroupLetterSettings Apply(GroupLetterSettings style)=>style with{
             First=First,Second=Second,Third=Third,
             Template=style.Template is {} t?t with{FirstSigner=First,SecondSigner=Second,ThirdSigner=Third}:null};
@@ -42,8 +45,9 @@ public static class GroupLetterSettingsReader
     {
         var saved=ReadStored(snapshot,id);
         var header=LetterTemplate.CompleteHeading(saved.Header);
-        return header==saved.Header ? saved : saved with{
-            Header=header,Template=saved.Template is {} t ? t with{Header=header} : null};
+        return saved with{
+            Header=header, First=LetterTemplate.SignerLines(saved.First), Second=LetterTemplate.SignerLines(saved.Second),
+            Third=LetterTemplate.SignerLines(saved.Third), Template=saved.Template is {} t ? t with{Header=header} : null};
     }
     static GroupLetterSettings ReadStored(BackupSnapshot snapshot, string id)
     {

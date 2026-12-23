@@ -8,7 +8,7 @@ public partial class MainWindow
 {
     static BookCoverage MonthlyCoverage(A.BankSummary bank,A.TransferSnapshot live,ContractBatch? batch,
         List<IndividualBook> books,A.BackupSnapshot source,bool hasPayroll,IReadOnlyDictionary<string,A.TemplateLetterPdf.ItemSummary> items,bool staleSplit){
-        var links=books.Where(b=>b.Entry!=null && (b.Template!=null || LinkableBooks.Contains(b.Id))).GroupBy(b=>b.Entry!.Id)
+        var links=books.Where(b=>b.Entry!=null && (b.Template!=null || b.Id=="treasury_guarantee" || LinkableBooks.Contains(b.Id))).GroupBy(b=>b.Entry!.Id)
             .ToDictionary(g=>g.Key,g=>g.Select(b=>b.Template?.Title??BookTitles[b.Id]).ToArray());
         if(batch==null){
             var custom=Store.LetterLibrary(source).Where(t=>t.TransferLink!=null);
@@ -22,11 +22,11 @@ public partial class MainWindow
             }
         }
         var report=BookCoverage.Calculate(bank,live,batch,hasPayroll,staleSplit,links);
-        foreach(var id in new[]{"treasury_guarantee","treasury_schools"}){
-            var names=TreasurySources(Builtin(source,id),id,items.Where(p=>p.Value.Total>0).Select(p=>p.Key));
-            if(names.All(n=>n!=null) && names.Distinct().Count()==names.Length)
-                foreach(var name in names)report.AddTreasuryItem(id,BookTitles[id],name!,items[name!].Total);
-        }
+        // التضمين محسوب ضمن قيد الجهة المرتبط، فلا نضيف عمود الرواتب مرة ثانية.
+        const string schools="treasury_schools";
+        var names=SchoolSources(Builtin(source,schools),items.Where(p=>p.Value.Total>0).Select(p=>p.Key));
+        if(names.All(n=>n!=null) && names.Distinct().Count()==names.Length)
+            foreach(var name in names)report.AddTreasuryItem(schools,BookTitles[schools],name!,items[name!].Total);
         return report;
     }
 

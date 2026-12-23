@@ -73,7 +73,7 @@ public static class IndividualEntityPreparation
         IReadOnlyDictionary<string, byte[]> references)
     {
         if (id is not ("ramadi" or "housing" or "water" or "rafidain_anbar")) throw new InvalidDataException("نوع كتاب الجهة غير معروف.");
-        if (transfer.SourceWarnings.Count != 0) throw new InvalidDataException("راجع مصادر الشهر ومطابقة الاستقطاعات قبل إعداد الكتاب.");
+        if (transfer.SourceWarnings.Count != 0) throw new InvalidDataException(string.Join("\n",transfer.SourceWarnings));
         var found = transfer.Entries.Where(e => e.Id == entryId).ToArray();
         if (found.Length != 1) throw new InvalidDataException("جهة الكتاب غير موجودة أو مكررة.");
         var entry = found[0];

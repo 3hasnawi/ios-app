@@ -18,7 +18,11 @@ public partial class MainWindow
         if(id.StartsWith("treasury_")&&saved.Template==null){
             saved=A.GroupLetterSettingsReader.Read(s,"food_tax") with{First=saved.First,Second=saved.Second,Third=saved.Third,Template=null,BodyTemplate=null,BodyMonth=null,OutgoingMonth=null,SignatureOffset=0,Footer="نسخة منه إلى:\nمديرية خزينة الأنبار للاطلاع وإعلامنا الاستلام ... مع التقدير.\nشعبة المصروفات / شعبة الموازنة / شعبة الرواتب / إجراء اللازم والمتابعة.\nالأرشيف إجراء اللازم."};
         }
-        return A.LetterTemplate.From(saved,BookTitles[id],DefaultBody(id));
+        var template=A.LetterTemplate.From(saved,BookTitles[id],DefaultBody(id));
+        if(id=="treasury_guarantee" && saved.Template==null)
+            template=template with{SignatureVerticalOffset=30,BodySpacing="compact",BodyKashida="medium",
+                Footer="نسخة منه إلى\n• مديرية خزينة الأنبار للتفضل بالاطلاع وإعلامنا الاستلام ... مع التقدير.\n• شعبة المصروفات / شعبة الموازنة / شعبة الرواتب / إجراء اللازم والمتابعة.\n• الأرشيف."};
+        return template;
     }
     A.LetterTemplate? EditLetter(A.LetterTemplate t,string kind,A.BackupSnapshot s,string month,bool account=false,Func<A.LetterTemplate,byte[]>? render=null,Action<A.LetterTemplate>? extra=null,A.GroupLetterSettings? committee=null,Window? owner=null){
         void Validate(A.LetterTemplate result){

@@ -304,8 +304,17 @@ public partial class MainWindow
                 CoverageDesk(body,info,s,month,batch,branchBooks.Value,live.Value,bank.Value,assessed.Value);
                 return;
             }
+            async void ReviewContracts(){
+                try{CheckSource();await ReviewContractAmount(s,bank.Value,true);}
+                catch(OperationCanceledException){}
+                catch(Exception ex){Error(ex);}
+            }
             void PreviewBook(IndividualBook book){
                 CheckSource();
+                if(book.Id=="contracts" && batch==null && !held &&
+                    (bank.Value.ContractOverrideStale || bank.Value.UnreviewedContractNominal>0)){
+                    ReviewContracts();return;
+                }
                 OpenIndividual(s,plan,batch,held,book,BookCommand.Preview);
             }
             var accountLinks=A.TransferPreparation.SettingDictionary(s,"transferPayrollAccountLinks");
@@ -343,8 +352,11 @@ public partial class MainWindow
                 var menu=new ContextMenu{FlowDirection=FlowDirection.RightToLeft,PlacementTarget=row,Placement=placement};
                 var book=transferRow.Book;
                 if(book!=null && book.Id!="entry_only"){
-                    MenuAction(menu,"معاينة الكتاب",()=>PreviewBook(book),!book.NeedsLink);
-                    MenuAction(menu,"تصدير الكتاب",()=>{CheckSource();OpenIndividual(s,plan,batch,held,book,BookCommand.Export);},!book.NeedsLink);
+                    bool contracts=book.Id=="contracts" && batch==null && !held && bank.Value.ContractCount>0;
+                    bool needsReview=contracts && (bank.Value.ContractOverrideStale || bank.Value.UnreviewedContractNominal>0);
+                    if(contracts)MenuAction(menu,bank.Value.ApprovedContractTotal.HasValue?"تعديل المبلغ ومعاينة الكتاب":"اعتماد المبلغ ومعاينة الكتاب",ReviewContracts);
+                    if(!needsReview)MenuAction(menu,"معاينة الكتاب",()=>PreviewBook(book),!book.NeedsLink);
+                    MenuAction(menu,"تصدير الكتاب",()=>{CheckSource();OpenIndividual(s,plan,batch,held,book,BookCommand.Export);},!book.NeedsLink && !needsReview);
                     if(book.Id=="split")
                         MenuAction(menu,"تعديل وتصدير كتاب هذه الدفعة",()=>{CheckSource();OpenIndividual(s,plan,batch,held,book,BookCommand.EditForExport);});
                     else MenuAction(menu,"تعديل الكتاب",()=>{CheckSource();OpenIndividual(s,plan,batch,held,book,BookCommand.Edit);});

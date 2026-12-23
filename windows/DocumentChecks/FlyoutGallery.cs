@@ -112,14 +112,32 @@ internal static class FlyoutGallery
     static async Task CheckTreasury(MainWindow main,Store store,string fixture)
     {
         const string month="كانون الأول 2026",id="treasury_guarantee";
-        store.ApplyExcel(store.PreviewExcel(Path.Combine(fixture,"monthly.xlsx"),month,ImportData.Salaries),store.Active);
-        store.SaveBankStatementSettings(store.Snapshot(month),month,null,"جهة تجريبية","IQ20RAFB000000000000001");
-        var template=new A.LetterTemplate{Title="كتاب التضمين",Body=A.IndividualLetterBody.Default(id),
-            Account="IQ90RAFB000000000000002",FirstSigner="اسم تجريبي"};
+        var filePath=Path.Combine(store.Root,"missing-nominal.xlsx");
+        Directory.CreateDirectory(store.Root);
+        using(var workbook=new ClosedXML.Excel.XLWorkbook(Path.Combine(fixture,"monthly.xlsx"))){
+            workbook.Worksheet("الرواتب").Cell(2,9).Clear();
+            workbook.SaveAs(filePath);
+        }
+        var pay=store.PreviewExcel(filePath,month,ImportData.Salaries|ImportData.Deductions);
+        store.ApplyExcel(pay with{Deductions=[..pay.Deductions,..pay.Employees.Select(e=>new A.Deduction(month,e.Name,"تضمين",9,"ملاحظة تجريبية",e.Rank))]},store.Active);
+        store.SaveAccounts(store.Snapshot(month),"جهة تجريبية","IQ20RAFB000000000000001",
+            [new("تضمين","IQ90RAFB000000000000002","مصرف الرافدين / فرع الأنبار","RAFBIQBA111",null)]);
+        store.SaveBankStatementSettings(store.Snapshot(month),month,null,"جهة تجريبية","IQ20RAFB000000000000001",
+            new("مدقق\r\nاسم تجريبي\r\nالمصروفات","عميد\r\nاسم تجريبي\r\nمدير الحسابات","لواء\r\nاسم تجريبي\r\nقائد الشرطة"));
+        var template=(A.LetterTemplate)Invoke(main,"Builtin",store.Snapshot(month),id)!;
         store.SaveLetterTemplate(store.Snapshot(month),id,template);
         var snapshot=store.Snapshot(month);
         if(A.TemplateLetterPdf.Summary(snapshot,month)["تضمين"]!=new A.TemplateLetterPdf.ItemSummary(3,27))
             throw new InvalidDataException("Unexpected fixture amounts");
+        var live=A.TransferPreparation.Prepare(snapshot,month);
+        var books=Invoke(main,"BranchBooks",snapshot,live,null,false)!;
+        var coverage=(BookCoverage)Invoke(main,"MonthlyCoverage",A.BankStatementCalculator.Calculate(snapshot,month),
+            live,null,books,snapshot,true,A.TemplateLetterPdf.Summary(snapshot,month),false)!;
+        var line=coverage.Rows.Single(r=>r.Key=="deduction|تضمين");
+        if(line.Expected!=27 || line.Current!=27 || !line.Books.SequenceEqual(new[]{"كتاب التضمين"}) ||
+            coverage.Rows.Any(r=>r.Key.StartsWith(id+"|") || r.Key=="bank-difference"))
+            throw new InvalidDataException("Guarantee allocation counted twice or not linked to its book");
+        Console.WriteLine("PASS branch link and coverage count treasury once");
         var preview=Enum.Parse(Desk.GetNestedType("BookCommand",BindingFlags.NonPublic)!,"Preview");
         var opening=main.Dispatcher.InvokeAsync(()=>Invoke(main,"TreasuryBook",snapshot,month,id,preview));
         var until=DateTime.UtcNow.AddSeconds(30);
@@ -142,6 +160,69 @@ internal static class FlyoutGallery
                 throw new InvalidDataException("Guarantee preview fields, total or page count");
         }finally{window?.Close();}
         Console.WriteLine("PASS December guarantee preview without prompts, saved template, one page, total 27");
+        await CheckContractPreview(main,store,month,fixture);
+    }
+
+    static async Task CheckContractPreview(MainWindow main,Store store,string month,string fixture)
+    {
+        using var refs=new MemoryStream();
+        using(var zip=new System.IO.Compression.ZipArchive(refs,System.IO.Compression.ZipArchiveMode.Create,true)){
+            var manifest=new List<object>();
+            foreach(var id in new[]{"rafidain_group","other_banks_group","food_company","food_tax","cash_salary","contracts","tax_social","housing","ramadi","water","rafidain_anbar"}){
+                var pdf=new UglyToad.PdfPig.Writer.PdfDocumentBuilder();
+                int pages=id.EndsWith("_group")?2:1;
+                var page=pdf.AddPage(UglyToad.PdfPig.Content.PageSize.A4);
+                if(pages==2)pdf.AddPage(UglyToad.PdfPig.Content.PageSize.A4);
+                if(id=="contracts"){
+                    var font=pdf.AddTrueTypeFont(File.ReadAllBytes(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts),"arial.ttf")));
+                    page.AddText("IQ20RAFB000000000000001",9,new(130,497),font);
+                    page.AddText(" / IQ90RAFB000000000000002",9,new(130,450),font);
+                }
+                var data=pdf.Build();var path="templates/"+id+".pdf";
+                using(var stream=zip.CreateEntry(path).Open())stream.Write(data);
+                manifest.Add(new{id,path,pages,sha256=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(data))});
+            }
+            using var idx=zip.CreateEntry("manifest.json").Open();
+            JsonSerializer.Serialize(idx,new{version=1,templates=manifest});
+        }
+        store.ImportReferences(refs.ToArray(),store.Active);
+        var source=store.Snapshot(month);
+        var summary=A.BankStatementCalculator.Calculate(source,month);
+        if(summary.UnreviewedContractNominal!=1)throw new InvalidDataException("Expected one missing nominal");
+        Invoke(main,"Reload",false);
+        Field(main,"currentGroup",A.TransferGroup.Anbar);
+        Invoke(main,"ShowPage","الدفعة الشاملة",null,false);
+        await (Task)Desk.GetField("workPageLoad",Private)!.GetValue(main)!;
+        async Task<Window> NextWindow(){
+            for(int i=0;i<400;i++){
+                await Task.Delay(75);
+                if(main.OwnedWindows.OfType<Window>().FirstOrDefault(w=>w.IsVisible) is {} window)return window;
+            }
+            throw new TimeoutException("Missing contract review or preview");
+        }
+        foreach(bool save in new[]{false,true}){
+            var review=main.Dispatcher.InvokeAsync(()=>(Task)Invoke(main,"ReviewContractAmount",source,summary,true)!).Task.Unwrap();
+            var dialog=await NextWindow();
+            Children<TextBox>(dialog).Single().Text="12345";
+            var label=save?"اعتماد ومعاينة الكتاب":"إلغاء";
+            Children<Button>(dialog).Single(b=>AutomationProperties.GetName(b)==label).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await review;
+            if(!save && store.Archive!=source.SourcePath)throw new InvalidDataException("Cancel wrote an approval");
+        }
+        var preview=await NextWindow();
+        try{
+            if(preview is not ReportWindow viewer || !await viewer.Ready.WaitAsync(TimeSpan.FromSeconds(30)))
+                throw new InvalidDataException("Contract preview failed "+string.Join(" ",Children<TextBlock>(preview).Select(t=>t.Text)));
+            var path=Path.Combine(fixture,"contracts-reviewed.pdf");
+            await viewer.PrintPdf(path);
+            using var doc=UglyToad.PdfPig.PdfDocument.Open(path);
+            var digits=string.Concat(doc.GetPage(1).Letters.SelectMany(l=>l.Value).Where(char.IsDigit).Select(char.GetNumericValue));
+            var updated=A.BankStatementCalculator.Calculate(store.Snapshot(month),month);
+            if(updated.ApprovedContractTotal!=12345 || updated.UnreviewedContractNominal!=0 ||
+                A.IndividualLetterPreparation.PayrollFigures("contracts",updated).Total!=12345 || !digits.Contains("12345"))
+                throw new InvalidDataException("Contract amount differs from bank statement");
+            Console.WriteLine("PASS cancel, approve missing nominal, bank and preview agree on 12345");
+        }finally{preview.Close();}
     }
 
     public static void Run(string fixture,bool renderDirectly=false,bool treasuryOnly=false)
@@ -301,7 +382,7 @@ internal static class FlyoutGallery
             Shot("choose-book","ربط الجهة بكتاب",()=>Open("ChooseBookForEntry",snapshot,entry,plan.Entries.ToArray()));
             Shot("review-agency","اختيار جهة التنفيذ للمراجعة",()=>Open("AgencyReview",(object)new[]{new Review("جهات جديدة",entry.Title,month),new Review("جهات جديدة","جهة تجريبية",month)}));
             var edit=Enum.Parse(Desk.GetNestedType("BookCommand",BindingFlags.NonPublic)!,"Edit");
-            Shot("treasury-guarantee","إعداد كتاب التضمين",()=>Open("TreasuryBook",snapshot,month,"treasury_guarantee",edit));
+            // The guarantee letter no longer has a source-selection dialog. CheckTreasury exercises it directly.
             Shot("treasury-schools","إعداد كتاب رسم الطابع وبناء المدارس",()=>Open("TreasuryBook",snapshot,month,"treasury_schools",edit));
             Shot("leave-payment","إضافة دفعة إجازات متراكمة",()=>{
                 Finish((Task)Call("LeaveDesk")!);

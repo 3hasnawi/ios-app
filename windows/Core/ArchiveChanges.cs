@@ -129,14 +129,14 @@ public sealed partial class Store
         if(preview.Problems.Count>0||preview.Employees.Count+preview.Deductions.Count==0)throw new InvalidDataException("راجع ملف Excel.");
         Rewrite(expected,preview,null);
     }
-    public void ApproveContract(A.BackupSnapshot snapshot,string month,decimal total)
+    public string ApproveContract(A.BackupSnapshot snapshot,string month,decimal total)
     {
-        var (summary,people)=A.BankStatementCalculator.ContractList(snapshot,month);
+        var summary=A.BankStatementCalculator.Calculate(snapshot,month);
         var value=new A.ContractOverride(total,summary.ContractNominal,summary.ContractRetirement,summary.ContractCount,summary.MissingContractNominal);
         var key=A.ContractOverrides.SettingsKey;
         var data=A.ContractOverrides.Set(snapshot.SettingsPlists.GetValueOrDefault(key),month,value);
         var changes=new Dictionary<string,byte[]>{{key,data}};
-        SaveUnindexedSettings(snapshot,changes,
+        return SaveUnindexedSettings(snapshot,changes,
             manifest=>{if((int?)manifest["contentVersion"]==5)manifest["contentVersion"]=6;});
     }
     static void PreserveContractApproval(A.BackupSnapshot snapshot,string month,ContractSettlement? previous,ContractSettlement? next,Dictionary<string,byte[]> changes)

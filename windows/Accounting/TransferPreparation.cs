@@ -193,7 +193,7 @@ public static class TransferPreparation
                 GroupFor(item.Title, account, false), account?.Entity, duplicate));
         }
         var warnings = bank.TransferWarnings.ToList();
-        if (!bank.ExecutionMatched) warnings.Add("استقطاعات المصارف لا تطابق ملف جهات التنفيذ أو المطابقة غير مكتملة.");
+        if (!bank.ExecutionMatched) warnings.Add(bank.Treasury.Error??"استقطاعات المصارف لا تطابق ملف جهات التنفيذ أو المطابقة غير مكتملة.");
         return new TransferSnapshot(month, SettingString(snapshot, "bankStatementAccountName"), SettingString(snapshot, "bankStatementIBAN"), entries, warnings);
     }
     internal const string CsvHeader = "Reference|Value Date|Payer Name|Payer Account|Amount|Currency|Receiver BIC|Beneficiary Name|Beneficiary Account|Remittance Information|Details of Charges";
@@ -207,7 +207,8 @@ public static class TransferPreparation
     }
     public static byte[] MakeCsv(TransferSnapshot snapshot, TransferGroup group, DateOnly date)
     {
-        if (group is not (TransferGroup.Rafidain or TransferGroup.OtherBanks) || snapshot.SourceWarnings.Count != 0 ||
+        if(snapshot.SourceWarnings.Count!=0)throw new InvalidDataException(string.Join("\n",snapshot.SourceWarnings));
+        if (group is not (TransferGroup.Rafidain or TransferGroup.OtherBanks) ||
             snapshot.Entries.Any(x => x.Group == TransferGroup.Unresolved) || !ValidIban(snapshot.PayerAccount) || !SafeField(snapshot.Payer) || !SafeField(snapshot.Month))
             throw new InvalidDataException("راجع مصادر الشهر والتصنيف وبيانات الحساب الدافع قبل التصدير.");
         var entries = snapshot.Entries.Where(x => x.Group == group).ToArray();

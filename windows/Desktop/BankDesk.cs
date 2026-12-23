@@ -152,6 +152,34 @@ public partial class MainWindow
         }),FluentIcons.Settings);
     }
 
+    async Task ReviewContractAmount(A.BackupSnapshot source,A.BankSummary summary,bool preview)
+    {
+        if(store.Active!=Path.GetDirectoryName(source.SourcePath))throw new InvalidDataException("تغيّرت بيانات الشهر. أعد فتح الشاشة.");
+        var amount=new TextBox{Text=summary.ContractContribution.ToString("0")};
+        if(!InputForm("اعتماد الضمان الاجتماعي للعقود",preview?"اعتماد ومعاينة الكتاب":"اعتماد المبلغ",
+            Text(summary.Month+"　·　المحتسب "+Arabic.Money(summary.CalculatedContractContribution)),
+            Text("عدد العقود "+summary.ContractCount+(summary.MissingContractNominal>0?"　·　بلا راتب اسمي "+summary.MissingContractNominal:"")),
+            Text("المبلغ النهائي يُعتمد في كشف البنك وكتاب ضمان العقود لهذا الشهر.",13),
+            Labeled("المبلغ النهائي بعد المراجعة",amount,360)))return;
+        var total=A.PayrollSpreadsheet.ParseMoney(amount.Text)??throw new InvalidDataException("راجع المبلغ النهائي.");
+        if(preview && total<=0)throw new InvalidDataException("مبلغ كتاب ضمان العقود يجب أن يكون موجباً.");
+        string? revision=null;
+        bool finished=false;
+        await Working(()=>revision=store.ApproveContract(source,summary.Month,total),"اعتُمد ضمان العقود لهذا الشهر.",()=>{
+            ShowPage(preview?CurrentTransfers:"كشف البنك");
+            finished=true;
+        });
+        if(!preview || !finished || revision==null || revision!=store.Active)return;
+        var origin=generation;
+        await workPageLoad;
+        if(origin!=generation || revision!=store.Active || SelectedMonth?.Name!=summary.Month || page!=CurrentTransfers)return;
+        var data=await LoadTransferMonth(revision,summary.Month);
+        if(origin!=generation || revision!=store.Active || data.Batch!=null || SearchIsOpen)return;
+        if(A.BankStatementCalculator.Calculate(data.Source,summary.Month).ApprovedContractTotal!=total)
+            throw new InvalidDataException("لم يتطابق المبلغ المعتمد مع كشف البنك.");
+        OpenIndividual(data.Source,data.Plan,null,false,new IndividualBook(BookTitles["contracts"],"contracts"),BookCommand.Preview);
+    }
+
     void MonthlyStatement(Grid host,UniformGrid actions,A.BackupSnapshot source,A.BankSummary summary,Func<bool> current)
     {
         var sheet = A.MonthlyBankReport.Sheet(source,summary);
@@ -176,18 +204,14 @@ public partial class MainWindow
         var head=Column(figures);
         if(!summary.ExecutionMatched || summary.ContractOverrideStale || summary.MissingNet>0)
             head.Children.Add(Text(string.Join("　·　", new[]{
-                !summary.ExecutionMatched?"مطابقة استقطاعات المصارف مع ملف التنفيذ غير مكتملة":null,
+                !summary.ExecutionMatched?summary.Treasury.Error??"مطابقة استقطاعات المصارف مع ملف التنفيذ غير مكتملة":null,
                 summary.ContractOverrideStale?"تغيّر أساس ضمان العقود؛ راجع الاعتماد":null,
                 summary.MissingNet>0?$"صافي الراتب مفقود في {summary.MissingNet} قيد":null
             }.Where(x=>x!=null)),13));
         async void EditContractAmount(){
             if(!current())return;
             try{
-                var amount=new TextBox{Text=summary.ContractContribution.ToString("0")};
-                if(!InputForm("اعتماد الضمان الاجتماعي للعقود","متابعة",Text(summary.Month+"　·　المحتسب "+Arabic.Money(summary.CalculatedContractContribution)),
-                    Text("عدد العقود "+summary.ContractCount+(summary.UnreviewedContractNominal>0?"　·　بلا راتب اسمي "+summary.UnreviewedContractNominal:"")),Labeled("المبلغ النهائي بعد المراجعة",amount,310)))return;
-                var total=A.PayrollSpreadsheet.ParseMoney(amount.Text)??throw new InvalidDataException("راجع المبلغ النهائي.");
-                await Working(()=>store.ApproveContract(source,summary.Month,total),"اعتُمد ضمان العقود لهذا الشهر.",()=>ShowPage("كشف البنك"));
+                await ReviewContractAmount(source,summary,false);
             }catch(Exception ex){Error(ex);}
         }
         if(!summary.ApprovedContractTotal.HasValue && (summary.ContractCount>0 || summary.ContractOverrideStale))
