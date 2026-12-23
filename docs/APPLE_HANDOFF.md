@@ -1,6 +1,6 @@
 # سجل تعديلات ويندوز للماك والآيفون
 
-السجل المعتمد على فرع `main`. اقرأ تعليمات `AGENTS.md` في بداية الجلسة. أضف أحدث المهام أولاً، وحدّث الملاحظة نفسها عند المتابعة. احتفظ بالنتائج السابقة، ولا تضع بيانات حقيقية أو ملفات خاصة هنا.
+السجل المعتمد على فرع `main`. اقرأ تعليمات `AGENTS.md` في بداية الجلسة. أضف أحدث المهام أولاً، وحدّث الملاحظة نفسها عند المتابعة. احتفظ بالنتائج السابقة، ولا تضع بيانات حقيقية أو ملفات خاصة هنا. [حصيلة ٢٢ و٢٣ كانون الأول وخطة العمل لكل منصة وفهرس الاختبارات](#win-22-23-dec-2026).
 
 ## قالب الملاحظة
 
@@ -36,6 +36,8 @@
 - **الماك** — ⏳ بانتظار التنفيذ والتحقق. راجعوا `SalaryApp/BankStatement.swift` و`TransferBookCoverage.swift` إذ تقارن الصيغ الحالية بكامل جهات التنفيذ، وراجعوا `TransferFiles.swift` و`TreasuryLetterRules.swift` و`TreasuryLetterView.swift` و`TransferLetterDraftView.swift` و`TransferContractsLetter.swift` و`ContractOverride.swift` وأي مسار مستقل للماك. اختبروا فتح نسخة ويندوز ومعاينة وطباعة الكتب وتغيير التواقيع العامة مع بقاء الاستثناء اليدوي، ثم أعيدوا النسخة لويندوز وقارنوا المجاميع والربط والتواقيع والاعتماد.
 - **الآيفون** — ⏳ بانتظار التنفيذ والتحقق على جهاز فعلي. اختبروا مسارات Swift نفسها وقائمة الضغط المطوّل والإلغاء والمشاركة وإعادة الفتح. أعيدوا الاختبار بحالة شهر بلا تضمين، واختلاف اسم أو مبلغ، وقيد غير نافذ، وربط خاطئ، وفصل دفعة، وتغيّر أساس العقود بعد الاعتماد. جرّبوا نقل النسخة من وإلى ويندوز والماك. سجّلوا نتائج كل منصة هنا ولا تعتبروا نجاح ويندوز دليلاً على نجاح آبل.
 
+<a id="signer-roundtrip"></a>
+
 ##### أولوية سلامة البيانات · حفظ ربط التواقيع والاستثناءات عند تبادل النسخ · ٢٣ كانون الأول ٢٠٢٦
 
 - **الخطر المحدد في مراجعة [كود آبل 167c4a2](https://github.com/3hasnawi/ios-app/tree/167c4a2789ea17a261b31224ab6d6bc5de4f7698)** — قد تبقى الأسماء ظاهرة بعد الاسترجاع ويضيع سلوكها عند تغيير اللجنة لاحقاً. تحقّقوا من القيم المحفوظة ومن مصدر كل توقيع. نجاح فتح الملف وحده لا يكشف فقدان الربط.
@@ -53,6 +55,551 @@
 5. أضيفوا اختباراً آلياً لإعادة الترميز ثم القراءة على كل منصة، وسجّلوا لكل مسار إصدارات الأجهزة وتاريخ الاختبار والنتيجة وأي فرق قبل الحفظ وبعده وبعد الاسترجاع. أي فقد غير مقصود يبقي المهمة مفتوحة. الإصلاح يحمي الحفظ اللاحق، ولا يعيد حقولاً فُقدت من نسخة سابقة دون مرجع سليم.
 
 - **حدود التحقق الحالي** — فحوص ويندوز السابقة أعلاه تغطي التواقيع محلياً. هذه متابعة بمراجعة الكود فقط، وما زال اختبار التبادل الفعلي ونتائجه مطلوبين لكل جهاز.
+
+<a id="win-22-23-dec-2026"></a>
+
+### حصيلة ويندوز للماك والآيفون من 8.12 إلى 8.20 · ٢٢ و٢٣ كانون الأول ٢٠٢٦
+
+**ابدؤوا بسلامة البيانات.** راجعوا [التواقيع](#signer-roundtrip) و[أجزاء الدفاتر](#ledger-integrity) و[تعارض المسودات](#draft-conflicts) و[هوية الإعادات](#refund-identity) ثم [الرفع والاسترجاع](#three-device-restore). بعد ذلك طابقوا الأرقام في كشف البنك والتمويل والكتب، ثم راجعوا العرض وسرعة الحفظ. [فروق الإصدارات التسعة](https://github.com/3hasnawi/ios-app/compare/9cde38a...6af373a) و[سجل اختبارات ويندوز](https://github.com/3hasnawi/ios-app/blob/6af373a4e441416c5d72ca1eca7fc5321a6af0a9/windows/HANDOFF.md) مرجعان للتنفيذ. حدّثوا حالة كل منصة في فقرة المهمة الأصلية مع نتيجة الاختبار.
+
+#### ما تغيّر في ٢٢ كانون الأول وما أثبته الاختبار
+
+**[8.12 · حفظ المسودات](https://github.com/3hasnawi/ios-app/commit/b335449ba292eeaac0057def5e1023b990c17a7e)**
+
+- أُعيدت تسمية «كتب مخصصة» إلى «مسودات» في القوائم والتبويب والمحرر والمعاينة مع إبقاء معرّفات التخزين وعناوين المستخدم. عند حفظ أ بعد تغيّر ب، تُقرأ أحدث مكتبة ويدمج تعديل أ وحده إذا بقي أصلها والمستفيد مطابقين. عند التعارض يبقى النص قابلاً للمراجعة.
+- نجح `--custom-letter-save` في حفظ التعديلين المستقلين بعد إعادة الفتح، ورفض الكتابة فوق تعديل لنفس الكتاب أو حذفه أو تغيّر المستفيد. لم تُختبر عودة النص بصرياً في تلك الجولة. ظهرت لاحقاً مشكلة مستقلة في الأرشيف المقسّم عولجت في 8.13.
+
+**[8.13 · حماية الدفاتر المقسّمة](https://github.com/3hasnawi/ios-app/commit/ac88aa332421557c804144587e59326e92c2cc74)**
+
+- أُعيد إنتاج فشل فهرس التحويلات بصيغة 17. تحديث الإعدادات وحده كان يحذف أجزاء ما زال الفهرس يشير إليها. حُصر الحذف باستبدال الفهرس، وأُضيف التحقق من أسماء الأجزاء وعددها وأحجامها قبل التفعيل. إصلاح الحفظ لا يعيد أجزاء فُقدت سابقاً.
+- فشل اختبار المسودة المقسّمة قبل الإصلاح ونجح بعده. شمل `--contract-guarantee` و`--custom-letter-save` و`--ledger-growth` إنشاء المسودة وتعديلها وحذفها، إعادة قراءة التسويات، إعدادات البنك والقالب، رفض الجزء الناقص والكتابة عند الانشغال، وبيانات كبيرة فيها ٥٬٠٠١ فترة و٥٬٠٠١ اعتماد تمويل و١٠٠٬٠٠١ قيد إجازة. نجح ٣١٩ فحصاً عاماً. تم التحقق من قراءة بيانات التبويبات برمجياً.
+
+**[8.14 · واجهة البرنامج والبحث وإعادة المبالغ](https://github.com/3hasnawi/ios-app/commit/273e9cc36064ba76ce735875b20f57cb5f50a001)**
+
+- وُحّدت الخلفيات والحواف والتباين والمحاذاة وأشرطة الأوامر في صف واحد مع الاختصار والتمرير عند الضيق. صُحّحت ألوان تبويبات الكتب وأزرار الخط والكشيدة. أُضيفت تصفية البحث حسب المصدر وبطاقات المنتسب وفترات البنك، وفصل بحث الفترات عن الحركات، وتاريخ اعتماد بغداد وقفل المعتمد. تُعرض حالات الطرد والهروب والتقاعد بالأحمر من بيانات الملاك، والمستمر بالأخضر، وتبقى «غير متقاعد» محايدة.
+- نُظّم سجل الإعادات بحسب الشهر وتفاصيل المصارف والكشف والكتب وCSV. مُنع استبدال دفعة محفوظة عند اعتماد مسودة قديمة تشترك معها بالمعرّف. اختبر `--refund-ui` البحث والتبويبات والمسودة واختيار الشهر وبقاء سجلين مستقلين، وفتح معاينات السجل والكشف والكتابين. توسّعت الحماية في 8.17.
+- نجحت ٣٢٥ حالة في المرحلة الأولى و٣٣٦ في المرحلة اللاحقة مع ٢٨ فحص مستندات. شملت تجارب `--glass` و`--glass-flyouts` و`--command-rows` و`--contract-search` خمسين حالة نافذة في كل مظهر، والتقريب ١٠٠–٢٠٠٪، و٢٣ شاشة بعرضي ١٢٨٠ و٨٢٠ وتبويبات المحرّر الخمسة. نجح `--flyouts` مرتين بعد انتظار ظهور التظليل. لم يُختبر كل مسار حفظ يدوياً.
+- قياس تطوير محلي بعد الإحماء على عشر شاشات و١٢٠ انتقالاً لكل نسخة بالرسم البرمجي. انخفض وسيط الانتقال من ١٠١ إلى ٩١٫٧ مللي ثانية. ارتفع زمن الرسم من ٢٦٫٥ إلى ٣٥٫٩، والبحث من ٦٤٫٩ إلى ٦٧٫١، والأرشيف من ١٠٣٫١ إلى ١٠٥٫١. القياس سبق آخر تحسينات بطاقات الفترات.
+
+**[8.15 · تركيز البحث](https://github.com/3hasnawi/ios-app/commit/344c55d577eee30442bf990e6e412c9fdbb0431b)**
+
+- عولج وصول التركيز قبل إنشاء الخانة. أعاد `--search-focus` إنتاج ضياع الحرف الأول، ثم نجح إدخال «علي» فوراً في المظهرين من Ctrl+F وCtrl+K وتكرار الاختصار وزر القائمة والكتابة في الجدول واستعادة التركيز بعد Escape. نجح ٣٣٦ فحصاً أساسياً. هذا إصلاح يخص واجهة ويندوز.
+
+**[8.16 · حفظ المطابقة وطباعة الإعادات](https://github.com/3hasnawi/ios-app/commit/f5aa7174e44a898c8c9a38f741acaf4aac61c3c6)**
+
+- حُدث دفتر المصرف وعدّاد أشهر الضريبة على نسخة مرحلية مع إعادة استخدام الفهرس الصالح وقراءة تفاصيل الشهر عند الحاجة. على ٨٠ ألف سجل انخفض حفظ الفترة من ٧٨٦ إلى ١٠٦ مللي ثانية ومتوسط حفظ أربع حركات من ٦٦٥ إلى ٦٧. زاد زمن إعادة فتح الفترة الخالية في هذه التجربة من ١٠٫٢ إلى ٢٨٫٧. نجح فحص الرصيد وإعادة الاستيراد والبيانات المرافقة ورفض التعديل القديم والفترة المقفلة والدفتر الناقص، مع ٣٣٦ فحصاً أساسياً.
+- حُصر إنشاء الدفعة بالرئيسية عند غياب مسودة، مع إبقاء إضافة المنتسب والتعديل داخل الدفعة. اختُبرت التبويبات الثلاثة في المظهرين. أصبح الكشف عمودياً مع ملخص المصارف والمجموع. ظهرت عينتا ١٦ منتسباً و٣ مصارف و٢٥ منتسباً و٥ مصارف في صفحة لكل منهما، وعينة ٩٠ في ثلاث صفحات دون قطع الآيبانات. شمل التحقق المبلغ العريض وإعدادات Excel وCSV وكتابي الإعادة وتواقيع اللجنة الثلاثة والاستثناء المحفوظ واللجنة الفارغة في الأرشيف.
+
+**[8.17 · سلامة النسخ والحفظ والاسترداد](https://github.com/3hasnawi/ios-app/commit/1abbaee989210670d9653970640d4cee207d11c5)**
+
+- تحقق من بصمة المصدر قبل الفتح وإعادة الكتابة، ومن الملف المرحلي قبل الاستبدال، وتجربة استيراد مستقلة للبصمة التي لم تُفحص بعد قبل التصدير المحلي وOneDrive والواي فاي. لا يشمل ذلك تنزيل كل نسخة سحابية بعد رفعها. بقي الرفع العادي كاملاً، ولم تُضف نقطة رجوع محلية عند الاسترجاع العادي حسب اختيار المالك.
+- غياب مرجع النسخة مع وجود مراجعات يوقف اعتبارها فارغة. يُعاد بناء الفهرس من أرشيف سليم، ويُعزل غير المقروء عند الاسترداد الطارئ وتُحمى دفعات العقود وإثباتاتها المقروءة. تُقبل نسخة تضم فترة مصرفية فعلية وحدها. يقارن إنشاء الإعادة مفتاح التخزين والمعرّف الداخلي، بينما يحتفظ التعديل الصريح بالمعرّف. تُفحص الأجزاء قبل إعادة الاستخدام ويتوقف التنظيف عند تغير المؤشر في مسار النقل التجريبي.
+- نجح ٣٦٢ فحصاً، منها ٢٥ في `--backup-safety`، و٣٦ اختباراً للنقل والمزامنة بخادم محلي. اختُبر أرشيف بنحو ٢٧٥ مليون بايت واستئناف تنزيل تجريبي بحجم ٤٧٠ ميبيبايت وتلف جزء دون تغير الحجم وتنظيف متأخر بعد نشر أحدث. أعيد تشغيل الاختبارات بعد تصحيح مسار عينة. في بيانات الاختبار بقي مجموع الاستقطاعات ٢٬٢٦٠٬٠٠٠ وعادت الحركة ٥٥٬٠٠٠، واستقلت دفعتا ١٠٠٬٠٠٠ و١٤٥٬٠٠٠. اختُبر رفض النسخة الفارغة والمبتورة وتبديل المصدر وفشل الاسترداد، ثم نجاح النسخة السليمة.
+
+#### ما أُنجز في ٢٣ كانون الأول
+
+**اختبارات الاسترجاع على 8.17** — [التفاصيل والعينات وشروط إعادة الفحص](#three-device-restore). نُفذت استعادة معزولة ثم إعادة فتح وتصدير واستعادة في مخزن ثان. تطابقت بصمات ملف صيغة 17 في المراحل الثلاث وبصمات ملفات العمل قبل وبعد الاختبار. نجحت أربعة أرشيفات قديمة بصيغة 5، اثنان إلى 12 واثنان إلى 15. تبيّن أن دفتر الأمانات انتقل في عينتين إلى ملف مستقل مطابق بالبايت. مصدر تلك الأرشيفات غير مثبت. قورنت ثلاث عينات من اختبارات آبل بالأصل، وتبادلت محركات التخزين أربع عينات مع تعديل اسم دفعة بالتتابع. اختلف شكل أحرف المعرّف وبقيت قيمته. شُغّل محرك الماك على ويندوز. أبلغ المالك بنجاح الاستيراد إلى الآيفون، ولم يُقارن ملف عائد من جهازه. لم تُختبر دورة OneDrive الكاملة على الأجهزة الفعلية.
+
+**[8.18 · عنوان الإعادة ومحل العمل](https://github.com/3hasnawi/ios-app/commit/66b5c5193fa09d36ee07572df5fb7349c531e405)**
+
+- يظهر مصدر الدفعة أعلى الكشف مع الدافع والتاريخ دون تكرار. تبديل المصرف بمحل العمل يخص عمود المنتسبين في المعاينة وExcel الصادر منها فقط. عند غياب العمل تظهر شرطة. تحتفظ المعاينة الجديدة والتصدير المباشر وZIP بالمصرف افتراضياً. يبقى الملخص والآيبان والترتيب والمبالغ والكتب وCSV كما هي.
+- نجح ٣٦٢ فحصاً و١١ فحص تحديث مخصصاً. اختُبر العنوان الطويل والمكان الفارغ والتبديل والرجوع رغم ترشيح القائمة وكامل الدفعة في المظهرين وعينتا ١٦ و٩٠. تعذّرت معاينة أولية مرة، ثم نجحت إعادتان واختبار ملفات الإصدار بالوضعين.
+
+**[8.19 · تبسيط كتاب التضمين](https://github.com/3hasnawi/ios-app/commit/6a87160e518356bc33cdc5e6de03b30cb3bbe52c)**
+
+- أزيل سؤال السبب ورقم وتاريخ الإضبارة وعمودها، واستُخدمت عبارة عامة دون تغيير القالب المحفوظ أو سجلات الاستقطاعات. كان المصدر حينها بند الرواتب. اعتمدوا قاعدة 8.20 أدناه عند نقل الحساب والربط.
+- نجح ٣٦٢ فحصاً و١١ فحص تحديث. تعثرت أول معاينة ثم نجح `--treasury-preview` أربع مرات وعلى ملفات الإصدار بقالب محفوظ وعينة كانون الأول. ظهرت خمسة أعمدة وثلاثة منتسبين ومجموع ٢٧ في صفحة واحدة.
+
+**[8.20 · الحسابات والتواقيع واعتماد العقود](https://github.com/3hasnawi/ios-app/commit/6af373a4e441416c5d72ca1eca7fc5321a6af0a9)**
+
+- التواقيع متعددة الأسطر تقبل فواصل ويندوز وتحتفظ بترتيبها، ويظل الاستثناء اليدوي للكتاب مقدّماً على لجنة البنك. لا يُعاد تنسيق المتن تلقائياً. بقي التحكم بالكشيدة والفواصل اليدوية وأرقام الحسابات والمبالغ ضمن اختبارات الكتب.
+- مصدر الكتاب قيد الجهة النافذ للشهر. يُطابق التضمين لكل اسم مع عموده في الرواتب وتُطابق بقية الاستقطاعات مع المصارف. يظل مجموع المصارف الأصلي ثابتاً. يضاف التضمين المتحقق منه مرة واحدة في الكشف والتمويل والتغطية. فرق المطابقة يساوي مجموع المصارف مطروحاً منه مجموع الجهات بعد استبعاد التضمين المتحقق منه. احتفظوا بحساب رسم الطابع والمدارس، واستخدموا كتاب الأنبار العام بجدول الأسماء والرتب والمبالغ والجهات والمجموع.
+- اعتماد ضمان العقود من صف الكتاب يستخدم اعتماد البنك نفسه للشهر وأساس الاسمي والتوقيفات والأعداد. لا حفظ عند الإلغاء، ولا اعتماد تلقائي عند نقص الاسمي أو تغيّر الأساس. تُعاد قراءة المبلغ قبل المعاينة مع حماية الحصص المجمدة.
+- نجح ٣٧١ فحصاً و١١ فحص تحديث. شمل الاختبار ١٣ قالباً وتوقيعاً يدوياً من ثلاثة أسطر ورفض محارف التحكم الأخرى. قُبلت ٩ و٩ و٩ ورُفض اختلاف التوزيع ٨ و١٠ و٩ مع تساوي المجموع، والمبلغ المفقود والاحتساب المسبق بالمصارف. بقي فرق جهة أخرى ظاهراً. نجحت على ملفات الإصدار ثلاث حالات للربط والتغطية، ومعاينة القالب بصفحة واحدة، ثم الإلغاء واعتماد ١٢٣٤٥ ومطابقته مع البنك والمعاينة بعد القراءة. تطابقت صورة الكتاب مع عينة الاختبار.
+
+**قناة التحديث** — تظهر سجلات التنزيل الحي من 8.14 حتى 8.20 نجاح تنزيل المثبّت والتحقق من حجمه وبصمته SHA‑256. في أول محاولة 8.16 لم يظهر تحديث ثم نجحت الإعادة. تحقّق محدّث 8.19 من مثبّت 8.20 المنشور. تشمل اختبارات المحدّث تجاهل الوسوم غير الصالحة والتجريبية وإلغاء التنزيل والتلف وانقطاع الاتصال وإعادة التحقق قبل التشغيل. هذا الفحص مستقل عن استرجاع البيانات.
+
+#### ما يجب إصلاحه أو التحقق منه على كل منصة
+
+**الماك ⏳ بانتظار التنفيذ والتحقق على نسخة التطبيق الفعلية**
+
+1. راجعوا مساري Swift والمحرك المضمّن في `macOS/MacEngine`. في `LetterSession.swift` و`PayrollDatabase.swift` اختبروا تعديل مسودتين وإعادة المحاولة دون مسح النص. راجعوا تسمية «مسودات». في `windows/Core/ArchiveChanges.cs` يوجد قيد لحذف الأجزاء. اختبروه مع الحفظ السريع والكامل وفشل الكتابة. افحصوا معالجة خطأ الفهرس وعدم ضياع الإثباتات في الاسترداد.
+2. في `MahasibiMac.swift` و`PayrollStore.Incoming` جرّبوا بناء قاعدة وفهارس منفصلة من ملف التصدير نفسه قبل الرفع، واربطوا النتيجة ببصمته. أوقفوا الاستبدال عند تغيّره أو فشل الإدراج أو نقص المساحة. تحققوا من قبول الفترة المصرفية وحدها في `PayrollReader.swift` والمحرك. اختبروا تنظيف OneDrive المتأخر في أداة النقل المضمّنة بعد إعادة بنائها.
+3. افحصوا حفظ التواقيع في `Engine/MacLetters.cs` و`Engine/BankDesk.cs` والمقارنة في `windows/Core/LetterLibrary.cs`. الماك يقرأ حقلي التوريث والتخصيص. تأكدوا من أن تغيير فاصلة سطر أو تذييل لا يغيّر مصدر التواقيع. راجعوا الحروف والكشيدة والتواريخ في المعاينة والطباعة.
+4. في `Engine/TransferBooks.cs` يُختار بند التضمين من الرواتب، وفي `windows/Accounting/BankStatement.cs` تُقارن المصارف بكامل الاستقطاعات النافذة. انقلوا قاعدة 8.20 إلى المحرك والكشف والتغطية والتمويل وPDF. استخدموا اعتماد `Engine/MacContracts.cs` من خيارات الصف مع إعادة القراءة وفحص الشهر وأساس الاحتساب. قيسوا حفظ الفترة والحركات في `SaveBank` مع ثبات أرصدة الضريبة وقفل المعتمد.
+5. راجعوا `Engine/Recovery.cs` و`windows/Core/Refunds.cs` لحماية الهوية عند اعتماد المسودة ثم فتح الدفعة الصحيحة. جرّبوا حصر الإنشاء بالرئيسية والكشف العمودي والعنوان وعمود العمل في `RefundBatchPanel.swift` والطباعة وExcel وZIP. افحصوا تصنيف الطرد والتقاعد والهروب وتاريخ بغداد في بطاقات الفترات. لا حاجة لنقل إصلاحات WPF.
+
+**الآيفون ⏳ بانتظار التنفيذ والتحقق على هاتف فعلي**
+
+1. أصلحوا حفظ `bankCommittee` و`manualCommittee` في `TransferLetterCustomization.swift` وكل إعادة ترميز في `TransferLetterSettingsView.swift`. ابدؤوا بتعديل تذييل فقط ثم تغيير لجنة البنك بعد العودة إلى ويندوز. راقبوا الكتاب الموروث واليدوي والثالث غير المعدّل. اختبروا فتح المكتبة وتعديل المسودة من القائمة والمعاينة في `CustomTransferTemplatesView.swift` مع حماية التعديل المتزامن والاسم الجديد.
+2. في `Backup.swift` و`BackupLedgerParts.swift` و`CheckedArchive.swift` و`DriveTransfer.swift` اختبروا الفهرس والأجزاء والنسخة المصرفية وحدها. أضيفوا تجربة إدراج وحفظ وإعادة فتح في SwiftData معزولة قبل الرفع، مع إبقاء التحقق الموجود. أوقفوا الرفع عند تغيّر الملف. اختبروا الانتقال للخلفية والاستئناف ورفض الجزء التالف ووقف تنظيف نشر قديم عند تغير المؤشر. افحصوا مسار `native-finish` والمكتبة المشحونة فعلاً.
+3. في `BankStatement.swift` و`TransferBookCoverage.swift` و`TreasuryLetterView.swift` و`TransferFiles.swift` طبّقوا قاعدة التضمين ومصدر الكتاب وحالات المنع في 8.20. وحّدوا اعتماد العقود في `ContractOverride.swift` و`TransferContractsLetter.swift` مع الصف والضغط المطوّل والمشاركة. معرّف الاعتماد الشهري مدعوم. تأكدوا من عدم تكراره أو انتقاله لشهر مختلف، وجرّبوا حالة اعتماد الصفر وتغيّر الأساس والفصل.
+4. راجعوا `RefundStorage.swift` و`RefundDraft.swift` و`EmployeeRefundView.swift` عند الحفظ والمشاركة. لا تعتمدوا على اسم الملف لتمييز الدفعات. اختبروا الرئيسية والتفاصيل وإعادة الفتح وعمود العمل في `RefundHistoryView.swift` و`EmployeeRefundExport.swift` و`ReportExport.swift`. افحصوا شارات الخدمة عند عرضها. يُحفظ دفتر المطابقة مباشرة في `BankReconciliationView.swift`، فاختبروا الرصيد والقفل والسرعة دون نقل آلية فهرس ويندوز.
+
+**شروط الإغلاق لكل جهاز** — سجّلوا الإصدار والبناء ومعرّف المحرك وتاريخ التجربة، وما فشل أولاً وما تغيّر بعد الإصلاح. نفّذوا [دورات الاسترجاع](#three-device-restore) مع [تغيير اللجنة بعد العودة](#signer-roundtrip). قارنوا القيم والمفاتيح والسجلات والمجاميع وبصمات المرفقات، وافتحوا المستندات بعد إعادة التشغيل. أي فرق غير مقصود أو اختبار لم يُنفذ يُذكر صراحةً. استخدموا حساباً وبيانات اختبار منفصلة. لا ترفقوا بيانات المستخدم.
+
+#### فهرس الاختبارات المنفّذة
+
+هذه أسماء الحالات الناجحة كما يطبعها الاختبار، لتسهيل البحث عنها في الشفرة وإعادة تشغيلها. الأعداد على مستوى كل تشغيل، وبعض الحالات تتكرر بين الإصدارات أو مع أكثر من عينة. فحوص التحديث الأحد عشر موجودة أيضاً ضمن الحزمة العامة. أُدرجت تجارب الواجهة والتوقيت والاسترجاع المنفصلة وقيودها في الفقرات أعلاه.
+
+<details>
+<summary>٣٧١ فحصاً في حزمة ويندوز 8.20، تشمل الحسابات والحفظ والاسترجاع والقوالب والتحديث والأداء</summary>
+
+```text
+001  leave import retains repeated payments and is idempotent
+002  standalone leave register restores and matches name, note, date and amount without payroll
+003  deduction import preserves leave payments alongside other results for the same name
+004  append a second workbook with overlapping rows
+005  replace the leave register with the full second workbook and preserve other sections
+006  tax ledger: draft, confirmation, replacement, reapproval, eviction, historical decimals and backup restore
+007  numeric archive page order
+008  thumbnail orientation follows the reordered landscape and portrait pages
+009  four photos produce four manually reordered pages with portrait and landscape preserved
+010  ready PDF bytes preserved and mixed selections rejected
+011  book-only commit preserves existing records, pending preferences and import time
+012  standalone book passes full backup integrity verification
+013  failed verification publishes no partial book or staging revision
+014  number, title, month and original multi-page PDF survive backup and restore
+015  editing only changes the four book fields and preserves its identity and PDF
+016  failed edit preserves the current revision
+017  cleared optional fields and unchanged document survive backup and restore
+018  preparing successive JPG and PDF additions leaves the stored book unchanged
+019  appended pages follow originals in order and restore under the same book ID
+020  unchanged page order preserves the original PDF bytes
+021  original and appended pages retain their new positions after save and restore
+022  group report book isolation, posting order, selected total, mismatch rejection and frozen portions
+023  startup rejects a changed archive even with a usable index
+024  direct export rejects damaged source
+025  progress export rejects damaged source
+026  Wi-Fi rejects damaged source
+027  cloud validation rejects damaged source
+028  payroll import cannot re-sign previously damaged deductions
+029  failed exports preserve the last good backup without temporary files
+030  clean payroll addition preserves all previous deductions after restore
+031  missing pointer with existing revisions is not an empty workspace
+032  ordinary import cannot collect an unidentified revision
+033  unidentified original survives explicit recovery and later writes
+034  index is rebuilt from intact archive
+035  emergency recovery still verifies the replacement
+036  failed recovery does not switch revisions
+037  recovery isolates an unreadable archive and index
+038  changed file cannot replace a verified restore
+039  rejected restore keeps current revision
+040  ordinary replacement creates no additional local rollback copy
+041  bank-only backup restores period and movement after deleting last trust entry
+042  empty local ledger cannot replace an existing backup
+043  matching local hash alone is insufficient for cloud upload
+044  empty local ledger cannot be sent over Wi-Fi
+045  bank-only backup survives rejected empty export
+046  finishing a draft with the same logical ID preserves the synced record and selects the new one
+047  both logical refund identities and amounts survive export and import
+048  legacy trust export stored exactly once and byte-identical
+049  independent compressed trust size and indexed trust amount
+050  rejected duplicate-trust before replacement
+051  rejected missing-trust before replacement
+052  rejected wrong-trust-count before replacement
+053  repeated import retains one snapshot
+054  same compact ZIP bytes
+055  backup storage totals and import time
+056  nested trust size agrees with the backup and is counted only in settings
+057  corrupt replacement is rolled back
+058  canonical Iraqi periods
+059  new and absent agency alerts
+060  combined filters / precise amount
+061  one ledger search spans rank, amount, period and agency on old indexes
+062  filtered ledger counts unique employees independently from rows
+063  employee case month choices exclude intervening months, other agencies, other cases and other people
+064  employee search returns only that employee's deductions for the selected month
+065  employee search excludes matches in unrelated fields
+066  agency search, grid, and export share the selected directorate and month
+067  combined case and date, digit-normalized
+068  binary plist bank settings
+069  total equals all grouped details
+070  review cards count started, stopped and changed case files independently
+071  compact single-line execution rows and organization
+072  agency list exports show the amount and total without a currency suffix or footer count
+073  summary workbook and preview omit the currency suffix
+074  reopen workbook and total formula
+075  compact execution Excel titles, colors, count and whole dinars
+076  audit workbook separates numeric changes and preserves account text
+077  audit keeps stopped deductions, unknown comparisons and duplicate counts distinct
+078  multi-year statement, exact case, incomplete months marked
+079  preview values
+080  iPhone short month labels
+081  exact group scope shared by grid and export
+082  archived iPhone PDF is byte-identical
+083  iPhone employee-name normalization
+084  duplicate periods cannot produce a statement
+085  duplicate payroll identity cannot issue a statement
+086  v14 draft, batch and binary supporting data survive intact
+087  Access file imports with code lookup and leading zeros
+088  new Windows numbering and legacy versions display correctly
+089  newest published Windows release by numeric version; beta, tags without releases and iPhone tags ignored
+090  no update for the installed version
+091  progress reaches 100 only after verification
+092  verified installer downloads from the release asset
+093  staged installer verified again before installation
+094  changed installer rejected before launch
+095  download cancellation honoured
+096  tampered download never reports completion
+097  failed downloads preserve the verified file and discard partial contents
+098  offline checks and invalid asset URLs never start installation
+099  failed startup recovery preserves the previous pointer and files
+100  valid backup recovers an unreadable pointer and preserves original data
+101  index upgrade retains all periods and preserves the original recovery archive
+102  obsolete read stops and a new snapshot still opens
+103  segmented bank settings, built-in letter, blocked writes and missing ledger part before commit
+104  per-contract contributions, duplicates, filters, bank rounding, override, incomplete and zero
+105  first open previews the bundled form before any import or save
+106  all four account zeroing edits survive a standalone backup and restore
+107  preview uses only the account sheet
+108  Excel bank transfers preserve rows, bank grouping, references and remittance text
+109  named CSV batch survives backup with edited amounts and a new export day and reference
+110  CSV preview groups edited transfers by bank code, preserving duplicate names and matching batch totals
+111  exported CSV names and amounts match the preview for TEST
+112  exported CSV names and amounts match the preview for RAFB
+113  single bank preview includes its batch name and subtotal
+114  deleting the final CSV batch transfers as an explicit empty library
+115  mismatched workbook total prevents a partial bank export
+116  bank workbook identifies invalid or missing field at row 3 column 5
+117  bank workbook identifies invalid or missing field at row 3 column 5
+118  bank workbook identifies invalid or missing field at row 3 column 6
+119  bank workbook identifies invalid or missing field at row 3 column 6
+120  bank workbook identifies invalid or missing field at row 3 column 6
+121  bank workbook identifies invalid or missing field at row 2 column 5
+122  backfill and replace within twelve payroll months
+123  older payroll rejected atomically
+124  thirteenth month evicts only oldest payroll and preserves deductions through backup restore
+125  cash included, card and three manual amounts excluded
+126  treasury items increase allocation independently of bank basis
+127  unlinked source remains uncovered
+128  one missing and one duplicate do not cancel
+129  frozen books cover current and deferred shares once
+130  stale split cannot show complete
+131  case unification spans months, preserves payment and status rows and survives backup restore
+132  other employee, agency and unrelated or blank case remain unchanged
+133  other employee, agency and unrelated or blank case remain unchanged
+134  other employee, agency and unrelated or blank case remain unchanged
+135  other employee, agency and unrelated or blank case remain unchanged
+136  other employee, agency and unrelated or blank case remain unchanged
+137  stale case edit preserves saved revision
+138  missing source reference cannot change any rows
+139  October payroll leaves existing trust intact
+140  November adds only cash net
+141  manual recovery and payroll reimport are idempotent
+142  partial payment survives Excel and backup round trip
+143  second payment settles the balance
+144  overpayment rejected atomically
+145  deleting a paid monthly entry preserves the same employee's other month in backup
+146  stale deletion leaves current ledger intact
+147  trust-only search separates review amounts from settled payments
+148  fully settled and absent salary trusts have distinct search presentations
+149  can delete the last local trust with no other accounting data
+150  create beneficiary directory before importing a payroll month
+151  recognize a known bank and branch only from a valid IBAN with consistent directory records
+152  individual letter resolves actual monthly source by unique reference account
+153  ambiguous account or similar title never selects a beneficiary
+154  unresolvable manual choice leaves saved links intact
+155  unresolvable manual choice leaves saved links intact
+156  manual choice rereads the selected housing entry from its committed revision
+157  missing saved beneficiary cannot silently switch to another source sharing its account
+158  renaming a directory entry updates beneficiary and individual-letter references atomically
+159  duplicate beneficiary leaves the archive intact
+160  adding a beneficiary preserves the complete search index and pending preferences
+161  fast directory addition survives a verified backup restore
+162  stale account additions cannot overwrite another save
+163  XLSX preserves IBAN and leading zeros in local accounts
+164  monthly housing transfer resolves its saved book after reopening and rebuilding from payroll data
+165  explicit mapping changes the recipient but never the source amount
+166  unlink keeps the unused account in the directory and restores the original Anbar book
+167  identify payroll and deductions together by worksheet columns
+168  recognize the filename month and use the current year only when missing
+169  salary-only import from a mixed workbook preserves stored deductions
+170  deductions-only import preserves the saved payroll
+171  invalid selected worksheet reports the sheet, row and reason before saving
+172  an invalid salary row does not block a deductions-only import
+173  identify deductions without relying on the filename
+174  salary columns take precedence over embedded deduction columns
+175  recognize roster and preserve text identifiers
+176  reject mixed independent replacements
+177  recognize trusts before requesting a payroll month
+178  mixed Excel with zero-value rows skipped أيلول 2026
+179  mixed Excel with zero-value rows skipped تشرين الأول 2026
+180  mixed Excel with zero-value rows skipped تشرين الثاني 2026
+181  third payroll preserves all salaries and deductions
+182  paired and named deduction columns retain actual values
+183  one shared header for all payroll months
+184  treasury deductions reconcile to payroll and enter bank and funding totals once
+185  bank report shows separate guarantee and reconciled total
+186  matching totals with different individual guarantees cannot clear review
+187  non-treasury imbalance remains visible for similar agency names
+188  missing guarantee deduction blocks issue
+189  a bank amount already including a guarantee is not counted twice
+190  contract classification matches the iPhone rank abbreviations and flags unknown ranks
+191  abbreviated rank stays in current deductions
+192  all affected letters reconcile deferred shares including the guarantee
+193  grouped bank letter includes unaffected recipients while individual Anbar letters stay separate
+194  nearest ten, guarantee plus two deferred agencies
+195  rank عقد remains current, عقود deferred
+196  frozen split survives plist + LZFSE + archive replacement
+197  phase reference and letter equal CSV
+198  phase reference and letter equal CSV 02026111
+199  phase reference and letter equal CSV 02026112
+200  single expense sheet itemizes the bank total
+201  ordered expense variances and net change
+202  unchanged expense toggle and zero difference
+203  incomplete month cannot label an expense as stopped
+204  comparison workbook preserves amounts, absences and total
+205  expenses workbook matches all preview rows
+206  three command deductions from same period
+207  compact landscape command report keeps the family rate across four categories
+208  command report rejects conflicting duplicate payroll columns
+209  refund archive preserves names, individual amounts and letter BIC
+210  per-person payroll BIC remains in bank CSV
+211  approved reconciliation with linked refund survives Windows edit
+212  restored reconciliation keeps Baghdad approval month until reopened
+213  approved period rejects editing
+214  re-export changes the value day and references at Baghdad midnight
+215  re-export changes the value day and references at Baghdad midnight
+216  recovered bank CSVs preserve every original reference, BIC and amount
+217  duplicate refund rows rejected before saving
+218  bank suggestions respect split current and deferred shares
+219  posted source cannot be suggested twice
+220  funding approval records the reviewed bank total
+221  roster profile resolves family, workplace and dated status: محال إلى التقاعد
+222  no unrelated update date or missing spouse in محال إلى التقاعد
+223  roster profile resolves family, workplace and dated status: طرد
+224  no unrelated update date or missing spouse in طرد
+225  roster profile resolves family, workplace and dated status: مطرود من الخدمة
+226  no unrelated update date or missing spouse in مطرود من الخدمة
+227  roster profile resolves family, workplace and dated status: تم طرده
+228  no unrelated update date or missing spouse in تم طرده
+229  roster profile resolves family, workplace and dated status: المتقاعد
+230  no unrelated update date or missing spouse in المتقاعد
+231  roster profile resolves family, workplace and dated status: الهارب
+232  no unrelated update date or missing spouse in الهارب
+233  roster profile resolves family, workplace and dated status: هارب
+234  no unrelated update date or missing spouse in هارب
+235  roster profile resolves family, workplace and dated status: متوفى
+236  no unrelated update date or missing spouse in متوفى
+237  roster profile resolves family, workplace and dated status: مستقيل
+238  no unrelated update date or missing spouse in مستقيل
+239  roster state normalization and no inferred dismissal
+240  staff fields indexed and readable from archive
+241  missing trust book rejected before archive replacement
+242  Excel trust replaces ledger and preserves person/month links and payment date
+243  single result across four sources and multiple periods
+244  mother search shows the employee and unpaid trust independently of matched sources
+245  profile source before result limit: Payroll
+246  profile source before result limit: Deductions
+247  profile source before result limit: Staff
+248  profile source before result limit: Trust
+249  exclude missing leave records
+250  profile links the salary, roster, deductions and imported trusts of one employee
+251  older index upgrades in place with original archive and person data intact
+252  unified profile only expands matching employee rows
+253  profile payslip shows payment method from payroll
+254  failed link does not create an orphan PDF
+255  unlink only the selected trust rows
+256  scan and link share one PDF and preserve trust amounts and payment fields
+257  validated reference PDFs available locally after archive rewrite
+258  renaming keeps historical amounts and links the original account
+259  repeat export does not duplicate settings or attachments
+260  a fresh device starts with its own report preferences
+261  display theme and numeral preferences preserve statement layout and bank CSV bytes
+262  backup round trip preserves PDF, trusts, transfers, refunds and totals
+263  historical approval exports after payroll ages out
+264  revocation preserves archived approval
+265  cancel a prepared split restores full amounts
+266  concurrent stale changes blocked
+267  restore cannot erase a prepared or cancelled payment
+268  emergency recovery still protects readable contract evidence
+269  reimport does not inflate archive or discard saved refund
+270  one name across payroll and deductions
+271  saved refund can be edited without duplication
+272  edited refund letter signature survives archive
+273  approved contract amount survives archive
+274  a one-letter exception keeps the monthly guarantee pending
+275  a matching guarantee approval, including zero, hides review notices while retaining the underlying count
+276  a changed payroll basis reopens guarantee review
+277  monthly bank report includes approved contracts once and excludes execution comparison and subtotals
+278  iPhone approval with two missing nominal salaries is readable
+279  template edits retain loaded monthly rows and the verified search index
+280  manual letters and saved payroll summaries need no monthly scan; linked letters read the selected deductions
+281  concurrent template edits preserve archive
+282  portable letter phrases preserve an intentionally empty closing
+283  Baghdad December issue for November data
+284  independent printed dates and saved overrides
+285  saved custom layout and left single signature
+286  single first signer keeps the numeric month with a blank day
+287  third signer alone has a named month
+288  committee date by signer
+289  preserve manual headers
+290  blank signing day
+291  linked letter reads the transfer plan entry for this period
+292  group edit preserves custom library
+293  clearing the saved date restores the default
+294  delete only the selected custom book
+295  delete selected refund only
+296  monthly additions update the bank total exactly once
+297  other months retain their amounts and share the payer without changing beneficiaries
+298  full backup restores both months and payer details
+299  saving unchanged bank settings preserves the revision
+300  invalid amount cannot partially update the payer
+301  invalid IBAN cannot partially update the payer
+302  vector PDF page count and selectable text staff-profile
+303  Shift+Enter survives CRLF normalization and template reload
+304  preview and saved letter have identical text
+305  manual breaks reach both margins, including the final break
+306  ordinary Enter keeps the same Arabic text at its natural width
+307  manual justification preserves the account and amount
+308  standard heading for custom letters
+309  letter archive rafidain_group
+310  letter preview after restore rafidain_group
+311  letter archive other_banks_group
+312  letter preview after restore other_banks_group
+313  letter archive food_company
+314  letter preview after restore food_company
+315  letter archive food_tax
+316  letter preview after restore food_tax
+317  letter archive tax_social
+318  letter preview after restore tax_social
+319  letter archive cash_salary
+320  letter preview after restore cash_salary
+321  letter archive contracts
+322  letter preview after restore contracts
+323  letter archive ramadi
+324  letter preview after restore ramadi
+325  letter archive housing
+326  letter preview after restore housing
+327  letter archive water
+328  letter preview after restore water
+329  letter archive rafidain_anbar
+330  letter preview after restore rafidain_anbar
+331  letter archive treasury_guarantee
+332  letter preview after restore treasury_guarantee
+333  letter archive treasury_schools
+334  letter preview after restore treasury_schools
+335  letter archive custom
+336  letter preview after restore custom
+337  all built-in letters accept restored Windows CRLF bank signatures
+338  saved manual signature keeps its three lines
+339  other controls still rejected in signatures
+340  bank committee rafidain_group
+341  bank committee other_banks_group
+342  bank committee food_company
+343  bank committee food_tax
+344  bank committee tax_social
+345  bank committee cash_salary
+346  bank committee contracts
+347  bank committee ramadi
+348  bank committee housing
+349  bank committee water
+350  bank committee rafidain_anbar
+351  bank committee treasury_guarantee
+352  bank committee treasury_schools
+353  bank committee, independent manual override and unchanged custom book
+354  vector PDF page count and selectable text custom-template
+355  saved manual book matches editor and contains its written amount
+356  vector PDF page count and selectable text refund-RAFB
+357  vector PDF page count and selectable text refund-RDBA
+358  vector PDF page count and selectable text refund-list
+359  vector PDF page count and selectable text deferred-group
+360  group receipt and closing fit one line near the printable left edge
+361  vector PDF page count and selectable text bank-long
+362  vector PDF page count and selectable text trust
+363  monthly trust includes the original amount for the selected year and month
+364  monthly trust portrait pages
+365  vector PDF page count and selectable text trust-monthly
+366  vector PDF page count and selectable text trust-monthly-43
+367  vector PDF page count and selectable text trust-monthly-wrapped
+368  trust date and notes survive Excel output
+369  40,000 payroll + 40,000 deductions, one schema, all amounts verified
+370  limit applies to people rather than monthly records
+371  indexed detail reads only the selected employee across 80,000 rows
+```
+
+</details>
+
+<details>
+<summary>٢٨ فحصاً للمستندات والنوافذ والأرشيف والمسح والبحث وقسائم الراتب في 8.14</summary>
+
+```text
+001  Windows CSV payer search, explicit selection, cancellation and manual IBAN
+002  shared Windows templates, popup motion and safe confirmation results
+003  Windows startup shows recovery controls and reopens the workspace on retry
+004  archive thumbnail preserves page proportions
+005  copy just the selected scanned book number (1696x2400, [Rect X=609, Y=373, Width=185, Height=82], '9375')
+006  archive page 1 · المخصصات
+007  archive page 1 · ٤٨١٦
+008  archive page 2 · المصارف
+009  archive page 2 · ٩٣٧٥
+010  archive page 1 · ابي غريب
+011  archive page 2 · ابي غريب
+012  archive page 1 · 2345678.90
+013  archive page 1 · ٢٬٣٤٥٬٦٧٨٫٩٠
+014  archive page 1 · 2.345.678٫90
+015  fractional digits stay separate from the integer amount
+016  unknown archive term
+017  replaced PDF invalidates scanned text for the same book id
+018  deleted archive text removed
+019  full-size payslip with a deduction and total
+020  opaque payslip including edges (0 translucent pixels)
+021  green payslip title band
+022  inactive deduction excluded from the actual image
+023  amount changes the exported image
+024  net salary changes in the green header only
+025  six scanned pages in acquisition order in one PDF
+026  finish after first page
+027  cancel after the fifth scan discards all pages
+028  device cancellation
+```
+
+</details>
+
+<details>
+<summary>٣٦ اختباراً للمزامنة والنقل والاستئناف والواي فاي في 8.17</summary>
+
+```text
+001  TestResumeFullBackup
+002  TestFullBackupsOneWayHistoryAndAtomicFailure
+003  TestKeepsOnlyTwoCompletedFullBackups
+004  TestRetentionPreservesLegacySharedBlocks
+005  TestNativeBackupHandoffAndRecovery
+006  TestTrialTwoDeviceBackupTraffic
+007  TestTrialIncrementalPublicationGuards
+008  TestGrowingBackupSettings
+009  TestRemoveDeviceSettingFromSplitExport
+010  TestGrowingOneDriveIndex
+011  TestThreeDevicesOfflineMergeAndAccountConflict
+012  TestManualSyncInterruptedUploadAndAcknowledgement
+013  TestLegacyAppearanceConflictAndAccountingMerge
+014  TestNestedRefundEditsDeletionAndStaleDecision
+015  TestPollingDeferredMergeReusesCandidate
+016  TestConditionalPublishAndCorruptDownload
+017  TestPortableRoundTrip
+018  TestContractBinaryLedger
+019  TestCrossPlatformAccountingExchange
+020  TestRestoredPhoneHandleDoesNotConflictWithPaymentEdit
+021  TestHistoryRestoreSafetyOfflineReviewAndUndo
+022  TestBeforeImportAndDeleteNotesFromOfflineDevice
+023  TestThrottleStopsRequestsUntilServerDeadline
+024  TestFinancialHistoryPreview
+025  TestMisreportedOneDriveSizesAndConditionalRepair
+026  TestTransferIndicatorTracksPayload
+027  TestIncrementalTransferAndResume
+028  TestFilteredWindowsArchiveDigest
+029  TestCancelledContractAndNewActiveBatchSameMonth
+030  TestSimultaneousManualSyncRetainsBothEdits
+031  TestTaxMonthsMergeByPeriod
+032  TestNamedCSVBackup
+033  TestWiFiBackupRoundTrip
+034  TestWiFiIncompleteFileNeverKept
+035  TestWiFiCancelWhileWaiting
+036  TestWiFiRejectExternalAddress
+```
+
+</details>
 
 ### فحص سلامة الأرشيف قبل الحفظ والتصدير والاستعادة · ٢٢ كانون الأول ٢٠٢٦
 
