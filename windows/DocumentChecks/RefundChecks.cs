@@ -41,7 +41,7 @@ internal static class RefundChecks
                 buttons.Select((b,i)=>b.IsVisible && b.ActualWidth>35 && positions[i].X>=b.ActualWidth/2-1 &&
                     positions[i].X+b.ActualWidth/2<=win.ActualWidth+1).All(x=>x),"Action row "+string.Join(" ",buttons.Select((b,i)=>Name(b)+" "+positions[i]+" width "+b.ActualWidth)));
         }
-        static async Task Preview(Window owner,Button button){
+        static async Task Preview(Window owner,Button button,Func<ReportWindow,Task>? verify=null){
             _=owner.Dispatcher.InvokeAsync(()=>Click(button));
             ReportWindow? viewer=null;
             for(int i=0;i<200 && viewer==null;i++){
@@ -49,7 +49,11 @@ internal static class RefundChecks
                 viewer=owner.OwnedWindows.OfType<ReportWindow>().FirstOrDefault(w=>w.IsVisible);
             }
             if(viewer==null)throw new InvalidDataException("Preview did not open "+Name(button));
-            try{Require(await viewer.Ready.WaitAsync(TimeSpan.FromSeconds(30)),"Preview failed "+Name(button));}
+            try{
+                if(!await viewer.Ready.WaitAsync(TimeSpan.FromSeconds(30)))
+                    throw new InvalidDataException("Preview failed "+Name(button)+" "+string.Join(" ",Children<TextBlock>(viewer).Where(t=>t.IsVisible).Select(t=>t.Text)));
+                if(verify!=null)await verify(viewer);
+            }
             finally{viewer.Close();}
             await Task.Delay(120);
             Console.WriteLine("PASS preview "+Name(button));
@@ -60,7 +64,7 @@ internal static class RefundChecks
         capture(root,"empty-light");
         new Appearance(Theme:"dark").Apply();await Register();capture(root,"empty-dark");
         var first=new RefundPayee("منتسب تجريبي أول","موظف","قسم تجريبي","تشرين الثاني 2026",Iban("RAFB",1),"الرافدين","RAFBIQBA111",125000);
-        var second=first with{Name="منتسب تجريبي ثان",Iban=Iban("RDBA",2),Bic="RDBAIQBA101",Bank="مصرف الرشيد",Amount=75000};
+        var second=first with{Name="منتسب تجريبي ثان",Workplace="WORKPLACE42",Iban=Iban("RDBA",2),Bic="RDBAIQBA101",Bank="مصرف الرشيد",Amount=75000};
         RefundBatch Batch(string source,int year,int month,int day,params RefundPayee[] people)=>new(
             Guid.NewGuid().ToString().ToUpperInvariant(),source,new DateOnly(year,month,day),"قسم الحسابات التجريبي",Iban("RAFB",30),people.ToList());
         var latest=Batch("إعادة استقطاعات شهر تشرين الثاني",2026,12,14,first,second);
@@ -104,7 +108,29 @@ internal static class RefundChecks
             filter.Text=second.Iban;
             Require(roster.Items.Count==1 && Action(win,"تصدير قائمة المنتسبين إلى Excel").IsEnabled,"Roster filter");
             capture(edge,"roster-filter-"+mode);
-            if(mode=="light")await Preview(win,Action(win,"معاينة الكشف وطباعته"));
+            await Preview(win,Action(win,"معاينة الكشف وطباعته"),async preview=>{
+                var option=Children<CheckBox>(preview).Single(c=>Equals(c.Content,"محل العمل بدل المصرف"));
+                var web=Children<Microsoft.Web.WebView2.Wpf.WebView2>(preview).Single();
+                var save=Action(preview,"حفظ Excel");
+                async Task CheckColumn(bool workplace){
+                    for(int i=0;i<300 && !option.IsEnabled;i++)await Task.Delay(50);
+                    Require(option.IsVisible && option.IsEnabled && option.IsChecked==workplace && save.IsEnabled &&
+                        web.IsVisible,"Refund column toolbar");
+                    using var doc=UglyToad.PdfPig.PdfDocument.Open(new Uri(web.CoreWebView2.Source).LocalPath);
+                    var page=doc.GetPage(1);
+                    var text=string.Concat(page.Letters.Select(l=>l.Value));
+                    Require(doc.NumberOfPages==1 && page.Height>page.Width && text.Contains(first.Iban) &&
+                        text.Contains(second.Iban) && text.Contains("200,000") && text.Contains(second.Workplace)==workplace,
+                        "Incorrect refund preview column or filtered rows");
+                }
+                await CheckColumn(false);
+                foreach(bool workplace in new[]{true,false}){
+                    option.IsChecked=workplace;
+                    option.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent,option));
+                    await CheckColumn(workplace);
+                    capture((FrameworkElement)option.Parent,"preview-"+(workplace?"workplace-":"bank-")+mode);
+                }
+            });
             tabs.SelectedIndex=2;await Task.Delay(150);
             Require(Children<Button>(win).Count(b=>Name(b).StartsWith("تصدير CSV"))==2 &&
                     Children<Button>(win).Count(b=>Name(b).StartsWith("معاينة كتاب إعادة مبالغ"))==2,"Missing files");

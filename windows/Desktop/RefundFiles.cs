@@ -285,10 +285,11 @@ public partial class MainWindow
         const string rosterName="قائمة منتسبي إعادة المبالغ";
         var sheet=batch.ListSheet(batch.Payer,groups);
         byte[] Excel()=>A.XlsxReport.Generate(sheet);
-        byte[] Pdf()=>A.ReportPdf.Generate([sheet],Fonts(),DateTime.Now);
-        files.Add(rosterName+".xlsx",_=>Excel());files.Add(rosterName+".pdf",_=>Pdf());
+        static byte[] Pdf(A.ReportSheet report)=>A.ReportPdf.Generate([report],Fonts(),DateTime.Now);
+        files.Add(rosterName+".xlsx",_=>Excel());files.Add(rosterName+".pdf",_=>Pdf(sheet));
         tools.Children.Add(Text("ملخص المصارف  ",15,true));
-        tools.Children.Add(PreviewButton(rosterName,()=>Task.Run(Pdf),caption:"معاينة الكشف وطباعته",excel:Excel,primary:true));
+        tools.Children.Add(PreviewButton(rosterName,()=>Task.Run(()=>Pdf(sheet)),caption:"معاينة الكشف وطباعته",primary:true,
+            configurePreview:preview=>preview.AddRefundColumn(sheet,()=>batch.ListSheet(batch.Payer,groups,showWorkplace:true),Pdf)));
         var excel=ButtonFor("تصدير Excel",()=>_=SaveFile(rosterName,"xlsx",Excel,owner:owner),FluentIcons.Document);
         AutomationProperties.SetName(excel,"تصدير قائمة المنتسبين إلى Excel");tools.Children.Add(excel);
         var exportAll=ButtonFor("تصدير جميع الملفات",()=>_=SaveFile("إعادة مبالغ "+batch.Date.ToString("yyyy-MM-dd"),"zip",

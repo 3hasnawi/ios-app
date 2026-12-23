@@ -27,8 +27,8 @@ internal static class RefundLayoutChecks
         var assets=new A.ReportAssets(Font("arial.ttf","Arial.ttf"),Font("arialbd.ttf","Arial Bold.ttf"),null);
         var excel=A.XlsxReport.Generate(sheet);
         File.WriteAllBytes(Path.Combine(folder,"statement.xlsx"),excel);
-        void CheckRoster(string file,RefundBatch sample,bool singlePage){
-            var report=sample.ListSheet(sample.Payer);
+        void CheckRoster(string file,RefundBatch sample,bool singlePage,bool workplace=false){
+            var report=sample.ListSheet(sample.Payer,sample.Groups(),showWorkplace:workplace);
             var bytes=A.ReportPdf.Generate([report],assets,DateTime.Now);
             File.WriteAllBytes(Path.Combine(folder,file+".pdf"),bytes);
             using var pdf=PdfDocument.Open(bytes);
@@ -50,6 +50,40 @@ internal static class RefundLayoutChecks
         CheckRoster("statement-wide-amount",batch with{People=[people[0] with{Amount=999_999_999_999_999}]},true);
         CheckRoster("statement",batch,true);
         CheckRoster("statement-large",Sample(90),false);
+        var mixed=Sample(16,3) with{Source="إعادة استقطاعات شهر تشرين الثاني عن فروقات الرواتب للمنتسبين المشمولين بالتسوية النهائية BATCH42"};
+        mixed.People[0]=mixed.People[0] with{Workplace="قسم الحسابات وشؤون المنتسبين / شعبة التدقيق والمتابعة"};
+        mixed.People[1]=mixed.People[1] with{Workplace="  "};
+        var sampleBanks=mixed.Groups();
+        var standard=mixed.ListSheet(mixed.Payer,sampleBanks);
+        var byWorkplace=mixed.ListSheet(mixed.Payer,sampleBanks,showWorkplace:true);
+        var names=sampleBanks.SelectMany(b=>b.People).Select(p=>string.IsNullOrWhiteSpace(p.Workplace)?"—":p.Workplace).ToArray();
+        int start=sampleBanks.Count+1;
+        if(!standard.Title.Contains(mixed.Source) || byWorkplace.Title!=standard.Title ||
+           (mixed with{Source=""}).ListSheet(mixed.Payer).Title!="كشف إعادة المبالغ" ||
+           standard.Columns[^1].Title!="المصرف" || byWorkplace.Columns[^1].Title!="محل العمل" ||
+           !standard.Rows.Skip(start).Select(r=>r[^1]).SequenceEqual(sampleBanks.SelectMany(b=>b.People.Select(_=>b.Name))) ||
+           !byWorkplace.Rows.Skip(start).Select(r=>r[^1]).SequenceEqual(names) ||
+           !standard.Amounts.SequenceEqual(byWorkplace.Amounts) || !standard.SummaryTitles.SequenceEqual(byWorkplace.SummaryTitles) ||
+           standard.Rows.Where((row,i)=>!row.Take(i<sampleBanks.Count?5:4).SequenceEqual(byWorkplace.Rows[i].Take(i<sampleBanks.Count?5:4))).Any())
+            throw new InvalidDataException("Refund workplace option changed other fields");
+        CheckRoster("statement-workplace",mixed,true,workplace:true);
+        using(var pdf=PdfDocument.Open(Path.Combine(folder,"statement-workplace.pdf"))){
+            if(!string.Concat(pdf.GetPage(1).Letters.Select(l=>l.Value)).Contains("BATCH42"))
+                throw new InvalidDataException("Long refund batch title truncated");
+        }
+        CheckRoster("statement-workplace-large",Sample(90),false,workplace:true);
+        var workplaceExcel=A.XlsxReport.Generate(byWorkplace);
+        File.WriteAllBytes(Path.Combine(folder,"statement-workplace.xlsx"),workplaceExcel);
+        using(var book=new ClosedXML.Excel.XLWorkbook(new MemoryStream(workplaceExcel))){
+            var ws=book.Worksheet(1);
+            int first=sampleBanks.Count+6;
+            if(!ws.Cell("A2").GetString().Contains(mixed.Source) || !ws.Cell("A2").Style.Alignment.WrapText ||
+               ws.Cell(3,5).GetString()!="SWIFT" || ws.Cell(first-1,5).GetString()!="محل العمل" ||
+               names.Where((name,i)=>ws.Cell(first+i,5).GetString()!=name).Any() ||
+               ws.Cell(first+names.Length,3).GetValue<decimal>()!=standard.Total)
+                throw new InvalidDataException("Refund workplace Excel column or total");
+        }
+        Console.WriteLine("PASS refund workplace and bank options preserve the summary, order, IBANs and amounts");
         using(var book=new ClosedXML.Excel.XLWorkbook(new MemoryStream(excel))){
             var setup=book.Worksheet(1).PageSetup;
             if(setup.PageOrientation!=ClosedXML.Excel.XLPageOrientation.Portrait || setup.PagesWide!=1 || setup.PagesTall!=1)

@@ -113,18 +113,21 @@ public sealed record RefundBatch(string Id,string Source,DateOnly Date,string Pa
         return Encoding.UTF8.GetBytes(string.Join("\r\n",lines));
     }
     public A.ReportSheet ListSheet(string header)=>ListSheet(header,Groups());
-    public A.ReportSheet ListSheet(string header,IReadOnlyList<RefundBank> banks){
+    public A.ReportSheet ListSheet(string header,IReadOnlyList<RefundBank> banks,bool showWorkplace=false){
         A.ReportColumn[] columns=[new("ت",5,A.ReportColumnKind.Serial),new("اسم المنتسب",32,A.ReportColumnKind.Text),
-            new("المبلغ",16,A.ReportColumnKind.Amount),new("آيبان المنتسب",35,A.ReportColumnKind.Text),new("المصرف",30,A.ReportColumnKind.Text)];
+            new("المبلغ",16,A.ReportColumnKind.Amount),new("آيبان المنتسب",35,A.ReportColumnKind.Text),new(showWorkplace?"محل العمل":"المصرف",30,A.ReportColumnKind.Text)];
         // Summary amounts are display values. Only individual payments feed the total.
         var rows=banks.Select(b=>new[]{"",b.Name,A.ReportSheet.Money(b.Total),b.People.Count.ToString(),b.Bic}).ToList();
         rows.Add(columns.Select(c=>c.Title).ToArray());
         var amounts=Enumerable.Repeat(0m,rows.Count).ToList();
         foreach(var bank in banks)foreach(var p in bank.People){
-            rows.Add(["",p.Name,"",p.Iban,bank.Name]);
+            var last=showWorkplace?(string.IsNullOrWhiteSpace(p.Workplace)?"—":p.Workplace):bank.Name;
+            rows.Add(["",p.Name,"",p.Iban,last]);
             amounts.Add(p.Amount);
         }
-        return new(header,"كشف إعادة المبالغ",columns,rows,amounts,ForcePortrait:true){
+        var title="كشف إعادة المبالغ";
+        if(!string.IsNullOrWhiteSpace(Source) && Source.Trim()!=header.Trim())title+=" — "+Source.Trim();
+        return new(header,title,columns,rows,amounts,ForcePortrait:true){
             StatementDate=Date.ToString("yyyy/MM/dd",CultureInfo.InvariantCulture),BoldDetailRows=true,IsRefundRoster=true,
             SummaryCount=banks.Count,SummaryTitles=["ت","ملخص المصارف","المبلغ","عدد المنتسبين","SWIFT"]};
     }

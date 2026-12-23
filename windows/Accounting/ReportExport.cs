@@ -128,7 +128,9 @@ public static class XlsxReport
         var last = Letter(sheet.Columns.Count - 1);
         var rows = new StringBuilder();
         rows.Append("<row r=\"1\" ht=\"24\" customHeight=\"1\">").Append(Text("A1", sheet.Header, 1)).Append("</row>");
-        rows.Append("<row r=\"2\" ht=\"30\" customHeight=\"1\">").Append(Text("A2", sheet.StatementDate == null ? sheet.Title : sheet.Title + "   ·   " + sheet.StatementDate, 2));
+        var title = sheet.StatementDate == null ? sheet.Title : sheet.Title + "   ·   " + sheet.StatementDate;
+        var titleHeight = sheet.IsRefundRoster ? Math.Min(409, 30 * Math.Max(1, (int)Math.Ceiling(title.Length / 65d))) : 30;
+        rows.Append($"<row r=\"2\" ht=\"{titleHeight}\" customHeight=\"1\">").Append(Text("A2", title, 2));
         for (int c = 1; c < sheet.Columns.Count; c++) rows.Append($"<c r=\"{Letter(c)}2\" s=\"2\"/>");
         rows.Append("</row><row r=\"3\" ht=\"22\" customHeight=\"1\">");
         for (int c = 0; c < sheet.Columns.Count; c++) rows.Append(Text($"{Letter(c)}3", sheet.Heading(c), 3));
@@ -248,7 +250,7 @@ public static class XlsxReport
         "<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs><cellXfs count=\"12\">" +
         "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>" +
         "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"2\" applyBorder=\"1\" xfId=\"0\" applyFont=\"1\" applyAlignment=\"1\"><alignment horizontal=\"right\" vertical=\"center\" readingOrder=\"2\"/></xf>" +
-        "<xf numFmtId=\"0\" fontId=\"2\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"right\" vertical=\"center\" readingOrder=\"2\"/></xf>" +
+        "<xf numFmtId=\"0\" fontId=\"2\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"right\" vertical=\"center\" readingOrder=\"2\" wrapText=\"1\"/></xf>" +
         "<xf numFmtId=\"0\" fontId=\"3\" fillId=\"3\" borderId=\"1\" xfId=\"0\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\" readingOrder=\"2\"/></xf>" +
         "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"1\" xfId=\"0\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"right\" vertical=\"center\" readingOrder=\"2\"/></xf>" +
         "<xf numFmtId=\"0\" fontId=\"3\" fillId=\"0\" borderId=\"1\" xfId=\"0\" applyFont=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\"/></xf>" +
@@ -389,7 +391,9 @@ public static class ReportPdf
     private static bool UseNameFont(ReportSheet sheet, ReportColumn column) =>
         sheet.BoldDetailRows || IsNameColumn(column) || (sheet.FitMonthlyTrustRows && column.Title is "الرتبة" or "Rank" or "Full name");
 
-    private sealed record Layout(ReportSheet Sheet, float[] Widths, float[] Xs, List<string>[][] Cells, float[] Heights, List<(int First, int End)> Pages, float DetailSize);
+    private const float DateWidth = 94, TitleLineStep = 22;
+    private static float TitleBlockHeight(int lines) => TitleHeight + (lines - 1) * TitleLineStep;
+    private sealed record Layout(ReportSheet Sheet, float[] Widths, float[] Xs, List<string>[][] Cells, float[] Heights, List<(int First, int End)> Pages, float DetailSize, List<string> TitleLines);
 
     public static byte[] Generate(IReadOnlyList<ReportSheet> sheets, ReportAssets assets, DateTime stamp)
     {
@@ -425,7 +429,12 @@ public static class ReportPdf
         var heights = textHeights.Select(h => compact ? Math.Max(20, h + 4) : Math.Max(MinRow, h + 8)).ToArray();
         if (sheet.SummaryCount > 0) heights[sheet.SummaryCount] = ColumnsHeight + RefundGap;
         // توزيع الصفوف على الصفحات بارتفاعاتها الفعلية، مع ترك مكان سطر المجموع في الصفحة الأخيرة.
-        var tableTop = (compact ? 34 : Margin) + 24 + TitleHeight + ColumnsHeight; var bottom = height - (compact ? 49 : Margin + 18); var room = bottom - tableTop;
+        List<string> titleLines = [sheet.Title];
+        if (sheet.IsRefundRoster) {
+            using var title = canvas.Paint(18, true);
+            titleLines = canvas.Lines(title, sheet.Title, tableWidth - DateWidth - 8);
+        }
+        var tableTop = (compact ? 34 : Margin) + 24 + TitleBlockHeight(titleLines.Count) + ColumnsHeight; var bottom = height - (compact ? 49 : Margin + 18); var room = bottom - tableTop;
         if (sheet.IsRefundRoster && heights.Sum() + ColumnsHeight > room)
         {
             // نضغط الفراغات أولاً، ثم نعيد قياس الأسماء عند الحاجة فقط.
@@ -459,7 +468,7 @@ public static class ReportPdf
             first = split;
         }
         pages.Add((first, heights.Length));
-        return new Layout(sheet, widths, xs, cells, heights, pages, detailSize);
+        return new Layout(sheet, widths, xs, cells, heights, pages, detailSize, titleLines);
     }
 
     private static float[] MonthlyWidths(ReportCanvas canvas, ReportSheet sheet, float tableWidth)
@@ -562,13 +571,15 @@ public static class ReportPdf
         using var text = canvas.Paint(TextSize, false); using var name = canvas.Paint(layout.DetailSize, true, ink);
         using var serial = canvas.Paint(10.5f, true, ink); using var amount = canvas.Paint(11, true, ink);
         using var totalPaint = canvas.Paint(11.5f, true, compact ? ReportTableStyle.TotalInk : SKColors.Black);
-        var titleRect = SKRect.Create(side, headerTop + 24, tableWidth, TitleHeight);
+        var titleRect = SKRect.Create(side, headerTop + 24, tableWidth, TitleBlockHeight(layout.TitleLines.Count));
         if (sheet.StatementDate is {} period) {
             canvas.Text(header, sheet.Header, side, width-side, headerTop+14, ReportCanvas.Align.Right, true);
             canvas.Fill(SKRect.Create(side,headerTop+20,tableWidth,1.5f),ReportTableStyle.Rule);
-            canvas.Text(titlePaint, sheet.Title, side+130, width-side, titleRect.Top+19, ReportCanvas.Align.Right, true);
+            var dateWidth = sheet.IsRefundRoster ? DateWidth : 130;
+            for (int i = 0; i < layout.TitleLines.Count; i++)
+                canvas.Text(titlePaint, layout.TitleLines[i], side+dateWidth, width-side, titleRect.Top+19+i*TitleLineStep, ReportCanvas.Align.Right, true);
             using var date = canvas.Paint(10,true,SKColor.Parse("#43584F"));
-            canvas.Text(date, period, side, side+130, titleRect.Top+19, ReportCanvas.Align.Left);
+            canvas.Text(date, period, side, side+dateWidth, titleRect.Top+19, ReportCanvas.Align.Left);
         } else {
             canvas.Text(header, sheet.Header, Margin, width - Margin, headerTop + 16, ReportCanvas.Align.Center);
             canvas.Fill(titleRect, Dark);

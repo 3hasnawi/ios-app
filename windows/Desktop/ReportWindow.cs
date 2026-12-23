@@ -173,6 +173,39 @@ internal sealed class ReportWindow : Window
         Closed+=(_,_)=>{lifetime.Cancel();ready.TrySetResult(false);viewer.Dispose();Cleanup();};
     }
 
+    internal void AddRefundColumn(A.ReportSheet banks,Func<A.ReportSheet> workplaces,Func<A.ReportSheet,byte[]> render)
+    {
+        var option=new CheckBox{Content="محل العمل بدل المصرف",VerticalAlignment=VerticalAlignment.Center,
+            Margin=new Thickness(10,0,14,0),ToolTip="يغيّر عمود المنتسبين في المعاينة والطباعة وملف Excel فقط."};
+        actions.Children.Add(option);
+        var displayed=banks;
+        var excel=AddWorkbook(path=>File.WriteAllBytes(path,A.XlsxReport.Generate(displayed)));
+        excel.IsDefault=true;
+        actions.IsEnabled=false;
+        Loaded+=async (_,_)=>actions.IsEnabled=await Ready;
+        option.Click+=async (_,_)=>{
+            bool useWorkplace=option.IsChecked==true;
+            actions.IsEnabled=false;
+            excel.IsEnabled=false;
+            viewer.Visibility=Visibility.Hidden;
+            status.Visibility=Visibility.Collapsed;
+            loading.Visibility=Visibility.Visible;
+            try{
+                var next=useWorkplace?workplaces():banks;
+                var pdf=await Task.Run(()=>render(next),lifetime.Token);
+                if(lifetime.IsCancellationRequested)return;
+                var previous=renderFolder;
+                renderFolder=Path.Combine(folder,Guid.NewGuid().ToString("N"));
+                if(await LoadPreview(null,pdf)){
+                    displayed=next;
+                    excel.IsEnabled=true;
+                }
+                if(previous!=null)try{Directory.Delete(previous,true);}catch(IOException){}catch(UnauthorizedAccessException){}
+            }catch(Exception ex){if(!lifetime.IsCancellationRequested)PreviewError(ex.Message);}
+            finally{actions.IsEnabled=true;}
+        };
+    }
+
     internal void AddNoteEditor(Func<Task<byte[]?>> edit)
     {
         var button=AddAction("تعديل الملاحظات",FluentIcons.Edit,async ()=>{
