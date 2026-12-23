@@ -169,6 +169,11 @@ nonisolated enum EntityDeductionPDF {
                 let column = sheet.columns[c]
                 let value: String = switch column.kind { case .serial: String(sheet.serialNumber(index)); case .amount: index < sheet.refundBankCount ? row[c] : money(sheet.amounts[index]); case .text: row[c] }
                 let font = dataFont(column, sheet: sheet, smallRefundText: smallRefundText)
+                if sheet.bankComparison && c >= 2, let split = value.lastIndex(of: "\n") {
+                    let bankLines = try lines(String(value[..<split]), width: widths[c] - 8, font: font)
+                    height = max(height, ceil(CGFloat(bankLines) * font.lineHeight + ReportFont.bold(10).lineHeight))
+                    continue
+                }
                 let count = isAccountIdentifier(c, in: sheet) ? 1 : try lines(value, width: widths[c] - 8, font: font)
                 if column.kind != .text && count > 1 { throw invalid("مبلغ أو تسلسل لا يتسع في الكشف؛ صدّر Excel.") }
                 height = max(height, ceil(CGFloat(count) * font.lineHeight))
@@ -397,7 +402,12 @@ nonisolated enum EntityDeductionPDF {
                 case .text:
                     let value = sheet.rows[index][c]
                     let font = dataFont(sheet.columns[c], sheet: sheet, smallRefundText: layout.smallRefundText)
-                    if isAccountIdentifier(c, in: sheet) {
+                    if sheet.bankComparison && c >= 2, let split = value.lastIndex(of: "\n") {
+                        let ibanFont = ReportFont.bold(10)
+                        let bottom = rect.maxY - ibanFont.lineHeight - 2
+                        text(String(value[..<split]), CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: bottom-rect.minY), font, .black, .right, wrap: true)
+                        drawIdentifier(String(value[value.index(after: split)...]), in: CGRect(x: rect.minX+4, y: bottom, width: rect.width-8, height: ibanFont.lineHeight), font: ibanFont, context: cg)
+                    } else if isAccountIdentifier(c, in: sheet) {
                         drawIdentifier(value, in: rect.insetBy(dx: 2, dy: 0), font: font, context: cg)
                     } else {
                         text(value, rect, font, .black, .right, wrap: true)

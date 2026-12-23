@@ -104,11 +104,28 @@ let bankRows = [comparison, missing].enumerated().map { i, change in
 }
 let bankSheet = AuditExport.salarySheet(.bank, bankRows, from: "أيلول", to: "تشرين الأول")
 precondition(bankSheet.title.contains("السابق أيلول") && bankSheet.title.contains("الجديد تشرين الأول"))
-precondition(Array(bankSheet.rows[0].suffix(4)) == [oldAccount.bank, oldAccount.iban, newAccount.bank, newAccount.iban])
-precondition(Array(bankSheet.rows[1].suffix(2)) == ["غير مسجل", "غير مسجل"])
+precondition(bankSheet.bankComparison && !bankSheet.landscape && bankSheet.columns.count == 4)
+precondition(Array(bankSheet.rows[0].suffix(2)) == [oldAccount.bank+"\n"+oldAccount.iban, newAccount.bank+"\n"+newAccount.iban])
+precondition(bankSheet.rows[1].last == "غير مسجل\nغير مسجل")
 try XLSXWriter.validate(bankSheet)
 let bankXML = XLSXWriter.worksheet(bankSheet)
-precondition(bankXML.contains(oldAccount.iban) && bankXML.contains(newAccount.iban))
+precondition(bankXML.contains(oldAccount.iban) && bankXML.contains(newAccount.iban) && bankXML.contains("orientation=\"portrait\""))
+
+let first = Snapshot(name:"اسم أول", key:"a", jobNumber:"", unified:"123", printedJob:"", printedUnified:"00123")
+let sharedRows = duplicateNumbers([first,first,
+    Snapshot(name:"اسم ثان", key:"b", jobNumber:"", unified:"123", printedJob:"", printedUnified:"١٢٣"),
+    Snapshot(name:"اسم ثالث", key:"c", jobNumber:"123", unified:"", printedJob:"123", printedUnified:""),
+    Snapshot(name:"اسم رابع", key:"d", jobNumber:"123", unified:"", printedJob:"123", printedUnified:"")])
+precondition(duplicateNumbers([first,first]).isEmpty)
+precondition(sharedRows.count == 2 && sharedRows.allSatisfy { $0.shared?.names.count == 2 })
+let sharedCheck = AuditCheck(id:"ids", title:"تكرار", subtitle:"", ok:false, rows:sharedRows)
+let sharedSheet = AuditExport.checkSheet(sharedCheck, month:"شباط")
+try XLSXWriter.validate(sharedSheet)
+precondition(!sharedSheet.landscape && sharedSheet.rows.count == 2 && !sharedSheet.showTotal)
+let unifiedRow = sharedSheet.rows.first { $0[1]=="الرقم الموحد" }!
+precondition(unifiedRow[2].contains("00123") && unifiedRow[2].contains("١٢٣"))
+precondition(unifiedRow[3]=="2" && unifiedRow[4]=="اسم أول\nاسم ثان")
+precondition(XLSXWriter.worksheet(sharedSheet).contains("00123"))
 
 // Previous imports stored the count only in the original columns. Its allowance is a different field.
 var profileColumns = SalaryReviewProfile.Columns()

@@ -120,6 +120,7 @@ extension ReportEngine {
         let profile: SalaryReviewProfile
         let account: SalaryAuditAccount
         var iban: String { account.iban }
+        let printedJob, printedUnified: String
         let jobNumber: String
         let unified: String
         var line: String { [rank, workplace].filter { !$0.isEmpty }.joined(separator: " · ") }
@@ -142,6 +143,7 @@ extension ReportEngine {
             snapshots.append(Snapshot(name: emp.name, key: emp.matchKey, rank: emp.rank, workplace: emp.workplace,
                             net: emp.netSalary ?? 0, values: values, profile: profile,
                             account: SalaryAuditAccount(bank: text("توطين المصرف"), iban: SalaryAuditRules.iban(text("IBAN"))),
+                            printedJob: text("الرقم الوظيفي"), printedUnified: text("الرقم الموحد"),
                             jobNumber: SalaryAuditRules.number(text("الرقم الوظيفي")),
                             unified: SalaryAuditRules.number(text("الرقم الموحد"))))
         }
@@ -333,19 +335,20 @@ extension ReportEngine {
 
         // ٤. الرقم الوظيفي / الموحد لأكثر من موظف.
         var idRows: [AuditRow] = []
-        for (label, path) in [(tr("الرقم الوظيفي", "Job number"), \Snapshot.jobNumber), (tr("الرقم الموحد", "Unified number"), \Snapshot.unified)] {
-            let shared = Dictionary(grouping: employees.filter { !$0[keyPath: path].isEmpty }, by: { $0[keyPath: path] })
-                .filter { Set($0.value.map(\.key)).count > 1 }
-            for (number, list) in shared.sorted(by: { $0.key < $1.key }) {
-                for s in list {
-                    let others = list.filter { $0.key != s.key }.map(\.name).joined(separator: "، ")
-                    idRows.append(AuditRow(id: idRows.count, name: s.name, detail: "\(label) \(number) · " + tr("مع: ", "with: ") + others, amount: s.net, comparison: .init(label: label + " · " + others, before: "—", after: number)))
-                }
+        for (label, path, printed) in [(tr("الرقم الوظيفي", "Job number"), \Snapshot.jobNumber, \Snapshot.printedJob),
+                                       (tr("الرقم الموحد", "Unified number"), \Snapshot.unified, \Snapshot.printedUnified)] {
+            let groups = Dictionary(grouping: employees.filter { !$0[keyPath: path].isEmpty }, by: { $0[keyPath: path] })
+            for (number, list) in groups.sorted(by: { $0.key < $1.key }) where Set(list.map(\.key)).count > 1 {
+                let names = Set(list.map(\.name)).sorted()
+                let values = Set(list.map { $0[keyPath: printed] }).sorted().joined(separator: " / ")
+                let group = SharedPayrollNumber(label: label, printed: values, number: number, names: names)
+                idRows.append(AuditRow(id: idRows.count, name: label + " · " + values,
+                                       detail: names.joined(separator: "\n"), amount: 0, shared: group))
             }
         }
         checks.append(AuditCheck(id: "ids", title: tr("الرقم الوظيفي / الموحد", "Job / unified number"),
-                                 subtitle: idRows.isEmpty ? tr("لا يوجد تكرار", "No duplicates") : tr("نفس الرقم لأكثر من موظف", "Same number for different employees"),
-                                 ok: idRows.isEmpty, rows: idRows, amountTitle: "الصافي"))
+                                 subtitle: idRows.isEmpty ? tr("لا يوجد تكرار", "No duplicates") : tr("الأرقام المشتركة بين عدة أسماء", "Numbers shared by multiple names"),
+                                 ok: idRows.isEmpty, rows: idRows, amountTitle: ""))
 
         // ٥. الرعاية الصحية: مبالغ لا تقبل القسمة على 3,500.
         var odd: [AuditRow] = []

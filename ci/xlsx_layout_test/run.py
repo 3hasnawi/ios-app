@@ -35,7 +35,13 @@ enum HealthCareReport {
     salary = (root / "SalaryApp/SalaryAudit.swift").read_text()
     models = salary[salary.index("nonisolated enum SalaryChangeKind"):salary.index("nonisolated struct SalaryAudit:")]
     method = audit[audit.index("static func salarySheet("):audit.index("    /// الكشف الشامل:")]
-    checks = audit[audit.index("nonisolated struct AuditRow"):audit.index("// MARK: - فحوص")]
+    checks = audit[audit.index("nonisolated struct SharedPayrollNumber"):audit.index("// MARK: - فحوص")]
+    group_logic = salary[salary.index("        var idRows:"):salary.index('        checks.append(AuditCheck(id: "ids"')]
+    checks += """struct Snapshot {
+        let name, key, jobNumber, unified, printedJob, printedUnified: String
+    }
+    func duplicateNumbers(_ employees: [Snapshot]) -> [AuditRow] {
+    """ + group_logic + "return idRows\n}\n"
     deductions = (root / "SalaryApp/DeductionAudit.swift").read_text()
     models += checks + deductions[deductions.index("nonisolated enum DeductionChangeKind"):deductions.index("nonisolated struct DeductionComparison")]
     method += audit[audit.index("static func deductionSheet("):audit.index("    /// kinds")]

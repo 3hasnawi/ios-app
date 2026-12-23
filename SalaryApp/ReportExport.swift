@@ -43,6 +43,7 @@ nonisolated struct ReportSheet: Sendable {
     var workbookMergedRanges: [String] = []
     // صفوف ملخص دفعة الإعادة لا تدخل في مجموع المنتسبين.
     var refundBankCount = 0
+    var bankComparison = false
     var refundHeadings: [String] { ["ت", "ملخص المصارف", "المبلغ", "عدد المنتسبين", "SWIFT"] }
     func refundDivider(_ index: Int) -> Bool { refundBankCount > 0 && index == refundBankCount }
     func serialNumber(_ index: Int) -> Int {
@@ -77,7 +78,7 @@ nonisolated struct ReportSheet: Sendable {
             let width = min(48, max(Double(column.title.count) + 2, Double(longest) * factor + padding, column.kind == .serial ? 5 : 8))
             return Column(title: column.title, width: width.rounded(deductionList ? .up : .toNearestOrAwayFromZero), kind: column.kind)
         }
-        return ReportSheet(header: header, title: title, columns: fittedColumns, rows: rows, amounts: amounts, showTotal: showTotal, entityDeduction: entityDeduction, fitMonthlyTrustRows: fitMonthlyTrustRows, auditLayout: auditLayout, deductionList: deductionList, highlightLastRow: highlightLastRow, executionSummary: executionSummary, executionHeading: executionHeading, workbookNumbers: workbookNumbers, wholeDinarWorkbookNumbers: wholeDinarWorkbookNumbers, contractRoster: contractRoster, contractStatistics: contractStatistics, comparisonYears: comparisonYears, workbookMergedRanges: workbookMergedRanges, refundBankCount: refundBankCount)
+        return ReportSheet(header: header, title: title, columns: fittedColumns, rows: rows, amounts: amounts, showTotal: showTotal, entityDeduction: entityDeduction, fitMonthlyTrustRows: fitMonthlyTrustRows, auditLayout: auditLayout, deductionList: deductionList, highlightLastRow: highlightLastRow, executionSummary: executionSummary, executionHeading: executionHeading, workbookNumbers: workbookNumbers, wholeDinarWorkbookNumbers: wholeDinarWorkbookNumbers, contractRoster: contractRoster, contractStatistics: contractStatistics, comparisonYears: comparisonYears, workbookMergedRanges: workbookMergedRanges, refundBankCount: refundBankCount, bankComparison: bankComparison)
     }
 
     /// "ايلول 2026" ← "ايلول ٢٠٢٦" كما في النموذج.

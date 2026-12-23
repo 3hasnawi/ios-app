@@ -3,12 +3,18 @@ import SwiftData
 
 // MARK: - النتائج
 
+nonisolated struct SharedPayrollNumber: Sendable, Hashable {
+    let label, printed, number: String
+    let names: [String]
+}
+
 nonisolated struct AuditRow: Sendable, Identifiable, Hashable {
     let id: Int
     let name: String
     let detail: String
     let amount: Double
     var comparison: SalaryFieldChange? = nil
+    var shared: SharedPayrollNumber? = nil
 }
 
 nonisolated struct AuditCheck: Sendable, Identifiable, Hashable {
@@ -122,6 +128,21 @@ nonisolated enum AuditExport {
 
     static func sheet(title: String, rows: [AuditRow], detailTitle: String = "التفاصيل", amountTitle: String = "المبلغ",
                       checkID: String = "") -> ReportSheet {
+        if checkID == "ids" {
+            var cells: [[String]] = []
+            for row in rows {
+                guard let group = row.shared else { continue }
+                for start in stride(from: 0, to: group.names.count, by: 6) {
+                    let names = group.names.dropFirst(start).prefix(6).joined(separator: "\n")
+                    cells.append([String(cells.count+1), group.label, group.printed, String(group.names.count), names])
+                }
+            }
+            return ReportSheet(header: header, title: title, columns: [
+                .init(title: "ت", width: 6, kind: .serial), .init(title: "نوع الرقم", width: 17, kind: .text),
+                .init(title: "الرقم المكرّر", width: 21, kind: .text), .init(title: "عدد الأسماء", width: 12, kind: .text),
+                .init(title: "الأسماء المشتركة", width: 40, kind: .text)
+            ], rows: cells, amounts: Array(repeating: 0, count: cells.count), showTotal: false, auditLayout: true, deductionList: true)
+        }
         let headings: (String, String) = switch checkID {
         case "calc": ("المتوقع", "المسجّل")
         case "staffRank": ("الملاك", "الرواتب")
@@ -230,20 +251,18 @@ nonisolated enum AuditExport {
                 columns: [
                     .init(title: "ت", width: 5, kind: .serial),
                     .init(title: "الاسم الكامل", width: 24, kind: .text),
-                    .init(title: "الرتبة", width: 10, kind: .text),
-                    .init(title: "محل العمل", width: 19, kind: .text),
-                    .init(title: "المصرف السابق", width: 15, kind: .text),
-                    .init(title: "الحساب السابق (IBAN)", width: 43, kind: .text),
-                    .init(title: "المصرف الجديد", width: 15, kind: .text),
-                    .init(title: "الحساب الجديد (IBAN)", width: 43, kind: .text)
+                    .init(title: "السابق", width: 33, kind: .text),
+                    .init(title: "الجديد", width: 33, kind: .text)
                 ],
                 rows: rows.enumerated().map { i, row in
-                    let accounts = row.bankChange
-                    return [String(i + 1), row.name, row.rank, row.workplace,
-                            accounts?.before.bankText ?? "—", accounts?.before.ibanText ?? "—",
-                            accounts?.after.bankText ?? "—", accounts?.after.ibanText ?? "—"]
+                    func cell(_ account: SalaryAuditAccount?) -> String {
+                        guard let account else { return "—" }
+                        return account.bankText + "\n" + account.ibanText
+                    }
+                    return [String(i + 1), row.name, cell(row.bankChange?.before), cell(row.bankChange?.after)]
                 },
-                amounts: Array(repeating: 0, count: rows.count), showTotal: false, auditLayout: true, deductionList: true
+                amounts: Array(repeating: 0, count: rows.count), showTotal: false, auditLayout: true, deductionList: true,
+                bankComparison: true
             )
         }
         let span = "\(ReportSheet.easternDigits(from)) ← \(ReportSheet.easternDigits(to))"
@@ -378,26 +397,42 @@ struct AuditCheckView: View {
     private var filtered: [AuditRow] {
         let tokens = ArabicText.normalize(ArabicText.cleanQuery(search)).split(separator: " ").map(String.init)
         guard !tokens.isEmpty else { return check.rows }
-        return check.rows.filter { r in tokens.allSatisfy { ArabicText.normalize(r.name + " " + r.detail).contains($0) } }
+        return check.rows.filter { r in
+            let text = ArabicText.normalize(ArabicText.latinDigits(r.name + " " + r.detail + " " + (r.shared?.number ?? "")))
+            return tokens.allSatisfy { text.contains(ArabicText.latinDigits($0)) }
+        }
     }
 
     var body: some View {
         List {
             Section(tr("\(Num.format(filtered.count)) · \(check.subtitle)", "\(filtered.count) · \(check.subtitle)")) {
                 ForEach(filtered) { row in
-                    HStack(alignment: .top, spacing: 10) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(row.name).font(.subheadline.weight(.semibold))
-                            if !row.detail.isEmpty { Text(Num.digits(row.detail)).font(.caption).foregroundStyle(.secondary) }
+                    if let group = row.shared {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text(row.name).font(.headline.monospacedDigit()).textSelection(.enabled)
+                                Spacer()
+                                Label(Num.format(group.names.count), systemImage: "person.2").foregroundStyle(.secondary)
+                            }
+                            ForEach(group.names, id: \.self) { name in
+                                Text(name).font(.subheadline).personActions(name: name, month: month)
+                            }
                         }
-                        Spacer(minLength: 8)
-                        Text(Money.format(row.amount)).font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(check.ok ? Color.primary : Color.red)
+                    } else {
+                        HStack(alignment: .top, spacing: 10) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(row.name).font(.subheadline.weight(.semibold))
+                                if !row.detail.isEmpty { Text(Num.digits(row.detail)).font(.caption).foregroundStyle(.secondary) }
+                            }
+                            Spacer(minLength: 8)
+                            Text(Money.format(row.amount)).font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(check.ok ? Color.primary : Color.red)
+                        }
+                        .personActions(name: row.name, month: month)
                     }
-                    .personActions(name: row.name, month: month)
                 }
             }
         }
-        .adaptiveSearchable(text: $search, prompt: tr("ابحث بالاسم", "Search name"))
+        .adaptiveSearchable(text: $search, prompt: check.id == "ids" ? tr("الاسم أو الرقم", "Name or number") : tr("ابحث بالاسم", "Search name"))
         .navigationTitle(check.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
