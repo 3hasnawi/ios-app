@@ -15,7 +15,7 @@ struct FinanceButton:View {
         case .accounts:"إدارة الحسابات"
         case .deferred:"فصل العقود"
         case .refunds:"إدارة الإعادات"
-        case .transfers:"تجهيز واعتماد"
+        case .transfers:"إدارة الدفعة"
         case .zero:"تحرير التصفير"
         default:"إدارة CSV"
         }
@@ -51,6 +51,9 @@ struct FinanceDesk:View {
     var accountQuery=""
     var initialCategory=""
     var embedded=false
+    var transferQuery=""
+    private var transferList:Bool {embedded && section == .transfers}
+    @LocalState private var editedTransfer:LocalSession?
     var profile:((String)->Void)?=nil
     @LocalState private var previousValues:[[String:String]]=[]
     @Environment(\.dismiss) private var dismiss
@@ -168,7 +171,7 @@ struct FinanceDesk:View {
         if let session=result.session{
             if section == .trust{trustRevision=session.history.current}
             latest=session;notice=page.title
-            if embedded && (section == .tax || section == .leave){return}
+            if embedded && (section == .tax || section == .leave || section == .transfers){return}
             stack=[];previousValues=[];input=nil;screen=nil;values=[:];reviewed=[:]
             if section == .refunds,initialCommand != nil {
                 if command.op=="refundRemove" {dismiss();return}
@@ -278,6 +281,45 @@ struct FinanceDesk:View {
             return query.isEmpty || (r.title+" "+r.detail+" "+r.value).localizedStandardContains(query)
         }
     }
+    private func transferBooks(_ page:FinancePage)->some View {
+        let approved = page.actions.contains { $0.op == "cancelApproval" }
+        let books = page.transferFiles(matching:transferQuery)
+        return VStack(alignment:.leading,spacing:10) {
+            HStack {
+                Label(approved ? "معتمدة" : "قبل الاعتماد",systemImage:approved ? "checkmark.seal.fill":"doc.text")
+                    .foregroundStyle(approved ? Color.green : DeskPalette.accent).font(.headline)
+                Text(approved ? "الملفات الأصلية المحفوظة" : "يمكنك معاينة الكتب وطباعتها دون اعتماد الدفعة.")
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
+            if let summary=page.transferSummary {
+                TransferCoveragePanel(summary:summary) { select($0) }
+            } else if !page.info.isEmpty {
+                Text(page.info).textSelection(.enabled).monospacedDigit()
+            }
+            ScrollView {
+                LazyVStack(alignment:.leading,spacing:0) {
+                    if page.transferSummary == nil {
+                        ForEach(page.warnings.indices,id:\.self){i in
+                            Label(page.warnings[i],systemImage:"exclamationmark.triangle.fill")
+                                .foregroundStyle(Color.reviewWarning).padding(8)
+                        }
+                    }
+                    if books.isEmpty {
+                        ContentUnavailableView(transferQuery.isEmpty ? "لا توجد كتب متاحة لهذا الشهر":"لا توجد نتائج مطابقة",
+                            systemImage:"doc.text.magnifyingglass",
+                            description:Text(transferQuery.isEmpty ? "راجع الجهات والمبالغ من إدارة الدفعة." : "جرّب اسماً آخر."))
+                    }
+                    ForEach(books,id:\.self){i in
+                        TransferFileLine(row:page.rows[i]) { command in
+                            select(command,detail:page.rows[i].title)
+                        }
+                        Divider()
+                    }
+                }
+            }.workspaceBounds()
+        }
+    }
     private func content(_ page:FinancePage)->some View{
         let matches=visible(page)
         return VStack(alignment:.leading,spacing:10){
@@ -347,7 +389,7 @@ struct FinanceDesk:View {
     }
     var body:some View{
         VStack(alignment:.leading,spacing:14){
-            if !(embedded && (section == .trust || section == .leave) && stack.isEmpty && screen != nil) {
+            if !(embedded && (section == .trust || section == .leave || section == .transfers) && stack.isEmpty && screen != nil) {
                 HStack{
                     if !stack.isEmpty{
                         Button("رجوع"){
@@ -408,15 +450,16 @@ struct FinanceDesk:View {
                             }catch{self.error=error.localizedDescription}
                         }
                     }).id(screen.title+String(stack.count))
-                }else{content(screen)}
+                }else if transferList && stack.isEmpty {transferBooks(screen)}
+                else{content(screen)}
             }
             else {
                 if !busy{Button("إعادة المحاولة"){start(initialCommand ?? home)}}
                 Spacer(minLength:0)
             }
         }
-        .padding(20).frame(minWidth:embedded ? 0:720,idealWidth:section == .tax ? 980:890,minHeight:embedded ? 0:460,idealHeight:615)
-        .overlay{if busy && (section == .trust || section == .leave) && embedded && stack.isEmpty && screen != nil{
+        .padding(transferList ? 0:20).frame(minWidth:embedded ? 0:720,idealWidth:section == .tax ? 980:890,minHeight:embedded ? 0:460,idealHeight:615)
+        .overlay{if busy && (section == .trust || section == .leave || section == .transfers) && embedded && stack.isEmpty && screen != nil{
             ProgressView().controlSize(.small).padding(12).background(.regularMaterial,in:Circle())
         }}
         .disabled(busy).interactiveDismissDisabled(busy)
@@ -467,15 +510,16 @@ struct FinanceDesk:View {
         .sheet(item:$preview,onDismiss:{
             letter=nil
             refundRoster=nil
-            if accountTool=="print" || templateSaved {dismiss()}
+            if let editedTransfer {latest=editedTransfer}
+            else if accountTool=="print" || templateSaved {dismiss()}
         }){item in
             if let letter,let draft=letter.refundTemplate {
                 RefundPreview(item:item,draft:draft,committee:letter.refundCommittee,month:refundPeriod.isEmpty ? month:refundPeriod,revision:revision,
                               command:FinanceCommand("refundLetter",id:letter.marker,key:letter.info)){latest=$0}
             }else if let letter,let kind=letter.letterKind {
                 TransferLetterPreview(item:item,kind:kind,templateID:letter.letterId,month:month,revision:revision){session in
-                    latest=session
-                    templateSaved=true
+                    if transferList {editedTransfer=session}
+                    else {latest=session;templateSaved=true}
                 }
             }else if let refundRoster {
                 RefundRosterPreview(original:item,call:refundRoster)
@@ -489,6 +533,21 @@ struct FinanceDesk:View {
 }
 
 extension FinancePage {
+    // Keep the engine indices used by original/book. Coverage rows are not files.
+    func transferFiles(matching search:String)->[Int] {
+        let term=search.trimmingCharacters(in:.whitespacesAndNewlines)
+        return rows.indices.filter { index in
+            let row=rows[index]
+            guard row.commands.contains(where:{ ["original","group","book","contractBank"].contains($0.op) }) else{return false}
+            if term.isEmpty {return true}
+            let terms=[row.title,row.detail,row.value,row.transferBook?.amount ?? ""] + (row.transferBook?.notes ?? [])
+            return terms.joined(separator:" ").localizedStandardContains(term)
+        }.sorted { lhs,rhs in
+            let a=rows[lhs].value.uppercased()=="CSV", b=rows[rhs].value.uppercased()=="CSV"
+            return a == b ? lhs < rhs : !a
+        }
+    }
+
     // Excel expects positions in the engine's sorted directory, not snapshot row IDs.
     func accountIndices(_ names:Set<String>)throws->[Int] {
         let selected=rows.indices.filter{names.contains(rows[$0].title)}
@@ -496,5 +555,134 @@ extension FinancePage {
             throw StoreProblem("تغيّر دليل الحسابات. أعد فتحه قبل التصدير أو الطباعة.")
         }
         return selected
+    }
+}
+
+extension FinancePage.Row {
+    // Never treat an attachment, CSV export for a bank group, or an approval as a preview.
+    var transferPrimary:FinanceCommand? {
+        commands.first { command in
+            switch command.op {
+            case "original":return true
+            case "book","group":return command.key.isEmpty
+            default:return false
+            }
+        }
+    }
+}
+
+private struct TransferFileLine:View {
+    let row:FinancePage.Row
+    let select:(FinanceCommand)->Void
+    @State private var hovering=false
+    private var csv:Bool {row.value.uppercased()=="CSV"}
+    private var amount:String? {
+        if let book=row.transferBook {return book.amount}
+        guard !row.value.isEmpty,row.value.first?.isNumber==true else{return nil}
+        return row.value
+    }
+    private var label:some View {
+        HStack(spacing:12) {
+            VStack(alignment:.leading,spacing:4) {
+                Text(row.title).font(.headline)
+                if row.commands.contains(where:{$0.op=="group"}) {
+                    Text(row.detail).font(.callout).foregroundStyle(.secondary)
+                }
+                if let notes=row.transferBook?.notes,!notes.isEmpty {
+                    Text(notes.joined(separator:" · ")).font(.callout).foregroundStyle(DeskPalette.amber)
+                        .fixedSize(horizontal:false,vertical:true)
+                }
+            }
+            Spacer(minLength:8)
+            if csv {
+                Text("CSV").font(.callout.bold()).foregroundStyle(DeskPalette.teal)
+            } else if let amount {
+                Text(amount+" د.ع").font(.headline).monospacedDigit().fixedSize()
+            } else {
+                Text(row.transferPrimary == nil ? "راجع المبلغ من إدارة الدفعة":"غير متاح")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical,12).padding(.horizontal,10)
+        .contentShape(Rectangle())
+    }
+    var body:some View {
+        HStack(spacing:8) {
+            if let primary=row.transferPrimary {
+                Button { select(primary) } label:{label}
+                    .buttonStyle(.plain)
+                    .onHover{hovering=$0}
+                    .accessibilityHint(csv ? "تصدير ملف CSV":"معاينة الكتاب")
+            } else {label}
+            ForEach(row.commands.indices,id:\.self){i in
+                let command=row.commands[i]
+                if (command.op=="book" && command.key=="all") || (command.op=="group" && command.key=="csv") {
+                    Button(command.title){select(command)}.fixedSize().padding(.trailing,10)
+                }
+            }
+        }
+        .background(hovering ? DeskPalette.selected.opacity(0.6):Color.clear,in:RoundedRectangle(cornerRadius:10))
+    }
+}
+
+private struct TransferCoveragePanel:View {
+    let summary:FinancePage.TransferSummary
+    let open:(FinanceCommand)->Void
+    private func amount(_ title:String,_ icon:String,_ value:String,_ color:Color)->some View {
+        VStack(alignment:.leading,spacing:5) {
+            Label(title,systemImage:icon).font(.callout.weight(.medium)).foregroundStyle(color)
+            Text(value+" د.ع").font(.title3.bold()).monospacedDigit().textSelection(.enabled)
+        }
+        .lineLimit(1).minimumScaleFactor(0.7)
+        .frame(maxWidth:.infinity,alignment:.leading).padding(12)
+        .background(color.opacity(0.09),in:RoundedRectangle(cornerRadius:14))
+    }
+    private var difference:String {
+        summary.direction > 0 ? "المتبقي" : summary.direction < 0 ? "الزيادة" : "الفرق"
+    }
+    var body:some View {
+        HStack(spacing:10) {
+            amount("المطلوب حسب كشف البنك","building.columns",summary.required,DeskPalette.blue)
+            amount("الموزّع على الكتب","doc.on.doc",summary.covered,DeskPalette.teal)
+                .help("يشمل الدفعة الشاملة والمؤجّلة")
+            amount(difference,"equal.circle",summary.difference,
+                   summary.direction == 0 ? DeskPalette.teal:DeskPalette.rose)
+        }
+        if !summary.issues.isEmpty {
+            VStack(alignment:.leading,spacing:6) {
+                HStack {
+                    Label("بنود تحتاج مراجعة (\(summary.issues.count))",systemImage:"exclamationmark.triangle.fill")
+                        .font(.headline).foregroundStyle(DeskPalette.amber)
+                    Spacer()
+                    Button("مراجعة الفروقات"){open(FinanceCommand("differences"))}
+                }
+                FittingScrollPanel(limit:100) {
+                    ForEach(summary.issues.indices,id:\.self){index in
+                        let item=summary.issues[index]
+                        HStack(spacing:10) {
+                            VStack(alignment:.leading,spacing:3){
+                                Text(item.title).fontWeight(.medium)
+                                if !item.detail.isEmpty {
+                                    Text(item.detail).foregroundStyle(.secondary).monospacedDigit()
+                                }
+                            }.textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
+                            Spacer(minLength:0)
+                            if item.targets.count==1,let target=item.targets.first {
+                                Button(target.title){open(target)}
+                                    .lineLimit(2).frame(maxWidth:230,alignment:.trailing)
+                            } else if !item.targets.isEmpty {
+                                Menu("فتح الكتاب"){
+                                    ForEach(item.targets.indices,id:\.self){j in
+                                        let target=item.targets[j]
+                                        Button(target.title){open(target)}
+                                    }
+                                }.fixedSize()
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(10).background(DeskPalette.amber.opacity(0.09),in:RoundedRectangle(cornerRadius:14))
+        }
     }
 }

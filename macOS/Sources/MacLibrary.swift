@@ -271,7 +271,7 @@ struct MacLibrary: Sendable {
         for path in ["accounts.jsonl","staff.jsonl","refunds.jsonl","books/index.json","settings.json","salary-trust.plist","ledger-parts.json"] where index[path] != nil {
             if bookPage == .refunds && path != "refunds.jsonl" {continue}
             if bookPage == .archive && path != "books/index.json" {continue}
-            if (bookPage == .custom || bookPage == .bank) && path != "settings.json" && path != "ledger-parts.json" {continue}
+            if (bookPage == .custom || bookPage == .bank || bookPage == .transfers) && path != "settings.json" && path != "ledger-parts.json" {continue}
             if transfersOnly && path != "settings.json" && path != "ledger-parts.json" {continue}
             do {
                 try Task.checkCancellation()
@@ -335,6 +335,8 @@ struct MacLibrary: Sendable {
                 } else if path == "ledger-parts.json" {
                     guard let parts = try json(data(path)) as? [Object] else { throw BackupError.notBackup }
                     for (i,part) in parts.enumerated() where ["setting","settlement"].contains(part.s("kind")) {
+                        if bookPage == .transfers && part.s("kind") == "setting" &&
+                            !["monthlyTransferApprovalsV1","contractGuaranteeSettlementsV1","bankReconciliations"].contains(part.s("key")) {continue}
                         if bookPage == .bank && (part.s("kind") != "setting" || part.s("key") != "bankReconciliations") {continue}
                         if bookPage == .custom && (part.s("kind") != "setting" || part.s("key") != "customTransferTemplatesV1") {continue}
                         if transfersOnly && (part.s("kind") != "setting" || part.s("key") != "monthlyTransferApprovalsV1") {continue}
@@ -361,6 +363,16 @@ struct MacLibrary: Sendable {
                         if let bytes=selected.monthlyTransferApprovalsV1 {try setting("monthlyTransferApprovalsV1",bytes)}
                         continue
                     }
+                    if bookPage == .transfers {
+                        struct ApprovalSettings:Decodable {
+                            let monthlyTransferApprovalsV1,contractGuaranteeSettlementsV1,bankReconciliations:Data?
+                        }
+                        let selected=try JSONDecoder().decode(ApprovalSettings.self,from:data(path))
+                        if let bytes=selected.monthlyTransferApprovalsV1 {try setting("monthlyTransferApprovalsV1",bytes)}
+                        if let bytes=selected.contractGuaranteeSettlementsV1 {try setting("contractGuaranteeSettlementsV1",bytes)}
+                        if let bytes=selected.bankReconciliations {try setting("bankReconciliations",bytes)}
+                        continue
+                    }
                     if bookPage == .bank {
                         struct BankSettings:Decodable {let bankReconciliations:Data?}
                         let settings=try JSONDecoder().decode(BankSettings.self,from:data(path))
@@ -382,6 +394,7 @@ struct MacLibrary: Sendable {
             } catch is CancellationError { throw CancellationError() }
             catch { throw BackupError.notBackup }
         }
+        if bookPage == .transfers && approvalCount != manifest.approvalCount {throw BackupError.notBackup}
         if bookPage != nil {return}
         if transfersOnly {
             guard approvalCount==manifest.approvalCount else{throw BackupError.notBackup}

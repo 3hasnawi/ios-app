@@ -155,18 +155,34 @@ static partial class MacLetters {
             var result=A.SalaryReview.Prepare(s,month,Store.AuditStaff(s));
             var all=result.Rows.OrderByDescending(r=>A.SalaryReviewDiagnosis.Severe.Contains(r.Kind)).ToArray();
             string filter=Filter("category","نوع الحالة",["كل الحالات",..all.Select(r=>ReviewTitle(r.Kind)).Distinct()]);
-            var search=V("search");Form("search","اسم المنتسب",search);
+            var search=V("search");
+            if(filter=="الرقم الوظيفي / الموحد"){
+                Form("search","اسم المنتسب أو الرقم",search);
+                var groups=AuditStatements.SharedNumbers(all,search);
+                if(op=="auditReport"){
+                    Check(groups.Length>0,"لا توجد حالات مطابقة.");
+                    return SheetPage(dir,"تدقيق الرواتب",AuditStatements.SharedNumberReport(Header(s),
+                        "الأرقام الوظيفية والموحّدة المكرّرة · "+month,groups));
+                }
+                page.Title="تدقيق الرواتب";
+                page.Info=month+" · عدد الأرقام المكرّرة "+groups.Length;
+                Action("عرض النتائج","audit");Action("كشف التدقيق","auditReport");
+                foreach(var group in groups)
+                    Row("⚠ "+group.Label+" · "+group.Printed,string.Join("\n",group.Names),"الأسماء "+group.Names.Length);
+                return page;
+            }
+            Form("search","اسم المنتسب",search);
             var rows=all.Where(r=>(filter=="كل الحالات"||ReviewTitle(r.Kind)==filter)&&Norm(r.Name).Contains(Norm(search))).ToArray();
             string period=result.PreviousMonth is {} previous?previous+" ← "+month:month;
             if(op=="auditReport"){
                 Check(rows.Length>0,"لا توجد حالات مطابقة.");
-                return SheetPage(dir,"تدقيق الرواتب",AuditStatements.Payroll(Header(s),"تدقيق الرواتب · "+filter+" · "+period+" "+search,rows));
+                return SheetPage(dir,"تدقيق الرواتب",AuditStatements.Payroll(Header(s),"تدقيق الرواتب · "+filter+" · "+period+" "+search,rows,showStatus:filter is "كل الحالات" or "IBAN"));
             }
             page.Title="تدقيق الرواتب";page.Info=(result.ComparisonNote??period)+$" · {result.EmployeeCount} منتسب · {rows.Length} حالة · استبعاد لتشابه الأسماء {result.ExcludedAmbiguous}";
             page.Warnings.AddRange(result.Notes);Action("عرض النتائج","audit");Action("كشف التدقيق","auditReport");
             foreach(var r in rows){
                 var parts=new List<string>{r.Kind,r.Detail};
-                if(r.ComparedField is {} fields)parts.Add(fields.Previous+" ← "+fields.Current);
+                if(r.ComparedField is {} fields)parts.Add((fields.Previous+" ← "+fields.Current).Replace('\n',' '));
                 var (beforeTitle,afterTitle)=r.Kind switch{
                     "حساب الصافي"=>("الصافي المتوقع","الصافي المسجل"),
                     "مجموع الاستقطاعات"=>("استقطاعات المصارف","مجموع الجهات"),

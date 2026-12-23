@@ -175,7 +175,7 @@ enum PayrollDatabase {
               manifest.employees==before.employees,manifest.deductions==before.deductions,
               manifest.staff==before.staff,manifest.payrollDigest==before.payrollDigest,
               manifest.refundBatchCount==before.refundBatchCount,manifest.hasRefundDraft==before.hasRefundDraft,
-              page == .archive || page == .custom || page == .refunds || page == .bank else{throw StoreProblem.damaged}
+              page == .archive || page == .custom || page == .refunds || page == .bank || page == .transfers else{throw StoreProblem.damaged}
         func changed(_ path:String)->Bool {
             if path=="manifest.json" {return true}
             if page == .refunds {return path=="refunds.jsonl"}
@@ -220,7 +220,10 @@ enum PayrollDatabase {
         do {
             var count=previousHeader.lines
             let encoder=JSONEncoder()
-            for page in (page == .bank ? [Desk.bank, .tax] : [page]) {
+            // ChangeApproval also refreshes contract settlements and bank tax deposits.
+            let affected:[Desk] = page == .transfers ? [.transfers,.grouped,.deferred,.contracts,.bank,.tax]
+                : (page == .bank ? [.bank,.tax] : [page])
+            for page in affected {
                 let remove=try sql.statement("DELETE FROM reports WHERE page=?")
                 try remove.put(1,page.rawValue)
                 try remove.finish()
@@ -239,7 +242,7 @@ enum PayrollDatabase {
             }
             guard count<=1_500_000 else{throw StoreProblem.damaged}
             var months=previousHeader.months
-            if page == .archive || page == .bank {
+            if page == .archive || page == .bank || page == .transfers {
                 var all=Set(manifest.months)
                 try sql.read("SELECT DISTINCT month FROM reports WHERE month<>''"){all.insert(try $0.text(0))}
                 months=all.sorted{

@@ -15,9 +15,25 @@ struct FinancePage:Decodable,Sendable {
         let count:Int
         let banks:[Bank]
     }
+    struct TransferSummary:Decodable,Sendable {
+        struct Issue:Decodable,Sendable {
+            let title,detail:String
+            let targets:[FinanceCommand]
+        }
+        let required,covered,difference:String
+        let direction:Int
+        let issues:[Issue]
+    }
+    var transferSummary:TransferSummary?
     var refundBatch:RefundDetail?=nil
     struct Refund:Decodable,Sendable {let date,source,payrollMonth,names:String}
+    struct TransferBook:Decodable,Sendable {
+        let amount:String?
+        let notes:[String]
+    }
     struct Row:Decodable,Sendable {
+        var transferBook:TransferBook?
+
         let title,detail,value:String
         let commands:[FinanceCommand]
         var amounts:[String]?=nil
@@ -68,7 +84,12 @@ struct FinanceCall:Sendable {
     func run(store:PayrollStore = .standard)throws->Reply {
         let bankRead = ["bank","bankOpen","bankMove","bankPeriod","bankReview"].contains(command.op) && revision?.bookDigest != nil
         let bankWrite = ["bankPeriodSave","bankMoveSave","bankConfirm","bankUnlock","bankPost"].contains(command.op) && ["write","delete"].contains(command.mode)
-        if revision != nil || command.op=="audit" || command.op=="auditReport",input==nil,usesReportWorker,!bankRead {
+        let transferWrite = page == "transfers" && ((command.op == "approve" && command.mode == "write") ||
+            (command.op == "cancelApproval" && command.mode == "delete"))
+        // Avoid rebuilding the full report index just to reopen the batch after each mutation.
+        let directRead = bankRead || (page == "transfers" && revision?.bookDigest != nil &&
+            ["transfers","review","differences","original"].contains(command.op))
+        if revision != nil || command.op=="audit" || command.op=="auditReport",input==nil,usesReportWorker,!directRead {
             let request=fields.merging(["operation":"finance","month":month,"page":page,"op":command.op,"id":command.id,"key":command.key]){_,fixed in fixed}
             return try ReportSession.shared.request(request,revision:revision,store:store){data,root in
                 let result=try JSONDecoder().decode(FinancePage.self,from:data)
@@ -81,7 +102,7 @@ struct FinanceCall:Sendable {
         let root=copy.root
         func file(_ name:String)->URL {root.appendingPathComponent(name)}
         let settings=command.op=="bankSettingsSave"
-        let incremental=(command.op=="refundTemplateSave" || settings || bankWrite || bankRead) && revision?.bookDigest != nil
+        let incremental=(command.op=="refundTemplateSave" || settings || bankWrite || transferWrite || directRead) && revision?.bookDigest != nil
         if let revision,incremental {try store.bookCopy(revision,to:file("base.zip"))}
         else if let revision {try store.export(revision,to:file("base.zip"))}
         else if page=="audit",command.op=="auditReport",let demo=Bundle.main.url(forResource:"valid",withExtension:"zip"){
@@ -97,14 +118,17 @@ struct FinanceCall:Sendable {
         body["op"]=command.op;body["id"]=command.id;body["key"]=command.key
         if incremental {body["bookDigest"]=revision?.bookDigest}
         try JSONEncoder().encode(body).write(to:file("request.json"))
-        if bankRead {
+        if directRead {
             let result=try JSONDecoder().decode(FinancePage.self,from:MonthEngine.execute(root))
             guard !result.changed else{throw StoreProblem.damaged}
             return try reply(result,root:root)
         }
         if incremental,let revision {
             var result:FinancePage?
-            let session=try store.editBook(copy.url,name:bankWrite ? "مطابقة المصرف" : (settings ? "إعدادات كشف البنك":"قالب كتاب الإعادة"),revision:revision,page:settings || bankWrite ? .bank:.refunds){
+            let target:Desk = transferWrite ? .transfers : (settings || bankWrite ? .bank : .refunds)
+            let title = command.op == "approve" ? "اعتماد الدفعة الشاملة" : "إلغاء اعتماد الدفعة الشاملة"
+            let name = transferWrite ? title : (bankWrite ? "مطابقة المصرف" : (settings ? "إعدادات كشف البنك":"قالب كتاب الإعادة"))
+            let session=try store.editBook(copy.url,name:name,revision:revision,page:target){
                 let page=try JSONDecoder().decode(FinancePage.self,from:MonthEngine.execute(root))
                 guard page.changed else{throw StoreProblem.damaged}
                 result=page
@@ -125,7 +149,7 @@ struct FinanceCall:Sendable {
         switch command.op {
         case "group":return command.key.isEmpty
         case "book":return command.key.isEmpty || command.key=="pdf"
-        case "accounts","account","payer","csv","zero","zeroEdit","refunds","refundOpen","refundFind","differences",
+        case "accounts","account","payer","csv","zero","zeroEdit","refunds","refundOpen","refundFind","differences","review",
              "refundProfile","refundEdit","refundPerson","refundMeta","refundNew","transfers","deferred","choose",
              "bank","bankSettings","bankOpen","trust","trustPerson","leave","tax","audit","trustSelected","trustMonths","trustReport",
              "trustPersonReport","trustMonthly","trustPreview","trustBooks","taxReport","auditReport","bankReport",

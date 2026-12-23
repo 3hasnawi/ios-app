@@ -3,12 +3,79 @@ using A=SalaryDesktop.Core;
 using System.Text.Json;
 
 static partial class MacLetters {
+    // Keep the original command indices, including when a saved PDF follows a CSV.
+    sealed record TransferBookInfo(string? Amount,string[] Notes);
+    sealed record TransferNotice(string Title,string Detail,Cmd[] Targets);
+    static void TransferSummary(Page page,decimal required,IEnumerable<ApprovalLine> source,
+        IEnumerable<string> warnings,List<(string Title,Cmd Command,int Index,string Kind)> previews,A.BankSummary? bank=null){
+        bool saved=bank==null;
+        var rows=source.ToArray();
+        var covered=rows.Sum(x=>x.Current+x.Deferred);
+        var net=required-covered;
+        var issues=new List<TransferNotice>();
+        var byTitle=previews.ToLookup(p=>p.Title.Trim(),p=>p.Command);
+        var links=page.Rows.OfType<Item>().SelectMany(x=>x.Commands)
+            .Where(c=>c.Op=="choose").ToLookup(c=>c.Id);
+        foreach(var row in rows.Where(r=>r.Difference!=0 || r.Notes.Length>0)){
+            var notes=row.Notes.ToList();
+            if(row.Difference!=0)notes.Insert(0,(row.Difference>0?"نقص ":"زيادة ")+Money(Math.Abs(row.Difference))+" د.ع");
+            var names=row.Books.Select(n=>n.Trim()).Distinct().ToList();
+            var kind=row.Id switch {"social" or "incomeTax"=>"tax_social","cash_salary" or "food_company" or "food_tax" or "contracts"=>row.Id,_=>""};
+            if(names.Count==0 && kind!="")names.Add(BookTitles[kind]);
+            var targets=names.SelectMany(n=>byTitle[n]).Distinct().ToList();
+            if(!saved && targets.Count==0 && links[row.Id].FirstOrDefault() is Cmd link)
+                targets.Add(link with {Title="ربط الجهة"});
+            issues.Add(new(row.Title,string.Join(" · ",notes.Distinct()),targets.ToArray()));
+        }
+        foreach(var warning in page.Warnings.Concat(warnings).Where(w=>!string.IsNullOrWhiteSpace(w)).Distinct()){
+            var title=warning.Split(" · ",2)[0];
+            if(warning=="راجع مبلغ ضمان العقود.")title=BookTitles["contracts"];
+            issues.Add(new(warning,"",byTitle[title].Distinct().ToArray()));
+        }
+        if(net!=0 && !rows.Any(r=>r.Difference!=0))
+            issues.Add(new("الموزّع على الكتب لا يطابق المطلوب حسب كشف البنك.","",[]));
+        // Book totals are for this payment only. Never allocate a deferred share to a saved PDF.
+        var allocations=rows.SelectMany(row=>row.Books.Select(n=>n.Trim()).Where(n=>n!="").Distinct()
+            .Select(name=>(name,row))).ToLookup(pair=>pair.name,pair=>pair.row);
+        var messages=issues.SelectMany(issue=>issue.Targets.Select(target=>(target,issue)))
+            .ToLookup(pair=>pair.target,pair=>pair.issue.Detail=="" ? pair.issue.Title : pair.issue.Title+" · "+pair.issue.Detail);
+        foreach(var (title,command,index,kind) in previews){
+            var item=(Item)page.Rows[index];
+            var notes=messages[command].Distinct().ToList();
+            string? amount=null;
+            var related=allocations[title.Trim()].ToArray();
+            if(saved){
+                if(byTitle[title.Trim()].Count()!=1)notes.Add("تكرّر العنوان في الاعتماد، وتعذّر تحديد مبلغ كل كتاب.");
+                else if(related.Length==0)notes.Add("لم تُحفظ بنود مرتبطة بهذا الكتاب.");
+                else if(related.Any(r=>r.Books.Select(n=>n.Trim()).Where(n=>n!="").Distinct().Count()>1))
+                    notes.Add("بنود مشتركة بين عدة كتب، لا يمكن فصل حصة هذا الكتاب.");
+                else amount=Money(related.Sum(r=>r.Current));
+            }else if(item.Value!="")amount=item.Value;
+            else if(kind is "food_company" or "food_tax" or "contracts" or "cash_salary" or "tax_social"){
+                try{
+                    var figures=A.IndividualLetterPreparation.PayrollFigures(kind,bank!);
+                    amount=Money(figures.Total);
+                    notes.AddRange(figures.Notices);
+                }catch(InvalidDataException ex){notes.Add(ex.Message);}
+            }else if(related.Length>0)amount=Money(related.Sum(r=>r.Current));
+            else notes.Add("اختر بنود الكتاب لتحديد المبلغ.");
+            page.Rows[index]=item with {TransferBook=new(amount,notes.Distinct().ToArray())};
+        }
+        page.TransferSummary=new {required=Money(required),covered=Money(covered),difference=Money(Math.Abs(net)),
+            direction=Math.Sign(net),issues};
+    }
+
     static Page Payments(Store store,A.BackupSnapshot s,string dir,string month,Func<string,string> get){
         string op=get("op"),id=get("id"),key=get("key");
         bool held=get("page")=="deferred";
         var page=new Page{Title=held?"الدفعات المؤجلة":"الدفعة الشاملة"};
         void Add(string label,string action,string arg="",string mode="")=>page.Actions.Add(new Cmd(label,action,arg,"",mode));
+        var previews=new List<(string Title,Cmd Command,int Index,string Kind)>();
         var current=MonthlyApproval.Read(s).SingleOrDefault(r=>r.Period==Arabic.Period(month)&&r.CancelledAt==null);
+        Page ApprovalSaved(string title){
+            store.ExportBookCopy(Path.Combine(dir,"backup.zip"));
+            return new(){Changed=true,Title=title};
+        }
         Page Differences(IEnumerable<ApprovalLine> lines,decimal required,string title){
             var all=lines.ToArray();
             page.Title=title+" · "+month;
@@ -27,7 +94,7 @@ static partial class MacLetters {
         if(!held&&current!=null){
             if(op=="cancelApproval"){
                 Check(current.Id.ToString()==id);
-                store.ChangeApproval(s,current,true);return Saved(store,dir,"أُلغي اعتماد الشهر");
+                store.ChangeApproval(s,current,true);return ApprovalSaved("أُلغي اعتماد الشهر");
             }
             if(op=="original"){
                 Check(id==current.Id.ToString());
@@ -38,8 +105,12 @@ static partial class MacLetters {
             if(op=="differences")return Differences(current.Rows,current.Required,"فروقات الاعتماد المحفوظ");
             Add("إلغاء الاعتماد وحذف ملفاته","cancelApproval",current.Id.ToString(),"delete");
             Add("مراجعة الفروقات","differences");
-            foreach(var (f,i) in current.Files.Select((f,i)=>(f,i)))
-                page.Rows.Add(new Item(f.Title,"النسخة المعتمدة",f.Ext.ToUpperInvariant(),new Cmd("فتح","original",current.Id.ToString(),i.ToString())));
+            foreach(var (f,i) in current.Files.Select((f,i)=>(f,i))){
+                var open=new Cmd("فتح","original",current.Id.ToString(),i.ToString());
+                page.Rows.Add(new Item(f.Title,"النسخة المعتمدة",f.Ext.ToUpperInvariant(),open));
+                if(f.Ext.Equals("pdf",StringComparison.OrdinalIgnoreCase))previews.Add((f.Title,open with {Title=f.Title},page.Rows.Count-1,""));
+            }
+            if(op=="transfers")TransferSummary(page,current.Required,current.Rows,[],previews);
             foreach(var r in current.Rows)page.Rows.Add(new Item(r.Title,string.Join(" · ",r.Books)+"\nحالي "+Money(r.Current)+" · مؤجل "+Money(r.Deferred)+" · الفرق "+Money(r.Difference),Money(r.Expected)));
             return page;
         }
@@ -101,6 +172,7 @@ static partial class MacLetters {
                 if(links.ContainsKey(link))Add("فك الربط","unlink",id,"delete");
                 if(e.Group==A.TransferGroup.Anbar)foreach(var b in LinkableBooks)page.Rows.Add(new Item(BookTitles[b],"كتاب فردي","",new Cmd("ربط الكتاب","assign",id,b,"write")));
                 foreach(var a in s.Accounts.OrderBy(a=>a.Entity))page.Rows.Add(new Item(a.Entity,a.Branch+" · "+a.LocalAccount,a.Iban,new Cmd("ربط الحساب","link",id,a.Entity,"write")));
+                if(page.Rows.Count==0)page.Info="لا توجد حسابات متاحة للربط. أضف حساب الجهة في قسم حسابات IBAN.";
                 return page;
             }
             return Saved(store,dir,"تحدّث ربط الجهة");
@@ -126,7 +198,7 @@ static partial class MacLetters {
             var signature=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new{record.Rows,record.Warnings,files=record.Files.Select(f=>new{f.Title,f.Ext})})));
             if(op=="approve"){
                 Check(id==signature,"تغيّرت نتيجة المراجعة. راجع الدفعة من جديد.");
-                store.ChangeApproval(s,record,false);return Saved(store,dir,"اعتُمدت الدفعة الشاملة");
+                store.ChangeApproval(s,record,false);return ApprovalSaved("اعتُمدت الدفعة الشاملة");
             }
             page.Title="مراجعة اعتماد "+month;
             page.Info="المطلوب "+Money(report.Required)+" · المغطى "+Money(report.Covered)+" · الناقص "+Money(report.Missing)+" · الزائد "+Money(report.Excess)+" · "+record.Files.Length+" ملف";
@@ -151,6 +223,7 @@ static partial class MacLetters {
                     LetterFile(dir,GroupName(g),A.GroupLetterPdf.Generate(data,Builtin(s,gid).Style(),LetterFont(),Fonts().Bold,Logo()),gid);
             }
             var date=batch==null?null:Store.PreparedDate(s,month,marker);
+            previews.Add((BookTitles[gid],new Cmd(BookTitles[gid],"group",gid),page.Rows.Count,gid));
             page.Rows.Add(new Item(GroupName(g),entries.Length+" جهة"+(date==null?"":" · جُهّز "+date.Value.ToString("yyyy-MM-dd")),Money(entries.Sum(e=>e.Amount)),new Cmd("الكتاب","group",gid),new Cmd("CSV","group",gid,"csv",date==null?"":"repeat")));
         }
         foreach(var (b,i) in branch.Select((b,i)=>(b,i.ToString()))){
@@ -187,11 +260,25 @@ static partial class MacLetters {
                         "يحتاج مراجعة" : Money(summary.ContractContribution);
                 }
             }
+            if(commands.FirstOrDefault(c=>c.Op=="book") is Cmd preview){
+                var title=b.Template?.Title??BookTitles.GetValueOrDefault(b.Id,b.Title);
+                previews.Add((title,preview with {Title=title},page.Rows.Count,b.Id));
+            }
             page.Rows.Add(new Item(b.Title,"كتاب فردي",displayedAmount,commands.ToArray()));
         }
         foreach(var e in plan.Entries){
             var detail=string.Join(" · ",new[]{GroupName(e.Group),e.Beneficiary,e.Account?.Iban}.Concat(A.TransferPreparation.Issues(e)).Where(x=>!string.IsNullOrEmpty(x)));
             page.Rows.Add(new Item(e.Title,detail,Money(e.Amount),batch==null?[new Cmd("الربط","choose",e.Id)]:[]));
+        }
+        if(!held && op=="transfers"){
+            try{
+                var bank=A.BankStatementCalculator.Calculate(s,month);
+                var report=MonthlyCoverage(bank,live,batch,branch,s,s.Employees.Any(e=>e.Month==month),A.TemplateLetterPdf.Summary(s,month),stale);
+                TransferSummary(page,report.Required,report.Rows.Select(r=>new ApprovalLine(r.Key,r.Title,r.Expected,r.Current,r.Deferred,
+                    r.Books.ToArray(),r.Notes.ToArray())),report.Warnings,previews,bank);
+            }catch(InvalidDataException ex){
+                page.Warnings.Add("تعذّر احتساب ملخص الدفعة · "+ex.Message);
+            }
         }
         return page;
     }

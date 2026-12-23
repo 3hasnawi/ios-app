@@ -8,7 +8,10 @@ using System.Globalization;
 static partial class MacLetters {
     record Cmd(string Title,string Op,string Id="",string Key="",string Mode="");
     record Field(string Key,string Title,string Value="",string[]? Options=null);
-    record Item(string Title,string Detail,string Value,params Cmd[] Commands);
+    record Item(string Title,string Detail,string Value,params Cmd[] Commands){
+        [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public TransferBookInfo? TransferBook {get;init;}
+    }
     public class Page {
         public string Title{get;set;}="";
         public string Info{get;set;}="";
@@ -17,6 +20,7 @@ static partial class MacLetters {
         public List<object> Fields{get;}=[];
         public List<object> Rows{get;}=[];
         public string File{get;set;}="";
+        public object? TransferSummary{get;set;}
         public object? RefundBatch{get;set;}
         public string? LetterKind{get;set;}
         public Guid? LetterId{get;set;}

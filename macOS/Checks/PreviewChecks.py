@@ -1,4 +1,6 @@
 """Run from macOS with a directory of synthetic variants.py fixtures."""
+import base64
+import io
 import json
 import os
 from pathlib import Path
@@ -65,15 +67,79 @@ def trust(backup, person, ids, period, cells, cold):
         assert len(call("trustPerson",id=person)["rows"])==4
     session(backup,test)
 
+def shared_ids(fixtures):
+    with zipfile.ZipFile(fixtures/"legacy.zip") as source:
+        files={name:source.read(name) for name in source.namelist()}
+    original=json.loads(files["employees.jsonl"])
+    month=original["month"]
+    names=["علي تجريبي","زيد تجريبي","باسم تجريبي","وسام تجريبي"]
+    people=[]
+    for i,name in enumerate(names):
+        values={"الرقم الموحد":["00123","١٢٣","435","436"][i],"الرقم الوظيفي":["950","951","123","123"][i]}
+        people.append(dict(original,name=name,details=base64.b64encode(json.dumps(values).encode()).decode()))
+    files["employees.jsonl"]=b"".join(json.dumps(p).encode()+b"\n" for p in people)
+    months=[json.loads(line) for line in files["months.jsonl"].splitlines()]
+    for m in months:
+        if m["name"]==month:m["employeeCount"]=len(people)
+    files["months.jsonl"]=b"".join(json.dumps(m).encode()+b"\n" for m in months)
+    files["manifest.json"]=json.dumps(dict(json.loads(files["manifest.json"]),employees=len(people))).encode()
+    buf=io.BytesIO()
+    with zipfile.ZipFile(buf,"w") as out:
+        for path,data in files.items():out.writestr(path,data)
+    def check(call,root):
+        args=dict(month=month,page="audit",category="الرقم الوظيفي / الموحد")
+        groups=call("audit",search="١٢٣",**args)["rows"]
+        assert len(groups)==2
+        args["search"]="علي"
+        result=call("audit",**args)["rows"]
+        assert len(result)==1 and all(name in result[0]["detail"] for name in names[:2])
+        assert not call("auditReport",**args).get("landscape")
+        html=(root/"out.html").read_text()
+        with zipfile.ZipFile(root/"out.xlsx") as book:
+            labels=book.read("xl/sharedStrings.xml").decode()
+        for text in [html,labels]:
+            assert all(n in text for n in names[:2]) and not any(n in text for n in names[2:])
+            assert "00123" in text and "١٢٣" in text and "السابق" not in text
+        assert "<br>" in html
+    session(buf.getvalue(),check)
+    print("PASS shared identifier groups, search, HTML and Excel")
+
 if __name__=="__main__":
     fixtures = Path(sys.argv[1])
+    shared_ids(fixtures)
     with zipfile.ZipFile(fixtures/"valid.zip") as archive:
         row = json.loads(archive.read("employees.jsonl").splitlines()[0])
     month = row["month"]
     def test(call,root):
         assert call("","profile",name=row["name"])["name"]==row["name"]
+        # A month without an approval must expose live books before any review or write.
+        live=call("transfers",page="transfers",month=month)
+        assert any(c["op"] in ("book","group") for r in live["rows"] for c in r["commands"])
+        assert not any(c["op"]=="cancelApproval" for c in live["actions"])
+        review=call("review",page="transfers",month=month)
+        assert not review.get("changed") and any(c["op"]=="approve" for c in review["actions"])
+        assert call("transfers",page="transfers",month=month)["actions"]==live["actions"]
+        summary=live["transferSummary"]
+        differences=call("differences",page="transfers",month=month)
+        assert differences["info"].startswith("المطلوب "+summary["required"]+" · المغطى "+summary["covered"]+" ·")
+        for issue in summary["issues"]:
+            for target in issue["targets"]:
+                assert target["op"] in ("choose","group","book")
+                if target["op"]=="choose":
+                    detail=call("choose",page="transfers",month=month,id=target["id"])
+                    assert detail["rows"] or "IBAN" in detail["info"]
+        assert (root/"base.zip").read_bytes()==(fixtures/"valid.zip").read_bytes()
         assert call("zeroReport",month=month)["file"]=="html"
         assert call("auditReport",month=month)["file"]=="html"
+        assert "<th>الحالة</th>" in (root/"out.html").read_text()
+        category="استقطاعات بلا راتب"
+        call("auditReport",month=month,category=category)
+        html=(root/"out.html").read_text()
+        assert category in html and "<th>الحالة</th>" not in html
+        assert "<th>المنتسب</th><th>السابق</th><th>الجديد</th><th>ملاحظات</th>" in html
+        with zipfile.ZipFile(root/"out.xlsx") as book:
+            labels=book.read("xl/sharedStrings.xml").decode()
+            assert ">الحالة<" not in labels and ">السابق<" in labels and ">الجديد<" in labels
         assert call("","contractDesk",action="bankRead",month=month)["month"]==month
         assert call("","report",kind="dashboard",month=month)["month"]==month
         assert call("zeroReport",month=month)["file"]=="html"
@@ -102,6 +168,12 @@ if __name__=="__main__":
         approval=json.loads(plistlib.loads(base64.b64decode(settings["monthlyTransferApprovalsV1"])))[0]
         bank=json.loads(plistlib.loads(base64.b64decode(settings["bankReconciliations"])))["periods"][0]
     def approved(call,root):
+        saved=call("transfers",page="transfers",month=approval["month"])
+        unallocated=next(r for r in saved["rows"] if r["value"]=="PDF")["transferBook"]
+        assert unallocated["amount"] is None and unallocated["notes"]
+        originals=[c for r in saved["rows"] for c in r["commands"] if c["op"]=="original"]
+        assert [c["key"] for c in originals]==[str(i) for i in range(len(approval["files"]))]
+        assert all(c["id"]==approval["id"] for c in originals)
         def original():
             page=call("original",month=approval["month"],page="transfers",id=approval["id"],key="0")
             assert page["file"]=="pdf"
@@ -111,3 +183,47 @@ if __name__=="__main__":
         original()
     session((fixtures/"approved.zip").read_bytes(),approved)
     print("PASS bank reconciliation and byte-identical approved letter before and after")
+
+    # Offsetting shortages must remain actionable even when the net balance is zero.
+    import io
+    import hashlib
+    with zipfile.ZipFile(fixtures/"approved.zip") as archive:
+        parts={n:archive.read(n) for n in archive.namelist() if n!="manifest.json"}
+        manifest=json.loads(archive.read("manifest.json"))
+    pdf=approval["files"][0]
+    approval["files"]=[dict(approval["files"][1],title=pdf["title"]),pdf]
+    for current,expected_direction,count in [(30,0,0),(20,1,1),(40,-1,1),(30,0,2)]:
+        first=40 if count==2 else 50
+        approval["rows"]=[
+            dict(id="a",title="جهة أولى",expected=first,current=current,deferred=20,books=[pdf["title"]],notes=[]),
+            dict(id="b",title="جهة ثانية",expected=100-first,current=50,deferred=0,books=[pdf["title"]],notes=[])]
+        settings["monthlyTransferApprovalsV1"]=base64.b64encode(plistlib.dumps(json.dumps([approval]).encode(),fmt=plistlib.FMT_BINARY)).decode()
+        parts["settings.json"]=json.dumps(settings).encode()
+        digest=hashlib.sha256()
+        for name,data in sorted(parts.items()):
+            if name!="employees.jsonl":
+                digest.update(name.encode()+b"\0"+hashlib.sha256(data).digest())
+        manifest["supportingDigest"]=base64.b64encode(digest.digest()).decode()
+        buf=io.BytesIO()
+        with zipfile.ZipFile(buf,"w") as out:
+            for name,data in parts.items():out.writestr(name,data)
+            out.writestr("manifest.json",json.dumps(manifest))
+        def check_summary(call,root):
+            args=dict(page="transfers",month=approval["month"])
+            page=call("transfers",**args)
+            summary=page["transferSummary"]
+            csv,book=page["rows"][:2]
+            assert "transferBook" not in csv
+            assert book["transferBook"]["amount"]==str(current+50)  # exclude deferred 20
+            assert len(book["transferBook"]["notes"])==count
+            assert summary["required"]=="100" and summary["covered"]==str(current+70)
+            assert summary["direction"]==expected_direction and summary["difference"]==str(abs(current-30))
+            assert len(summary["issues"])==count
+            for issue in summary["issues"]:
+                target,=issue["targets"]
+                assert target["op"]=="original" and target["key"]=="1"
+                call(target["op"],id=target["id"],key=target["key"],**args)
+                assert (root/"out.pdf").read_bytes()==base64.b64decode(pdf["data"])
+            assert (root/"base.zip").read_bytes()==buf.getvalue()
+        session(buf.getvalue(),check_summary)
+    print("PASS coverage totals, deferred amounts, imbalance alerts and original PDF routing")

@@ -902,6 +902,7 @@ private struct PayrollBrowser: View {
     @LocalState private var month: String
     @LocalState private var compare: String
     @LocalState private var page: Desk = .home
+    @LocalState private var approvalHistory = false
     @LocalState private var columns: NavigationSplitViewVisibility = .all
     @LocalState private var query = ""
     @FocusState private var searching: Bool
@@ -984,6 +985,7 @@ private struct PayrollBrowser: View {
         selection = nil
         inspectedID = nil
         query = ""
+        approvalHistory = false
         page = dest
         if let cached=recentReports[dest],cached.0==request{
             rows=cached.1;total=cached.2;loaded=cached.0;reportFailure=nil
@@ -1193,7 +1195,7 @@ private struct PayrollBrowser: View {
         guard !Task.isCancelled,req==request else{return}
         selection = nil
         inspectedID = nil
-        if [.deduction,.history,.individual,.audit,.refunds].contains(req.page) || ([Desk.archive,.trust].contains(req.page) && revision != nil) || [.home,.directory,.settings,.custom,.contracts,.bank,.food,.tax,.leave,.adasa].contains(req.page) { rows = []; loaded = nil; return }
+        if (req.page == .transfers && revision != nil && !approvalHistory) || [.deduction,.history,.individual,.audit,.refunds].contains(req.page) || ([Desk.archive,.trust].contains(req.page) && revision != nil) || [.home,.directory,.settings,.custom,.contracts,.bank,.food,.tax,.leave,.adasa].contains(req.page) { rows = []; loaded = nil; return }
         if let cached=recentReports[req.page],cached.0==req{
             rows=cached.1;total=cached.2;loaded=req;reportFailure=nil
             return
@@ -1315,6 +1317,22 @@ private struct PayrollBrowser: View {
                     saved:{next in contractSaved(next,month,page)},profile:{name,period in
                         person=PersonRequest(name:name,month:period,page:page,revision:revision)
                     }).id(revision?.id)
+            } else if page == .transfers, let revision, !approvalHistory {
+                HStack {
+                    Label("كتب الدفعة وملفاتها",systemImage:"doc.on.doc").font(.headline)
+                    Spacer()
+                    Button("سجل الاعتمادات") { query=""; approvalHistory=true; retryReport += 1 }
+                    FinanceButton(page:.transfers,month:month,revision:revision,saved:contractSaved)
+                        .id(month).disabled(month.isEmpty)
+                }
+                if month.isEmpty {
+                    ContentUnavailableView("اختر شهر الدفعة",systemImage:"calendar")
+                } else {
+                    FinanceDesk(section:.transfers,month:month,original:revision,latest:Binding(get:{nil},set:{next in
+                        if let next {contractSaved(next,month,.transfers)}
+                    }),embedded:true,transferQuery:query)
+                    .id(month).frame(maxWidth:.infinity,maxHeight:.infinity)
+                }
             } else if page == .refunds {
                 if let revision {
                     RefundRegister(revision:revision,months:snapshot.months.filter{snapshot.stats[.salary]?[$0] != nil},query:query) { session in
@@ -1340,7 +1358,10 @@ private struct PayrollBrowser: View {
                     }.padding(10).frame(maxWidth:380).background { DeskGlass(shape: Capsule(style: .circular)) }
                      .background(Button("بحث"){searching=true}.keyboardShortcut("f").hidden())
                 }
-                if [.csv,.zero,.transfers,.deferred,.trust].contains(page),let revision,page.global || !month.isEmpty || page.hasLedger {
+                if page == .transfers && approvalHistory {
+                    Button("رجوع إلى كتب الدفعة") { query=""; approvalHistory=false; retryReport += 1 }
+                }
+                if [.csv,.zero,.deferred,.trust].contains(page),let revision,page.global || !month.isEmpty || page.hasLedger {
                     FinanceButton(page:page,month:month,revision:revision,saved:contractSaved).id(page.rawValue+month)
                 }
                 if [.funding,.variance,.command,.health,.fund].contains(page),!month.isEmpty,page != .variance || !compare.isEmpty {
