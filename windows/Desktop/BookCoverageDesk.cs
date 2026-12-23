@@ -124,7 +124,7 @@ public partial class MainWindow
         var detail=ButtonFor("تفاصيل الاحتساب",()=>DeskMessage.Show(this,string.Join("\n",new[]{
             "مجموع كشف البنك　"+Arabic.Money(bank.BankTotal),"رواتب البطاقة　− "+Arabic.Money(bank.Card),
             "الإجازات المتراكمة　− "+Arabic.Money(bank.Manual.AccumulatedLeave),"المكافآت　− "+Arabic.Money(bank.Manual.EmployeeRewards),
-            "القائمة المنفردة　− "+Arabic.Money(bank.Manual.SingleList),"المطلوب تغطيته　"+Arabic.Money(report.Required)}),"تفاصيل الاحتساب"),FluentIcons.Calculator);
+            "البنود المضافة　− "+Arabic.Money(bank.Manual.SingleList),"المطلوب تغطيته　"+Arabic.Money(report.Required)}),"تفاصيل الاحتساب"),FluentIcons.Calculator);
         AddBatchAction(TransferActions,detail);
         var fix=ButtonFor("مراجعة الجهة",()=>{},FluentIcons.Link);AddBatchAction(TransferActions,fix);
         A.TransferEntry? Selected(){

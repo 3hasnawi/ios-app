@@ -692,5 +692,73 @@ static class AccountingTests
         catch(InvalidDataException){check(store.Active==revision,"invalid amount cannot partially update the payer");}
         try{store.SaveBankStatementSettings(saved,month,changed,"اسم تجريبي","invalid");throw new Exception("accepted invalid payer IBAN");}
         catch(InvalidDataException){check(store.Active==revision,"invalid IBAN cannot partially update the payer");}
+
+        var old=summary.Additions.Single();
+        check(old.Id==A.BankAddition.LegacyId && old.Amount==85 && old.SourceKey=="single","preserve legacy manual amount and posted source");
+        var first=new A.BankAddition(Guid.NewGuid(),"نقل",1200,"خدمات");
+        var second=new A.BankAddition(Guid.NewGuid(),"قائمة مفردة",345);
+        A.BankAddition[] items=[old,first,second];
+        var aggregate=changed with{SingleList=A.BankStatementCalculator.AdditionTotal(items)};
+        var committee=new A.GroupLetterSettingsReader.Committee("تجريبي\nأول","ثان","ثالث");
+        store.SaveBankStatementSettings(saved,month,aggregate,"دائرة اختبار",iban,committee,items);
+        var next=store.Snapshot(month);
+        var result=A.BankStatementCalculator.Calculate(next,month);
+        var sheet=A.MonthlyBankReport.Sheet(next,result);
+        sheet.Validate();
+        check(result.Additions.SequenceEqual(items) && result.BankTotal==summary.BankTotal+1545 &&
+            result.ExecutionDifference==summary.ExecutionDifference && result.BankTotal-result.Manual.Total==summary.BankTotal-changed.Total &&
+            sheet.Rows.Where((r,i)=>r[0]=="خدمات" && r[1]=="نقل" && sheet.Amounts[i]==1200).Count()==1 &&
+            sheet.Amounts.Last()==result.BankTotal && WorkReports.MonthlyBank(sheet).Sheets[0].Total==result.BankTotal,
+            "classified additions appear once in statement, preserve comparison and book basis");
+        using(var book=new XLWorkbook(new MemoryStream(A.XlsxReport.Generate(sheet)))){
+            var cells=book.Worksheet(1).CellsUsed().ToList();
+            var cell=cells.Single(c=>c.GetString()==first.Title);
+            check(cell.CellLeft().GetString()==first.Category && cell.CellRight().GetValue<decimal>()==first.Amount,
+                "Excel bank statement includes category, title and numeric amount");
+        }
+        if(OperatingSystem.IsWindows()){
+            var fonts=Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
+            var assets=new A.ReportAssets(File.ReadAllBytes(Path.Combine(fonts,"arial.ttf")),File.ReadAllBytes(Path.Combine(fonts,"arialbd.ttf")),null);
+            var bytes=A.ReportPdf.Generate([sheet],assets,DateTime.Now);
+            using var pdf=UglyToad.PdfPig.PdfDocument.Open(bytes);
+            check(pdf.NumberOfPages>0 && pdf.GetPage(1).Letters.Count>0,"bank statement PDF with multiple custom additions opens");
+        }
+        var funding=WorkReports.FundingData(next,month);
+        check(funding.Rows.Single(x=>x.Title==first.Label).Amount==1200 &&
+            funding.Rows.Sum(r=>r.Amount)-WorkReports.FundingData(saved,month).Rows.Sum(r=>r.Amount)==1545,
+            "funding itemization uses detail instead of double counting the legacy aggregate");
+        var d=new DateOnly(2026,12,1);
+        var period=new A.BankPeriod(Guid.NewGuid(),month,d,d.AddDays(1),0,"أ","ب",null,null,[]);
+        var suggestions=BankSuggestions.For(next,period);
+        check(items.All(i=>suggestions.Count(row=>row.Id==month+"|"+i.SourceKey && row.Amount==i.Amount)==1),
+            "independent bank suggestions retain stable monthly IDs");
+        string detailed=Path.Combine(dir,"bank-additions.zip");
+        store.ExportBackup(detailed);
+        var separate=new Store(Path.Combine(dir,"restored-detailed-additions"));
+        separate.Import(detailed);
+        var copy=separate.Snapshot(month);
+        check(A.BankStatementCalculator.Calculate(copy,month).Additions.SequenceEqual(items) &&
+            A.BankStatementCalculator.Manual(copy,month)==aggregate && A.BankStatementCalculator.Manual(copy,previousMonth)==previous &&
+            A.GroupLetterSettingsReader.BankCommittee(copy)==committee,"restore custom rows, aggregate, signatures and prior month");
+        var rev=store.Active;
+        foreach(var invalid in new[]{first with{Amount=0},first with{Amount=-1},first with{Title="  "},first with{Amount=1.5m},first with{Category="bad\nvalue"}}){
+            try{store.SaveBankStatementSettings(next,month,aggregate,"تعديل",iban,items:[invalid]);throw new Exception("accepted invalid addition");}
+            catch(InvalidDataException){}
+        }
+        try{store.SaveBankStatementSettings(next,month,aggregate,"تعديل",iban,items:[first,first]);throw new Exception("accepted duplicate ID");}
+        catch(InvalidDataException){}
+        try{store.SaveBankStatementSettings(next,month,changed,"تعديل",iban,items:items);throw new Exception("accepted inconsistent amount");}
+        catch(InvalidDataException){}
+        check(rev==store.Active,"invalid manual edits never partially change settings");
+        var renamed=first with{Title="أجور النقل"};
+        store.SaveBankStatementSettings(next,month,aggregate,"دائرة اختبار",iban,items:[old,renamed,second]);
+        var reread=store.Snapshot(month);
+        check(A.BankStatementCalculator.Calculate(reread,month).Additions[1]==renamed,"title-only edit with identical total persists");
+        store.SaveBankStatementSettings(reread,month,changed with{SingleList=0},"دائرة اختبار",iban,items:[]);
+        var cleared=store.Snapshot(month);
+        var afterRemove=A.BankStatementCalculator.Calculate(cleared,month);
+        check(afterRemove.Additions.Count==0 && afterRemove.BankTotal==summary.BankTotal-85 &&
+            !A.MonthlyBankReport.Sheet(cleared,afterRemove).Rows.Any(r=>r[1]=="قائمة مفردة") &&
+            A.GroupLetterSettingsReader.BankCommittee(cleared)==committee,"removing all optional rows leaves no fixed single-list line or signature change");
     }
 }

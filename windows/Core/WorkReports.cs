@@ -196,7 +196,7 @@ public static class WorkReports
         Add("عقد عراق الجوال - حصة صندوق الشهداء ٣٪",food.Fund);Add("عقد عراق الجوال - الضريبة ١٫٨٪ من الباقي",food.Tax);Add("عقد عراق الجوال - صافي الشركة",food.Company);
         foreach(var kv in b.Breakdown.OrderBy(k=>k.Key,StringComparer.Ordinal))if(kv.Key!="شركة عراق الجوال"&&!known.Contains(kv.Key))Add(kv.Key,kv.Value);
         if(b.ContractCount>0||b.ContractContribution!=0)Add("الضمان الاجتماعي للعقود",b.ContractContribution);
-        if(b.Manual.SingleList!=0)Add("المفردة",b.Manual.SingleList);
+        foreach(var item in b.Additions)Add(item.Label,item.Amount);
         foreach(var g in groups.OrderByDescending(g=>g.Total).ThenBy(g=>g.Title,StringComparer.Ordinal))Add("جهة تنفيذ: "+g.Title,g.Total);
         if(lines.Any(r=>r.Amount<0||r.Amount!=decimal.Truncate(r.Amount))||lines.Sum(r=>r.Amount)>A.SalaryTrust.Maximum||b.BankTotal>A.SalaryTrust.Maximum||groups.Sum(g=>g.Total)!=b.ExecutionDeductions)throw new InvalidDataException("راجع مصادر مبالغ الشهر.");
         return new(month,lines,b.BankTotal,b.UnclassifiedCount,b.ExecutionCount>0,b.MissingNet,b.UnreviewedContractNominal,b.MissingExecutionAmounts,b.ContractOverrideStale);

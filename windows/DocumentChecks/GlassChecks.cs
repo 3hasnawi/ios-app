@@ -14,7 +14,7 @@ internal static class GlassChecks
 {
     sealed class TestApp : App { protected override void OnStartup(StartupEventArgs e) {} }
 
-    public static void Run(string fixture,string output,bool refunds=false,bool rows=false,bool focus=false)
+    public static void Run(string fixture,string output,bool refunds=false,bool rows=false,bool focus=false,bool bankSettings=false)
     {
         var app=new TestApp { ShutdownMode=ShutdownMode.OnExplicitShutdown };
 #pragma warning disable WPF0001
@@ -49,7 +49,7 @@ internal static class GlassChecks
         {
             var image=new DrawingVisual();
             using(var context=image.RenderOpen()){
-                if(root.FlowDirection==FlowDirection.RightToLeft)
+                if(root.FlowDirection==FlowDirection.RightToLeft && root.TemplatedParent is not ActionWindow)
                     context.PushTransform(new MatrixTransform(-1,0,0,1,shot.PixelWidth,0));
                 context.DrawImage(shot,new Rect(0,0,shot.PixelWidth,shot.PixelHeight));
             }
@@ -77,6 +77,7 @@ internal static class GlassChecks
         {
             main.Show();
             if(!await ((TaskCompletionSource<bool>)Get("workspaceReady")!).Task.WaitAsync(TimeSpan.FromSeconds(25)))throw new InvalidOperationException();
+            if(bankSettings){await BankSettingsChecks.Run(main,store,Capture);main.Close();return;}
             if(focus){await SearchFocusChecks.Run(main);main.Close();return;}
             if(rows){
                 var more=new (string Id,string Name)[]{

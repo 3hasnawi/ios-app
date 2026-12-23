@@ -79,7 +79,7 @@ public sealed partial class Store
         if(!A.TransferPreparation.ValidIban(normal))throw new InvalidDataException("راجع آيبان الجهة الدافعة.");
         return Plist(new NSString(normal));
     }
-    public void SaveBankStatementSettings(A.BackupSnapshot source,string month,A.BankManualAmounts? amounts,string payer,string iban,A.GroupLetterSettingsReader.Committee? committee=null){
+    public void SaveBankStatementSettings(A.BackupSnapshot source,string month,A.BankManualAmounts? amounts,string payer,string iban,A.GroupLetterSettingsReader.Committee? committee=null, IReadOnlyList<A.BankAddition>? items=null){
         var changes=new Dictionary<string,byte[]>();
         if(committee!=null){
             var names=new[]{committee.First,committee.Second,committee.Third};
@@ -97,8 +97,8 @@ public sealed partial class Store
         if(payer.Trim()!=account.Name.Trim())changes["bankStatementAccountName"]=PayerNameSetting(payer);
         if(A.TransferPreparation.NormalizeAccount(iban)!=A.TransferPreparation.NormalizeAccount(account.Iban))
             changes["bankStatementIBAN"]=PayerIbanSetting(iban);
-        if(amounts!=null && amounts!=A.BankStatementCalculator.Manual(source,month))
-            changes[A.BankStatementCalculator.ManualSettingsKey]=Plist(new NSData(A.BankStatementCalculator.UpdatedManualJson(source,month,amounts)));
+        if(amounts!=null && (items!=null || amounts!=A.BankStatementCalculator.Manual(source,month)))
+            changes[A.BankStatementCalculator.ManualSettingsKey]=Plist(new NSData(A.BankStatementCalculator.UpdatedManualJson(source,month,amounts,items)));
         if(changes.Count>0)SaveUnindexedSettings(source,changes);
     }
     public void UnlinkTransferAccount(A.BackupSnapshot snapshot,A.TransferEntry entry,string expected){

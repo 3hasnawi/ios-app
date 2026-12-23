@@ -1,0 +1,100 @@
+using System.IO;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Media;
+using AnbarPayroll;
+using AnbarPayroll.Desktop;
+using A=SalaryDesktop.Core;
+
+internal static class BankSettingsChecks
+{
+    static IEnumerable<T> Controls<T>(DependencyObject node) where T:DependencyObject{
+        if(node is T item)yield return item;
+        for(int i=0;i<VisualTreeHelper.GetChildrenCount(node);i++)
+            foreach(var child in Controls<T>(VisualTreeHelper.GetChild(node,i)))yield return child;
+    }
+    static void Require(bool valid,string reason){if(!valid)throw new InvalidDataException(reason);}
+    static string Name(DependencyObject element)=>AutomationProperties.GetName(element);
+    static void Click(DependencyObject root,string title){
+        var button=Controls<Button>(root).First(x=>x.IsVisible && Name(x)==title);
+        Require(button.IsEnabled,title);
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent,button));
+    }
+    public static async Task Run(MainWindow main,Store store,Action<FrameworkElement,string> capture)
+    {
+        const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic;
+        var month=store.Snapshot().Months.Single(x=>x.EmployeeCount>0).Name;
+        A.BankSummary Summary()=>A.BankStatementCalculator.Calculate(store.Snapshot(month),month);
+        var original=Summary();
+        async Task OpenBank(){
+            typeof(MainWindow).GetMethod("ShowPage",flags)!.Invoke(main,["كشف البنك",null,true]);
+            await (Task)typeof(MainWindow).GetField("bankLoad",flags)!.GetValue(main)!;
+            await Task.Delay(300);main.UpdateLayout();
+        }
+        async Task<ActionWindow> OpenSettings(){
+            _=main.Dispatcher.InvokeAsync(()=>Click(main.CanvasArea,"إعدادات الكشف"));
+            for(int i=0;i<60;i++){
+                await Task.Delay(60);
+                if(main.OwnedWindows.OfType<ActionWindow>().FirstOrDefault(x=>x.IsVisible) is {} dialog){
+                    await Task.Delay(320);dialog.UpdateLayout();return dialog;
+                }
+            }
+            throw new TimeoutException("Missing bank settings");
+        }
+        foreach(var mode in new[]{"light","dark"}){
+            new Appearance(Theme:mode).Apply();
+            await OpenBank();
+            var before=store.Active;
+            var win=await OpenSettings();
+            TextBox Field(string name,int n=0)=>Controls<TextBox>(win).Where(x=>Name(x)==name).ElementAt(n);
+            async Task Tap(string name){Click(win,name);await Task.Delay(120);win.UpdateLayout();}
+            try{
+                Require(Field("التوقيع الأول").IsVisible,"signer fields");
+                if(mode=="light"){
+                    Field("اسم الجهة الدافعة").Text="دائرة تجريبية";
+                    Field("التوقيع الأول").Text="صفة تجريبية\nاسم تجريبي\nمنصب تجريبي";
+                    Field("التوقيع الثاني").Text="العضو الثاني\nاسم تجريبي\nالحسابات";
+                    Field("التوقيع الثالث").Text="العضو الثالث\nاسم تجريبي\nالتدقيق";
+                }
+                win.UpdateLayout();
+                capture((FrameworkElement)VisualTreeHelper.GetChild(win,0),"payer-"+mode);
+                await Tap("المبالغ المضافة");
+                Require(!Controls<TextBox>(win).Any(x=>Name(x)=="القائمة المفردة"),"fixed single list still exists");
+                if(mode=="light"){
+                    await Tap("إضافة مبلغ");
+                    Field("عنوان البند").Text="أجور نقل";Field("التصنيف (اختياري)").Text="خدمات";
+                    Field("المبلغ بالدينار").Text="١٢٬٥٠٠";
+                    await Tap("إضافة مبلغ");
+                    Field("عنوان البند",1).Text="أجور إضافية";Field("المبلغ بالدينار",1).Text="500";
+                }
+                Require(Field("عنوان البند",1).Text=="أجور إضافية","two rows");
+                await Tap("الحساب والتواقيع");
+                Require(Field("التوقيع الأول").Text.ReplaceLineEndings("\n").Contains("اسم تجريبي"),"signature lost on tab change");
+                await Tap("المبالغ المضافة");
+                Require(Field("عنوان البند").Text=="أجور نقل","amount tab lost fields");
+                capture((FrameworkElement)VisualTreeHelper.GetChild(win,0),"items-"+mode);
+                await Tap("إضافة مبلغ");
+                Require(Controls<TextBox>(win).Count(x=>Name(x)=="عنوان البند")==3,"missing third line");
+                var remove=Controls<Button>(win).Last(x=>Name(x)=="حذف البند");
+                remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent,remove));
+                Require(Controls<TextBox>(win).Count(x=>Name(x)=="عنوان البند")==2,"row not removed");
+                if(mode=="dark"){
+                    Field("المبلغ بالدينار").Text="0";await Tap("حفظ");
+                    Require(win.IsVisible && store.Active==before,"zero saved");
+                    Field("المبلغ بالدينار").Text="850";
+                    Click(win,"إلغاء");
+                }else Click(win,"حفظ");
+            }finally{if(win.IsVisible)win.Close();}
+            for(int i=0;i<150 && mode=="light" && store.Active==before;i++)await Task.Delay(100);
+            await Task.Delay(450);
+            if(mode=="dark")Require(store.Active==before,"cancel changed revision");
+            var now=Summary();
+            Require(now.Additions.Count==2 && now.BankTotal==original.BankTotal+13000,"incorrect saved total");
+            await OpenBank();
+            capture((FrameworkElement)main.Content,"bank-"+mode);
+            Console.WriteLine("PASS "+mode+" tabs, custom items, bank signature, Arabic amount, save or cancel and reopen");
+        }
+    }
+}

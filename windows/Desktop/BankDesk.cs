@@ -96,52 +96,23 @@ public partial class MainWindow
         return work;
     }
 
-    Button BankSettingsButton(A.BackupSnapshot source,string month,A.BankManualAmounts? manual,Func<bool> current)
+    Button BankSettingsButton(A.BackupSnapshot source,string month,A.BankSummary? summary,Func<bool> current)
     {
         return ButtonFor("إعدادات الكشف",()=>Guard(()=>{
             if(!current())return;
             var payer=A.TransferPreparation.Payer(source);
-            var name=new TextBox{Text=payer.Name};
-            var iban=new TextBox{Text=payer.Iban,FlowDirection=FlowDirection.LeftToRight};
-            var fields=Column(Text("الجهة الدافعة · لكل الأشهر",16,true),
-                Labeled("اسم الجهة الدافعة",name,330),Labeled("آيبان الجهة الدافعة",iban,330));
             var committee=A.GroupLetterSettingsReader.BankCommittee(source);
-            fields.Children.Add(Text("تواقيع كتب الدفعات الشاملة والإعادات",16,true));
-            TextBox Signer(string label,string? value){
-                var field=new TextBox{Text=value??"",AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,MaxLength=500,MaxHeight=90,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
-                fields.Children.Add(Labeled(label,field,330));
-                return field;
-            }
-            var first=Signer("التوقيع الأول",committee?.First);
-            var second=Signer("التوقيع الثاني",committee?.Second);
-            var third=Signer("التوقيع الثالث",committee?.Third);
-            TextBox AmountField(string label,decimal value){
-                var field=new TextBox{Text=Arabic.Money(value)};
-                fields.Children.Add(Labeled(label,field,330));
-                return field;
-            }
-            A.BankManualAmounts? edited=null;
-            if(manual!=null){
-                fields.Children.Add(Text("المبالغ المضافة · "+month,16,true));
-                var leave=AmountField("الإجازات المتراكمة",manual.AccumulatedLeave);
-                var rewards=AmountField("مكافآت المنتسبين",manual.EmployeeRewards);
-                var single=AmountField("القائمة المفردة",manual.SingleList);
-                if(!InputForm("إعدادات كشف حساب البنك","حفظ",fields))return;
-                decimal Read(TextBox field,string label)=>A.PayrollSpreadsheet.ParseMoney(field.Text)
-                    ??throw new InvalidDataException("راجع مبلغ "+label+"، وأدخل صفراً إذا لم يوجد مبلغ.");
-                edited=new(Read(leave,"الإجازات"),Read(rewards,"المكافآت"),Read(single,"القائمة المفردة"));
-            }else if(!InputForm("إعدادات كشف حساب البنك","حفظ",fields))return;
-            if(!current())return;
-            string payerName=name.Text,accountNumber=iban.Text;
-            string Signature(TextBox box)=>box.Text.ReplaceLineEndings("\n").Trim();
-            var names=new A.GroupLetterSettingsReader.Committee(Signature(first),Signature(second),Signature(third));
+            var edit=EditBankSettings(month,payer.Name,payer.Iban,committee,summary);
+            if(edit==null || !current())return;
+            var (payerName,accountNumber,names,edited,items)=edit;
+            bool sameAmounts=edited==summary?.Manual && items==null;
             bool sameAccount=payerName.Trim()==payer.Name.Trim() &&
                 A.TransferPreparation.NormalizeAccount(accountNumber)==A.TransferPreparation.NormalizeAccount(payer.Iban);
-            if(sameAccount && edited==manual && names==(committee??new("","","")))return;
+            if(sameAccount && sameAmounts && names==(committee??new("","","")))return;
             A.BackupSnapshot? refreshed=null;
             _=Working(()=>{
-                store.SaveBankStatementSettings(source,month,edited,payerName,accountNumber,names);
-                if(sameAccount && edited==manual)refreshed=store.Snapshot() with{Employees=source.Employees,Deductions=source.Deductions};
+                store.SaveBankStatementSettings(source,month,edited,payerName,accountNumber,names,items);
+                if(sameAccount && sameAmounts)refreshed=store.Snapshot() with{Employees=source.Employees,Deductions=source.Deductions};
             },
                 "حُفظت إعدادات كشف حساب البنك.",()=>{
                     if(refreshed!=null && bankMonthCache is {} cache && cache.Revision==Path.GetDirectoryName(source.SourcePath)
@@ -216,7 +187,7 @@ public partial class MainWindow
         }
         if(!summary.ApprovedContractTotal.HasValue && (summary.ContractCount>0 || summary.ContractOverrideStale))
             AddBatchAction(actions,ButtonFor("اعتماد ضمان العقود",EditContractAmount,FluentIcons.Shield),"ضمان العقود");
-        AddBatchAction(actions,BankSettingsButton(source,summary.Month,summary.Manual,current));
+        AddBatchAction(actions,BankSettingsButton(source,summary.Month,summary,current));
         var reportTitle=MonthlyBank+" - "+summary.Month;
         var preview=ButtonFor("معاينة الكشف",()=>Guard(()=>{
             if(current())new ReportWindow(WorkReports.MonthlyBank(sheet),reportTitle){Owner=this}.ShowDialog();
@@ -228,7 +199,7 @@ public partial class MainWindow
         var rows=sheet.Rows.Select((r,i)=>new { Section=r[0],Label=r[1],Amount=Arabic.Money(sheet.Amounts[i]) }).ToArray();
         table.ItemsSource=rows;
         if(summary.ApprovedContractTotal.HasValue){
-            var finalAmount=rows.Single(r=>r.Label=="المبلغ النهائي المستخدم");
+            var finalAmount=rows.Last(r=>r.Label=="المبلغ النهائي المستخدم");
             table.ContextMenuOpening+=(_,e)=>{
                 var hit=e.OriginalSource as DependencyObject;
                 var row=e.CursorLeft<0?table.ItemContainerGenerator.ContainerFromItem(table.SelectedItem) as DataGridRow:

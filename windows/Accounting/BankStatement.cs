@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Nodes;
 using Claunia.PropertyList;
 
 namespace SalaryDesktop.Core;
@@ -17,6 +18,24 @@ public sealed record BankManualAmounts(decimal AccumulatedLeave, decimal Employe
             throw new InvalidDataException("أحد المبالغ اليدوية خارج الحدود المقبولة.");
     }
 }
+public sealed record BankAddition(Guid Id, string Title, decimal Amount, string Category = "")
+{
+    // Older reconciliation entries use the source "single" within their own month.
+    public static readonly Guid LegacyId = Guid.Parse("4ecf55c9-47bb-4286-a79c-81efcf8db7fa");
+    public string SourceKey => Id == LegacyId ? "single" : "custom|" + Id.ToString("N");
+    public string Label => Category.Length == 0 ? Title : Category + " · " + Title;
+    public void Validate()
+    {
+        if (Id == Guid.Empty || string.IsNullOrWhiteSpace(Title) || Title.Length > 80 ||
+            Title.Any(char.IsControl) || Title.Trim() != Title || string.IsNullOrWhiteSpace(PayrollAnalysis.Normalize(Title)))
+            throw new InvalidDataException("أدخل عنواناً واضحاً للبند من سطر واحد حتى ٨٠ حرفاً.");
+        if (Category == null || Category.Length > 40 || Category.Any(char.IsControl) || Category.Trim() != Category)
+            throw new InvalidDataException("راجع تصنيف البند، الحد الأعلى ٤٠ حرفاً.");
+        if (Amount <= 0 || Amount > SalaryTrust.Maximum || Amount != decimal.Truncate(Amount))
+            throw new InvalidDataException("أدخل مبلغاً موجباً بالدينار دون كسور.");
+    }
+}
+
 public sealed record BankSummary(string Month, decimal Cash, decimal Card, decimal Unclassified, int UnclassifiedCount,
     int MissingNet, decimal BankDeductions, decimal ExecutionDeductions, int ExecutionCount, int MissingExecutionAmounts,
     decimal ContractNominal, decimal ContractRetirement, int ContractCount, int MissingContractNominal,
@@ -32,6 +51,7 @@ public sealed record BankSummary(string Month, decimal Cash, decimal Card, decim
     public decimal? ApprovedContractTotal => ManualContractOverride is { } manual && manual.Matches(this) ? manual.Total : null;
     public int UnreviewedContractNominal => ApprovedContractTotal.HasValue ? 0 : MissingContractNominal;
     public decimal ContractContribution => ApprovedContractTotal ?? CalculatedContractContribution;
+    public IReadOnlyList<BankAddition> Additions { get; init; } = [];
     public decimal BankTotal => Net + BankDeductions + Treasury.Total + Breakdown.Values.Sum() + ContractContribution + Manual.Total;
     public decimal BankExecution => ExecutionDeductions - Treasury.Total;
     public decimal ExecutionDifference => BankDeductions - BankExecution;
@@ -41,7 +61,7 @@ public sealed record BankSummary(string Month, decimal Cash, decimal Card, decim
 public static class BankStatementCalculator
 {
     private sealed record RawColumns([property: JsonRequired] string[] Headers, [property: JsonRequired] string[] Values);
-    private sealed record ManualData([property: JsonRequired] decimal AccumulatedLeave, [property: JsonRequired] decimal EmployeeRewards, [property: JsonRequired] decimal SingleList);
+    private sealed record ManualData([property: JsonRequired] decimal AccumulatedLeave, [property: JsonRequired] decimal EmployeeRewards, [property: JsonRequired] decimal SingleList, BankAddition[]? CustomItems = null);
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
     private static readonly string[] Labels = ["صندوق شهداء الشرطة", "الرعاية الصحية", "النشاط الرياضي", "الضريبة", "الحماية الاجتماعية", "شركة عراق الجوال"];
     private static readonly (string[] Keys, string Label)[] Sources = [
@@ -108,29 +128,75 @@ public static class BankStatementCalculator
         return bytes.Bytes.Length == 0 ? null : bytes.Bytes;
     }
 
-    public static byte[] UpdatedManualJson(BackupSnapshot snapshot, string month, BankManualAmounts amounts)
+    // singleList stays the aggregate for older clients. The detailed rows replace it on screen.
+    public static decimal AdditionTotal(IReadOnlyList<BankAddition> items)
+    {
+        var ids = new HashSet<Guid>();
+        decimal total = 0;
+        foreach (var item in items)
+        {
+            if (item == null || !ids.Add(item.Id)) throw new InvalidDataException("بيانات البند المضاف مفقودة أو مكررة.");
+            item.Validate();
+            total += item.Amount;
+        }
+        if (total > SalaryTrust.Maximum) throw new InvalidDataException("مجموع البنود المضافة أكبر من الحد المسموح.");
+        return total;
+    }
+
+    private static (BankManualAmounts Manual, BankAddition[] Items) ReadManual(BackupSnapshot snapshot, string month)
+    {
+        var all = ReadObject<ManualData>(ManualJson(snapshot), "المبالغ اليدوية");
+        if (!all.TryGetValue(month, out var entry)) return (new(0, 0, 0), []);
+        if (entry == null) throw new InvalidDataException("تعذّرت قراءة المبالغ اليدوية للشهر.");
+        var amounts = new BankManualAmounts(entry.AccumulatedLeave, entry.EmployeeRewards, entry.SingleList);
+        amounts.Validate();
+        if (entry.CustomItems is { } items)
+        {
+            if (AdditionTotal(items) != entry.SingleList) throw new InvalidDataException("مجموع البنود المضافة لا يطابق المبلغ المحفوظ.");
+            return (amounts, items);
+        }
+        return (amounts, entry.SingleList == 0 ? [] : [new(BankAddition.LegacyId, "قائمة مفردة", entry.SingleList)]);
+    }
+
+    public static BankManualAmounts Manual(BackupSnapshot snapshot, string month) => ReadManual(snapshot, month).Manual;
+
+    public static byte[] UpdatedManualJson(BackupSnapshot snapshot, string month, BankManualAmounts amounts,
+        IReadOnlyList<BankAddition>? items = null)
     {
         if (!snapshot.Months.Any(m => m.Name == month)) throw new InvalidDataException("الشهر غير موجود في النسخة.");
         amounts.Validate();
-        var months = ReadObject<JsonElement>(ManualJson(snapshot), "المبالغ اليدوية");
-        months[month] = JsonSerializer.SerializeToElement(new {
-            accumulatedLeave = amounts.AccumulatedLeave, employeeRewards = amounts.EmployeeRewards, singleList = amounts.SingleList
-        });
+        var previous = ReadManual(snapshot, month);
+        var raw = ManualJson(snapshot);
+        var months = raw == null ? new JsonObject() : JsonNode.Parse(raw)!.AsObject();
+        var row = new JsonObject(new JsonNodeOptions { PropertyNameCaseInsensitive = true });
+        if (months[month] is JsonObject old)
+            foreach (var field in old) row.Add(field.Key, field.Value?.DeepClone());
+        row["accumulatedLeave"] = amounts.AccumulatedLeave;
+        row["employeeRewards"] = amounts.EmployeeRewards;
+        row["singleList"] = amounts.SingleList;
+        if (items != null)
+        {
+            if (AdditionTotal(items) != amounts.SingleList) throw new InvalidDataException("راجع مجموع البنود المضافة.");
+            var existing = (row["customItems"] as JsonArray)?.ToDictionary(x => x!["id"]!.GetValue<Guid>());
+            var list = new JsonArray();
+            foreach (var item in items)
+            {
+                var node = existing?.GetValueOrDefault(item.Id)?.DeepClone().AsObject() ?? new JsonObject();
+                node["id"] = item.Id;
+                node["title"] = item.Title;
+                node["category"] = item.Category;
+                node["amount"] = item.Amount;
+                list.Add(node);
+            }
+            if (list.Count == 0) row.Remove("customItems");
+            else row["customItems"] = list;
+        }
+        else if (row.ContainsKey("customItems") && previous.Manual.SingleList != amounts.SingleList)
+            throw new InvalidDataException("عدّل البنود من تبويب المبالغ المضافة.");
+        months[month] = row;
         return JsonSerializer.SerializeToUtf8Bytes(months);
     }
 
-    public static BankManualAmounts Manual(BackupSnapshot snapshot, string month)
-    {
-        try
-        {
-            var all = ReadObject<ManualData>(ManualJson(snapshot), "المبالغ اليدوية");
-            if (!all.TryGetValue(month, out var entry)) return new(0, 0, 0);
-            var amounts = new BankManualAmounts(entry.AccumulatedLeave, entry.EmployeeRewards, entry.SingleList);
-            amounts.Validate();
-            return amounts;
-        }
-        catch (Exception ex) when (ex is not InvalidDataException) { throw new InvalidDataException("تعذّر قراءة المبالغ اليدوية؛ لم تُفترض صفراً.", ex); }
-    }
     public static BankSummary Calculate(BackupSnapshot snapshot, string month) => Results.GetOrCreateValue(snapshot).GetOrAdd(month, m => Compute(snapshot, m));
     public sealed record ContributionRow(string Rank, string Name, string Workplace, decimal? Nominal, decimal? Retirement)
     {
@@ -257,9 +323,10 @@ public static class BankStatementCalculator
         }
         var warnings = new List<string>();
         var transferWarnings = new List<string>();
+        var (manual, additions) = ReadManual(snapshot, month);
         var summary = new BankSummary(month, cash, card, unclassified, unclassifiedCount, missingNet, bank, execution, executionCount,
-            missingExecution, nominal, retirement, contractCount, missingNominal, breakdown, Manual(snapshot, month), warnings, transferWarnings)
-            { ManualContractOverride = ContractOverrides.Read(snapshot, month), FoodPayrollTotal = hasFoodAmount ? breakdown["شركة عراق الجوال"] : null,
+            missingExecution, nominal, retirement, contractCount, missingNominal, breakdown, manual, warnings, transferWarnings)
+            { Additions = additions, ManualContractOverride = ContractOverrides.Read(snapshot, month), FoodPayrollTotal = hasFoodAmount ? breakdown["شركة عراق الجوال"] : null,
               Treasury=TreasuryGuarantee.Match(guarantees,guaranteePay,badGuarantee,snapshot,month) };
         if(summary.Treasury.Error is {} error)warnings.Add(error);
         if (missingNet > 0) warnings.Add($"{missingNet} منتسب بلا صافي راتب.");
