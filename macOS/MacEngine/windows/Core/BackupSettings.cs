@@ -85,7 +85,7 @@ internal static class BackupSettings
         return inline;
     }
 
-    internal static Dictionary<string,byte[]> Read(ZipArchive zip,JsonElement manifest,CancellationToken token=default,bool booksOnly=false){
+    internal static Dictionary<string,byte[]> Read(ZipArchive zip,JsonElement manifest,CancellationToken token=default,bool booksOnly=false,bool includeApprovals=false){
         token.ThrowIfCancellationRequested();
         var entry=zip.GetEntry("settings.json")??throw Invalid();
         if(entry.Length>64_000_000)throw Invalid();
@@ -117,7 +117,7 @@ internal static class BackupSettings
             // contract placeholders and validate part membership without inflating them.
             bool skip=booksOnly && (p.Kind=="settlement" && hasSettlements ||
                 (p.Kind is "payroll" or "history") && hasArchive ||
-                p.Kind=="setting" && p.Key==MonthlyApproval.Key);
+                p.Kind=="setting" && p.Key==MonthlyApproval.Key && !includeApprovals);
             using var data=new MemoryStream();
             for(int j=0;j<Chunks(p.Size);j++){
                 token.ThrowIfCancellationRequested();

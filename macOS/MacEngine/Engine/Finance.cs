@@ -107,7 +107,18 @@ static partial class MacLetters {
         if(new[]{"bank","trust","audit","tax","leave"}.Any(prefix=>op.StartsWith(prefix,StringComparison.Ordinal)))return new LedgerDesk(store,dir,month,get).Open();
         if(op=="refunds")return RefundRegister(store);
         // These forms use the directory and settings, never monthly salary rows.
-        bool metadataOnly=op is "original" or "csvReport" or "zeroReport" or "zero" or "zeroEdit" or "saveZero"
+        // An original must never fall through to live transfer preparation.
+        if(op=="original"){
+            var current=store.SavedApprovals().SingleOrDefault(r=>r.Period==Arabic.Period(month)&&r.CancelledAt==null);
+            if(current==null || current.Id.ToString()!=id || !int.TryParse(key,out var index) ||
+               index<0 || index>=current.Files.Length)
+                throw new InvalidDataException("تعذّر العثور على الملف المعتمد لهذا الشهر. أعد فتح الدفعة الشاملة.");
+            var file=current.Files[index];
+            var ext=file.Ext.ToLowerInvariant();
+            Check(ext is "csv" or "pdf","صيغة الملف المعتمد غير مدعومة.");
+            return FilePage(dir,file.Title,ext,file.Data);
+        }
+        bool metadataOnly=op is "csvReport" or "zeroReport" or "zero" or "zeroEdit" or "saveZero"
             or "accounts" or "account" or "saveAccount" or "payer" or "savePayer" or "exportAccounts"
             or "refundLetter" or "refundTemplateSave" or "refundOpen" or "refundList" or "refundCsv"
             or "refundBundle" or "refundNew" or "refundMeta" or "refundSave" or "refundRemove" or "refundFinal";

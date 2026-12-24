@@ -87,6 +87,13 @@ public sealed partial class Store
         return list;
     }
     public A.BackupSnapshot PersonSnapshot(string name)=>ReadSnapshot([],A.PersonProfiles.Key(name));
+    // Read archived files without loading monthly rows or rebuilding contract histories.
+    public List<MonthlyApproval> SavedApprovals(){
+        using var zip=ZipFile.OpenRead(Archive);
+        var settings=BackupSettings.Read(zip,ReadJson<JsonElement>(zip,"manifest.json"),
+            booksOnly:bookWorkspace,includeApprovals:true);
+        return MonthlyApproval.FromPlist(settings.GetValueOrDefault(MonthlyApproval.Key));
+    }
     public A.BackupSnapshot BookSnapshot()=>ReadSnapshot([],null,booksOnly:bookWorkspace);
     A.BackupSnapshot ReadSnapshot(string[] periods,string? person,string? path=null,CancellationToken token=default,bool booksOnly=false)
     {

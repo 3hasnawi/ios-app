@@ -104,8 +104,62 @@ def shared_ids(fixtures):
     session(buf.getvalue(),check)
     print("PASS shared identifier groups, search, HTML and Excel")
 
+def approved_files(fixtures):
+    # Exercise FinanceCall.directRead, not just the report worker (which loads all settings).
+    import hashlib, plistlib
+    with zipfile.ZipFile(fixtures/"approved.zip") as archive:
+        parts={name:archive.read(name) for name in archive.namelist()}
+    settings=json.loads(parts["settings.json"])
+    key="monthlyTransferApprovalsV1"
+    ledger=base64.b64decode(settings.pop(key))
+    approval,=json.loads(plistlib.loads(ledger))
+    def check(blob,index,stale=False,unavailable=False):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            (root/"base.zip").write_bytes(blob)
+            request=dict(operation="finance",page="transfers",op="original",key=str(index),
+                         month=approval["month"],id="" if stale else approval["id"],
+                         bookDigest=hashlib.sha256(blob).hexdigest())
+            (root/"request.json").write_text(json.dumps(request))
+            run=subprocess.run([engine,root],env=dict(HOME=tmp,TMPDIR=tmp,DOTNET_EnableDiagnostics="0"))
+            result=json.loads((root/"result.json").read_bytes())
+            assert not (root/"backup.zip").exists() and not result.get("changed")
+            assert next((root/"scratch").glob("*/*.zip")).read_bytes()==blob
+            if unavailable or stale or index>=len(approval["files"]):
+                assert run.returncode and result.get("error") and not list(root.glob("out.*"))
+                return
+            saved=approval["files"][index]
+            assert run.returncode==0 and result.get("file")==saved["ext"], (saved["ext"],result.get("error"),result.get("warnings"))
+            assert (root/("out."+saved["ext"])).read_bytes()==base64.b64decode(saved["data"])
+    check((fixtures/"valid.zip").read_bytes(),1,unavailable=True)
+    manifest=json.loads(parts.pop("manifest.json"))
+    parts["settings.json"]=json.dumps(settings).encode()
+    def split_blob(data):
+        parts["ledger-parts.json"]=json.dumps([dict(kind="setting",key=key,size=len(data))]).encode()
+        parts["ledger-part-0-0.bin"]=data
+        digest=hashlib.sha256()
+        for name,item in sorted(parts.items()):
+            if name!="employees.jsonl":
+                digest.update(name.encode()+bytes([0])+hashlib.sha256(item).digest())
+        manifest.update(version=17,supportingDigest=base64.b64encode(digest.digest()).decode())
+        buf=io.BytesIO()
+        with zipfile.ZipFile(buf,"w") as out:
+            for name,item in parts.items():out.writestr(name,item)
+            out.writestr("manifest.json",json.dumps(manifest))
+        return buf.getvalue()
+    for blob in [split_blob(ledger),(fixtures/"approved.zip").read_bytes()]:
+        check(blob,1)
+        check(blob,0)
+        check(blob,1,stale=True)
+        check(blob,len(approval["files"]))
+    cancelled=plistlib.dumps(json.dumps([dict(approval,cancelledAt=2)]).encode(),fmt=plistlib.FMT_BINARY)
+    check(split_blob(cancelled),1,unavailable=True)
+    print("PASS direct approved CSV and PDF, inline and split, stale, missing and cancelled approvals")
+
+
 if __name__=="__main__":
     fixtures = Path(sys.argv[1])
+    approved_files(fixtures)
     shared_ids(fixtures)
     with zipfile.ZipFile(fixtures/"valid.zip") as archive:
         row = json.loads(archive.read("employees.jsonl").splitlines()[0])

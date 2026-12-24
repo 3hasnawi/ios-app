@@ -96,10 +96,6 @@ static partial class MacLetters {
                 Check(current.Id.ToString()==id);
                 store.ChangeApproval(s,current,true);return ApprovalSaved("أُلغي اعتماد الشهر");
             }
-            if(op=="original"){
-                Check(id==current.Id.ToString());
-                var f=current.Files[int.Parse(key)];return FilePage(dir,f.Title,f.Ext,f.Data);
-            }
             page.Info="معتمدة · المطلوب "+Money(current.Required)+" دينار · "+current.Files.Length+" ملف محفوظ";
             page.Warnings.AddRange(current.Warnings);
             if(op=="differences")return Differences(current.Rows,current.Required,"فروقات الاعتماد المحفوظ");
