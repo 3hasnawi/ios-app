@@ -396,7 +396,7 @@ import CoreGraphics
         precondition(restoredOverrides[months[0]] == manual)
         var bank = BankStatementSummary(month: months[0])
         bank.contractNominal = manual.nominal; bank.contractCount = manual.count; bank.contractRetirement = manual.retirement
-        precondition(bank.contractNominalShare == 21_446_760 && bank.contractContribution == 21_571_760)
+        precondition(bank.contractNominalShare == 21_446_761 && bank.contractContribution == 21_571_761)
         bank.manualContractOverride = restoredOverrides[months[0]]
         bank.cardNet = restored.net[months[0]]!; bank.bankDeductions = 4800
         precondition(bank.bankTotal == expectedNet[months[0]]! + 4800 + manual.total)
@@ -420,11 +420,11 @@ import CoreGraphics
                 print("Contract roster test, payroll rows=\(contracts.payrollCount), contract rows=\(contracts.contractPeople.count), full=\(fullTime)s, contracts=\(contractTime)s")
                 let perMonth = Double(count / 2)
                 let expectedExecution = expectedDeduct.filter { $0.key.hasPrefix(month) }.values.reduce(0, +)
-                let expectedContribution = month == months[0] ? 22_000_000.0 : 21_571_760.0
+                let expectedContribution = month == months[0] ? 22_000_000.0 : 21_571_761.0
                 precondition(statement.cashNet == expectedMethods[month]![1] && statement.cardNet == expectedMethods[month]![0])
                 precondition(statement.unclassifiedNet == expectedMethods[month]![2] && statement.netSalary == expectedNet[month])
                 precondition(statement.executionMatched && statement.executionCount == count / 2 && statement.executionDeductions == expectedExecution)
-                precondition(statement.contractNominalShare == 21_446_760 && statement.contractContribution == expectedContribution)
+                precondition(statement.contractNominalShare == 21_446_761 && statement.contractContribution == expectedContribution)
                 precondition(statement.breakdown["الرعاية الصحية"] == 3500 * perMonth && statement.breakdown["شركة عراق الجوال"] == 1000 * perMonth)
                 let expectedTotal = expectedNet[month]! + expectedExecution + (3500 + 250 + 500 + 125 + 1000) * perMonth + expectedContribution
                 precondition(statement.bankTotal == expectedTotal)
@@ -435,7 +435,7 @@ import CoreGraphics
                 precondition(split.fund == 48_000 && split.tax == 27_936 && split.company == 1_524_064)
             }
         }
-        for (nominal, rounded) in [(0.0, 0.0), (124, 10), (125, 20), (126, 20), (178_723_001, 21_446_760)] {
+        for (nominal, rounded) in [(0.0, 0.0), (124, 15), (125, 15), (126, 16), (178_723_001, 21_446_761)] {
             var example = BankStatementSummary(month: months[0]); example.contractNominal = nominal
             precondition(example.contractNominalShare == rounded)
         }

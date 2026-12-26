@@ -85,8 +85,8 @@ import CoreText
         let sheet = bank.contractGuaranteeSheet(header: "قسم الحسابات")
         guard bank.contractPeople.count == 2, sheet.workbookNumbers[3]?[0] == 1200.12,
               sheet.workbookNumbers[4]?[0] == 200, sheet.workbookNumbers[5]?[0] == 1400.12,
-              sheet.workbookNumbers[5]?[2] == 2800.24, sheet.workbookNumbers[5]?[3] == 2800,
-              sheet.workbookNumbers[5]?.last == -0.24 else { throw Failure(errorDescription: "contract roster or bank rounding: people=\(bank.contractPeople.count) numbers=\(sheet.workbookNumbers)") }
+              sheet.workbookNumbers[5]?[2] == 2800.24, sheet.workbookNumbers[5]?[3] == 2801,
+              sheet.workbookNumbers[5]?.last == 0.76 else { throw Failure(errorDescription: "contract roster or bank rounding: people=\(bank.contractPeople.count) numbers=\(sheet.workbookNumbers)") }
         let missing = try await engine.summary(month: "ناقص", includingContractPeople: true)
         guard missing.contractPeople.isEmpty,missing.contractGuaranteeSheet(header: "").workbookNumbers[5]?.first == 0 else { throw Failure(errorDescription: "missing source matched") }
         guard ContractSettlementEditor.value("١٥١٬٠٠٠٫٢٤") == Decimal(string: "151000.24"),
@@ -100,7 +100,7 @@ import CoreText
             throw Failure(errorDescription:"contract summary contains roster rows or lost reconciliation details")
         }
         guard settled.general == Decimal(string:"-0.12"), read[month] == settled, settled.net == 2800,
-              adjusted.workbookNumbers[7]?.last == -0.12, bank.contractContribution == 2800,
+              adjusted.workbookNumbers[7]?.last == -0.12, bank.contractContribution == 2801,
               !settled.current(missing.contractPeople) else { throw Failure(errorDescription:"independent settlements") }
         guard !settled.canApprove else { throw Failure(errorDescription:"unallocated balance approved") }
         try historicalContractSuggestions()
@@ -189,7 +189,7 @@ import CoreText
             let excel=try await ReportFiles.table(name:"إحصائية تجريبية",format:.excel) { sheet }
             guard try Archive(url:excel,accessMode:.read)["xl/worksheets/sheet1.xml"] != nil else { throw Failure(errorDescription:"contract statistics Excel") }
         }
-        return "contractGuarantee=ok people=2 share=2400.24 withholding=400 bank=2800 difference=-0.24 pdf=ok excel=ok statistics=ok opening2023=ok"
+        return "contractGuarantee=ok people=2 share=2400.24 withholding=400 bank=2801 difference=0.76 pdf=ok excel=ok statistics=ok opening2023=ok"
     }
 
     private static func check(_ value: Bool, _ message: String) throws { if !value { throw Failure(errorDescription: message) } }
@@ -958,7 +958,7 @@ import CoreText
         let columns: Set<String> = ["الرعاية الصحية", "صندوق شهداء الشرطة", "النشاط الرياضي", "الضريبة", "الحماية الاجتماعية", "شركة عراق الجوال", "الاسمي", "التوقيفات التقاعدية", "طريقة الدفع"]
         let figures = try TransferLetterFigureRules.make(summary: summary, available: columns)
         try check(figures.foodFund == 3000 && figures.foodTax == 1746 && figures.foodCompany == 95254, "food allocation")
-        try check(figures.treasuryTotal == 900 && figures.contractNominalShare == 1200 && figures.contractTotal == 1400 && figures.payrollCash == 700, "letter totals")
+        try check(figures.treasuryTotal == 900 && figures.contractNominalShare == 1201 && figures.contractTotal == 1401 && figures.payrollCash == 700, "letter totals")
         var expenseSummary = summary
         expenseSummary.bankDeductions = 50; expenseSummary.executionDeductions = 50; expenseSummary.executionCount = 2
         let expenseGroups = [ReportGroup(kind: .deductions, month: group.month, title: "جهة وهمية أ", count: 1, total: 20, byEntity: false),
@@ -1093,9 +1093,9 @@ import CoreText
         var adjustedSummary = summary
         adjustedSummary.manualContractOverride = contractOverride
         let adjustedFigures = try TransferLetterFigureRules.make(summary: adjustedSummary, available: columns)
-        try check(adjustedSummary.contractContribution == 1500 && adjustedFigures.contractTotal == 1500 && adjustedFigures.contractAdjustment == 100, "manual contract total is shared by bank and letter")
+        try check(adjustedSummary.contractContribution == 1500 && adjustedFigures.contractTotal == 1500 && adjustedFigures.contractAdjustment == 99, "manual contract total is shared by bank and letter")
         let adjustedTable = try TransferWordTables.contracts(adjustedFigures)
-        try check(adjustedTable.headers == ["مبلغ نسبة ٥٪", "مبلغ نسبة ١٢٪", "التعديل اليدوي", "المجموع"] && adjustedTable.rows[0] == ["200", "1200", "+100", "1500"], "manual difference appears in contract table")
+        try check(adjustedTable.headers == ["مبلغ نسبة ٥٪", "مبلغ نسبة ١٢٪", "التعديل اليدوي", "المجموع"] && adjustedTable.rows[0] == ["200", "1201", "+99", "1500"], "manual difference appears in contract table")
         adjustedSummary.contractNominal += 1
         let staleFigures = try TransferLetterFigureRules.make(summary: adjustedSummary, available: columns)
         try check(adjustedSummary.contractOverrideStale && staleFigures.contractTotal == nil, "changed contract basis requires manual review")
@@ -1109,19 +1109,19 @@ import CoreText
         wholeContracts.contractNominal = 1000
         try check(wholeContracts.contractNominalShare == 120, "whole contract share remains unchanged")
         wholeContracts.contractNominal = 1041
-        try check(wholeContracts.contractNominalShare == 120, "contract share rounds below half down")
+        try check(wholeContracts.contractNominalShare == 125, "124.92 rounds up to a dinar")
         wholeContracts.contractNominal = 1042
-        try check(wholeContracts.contractNominalShare == 130, "contract share rounds above half up")
+        try check(wholeContracts.contractNominalShare == 126, "125.04 rounds up to a dinar")
         wholeContracts.contractNominal = 1125
-        try check(wholeContracts.contractNominalShare == 140, "contract share rounds exact half up")
+        try check(wholeContracts.contractNominalShare == 135, "whole dinars are never rounded to tens")
         wholeContracts.contractNominal = 178_723_001
-        try check(wholeContracts.contractNominalShare == 21_446_760, "contract share uses precise rounding for large values")
+        try check(wholeContracts.contractNominalShare == 21_446_761, "contract share uses precise rounding for large values")
         var missingNominal = summary
         missingNominal.missingContractNominal = 1
         let partialFigures = try TransferLetterFigureRules.make(summary: missingNominal, available: columns)
         try check(partialFigures.contractNominalShare == nil && partialFigures.contractTotal == nil && partialFigures.missingContractNominal == 1, "missing nominal must not become a partial contract total")
         try check(partialFigures.foodCompany == figures.foodCompany && partialFigures.treasuryTotal == figures.treasuryTotal, "missing contract nominal must not block unrelated figures")
-        try check(partialFigures.availableContractNominalShare == 1200, "available nominal share preserved for review")
+        try check(partialFigures.availableContractNominalShare == 1201, "available nominal share preserved for review")
         var reviewedBank = missingNominal
         reviewedBank.contractCount = 2
         let bankApproval = ContractOverride(total: 1550, nominal: reviewedBank.contractNominal, retirement: reviewedBank.contractRetirement,
@@ -1129,16 +1129,16 @@ import CoreText
         let savedApproval = try ContractOverrides.setting(nil, month: reviewedBank.month, value: bankApproval)
         reviewedBank.manualContractOverride = try ContractOverrides.decode(savedApproval)[reviewedBank.month]
         let bankFigures = try TransferLetterFigureRules.make(summary: reviewedBank, available: columns)
-        try check(bankFigures.contractTotal == 1550 && bankFigures.contractNominalReviewed && bankFigures.contractAdjustment == 150, "bank approval follows the month into contract letters")
+        try check(bankFigures.contractTotal == 1550 && bankFigures.contractNominalReviewed && bankFigures.contractAdjustment == 149, "bank approval follows the month into contract letters")
         try check(reviewedBank.reconciliationContractAmount(figures: nil, acceptedMissing: nil, acceptedAmount: nil) == 1550, "bank-approved adjusted amount survives unrelated letter failure")
         reviewedBank.contractRetirement += 1
-        try check(reviewedBank.reconciliationContractAmount(figures: bankFigures, acceptedMissing: 1, acceptedAmount: 1400) == nil, "stale bank approval cannot reuse older figures or period approval")
-        try check(missingNominal.reconciliationContractAmount(figures: partialFigures, acceptedMissing: 1, acceptedAmount: 1400) == 1400, "legacy reconciliation approval still works")
+        try check(reviewedBank.reconciliationContractAmount(figures: bankFigures, acceptedMissing: 1, acceptedAmount: 1401) == nil, "stale bank approval cannot reuse older figures or period approval")
+        try check(missingNominal.reconciliationContractAmount(figures: partialFigures, acceptedMissing: 1, acceptedAmount: 1401) == 1401, "legacy reconciliation approval still works")
         var reviewedContracts = partialFigures
         reviewedContracts.contractNominalReviewed = true
-        try check(reviewedContracts.contractTotal == 1400 && reviewedContracts.missingContractNominal == 1, "explicit review uses available total and preserves warning")
+        try check(reviewedContracts.contractTotal == 1401 && reviewedContracts.missingContractNominal == 1, "explicit review uses available total and preserves warning")
         let reviewedTable = try TransferWordTables.contracts(reviewedContracts)
-        try check(reviewedTable.rows == [["200", "1200", "1400"]] && (try TransferWordValues.payrollAmount(bookID: "contracts", figures: reviewedContracts)) == 1400, "reviewed contract table and total")
+        try check(reviewedTable.rows == [["200", "1201", "1401"]] && (try TransferWordValues.payrollAmount(bookID: "contracts", figures: reviewedContracts)) == 1401, "reviewed contract table and total")
         var unavailable = reviewedContracts
         unavailable.availableContractNominalShare = nil
         try check(unavailable.contractTotal == nil, "review cannot invent a missing amount")
@@ -1220,7 +1220,7 @@ import CoreText
         context.insert(Employee(month: group.month, name: "صفر وهمي", rank: "موظف", workplace: "قسم وهمي", netSalary: 0, details: ["طريقة الدفع": "كاش"]))
         try context.save()
         let cashList = try await TransferCashListEngine(modelContainer: container).list(month: group.month)
-        try check(actual.treasuryTotal == 900 && actual.foodCompany == 95254 && actual.contractTotal == 1400 && actual.payrollCash == 1000 && cashList.total == 1000 && cashList.employees.count == 1 && cashList.employees.allSatisfy({ $0.amount > 0 }), "payroll data integration")
+        try check(actual.treasuryTotal == 900 && actual.foodCompany == 95254 && actual.contractTotal == 1401 && actual.payrollCash == 1000 && cashList.total == 1000 && cashList.employees.count == 1 && cashList.employees.allSatisfy({ $0.amount > 0 }), "payroll data integration")
         @MainActor func checkCashLists() async throws {
             let compactRows = (1...36).map { i in TransferCashEmployee(id: i, name: "منتسب وهمي \(i)", rank: "موظف", workplace: "قسم تجريبي", amount: 1000) }
             let compactList = TransferCashList(month: group.month, employees: compactRows)

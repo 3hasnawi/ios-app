@@ -20,6 +20,22 @@ for (int test = 0; test < 10; test++)
     deductions.Add(new(month, "متوقف", "تضمين", null, "⟦حالة الاستقطاع:موقوف⟧", ""));
     var source = new BackupSnapshot("", "", 17, [new(month, 3, deductions.Count)], employees, deductions, 0, [], [], new Dictionary<string, byte[]>());
     var b = BankStatementCalculator.Calculate(source, month);
+    if (test == 0)
+    {
+        // Round only the monthly share. Two fractional shares can add up to whole dinars.
+        foreach (var (second, expected) in new[] { (124m, 135m), (125m, 136m), (123m, 135m) })
+        {
+            var contracts = new[] { 1001m, second }.Select((nominal, i) =>
+                new Employee(month, $"تجربة {i}", "عقود", "مختبر", 0,
+                    JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, decimal>
+                        { ["الاسمي"] = nominal, ["توقيفات تقاعدية"] = 20m }), null, null)).ToList();
+            var bank = BankStatementCalculator.Calculate(source with {
+                Months = [new(month, 2, 0)], Employees = contracts, Deductions = []
+            }, month);
+            if (bank.ContractNominalShare != expected || bank.ContractContribution != expected + 40m)
+                throw new Exception($"Monthly contract share: {bank.ContractNominalShare}, expected {expected}");
+        }
+    }
     bool ok = test is 4 or 5 or 8;
     if (b.Treasury.Total != (ok ? 27 : 0) || b.BankDeductions != (test == 3 ? 177 : 150) || b.ExecutionMatched != (test is 0 or 5 or 8) ||
         (b.Treasury.Error != null) != (test is 1 or 2 or 3 or 6 or 7 or 9) || b.BankTotal != 3000 + b.BankDeductions + b.Treasury.Total ||

@@ -46,7 +46,7 @@ public sealed record BankSummary(string Month, decimal Cash, decimal Card, decim
     public decimal? FoodPayrollTotal { get; init; }
     public TreasuryGuarantee Treasury { get; init; } = TreasuryGuarantee.Empty;
     public decimal Net => Cash + Card + Unclassified;
-    public decimal ContractNominalShare => decimal.Round(ContractNominal * 12m / 1000m, 0, MidpointRounding.AwayFromZero) * 10m;
+    public decimal ContractNominalShare => decimal.Ceiling(ContractNominal * 0.12m);
     public ContractOverride? ManualContractOverride { get; init; }
     public decimal CalculatedContractContribution => ContractNominalShare + ContractRetirement;
     public bool ContractOverrideStale => ManualContractOverride is { } manual && !manual.Matches(this);

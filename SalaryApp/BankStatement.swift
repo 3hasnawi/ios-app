@@ -24,12 +24,12 @@ nonisolated struct BankStatementSummary: Sendable {
 
     var netSalary: Double { cashNet + cardNet + unclassifiedNet }
     var contractNominalShare: Double {
-        // تُقرّب حصة 12% من مجموع الاسمي إلى أقرب عشرة قبل إضافة التوقيفات؛ النصف للأعلى.
+        // يُرفع كسر الدينار فقط بعد جمع اسمي العقود وقبل إضافة التوقيفات.
         let nominal = Decimal(string: String(contractNominal), locale: Locale(identifier: "en_US_POSIX")) ?? 0
-        var tens = nominal * 12 / 1000
+        var share = nominal * 12 / 100
         var rounded = Decimal()
-        NSDecimalRound(&rounded, &tens, 0, .plain)
-        return NSDecimalNumber(decimal: rounded * 10).doubleValue
+        NSDecimalRound(&rounded, &share, 0, .up)
+        return NSDecimalNumber(decimal: rounded).doubleValue
     }
     var calculatedContractContribution: Double { contractNominalShare + contractRetirement }
     var contractOverrideStale: Bool { manualContractOverride.map { !$0.matches(self) } ?? false }
@@ -347,6 +347,7 @@ actor BankStatementEngine {
             return key
         }
         let mobileKey = ArabicText.normalize("الجوال")
+        var nominalTotal = Decimal.zero
         let contractRank = ArabicText.normalize("عقود")
         try modelContext.enumerate(payroll, batchSize: 256) { employee in
             try Task.checkCancellation()
@@ -369,7 +370,7 @@ actor BankStatementEngine {
             if isContract {
                 result.contractCount += 1
                 let nominal = ContractNominalValue.read(details: details, items: items)
-                if let nominal { result.contractNominal += nominal }
+                if let value = ContractGuaranteeRow.decimal(nominal) { nominalTotal += value }
                 else { result.missingContractNominal += 1 }
                 let withheld = amount(["توقيفات تقاعدية", "التوقيفات التقاعدية"])
                 result.contractRetirement += withheld ?? 0
@@ -405,6 +406,7 @@ actor BankStatementEngine {
                 result.breakdown["شركة عراق الجوال", default: 0] += value
             }
         }
+        result.contractNominal = NSDecimalNumber(decimal: nominalTotal).doubleValue
         result.manualContractOverride = try ContractOverrides.read(month: month)
         if contractsOnly { return result }
         var deductions = FetchDescriptor<Deduction>(predicate: #Predicate { $0.month == month })
