@@ -84,7 +84,10 @@ enum PayrollDatabase {
         var stats:[PayrollSnapshot.Kind:[String:MonthStats]]?
         var agencies:[String:Int]?
     }
-    static func write(_ snapshot:PayrollSnapshot,to url:URL,digest:String) throws {
+    static func build(from archive:URL,to url:URL,digest:String) throws {
+        // A large import can leave empty malloc pages charged to the app for hours.
+        // Ask Darwin to release unused pages once, after the index transaction.
+        defer { _ = malloc_zone_pressure_relief(nil,0) }
         let sql = try SQL(url,create:true)
         try sql.run("""
             PRAGMA trusted_schema=OFF;
@@ -100,27 +103,42 @@ enum PayrollDatabase {
         do {
             let insert = try sql.statement("INSERT INTO records VALUES(?,?,?,?,?,?,?,?,?)")
             var count = 0, lines = 0
-            for kind in PayrollSnapshot.Kind.allCases {
-                for (month,rows) in snapshot.records[kind] ?? [:] {
-                    for row in rows {
-                        try Task.checkCancellation()
-                        let stmt = insert.handle
-                        guard sqlite3_bind_int64(stmt,1,Int64(row.id)) == SQLITE_OK,
-                              sqlite3_bind_int(stmt,2,kind == .salary ? 0 : 1) == SQLITE_OK else { throw StoreProblem.database }
-                        try insert.put(3,month)
-                        try insert.put(4,row.name)
-                        try insert.put(5,row.rank)
-                        try insert.put(6,row.place)
-                        try insert.put(7,row.note)
-                        let rc = row.amount.map { sqlite3_bind_double(stmt,8,$0) } ?? sqlite3_bind_null(stmt,8)
-                        guard rc == SQLITE_OK else { throw StoreProblem.database }
-                        try insert.put(9,row.search)
-                        try insert.finish()
-                        count += 1
+            let encoder = JSONEncoder()
+            let report = try sql.statement("INSERT INTO reports VALUES(?,?,?)")
+            func writeReports(_ library:MacLibrary)throws {
+                for (page,months) in library.pages {
+                    for (month,entries) in months {
+                        for entry in entries {
+                            try Task.checkCancellation()
+                            try report.put(1,page.rawValue)
+                            try report.put(2,month)
+                            try report.put(3,encoder.encode(entry))
+                            try report.finish()
+                            lines += 1
+                        }
                     }
                 }
             }
-            let encoder = JSONEncoder()
+            let snapshot=try PayrollSnapshot.scan(archive,rowLimit:0,consume:{kind,month,row in
+                try Task.checkCancellation()
+                let stmt = insert.handle
+                guard sqlite3_bind_int64(stmt,1,Int64(row.id)) == SQLITE_OK,
+                      sqlite3_bind_int(stmt,2,kind == .salary ? 0 : 1) == SQLITE_OK else { throw StoreProblem.database }
+                try insert.put(3,month)
+                try insert.put(4,row.name)
+                try insert.put(5,row.rank)
+                try insert.put(6,row.place)
+                try insert.put(7,row.note)
+                let rc = row.amount.map { sqlite3_bind_double(stmt,8,$0) } ?? sqlite3_bind_null(stmt,8)
+                guard rc == SQLITE_OK else { throw StoreProblem.database }
+                try insert.put(9,row.search)
+                try insert.finish()
+                count += 1
+            },flush:{library in
+                try writeReports(library)
+                library.pages.removeAll()
+            })
+            try writeReports(snapshot.extra)
             try sql.run("CREATE TABLE person_lookup(name TEXT NOT NULL, payload BLOB NOT NULL)")
             let lookup=try sql.statement("INSERT INTO person_lookup VALUES(?,?)")
             for (name,items) in snapshot.extra.personLookups {
@@ -128,19 +146,6 @@ enum PayrollDatabase {
                 try lookup.put(1,name)
                 try lookup.put(2,encoder.encode(items))
                 try lookup.finish()
-            }
-            let report = try sql.statement("INSERT INTO reports VALUES(?,?,?)")
-            for (page,months) in snapshot.extra.pages {
-                for (month,entries) in months {
-                    for entry in entries {
-                        try Task.checkCancellation()
-                        try report.put(1,page.rawValue)
-                        try report.put(2,month)
-                        try report.put(3,encoder.encode(entry))
-                        try report.finish()
-                        lines += 1
-                    }
-                }
             }
             let header = Header(digest:digest,months:snapshot.months,warnings:snapshot.extra.warnings,rows:count,lines:lines,stats:snapshot.stats,agencies:snapshot.extra.agencyCounts)
             let meta = try sql.statement("INSERT INTO metadata VALUES(?)")
@@ -547,7 +552,7 @@ struct PayrollStore: Sendable {
         }
         defer { try? output?.close() }
         var hasher = SHA256()
-        while let chunk = try input.read(upToCount:1<<20),!chunk.isEmpty {
+        while let chunk = try autoreleasepool(invoking: {try input.read(upToCount:1<<20)}), !chunk.isEmpty {
             try Task.checkCancellation()
             hasher.update(data:chunk)
             try output?.write(contentsOf:chunk)
@@ -696,8 +701,8 @@ struct PayrollStore: Sendable {
                 snapshot=try PayrollDatabase.read(db,archive:zip,digest:digest)
                 try? fm.copyItem(at:source.appendingPathExtension("hashes"),to:zip.appendingPathExtension("hashes"))
             } else {
-                snapshot=try PayrollSnapshot.open(zip)
-                try PayrollDatabase.write(snapshot,to:db,digest:digest)
+                try autoreleasepool {try PayrollDatabase.build(from:zip,to:db,digest:digest)}
+                snapshot=try PayrollDatabase.read(db,archive:zip,digest:digest)
             }
             let revision = LocalRevision(id:id,name:name,imported:Date(),digest:digest,bytes:Int64(size),version:format,databaseDigest:try Self.digest(db))
             if !bookReceipt {guard try Self.digest(zip)==digest else{throw StoreProblem.damaged}}
@@ -739,16 +744,16 @@ struct PayrollStore: Sendable {
             return LocalSession(snapshot:snapshot,history:h)
         }
         try Task.checkCancellation()
-        let snapshot = try PayrollSnapshot.open(zip)
         let fresh = folder(revision.id).appendingPathComponent(UUID().uuidString+".sqlite")
         defer { try? fm.removeItem(at:fresh) }
-        try PayrollDatabase.write(snapshot,to:fresh,digest:revision.digest)
+        try autoreleasepool {try PayrollDatabase.build(from:zip,to:fresh,digest:revision.digest)}
+        _=try PayrollDatabase.read(fresh,archive:zip,digest:revision.digest)
         var updated = h
         updated.current?.databaseDigest = try Self.digest(fresh)
         try Task.checkCancellation()
         guard Darwin.rename(fresh.path,db.path) == 0 else { throw StoreProblem.database }
         try commit(updated)
-        return LocalSession(snapshot:snapshot,history:updated,rebuilt:true)
+        return LocalSession(snapshot:try PayrollDatabase.read(db,archive:zip,digest:revision.digest),history:updated,rebuilt:true)
     }
     private func publish(_ next:LocalHistory,replacing old:LocalHistory)throws{
         let retired=[old.current,old.previous].compactMap{$0?.id}.filter{$0 != next.current?.id}

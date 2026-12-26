@@ -2,6 +2,35 @@ import Foundation
 
 // Pass two distinct, valid synthetic archives. This never opens the user's store.
 @main enum IncomingRestore {
+    // The newly installed session must query SQLite without holding a second copy.
+    static func compareIndex(_ indexed:PayrollSnapshot,with archive:URL)throws {
+        precondition(indexed.records.isEmpty && indexed.extra.pages.isEmpty && indexed.extra.personLookups.isEmpty)
+        let raw=try PayrollSnapshot.open(archive)
+        let sample=try PayrollSnapshot.scan(archive,rowLimit:2,flush:{$0.pages.removeAll()})
+        let lookups=try indexed.fetchPersonLookups?()
+        precondition(lookups==raw.extra.personLookups && indexed.extra.agencyCounts==raw.extra.agencyCounts)
+        for (kind,months) in raw.records {
+            for (month,rows) in months {
+                let loaded=try indexed.filter(month:month,kind:kind,query:"")
+                let expected=kind == .salary ? MonthStats(rows):MonthStats.deductions(rows)
+                precondition(loaded.map(\.id)==rows.map(\.id))
+                precondition(sample.records[kind]?[month]?.map(\.id)==rows.prefix(2).map(\.id))
+                for snapshot in [indexed,sample] {
+                    let stats=snapshot.stats[kind]![month]!
+                    precondition(stats.storedCount==rows.count && stats.total==expected.total &&
+                                 stats.count==expected.count && stats.missing==expected.missing)
+                }
+            }
+        }
+        for (page,months) in raw.extra.pages {
+            for (month,rows) in months {
+                let lines=try indexed.lines(page,month:month)
+                precondition(lines.map(\.first)==rows.map(\.first) && lines.map(\.value)==rows.map(\.value))
+            }
+        }
+        print("PASS indexed rows, preview limits, totals, reports and lookups")
+    }
+
     static func main() async throws{
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:root)}
@@ -9,7 +38,9 @@ import Foundation
         let a=URL(fileURLWithPath:CommandLine.arguments[1])
         let b=URL(fileURLWithPath:CommandLine.arguments[2])
         let digest=try PayrollStore.digest(b)
-        let original=try db.install(a,name:"original",expected:nil).history.current!
+        let installed=try db.install(a,name:"original",expected:nil)
+        let original=installed.history.current!
+        try compareIndex(installed.snapshot,with:a)
         precondition(digest != original.digest)
         try PayrollStore.verifyForUpload(b,digest:digest)
         do {

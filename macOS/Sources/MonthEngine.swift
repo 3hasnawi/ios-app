@@ -102,7 +102,7 @@ enum MonthEngine {
         let result = try JSONDecoder().decode(Result.self,from:data)
         guard let change = result.change,let month = result.month,let staff = result.staff,let dropped = result.dropped else { throw StoreProblem.damaged }
         try FileManager.default.removeItem(at:file("scratch"))
-        let next = try PayrollSnapshot.open(copy.url)
+        let next = try PayrollSnapshot.scan(copy.url,rowLimit:2,flush: { $0.pages.removeAll() })
         var details = [String](), sample = [String]()
         if let impact=result.impact,!impact.isEmpty{details.append(impact)}
         if staff {
@@ -229,7 +229,7 @@ extension MonthEngine {
         let result=try JSONDecoder().decode(BatchResult.self,from:execute(root))
         guard result.summaries.count==ordered.count else{throw StoreProblem.damaged}
         try FileManager.default.removeItem(at:root.appendingPathComponent("scratch"))
-        let next=try PayrollSnapshot.open(copy.url)
+        let next=try PayrollSnapshot.scan(copy.url,rowLimit:2,flush: { $0.pages.removeAll() })
         var details=[String](),sample=[String]()
         func summary(_ stats:MonthStats?)->String {
             String(stats?.storedCount ?? 0)+" سجل · "+DeskLine.money(stats?.total ?? 0)+" د.ع."

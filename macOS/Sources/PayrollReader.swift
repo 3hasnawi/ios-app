@@ -94,8 +94,7 @@ struct PayrollSnapshot: Sendable {
     let extra: MacLibrary
     let stats: [Kind:[String:MonthStats]]
 
-    // Newly imported snapshots are in memory. Resumed sessions use the verified
-    // SQLite index, with queries scoped to the requested month or report.
+    // Installed sessions query the verified SQLite index by month or report.
     var fetchRows: (@Sendable (Kind,String,String,String?) throws -> [Row])?
     var fetchLines: (@Sendable (Desk,String) throws -> [DeskLine])?
 
@@ -238,6 +237,14 @@ struct PayrollSnapshot: Sendable {
     }
 
     static func open(_ url: URL) throws -> Self {
+        try scan(url)
+    }
+
+    // Only direct previews retain rows. During installation SQLite consumes them
+    // in the same pass that validates the archive and computes the monthly totals.
+    static func scan(_ url:URL, rowLimit:Int? = nil,
+                     consume:(Kind,String,Row)throws->Void = {_,_,_ in},
+                     flush:(inout MacLibrary)throws->Void = {_ in}) throws -> Self {
         try Task.checkCancellation()
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
@@ -267,22 +274,24 @@ struct PayrollSnapshot: Sendable {
             for item in index.entries.sorted(by: { $0.path < $1.path }) {
                 let path = item.path
                 if path == "manifest.json" || path == "employees.jsonl" { continue }
-                var hash = SHA256()
-                if copied.contains(path) {
-                    let input = try FileHandle(forReadingFrom: file(path))
-                    defer { try? input.close() }
-                    while let bytes = try input.read(upToCount: 262144), !bytes.isEmpty {
-                        try Task.checkCancellation()
-                        hash.update(data: bytes)
+                try autoreleasepool {
+                    var hash = SHA256()
+                    if copied.contains(path) {
+                        let input = try FileHandle(forReadingFrom: file(path))
+                        defer { try? input.close() }
+                        while let bytes = try input.read(upToCount: 262144), !bytes.isEmpty {
+                            try Task.checkCancellation()
+                            hash.update(data: bytes)
+                        }
+                    } else {
+                        try CheckedArchive.consume(item, from: archive, limit: item.uncompressedSize) { hash.update(data: $0) }
                     }
-                } else {
-                    try CheckedArchive.consume(item, from: archive, limit: item.uncompressedSize) { hash.update(data: $0) }
+                    combined.update(data: Data(path.utf8))
+                    combined.update(data: Data([0]))
+                    let digest = Data(hash.finalize())
+                    fingerprints[path] = digest
+                    combined.update(data: digest)
                 }
-                combined.update(data: Data(path.utf8))
-                combined.update(data: Data([0]))
-                let digest = Data(hash.finalize())
-                fingerprints[path] = digest
-                combined.update(data: digest)
             }
             guard Data(combined.finalize()) == manifest.supportingDigest else { throw BackupError.notBackup }
         }
@@ -294,6 +303,19 @@ struct PayrollSnapshot: Sendable {
         }
         guard Set(expected.keys) == Set(manifest.months) else { throw BackupError.notBackup }
         var rows = [Kind: [String: [Row]]]()
+        struct Totals {
+            var count=0, inactive=0, missing=0
+            var total=Decimal.zero
+            var stats:MonthStats { MonthStats(count:count-inactive,missing:missing,total:total,inactive:inactive) }
+            mutating func add(_ row:Row,_ kind:Kind) {
+                count += 1
+                if let value=row.amount { total += MonthStats.decimal(value) }
+                else if kind == .deduction && !row.isActiveDeduction { inactive += 1 }
+                else { missing += 1 }
+            }
+        }
+        var totals = [Kind:[String:Totals]]()
+        var agencies = [String:Set<String>]()
         var remainingText = 256 * 1024 * 1024
         func append(_ id: Int, _ kind: Kind, _ month: String, _ name: String, _ rank: String,
                     _ place: String, _ note: String, _ amount: Double?) throws {
@@ -303,33 +325,47 @@ struct PayrollSnapshot: Sendable {
             remainingText -= size
             let row = Row(id: id, name: name, rank: rank, place: place, note: note, amount: amount,
                           search: key([name, rank, place, note].joined(separator: " ")))
-            rows[kind, default: [:]][month, default: []].append(row)
+            totals[kind,default:[:]][month,default:Totals()].add(row,kind)
+            if kind == .deduction {
+                if row.isActiveDeduction { agencies[month,default:[]].insert(place) }
+                else if agencies[month] == nil { agencies[month]=[] }
+            }
+            try consume(kind,month,row)
+            if (rows[kind]?[month]?.count ?? 0) < (rowLimit ?? Int.max) {
+                rows[kind, default: [:]][month, default: []].append(row)
+            }
         }
         try CheckedArchive.write(entry("employees.jsonl"), from: archive, to: file("employees.jsonl"), limit: 16 * 1024 * 1024 * 1024)
         var extra = MacLibrary()
         try CompactPayrollBackup.read(in: dir, manifest: manifest) { id, r in
-            try append(id, .salary, r.month, r.name, r.rank, r.workplace, "", r.net)
-            extra.payroll(r)
+            try autoreleasepool {
+                try append(id, .salary, r.month, r.name, r.rank, r.workplace, "", r.net)
+                extra.payroll(r)
+                if (id+1).isMultiple(of:1024) {try flush(&extra)}
+            }
         }
+        try flush(&extra)
         var count = 0
-        try BackupLineReader.read(file("deductions.jsonl"), maxLineBytes: 1024 * 1024) {
+        try BackupLineReader.read(file("deductions.jsonl"), maxLineBytes: 1024 * 1024) { line in
             try Task.checkCancellation()
-            let r = try decoder.decode(BackupFormat.Deduction.self, from: $0)
-            guard count < manifest.deductions, (r.amount ?? 0) >= 0 else { throw BackupError.notBackup }
-            try append(manifest.employees + count, .deduction, r.month, r.name, r.rank, r.title, r.note, r.amount)
-            count += 1
+            try autoreleasepool {
+                let r = try decoder.decode(BackupFormat.Deduction.self, from: line)
+                guard count < manifest.deductions, (r.amount ?? 0) >= 0 else { throw BackupError.notBackup }
+                try append(manifest.employees + count, .deduction, r.month, r.name, r.rank, r.title, r.note, r.amount)
+                count += 1
+            }
         }
         guard count == manifest.deductions else { throw BackupError.notBackup }
         for m in expected.values {
-            guard m.employeeCount == (rows[.salary]?[m.name]?.count ?? 0),
-                  m.deductionCount == (rows[.deduction]?[m.name]?.count ?? 0) else { throw BackupError.notBackup }
+            guard m.employeeCount == (totals[.salary]?[m.name]?.count ?? 0),
+                  m.deductionCount == (totals[.deduction]?[m.name]?.count ?? 0) else { throw BackupError.notBackup }
         }
-        try extra.load(url, archive, index, fingerprints, manifest)
-        extra.agencyCounts = rows[.deduction]?.mapValues { Set($0.lazy.filter(\.isActiveDeduction).map(\.place)).count } ?? [:]
+        try autoreleasepool {try extra.load(url, archive, index, fingerprints, manifest)}
+        extra.agencyCounts = agencies.mapValues { $0.count }
         let months = Set(manifest.months).union(extra.periods).map { ($0, period($0)) }.sorted {
             $0.1 == $1.1 ? $0.0 < $1.0 : $0.1 > $1.1
         }.map { $0.0 }
-        return Self(months: months, records: rows, extra:extra, stats:[.salary:(rows[.salary] ?? [:]).mapValues(MonthStats.init),
-              .deduction:(rows[.deduction] ?? [:]).mapValues(MonthStats.deductions)])
+        return Self(months: months, records: rows, extra:extra, stats:[.salary:(totals[.salary] ?? [:]).mapValues { $0.stats },
+              .deduction:(totals[.deduction] ?? [:]).mapValues { $0.stats }])
     }
 }

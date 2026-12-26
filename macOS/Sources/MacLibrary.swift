@@ -284,32 +284,34 @@ struct MacLibrary: Sendable {
                     var hash = SHA256()
                     try BackupLineReader.read(tmp,maxLineBytes:64_000_000,onChunk:{ hash.update(data:$0) }) { bytes in
                         try Task.checkCancellation()
-                        guard let r = try json(bytes) as? Object else { throw BackupError.notBackup }
-                        if path == "refunds.jsonl" && r.s("id") == "draft" {
-                            guard !draft else { throw BackupError.notBackup }
-                            draft = true
-                        } else { records += 1 }
-                        if path == "accounts.jsonl" {
-                            guard ["entity","iban","branch","swift"].allSatisfy({r[$0] is String}) else { throw BackupError.notBackup }
-                            add(.accounts,"",DeskLine(r.s("entity"),r.s("branch"),r.s("swift"),text:r.s("iban"),note:r.s("localAccount")))
-                        } else if path == "staff.jsonl" {
-                            guard ["name","mother","stat","unified","rank","status","workplace","details"].allSatisfy({r[$0] is String}),
-                                  let details=Data(base64Encoded:r.s("details")) else { throw BackupError.notBackup }
-                            indexPerson(r.s("name"),"اسم الأم",r.s("mother"))
-                            if let sections=try? json(details) as? [Object] {
-                                for section in sections {
-                                    for field in section.objects("fields") {
-                                        indexPerson(r.s("name"),field.s("label"),field.s("value"))
+                        try autoreleasepool {
+                            guard let r = try json(bytes) as? Object else { throw BackupError.notBackup }
+                            if path == "refunds.jsonl" && r.s("id") == "draft" {
+                                guard !draft else { throw BackupError.notBackup }
+                                draft = true
+                            } else { records += 1 }
+                            if path == "accounts.jsonl" {
+                                guard ["entity","iban","branch","swift"].allSatisfy({r[$0] is String}) else { throw BackupError.notBackup }
+                                add(.accounts,"",DeskLine(r.s("entity"),r.s("branch"),r.s("swift"),text:r.s("iban"),note:r.s("localAccount")))
+                            } else if path == "staff.jsonl" {
+                                guard ["name","mother","stat","unified","rank","status","workplace","details"].allSatisfy({r[$0] is String}),
+                                      let details=Data(base64Encoded:r.s("details")) else { throw BackupError.notBackup }
+                                indexPerson(r.s("name"),"اسم الأم",r.s("mother"))
+                                if let sections=try? json(details) as? [Object] {
+                                    for section in sections {
+                                        for field in section.objects("fields") {
+                                            indexPerson(r.s("name"),field.s("label"),field.s("value"))
+                                        }
                                     }
                                 }
-                            }
-                            add(.people,"",DeskLine(r.s("name"),r.s("rank"),r.s("workplace"),text:r.s("status"),note:[r.s("stat"),r.s("unified")].joined(separator:" · ")))
-                        } else if let bytes = Data(base64Encoded:r.s("contents")), let batch = try json(bytes) as? Object {
-                            for line in batch.objects("rows") {
-                                let candidate = line.obj("candidate"), person = candidate.obj("person")
-                                add(.refunds,candidate.s("month"),DeskLine(person.s("name"),person.s("rank"),r.s("id") == "draft" ? "مسودة" : "محفوظ",text:line.s("amount"),note:batch.s("source")))
-                            }
-                        } else { throw BackupError.notBackup }
+                                add(.people,"",DeskLine(r.s("name"),r.s("rank"),r.s("workplace"),text:r.s("status"),note:[r.s("stat"),r.s("unified")].joined(separator:" · ")))
+                            } else if let bytes = Data(base64Encoded:r.s("contents")), let batch = try json(bytes) as? Object {
+                                for line in batch.objects("rows") {
+                                    let candidate = line.obj("candidate"), person = candidate.obj("person")
+                                    add(.refunds,candidate.s("month"),DeskLine(person.s("name"),person.s("rank"),r.s("id") == "draft" ? "مسودة" : "محفوظ",text:line.s("amount"),note:batch.s("source")))
+                                }
+                            } else { throw BackupError.notBackup }
+                        }
                     }
                     let expected = path == "staff.jsonl" ? manifest.staff : path == "accounts.jsonl" ? manifest.accounts : manifest.refundBatchCount
                     guard records == (expected ?? 0), path != "refunds.jsonl" || draft == manifest.hasRefundDraft else { throw BackupError.notBackup }
@@ -326,9 +328,11 @@ struct MacLibrary: Sendable {
                               !book.s("month").isEmpty,let pages=book["pages"] as? Int,pages>0 else {throw BackupError.notBackup}
                         // Only a matching PDF fingerprint and page count can reuse validation.
                         if verifiedPDFs[name]?.0 != hashes[name] || verifiedPDFs[name]?.1 != Decimal(pages) {
-                            let pdf=try data(name,limit:60_000_000)
-                            guard let provider=CGDataProvider(data:pdf as CFData),let document=CGPDFDocument(provider),
-                                  document.numberOfPages==pages else {throw BackupError.notBackup}
+                            try autoreleasepool {
+                                let pdf=try data(name,limit:60_000_000)
+                                guard let provider=CGDataProvider(data:pdf as CFData),let document=CGPDFDocument(provider),
+                                      document.numberOfPages==pages else {throw BackupError.notBackup}
+                            }
                         }
                         add(.archive,book.s("month"),DeskLine(book.s("title"),book.s("month"),book.s("entity"),book.n("pages"),pdf:.file(url,name,hashes[name])))
                     }
@@ -342,13 +346,15 @@ struct MacLibrary: Sendable {
                         if transfersOnly && (part.s("kind") != "setting" || part.s("key") != "monthlyTransferApprovalsV1") {continue}
                         let size = (part["size"] as? NSNumber)?.intValue ?? 0
                         guard (1...128_000_000).contains(size) else { throw CheckedArchive.Failure.tooLarge }
-                        var bytes = Data()
-                        for j in 0..<((size+7_999_999)/8_000_000) {
-                            bytes.append(try data("ledger-part-\(i)-\(j).bin",limit:8_000_000))
+                        try autoreleasepool {
+                            var bytes = Data()
+                            for j in 0..<((size+7_999_999)/8_000_000) {
+                                bytes.append(try data("ledger-part-\(i)-\(j).bin",limit:8_000_000))
+                            }
+                            guard bytes.count == size else { throw BackupError.notBackup }
+                            if part.s("kind") == "setting" { try setting(part.s("key"),bytes) }
+                            else if let s = try json(bytes) as? Object { settlement(part.s("key"),s) }
                         }
-                        guard bytes.count == size else { throw BackupError.notBackup }
-                        if part.s("kind") == "setting" { try setting(part.s("key"),bytes) }
-                        else if let s = try json(bytes) as? Object { settlement(part.s("key"),s) }
                     }
                 } else if path == "salary-trust.plist" {
                     let payload = try data(path)
@@ -386,7 +392,7 @@ struct MacLibrary: Sendable {
                         continue
                     }
                     for (key,bytes) in try JSONDecoder().decode([String:Data].self,from:data(path)) {
-                        do { try setting(key,bytes) } catch {
+                        do { try autoreleasepool {try setting(key,bytes)} } catch {
                             if key == "salaryTrustLedgerV1" || key == "monthlyTransferApprovalsV1" { throw error }
                             warnings.insert("تعذّرت قراءة بعض سجلات الإعدادات · "+key) }
                     }
