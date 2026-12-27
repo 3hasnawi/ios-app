@@ -130,6 +130,29 @@ Deduction[] scattered=[one,one with{Period=202502,Reference=Arabic.CaseKey(one.R
     one with{Period=202510,Agency="جهة ثانية"},one with{Period=202601,Name="منتسب آخر"}];
 Check(Statement.EmployeeRows(scattered,one.Name,one.Agency,one.Reference).Select(d=>d.Period).Order().SequenceEqual(new[]{202502,202611}),
     "employee case month choices exclude intervening months, other agencies, other cases and other people");
+{
+    const string bank="مصرف تجريبي",name="منتسب بمبلغين",oct="تشرين الأول 2026",nov="تشرين الثاني 2026";
+    SalaryDesktop.Core.Deduction Cut(string month,int value,string agency=bank)=>new(month,name,agency,value,"","مفوض");
+    var dual=new Store(Path.Combine(path,"two-bank-deductions"));
+    dual.ApplyExcel(new(oct,[],[Cut(oct,25000),Cut(oct,50000),Cut(oct,25000,"مصرف آخر")],[]),null);
+    dual.ApplyExcel(new(nov,[],[Cut(nov,25000),Cut(nov,25000)],[]),dual.Active);
+    var revision=dual.Active;
+    Statement Report(decimal? value)=>dual.PersonStatement(name,bank,"",202610,202611,"قسم تجريبي",value);
+    var all=Report(null);var low=Report(25000);var high=Report(50000);
+    Check(all.Sheets.Single().Total==125000 && low.Sheets.Single().Total==75000 && high.Sheets.Single().Total==50000 &&
+        high.PaidMonths==1 && low.PaidMonths==2 && low.Reference=="" && !low.Partial && dual.Active==revision,
+        "employee bank with no case: all, exact amount, repeated deductions and distinct paid months");
+    Check(high.Html().Contains("مبلغ الاستقطاع") && high.Html().Contains("50,000") && !high.Html().Contains("25,000") &&
+        !all.Html().Contains("مبلغ الاستقطاع"),"employee statement shows selected amount only in filtered preview");
+    using var selectedBook=new XLWorkbook(new MemoryStream(high.ExcelBytes()));
+    var sheet=selectedBook.Worksheet(1);
+    Check(sheet.Cell("A4").GetString().Contains("50,000") && sheet.Cell("B15").GetDouble()==50000 &&
+        sheet.Cell("B16").GetString()=="—" && sheet.Cell("B18").GetDouble()==50000,
+        "employee amount selection and totals survive Excel export");
+    var same=one with{Reference="قيد أ",Amount=25.50m};
+    Check(Statement.EmployeeRows([same,same with{Reference="قيد ب"},same with{Amount=25.51m},same with{Amount=null,Status="موقوف"}],
+        same.Name,same.Agency,same.Reference,25.5m).Single()==same,"employee amount matches exact decimals within the chosen case");
+}
 var employeeSearch=f with{SearchField=DeductionSearchField.Employee};
 Check(store.Find(employeeSearch).Single()==one&&store.Summary(employeeSearch)==(1,13000m),"employee search returns only that employee's deductions for the selected month");
 Check(!store.Find(employeeSearch with{Search="مديرية"}).Any(),"employee search excludes matches in unrelated fields");

@@ -58,6 +58,17 @@ internal static class WindowsUpdateChecks
         responseBytes=original[..^1];
         try{await api.Download(update!,folder,null,default);throw new Exception("partial installer accepted");}catch(InvalidDataException){}
         check(File.ReadAllBytes(saved).SequenceEqual(original)&&!Directory.EnumerateFiles(folder,"*.part").Any(),"failed downloads preserve the verified file and discard partial contents");
+        var installed=new Version(8,23,0);
+        check(WindowsRelease.DisplayVersion(installed)=="8.23","previous Windows release keeps its display version");
+        foreach(var (channel,label) in new[]{(new Version(9,0,0),"1.0"),(new Version(9,1,0),"1.1")}){
+            tag="windows-v"+channel;
+            assetUrl=baseUrl+tag+"/"+WindowsRelease.FileName;
+            var next=await api.LatestAfter(installed,default);
+            check(next?.Version==channel && WindowsRelease.DisplayVersion(next.Version)==label &&
+                next.Installer.AbsoluteUri==assetUrl && await api.LatestAfter(channel,default)==null,
+                $"Windows {installed} discovers {label} through {tag} without offering a downgrade");
+            installed=channel;
+        }
         assetUrl="https://example.org/untrusted.exe";
         try{await api.LatestAfter(new(0,1,0),default);throw new Exception("external URL accepted");}catch(InvalidDataException){}
         fail=true;

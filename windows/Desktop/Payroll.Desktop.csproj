@@ -4,7 +4,12 @@
     <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><AssemblyName>AnbarPayroll</AssemblyName>
     <Product>محاسبي</Product><AssemblyTitle>محاسبي</AssemblyTitle>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>8.23</Version><ApplicationIcon>AppIcon.ico</ApplicationIcon>
+    <Version>1.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <FileVersion>$(Version).0.0</FileVersion>
+    <!-- Keep the assembly and update tags increasing past 8.23 while the public version restarts at 1.0. -->
+    <AssemblyVersion>$([MSBuild]::Add(8, $([System.Version]::Parse('$(Version)').Major))).$([System.Version]::Parse('$(Version)').Minor).0.0</AssemblyVersion>
+    <ApplicationIcon>AppIcon.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="AppIcon.ico" />

@@ -54,7 +54,7 @@ public partial class MainWindow : Window
         (AdasaName,FluentIcons.Search,FluentIcons.Search)];
     private static readonly (string Name,string Desc,string Icon,string Tone)[] Cards=[
         (AgencyPage,"القيود والمبالغ حسب الجهة",FluentIcons.Scales,"Amber"),
-        (EmployeePage,"الجهة والإضبارة والفترة",FluentIcons.PersonMoney,"Blue"),
+        (EmployeePage,"الجهة والإضبارة والمبلغ والفترة",FluentIcons.PersonMoney,"Blue"),
         (HistoryPage,"البحث والتصفية في سجل القيود",FluentIcons.DocumentSearch,"Blue"),
         ("كشف البنك","فترات المطابقة المحفوظة",FluentIcons.BuildingBank,"Teal"),
         (TransfersName,"كتب المصارف ودفعات الشهر",FluentIcons.ArrowSwap,"Teal"),
@@ -998,11 +998,12 @@ public partial class MainWindow : Window
                         try{
                             ComboBox Picker(string label)=>Controls<ComboBox>(dialog).Single(c=>AutomationProperties.GetName(c)==label);
                             var from=Picker("من شهر");var to=Picker("إلى شهر");
-                            var agencyField=Picker("جهة الاستقطاع");var referenceField=Picker("رقم وتاريخ الإضبارة");
+                            var agencyField=Picker("جهة الاستقطاع");var referenceField=Picker("رقم وتاريخ الإضبارة");var amountField=Picker("مبلغ الاستقطاع");
                             dialog.UpdateLayout();
                             if(dialog.Width!=410 || dialog.Height!=410 || agencyField.ActualWidth<from.ActualWidth*1.9 ||
                                 ScreenBounds(referenceField).Top<=ScreenBounds(agencyField).Top ||
-                                ScreenBounds(from).Top<=ScreenBounds(referenceField).Top ||
+                                ScreenBounds(amountField).Top<=ScreenBounds(referenceField).Top || amountField.SelectedIndex!=0 ||
+                                ScreenBounds(from).Top<=ScreenBounds(amountField).Top ||
                                 Math.Abs(ScreenBounds(from).Top-ScreenBounds(to).Top)>1)
                                 throw new InvalidDataException("أبعاد نافذة كشف المنتسب أو ترتيب حقولها لا يطابق التصميم المربّع.");
                             var expected=store.Find(new(Person:picked.Name,Agency:picked.Agency,Reference:picked.Reference,ExactReference:true))

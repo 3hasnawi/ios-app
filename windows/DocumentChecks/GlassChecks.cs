@@ -14,7 +14,7 @@ internal static class GlassChecks
 {
     sealed class TestApp : App { protected override void OnStartup(StartupEventArgs e) {} }
 
-    public static void Run(string fixture,string output,bool refunds=false,bool rows=false,bool focus=false,bool bankSettings=false,bool auditGroups=false,bool agencyGroups=false)
+    public static void Run(string fixture,string output,bool refunds=false,bool rows=false,bool focus=false,bool bankSettings=false,bool auditGroups=false,bool agencyGroups=false,bool employeeAmounts=false)
     {
         var app=new TestApp { ShutdownMode=ShutdownMode.OnExplicitShutdown };
 #pragma warning disable WPF0001
@@ -33,6 +33,14 @@ internal static class GlassChecks
             {"الاسم الكامل","منتسب افتراضي "+names[i]},{"الرقم الاحصائي",(700001+i).ToString()},
             {i==2?"حالة الخدمة":"الحالة الوظيفية",state},{"القسم","قسم تجريبي"},{"الرتبة","موظف"}})).ToList(),
             "test.accdb",store.Active);
+        const string twoLoans="منتسب تجريبي باستقطاعين",bankName="مصرف تجريبي";
+        if(employeeAmounts){
+            const string first="تشرين الأول 2026",second="تشرين الثاني 2026";
+            A.Deduction Loan(string month,int amount,string agency=bankName,string reference="")=>new(month,twoLoans,agency,amount,reference,"مفوض");
+            store.ApplyExcel(new(first,[],[Loan(first,25000),Loan(first,50000),Loan(first,15000,"جهة ثانية","قيد ١"),
+                Loan(first,20000,"جهة ثانية","قيد ٢")],[]),store.Active);
+            store.ApplyExcel(new(second,[],[Loan(second,25000)],[]),store.Active);
+        }
         if(agencyGroups){
             var month=store.Snapshot().Months.Single(x=>x.EmployeeCount>0).Name;
             var cuts=store.Snapshot(month).Deductions.Where(x=>x.Month==month).ToList();
@@ -91,6 +99,65 @@ internal static class GlassChecks
         {
             main.Show();
             if(!await ((TaskCompletionSource<bool>)Get("workspaceReady")!).Task.WaitAsync(TimeSpan.FromSeconds(25)))throw new InvalidOperationException();
+            if(employeeAmounts){
+                var revision=store.Active;
+                var row=store.Find(new(Person:twoLoans,Agency:bankName)).First();
+                foreach(var theme in new[]{"light","dark"}){
+                    new Appearance(Theme:theme).Apply();
+                    var open=main.Dispatcher.InvokeAsync(()=>main.OpenEmployee(row));
+                    await Task.Delay(420);
+                    var picker=main.OwnedWindows.OfType<ActionWindow>().Single(x=>x.IsVisible);
+                    try{
+                        ComboBox Field(string name)=>Children<ComboBox>(picker).Single(x=>System.Windows.Automation.AutomationProperties.GetName(x)==name);
+                        var amount=Field("مبلغ الاستقطاع");var from=Field("من شهر");var to=Field("إلى شهر");
+                        var agency=Field("جهة الاستقطاع");var file=Field("رقم وتاريخ الإضبارة");
+                        void Verify(int count,string total){
+                            picker.UpdateLayout();
+                            if(from.Items.Count!=count || to.Items.Count!=count || !Children<TextBlock>(picker).Any(t=>t.Text==DisplayNumerals.Format(total)))
+                                throw new Exception("Wrong period choices or total for "+total);
+                        }
+                        if(amount.SelectedIndex!=0 || file.IsEnabled || !amount.Items.Cast<object>().Select(x=>x.ToString()).SequenceEqual(["كل المبالغ","25,000","50,000"]))
+                            throw new Exception("Unexpected amount choices without a case");
+                        Verify(2,"100,000");
+                        amount.SelectedIndex=2;
+                        Verify(1,"50,000");
+                        await Task.Delay(180);
+                        Capture(picker,"employee-amount-"+theme);
+                        var preview=picker.Dispatcher.InvokeAsync(()=>PrintPreviewShortcut.TryOpen(picker));
+                        ReportWindow? viewer=null;
+                        for(int attempt=0;attempt<100 && viewer==null;attempt++){
+                            await Task.Delay(50);
+                            viewer=picker.OwnedWindows.OfType<ReportWindow>().SingleOrDefault(x=>x.IsVisible);
+                        }
+                        if(viewer==null)throw new Exception("Employee preview did not open");
+                        try{
+                            var pdf=Path.Combine(output,"employee-amount-"+theme+".pdf");
+                            await viewer.PrintPdf(pdf);
+                            using var doc=UglyToad.PdfPig.PdfDocument.Open(pdf);
+                            if(doc.NumberOfPages!=1 || doc.GetPage(1).Text.Contains("25,000"))
+                                throw new Exception("Unexpected employee amount in the PDF");
+                        }finally{viewer.Close();}
+                        if(!await preview || amount.SelectedIndex!=2 || !picker.IsVisible)throw new Exception("Lost amount after preview");
+                        Verify(1,"50,000");
+                        amount.SelectedIndex=1;
+                        Verify(2,"50,000");
+                        from.SelectedIndex=1;Verify(2,"25,000");
+                        amount.SelectedIndex=0;
+                        Verify(2,"100,000");
+                        agency.SelectedItem="جهة ثانية";
+                        file.SelectedIndex=1;
+                        if(amount.SelectedIndex!=0 || amount.Items.Count!=2 || amount.Items[1].ToString()!="15,000")
+                            throw new Exception("Amount choices leaked across agencies or cases");
+                        amount.SelectedIndex=1;Verify(1,"15,000");
+                        agency.SelectedItem=bankName;
+                        if(amount.SelectedIndex!=0 || store.Active!=revision)throw new Exception("Stale selection or changed store");
+                        Verify(2,"100,000");
+                        Console.WriteLine("PASS "+theme+" employee deduction amount, all, month, agency and case changes");
+                    }finally{picker.Close();}
+                    await open;
+                }
+                main.Close();return;
+            }
             if(agencyGroups){
                 var revision=store.Active;
                 foreach(var theme in new[]{"light","dark"}){

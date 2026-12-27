@@ -70,6 +70,7 @@ jobs:
     timeout-minutes: 20
     outputs:
       version: ${{ steps.installer.outputs.version }}
+      update_version: ${{ steps.installer.outputs.update_version }}
     steps:
       - uses: actions/setup-go@v5
         with:
@@ -138,6 +139,8 @@ jobs:
           $bytes = (Get-Item $setup).Length
           if ($bytes -gt 80MB) { throw "Unexpected installer size: $bytes bytes" }
           Write-Host "Installer: $bytes bytes"
+          $assembly = [Reflection.AssemblyName]::GetAssemblyName("$env:RUNNER_TEMP/app/AnbarPayroll.dll").Version
+          "update_version=$($assembly.ToString(3))" >> $env:GITHUB_OUTPUT
           "version=$version" >> $env:GITHUB_OUTPUT
           $shortcutFolders = [Environment]::GetFolderPath('DesktopDirectory'), [Environment]::GetFolderPath('Programs')
           $shell = New-Object -ComObject Shell.Application
@@ -275,13 +278,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ needs.desktop.outputs.version }}
+          UPDATE_VERSION: ${{ needs.desktop.outputs.update_version }}
           RELEASE_NOTES: ${{ inputs.release_notes }}
         run: |
           printf '%s\n' "${RELEASE_NOTES:-تحديث محاسبي لويندوز.}" > "$RUNNER_TEMP/release-notes.txt"
-          # Installed 0.x clients discover three-component tags.
-          tag_version="$RELEASE_VERSION"
-          if [[ "$tag_version" =~ ^[0-9]+\.[0-9]+$ ]]; then tag_version="$tag_version.0"; fi
-          gh release create "windows-v$tag_version" installer/AnbarPayroll-Setup.exe \
+          # The public 1.0 series uses increasing assembly versions for discovery by 8.23.
+          gh release create "windows-v$UPDATE_VERSION" installer/AnbarPayroll-Setup.exe \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
             --title "محاسبي لويندوز $RELEASE_VERSION" \
             --notes-file "$RUNNER_TEMP/release-notes.txt"

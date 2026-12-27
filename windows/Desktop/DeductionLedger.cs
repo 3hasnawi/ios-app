@@ -310,12 +310,17 @@ public partial class MainWindow
         finally{if(anchor.IsLoaded && version==generation)canPreviewLedger=true;}
     }
 
+    sealed record DeductionAmountChoice(decimal? Amount)
+    {
+        public override string ToString()=>Amount is decimal value?Arabic.Money(value):"كل المبالغ";
+    }
+
     internal void OpenEmployee(Deduction row,Window? owner=null,IReadOnlyList<Deduction>? loaded=null)
     {
         var records=loaded??store.Find(new(Person:row.Name)).ToList();
         var entities=Choices(records.Select(r=>r.Agency).Distinct());
         entities.SelectedItem=row.Agency;
-        var refs=Choices([]);var start=Choices([]);var end=Choices([]);
+        var refs=Choices([]);var amounts=Choices([]);var start=Choices([]);var end=Choices([]);
         var dialog=new ActionWindow{Owner=owner??this,Title="كشف استقطاع منتسب",FlowDirection=FlowDirection.RightToLeft,Width=410,Height=410,
             ResizeMode=ResizeMode.NoResize,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var balance=Text("",21,true);
@@ -323,8 +328,10 @@ public partial class MainWindow
         var coverage=Text("",13);
         var verified=months.Where(m=>m.Verified).Select(m=>m.Key).ToHashSet();
         var sumLabel=Text("",12);
+        decimal? Amount()=>(amounts.SelectedItem as DeductionAmountChoice)?.Amount;
+        IEnumerable<Deduction> Matches(decimal? amount)=>Statement.EmployeeRows(records,row.Name,entities.SelectedItem as string??"",Reference(),amount);
         void UpdateBalance(){
-            var lines=Statement.EmployeeRows(records,row.Name,entities.SelectedItem as string??"",Reference())
+            var lines=Matches(Amount())
                 .Where(r=>start.SelectedItem is MonthInfo a && end.SelectedItem is MonthInfo b && a.Key<=r.Period && r.Period<=b.Key).ToArray();
             var checkedRows=lines.Where(r=>verified.Contains(r.Period)).ToArray();
             sumLabel.Text=checkedRows.Length==lines.Length?"مجموع الاستقطاعات للفترة":"مجموع القيود المتحققة";
@@ -333,7 +340,7 @@ public partial class MainWindow
         }
         void Preview(){
             if(start.SelectedItem is not MonthInfo first || end.SelectedItem is not MonthInfo last)return;
-            var report=store.PersonStatement(row.Name,(string)entities.SelectedItem,Reference(),first.Key,last.Key,ReportHeader());
+            var report=store.PersonStatement(row.Name,(string)entities.SelectedItem,Reference(),first.Key,last.Key,ReportHeader(),Amount());
             new ReportWindow(report){Owner=dialog}.ShowDialog();
         }
         PrintPreviewShortcut.Enable(dialog,"معاينة كشف استقطاعات المنتسب",()=>Guard(Preview),
@@ -341,28 +348,43 @@ public partial class MainWindow
         AutomationProperties.SetAcceleratorKey(dialog,"Ctrl+P, Enter");
         dialog.PreviewKeyDown+=(_,e)=>{
             if(e.Key!=Key.Enter || Keyboard.Modifiers!=ModifierKeys.None || !dialog.IsActive)return;
-            if(entities.IsDropDownOpen || refs.IsDropDownOpen || start.IsDropDownOpen || end.IsDropDownOpen)return;
+            if(entities.IsDropDownOpen || refs.IsDropDownOpen || amounts.IsDropDownOpen || start.IsDropDownOpen || end.IsDropDownOpen)return;
             e.Handled=PrintPreviewShortcut.TryOpen(dialog,e.IsRepeat);
         };
         string Reference()=>refs.SelectedIndex>0?(string)refs.SelectedItem:"";
         void SetPeriods(){
-            var keys=Statement.EmployeeRows(records,row.Name,entities.SelectedItem as string??"",Reference())
+            var keys=Matches(Amount())
                 .Select(r=>r.Period).Where(k=>k>0).ToHashSet();
             var periods=months.Where(m=>keys.Contains(m.Key)).DistinctBy(m=>m.Key).OrderBy(m=>m.Key).ToList();
             start.ItemsSource=end.ItemsSource=periods;
             start.SelectedIndex=periods.Count>0?0:-1;end.SelectedIndex=periods.Count-1;
             UpdateBalance();
         }
+        void SetAmounts(){
+            var choices=Matches(null).Where(r=>r.Amount.HasValue).Select(r=>r.Amount!.Value)
+                .Distinct().Order().Select(value=>new DeductionAmountChoice(value)).ToList();
+            choices.Insert(0,new(null));
+            amounts.SelectionChanged-=AmountChanged;
+            amounts.ItemsSource=choices;
+            amounts.SelectedIndex=0;
+            amounts.IsEnabled=choices.Count>1;
+            amounts.SelectionChanged+=AmountChanged;
+            SetPeriods();
+        }
+        void AmountChanged(object sender,SelectionChangedEventArgs e)=>SetPeriods();
+        void ReferenceChanged(object sender,SelectionChangedEventArgs e)=>SetAmounts();
         void SetRefs(string initial){
             var options=records.Where(r=>r.Agency==(string?)entities.SelectedItem && r.Reference.Length>0)
                 .Select(r=>r.Reference).DistinctBy(Arabic.CaseKey).Order().ToList();
+            refs.SelectionChanged-=ReferenceChanged;
             refs.ItemsSource=new[]{"كل الإضبارات"}.Concat(options).ToList();
             refs.SelectedIndex=options.FindIndex(r=>Arabic.CaseKey(r)==Arabic.CaseKey(initial))+1;
-            refs.IsEnabled=options.Count>0;SetPeriods();
+            refs.IsEnabled=options.Count>0;
+            refs.SelectionChanged+=ReferenceChanged;
+            SetAmounts();
         }
         SetRefs(row.Reference);
         entities.SelectionChanged+=(_,_)=>SetRefs("");
-        refs.SelectionChanged+=(_,_)=>SetPeriods();
         start.SelectionChanged+=(_,_)=>{if(start.SelectedItem is MonthInfo a && end.SelectedItem is MonthInfo b && a.Key>b.Key)end.SelectedItem=a;UpdateBalance();};
         end.SelectionChanged+=(_,_)=>{if(start.SelectedItem is MonthInfo a && end.SelectedItem is MonthInfo b && b.Key<a.Key)start.SelectedItem=b;UpdateBalance();};
         var name=Text(row.Name,17);
@@ -394,7 +416,8 @@ public partial class MainWindow
         Grid.SetColumn(until,2);range.Children.Add(until);
         var agencyField=Field("جهة الاستقطاع",entities);
         var referenceField=Field("رقم وتاريخ الإضبارة",refs);
-        agencyField.Margin=referenceField.Margin=new Thickness(0,0,0,8);
+        var amountField=Field("مبلغ الاستقطاع",amounts);
+        agencyField.Margin=referenceField.Margin=amountField.Margin=new Thickness(0,0,0,4);
 
         var footer=new DockPanel();
         var shortcut=Text("معاينة الكشف  Enter أو Ctrl+P",12);
@@ -406,7 +429,7 @@ public partial class MainWindow
         footerBand.SetResourceReference(Border.BorderBrushProperty,"DeskLine");
         var body=new DockPanel{Margin=new Thickness(15,10,15,10)};
         DockPanel.SetDock(footerBand,Dock.Bottom);
-        body.Children.Add(footerBand);body.Children.Add(Column(banner,agencyField,referenceField,range));
+        body.Children.Add(footerBand);body.Children.Add(Column(banner,agencyField,referenceField,amountField,range));
         dialog.Content=new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
         dialog.ShowDialog();

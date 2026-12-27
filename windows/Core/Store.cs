@@ -260,7 +260,7 @@ public sealed partial class Store(string root)
         return curr.Keys.Except(prev.Keys).Select(e=>new Review("جهات جديدة",curr[e],month.Name))
             .Concat(prev.Keys.Except(curr.Keys).Select(e=>new Review("جهات غائبة عن الشهر",prev[e],previous.Name))).ToList();
     }
-    public Statement PersonStatement(string person,string agency,string reference,int start,int end,string header)
+    public Statement PersonStatement(string person,string agency,string reference,int start,int end,string header,decimal? amount=null)
     {
         using var db=Open();using var cmd=db.CreateCommand();
         cmd.CommandText="SELECT count(*),max(rank) FROM payidentity WHERE personkey=$p AND period BETWEEN $a AND $b GROUP BY period ORDER BY period DESC";
@@ -270,7 +270,7 @@ public sealed partial class Store(string root)
             if(rows.GetInt32(0)>1)throw new InvalidDataException("يوجد أكثر من سجل راتب بالاسم نفسه في شهر واحد. راجع الهوية قبل إصدار الكشف.");
             rank??=rows.GetString(1);
         }
-        var statement=Statement.Employee(Find(new(Person:person)),Months(),person,agency,reference,start,end,header);
+        var statement=Statement.Employee(Find(new(Person:person)),Months(),person,agency,reference,start,end,header,amount);
         return string.IsNullOrEmpty(rank)?statement:statement with {Rank=rank};
     }
     public void UpgradeIndex()

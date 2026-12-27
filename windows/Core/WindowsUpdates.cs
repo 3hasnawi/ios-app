@@ -7,8 +7,13 @@ namespace AnbarPayroll;
 public sealed record WindowsRelease(Version Version,string Notes,long Bytes,string Sha256)
 {
     public const string FileName="AnbarPayroll-Setup.exe";
-    public static string DisplayVersion(Version version) =>
-        version.Major >= 1 && version.Build <= 0 ? version.ToString(2) : version.ToString();
+    public static string DisplayVersion(Version version)
+    {
+        // Keep old tags and installer URLs intact. The new public series starts at windows-v9.0.0.
+        if(version.Major>=9)
+            return $"{version.Major-8}.{version.Minor}" + (version.Build>0 ? $".{version.Build}" : "");
+        return version.Major >= 1 && version.Build <= 0 ? version.ToString(2) : version.ToString();
+    }
 
     public Uri Installer=>new($"https://github.com/3hasnawi/ios-app/releases/download/windows-v{Version}/{FileName}");
 }
