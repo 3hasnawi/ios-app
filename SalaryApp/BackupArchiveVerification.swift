@@ -44,7 +44,7 @@ nonisolated enum BackupArchiveVerification {
                                      compressionMethod: .deflate, bufferSize: 256 * 1024) { position, count in
                     try pace.checkpoint()
                     if count == 0 { return Data() }
-                    guard let chunk = try input.read(upToCount: count), chunk.count == count else {
+                    guard let chunk = try BackupLineReader.chunk(from: input, count: count), chunk.count == count else {
                         throw BackupError.notBackup
                     }
                     progress(0.62 * (written + Double(position) + Double(count)) / total)
@@ -67,7 +67,7 @@ nonisolated enum BackupArchiveVerification {
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
         var hash = SHA256()
-        while let chunk = try file.read(upToCount: 256 * 1024), !chunk.isEmpty {
+        while let chunk = try BackupLineReader.chunk(from: file, count: 256 * 1024), !chunk.isEmpty {
             try Task.checkCancellation()
             hash.update(data: chunk)
         }

@@ -239,22 +239,32 @@ actor BackupActor {
                 try handle.write(contentsOf: buffer)
                 buffer.removeAll(keepingCapacity: buffer.count <= 2_097_152)
             }
-            // One batched cursor avoids rescanning every previous page with increasing fetchOffset.
-            let context = ModelContext(modelContainer)
-            context.autosaveEnabled = false
-            try context.enumerate(FetchDescriptor<T>(), batchSize: 256) { item in
-                if written.isMultiple(of: 128) { try pace.checkpoint() }
+            // SwiftData enumerate can materialize every blob before the first callback.
+            // Fetch only IDs up front and reject skipped, repeated or unexpected records.
+            var ids = Set(try modelContext.fetchIdentifiers(FetchDescriptor<T>()))
+            guard ids.count == count else { throw BackupError.sourceChanged }
+            while written < count {
+                try pace.checkpoint()
                 try autoreleasepool {
-                    buffer.append(try encoder.encode(convert(item)))
-                    buffer.append(0x0A)
-                    if buffer.count >= 524_288 { try flush() }
+                    var request = FetchDescriptor<T>()
+                    request.fetchOffset = written
+                    request.fetchLimit = min(1024, count - written)
+                    let context = ModelContext(modelContainer)
+                    context.autosaveEnabled = false
+                    let page = try context.fetch(request)
+                    guard page.count == request.fetchLimit else { throw BackupError.sourceChanged }
+                    for item in page {
+                        guard ids.remove(item.persistentModelID) != nil else { throw BackupError.sourceChanged }
+                        if written.isMultiple(of: 128) { try pace.checkpoint() }
+                        buffer.append(try encoder.encode(convert(item)))
+                        buffer.append(0x0A)
+                        if buffer.count >= 524_288 { try flush() }
+                        written += 1
+                    }
                 }
-                written += 1
-                if written.isMultiple(of: 256) {
-                    progress?(from + (to - from) * Double(written) / Double(max(1, count)))
-                }
+                progress?(from + (to - from) * Double(written) / Double(count))
             }
-            guard written == count else { throw BackupError.sourceChanged }
+            guard ids.isEmpty, try modelContext.fetchCount(FetchDescriptor<T>()) == count else { throw BackupError.sourceChanged }
             try flush()
             try handle.close()
             expectedDigests[file] = Data(hash.finalize())

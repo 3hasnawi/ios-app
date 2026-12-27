@@ -2,6 +2,15 @@ import Foundation
 
 /// يقرأ JSONL على دفعات دون تحميل الملف كله. الأسطر الفارغة تُتجاهل مثل القارئ السابق.
 enum BackupLineReader {
+    // Long-running export tasks may have no autorelease drain until the entire archive is verified.
+    nonisolated static func chunk(from file: FileHandle, count: Int) throws -> Data? {
+        #if canImport(ObjectiveC)
+        return try autoreleasepool { try file.read(upToCount: count) }
+        #else
+        return try file.read(upToCount: count)
+        #endif
+    }
+
     static func read(_ url: URL, chunkSize: Int = 65_536, includeNewlines: Bool = false, maxLineBytes: Int? = nil,
                      onChunk: (Data) -> Void = { _ in },
                      onLine: (Data) throws -> Void) throws {
@@ -9,7 +18,7 @@ enum BackupLineReader {
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
         var pending = Data()
-        while let chunk = try file.read(upToCount: chunkSize), !chunk.isEmpty {
+        while let chunk = try Self.chunk(from: file, count: chunkSize), !chunk.isEmpty {
             try Task.checkCancellation()
             onChunk(chunk)
             try chunk.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in

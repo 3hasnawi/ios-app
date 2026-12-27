@@ -64,6 +64,14 @@ if CommandLine.arguments.contains("--large") {
         count += 1
     }
     precondition(count == totalRows)
+    #if os(macOS)
+    var usage = rusage()
+    precondition(getrusage(RUSAGE_SELF, &usage) == 0)
+    let memory = "Peak RSS: \(usage.ru_maxrss / 1_048_576) MiB"
+    // Retaining FileHandle chunks for the lifetime of the read previously grew with the file.
+    precondition(usage.ru_maxrss < 256 * 1_048_576, memory)
+    #else
     let memory = (try? String(contentsOfFile: "/proc/self/status", encoding: .utf8))?.split(separator: "\n").first { $0.hasPrefix("VmHWM:") } ?? "memory unavailable"
+    #endif
     print("Large fictional JSONL passed: \(count) rows, \(totalRows * line.count) bytes, \(started.duration(to: .now)), \(memory)")
 }
