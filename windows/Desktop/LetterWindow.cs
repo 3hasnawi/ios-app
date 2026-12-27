@@ -44,6 +44,7 @@ internal sealed class LetterWindow:ActionWindow
     int x,y;
     string? kashida;
     internal bool DocumentVisible {get;private set;}
+    public bool UseBankCommittee {get;private set;}
     public A.LetterTemplate? Result {get;private set;}
 
     public LetterWindow(A.LetterTemplate template,string kind,A.BackupSnapshot snapshot,bool accountEnabled,Action<A.LetterTemplate> validate,Func<A.LetterTemplate,byte[]> preview,string month="",A.GroupLetterSettings? committee=null){
@@ -207,6 +208,7 @@ internal sealed class LetterWindow:ActionWindow
             if(new[]{committee.First,committee.Second,committee.Third}.Any(v=>!string.IsNullOrWhiteSpace(v))){
                 var restore=new Button{Content="استرجاع التواقيع الافتراضية",HorizontalAlignment=HorizontalAlignment.Left};
                 restore.Click+=(_,_)=>{
+                    UseBankCommittee=true;
                     fields["first"].Text=committee.First;
                     fields["second"].Text=committee.Second;
                     fields["third"].Text=committee.Third;

@@ -24,10 +24,68 @@ internal static class BackupSafetyChecks
             throw new Exception(label);
         }
         try{
+            const string november="تشرين الثاني 2026";
+            var legacy=Load("legacy-fraction","fractional-bank");
+            var legacySnapshot=legacy.Snapshot(november);
+            var originalAmounts=A.BankStatementCalculator.Manual(legacySnapshot,november);
+            var originalRevision=legacy.Active;
+            var protectedExport=PathIn("previous.zip");
+            File.Copy(Fixture("valid"),protectedExport);
+            try{legacy.ExportBackup(protectedExport);throw new Exception("exported a fractional bank entry");}
+            catch(InvalidDataException ex) when(ex.Message.Contains(november)){}
+            check(originalAmounts.AccumulatedLeave==12.5m && legacy.Active==originalRevision &&
+                File.ReadAllBytes(protectedExport).SequenceEqual(File.ReadAllBytes(Fixture("valid"))),
+                "legacy fractional amount remains readable and cannot replace a good backup");
+            Reject(()=>legacy.OpenWiFiExport(out _).Dispose(),"incompatible legacy month blocked on Wi-Fi");
+            var expired=legacySnapshot with{Months=[]};
+            var pending=A.BankStatementCalculator.FindCorrection(expired.SettingsPlists[A.BankStatementCalculator.ManualSettingsKey]);
+            check(pending?.Month==november && pending.Amounts.AccumulatedLeave==12.5m &&
+                A.BankStatementCalculator.UpdatedManualJson(expired,november,new(13,0,0)).Length>0,
+                "legacy invalid month remains correctable after payroll retention");
+            Reject(()=>A.BankStatementCalculator.UpdatedManualJson(expired,"شهر غير موجود",new(13,0,0)),
+                "cannot add manual amounts to an absent month");
+            var payer=A.TransferPreparation.Payer(legacySnapshot);
+            legacy.SaveBankStatementSettings(legacySnapshot,november,originalAmounts with{AccumulatedLeave=13},payer.Name,payer.Iban);
+            legacy.ExportBackup(protectedExport);
+            var corrected=new Store(PathIn("corrected"));
+            corrected.Import(protectedExport);
+            check(A.BankStatementCalculator.Manual(corrected.Snapshot(november),november).AccumulatedLeave==13,
+                "explicitly corrected amount survives transfer");
+
+            var split=Load("split","split-approval");
+            var before=split.Active;
+            var frozen=MonthlyApproval.Read(split.Snapshot(november)).Single();
+            bool Original(MonthlyApproval a)=>a.Id==frozen.Id && a.CancelledAt==null &&
+                a.Files.Single(x=>x.Ext=="pdf").Data.SequenceEqual(File.ReadAllBytes(Path.Combine(fixtures,"original-book.pdf"))) &&
+                a.Files.Single(x=>x.Ext=="csv").Data.SequenceEqual("test,100\r\n"u8.ToArray());
+            check(Original(frozen) && split.Active==before && File.ReadAllBytes(split.Archive).SequenceEqual(File.ReadAllBytes(Fixture("split-approval"))),
+                "v17 segmented approval reads original PDF and CSV without rewriting the archive");
+            const string october="تشرين الأول 2026";
+            var another=frozen with{Id=Guid.NewGuid(),Period=202610,Month=october};
+            split.ChangeApproval(split.Snapshot(),another,false);
+            var reopened=new Store(split.Root);
+            reopened.ChangeApproval(reopened.Snapshot(),another,true);
+            var returned=new Store(PathIn("split-return"));
+            split.ExportBackup(protectedExport);
+            returned.Import(protectedExport);
+            var both=MonthlyApproval.Read(returned.Snapshot());
+            check(both.Count==2 && Original(both.Single(x=>x.Month==november)) &&
+                both.Single(x=>x.Month==october).CancelledAt!=null && returned.Summary(new(Year:2026,Month:11)).Total==580000,
+                "approval and cancellation keep unrelated original files and totals after reopen");
+
             var source=Load("source");
             var destination=PathIn("backup.zip");
             source.ExportBackup(destination);
             var bytes=File.ReadAllBytes(destination);
+            using(var upload=File.OpenRead(destination)){
+                var digest=source.VerifyUpload(upload,source.WorkspaceStamp);
+                check(digest==Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)),
+                    "resume identity is the verified export hash rather than the Windows workspace stamp");
+                try{using var writer=File.OpenWrite(destination);throw new Exception("export changed during upload");}
+                catch(IOException){check(true,"upload read lease prevents modification");}
+            }
+            using(var wrong=File.OpenRead(Fixture("damaged")))
+                Reject(()=>source.VerifyUpload(wrong,source.WorkspaceStamp),"cannot resume from a different or damaged export");
             try{source.ExportBackup(destination,new Interrupted());throw new Exception("ignored interruption");}
             catch(IOException e) when(e.Message=="interrupted copy"){}
             var revision=source.Active;

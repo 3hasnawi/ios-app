@@ -12,6 +12,7 @@ internal static class Program
 
     [STAThread]
     static void Main(string[] args){
+        if(args is ["--audit-groups",var auditData,var auditShots]){ GlassChecks.Run(auditData,auditShots,auditGroups:true);return; }
         if(args is ["--bank-settings",var bankData,var bankShots]){ GlassChecks.Run(bankData,bankShots,bankSettings:true);return; }
         if(args is ["--treasury-preview",var payroll]){ FlyoutGallery.Run(payroll,renderDirectly:true,treasuryOnly:true);return; }
         if(args is ["--search-focus",var focusInput,var focusOutput]){ GlassChecks.Run(focusInput,focusOutput,focus:true);return; }

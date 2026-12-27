@@ -102,16 +102,22 @@ public partial class MainWindow
             if(!current())return;
             var payer=A.TransferPreparation.Payer(source);
             var committee=A.GroupLetterSettingsReader.BankCommittee(source);
-            var edit=EditBankSettings(month,payer.Name,payer.Iban,committee,summary);
+            var pending=A.BankStatementCalculator.FindCorrection(source.SettingsPlists.GetValueOrDefault(A.BankStatementCalculator.ManualSettingsKey));
+            if(pending!=null && pending.Month!=month &&
+                !ConfirmForm("مبالغ تحتاج تصحيحاً","مراجعة الشهر",Text($"قبل تصدير النسخة راجع المبالغ المضافة لشهر {pending.Month}."),Text(pending.Reason)))
+                pending=null;
+            var targetMonth=pending?.Month??month;
+            var original=pending?.Amounts??summary?.Manual;
+            var edit=EditBankSettings(targetMonth,payer.Name,payer.Iban,committee,original,pending?.Items??summary?.Additions??[],pending?.Reason);
             if(edit==null || !current())return;
             var (payerName,accountNumber,names,edited,items)=edit;
-            bool sameAmounts=edited==summary?.Manual && items==null;
+            bool sameAmounts=edited==original && items==null;
             bool sameAccount=payerName.Trim()==payer.Name.Trim() &&
                 A.TransferPreparation.NormalizeAccount(accountNumber)==A.TransferPreparation.NormalizeAccount(payer.Iban);
             if(sameAccount && sameAmounts && names==(committee??new("","","")))return;
             A.BackupSnapshot? refreshed=null;
             _=Working(()=>{
-                store.SaveBankStatementSettings(source,month,edited,payerName,accountNumber,names,items);
+                store.SaveBankStatementSettings(source,targetMonth,edited,payerName,accountNumber,names,items);
                 if(sameAccount && sameAmounts)refreshed=store.Snapshot() with{Employees=source.Employees,Deductions=source.Deductions};
             },
                 "حُفظت إعدادات كشف حساب البنك.",()=>{

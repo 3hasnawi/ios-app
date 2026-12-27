@@ -36,6 +36,48 @@ static class AccountingTests
         Console.WriteLine($"Indexed person lookup: {elapsed.Elapsed.TotalMilliseconds:F1} ms");
         Console.WriteLine($"Fictional stress archive {size:N0} bytes; {clock.Elapsed.TotalSeconds:F1} seconds");
     }
+    public static void PortableStress(){
+        var dir=Directory.CreateTempSubdirectory("portable-stress-");
+        try{
+            string FileIn(string name)=>Path.Combine(dir.FullName,name);
+            var seed=new Store(FileIn("seed"));
+            const string month="تشرين الثاني 2026";
+            const int count=60_000;
+            var raw=JsonSerializer.SerializeToUtf8Bytes(new{headers=Enumerable.Range(0,72).Select(i=>"بند "+i),values=Enumerable.Repeat("0",72)});
+            seed.ApplyExcel(new(month,
+                Enumerable.Range(1,count).Select(i=>new A.Employee(month,"موظف "+i,"موظف","اختبار",i,null,null,raw)).ToList(),
+                Enumerable.Range(1,count).Select(i=>new A.Deduction(month,"موظف "+i,"تجربة",i,"","موظف")).ToList(),[]),null);
+            seed.ImportStaff(Enumerable.Range(1,15000).Select(i=>new A.StaffMember("موظف "+i,"",""+i,"","موظف","","اختبار","{}"u8.ToArray())).ToArray(),"test",seed.Active);
+            void Measure(string phase,Action action){
+                var timer=Stopwatch.StartNew();
+                long start=Environment.WorkingSet,peak=start;
+                using var done=new ManualResetEventSlim();
+                var monitor=Task.Run(()=>{while(!done.Wait(40))peak=Math.Max(peak,Environment.WorkingSet);});
+                try{action();}finally{done.Set();monitor.Wait();}
+                Console.WriteLine($"{phase}: start={start>>20} peak={Math.Max(peak,Environment.WorkingSet)>>20} end={Environment.WorkingSet>>20} MiB, {timer.Elapsed.TotalSeconds:F1}s");
+            }
+            var path=seed.Archive;
+            for(int i=1;i<=2;i++){
+                var store=new Store(FileIn("copy"+i));
+                Measure("import "+i,()=>store.Import(path));
+                var summary=store.Snapshot();
+                if(summary.StaffCount!=15000 || summary.Months.Single().EmployeeCount!=count ||
+                    summary.Months.Single().DeductionCount!=count || store.Summary(new(Year:2026)).Total!=count*(count+1m)/2 ||
+                    store.EmployeeDetails("موظف 10").Deductions.Count!=1)throw new Exception("stress import mismatch");
+                var destination=FileIn($"export-{i}.zip");
+                Measure("prepare "+i,()=>{
+                    var stamp=store.ExportBackup(destination);
+                    using var file=File.OpenRead(destination);
+                    var sha=store.VerifyUpload(file,stamp);
+                    using var original=File.OpenRead(path);
+                    if(sha!=Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(original)))
+                        throw new Exception("different export");
+                });
+                path=destination;
+            }
+            Console.WriteLine("PASS two imports, two verified exports, 60000 payroll and deductions, 15000 staff, totals, lookup and hashes");
+        }finally{dir.Delete(true);}
+    }
     public static void BankSave(Store store){
         var day=new DateOnly(2026,10,1);
         var period=new A.BankPeriod(Guid.NewGuid(),"تشرين الأول 2026",day,day.AddDays(30),0,"أ","ب",null,null,[]);
@@ -88,6 +130,20 @@ static class AccountingTests
         var reopened=new Store(Path.Combine(dir,"trust-cash-portable"));reopened.Import(store.Archive);
         var recovered=A.SalaryTrust.ReadFromBackup(reopened.Snapshot()).Entries.Single(e=>e.Month==11);
         check(recovered.Id==cash.Id && recovered.Payments.Single()==payment && A.SalaryTrust.Remaining(recovered)==700,"partial payment survives Excel and backup round trip");
+        var unpaid=recovered with{Id=Guid.NewGuid().ToString(),Name="اسم ثانٍ غير مصروف",Payments=[],Amount=2000};
+        A.SalaryTrustEntry[] trustItems=[recovered,unpaid];
+        var report=A.SalaryTrustReports.Sheet(new(2,trustItems,true),trustItems,"اختبار","الكل","الكل","");
+        using(var workbook=new XLWorkbook(new MemoryStream(A.SalaryTrustReports.Excel(report,trustItems,true)))){
+            var sheet=workbook.Worksheet(1);
+            check(sheet.Cell("F4").GetDouble()==1000 && sheet.Cell("G4").GetDouble()==300 &&
+                sheet.Cell("H4").GetDouble()==700 && sheet.Cell("H5").GetDouble()==2000 &&
+                sheet.Cell("H6").GetDouble()==2700 && sheet.Cell("H6").Style.NumberFormat.Format=="#,##0",
+                "partial and unpaid trust balances and numeric formats in Excel");
+            check(sheet.Cell("A2").Style.Fill.BackgroundColor==XLColor.FromHtml("#193C32") &&
+                sheet.Cell("A3").Style.Fill.BackgroundColor==XLColor.FromHtml("#E4EEE9") &&
+                sheet.Cell("H4").Style.Border.LeftBorderColor==XLColor.FromHtml("#4A6259"),
+                "trust workbook uses current title, header and border colors");
+        }
         var rest=payment with {Id=Guid.NewGuid().ToString(),Amount=700};
         reopened.EditTrust(reopened.Snapshot(),recovered with {Payments=[payment,rest]});
         check(A.SalaryTrust.Remaining(A.SalaryTrust.ReadFromBackup(reopened.Snapshot()).Entries.Single(e=>e.Month==11))==0,"second payment settles the balance");
@@ -502,7 +558,7 @@ static class AccountingTests
         check(combined.Before==150 && combined.Current==120 && combined.Deferred==30 && combined.Recipients.Count==1 &&
             individual.Before==30 && individual.Current==25 && individual.Deferred==5 && mixedLetters.Count==3,
             "grouped bank letter includes unaffected recipients while individual Anbar letters stay separate");
-        check(batch.Guarantee==21446760m+50&&batch.Held==batch.Guarantee+300,"nearest ten, guarantee plus two deferred agencies");
+        check(batch.Guarantee==21446761m+50&&batch.Held==batch.Guarantee+300,"ceiling of total nominal share, guarantee plus two deferred agencies");
         check(batch.Plan(false).Entries.Sum(x=>x.Amount)==200&&batch.Plan(true).Entries.Sum(x=>x.Amount)==300,"rank عقد remains current, عقود deferred");
         s.UpdateBatch(snap,month,batch);snap=s.Snapshot(month);
         var saved=Store.ActiveBatch(snap,month)!;check(saved.Id==batch.Id&&saved.Held==batch.Held,"frozen split survives plist + LZFSE + archive replacement");
@@ -741,6 +797,16 @@ static class AccountingTests
             A.BankStatementCalculator.Manual(copy,month)==aggregate && A.BankStatementCalculator.Manual(copy,previousMonth)==previous &&
             A.GroupLetterSettingsReader.BankCommittee(copy)==committee,"restore custom rows, aggregate, signatures and prior month");
         var rev=store.Active;
+        foreach(var bad in new[]{new A.BankManualAmounts(12.5m,0,0),new(0,1.1m,0),new(0,0,0.5m),new(A.SalaryTrust.Maximum,1,0)}){
+            try{store.SaveBankStatementSettings(next,month,bad,"تعديل",iban);throw new Exception("accepted incompatible manual amount");}
+            catch(InvalidDataException){check(store.Active==rev,"invalid manual bank values leave the full revision unchanged");}
+        }
+        separate.SaveBankStatementSettings(copy,month,aggregate with{EmployeeRewards=25},"دائرة اختبار",iban);
+        var edited=separate.Snapshot(month);
+        check(A.BankStatementCalculator.Calculate(edited,month).Additions.SequenceEqual(items) &&
+            A.BankStatementCalculator.Manual(edited,month)==(aggregate with{EmployeeRewards=25}) &&
+            A.BankStatementCalculator.Manual(edited,previousMonth)==previous &&
+            A.GroupLetterSettingsReader.BankCommittee(edited)==committee,"editing one reward preserves item identities, previous month and committee");
         foreach(var invalid in new[]{first with{Amount=0},first with{Amount=-1},first with{Title="  "},first with{Amount=1.5m},first with{Category="bad\nvalue"}}){
             try{store.SaveBankStatementSettings(next,month,aggregate,"تعديل",iban,items:[invalid]);throw new Exception("accepted invalid addition");}
             catch(InvalidDataException){}
@@ -754,6 +820,11 @@ static class AccountingTests
         store.SaveBankStatementSettings(next,month,aggregate,"دائرة اختبار",iban,items:[old,renamed,second]);
         var reread=store.Snapshot(month);
         check(A.BankStatementCalculator.Calculate(reread,month).Additions[1]==renamed,"title-only edit with identical total persists");
+        var posted=suggestions.Single(x=>x.Id==month+"|"+first.SourceKey);
+        var movement=new A.BankMovement(Guid.NewGuid(),period.Start,posted.Title,posted.Amount,A.MovementDirection.Debit,posted.Id,posted.Lines);
+        var remaining=BankSuggestions.For(reread,period with{Movements=[movement]});
+        check(!remaining.Any(x=>x.Id==posted.Id || x.Title==renamed.Label) &&
+            remaining.Count(x=>x.Id==month+"|"+second.SourceKey)==1,"renaming a posted bank item cannot suggest it again or hide its peer");
         store.SaveBankStatementSettings(reread,month,changed with{SingleList=0},"دائرة اختبار",iban,items:[]);
         var cleared=store.Snapshot(month);
         var afterRemove=A.BankStatementCalculator.Calculate(cleared,month);

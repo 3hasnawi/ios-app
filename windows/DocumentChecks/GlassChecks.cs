@@ -14,7 +14,7 @@ internal static class GlassChecks
 {
     sealed class TestApp : App { protected override void OnStartup(StartupEventArgs e) {} }
 
-    public static void Run(string fixture,string output,bool refunds=false,bool rows=false,bool focus=false,bool bankSettings=false)
+    public static void Run(string fixture,string output,bool refunds=false,bool rows=false,bool focus=false,bool bankSettings=false,bool auditGroups=false)
     {
         var app=new TestApp { ShutdownMode=ShutdownMode.OnExplicitShutdown };
 #pragma warning disable WPF0001
@@ -33,6 +33,14 @@ internal static class GlassChecks
             {"الاسم الكامل","منتسب افتراضي "+names[i]},{"الرقم الاحصائي",(700001+i).ToString()},
             {i==2?"حالة الخدمة":"الحالة الوظيفية",state},{"القسم","قسم تجريبي"},{"الرتبة","موظف"}})).ToList(),
             "test.accdb",store.Active);
+        if(auditGroups){
+            var month=store.Snapshot().Months.Single(x=>x.EmployeeCount>0).Name;
+            A.Employee Employee(string name,string label,string number)=>new(month,name,"موظف","قسم",1000,null,
+                System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string,string>{{label,number}}),null);
+            store.ApplyExcel(new(month,[
+                Employee("علي مثال","الرقم الوظيفي","00123"),Employee("زيد مثال","الرقم الوظيفي","١٢٣"),
+                Employee("اسم ثالث","الرقم الموحد","123"),Employee("اسم رابع","الرقم الموحد","123")],[],[]),store.Active);
+        }
         var main=new MainWindow(store){WindowStartupLocation=WindowStartupLocation.Manual,WindowState=WindowState.Normal,
             ShowInTaskbar=false,ShowActivated=false,Left=-10000,Top=-10000,Width=1280,Height=800};
         var type=typeof(MainWindow);
@@ -77,6 +85,32 @@ internal static class GlassChecks
         {
             main.Show();
             if(!await ((TaskCompletionSource<bool>)Get("workspaceReady")!).Task.WaitAsync(TimeSpan.FromSeconds(25)))throw new InvalidOperationException();
+            if(auditGroups){
+                var revision=store.Active;
+                foreach(var theme in new[]{"light","dark"}){
+                    new Appearance(Theme:theme).Apply();
+                    Call("Activate","الرئيسية");
+                    await (Task)Get("homeLoad")!;
+                    type.GetField("auditFilter",flags)!.SetValue(main,"الرقم الوظيفي / الموحد");
+                    Call("Activate","تدقيق الرواتب");
+                    await (Task)Get("workPageLoad")!;
+                    await Task.Delay(250);
+                    main.UpdateLayout();
+                    var groups=Children<DataGrid>(main.CanvasArea).Single(x=>x.IsVisible &&
+                        System.Windows.Automation.AutomationProperties.GetName(x)=="الأرقام المشتركة");
+                    var search=Children<TextBox>(main.CanvasArea).First(x=>x.IsVisible && !x.IsReadOnly);
+                    search.Text="علي";
+                    await Task.Delay(250);
+                    var group=groups.Items.Cast<AuditStatements.SharedNumber>().Single();
+                    if(!group.Names.Contains("زيد مثال") || !group.Printed.Contains("00123"))throw new Exception("Missing peer or leading zeros");
+                    search.Text="١٢٣";
+                    await Task.Delay(250);
+                    if(groups.Items.Count!=2 || store.Active!=revision)throw new Exception("Merged types or changed data");
+                    Capture((FrameworkElement)main.Content,"audit-"+theme);
+                    Console.WriteLine("PASS "+theme+" payroll audit initial filter, name and number searches preserve groups");
+                }
+                main.Close();return;
+            }
             if(bankSettings){await BankSettingsChecks.Run(main,store,Capture);main.Close();return;}
             if(focus){await SearchFocusChecks.Run(main);main.Close();return;}
             if(rows){

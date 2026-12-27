@@ -120,6 +120,9 @@ public sealed partial class Store
             var manifest=ReadJson<System.Text.Json.Nodes.JsonObject>(archive,"manifest.json")!;
             migrateApprovals=(int)manifest["version"]!<BackupReader.ApprovalVersion && (int?)manifest["approvalCount"]>0;
             var settings=ReadSettings(archive);
+            if(SalaryDesktop.Core.BankStatementCalculator.FindCorrection(
+                settings.GetValueOrDefault(SalaryDesktop.Core.BankStatementCalculator.ManualSettingsKey)) is {} pending)
+                throw new InvalidDataException($"راجع المبالغ المضافة في إعدادات كشف البنك لشهر {pending.Month}. {pending.Reason}");
             migrateTrust=archive.GetEntry(BackupReader.TrustFile)==null && settings.ContainsKey(SalaryDesktop.Core.SalaryTrust.SettingsKey);
             containsPreferences=settings.Keys.Any(DeviceKeys.Contains);
         }
@@ -130,13 +133,24 @@ public sealed partial class Store
     }
 
     // لا تكفي بصمة الحفظ المحلي، إذ يُسمح محلياً بحذف آخر قيد وإبقاء دفتر فارغ.
-    void CheckPortable(FileStream file,string revision,CancellationToken token=default)
+    string CheckPortable(FileStream file,string revision,CancellationToken token=default)
     {
         var digest=VerifyArchive(file,revision,token);
-        if(digest==lastValidatedUpload)return;
+        if(digest==lastValidatedUpload)return digest;
         using var staged=StageWorkspace(file.Name,null,token);
         if(File.ReadAllText(Path.Combine(staged.Revision,"archive.sha256"))!=digest)
             throw new InvalidDataException("تغيّر ملف النسخة أثناء التحقق.");
+        return digest;
+    }
+
+    // Keep the verified export open with FileShare.Read until the helper finishes.
+    // WorkspaceStamp identifies a local revision, never the SHA of the ZIP itself.
+    public string VerifyUpload(FileStream export,string stamp)
+    {
+        var revision=Active;
+        if(revision==null || Stamp(revision)!=stamp)throw new IOException("تغيّرت البيانات أثناء تجهيز النسخة.");
+        CheckRestoredTransfers(Path.Combine(revision,BackupName),export.Name);
+        return CheckPortable(export,revision).ToLowerInvariant();
     }
 
     // يمنع مقبض القراءة تعديل الملف أو حذفه حتى يكتمل إرسال نفس النسخة المفحوصة.

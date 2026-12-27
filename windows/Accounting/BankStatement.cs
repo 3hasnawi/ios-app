@@ -11,6 +11,15 @@ namespace SalaryDesktop.Core;
 public sealed record BankManualAmounts(decimal AccumulatedLeave, decimal EmployeeRewards, decimal SingleList)
 {
     public decimal Total => AccumulatedLeave + EmployeeRewards + SingleList;
+    public void ValidateForSave()
+    {
+        Validate();
+        if (decimal.Truncate(AccumulatedLeave) != AccumulatedLeave ||
+            decimal.Truncate(EmployeeRewards) != EmployeeRewards || decimal.Truncate(SingleList) != SingleList)
+            throw new InvalidDataException("أدخل المبالغ اليدوية بالدينار دون كسور.");
+        if (Total > SalaryTrust.Maximum)
+            throw new InvalidDataException("مجموع المبالغ اليدوية أكبر من الحد المسموح.");
+    }
     internal void Validate()
     {
         const decimal limit = 9_007_199_254_740_991m;
@@ -44,7 +53,7 @@ public sealed record BankSummary(string Month, decimal Cash, decimal Card, decim
     public decimal? FoodPayrollTotal { get; init; }
     public TreasuryGuarantee Treasury { get; init; } = TreasuryGuarantee.Empty;
     public decimal Net => Cash + Card + Unclassified;
-    public decimal ContractNominalShare => decimal.Round(ContractNominal * 12m / 1000m, 0, MidpointRounding.AwayFromZero) * 10m;
+    public decimal ContractNominalShare => decimal.Ceiling(ContractNominal * 0.12m);
     public ContractOverride? ManualContractOverride { get; init; }
     public decimal CalculatedContractContribution => ContractNominalShare + ContractRetirement;
     public bool ContractOverrideStale => ManualContractOverride is { } manual && !manual.Matches(this);
@@ -121,9 +130,12 @@ public static class BankStatementCalculator
     }
     public const string ManualSettingsKey = "bankStatementManualAmounts";
 
-    private static byte[]? ManualJson(BackupSnapshot snapshot)
+    private static byte[]? ManualJson(BackupSnapshot snapshot) =>
+        ManualJson(snapshot.SettingsPlists.GetValueOrDefault(ManualSettingsKey));
+
+    private static byte[]? ManualJson(byte[]? plist)
     {
-        if (!snapshot.SettingsPlists.TryGetValue(ManualSettingsKey, out var plist)) return null;
+        if (plist == null) return null;
         if (AccountingPlist.Parse(plist) is not NSData bytes) throw new InvalidDataException("المبالغ اليدوية ليست بالصيغة المتوقعة.");
         return bytes.Bytes.Length == 0 ? null : bytes.Bytes;
     }
@@ -147,6 +159,25 @@ public static class BankStatementCalculator
     {
         var all = ReadObject<ManualData>(ManualJson(snapshot), "المبالغ اليدوية");
         if (!all.TryGetValue(month, out var entry)) return (new(0, 0, 0), []);
+        return ReadEntry(entry);
+    }
+
+    // Older Windows versions accepted fractional dinars. Keep the original readable
+    // for correction, but never send an incompatible month to another device.
+    public sealed record PendingCorrection(string Month, BankManualAmounts Amounts, BankAddition[] Items, string Reason);
+    public static PendingCorrection? FindCorrection(byte[]? plist)
+    {
+        foreach (var (month, entry) in ReadObject<ManualData>(ManualJson(plist), "المبالغ اليدوية"))
+        {
+            var (amounts, items) = ReadEntry(entry);
+            try { amounts.ValidateForSave(); }
+            catch (InvalidDataException ex) { return new(month, amounts, items, ex.Message); }
+        }
+        return null;
+    }
+
+    private static (BankManualAmounts Manual, BankAddition[] Items) ReadEntry(ManualData entry)
+    {
         if (entry == null) throw new InvalidDataException("تعذّرت قراءة المبالغ اليدوية للشهر.");
         var amounts = new BankManualAmounts(entry.AccumulatedLeave, entry.EmployeeRewards, entry.SingleList);
         amounts.Validate();
@@ -163,8 +194,11 @@ public static class BankStatementCalculator
     public static byte[] UpdatedManualJson(BackupSnapshot snapshot, string month, BankManualAmounts amounts,
         IReadOnlyList<BankAddition>? items = null)
     {
-        if (!snapshot.Months.Any(m => m.Name == month)) throw new InvalidDataException("الشهر غير موجود في النسخة.");
-        amounts.Validate();
+        // A manual entry may outlive its payroll month. Only permit correcting
+        // an existing incompatible entry, never creating one for an absent month.
+        if (!snapshot.Months.Any(m => m.Name == month) && FindCorrection(snapshot.SettingsPlists.GetValueOrDefault(ManualSettingsKey))?.Month != month)
+            throw new InvalidDataException("الشهر غير موجود في النسخة.");
+        amounts.ValidateForSave();
         var previous = ReadManual(snapshot, month);
         var raw = ManualJson(snapshot);
         var months = raw == null ? new JsonObject() : JsonNode.Parse(raw)!.AsObject();

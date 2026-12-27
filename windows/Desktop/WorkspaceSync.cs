@@ -37,6 +37,23 @@ public partial class MainWindow
     string SyncDir=>Path.Combine(store.Root,"OneDriveWorkspace");
     string AccountPath=>Path.Combine(SyncDir,"account");
 
+    internal static byte[] UploadSessionKey(string directory)
+    {
+        var path=Path.Combine(directory,"upload-key.dpapi");
+        if(!File.Exists(path)){
+            var key=RandomNumberGenerator.GetBytes(32);
+            var temp=path+"."+Guid.NewGuid().ToString("N");
+            try{
+                File.WriteAllBytes(temp,ProtectedData.Protect(key,null,DataProtectionScope.CurrentUser));
+                try{File.Move(temp,path);}
+                catch(IOException) when(File.Exists(path)){ /* A concurrent opener created the key. */ }
+            }finally{CryptographicOperations.ZeroMemory(key);File.Delete(temp);}
+        }
+        var saved=ProtectedData.Unprotect(File.ReadAllBytes(path),null,DataProtectionScope.CurrentUser);
+        if(saved.Length!=32)throw new InvalidDataException("تعذّرت قراءة مفتاح استئناف الرفع.");
+        return saved;
+    }
+
     IPublicClientApplication MicrosoftAccount()
     {
         if(account!=null)return account;
@@ -200,16 +217,21 @@ public partial class MainWindow
             if(((App)Application.Current).DeviceLock.SyncLocked)throw new IOException("افتح التطبيق ثم أعد المحاولة.");
             var args=new Dictionary<string,object>{{"action",action},{"dir",SyncDir},{"token",auth.AccessToken},{"stamp",stamp},{"recentBackups",true}};
             if(point!=null){args["head"]=historyHead!;args["revision"]=point.id;}
+            SyncResult reply;
             if(action=="backup-upload"){
                 SetSyncStatus("تجهيز النسخة الاحتياطية الكاملة…");
                 exported=Path.Combine(SyncDir,"export-"+Guid.NewGuid().ToString("N")+".zip");
                 stamp=await Task.Run(()=>store.ExportBackup(exported));
                 SetSyncStatus("التحقق من النسخة قبل الرفع…");
-                await Task.Run(()=>store.ValidateWorkspace(exported));
+                using var lease=File.OpenRead(exported);
+                args["sha"]=await Task.Run(()=>store.VerifyUpload(lease,stamp));
                 if(store.WorkspaceStamp!=stamp || ((App)Application.Current).DeviceLock.SyncLocked)throw new IOException("تغيّرت البيانات أثناء التجهيز. أعد الرفع.");
                 args["local"]=exported;args["stamp"]=stamp;
-            }
-            var reply=await CallWorkspace(args);
+                var key=UploadSessionKey(SyncDir);
+                args["uploadKey"]=key;
+                try{reply=await CallWorkspace(args);}
+                finally{CryptographicOperations.ZeroMemory(key);}
+            }else reply=await CallWorkspace(args);
             if(reply.status=="history"){
                 historyPoints.AddRange(reply.points??[]);historyHead=reply.head;
                 syncStatus=historyPoints.Count==0?"لا توجد نسخة محفوظة على OneDrive.":"اختر النسخة المراد استيرادها.";activity.Complete();return;

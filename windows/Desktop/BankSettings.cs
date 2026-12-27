@@ -13,7 +13,8 @@ public partial class MainWindow
         A.BankManualAmounts? Amounts,A.BankAddition[]? Items);
 
     BankSettingsEdit? EditBankSettings(string month,string payer,string account,
-        A.GroupLetterSettingsReader.Committee? committee,A.BankSummary? summary)
+        A.GroupLetterSettingsReader.Committee? committee,A.BankManualAmounts? manual,
+        IReadOnlyList<A.BankAddition> originalItems,string? correction)
     {
         var dialog=new ActionWindow{Title="إعدادات كشف حساب البنك",Owner=this,WindowStartupLocation=WindowStartupLocation.CenterOwner,
             Width=Math.Min(600,SystemParameters.WorkArea.Width*.92),SizeToContent=SizeToContent.Height,
@@ -34,7 +35,6 @@ public partial class MainWindow
         var third=Signer("التوقيع الثالث",committee?.Third);
         foreach(FrameworkElement child in info.Children)child.Margin=new Thickness(3,3,3,5);
 
-        var manual=summary?.Manual;
         var additions=Column(Text("المبالغ المضافة · "+month,16,true));
         var fixedFields=new UniformGrid{Rows=1,Columns=2};
         TextBox Money(string label,decimal value){
@@ -47,6 +47,8 @@ public partial class MainWindow
         var rewards=Money("مكافآت المنتسبين",manual?.EmployeeRewards??0);
         var lines=new StackPanel();
         var rows=new List<(Guid Id,TextBox Title,TextBox Category,TextBox Amount)>();
+        var warning=Text(correction??"",13,true);
+        warning.SetResourceReference(TextBlock.ForegroundProperty,"DeskAlertInk");
         var total=Text("",16,true);
         total.HorizontalAlignment=HorizontalAlignment.Right;
         total.Margin=new Thickness(8,0,8,0);
@@ -55,9 +57,10 @@ public partial class MainWindow
             decimal sum=0;
             foreach(var field in rows.Select(x=>x.Amount).Prepend(leave).Prepend(rewards)){
                 var amount=A.PayrollSpreadsheet.ParseMoney(field.Text);
-                if(amount is null or <0 or >A.SalaryTrust.Maximum){total.Text="راجع المبالغ المدخلة";return;}
+                if(amount is null or <0 or >A.SalaryTrust.Maximum || amount.Value%1!=0 || sum+amount.Value>A.SalaryTrust.Maximum){total.Text="راجع المبالغ المدخلة";return;}
                 sum+=amount.Value;
             }
+            warning.Visibility=Visibility.Collapsed;
             total.Text="مجموع الإضافات   "+Arabic.Money(sum)+" د.ع";
         }
         void AddLine(A.BankAddition? item){
@@ -87,7 +90,7 @@ public partial class MainWindow
             amount.TextChanged+=(_,_)=>UpdateTotal();
             if(item==null){UpdateTotal();title.Dispatcher.InvokeAsync(()=>{title.Focus();title.BringIntoView();});}
         }
-        if(summary!=null)foreach(var item in summary.Additions)AddLine(item);
+        foreach(var item in originalItems)AddLine(item);
         leave.TextChanged+=(_,_)=>UpdateTotal();rewards.TextChanged+=(_,_)=>UpdateTotal();UpdateTotal();
         var add=ButtonFor("إضافة مبلغ",()=>AddLine(null),FluentIcons.Add);
         var bar=new DockPanel{Margin=new Thickness(0,6,0,4)};
@@ -102,20 +105,19 @@ public partial class MainWindow
             tabs.Children.Clear();
             AddBatchAction(tabs,SectionTab("الحساب والتواقيع",()=>Select(false),FluentIcons.BuildingBank,!amounts));
             var extras=SectionTab("المبالغ المضافة",()=>Select(true),FluentIcons.Money,amounts);
-            extras.IsEnabled=summary!=null;
+            extras.IsEnabled=manual!=null;
             AddBatchAction(tabs,extras);
             body.Content=amounts?additions:info;
             body.ScrollToTop();
         }
-        Select(false);
-        var warning=Text("",13,true);warning.Visibility=Visibility.Collapsed;
-        warning.SetResourceReference(TextBlock.ForegroundProperty,"DeskAlertInk");
+        Select(correction!=null);
+        warning.Visibility=correction==null?Visibility.Collapsed:Visibility.Visible;
         BankSettingsEdit? result=null;
         void Save(){
             try{
                 A.BankManualAmounts? edited=null;
                 A.BankAddition[]? changed=null;
-                if(manual!=null && summary!=null){
+                if(manual!=null){
                     decimal Read(TextBox field){
                         var value=A.PayrollSpreadsheet.ParseMoney(field.Text);
                         if(value is null || field.Text.IndexOfAny(['e','E'])>=0)
@@ -123,8 +125,9 @@ public partial class MainWindow
                         return value.Value;
                     }
                     var items=rows.Select(r=>new A.BankAddition(r.Id,r.Title.Text.Trim(),Read(r.Amount),r.Category.Text.Trim())).ToArray();
-                    if(!items.SequenceEqual(summary.Additions))changed=items;
+                    if(!items.SequenceEqual(originalItems))changed=items;
                     edited=new(Read(leave),Read(rewards),changed==null?manual.SingleList:A.BankStatementCalculator.AdditionTotal(items));
+                    edited.ValidateForSave();
                 }
                 string Signature(TextBox box,string? original){
                     var value=box.Text.ReplaceLineEndings("\n");

@@ -130,14 +130,18 @@ internal static class InterfaceChecks
             buttons.Children.Remove(rows);
 
             foreach (var answer in new string?[] {null, "لا", "نعم"}) {
-                app.Dispatcher.InvokeAsync(() => {
-                    var dialog = app.Windows.OfType<Window>().Single(w => w.Owner == owner);
-                    var actions = ((DockPanel)dialog.Content).Children.OfType<WrapPanel>().Single().Children.OfType<Button>().ToList();
-                    Require(actions.Single(b => b.IsDefault).Content.Equals("لا"), "Unsafe replacement confirmation default");
-                    if (answer == null) dialog.Close();
-                    else actions.Single(b => b.Content.Equals(answer)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var click = app.Dispatcher.InvokeAsync(() => {
+                    var dialog = app.Windows.OfType<Window>().Single(w => w.Owner == owner && w.IsVisible);
+                    try {
+                        var actions = Descendants<Button>(dialog).Where(b=>b.Content is "نعم" or "لا").ToList();
+                        Require(actions.Single(b => b.IsDefault).Content.Equals("لا"), "Unsafe replacement confirmation default");
+                        if (answer != null) actions.Single(b => b.Content.Equals(answer)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    } finally {
+                        if (dialog.IsVisible) dialog.Close();
+                    }
                 }, DispatcherPriority.ApplicationIdle);
                 var result = DeskMessage.Show(owner, "استبدال بيانات وهمية؟", "اختبار التأكيد", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+                click.Task.GetAwaiter().GetResult();
                 Require(result == (answer == "نعم" ? MessageBoxResult.Yes : MessageBoxResult.No), "Incorrect confirmation result");
             }
             Console.WriteLine("PASS shared Windows templates, popup motion and safe confirmation results");

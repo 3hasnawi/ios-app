@@ -66,6 +66,20 @@ internal static class ContractGuaranteeChecks
         var report=WorkReports.ContractGuarantee(source,month);
         var rows=report.Sheets.Single().Rows;
         void Check(bool passed){if(!passed)throw new InvalidDataException("Contract guarantee reconciliation failed");}
+        foreach(var (nominal,expected) in new[]{(1125m,135m),(1126m,136m),(0m,0m),(1000000m,120000m)}){
+            var figures=A.BankStatementCalculator.Calculate(source,month) with{ContractNominal=nominal,ContractRetirement=50};
+            Check(figures.ContractNominalShare==expected && figures.ContractContribution==expected+50);
+        }
+        A.Employee Member(string name,int nominal)=>person with{Name=name,Net=500,
+            Items=JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string,int>{{"الاسمي",nominal},{"توقيفات تقاعدية",25}})};
+        foreach(var (second,expected) in new[]{(124,135m),(125,136m)}){
+            var two=source with{Employees=[Member("الأول",1001),Member("الثاني",second)],Months=[new(month,2,0)]};
+            var (summary,people)=A.BankStatementCalculator.ContractList(two,month);
+            var letter=A.IndividualLetterPreparation.PayrollFigures("contracts",summary);
+            Check(people.Count==2 && people.Sum(p=>p.Share)==(1001+second)*.12m && summary.ContractNominalShare==expected &&
+                summary.ContractRetirement==50 && summary.BankTotal==1050+expected &&
+                letter.Total==expected+50 && A.MonthlyBankReport.Sheet(two,summary).Amounts!.Last()==summary.BankTotal);
+        }
         var salaryCase=new A.BankStatementCalculator.ContributionRow("عقود","اسم واحد","",500002m,25000m);
         var salaryDraft=ContractSettlement.Edit([salaryCase],null,85000m,null,null);
         var salaryApproval=salaryDraft.Accept(month,[salaryCase],salaryDraft.Suggest(month,[salaryCase])!);
@@ -120,7 +134,7 @@ internal static class ContractGuaranteeChecks
         var duplicates=new[]{high,high};
         Check(ContractSettlement.Edit(duplicates,null,441,null,null).Suggest(historical,duplicates)==null);
         Check(rows.Count==6 && Equals(rows[0][3],1200.12m) && Equals(rows[0][4],200m) && Equals(rows[0][5],1400.12m));
-        Check(Equals(rows[1][0],2) && Equals(rows[2][5],2800.24m) && Equals(rows[3][5],2800m) && Equals(rows[^1][5],-.24m));
+        Check(Equals(rows[1][0],2) && Equals(rows[2][5],2800.24m) && Equals(rows[3][5],2801m) && Equals(rows[^1][5],.76m));
         Check(report.Html().Contains("1,400.12"));
         var directory=Directory.CreateTempSubdirectory("contract-guarantee-");
         try {
@@ -129,7 +143,7 @@ internal static class ContractGuaranteeChecks
             using var workbook=new ClosedXML.Excel.XLWorkbook(file);
             var sheet=workbook.Worksheets.Single();
             Check(sheet.Cell("D4").GetDouble()==1200.12 && sheet.Cell("E4").GetDouble()==200 &&
-                  sheet.Cell("F4").GetDouble()==1400.12 && sheet.Cell("F9").GetDouble()==-.24);
+                  sheet.Cell("F4").GetDouble()==1400.12 && sheet.Cell("F9").GetDouble()==.76);
         } finally { directory.Delete(true); }
         var ledgerDir=Directory.CreateTempSubdirectory("contract-settlement-");
         try {
@@ -379,7 +393,7 @@ internal static class ContractGuaranteeChecks
         var manual=A.ContractOverrides.Set(null,month,new(3000,20002,400,2,0));
         var changed=source with {SettingsPlists=new Dictionary<string,byte[]>{{A.ContractOverrides.SettingsKey,manual}}};
         rows=WorkReports.ContractGuarantee(changed,month).Sheets[0].Rows;
-        Check(Equals(rows[^2][5],200m) && Equals(rows[^1][5],199.76m) && Equals(rows[0][5],1400.12m));
+        Check(Equals(rows[^2][5],199m) && Equals(rows[^1][5],199.76m) && Equals(rows[0][5],1400.12m));
         rows=WorkReports.ContractGuarantee(changed with {Employees=[person]},month).Sheets[0].Rows;
         Check(Equals(rows[^1][5],"—"));
         rows=WorkReports.ContractGuarantee(source with {Employees=[person with {Items=null}]},month).Sheets[0].Rows;

@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using AnbarPayroll;
 using ClosedXML.Excel;
 
+if(args is ["--portable-stress"]){AccountingTests.PortableStress();return;}
 if(args is ["--bank-save",var syntheticArchive]){
     var folder=Directory.CreateTempSubdirectory("bank-save-");
     try{
@@ -187,6 +188,24 @@ using(var wb=new XLWorkbook(auditPath)){
         foundNumbers.Length==1 && foundNumbers[0].Names.Length==2,"shared number search keeps peers and separates types");
     var sharedSheet=AuditStatements.SharedNumberReport("رأس","الأرقام",foundNumbers);
     Check(!sharedSheet.Landscape && sharedSheet.Html().Contains("<br>") && sharedSheet.Html().Contains("00123"),"shared names and original zeros");
+    var auditFile=Path.Combine(path,"bank-audit.xlsx");
+    var fullBank=AuditStatements.Payroll("تجريبي","تغيّر الحساب المصرفي",[
+        new("تغيّر الحساب","اسم طويل تجريبي لاختبار وضوح كشف الحساب المصرفي","",null,null)
+            {ComparedField=("","مصرف تجريبي\nIQ001234567890123456789")}],showStatus:false);
+    fullBank.Excel(auditFile);
+    using(var excel=new XLWorkbook(auditFile)){
+        var sheet=excel.Worksheet(1);
+        Check(sheet.PageSetup.PaperSize==XLPaperSize.A4Paper && sheet.PageSetup.PageOrientation==XLPageOrientation.Portrait &&
+            sheet.CellsUsed().Any(c=>c.GetString().Contains("IQ001234567890123456789")) &&
+            sheet.CellsUsed().Any(c=>c.GetString()=="—"),"portrait A4 Excel audit retains complete IBAN and missing account");
+    }
+    var sharedFile=Path.Combine(path,"shared-numbers.xlsx");
+    sharedSheet.Excel(sharedFile);
+    using(var excel=new XLWorkbook(sharedFile)){
+        var cells=excel.Worksheet(1).CellsUsed().Select(c=>c.GetString()).ToList();
+        Check(cells.Any(v=>v.Contains("00123")) && cells.Any(v=>v.Contains("علي مثال") && v.Contains("زيد مثال")),
+            "shared number Excel preserves leading zeros and all peers");
+    }
 }
 var deductionCase=AuditStatements.Deductions("رأس","اختبار",[
     new("اسم أول","جهة","001",500,0),new("اسم ثان","جهة","002",null,200,2)]);

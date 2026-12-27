@@ -24,6 +24,14 @@ internal static class BankSettingsChecks
     }
     public static async Task Run(MainWindow main,Store store,Action<FrameworkElement,string> capture)
     {
+        var keyFolder=Directory.CreateTempSubdirectory("upload-key-");
+        try{
+            var key=MainWindow.UploadSessionKey(keyFolder.FullName);
+            var saved=File.ReadAllBytes(Path.Combine(keyFolder.FullName,"upload-key.dpapi"));
+            Require(key.Length==32 && !saved.SequenceEqual(key) && key.SequenceEqual(MainWindow.UploadSessionKey(keyFolder.FullName)),
+                "upload key not protected or cannot be reloaded");
+            Console.WriteLine("PASS Windows protected upload key persists across retries");
+        }finally{keyFolder.Delete(true);}
         const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic;
         var month=store.Snapshot().Months.Single(x=>x.EmployeeCount>0).Name;
         A.BankSummary Summary()=>A.BankStatementCalculator.Calculate(store.Snapshot(month),month);
@@ -61,6 +69,14 @@ internal static class BankSettingsChecks
                 win.UpdateLayout();
                 capture((FrameworkElement)VisualTreeHelper.GetChild(win,0),"payer-"+mode);
                 await Tap("المبالغ المضافة");
+                var leave=Field("الإجازات المتراكمة");
+                var oldLeave=leave.Text;
+                leave.Text="12.5";
+                await Tap("حفظ");
+                Require(win.IsVisible && store.Active==before,"fractional leave saved or window closed");
+                Require(Controls<TextBlock>(win).Any(x=>x.IsVisible && x.Text.Contains("دون كسور")),"missing warning");
+                leave.Text=oldLeave;
+                Require(!Controls<TextBlock>(win).Any(x=>x.IsVisible && x.Text.Contains("دون كسور")),"stale warning");
                 Require(!Controls<TextBox>(win).Any(x=>Name(x)=="القائمة المفردة"),"fixed single list still exists");
                 if(mode=="light"){
                     await Tap("إضافة مبلغ");

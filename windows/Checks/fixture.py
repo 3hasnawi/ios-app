@@ -142,6 +142,16 @@ approved_settings = dict(json.loads(entries["settings.json"]), monthlyTransferAp
 approved = dict(v14, **{"settings.json": pack(approved_settings)})
 approved_manifest = dict(manifest, version=16, approvalCount=1, refundBatchCount=1, hasRefundDraft=True)
 write_variant("approved", approved, approved_manifest)
+# Independently encoded Apple-compatible split settings and a pre-fix Windows amount.
+key = "monthlyTransferApprovalsV1"
+part = base64.b64decode(approved_settings[key])
+split = dict(approved, **{"settings.json": entries["settings.json"],
+                          "ledger-parts.json": pack([dict(kind="setting", key=key, size=len(part))]),
+                          "ledger-part-0-0.bin": part})
+write_variant("split-approval", split, dict(approved_manifest, version=17))
+legacy_bank = {names[-1]: dict(accumulatedLeave=12.5, employeeRewards=0, singleList=0)}
+settings = dict(json.loads(entries["settings.json"]), bankStatementManualAmounts=plist(pack(legacy_bank)))
+write_variant("fractional-bank", dict(entries, **{"settings.json": pack(settings)}), dict(manifest))
 write_variant("approved-with-trust", dict(approved, **{"salary-trust.plist": trust_plist}),
               dict(approved_manifest, salaryTrustEntries=1, contentVersion=11))
 write_variant("missing-approval", v14, approved_manifest)

@@ -70,6 +70,28 @@ static class LetterBreakChecks
             A.GroupLetterSettingsReader.BankCommittee(snapshot)==changed &&
             AnbarPayroll.Store.LetterLibrary(snapshot).Single(t=>t.Id==drafts["custom"].Id).FirstSigner=="اسم تجريبي",
             "bank committee, independent manual override and unchanged custom book");
+
+        const string idForOverride="rafidain_group";
+        var same=new A.GroupLetterSettingsReader.Committee(manual.FirstSigner,manual.SecondSigner,manual.ThirdSigner);
+        restored.SaveBankStatementSettings(snapshot,month,null,payer.Name,payer.Iban,same);
+        var equal=restored.Snapshot();
+        var footerOnly=A.GroupLetterSettingsReader.Read(equal,idForOverride).Template! with{Footer="تعديل التذييل"};
+        restored.SaveLetterTemplate(equal,idForOverride,footerOnly);
+        var path=Path.Combine(dir,"matching-signers.zip");
+        restored.ExportBackup(path);
+        var again=new AnbarPayroll.Store(Path.Combine(dir,"matching-signers"));
+        again.Import(path);
+        again.SaveBankStatementSettings(again.Snapshot(),month,null,payer.Name,payer.Iban,changed);
+        var after=again.Snapshot();
+        var fixedStyle=A.GroupLetterSettingsReader.Read(after,idForOverride);
+        check(fixedStyle.First==same.First && fixedStyle.Footer==footerOnly.Footer &&
+            A.GroupLetterSettingsReader.Read(after,"other_banks_group").First==changed.First,
+            "matching manual committee survives footer edit, export, restore and bank change");
+        var linked=changed.Apply(fixedStyle).Template!;
+        after=again.SaveLetterTemplate(after,idForOverride,linked,useBankCommittee:true);
+        again.SaveBankStatementSettings(after,month,null,payer.Name,payer.Iban,committee);
+        check(A.GroupLetterSettingsReader.Read(again.Snapshot(),idForOverride).First==committee.First,
+            "explicit reset restores bank signature inheritance");
     }
 
     public static void Run(A.LetterFonts fonts, Action<bool,string> check)
