@@ -20,6 +20,7 @@ struct GroupedExecutionsView: View {
     @State private var loaded: ExecutionBookSource?
     @State private var book: GroupedExecutionBook?
     @State private var issue: String?
+    @State private var allDirectorates = false
 
     init(initialMonth: String) { _month = State(initialValue: initialMonth) }
 
@@ -30,8 +31,15 @@ struct GroupedExecutionsView: View {
     }
 
     var body: some View {
-        Group {
-            if let source, loaded == source, let book {
+        VStack(spacing: 0) {
+            Picker(tr("نوع الكشف", "Report"), selection: $allDirectorates) {
+                Text(tr("كتب المصارف", "Bank books")).tag(false)
+                Text(EntityCategory.directorates.title).tag(true)
+            }.pickerStyle(.segmented).padding(.horizontal).padding(.bottom, 8)
+            if allDirectorates {
+                DirectorateWorkbook(month: $month, months: months.map(\.name), source: source?.month)
+                    .id(source?.month)
+            } else if let source, loaded == source, let book {
                 ExecutionBookPicker(book: book, months: months.map(\.name), month: $month)
                     .id(source)
             } else if let issue, loaded == source {
@@ -44,7 +52,7 @@ struct GroupedExecutionsView: View {
         }
         .navigationTitle(WorkReport.transferGroupAgencies.title)
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: source) { await load(source) }
+        .task(id: allDirectorates ? nil : source) { if !allDirectorates { await load(source) } }
     }
 
     private func load(_ request: ExecutionBookSource?) async {
@@ -178,5 +186,96 @@ private struct ExecutionBookPicker: View {
     private func clearFile() {
         if let ownedURL { try? FileManager.default.removeItem(at: ownedURL.deletingLastPathComponent()) }
         ownedURL = nil
+    }
+}
+
+private struct DirectorateWorkbook: View {
+    @Binding var month: String
+    let months: [String]
+    let source: BankStatementCache.Key?
+    @State private var groups: [ReportGroup] = []
+    @State private var invalid: Set<String> = []
+    @State private var excluded: Set<String> = []
+    @State private var loading = true
+    @State private var exporting = false
+    @State private var issue: String?
+    @Environment(\.modelContext) private var context
+
+    var body: some View {
+        let selected = groups.filter { !excluded.contains($0.title) }
+        List {
+            Section {
+                Picker(tr("شهر الاستقطاعات", "Month"), selection: $month) {
+                    ForEach(months, id: \.self) { Text($0).tag($0) }
+                }
+            } footer: {
+                Text(tr("ملف Excel واحد، ورقة لكل مديرية من استقطاعات الشهر كاملة.", "One Excel workbook with a sheet per directorate for the full month."))
+            }
+            if loading { ProgressView() }
+            else if groups.isEmpty && issue == nil {
+                Text(tr("لا توجد قيود فعّالة لمديريات التنفيذ في هذا الشهر.", "No active directorate deductions this month."))
+            } else if !groups.isEmpty {
+                Section {
+                    ForEach(groups) { group in
+                        let included = !excluded.contains(group.title)
+                        Button {
+                            if included { excluded.insert(group.title) } else { excluded.remove(group.title) }
+                            issue = nil
+                        } label: {
+                            HStack {
+                                Image(systemName: included ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(included ? Color.accentColor : Color.secondary)
+                                Text(group.title)
+                                Spacer()
+                                if invalid.contains(group.title) {
+                                    Text(tr("راجع المبالغ", "Check amounts")).foregroundStyle(.orange)
+                                } else { Text(Money.format(group.total)).monospacedDigit() }
+                            }.frame(minHeight: 36).contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityAddTraits(included ? .isSelected : [])
+                    }
+                } header: {
+                    HStack {
+                        Text(tr("المحدد", "Selected") + " · " + Num.format(selected.count))
+                        Spacer()
+                        Button(excluded.isEmpty ? tr("إلغاء تحديد الكل", "Clear all") : tr("تحديد الكل", "Select all")) {
+                            excluded = excluded.isEmpty ? Set(groups.map(\.title)) : []
+                            issue = nil
+                        }
+                    }
+                }
+            }
+        }
+        .disabled(exporting)
+        .safeAreaInset(edge: .bottom) {
+            VStack {
+                if let issue { Text(issue).font(.footnote).foregroundStyle(.red) }
+                Button { exporting = true } label: {
+                    Label(tr("تصدير Excel", "Export Excel"), systemImage: "square.and.arrow.up")
+                        .frame(maxWidth: .infinity, minHeight: 34)
+                }.buttonStyle(.borderedProminent).disabled(exporting || selected.isEmpty)
+            }.padding().background(.bar)
+        }
+        .task {
+            defer { loading = false }
+            guard let source else { return }
+            do {
+                let result = try await ReportEngine(modelContainer: context.container)
+                    .directorates(month: source.name, expected: source.deductions)
+                groups = result.groups
+                invalid = result.invalid
+            } catch { issue = error.localizedDescription }
+        }
+        .task(id: exporting) {
+            guard exporting, let source else { return }
+            defer { exporting = false }
+            do {
+                let sheets = try await ReportEngine(modelContainer: context.container)
+                    .directorateSheets(month: source.name, expected: source.deductions, selected: selected)
+                try Task.checkCancellation()
+                let url = try await BulkExport.excel(sheets, category: .directorates, month: source.name, summary: false)
+                if Task.isCancelled { try? FileManager.default.removeItem(at: url); return }
+                ActivityShare.present([url])
+            } catch { if !Task.isCancelled { issue = error.localizedDescription } }
+        }
     }
 }

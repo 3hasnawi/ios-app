@@ -193,6 +193,10 @@ struct PersonPreview:View {
     var closeLetter:(()->Void)?
     var editTitle="تعديل القالب"
     var layoutOnly=false
+    var preparation:FinanceCall?=nil
+    var onPrepared:((LocalSession)->Void)?
+    @LocalState private var registering=false
+    @LocalState private var saveError=""
     private var fileTitle:String {
         let clean=item.title.components(separatedBy:CharacterSet(charactersIn:"/:").union(.controlCharacters)).joined(separator:"-")
         return clean.isEmpty ? "كتاب":String(clean.prefix(72))
@@ -292,7 +296,8 @@ struct PersonPreview:View {
                 try Task.checkCancellation()
                 temporary=copy;shareURL=url
             } catch {if !Task.isCancelled {failure=true}}
-        }.alert("تعذّر حفظ الملف",isPresented:$failure) { Button("موافق") {} }
+        }.disabled(registering).interactiveDismissDisabled(registering)
+        .alert("تعذّر حفظ الملف",isPresented:$failure) { Button("موافق") {saveError=""} } message:{Text(saveError)}
     }
     private func saveFixedCopy(){
         let source=item.data
@@ -310,6 +315,19 @@ struct PersonPreview:View {
         panel.allowedContentTypes=[type]
         panel.nameFieldStringValue=fileTitle+suffix+"."+(type.preferredFilenameExtension ?? "pdf")
         guard panel.runModal() == .OK,let url=panel.url else { return }
+        if type == .pdf, let preparation, let onPrepared {
+            guard !registering else{return}
+            registering=true
+            Task {
+                defer {registering=false}
+                do {
+                    let session=try await letterTask{try preparation.publishPrepared(data,to:url)}
+                    onPrepared(session)
+                    dismiss()
+                }catch{saveError=error.localizedDescription;failure=true}
+            }
+            return
+        }
         do { try data.write(to:url,options:.atomic) } catch { failure=true }
     }
 }

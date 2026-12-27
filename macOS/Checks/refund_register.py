@@ -24,15 +24,18 @@ def account(number,code='RAFB'):
  base=code+str(number).zfill(15)
  n=int(''.join(str(ord(c)-55) if c.isalpha() else c for c in base+'IQ00'))
  return f'IQ{98-n%97:02d}'+base
+def identity(n):
+ store=str(uuid.UUID(int=1)).upper()
+ return dict(implementation=dict(entityName="Employee",storeIdentifier=store,primaryKey=f"p{n}",isTemporary=False,uriRepresentation=f"x-coredata://{store}/Employee/p{n}"))
 items=[]
 for i,when in enumerate(['2025-12-03','2026-02-19','2026-02-03','2025-11-06']):
  x=b.copy()
  x.update(payer='دافع تجريبي',account=account(1),date=(dt.date.fromisoformat(when)-dt.date(2001,1,1)).days*86400+43200,source="دفعة تجريبية "+str(i),batchID=str(uuid.UUID(int=100+i)).upper())
  if i!=3:
-    x['rows']=[dict(candidate=dict(month="شباط 2025",person=dict(name="منتسب تجريبي",rank="موظف",workplace="قسم",iban=account(2),bank="الرافدين",payrollBIC=dict(value={"_0":"RAFBIQB1001"}))),amount="42000")]
+    x['rows']=[dict(candidate=dict(id=identity(2),month="شباط 2025",person=dict(name="منتسب تجريبي",rank="موظف",workplace="قسم",iban=account(2),bank="الرافدين",payrollBIC=dict(value={"_0":"RAFBIQB1001"}))),amount="42000")]
  if i==2:
     for n,code,bic,name in [(3,'RAFB','RAFBIQB1001','الرافدين'),(4,'RDBA','RDBAIQB1500','الرشيد')]:
-        x['rows'].append(dict(candidate=dict(month="شباط 2025",person=dict(name=f"مستفيد {n}",rank="موظف",workplace="قسم",iban=account(n,code),bank=name,payrollBIC=dict(value={"_0":bic}))),amount=str(n*1000)))
+        x['rows'].append(dict(candidate=dict(id=identity(n),month="شباط 2025",person=dict(name=f"مستفيد {n}",rank="موظف",workplace="قسم",iban=account(n,code),bank=name,payrollBIC=dict(value={"_0":bic}))),amount=str(n*1000)))
  items.append(pack(dict(id=x['batchID'] if i!=3 else "draft",contents=b64(pack(x)))))
 files["refunds.jsonl"]=b'\n'.join(items)+b'\n'
 m=json.loads(files['manifest.json'])

@@ -86,14 +86,10 @@ struct CustomTransferTemplateEditor: View {
     let bookID: String?
     let originalPDF: ((CustomTransferTemplate) async throws -> URL)?
     let canEditAccount: Bool
-    let refundCommittee: RefundLetterSettings?
     let phase: ContractTransferPhase
     let save: (CustomTransferTemplate) async throws -> Void
 
-    init(template: CustomTransferTemplate, monthName: String, bookID: String? = nil, canEditAccount: Bool = true, refundRafidain: Bool? = nil, phase: ContractTransferPhase = .current, originalPDF: ((CustomTransferTemplate) async throws -> URL)? = nil, save: @escaping (CustomTransferTemplate) async throws -> Void) {
-        if let refundRafidain, let groups = RefundLetters.groupDefaults() {
-            refundCommittee = refundRafidain ? groups.rafidain : groups.otherBanks
-        } else { refundCommittee = nil }
+    init(template: CustomTransferTemplate, monthName: String, bookID: String? = nil, canEditAccount: Bool = true, phase: ContractTransferPhase = .current, originalPDF: ((CustomTransferTemplate) async throws -> URL)? = nil, save: @escaping (CustomTransferTemplate) async throws -> Void) {
         _template = State(initialValue: template); self.monthName = monthName; self.bookID = bookID; self.canEditAccount = canEditAccount; self.phase = phase; self.originalPDF = originalPDF; self.save = save
     }
     private var accounts: [SavedExecutionAccount] { (try? ExecutionAccountStore.decode(accountData)) ?? [] }
@@ -380,24 +376,17 @@ struct CustomTransferTemplateEditor: View {
             Text(tr("تاريخ توقيع اللجنة", "Committee signature date")).font(.subheadline.weight(.semibold))
             TextField(tr("تاريخ توقيع اللجنة", "Committee signature date"), text: Binding(get: { template.committeeDate ?? "" }, set: { template.committeeDate = $0.isEmpty ? nil : $0 }), prompt: Text(tr("تلقائي حسب شهر الإصدار", "Automatic from issue month")))
             Text(tr("اكتب يوم/شهر/سنة، أو شهر/سنة ليبقى اليوم فارغاً. اتركه فارغاً للشهر الحالي بتوقيت بغداد.", "Enter day/month/year or month/year with a blank day. Leave empty for the current month in Baghdad.")).font(.footnote).foregroundStyle(.secondary)
-            if isRefund {
-                if let group = refundCommittee, [group.first, group.second, group.third].contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
-                    Button(tr("استرجاع تواقيع اللجنة من قالب الدفعة", "Restore committee from batch template")) {
-                        template.firstSigner = group.first
-                        template.secondSigner = group.second
-                        template.thirdSigner = group.third
-                    }
-                } else {
-                    Text(tr("لا توجد تواقيع محفوظة في قالب الدفعة. أدخل أسماء اللجنة أدناه.", "No signatures in the batch template. Enter the names below.")).font(.footnote).foregroundStyle(.secondary)
-                }
+            if bookID == nil {
+                Text(tr("العضو الأول", "First member")).font(.headline)
+                TextField(tr("العنوان الوظيفي\nالاسم\nالمنصب", "Job title\nName\nPosition"), text: $template.firstSigner, axis: .vertical).lineLimit(3...5)
+                Text(tr("العضو الثاني", "Second member")).font(.headline)
+                TextField(tr("العنوان الوظيفي\nالاسم\nالمنصب", "Job title\nName\nPosition"), text: $template.secondSigner, axis: .vertical).lineLimit(3...5)
+                Text(tr("العضو الثالث", "Third member")).font(.headline)
+                TextField(tr("العنوان الوظيفي\nالاسم\nالمنصب", "Job title\nName\nPosition"), text: $template.thirdSigner, axis: .vertical).lineLimit(3...5)
+                Text(tr("أدخل توقيعاً واحداً على الأقل واترك البقية فارغة عند عدم الحاجة. يظهر التوقيع المنفرد يسار الكتاب. اكتب العنوان الوظيفي ثم الاسم ثم المنصب، كل واحد في سطر. الأسماء المحفوظة سابقاً تبقى بصفاتها المعتمدة.", "Enter at least one signature; leave the others blank if not needed. A single signature appears on the left. Enter the job title, name and position on separate lines. Previously saved names retain their existing titles.")).font(.footnote).foregroundStyle(.secondary)
+            } else {
+                BankSignerSummary(names: [template.firstSigner, template.secondSigner, template.thirdSigner], historical: isRefund)
             }
-            Text(tr("العضو الأول", "First member")).font(.headline)
-            TextField(tr("العنوان الوظيفي\nالاسم\nالمنصب", "Job title\nName\nPosition"), text: $template.firstSigner, axis: .vertical).lineLimit(3...5)
-            Text(tr("العضو الثاني", "Second member")).font(.headline)
-            TextField(tr("العنوان الوظيفي\nالاسم\nالمنصب", "Job title\nName\nPosition"), text: $template.secondSigner, axis: .vertical).lineLimit(3...5)
-            Text(tr("العضو الثالث", "Third member")).font(.headline)
-            TextField(tr("العنوان الوظيفي\nالاسم\nالمنصب", "Job title\nName\nPosition"), text: $template.thirdSigner, axis: .vertical).lineLimit(3...5)
-            Text(tr("أدخل توقيعاً واحداً على الأقل واترك البقية فارغة عند عدم الحاجة. يظهر التوقيع المنفرد يسار الكتاب. اكتب العنوان الوظيفي ثم الاسم ثم المنصب، كل واحد في سطر. الأسماء المحفوظة سابقاً تبقى بصفاتها المعتمدة.", "Enter at least one signature; leave the others blank if not needed. A single signature appears on the left. Enter the job title, name and position on separate lines. Previously saved names retain their existing titles.")).font(.footnote).foregroundStyle(.secondary)
             SignatureArrows(x: $template.signatureHorizontalOffset, y: $template.signatureVerticalOffset)
         }
     }
@@ -622,5 +611,19 @@ struct CustomTransferLetterView: View {
             try Task.checkCancellation()
             return url
         } catch { try? FileManager.default.removeItem(at: dir); throw error }
+    }
+}
+
+struct BankSignerSummary: View {
+    let names: [String]
+    var historical = false
+    var body: some View {
+        ForEach(names.indices, id: \.self) { index in
+            LabeledContent([tr("العضو الأول", "First member"), tr("العضو الثاني", "Second member"), tr("العضو الثالث", "Third member")][index]) {
+                Text(names[index].isEmpty ? "—" : names[index]).multilineTextAlignment(.trailing)
+            }
+        }
+        Label(historical ? tr("تحتفظ الإعادة المحفوظة بتواقيعها. تُضبط تواقيع الإعادات الجديدة من إعدادات كشف البنك.", "Saved refunds retain their signatures. Set new ones in Bank Statement settings.") : tr("لتغيير أسماء اللجنة، افتح إعدادات كشف البنك.", "Edit committee names in Bank Statement settings."), systemImage: "building.columns")
+            .font(.footnote).foregroundStyle(.secondary)
     }
 }

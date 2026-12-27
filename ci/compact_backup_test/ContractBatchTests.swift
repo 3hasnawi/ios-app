@@ -16,8 +16,8 @@ import SwiftData
                                  rank: name == x && title == "أ" ? "عقد" : ""))
     }
     try context.save()
-    func iban(_ serial: Int) -> String {
-        let bban = "RAFB" + String(format: "%015d", serial)
+    func iban(_ serial: Int, _ bank: String = "RAFB") -> String {
+        let bban = bank + String(format: "%015d", serial)
         let rotated = bban + "IQ00"
         var rem = 0
         for b in rotated.utf8 {
@@ -30,7 +30,7 @@ import SwiftData
                   (TransferPayrollRecipient.fundDonations.arabicTitle,8000,1,.otherBanks)]
     let entities = totals.enumerated().map { i, v in
         TransferEntity(group: .init(kind:.deductions, month:month,title:v.0,count:v.2,total:Double(v.1),byEntity:false),
-            account:.init(entity:v.0,iban:iban(i+10),branch:v.3 == .rafidain ? "مصرف الرافدين فرع تجريبي" : (v.3 == .anbar ? "مصرف الرافدين فرع الانبار" : "مصرف الرشيد"),swift:"BBBBIQBA"),
+            account:.init(entity:v.0,iban:iban(i+10, v.3 == .otherBanks ? "RDBA" : "RAFB"),branch:v.3 == .rafidain ? "مصرف الرافدين فرع تجريبي" : (v.3 == .anbar ? "مصرف الرافدين فرع الانبار" : "مصرف الرشيد"),swift:v.3 == .otherBanks ? "RDBAIQBA" : "RAFBIQBA"),
             category:v.3, missingAmounts:0, payrollRecipient:i==3 ? TransferPayrollRecipient.fundDonations.rawValue : nil)
     }
     let pay = iban(1), figures = TransferLetterFigures(month:month, foodFund:0, foodTax:0, foodCompany:0, healthcare:0,
@@ -105,7 +105,39 @@ import SwiftData
     var untouched = archive
     try untouched.cancel(untouched.records[0], at: date)
     precondition(untouched.records.isEmpty)
-    archive.records[0].prepared["deferred|group|otherBanks"] = date
+    let baseline = archive
+    let marker = "deferred|group|otherBanks"
+    let original = archive.records[0]
+    @MainActor func attempt(_ completed: Bool, error: Error?, stale: Bool = false) throws -> ContractTransferArchive {
+        var current = baseline
+        if stale { try current.cancel(original, at: date) }
+        let before = current.records
+        var calls = 0
+        var failed = false
+        let delivery = ContractDelivery { outcome in
+            calls += 1
+            do {
+                if try outcome.get() { try current.registerDelivery(original, key: marker, at: date) }
+            } catch { failed = true }
+        }
+        precondition(delivery.pending && current.records == before)
+        delivery.finish(completed: completed, error: error)
+        delivery.finish(completed: true, error: nil)
+        precondition(!delivery.pending && calls == 1 && failed == (error != nil || stale))
+        if !completed || failed { precondition(before == current.records) }
+        return try ContractTransferArchive.read(current.encoded())
+    }
+    for aborted in [try attempt(false, error: nil), try attempt(true, error: CocoaError(.fileWriteOutOfSpace))] {
+        try baseline.checkRestore(over: aborted)
+        precondition(aborted.records == baseline.records)
+    }
+    _ = try attempt(true, error: nil, stale: true)
+    archive = try attempt(true, error: nil)
+    precondition(archive.records[0].prepared == [marker:date] && archive.records[0].confirmed.isEmpty)
+    try archive.registerDelivery(archive.records[0], key: marker, at: date.addingTimeInterval(60))
+    precondition(archive.records[0].prepared == [marker:date])
+    do { try baseline.checkRestore(over: archive); preconditionFailure("lost preparation") } catch is ContractTransferIssue {}
+    print("PASS delivery cancellation, failed activity, stale batch, duplicate callback, repeat and restore guard")
     let prepared = archive.records[0]
     var preparedOnly = archive
     try preparedOnly.cancel(prepared, at: date)

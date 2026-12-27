@@ -6,7 +6,6 @@ struct LetterForm:View {
     let kind:String
     let accounts:[LetterLibrary.Account]
     let accountEnabled:Bool
-    var refundCommittee:[String]?=nil
     @LocalState var tab=0
     @LocalState private var part="body"
     private let sections=[("بيانات الكتاب","doc.text"),("المتن","text.alignright"),("التنسيق","textformat.size"),("التواقيع","signature"),("المرفقات","paperclip")]
@@ -161,20 +160,21 @@ struct LetterForm:View {
     }
     @ViewBuilder private var signers:some View {
         field("تاريخ اللجنة",value(\.committeeDate,""),hint:"يوم/شهر/سنة")
-        Text("اكتب العنوان الوظيفي والاسم والمنصب في ثلاثة أسطر لكل توقيع.").font(.callout).foregroundStyle(.secondary)
-        if let names=refundCommittee,names.count==3 {
-            if names.contains(where:{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}) {
-                Button(kind == "refund" ? "استرجاع التواقيع الافتراضية" : "الرجوع لتواقيع كشف البنك"){
-                    if kind != "refund" { draft.useBankCommittee=true }
-                    draft.firstSigner=names[0];draft.secondSigner=names[1];draft.thirdSigner=names[2]
+        if kind == "custom" {
+            Text("اكتب العنوان الوظيفي والاسم والمنصب في ثلاثة أسطر لكل توقيع.").font(.callout).foregroundStyle(.secondary)
+            field("التوقيع الأول",$draft.firstSigner,3)
+            field("التوقيع الثاني",$draft.secondSigner,3)
+            field("التوقيع الثالث",$draft.thirdSigner,3)
+        }else{
+            Label(kind == "refund" ? "التواقيع محفوظة مع الدفعة. تُضبط تواقيع الإعادات الجديدة من إعدادات كشف البنك." : "لتغيير أسماء اللجنة، افتح إعدادات كشف البنك.",systemImage:"building.columns")
+                .font(.callout).foregroundStyle(.secondary)
+            let names=[draft.firstSigner,draft.secondSigner,draft.thirdSigner]
+            ForEach(names.indices,id:\.self){index in
+                LabeledContent(["العضو الأول","العضو الثاني","العضو الثالث"][index]){
+                    Text(names[index].isEmpty ? "—":names[index]).textSelection(.enabled)
                 }
-            }else{
-                Text("يمكنك حفظ التواقيع الافتراضية في إعدادات كشف البنك.").foregroundStyle(.secondary)
             }
         }
-        field("التوقيع الأول",$draft.firstSigner,3)
-        field("التوقيع الثاني",$draft.secondSigner,3)
-        field("التوقيع الثالث",$draft.thirdSigner,3)
         let x=draft.signatureHorizontalOffset ?? 0
         let y=draft.signatureVerticalOffset ?? 0
         Text("موضع التواقيع").font(.headline)

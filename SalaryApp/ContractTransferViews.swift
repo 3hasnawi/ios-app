@@ -10,6 +10,7 @@ enum ContractBatchStore {
         var archive = try ContractTransferArchive.read(defaults.data(forKey: ContractTransferArchive.key) ?? Data())
         let previous = archive
         try change(&archive)
+        guard archive.records != previous.records else { return }
         for approval in try MonthlyTransferApproval.read(defaults.data(forKey: MonthlyTransferApproval.key) ?? Data()) where approval.cancelledAt == nil {
             guard previous.activeRecord(for: approval.month)?.id == archive.activeRecord(for: approval.month)?.id else {
                 throw ContractTransferIssue("ألغِ اعتماد الدفعة الشاملة قبل تعديل فصل العقود.")
@@ -201,11 +202,13 @@ struct ContractTransferRecordView: View {
     }
     private func key(_ dest: ContractTransferDestination) -> String { phase.rawValue + "|" + dest.id }
     private func mutate(_ change: (inout ContractTransferArchive.Record) throws -> Void) throws {
+        var updated: ContractTransferArchive.Record?
         try ContractBatchStore.update { archive in
             guard let i = archive.records.firstIndex(where: { $0.id == id && $0.cancelledAt == nil }) else { throw TransferIndividualPlan.Failure.invalidSource }
             try change(&archive.records[i])
-            record = archive.records[i]
+            updated = archive.records[i]
         }
+        record = updated
     }
     var body: some View {
         List {
@@ -247,10 +250,11 @@ struct ContractTransferRecordView: View {
                         }
                         if let date = record.confirmed[key(dest)] {
                             LabeledContent(tr("تم التحويل", "Transferred")) { Text(date, style: .date) }
-                        } else if let date = record.prepared[key(dest)], record.cancelledAt != nil {
+                        } else if let date = record.prepared[key(dest)] {
                             LabeledContent(tr("تاريخ تجهيز الملفات", "Files prepared")) { Text(date, style: .date) }
-                        } else if record.prepared[key(dest)] != nil {
-                            Button(tr("تأكيد تنفيذ التحويل", "Confirm bank execution"), systemImage: "checkmark.seal") { confirm = dest }.disabled(changed || working)
+                            if record.cancelledAt == nil {
+                                Button(tr("تأكيد تنفيذ التحويل", "Confirm bank execution"), systemImage: "checkmark.seal") { confirm = dest }.disabled(changed || working)
+                            }
                         }
                     } header: { Text(dest.title(batch, phase)) }
                 }
@@ -313,22 +317,48 @@ struct ContractTransferRecordView: View {
     }
 
     private func export(_ batch: ContractTransferBatch, _ dest: ContractTransferDestination) {
-        guard !working, !changed, !ContractBatchStore.busy else { return }
+        guard !working, !changed, !ContractBatchStore.busy, let reviewed = record, reviewed.id == batch.id else { return }
         let selected = phase, k = key(dest), revision = sourceRevision, ledger = stored
         let date = Date(), refs = references, style = customization, bold = font
         working = true; error = nil
+        func checkSource() throws {
+            guard sourceRevision == revision, ledger == stored, !changed, phase == selected,
+                  references == refs, customization == style, font == bold, record == reviewed,
+                  UserDefaults.standard.data(forKey: ContractTransferArchive.key) == ledger else {
+                throw TransferWordDraftGenerator.Failure.sourceChanged
+            }
+        }
         Task {
-            defer { working = false }
             do {
                 let urls = try await PDFWork.run {
                     try ContractTransferExport.files(batch: batch, phase: selected, destination: dest, references: refs,
                                                      customization: style, font: bold, date: date)
                 }
-                guard sourceRevision == revision, ledger == stored, !changed, phase == selected,
-                      references == refs, customization == style, font == bold else { throw TransferWordDraftGenerator.Failure.sourceChanged }
-                try mutate { r in if r.prepared[k] == nil { r.prepared[k] = date } }
-                ActivityShare.present(urls)
-            } catch { self.error = error.localizedDescription }
+                let directory = urls.first?.deletingLastPathComponent()
+                do { try Task.checkCancellation(); try checkSource() }
+                catch {
+                    if let directory { try? FileManager.default.removeItem(at: directory) }
+                    throw error
+                }
+                ActivityShare.present(urls, delivery: ContractDelivery { result in
+                    defer {
+                        working = false
+                        if let directory { try? FileManager.default.removeItem(at: directory) }
+                    }
+                    switch result {
+                    case .success(false): return
+                    case .failure(let issue): self.error = issue.localizedDescription
+                    case .success(true):
+                        do {
+                            try checkSource()
+                            try ContractBatchStore.update { try $0.registerDelivery(reviewed, key: k, at: Date()) }
+                        } catch {
+                            self.error = tr("اكتملت المشاركة وتعذّر تسجيل التجهيز. راجع الملفات قبل إعادة التصدير. ",
+                                            "Sharing completed but preparation could not be recorded. Check the files before retrying. ") + error.localizedDescription
+                        }
+                    }
+                })
+            } catch { working = false; self.error = error.localizedDescription }
         }
     }
 }

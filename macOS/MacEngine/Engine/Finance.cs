@@ -24,7 +24,6 @@ static partial class MacLetters {
         public object? RefundBatch{get;set;}
         public string? LetterKind{get;set;}
         public Guid? LetterId{get;set;}
-        public string[]? RefundCommittee{get;set;}
         public A.LetterTemplate? RefundTemplate{get;set;}
         public string Marker{get;set;}="";
         public bool Landscape{get;set;}
@@ -93,7 +92,8 @@ static partial class MacLetters {
         foreach(var row in sheet.RowsUsed().Where(r=>r.RowNumber()>headers.First().Address.RowNumber)){
             string V(int col)=>col==0?"":row.Cell(col).GetFormattedString(CultureInfo.InvariantCulture).Trim();
             if(V(entity)=="" && V(iban)=="" && V(local)=="")continue;
-            values.Add(AccountDirectory.Account(V(entity),V(branch),V(iban),V(swift),V(local)));
+            try { values.Add(AccountDirectory.Account(V(entity),V(branch),V(iban),V(swift),V(local))); }
+            catch(InvalidDataException e){throw new InvalidDataException($"الصف {row.RowNumber()} · {e.Message}",e);}
         }
         Check(values.Count>0 && values.DistinctBy(a=>Norm(a.Entity)).Count()==values.Count,"ملف الحسابات فارغ أو يحتوي جهات مكررة.");
         return values;
@@ -116,7 +116,7 @@ static partial class MacLetters {
             var file=current.Files[index];
             var ext=file.Ext.ToLowerInvariant();
             Check(ext is "csv" or "pdf","صيغة الملف المعتمد غير مدعومة.");
-            return FilePage(dir,file.Title,ext,file.Data);
+            return FilePage(dir,file.Title,ext,ext=="csv"?A.TransferPreparation.CheckSavedCsv(file.Data):file.Data);
         }
         bool metadataOnly=op is "csvReport" or "zeroReport" or "zero" or "zeroEdit" or "saveZero"
             or "accounts" or "account" or "saveAccount" or "payer" or "savePayer" or "exportAccounts"
@@ -239,7 +239,7 @@ static partial class MacLetters {
                 if(amount is null or <=0 or >999999999999999 || decimal.Truncate(amount.Value)!=amount.Value)
                     throw new InvalidDataException("أدخل المبلغ بالدينار كعدد صحيح موجب.");
                 var changed=new A.BankCsvPayment(get(prefix+"name"),(long)amount.Value,get(prefix+"bank"),get(prefix+"bic").ToUpperInvariant(),A.TransferPreparation.NormalizeAccount(get(prefix+"iban")));
-                changed.Validate();
+                changed.ValidateForTransfer();
                 rows[i]=changed;
             }
             if(op=="csvRow"){

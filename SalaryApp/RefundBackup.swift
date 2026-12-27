@@ -7,6 +7,13 @@ nonisolated enum RefundBackup {
     static let rowLimit = 32 * 1024 * 1024
     private struct Record: Codable { let id: String; let contents: Data }
 
+    private static func validate(_ contents: Data) throws {
+        let snapshot = try JSONDecoder().decode(RefundSnapshot.self, from: contents)
+        guard (-63113904000.0..<252423993600.0).contains(snapshot.date.timeIntervalSinceReferenceDate) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+    }
+
     private static func validID(_ id: String) -> Bool {
         if let uuid = UUID(uuidString: id), uuid.uuidString == id { return true }
         return id.utf8.count == 64 && id.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
@@ -39,7 +46,7 @@ nonisolated enum RefundBackup {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.withoutEscapingSlashes]
             func append(_ id: String, contents: Data) throws {
-                _ = try JSONDecoder().decode(RefundSnapshot.self, from: contents)
+                try validate(contents)
                 var line = try encoder.encode(Record(id: id, contents: contents))
                 guard line.count <= rowLimit else { throw CocoaError(.fileReadTooLarge) }
                 line.append(10)
@@ -82,7 +89,7 @@ nonisolated enum RefundBackup {
                 guard validID(record.id), ids.count < count, ids.insert(record.id).inserted else { throw CocoaError(.fileReadCorruptFile) }
                 destination = history.appendingPathComponent(record.id + ".json")
             }
-            _ = try JSONDecoder().decode(RefundSnapshot.self, from: record.contents)
+            try validate(record.contents)
             try record.contents.write(to: destination, options: [.atomic, .completeFileProtection])
         }
         guard ids.count == count, draft == hasDraft else { throw CocoaError(.fileReadCorruptFile) }

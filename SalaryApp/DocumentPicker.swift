@@ -120,10 +120,32 @@ private func setLocalClipboard(_ items: [[String: Any]]) {
 @MainActor
 enum ActivityShare {
     static func present(_ urls: [URL], onDone: ((Bool) -> Void)? = nil) {
-        guard let top = FilePicker.topController() else { onDone?(false); return }
+        present(urls, delivery: nil, onDone: onDone)
+    }
+
+    static func present(_ urls: [URL], delivery: ContractDelivery?, onDone: ((Bool) -> Void)? = nil) {
+        guard let top = FilePicker.topController(), !urls.isEmpty,
+              delivery == nil || (top.view.window != nil && !top.isBeingDismissed && top.presentedViewController == nil) else {
+            delivery?.finish(completed: false, error: CocoaError(.fileWriteUnknown))
+            onDone?(false)
+            return
+        }
         let files = urls.map(stableCopy)
         let controller = UIActivityViewController(activityItems: files, applicationActivities: nil)
+        let excluded: [UIActivity.ActivityType] = [.copyToPasteboard, .print, .markupAsPDF, .assignToContact, .addToReadingList]
+        if delivery != nil { controller.excludedActivityTypes = excluded }
+        func discardCopies() {
+            for (file, original) in zip(files, urls) where file != original {
+                try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+            }
+        }
         controller.completionWithItemsHandler = { activity, completed, _, error in
+            if let delivery {
+                let exported = completed && error == nil && activity.map { !excluded.contains($0) } == true
+                if !exported { discardCopies() }
+                delivery.finish(completed: exported, error: error)
+                return
+            }
             if completed, activity == .copyToPasteboard { copyToPasteboard(files) }
             #if targetEnvironment(simulator)
             if UserDefaults.standard.bool(forKey: "shareTest") {
@@ -139,6 +161,17 @@ enum ActivityShare {
             popover.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.maxY - 80, width: 1, height: 1)
         }
         top.present(controller, animated: true)
+        if let delivery {
+            // UIKit can link the presenter asynchronously. A visible sheet is not a delivery.
+            Task { @MainActor [weak top, weak controller] in
+                try? await Task.sleep(for: .seconds(2))
+                guard delivery.pending, controller?.presentingViewController == nil,
+                      controller?.viewIfLoaded?.window == nil,
+                      controller == nil || top?.presentedViewController !== controller else { return }
+                discardCopies()
+                delivery.finish(completed: false, error: CocoaError(.fileWriteUnknown))
+            }
+        }
     }
 
     /// يضع محتوى الملف نفسه في الحافظة فوراً (وليس رابطاً يُقرأ لاحقاً من التطبيق)،

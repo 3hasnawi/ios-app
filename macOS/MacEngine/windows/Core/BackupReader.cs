@@ -186,16 +186,24 @@ internal static class BackupReader
             Insert(deduct,mo,Arabic.Period(mo),person,rank,agency,reference,Arabic.CaseKey(reference),amount?.ToString(CultureInfo.InvariantCulture),status,Arabic.Key(person+" "+agency+" "+reference));
         },token)!=Count(m,"deductions"))throw Invalid();
         if(retained?.Staff!=true && Lines(Entry("staff.jsonl"),r=>{profiles?.Staff(r);Person("ملاك",Text(r,"name"),"",Text(r,"rank")+" · "+Text(r,"workplace"),Text(r,"mother")+" "+Text(r,"stat")+" "+Text(r,"unified"));},token)!=Count(m,"staff"))throw Invalid();
-        if(version>=2&&Lines(Entry("accounts.jsonl"),_=>{},token)!=Count(m,"accounts"))throw Invalid();
+        if(version>=2&&Lines(Entry("accounts.jsonl"),r=>{
+            foreach(var field in new[]{"entity","iban","branch","swift"})
+                if(r.ValueKind!=JsonValueKind.Object || !r.TryGetProperty(field,out var value) || value.ValueKind!=JsonValueKind.String)
+                    throw new InvalidDataException("تعذّرت قراءة حقل "+field+" في حسابات النسخة.");
+            if(r.TryGetProperty("localAccount",out var local) && local.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))
+                throw new InvalidDataException("تعذّرت قراءة رقم الحساب المحلي في النسخة.");
+        },token)!=Count(m,"accounts"))throw Invalid();
         bool hasRefunds=version==14 || (version>=15 && m.TryGetProperty("refundBatchCount",out _));
         if(version>=15 && (hasRefunds!=entries.ContainsKey("refunds.jsonl") || hasRefunds!=m.TryGetProperty("hasRefundDraft",out _)))throw Invalid();
         if(hasRefunds){
             bool draft=false;var ids=new HashSet<string>();
             Lines(Entry("refunds.jsonl"),r=>{var id=Text(r,"id");if(id=="draft"){if(draft)throw Invalid();draft=true;}else if(!ids.Add(id))throw Invalid();
-                using var payload=JsonDocument.Parse(r.GetProperty("contents").GetBytesFromBase64());payload.RootElement.GetProperty("batchID");},token);
+                Store.ReadRefund(r.GetProperty("contents").GetBytesFromBase64(),id);},token);
             if(ids.Count!=m.GetProperty("refundBatchCount").GetInt32()||draft!=m.GetProperty("hasRefundDraft").GetBoolean())throw Invalid();
         }
         var settings=BackupSettings.Read(zip,m);
+        if(settings.TryGetValue(SalaryDesktop.Core.BankStatementCalculator.ManualSettingsKey,out var manual))
+            SalaryDesktop.Core.BankStatementCalculator.ValidateManualSettings(manual);
         RequireContents(m,localLedger && version>=15 && entries.ContainsKey(TrustFile),settings.GetValueOrDefault("bankReconciliations"));
         using var meta=Command("INSERT INTO meta VALUES($key,$value)","$key","$value");
         Insert(meta,"format",version.ToString());Insert(meta,"refunds",Count(m,"refundBatchCount").ToString());

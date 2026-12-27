@@ -881,7 +881,33 @@ import CoreText
             try XLSXWriter.write(table, to: xlsx)
             let payments = try BankCSVWorkbook.read(xlsx)
             let files = try BankCSVWorkbook.files(payments, payer: "جهة تجريبية", account: iban, information: "بيان تجريبي", date: exportMidnight)
+            func mustReject(_ label: String, _ action: () throws -> Void) throws {
+                do { try action() } catch { return }
+                throw Failure(errorDescription: label)
+            }
+            for code in ["TESTIQBA", "TESTIQBA123"] {
+                try check(TransferRules.swiftMatchesIBAN(code, fakeBeneficiary), "valid bank code")
+                try check(!TransferRules.swiftMatchesIBAN(code, "IQ96RDBA123000000000001"), "different IBAN bank")
+            }
+            var conflict = payments
+            conflict[1].bic = "RDBAIQBA123"
+            try conflict[1].validate() // historical record remains readable
+            try mustReject("edit accepted a different bank") { try conflict[1].validate(forTransfer: true) }
+            try mustReject("partial batch issued") {
+                _ = try BankCSVWorkbook.files(conflict, payer: "اختبار", account: iban, information: "اختبار")
+            }
+            let incorrect = SavedExecutionAccount(entity: "اختبار", iban: fakeBeneficiary, branch: "مصرف تجريبي", swift: "RDBAIQBA")
+            try mustReject("directory allowed mismatch") { _ = try BeneficiaryDirectory.adding(incorrect, to: []) }
+            let badSheet = ReportSheet(header: "اختبار", title: "تعارض", columns: table.columns,
+                rows: [["1","مستفيد","","مصرف تجريبي","RDBAIQBA",fakeBeneficiary]], amounts: [100])
+            try FileManager.default.removeItem(at: xlsx)
+            try XLSXWriter.write(badSheet, to: xlsx)
+            try mustReject("Excel allowed mismatch") { _ = try BankCSVWorkbook.read(xlsx) }
             let csv = String(decoding: files["مصرف تجريبي - TEST.csv"] ?? Data(), as: UTF8.self)
+            try TransferRules.validateSavedCSV(Data(csv.utf8))
+            try mustReject("saved CSV allowed mismatch") {
+                try TransferRules.validateSavedCSV(Data(csv.replacingOccurrences(of: "TESTIQBA", with: "RDBAIQBA").utf8))
+            }
             try check(payments.count == 2 && files.count == 1 && csv.components(separatedBy: "\r\n").count == 3 && csv.hasSuffix("|بيان تجريبي|SLEV"),
                       "import the beneficiary workbook and export CSV by bank")
         }

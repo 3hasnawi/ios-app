@@ -106,6 +106,7 @@ struct MonthlyApprovalView: View {
     private func open(_ file: MonthlyTransferApproval.File) {
         do {
             guard ["pdf","csv"].contains(file.ext) else { throw CocoaError(.fileReadUnknown) }
+            if file.ext == "csv" { try TransferRules.validateSavedCSV(file.data) }
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             folder = dir

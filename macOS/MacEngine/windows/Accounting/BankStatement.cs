@@ -126,6 +126,20 @@ public static class BankStatementCalculator
     private static byte[]? ManualJson(BackupSnapshot snapshot)
     {
         if (!snapshot.SettingsPlists.TryGetValue(ManualSettingsKey, out var plist)) return null;
+        return ManualBytes(plist);
+    }
+
+    public static void ValidateManualSettings(byte[] plist)
+    {
+        foreach (var (month, entry) in ReadObject<ManualData>(ManualBytes(plist), "المبالغ اليدوية"))
+        {
+            try { ValidateEntry(entry); }
+            catch (InvalidDataException error) { throw new InvalidDataException(month + " · " + error.Message, error); }
+        }
+    }
+
+    private static byte[]? ManualBytes(byte[] plist)
+    {
         if (AccountingPlist.Parse(plist) is not NSData bytes) throw new InvalidDataException("المبالغ اليدوية ليست بالصيغة المتوقعة.");
         return bytes.Bytes.Length == 0 ? null : bytes.Bytes;
     }
@@ -149,6 +163,11 @@ public static class BankStatementCalculator
     {
         var all = ReadObject<ManualData>(ManualJson(snapshot), "المبالغ اليدوية");
         if (!all.TryGetValue(month, out var entry)) return (new(0, 0, 0), []);
+        return ValidateEntry(entry);
+    }
+
+    private static (BankManualAmounts Manual, BankAddition[] Items) ValidateEntry(ManualData? entry)
+    {
         if (entry == null) throw new InvalidDataException("تعذّرت قراءة المبالغ اليدوية للشهر.");
         var amounts = new BankManualAmounts(entry.AccumulatedLeave, entry.EmployeeRewards, entry.SingleList);
         amounts.Validate();

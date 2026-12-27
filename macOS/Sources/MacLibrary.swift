@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import CryptoKit
+import SwiftData
 import ZIPFoundation
 
 enum DeskPDF: Codable, Sendable {
@@ -53,6 +54,75 @@ struct PersonLookup: Codable, Hashable, Sendable {
               field == .mother ? value.contains(where:{$0.isLetter}) : value.contains(where:{$0.isNumber}) else {return nil}
         self.field=field
         key=value
+    }
+}
+
+// Decode the exchange format before promoting a backup or offering it for transfer.
+// A draft may have no rows, unfinished amounts or a payroll warning.
+private struct ArchivedRefund: Decodable {
+    struct Bank: Decodable { let name, bic: String }
+    struct Template: Decodable {
+        let id: UUID
+        let title, header, number, recipient, subject, body, footer: String
+        let firstSigner, secondSigner, thirdSigner, source, sourceName, account: String
+    }
+    struct Letter: Decodable {
+        let header, number, recipient, first, second, third, footer: String
+        let signatureOffset: Int
+        let template: Template?
+    }
+    struct Letters: Decodable { let rafidain, otherBanks: Letter }
+    enum Code: Decodable { case missingColumn, empty, conflicting, value(String) }
+    struct Person: Decodable {
+        let name, rank, workplace, iban, bank: String
+        let payrollBIC: Code
+    }
+    struct Candidate: Decodable {
+        let id: PersistentIdentifier
+        let person: Person
+        let month: String
+    }
+    struct Reference: Decodable { let computed, original: String }
+    struct Row: Decodable {
+        let candidate: Candidate
+        let amount: String
+        let recoveredReference: Reference?
+    }
+    let batchID: UUID
+    let date: Date
+    let source, payer, account: String
+    let banks: [String: Bank]
+    let letters: Letters
+    let rows: [Row]
+}
+
+private struct ArchivedManualAmounts: Decodable {
+    struct Item: Decodable { let id: UUID; let title: String; let category: String?; let amount: Decimal }
+    let accumulatedLeave, employeeRewards, singleList: Decimal
+    let customItems: [Item]?
+    func validate(month: String) throws {
+        func check(_ value: Decimal, _ title: String) throws {
+            guard value >= 0, value <= 9007199254740991, Decimal(NSDecimalNumber(decimal: value).int64Value) == value else {
+                throw StoreProblem("راجع مبلغ " + title + " لشهر " + month)
+            }
+        }
+        try check(accumulatedLeave, "الإجازات المتراكمة")
+        try check(employeeRewards, "مكافآت المنتسبين")
+        try check(singleList, "القائمة المفردة")
+        try check(accumulatedLeave + employeeRewards + singleList, "المجموع")
+        guard let items = customItems else { return }
+        var ids = Set<UUID>()
+        var sum: Decimal = 0
+        for item in items {
+            let category = item.category ?? ""
+            try check(item.amount, "البند المضاف")
+            guard ids.insert(item.id).inserted, item.id != UUID(uuid: (0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0)),
+                  !ArabicText.normalize(item.title).isEmpty, item.title.utf16.count <= 80, category.utf16.count <= 40,
+                  [item.title, category].allSatisfy({ $0 == $0.trimmingCharacters(in: .whitespacesAndNewlines) && $0.rangeOfCharacter(from: .controlCharacters) == nil }),
+                  item.amount > 0 else { throw BackupError.notBackup }
+            sum += item.amount
+        }
+        guard sum == singleList else { throw BackupError.notBackup }
     }
 }
 
@@ -281,6 +351,7 @@ struct MacLibrary: Sendable {
                     guard let item = index[path] else { throw BackupError.notBackup }
                     try CheckedArchive.write(item,from:archive,to:tmp,limit:2_147_483_648)
                     var records = 0, draft = false
+                    var refundIDs = Set<String>()
                     var hash = SHA256()
                     try BackupLineReader.read(tmp,maxLineBytes:64_000_000,onChunk:{ hash.update(data:$0) }) { bytes in
                         try Task.checkCancellation()
@@ -291,7 +362,8 @@ struct MacLibrary: Sendable {
                                 draft = true
                             } else { records += 1 }
                             if path == "accounts.jsonl" {
-                                guard ["entity","iban","branch","swift"].allSatisfy({r[$0] is String}) else { throw BackupError.notBackup }
+                                guard ["entity","iban","branch","swift"].allSatisfy({r[$0] is String}),
+                                      r["localAccount"] == nil || r["localAccount"] is NSNull || r["localAccount"] is String else { throw BackupError.notBackup }
                                 add(.accounts,"",DeskLine(r.s("entity"),r.s("branch"),r.s("swift"),text:r.s("iban"),note:r.s("localAccount")))
                             } else if path == "staff.jsonl" {
                                 guard ["name","mother","stat","unified","rank","status","workplace","details"].allSatisfy({r[$0] is String}),
@@ -305,12 +377,19 @@ struct MacLibrary: Sendable {
                                     }
                                 }
                                 add(.people,"",DeskLine(r.s("name"),r.s("rank"),r.s("workplace"),text:r.s("status"),note:[r.s("stat"),r.s("unified")].joined(separator:" · ")))
-                            } else if let bytes = Data(base64Encoded:r.s("contents")), let batch = try json(bytes) as? Object {
-                                for line in batch.objects("rows") {
-                                    let candidate = line.obj("candidate"), person = candidate.obj("person")
-                                    add(.refunds,candidate.s("month"),DeskLine(person.s("name"),person.s("rank"),r.s("id") == "draft" ? "مسودة" : "محفوظ",text:line.s("amount"),note:batch.s("source")))
+                            } else {
+                                let id = r.s("id")
+                                guard !id.isEmpty, refundIDs.insert(id).inserted,
+                                      let bytes = Data(base64Encoded:r.s("contents")) else { throw BackupError.notBackup }
+                                let batch = try JSONDecoder().decode(ArchivedRefund.self, from: bytes)
+                                guard (-63113904000.0..<252423993600.0).contains(batch.date.timeIntervalSinceReferenceDate) else {
+                                    throw StoreProblem("تاريخ دفعة إعادة المبالغ خارج النطاق.")
                                 }
-                            } else { throw BackupError.notBackup }
+                                for line in batch.rows {
+                                    let candidate = line.candidate, person = candidate.person
+                                    add(.refunds,candidate.month,DeskLine(person.name,person.rank,id == "draft" ? "مسودة" : "محفوظ",text:line.amount,note:batch.source))
+                                }
+                            }
                         }
                     }
                     let expected = path == "staff.jsonl" ? manifest.staff : path == "accounts.jsonl" ? manifest.accounts : manifest.refundBatchCount
@@ -393,11 +472,12 @@ struct MacLibrary: Sendable {
                     }
                     for (key,bytes) in try JSONDecoder().decode([String:Data].self,from:data(path)) {
                         do { try autoreleasepool {try setting(key,bytes)} } catch {
-                            if key == "salaryTrustLedgerV1" || key == "monthlyTransferApprovalsV1" { throw error }
+                            if key == "bankStatementManualAmounts" || key == "salaryTrustLedgerV1" || key == "monthlyTransferApprovalsV1" { throw error }
                             warnings.insert("تعذّرت قراءة بعض سجلات الإعدادات · "+key) }
                     }
                 }
             } catch is CancellationError { throw CancellationError() }
+            catch let problem as StoreProblem { throw problem }
             catch { throw BackupError.notBackup }
         }
         if bookPage == .transfers && approvalCount != manifest.approvalCount {throw BackupError.notBackup}
@@ -433,8 +513,15 @@ struct MacLibrary: Sendable {
     }
 
     private mutating func setting(_ key:String, _ plist:Data) throws {
-        guard ["bankReconciliations","monthlyTransferApprovalsV1","contractGuaranteeSettlementsV1","salaryTrustLedgerV1","accumulatedLeavePaymentsV1","fundingExpenseApprovalsV1","bankCSVNamedBatchesV1","customTransferTemplatesV1","accountZeroFormV1"].contains(key) else { return }
+        guard ["bankStatementManualAmounts","bankReconciliations","monthlyTransferApprovalsV1","contractGuaranteeSettlementsV1","salaryTrustLedgerV1","accumulatedLeavePaymentsV1","fundingExpenseApprovalsV1","bankCSVNamedBatchesV1","customTransferTemplatesV1","accountZeroFormV1"].contains(key) else { return }
         guard let bytes = try PropertyListSerialization.propertyList(from:plist,format:nil) as? Data else { throw BackupError.notBackup }
+        if key == "bankStatementManualAmounts" {
+            if bytes.isEmpty { return }
+            for (month, amounts) in try JSONDecoder().decode([String: ArchivedManualAmounts].self, from: bytes) {
+                try amounts.validate(month: month)
+            }
+            return
+        }
         if key == "salaryTrustLedgerV1" {
             guard trustCount == nil else { throw BackupError.notBackup }
             if bytes.isEmpty { trustCount = 0; return }

@@ -88,8 +88,8 @@ public sealed partial class Store
         if(!forInstall){
             using var input=File.OpenRead(archive);
             var digest=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(input));
-            var activeHash=revision==null ? null : Path.Combine(revision,"archive.sha256");
-            if(digest==lastValidatedUpload || (File.Exists(activeHash) && digest==File.ReadAllText(activeHash!)))
+            // A receipt from an older build proves byte identity, not schema validation.
+            if(digest==lastValidatedUpload)
                 return null;
         }
         var root=Directory.CreateTempSubdirectory("payroll-sync-check-");
@@ -139,7 +139,8 @@ public sealed partial class Store
             if(File.Exists(receipt)){
                 string digest=Convert.ToHexString(System.Security.Cryptography.SHA256.HashDataAsync(file,cancellationToken).AsTask().GetAwaiter().GetResult());
                 if(digest!=File.ReadAllText(receipt))throw new InvalidDataException("تغيّر ملف النسخة بعد التحقق منه.");
-            }else ValidateWorkspace(file.Name);
+            }
+            ValidateWorkspace(file.Name);
             file.Position=0;
             stamp=Stamp(revision);
             return file;
@@ -171,6 +172,7 @@ public sealed partial class Store
                 if(!File.Exists(receipt) || digest!=File.ReadAllText(receipt) || Active!=revision)
                     throw new InvalidDataException("تغيّرت النسخة قبل التصدير. بقي الملف السابق محفوظاً.");
             }
+            ValidateWorkspace(temp);
             File.Move(temp, destination, true);
         } finally { File.Delete(temp); }
         return Stamp(revision);

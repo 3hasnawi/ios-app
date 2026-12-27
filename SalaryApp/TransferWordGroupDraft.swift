@@ -20,6 +20,9 @@ nonisolated enum TransferWordGroupDraft {
         var errorDescription: String? { tr("تأكد من ترويسة الكتاب والعدد وأسماء اللجنة قبل إعداد المسودة.", "Check the letter header, reference number and committee names before preparing the draft.") }
     }
     static func letterText(from custom: TransferLetterCustomization, adaptivePDF: Bool = false) throws -> LetterText {
+        if custom.manualCommittee == false, [custom.committeeFirst, custom.committeeSecond, custom.committeeThird].allSatisfy({ ($0 ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+            throw CustomTransferTemplate.invalid(tr("أضف تواقيع اللجنة في إعدادات كشف البنك قبل إصدار الكتاب.", "Set the committee in Bank Statement settings before issuing this letter."))
+        }
         if adaptivePDF, let template = custom.letterTemplate {
             try template.validate()
             _ = try CustomTransferTemplate.signatureCells([template.firstSigner, template.secondSigner, template.thirdSigner], date: " / ١ / ٢٠٢٦")

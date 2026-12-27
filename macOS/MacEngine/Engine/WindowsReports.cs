@@ -31,6 +31,31 @@ static class WindowsReports {
             return new {landscape=statement.Landscape,hasExcel=true};
         }
         string header=store.Metadata("header") is {Length:>0} h?h:"قيادة شرطة محافظة الانبار";
+        if(kind is "directorateOptions" or "directorateExcel"){
+            int key=Arabic.Period(month);
+            if(key<=0 || !store.Months().Any(m=>m.Name==month && m.Verified))
+                throw new InvalidDataException("لا توجد استقطاعات مكتملة لهذا الشهر.");
+            var groups=store.Find(new Filters(Year:key/100,Month:key%100,Category:"مديريات التنفيذ"))
+                .Where(r=>r.Month==month && r.Status.Length==0)
+                .GroupBy(r=>r.Agency,StringComparer.Ordinal)
+                .OrderBy(g=>g.Key,StringComparer.Create(System.Globalization.CultureInfo.GetCultureInfo("ar-IQ"),false)).ToArray();
+            if(kind=="directorateOptions")
+                return new {directorates=groups.Select(g=>new {title=g.Key,count=g.Count(),
+                    total=g.Any(r=>r.Amount is null or <0)?null:Arabic.Money(g.Sum(r=>r.Amount!.Value))}).ToArray()};
+            var selected=JsonSerializer.Deserialize<string[]>(compare)??[];
+            var titles=selected.ToHashSet(StringComparer.Ordinal);
+            if(titles.Count==0 || titles.Count!=selected.Length || !titles.IsSubsetOf(groups.Select(g=>g.Key)))
+                throw new InvalidDataException("راجع المديريات المحددة وأعد المحاولة.");
+            var sheets=new List<Sheet>();
+            foreach(var g in groups.Where(g=>titles.Contains(g.Key))){
+                if(g.Any(r=>r.Amount is null or <0))
+                    throw new InvalidDataException("راجع مبالغ الاستقطاعات في "+g.Key);
+                var rows=g.Select((r,i)=>new object?[]{i+1,r.Rank,r.Name,r.Amount,r.Reference}).ToList();
+                sheets.Add(Sheet.AgencyList(g.Key,g.Key,month,rows,g.Sum(r=>r.Amount!.Value)));
+            }
+            new Statement(header,sheets).Excel(FileAt("xlsx"),cacheTotals:true);
+            return new {hasExcel=true};
+        }
         var now=DateTime.Now;
         if(kind is "contractPeople" or "contractPerson" or "contractShares"){
             var snapshot=store.Snapshot();
@@ -44,7 +69,7 @@ static class WindowsReports {
         if(kind is "personOptions" or "personRange"){
             var pick=JsonSerializer.Deserialize<MacLetters.Selection>(compare)!;
             if(kind=="personOptions")return MacLetters.PersonOptions(store,name,entity,pick);
-            return Print(store.PersonStatement(name,entity,pick.reference,pick.start,pick.end,header));
+            return Print(store.PersonStatement(name,entity,pick.reference,pick.start,pick.end,header,pick.AmountValue));
         }
         if(kind is "personRows" or "ledgerRows" or "ledgerReport"){
             var parts=compare.Split(':');

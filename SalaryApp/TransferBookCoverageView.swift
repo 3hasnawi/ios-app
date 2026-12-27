@@ -125,8 +125,17 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
                 let date = Date.now, period = MonthName.sortKey(month.name)
                 let batch = try record?.batch()
                 let current = batch?.parts.compactMap { $0.portion(.current) } ?? entities
+                // Approval can otherwise proceed with warnings after a group failed to generate.
+                for entry in current {
+                    if let account = entry.account, !account.iban.isEmpty, !account.swift.isEmpty,
+                       !TransferRules.swiftMatchesIBAN(account.swift, account.iban) {
+                        throw NSError(domain: "TransferFiles", code: 1, userInfo: [NSLocalizedDescriptionKey:
+                            entry.group.title + " · " + tr("رمز SWIFT لا يطابق مصرف الآيبان.", "SWIFT does not match the IBAN bank.")])
+                    }
+                }
                 let (files, failures) = try await MonthlyTransferApproval.capture(month: approvalMonth, figures: figures,
                     report: value.report, revision: revision, entities: entities, batch: batch, links: links, library: library, date: date)
+                for file in files where file.ext.lowercased() == "csv" { try TransferRules.validateSavedCSV(file.data) }
                 guard try sourceMatches(source, approvalMonth) else { throw TransferWordDraftGenerator.Failure.sourceChanged }
                 let tax: MobileTaxMonth?
                 if period > 202611, let gross = value.bank.breakdown["شركة عراق الجوال"] {

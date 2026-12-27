@@ -554,6 +554,12 @@ import CoreGraphics
         let batch = history.appendingPathComponent(UUID().uuidString + ".json")
         let draftData = try encoder.encode(RefundSnapshot(source: "مسودة تجريبية"))
         let batchData = try encoder.encode(RefundSnapshot(source: "دفعة تجريبية"))
+        let invalid = RefundSnapshot(source: "تاريخ خارج النطاق", date: Date(timeIntervalSinceReferenceDate: 1e25))
+        try encoder.encode(invalid).write(to: draft)
+        do {
+            _ = try RefundBackup.write(from: refunds, to: refunds.appendingPathComponent("invalid.jsonl"))
+            preconditionFailure("Invalid refund date was exported")
+        } catch let e as CocoaError { precondition(e.code == .fileReadCorruptFile) }
         try draftData.write(to: draft)
         try batchData.write(to: batch)
         let (refundZip, index) = try await BackupActor(modelContainer: source).export(settings: settings, progress: nil)

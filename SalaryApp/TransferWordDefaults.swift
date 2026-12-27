@@ -40,8 +40,8 @@ nonisolated enum TransferWordDefaults {
             guard raw?.fixedNumber == nil, raw?.foodContractReference == nil else { throw Failure.invalid }
             if let offset = raw?.signatureOffset, !(-60...60).contains(offset) { throw Failure.invalid }
             let value = package.defaults.effective(for: id)
-            guard valid(value.header, max: 2000), valid(value.committeeFirst, max: 200),
-                  valid(value.committeeSecond, max: 200), valid(value.committeeThird, max: 200),
+            guard valid(value.header, max: 2000), valid(value.committeeFirst, max: 500, allowEmpty: true),
+                  valid(value.committeeSecond, max: 500, allowEmpty: true), valid(value.committeeThird, max: 500, allowEmpty: true),
                   valid(value.footer, max: 4000, allowEmpty: true) else { throw Failure.invalid }
         }
         return package
@@ -59,7 +59,7 @@ nonisolated enum TransferWordDefaults {
     static func merging(_ imported: TransferLetterCustomizationStore,
                         preserving existing: TransferLetterCustomizationStore) -> TransferLetterCustomizationStore {
         var result = imported
-        result.bankCommittee = existing.bankCommittee ?? imported.bankCommittee
+        result.bankCommittee = existing.bankCommittee
         result.applyToAll(existing.common)
         for (id, custom) in existing.individual { result.apply(custom, to: id) }
         return result

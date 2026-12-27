@@ -37,9 +37,6 @@ struct TreasuryLetterView: View {
     @State private var automaticallySelectedAccount: String?
     @State private var header = ""
     @State private var number = ""
-    @State private var firstSigner = ""
-    @State private var secondSigner = ""
-    @State private var thirdSigner = ""
     @State private var initialized = false
     @State private var checkedInitialRows = false
     @State private var openedInitialPreview = false
@@ -240,10 +237,6 @@ struct TreasuryLetterView: View {
             // نستخدم ترويسة وتواقيع كتاب الخزينة الموجود مع الإعدادات المشتركة.
             let common = store.effective(for: "food_tax")
             header = common.header ?? ""; number = common.fixedNumber ?? ""
-            let current = store.effective(for: templateID)
-            firstSigner = current.committeeFirst ?? common.committeeFirst ?? ""
-            secondSigner = current.committeeSecond ?? common.committeeSecond ?? ""
-            thirdSigner = current.committeeThird ?? common.committeeThird ?? ""
         }
         guard kind == .schools else { return }
         let names = TreasuryLetterRules.sources(book: templateID, saved: savedTemplate?.treasuryItems,
@@ -348,7 +341,7 @@ struct TreasuryLetterView: View {
         guard let template = style.letterTemplate else { throw TreasuryLetterRules.Failure.incomplete }
         let account = template.account.isEmpty ? beneficiaryIBAN : template.account
         let draft = try TreasuryLetterDraft.make(kind: kind, monthName: monthName, payerIBAN: payerIBAN, beneficiaryIBAN: account,
-            header: header, number: number, firstSigner: firstSigner, secondSigner: secondSigner, thirdSigner: thirdSigner,
+            header: header, number: number, firstSigner: style.committeeFirst ?? "", secondSigner: style.committeeSecond ?? "", thirdSigner: style.committeeThird ?? "",
             linkedIBAN: linkedIBAN, firstRows: firstRows, secondRows: secondRows, template: template)
         return try await writeLetter(blocks: draft.blocks, required: draft.required, template: template)
     }
@@ -375,9 +368,10 @@ struct TreasuryLetterView: View {
         do {
             let settings = customizationData
             let store = try (settings.isEmpty ? TransferLetterCustomizationStore() : JSONDecoder().decode(TransferLetterCustomizationStore.self, from: settings))
-            let template = store.effective(for: templateID).letterTemplate
+            let style = store.effective(for: templateID)
+            let template = style.letterTemplate
             let draft = try TreasuryLetterDraft.make(kind: kind, monthName: monthName, payerIBAN: payerIBAN, beneficiaryIBAN: beneficiaryIBAN,
-                header: header, number: number, firstSigner: firstSigner, secondSigner: secondSigner, thirdSigner: thirdSigner,
+                header: header, number: number, firstSigner: style.committeeFirst ?? "", secondSigner: style.committeeSecond ?? "", thirdSigner: style.committeeThird ?? "",
                 linkedIBAN: linkedIBAN, firstRows: firstRows, secondRows: secondRows, template: template)
             let blocks = draft.blocks, required = draft.required
             let key = loadKey, payerSnapshot = payerIBAN, accountSnapshot = beneficiaryIBAN

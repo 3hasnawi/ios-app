@@ -18,7 +18,7 @@ public record Sheet(string Name,string Title,string[] Columns,List<object?[]> Ro
     public string? ExecutionMonth { get; init; }
     public bool ExecutionSummary { get; init; }
 
-    internal static Sheet AgencyList(string name,string title,string month,List<object?[]> rows,decimal total)
+    public static Sheet AgencyList(string name,string title,string month,List<object?[]> rows,decimal total)
     {
         bool showReference=SalaryDesktop.Core.StandardReports.IsExecutionDirectorate(name);
         string[] columns=showReference ? ["ت","الرتبة","الاسم الكامل","المبلغ","رقم وتاريخ الإضبارة"]
@@ -47,16 +47,16 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
         }
         return new(header,sheets){FitDeductionRows=true};
     }
-    public static IEnumerable<Deduction> EmployeeRows(IEnumerable<Deduction> input,string person,string agency,string reference)
+    public static IEnumerable<Deduction> EmployeeRows(IEnumerable<Deduction> input,string person,string agency,string reference,decimal? amount=null)
     {
         var name=Arabic.Match(person);
         var file=Arabic.CaseKey(reference);
-        return input.Where(r=>r.Agency==agency && Arabic.Match(r.Name)==name && (file==""||Arabic.CaseKey(r.Reference)==file));
+        return input.Where(r=>r.Agency==agency && Arabic.Match(r.Name)==name && (file==""||Arabic.CaseKey(r.Reference)==file) && (!amount.HasValue || r.Amount==amount));
     }
-    public static Statement Employee(IEnumerable<Deduction> input,IReadOnlyList<MonthInfo> months,string person,string agency,string reference,int start,int end,string header)
+    public static Statement Employee(IEnumerable<Deduction> input,IReadOnlyList<MonthInfo> months,string person,string agency,string reference,int start,int end,string header,decimal? amount=null)
     {
         if(start<=0||end<start||end/100-start/100>=100)throw new InvalidOperationException("راجع بداية الفترة ونهايتها.");
-        var matching=EmployeeRows(input,person,agency,reference).ToList();
+        var matching=EmployeeRows(input,person,agency,reference,amount).ToList();
         var rows=matching.Where(r=>r.Period>=start&&r.Period<=end).ToList();
         var periods=months.Where(m=>m.Key>=start&&m.Key<=end).GroupBy(m=>m.Key).ToList();
         if(periods.Any(g=>g.Count()>1))throw new InvalidDataException("يوجد أكثر من ملف محفوظ للشهر نفسه. راجع الأشهر قبل إصدار الكشف.");
@@ -82,8 +82,12 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
             sums.Add(new(y.ToString(),"كشف استقطاعات",["الشهر",y.ToString()],annual,1,total,true));
         }
         return new(header,sums,person,rows.OrderByDescending(r=>r.Period).Select(r=>r.Rank).FirstOrDefault()??"",agency,
-            reference!=""?reference:string.Join(" | ",rows.Select(r=>r.Reference).Where(s=>s!="").Distinct()),paid,partial);
+            reference!=""?reference:string.Join(" | ",rows.Select(r=>r.Reference).Where(s=>s!="").Distinct()),paid,partial){EmployeeAmount=amount};
     }
+    public decimal? EmployeeAmount {get;init;}
+    string EmployeeDetailLabel=>EmployeeAmount.HasValue && Reference.Length==0?"مبلغ الاستقطاع":"رقم وتاريخ الإضبارة";
+    string EmployeeDetail=>EmployeeAmount is decimal amount
+        ? (Reference.Length==0?"":Reference+" · مبلغ الاستقطاع ")+Arabic.Money(amount) : Reference;
     public ContractPaymentInfo? ContractInfo {get;init;}
     public Statement SeparateContractShares() => ContractInfo is {Detailed:false} info
         ? this with {ContractInfo=info with {Detailed=true},Sheets=Sheets.Select(info.Separate).ToList()}
@@ -320,7 +324,7 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
                 b.Append("</table><div style='display:flex;justify-content:space-between;margin-bottom:5pt'><b>التسديدات الشهرية المعتمدة</b><span>المبالغ بالدينار العراقي</span></div>");
             }else{
                 b.Append("<section class='employee'><header><b>قيادة شرطة محافظة الأنبار / قسم الحسابات</b><h1>كشف استقطاعات</h1></header>");
-                b.Append($"<table class='identity'><colgroup><col style='width:14%'><col style='width:19%'><col style='width:16%'><col></colgroup><tr><th>الاسم الكامل</th><td colspan='3'>{Display(Person)}</td></tr><tr><th>الرتبة</th><td>{Display(Rank)}</td><th>جهة الاستقطاع</th><td>{Display(Agency)}</td></tr><tr><th>عدد الأشهر</th><td>{PaidMonths}</td><th>رقم وتاريخ الإضبارة</th><td>{Display(Reference)}</td></tr></table>");
+                b.Append($"<table class='identity'><colgroup><col style='width:14%'><col style='width:19%'><col style='width:16%'><col></colgroup><tr><th>الاسم الكامل</th><td colspan='3'>{Display(Person)}</td></tr><tr><th>الرتبة</th><td>{Display(Rank)}</td><th>جهة الاستقطاع</th><td>{Display(Agency)}</td></tr><tr><th>عدد الأشهر</th><td>{PaidMonths}</td><th>{EmployeeDetailLabel}</th><td>{Display(EmployeeDetail)}</td></tr></table>");
             }
             b.Append("<table class='ledger'><colgroup><col style='width:17%'>");
             var columns=years.SelectMany(y=>Enumerable.Range(1,separate?2:1).Select(c=>(year:y,index:c))).ToArray();
@@ -390,7 +394,8 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
         }
     }
 
-    public void Excel(string file)
+    public void Excel(string file) => Excel(file,false);
+    public void Excel(string file,bool cacheTotals)
     {
         const decimal maxExcel=999_999_999_999_999m;
         if(Sheets.Any(s=>s.Rows.Count>1_048_570||s.Total>maxExcel||s.Rows.SelectMany(r=>r).Any(v=>v is string text&&text.Length>32_767||v is decimal amount&&(Math.Abs(amount)>maxExcel||!WideTable&&(decimal)(double)amount!=amount))))
@@ -419,7 +424,7 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
                 Heading(4,"فترة الكشف · "+info.Span);
                 Heading(5,"أول راتب "+info.First+" · آخر راتب "+info.Last);
                 w.Row(3).Height=44;w.Row(5).Height=32;head=6;
-            }else if(s.Annual){Heading(3,Person+"　"+Rank+"　"+Agency);Heading(4,"رقم وتاريخ الإضبارة　"+Reference);head=5;}
+            }else if(s.Annual){Heading(3,Person+"　"+Rank+"　"+Agency);Heading(4,EmployeeDetailLabel+"　"+EmployeeDetail);head=5;}
             for(int j=0;j<width;j++)w.Cell(head,j+1).SetValue(s.Columns[j]);int row=head+1;
             foreach(var values in s.Rows){
                 for(int j=0;j<values.Length;j++){var c=w.Cell(row,j+1);switch(values[j]){case decimal d:c.SetValue((double)d);break;case int n:c.SetValue(n);break;default:c.SetValue(values[j]?.ToString()??"");break;}}
@@ -585,6 +590,7 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
             }
             w.SheetView.FreezeRows(head);w.PageSetup.PaperSize=XLPaperSize.A4Paper;w.PageSetup.PageOrientation=WideTable||s.Annual||s.Command?XLPageOrientation.Landscape:XLPageOrientation.Portrait;w.PageSetup.FitToPages(1,s.ContractStatistics?1:0);w.PageSetup.SetRowsToRepeatAtTop(1,head);
         }
-        book.SaveAs(file);
+        if(cacheTotals)book.SaveAs(file,new SaveOptions{EvaluateFormulasBeforeSaving=true});
+        else book.SaveAs(file);
     }
 }

@@ -45,7 +45,6 @@ struct FinancePage:Decodable,Sendable {
     var letterKind:String?=nil
     var letterId:UUID?=nil
     var refundTemplate:LetterDraft?=nil
-    var refundCommittee:[String]?=nil
     let landscape,changed:Bool
     let warnings:[String],actions:[FinanceCommand],fields:[Field],rows:[Row]
 }
@@ -80,6 +79,13 @@ struct FinanceCall:Sendable {
         let page:FinancePage
         var session:LocalSession?
         var data,excel:Data?
+    }
+    func publishPrepared(_ data:Data,to url:URL)throws->LocalSession {
+        guard command.op=="prepared",revision != nil else{throw StoreProblem.damaged}
+        return try PreparedExport.save(data,to:url){
+            guard let updated=try run().session else{throw StoreProblem.damaged}
+            return updated
+        }
     }
     func run(store:PayrollStore = .standard)throws->Reply {
         let bankRead = ["bank","bankOpen","bankMove","bankPeriod","bankReview"].contains(command.op) && revision?.bookDigest != nil

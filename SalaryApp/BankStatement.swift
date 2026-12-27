@@ -775,8 +775,13 @@ struct BankSettingsDraft {
             throw invalid("الحد الأعلى لكل توقيع ٥٠٠ حرف.", "Each signature allows up to 500 characters.")
         }
         var next = letters
-        next.bankCommittee = names.allSatisfy { trim($0).isEmpty } ? nil : .init(first: names[0], second: names[1], third: names[2])
-        if next != letters { changes[Letters.settingsKey] = try next.encoded(over: rawLetters) }
+        next.bankCommittee = .init(first: names[0], second: names[1], third: names[2])
+        if next != letters {
+            for id in Array(next.individual.keys) where next.individual[id]?.manualCommittee == true {
+                next.individual[id]?.manualCommittee = false
+            }
+            changes[Letters.settingsKey] = try next.encoded(over: rawLetters)
+        }
         if !month.isEmpty {
             let items = try rows.map { row in
                 BankManualAmounts.Addition(id: row.id, title: trim(row.title), amount: try money(row.amount), category: trim(row.category))

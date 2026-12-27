@@ -93,7 +93,7 @@ nonisolated enum ExecutionAccountStore {
         let incoming = try reconciled(rows.map {
             SavedExecutionAccount(entity: $0.entity, iban: $0.iban, branch: $0.branch, swift: $0.swift, localAccount: $0.localAccount)
         })
-        for row in incoming {
+        for (indexInFile, row) in incoming.enumerated() {
             let key = row.key
             if let index = positions[key] {
                 let previous = saved[index]
@@ -109,6 +109,13 @@ nonisolated enum ExecutionAccountStore {
                 positions[key] = saved.count
                 saved.append(SavedExecutionAccount(entity: row.entity, iban: row.iban, branch: row.branch, swift: row.swift, localAccount: row.localAccount))
                 added += 1
+            }
+            if let position = positions[key] {
+                let merged = saved[position]
+                if !merged.iban.isEmpty && !merged.swift.isEmpty && !TransferRules.swiftMatchesIBAN(merged.swift, merged.iban) {
+                    throw NSError(domain: "BeneficiaryDirectory", code: 1, userInfo: [NSLocalizedDescriptionKey:
+                        tr("السويفت لا يطابق مصرف الآيبان للجهة \(row.entity) (السجل \(indexInFile + 1)).", "SWIFT mismatch for \(row.entity) (record \(indexInFile + 1)).")])
+                }
             }
         }
         saveEncoded(try encode(saved))
@@ -215,6 +222,9 @@ nonisolated enum BeneficiaryDirectory {
         guard row.iban.isEmpty || TransferRules.validIBAN(row.iban) else { throw invalid("راجع الآيبان العراقي وأرقام التحقق.", "Check the Iraqi IBAN and its check digits.") }
         guard row.localAccount == nil || TransferRules.individualLocalAccount(row) != nil else { throw invalid("راجع الحساب المحلي ذي ١٥ رقماً ومطابقته للآيبان.", "Check the 15-digit local account and its match with the IBAN.") }
         guard row.swift.isEmpty || TransferRules.validBIC(row.swift) else { throw invalid("راجع رمز SWIFT.", "Check the SWIFT code.") }
+        guard row.swift.isEmpty || row.iban.isEmpty || TransferRules.swiftMatchesIBAN(row.swift, row.iban) else {
+            throw invalid("رمز SWIFT لا يطابق مصرف الآيبان.", "SWIFT does not match the IBAN bank.")
+        }
         return accounts + [row]
     }
 }

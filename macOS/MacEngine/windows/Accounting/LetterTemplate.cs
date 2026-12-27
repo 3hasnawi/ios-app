@@ -89,7 +89,7 @@ public sealed record LetterTemplate
             BodyMonth=s.BodyMonth,OutgoingMonth=s.OutgoingMonth?.ToString(),SignatureVerticalOffset=s.SignatureOffset,FoodContractReference=s.FoodContractReference};
     }
     static string Default(string? s,string fallback)=>string.IsNullOrWhiteSpace(s)?fallback:s;
-    public void Validate(bool issuing=true){
+    public void Validate(bool issuing=true,bool allowUnsignedTemplate=false){
         var texts=new[]{Title,Header,Number,Recipient,Subject,Body,Footer,FirstSigner,SecondSigner,ThirdSigner,Account,SourceName,BodyMonth??"",OutgoingMonth??"",FoodContractReference??"",OpeningText??"",ClosingText??"",Attachments??""};
         if(TransferLink is {} link && (string.IsNullOrWhiteSpace(link.Entity)||string.IsNullOrWhiteSpace(Account)||link.Branch==null||new[]{link.Entity,link.Branch,link.EntryId??""}.Any(v=>Encoding.UTF8.GetByteCount(v)>12000)))
             throw new InvalidDataException("راجع ربط المستفيد.");
@@ -104,6 +104,7 @@ public sealed record LetterTemplate
         var style=Style();
         if(!issuing)return;
         if(new[]{Header,Number,Recipient,Subject,Body,Footer}.Any(string.IsNullOrWhiteSpace))throw new InvalidDataException("أكمل الترويسة والعدد والجهة والموضوع والمتن ونسخة منه إلى.");
+        if(allowUnsignedTemplate && new[]{FirstSigner,SecondSigner,ThirdSigner}.All(string.IsNullOrWhiteSpace))return;
         _=AdaptiveLetterPdf.SignatureCells(style," / ١ / ٢٠٢٦");
     }
     public static string FormatNumbers(string text){

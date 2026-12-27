@@ -97,7 +97,10 @@ nonisolated struct TransferLetterCustomizationStore: Codable, Equatable, Sendabl
                 try template.validate()
                 guard [template.header, template.number, template.recipient, template.subject, template.footer].allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { throw CustomTransferTemplate.invalid() }
                 try TransferLetterBody.validate(template.body, for: id)
-                _ = try CustomTransferTemplate.signatureCells([template.firstSigner, template.secondSigner, template.thirdSigner], date: " / ١ / ٢٠٢٦")
+                let names = [template.firstSigner, template.secondSigner, template.thirdSigner]
+                if names.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+                    _ = try CustomTransferTemplate.signatureCells(names, date: " / ١ / ٢٠٢٦")
+                }
             }
         }
     }
@@ -121,28 +124,7 @@ nonisolated struct TransferLetterCustomizationStore: Codable, Equatable, Sendabl
 
     func effective(for id: String) -> TransferLetterCustomization {
         var result = (individual[id] ?? TransferLetterCustomization()).applying(over: common)
-        func lines(_ value: String) -> String {
-            value.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
-        }
-        if let bankCommittee, individual[id]?.manualCommittee != true {
-            result.committeeFirst = lines(bankCommittee.first)
-            result.committeeSecond = lines(bankCommittee.second)
-            result.committeeThird = lines(bankCommittee.third)
-        } else if let template = result.letterTemplate {
-            // The unified template is the source used by the desktop renderers.
-            result.committeeFirst = template.firstSigner
-            result.committeeSecond = template.secondSigner
-            result.committeeThird = template.thirdSigner
-        }
-        result.committeeFirst = result.committeeFirst.map(lines)
-        result.committeeSecond = result.committeeSecond.map(lines)
-        result.committeeThird = result.committeeThird.map(lines)
-        if var template = result.letterTemplate {
-            template.firstSigner = lines(bankCommittee == nil ? template.firstSigner : result.committeeFirst ?? template.firstSigner)
-            template.secondSigner = lines(bankCommittee == nil ? template.secondSigner : result.committeeSecond ?? template.secondSigner)
-            template.thirdSigner = lines(bankCommittee == nil ? template.thirdSigner : result.committeeThird ?? template.thirdSigner)
-            result.letterTemplate = template
-        }
+        bindCommittee(&result)
         if let header = result.header { result.header = CustomTransferTemplate.completeHeading(header) }
         if let header = result.letterTemplate?.header { result.letterTemplate?.header = CustomTransferTemplate.completeHeading(header) }
         // العدد ومرجع عقد الإطعام موحّدان لجميع الكتب.
@@ -172,27 +154,36 @@ nonisolated struct TransferLetterCustomizationStore: Codable, Equatable, Sendabl
             if changes.committeeDateThird != nil { value.committeeDateThird = nil }
             if changes.beneficiaryAccount != nil { value.beneficiaryAccount = nil; value.beneficiarySource = nil; value.beneficiaryOriginal = nil; value.beneficiaryReference = nil }
             if changes.letterTemplate != nil { value.letterTemplate = nil }
+            bindCommittee(&value)
             individual[key] = value
         }
     }
 
-    // Preserve the override even if the manual names happen to match today's committee.
-    mutating func saveTemplate(_ form: CustomTransferTemplate, original: CustomTransferTemplate?,
+    // Only built-in letters use this store. Custom drafts keep their own signatures.
+    private func bindCommittee(_ value: inout TransferLetterCustomization) {
+        func lines(_ text: String?) -> String {
+            (text ?? "").replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        }
+        let first = lines(bankCommittee?.first), second = lines(bankCommittee?.second), third = lines(bankCommittee?.third)
+        value.manualCommittee = false
+        value.committeeFirst = first
+        value.committeeSecond = second
+        value.committeeThird = third
+        value.letterTemplate?.firstSigner = first
+        value.letterTemplate?.secondSigner = second
+        value.letterTemplate?.thirdSigner = third
+    }
+
+    mutating func saveTemplate(_ form: CustomTransferTemplate, original _: CustomTransferTemplate?,
                                changes: TransferLetterCustomization, for id: String) {
         var update = changes
         update.letterTemplate = form
-        let signers = [form.firstSigner, form.secondSigner, form.thirdSigner]
-        let previous = original.map { [$0.firstSigner, $0.secondSigner, $0.thirdSigner] }
-        if signers != previous {
-            if bankCommittee != nil { update.manualCommittee = true }
-            update.committeeFirst = form.firstSigner
-            update.committeeSecond = form.secondSigner
-            update.committeeThird = form.thirdSigner
-        }
         apply(update, to: id)
     }
 
     mutating func apply(_ changes: TransferLetterCustomization, to id: String) {
-        individual[id] = changes.applying(over: individual[id] ?? TransferLetterCustomization())
+        var value = changes.applying(over: individual[id] ?? TransferLetterCustomization())
+        bindCommittee(&value)
+        individual[id] = value
     }
 }

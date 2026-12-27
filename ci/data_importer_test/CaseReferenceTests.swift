@@ -30,4 +30,24 @@ import SwiftData
     let noCases = try await engine.availableMonths(person: person, entity: "جهة بلا إضبارة")
     precondition(noCases.references.isEmpty && noCases.all.keys == [202611])
     print("Employee case selection, dates, repeated references, statuses and combined totals passed")
+    let exact = try await engine.statement(person: person, entity: entity, from: 202609, to: 202610, reference: selected, amount: 40)
+    precondition(exact.total == 40 && options.byAmount[selected.id]?[40]?.keys == [202609])
+    let bank = "مصرف تجريبي"
+    try await importer.replaceDeductions(month: "أيلول 2026", with: [
+        row("", 25000, title: bank), row("", 50000, title: bank), row("", 25000, title: "آخر")
+    ])
+    try await importer.replaceDeductions(month: "تشرين الأول 2026", with: [row("", 25000, title: bank)])
+    let choices = try await engine.availableMonths(person: person, entity: bank)
+    precondition(choices.references.isEmpty && choices.byAmount[nil]?[25000]?.keys == [202609,202610])
+    precondition(choices.byAmount[nil]?[50000]?.keys == [202609])
+    for (value, sum) in [(nil as Double?,100000.0),(25000,50000),(50000,50000)] {
+        let report = try await engine.statement(person: person, entity: bank, from: 202609, to: 202610, amount: value)
+        precondition(report.total == sum && report.selectedAmount == value)
+    }
+    try await importer.replaceDeductions(month: "أيلول 2026", with: [
+        row("12/2025", 10.25), row("12/2025", 10.25), row("12/2025", 10.26), row("13/2025", 10.25)
+    ])
+    let repeated = try await engine.statement(person: person, entity: entity, from: 202609, to: 202609, reference: selected, amount: 10.25)
+    precondition(repeated.total == 20.5 && repeated.amountLabel?.contains("10.25") == true)
+    print("PASS employee amount, case, repeated decimals, no case, month choices")
 }

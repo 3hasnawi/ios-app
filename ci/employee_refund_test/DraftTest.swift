@@ -83,7 +83,7 @@ import PDFKit
         let key = TransferLetterCustomizationStore.settingsKey
         let previousSettings = UserDefaults.standard.data(forKey: key)
         defer { UserDefaults.standard.set(previousSettings, forKey: key) }
-        let fixture = ["common": ["committeeFirst": "الأول", "committeeSecond": "الثاني", "committeeThird": "الثالث"]]
+        let fixture = ["common": ["committeeFirst":"سابق"], "individual": [:], "bankCommittee": ["first": "الأول", "second": "الثاني", "third": "الثالث"]]
         UserDefaults.standard.set(try JSONEncoder().encode(fixture), forKey: key)
         let draft = RefundDraft(storage: storage)
         try draft.add(one)
@@ -100,18 +100,26 @@ import PDFKit
         legacy.letters = RefundLetters()
         legacy.letters.otherBanks.third = "مخصص"
         reopened.apply(legacy)
-        precondition(reopened.letters.rafidain.first == "الأول" && reopened.letters.otherBanks.third == "مخصص" && reopened.letters.otherBanks.first.isEmpty)
+        precondition(reopened.letters.rafidain.first == "الأول" && reopened.letters.otherBanks.third == "الثالث" && reopened.letters.otherBanks.first == "الأول")
         legacy.letters.rafidain.template = legacy.letters.rafidain.editorTemplate
         reopened.apply(legacy)
-        precondition(reopened.letters.rafidain.first.isEmpty)
+        precondition(reopened.letters.rafidain.first == "الأول" && reopened.letters.rafidain.template?.firstSigner == "الأول")
         reopened.apply(draft.snapshot)
-        print("PASS search draft initializes both committees, preserving partial and explicitly empty signatures")
+        print("PASS new refund follows bank despite legacy overrides")
         precondition(reopened.source == draft.source && reopened.rows.map(\.candidate) == draft.rows.map(\.candidate))
         precondition(reopened.rows.map(\.amount) == draft.rows.map(\.amount) && reopened.date == draft.date)
         try storage.archive(reopened.snapshot)
         try storage.archive(draft.snapshot)
         let records = try storage.archived()
         precondition(records.count == 1)
+        var cleared = fixture
+        cleared["bankCommittee"] = ["first":"","second":"","third":""]
+        UserDefaults.standard.set(try JSONEncoder().encode(cleared), forKey: key)
+        let archived = RefundDraft(storage: storage, editing: records[0])
+        precondition(archived.letters.rafidain.first == "الأول" && archived.letters.otherBanks.third == "الثالث")
+        reopened.apply(legacy)
+        precondition(reopened.letters.rafidain.first.isEmpty && reopened.letters.otherBanks.third.isEmpty)
+        UserDefaults.standard.set(try JSONEncoder().encode(fixture), forKey: key)
         let historical = try records[0].snapshot.plan()
         precondition(historical.total == 25400)
         let recovered = try await engine.recover(historical.groups[0].payments, month: "A")

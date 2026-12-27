@@ -60,11 +60,11 @@ public static class GroupLetterSettingsReader
             using var doc = JsonDocument.Parse(data.Bytes); var root = doc.RootElement;
             var common = root.GetProperty("common");
             JsonElement? item = root.TryGetProperty("individual", out var all) && all.TryGetProperty(id, out var found) ? found : null;
-            GroupLetterSettings WithDefaults(GroupLetterSettings style){
-                if(item is {} custom && custom.TryGetProperty("manualCommittee",out var manual) && manual.ValueKind==JsonValueKind.True)return style;
-                return root.TryGetProperty("bankCommittee",out var names) && names.Deserialize<Committee>(LetterTemplate.Json) is {} committee
-                    ? committee.Apply(style):style;
-            }
+            // Built-in payment letters always resolve the current bank committee.
+            // The independent draft library is read separately.
+            var committee=root.TryGetProperty("bankCommittee",out var names)
+                ? names.Deserialize<Committee>(LetterTemplate.Json):null;
+            GroupLetterSettings WithDefaults(GroupLetterSettings style)=>(committee??new Committee("","","")).Apply(style);
             string? Value(JsonElement element, string key) => element.TryGetProperty(key, out var v) && v.ValueKind != JsonValueKind.Null ? v.GetString() : null;
             string? Effective(string key) => (item is { } x ? Value(x, key) : null) ?? Value(common, key);
             int? offset = item is { } o && o.TryGetProperty("signatureOffset", out var ov) && ov.ValueKind != JsonValueKind.Null ? ov.GetInt32() : common.TryGetProperty("signatureOffset", out var cv) && cv.ValueKind != JsonValueKind.Null ? cv.GetInt32() : null;

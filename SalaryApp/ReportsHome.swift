@@ -776,10 +776,15 @@ final class QuickExporter {
     /// كل جهات النوع المختار بصفوفها.
     static func entities(category: EntityCategory, month: String, byEntity: Bool, groups: [ReportGroup]) async throws -> [BulkExport.Entity] {
         let container = SharedModel.container
+        let selected = groups.filter { category.contains($0.title) }
+        let titles = Set(selected.map(\.title))
         let rows = try await Task.detached(priority: .userInitiated) {
-            try await ReportEngine(modelContainer: container).deductionRows(month: month, byEntity: byEntity)
+            try await ReportEngine(modelContainer: container).deductionRows(month: month, byEntity: byEntity, selected: titles)
         }.value
-        return groups.filter { category.contains($0.title) }.map { BulkExport.Entity(group: $0, rows: rows[$0.title] ?? []) }
+        return try selected.map { group in
+            guard let list = rows[group.title], !list.isEmpty else { throw DirectorateExportError.incomplete }
+            return BulkExport.Entity(group: group, rows: list)
+        }
     }
 
     /// اختبار المحاكي: يكتب ملفي التصدير المجمّع ويعيد سطر النتيجة.

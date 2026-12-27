@@ -28,8 +28,11 @@ with tempfile.TemporaryDirectory() as tmp:
     draft = json.loads(read_rows(files["refunds.jsonl"])["draft"])
     person = dict(name="اختبار", rank="موظف", workplace="اختبار", iban=iban(2),
                   bank="الرافدين", payrollBIC={"value": {"_0": "RAFBIQB1001"}})
+    store = str(uuid.uuid4()).upper()
+    identity = dict(implementation=dict(entityName="Employee", storeIdentifier=store, primaryKey="p1",
+                                        isTemporary=False, uriRepresentation=f"x-coredata://{store}/Employee/p1"))
     draft.update(payer="اختبار", account=iban(1), date=815000000,
-                 rows=[dict(candidate=dict(month="تشرين الثاني 2026", person=person), amount="100000")])
+                 rows=[dict(candidate=dict(id=identity, month="تشرين الثاني 2026", person=person), amount="100000")])
     prior = json.dumps(draft).encode()
     draft["rows"][0]["amount"] = "145000"
     old_key = str(uuid.uuid4()).upper()

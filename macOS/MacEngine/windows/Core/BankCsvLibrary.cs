@@ -6,11 +6,15 @@ namespace AnbarPayroll;
 
 public sealed record BankCsvBatch(Guid Id,string Name,string Filename,string Payer,string Account,string Information,List<A.BankCsvPayment> Rows)
 {
-    public void Validate(){
+    public void Validate(bool forTransfer=false){
         if(Id==Guid.Empty || string.IsNullOrWhiteSpace(Name) || Filename==null || Rows==null || Rows.Count is 0 or >100000)
             throw new InvalidDataException("راجع اسم الدفعة وحوالاتها.");
         A.BankCsvWorkbook.ValidatePayer(Payer,Account,Information);
-        foreach(var row in Rows)row.Validate();
+        // Existing archives must remain available for correction.
+        for(int i=0;i<Rows.Count;i++){
+            try { if(forTransfer)Rows[i].ValidateForTransfer();else Rows[i].Validate(); }
+            catch(InvalidDataException e){throw new InvalidDataException($"السجل {i+1} · {e.Message}",e);}
+        }
     }
 }
 public sealed record BankCsvLibrary(int Version,List<BankCsvBatch> Batches)
@@ -56,7 +60,7 @@ public sealed partial class Store
             if(index<0)throw new InvalidDataException("الدفعة غير موجودة.");
             library.Batches.RemoveAt(index);
         }else{
-            batch.Validate();
+            batch.Validate(forTransfer:true);
             if(batch.Id!=id)throw new InvalidDataException("تغيّر معرّف الدفعة.");
             if(index<0)library.Batches.Add(batch);else library.Batches[index]=batch;
         }

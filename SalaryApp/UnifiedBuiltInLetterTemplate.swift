@@ -95,7 +95,10 @@ struct UnifiedBuiltInLetterTemplate: View {
         guard [form.header, form.number, form.recipient, form.subject, form.footer].allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
             throw CustomTransferTemplate.invalid(tr("أكمل الترويسة والعدد والجهة والموضوع ونسخة منه إلى.", "Complete the header, reference, recipient, subject and copies."))
         }
-        _ = try CustomTransferTemplate.signatureCells([form.firstSigner, form.secondSigner, form.thirdSigner], date: " / ١ / ٢٠٢٦")
+        let signers = [form.firstSigner, form.secondSigner, form.thirdSigner]
+        if signers.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+            _ = try CustomTransferTemplate.signatureCells(signers, date: " / ١ / ٢٠٢٦")
+        }
         var store = try (stored.isEmpty ? TransferLetterCustomizationStore() : JSONDecoder().decode(TransferLetterCustomizationStore.self, from: stored))
         var changes = TransferLetterCustomization()
         changes.bodyMonth = form.bodyMonth ?? ""; changes.outgoingMonth = form.outgoingMonth ?? ""

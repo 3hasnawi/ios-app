@@ -73,6 +73,7 @@ struct FinanceDesk:View {
     @LocalState private var preview:PersonDocument?
     @LocalState private var refundRoster:FinanceCall?
     @LocalState private var letter:FinancePage?
+    @LocalState private var previewPreparation:FinanceCall?
     @LocalState private var templateSaved=false
     private struct TrustRoute:Identifiable {
         let command:FinanceCommand
@@ -201,7 +202,11 @@ struct FinanceDesk:View {
                 try await perform(FinanceCommand("refundOpen",id:"draft"))
             }
         }else if let data=result.data{
-            if page.file=="html" || page.file=="pdf" {
+            let preparation:FinanceCall? = page.marker.isEmpty || !["book","group"].contains(command.op) ? nil :
+                FinanceCall(revision:call.revision,month:call.month,page:call.page,command:FinanceCommand("prepared",id:page.marker))
+            let directExport=command.op=="book" && command.key=="all" && (preparation != nil || command.mode=="repeat")
+            if page.file=="html" || (page.file=="pdf" && !directExport) {
+                previewPreparation=preparation
                 var output=WindowsReport.Result()
                 output.landscape=page.landscape;output.excel=result.excel
                 if page.file=="html"{output.html=String(data:data,encoding:.utf8)}else{output.pdf=data}
@@ -220,12 +225,17 @@ struct FinanceDesk:View {
             panel.allowedContentTypes=[UTType(filenameExtension:page.file) ?? .data]
             panel.nameFieldStringValue=page.title.components(separatedBy:CharacterSet(charactersIn:"/\\:").union(.controlCharacters)).joined(separator:"-")+"."+page.file
             guard panel.runModal() == .OK,let url=panel.url else{return}
-            try await letterTask{try data.write(to:url,options:.atomic)}
-            notice="حُفظ الملف "+url.lastPathComponent
-            if !page.marker.isEmpty{
-                do{try await perform(FinanceCommand("prepared",id:page.marker))}
-                catch{self.error="حُفظ الملف وتعذّر تسجيل التجهيز. "+error.localizedDescription}
+            if let preparation {
+                let updated=try await letterTask{try preparation.publishPrepared(data,to:url)}
+                latest=updated
+                if !(embedded && section == .transfers) {
+                    do {try await perform(home)}
+                    catch {self.error="حُفظ الملف وسُجّل التجهيز. تعذّر تحديث العرض. "+error.localizedDescription}
+                }
+            }else{
+                try await letterTask{try data.write(to:url,options:.atomic)}
             }
+            notice="حُفظ الملف "+url.lastPathComponent
         }else {
             if command.op=="csvRow"{csvHeader=values}
             if command.op=="csvApply" {
@@ -514,10 +524,10 @@ struct FinanceDesk:View {
             else if accountTool=="print" || templateSaved {dismiss()}
         }){item in
             if let letter,let draft=letter.refundTemplate {
-                RefundPreview(item:item,draft:draft,committee:letter.refundCommittee,month:refundPeriod.isEmpty ? month:refundPeriod,revision:revision,
+                RefundPreview(item:item,draft:draft,month:refundPeriod.isEmpty ? month:refundPeriod,revision:revision,
                               command:FinanceCommand("refundLetter",id:letter.marker,key:letter.info)){latest=$0}
             }else if let letter,let kind=letter.letterKind {
-                TransferLetterPreview(item:item,kind:kind,templateID:letter.letterId,month:month,revision:revision){session in
+                TransferLetterPreview(item:item,kind:kind,templateID:letter.letterId,month:month,revision:revision,preparation:previewPreparation){session in
                     if transferList {editedTransfer=session}
                     else {latest=session;templateSaved=true}
                 }

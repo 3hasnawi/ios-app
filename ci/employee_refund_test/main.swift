@@ -28,17 +28,27 @@ for id in bookIDs {
     template.title = id
     template.firstSigner = "اسم تجريبي"
     template.body = "يرجى الاطلاع\u{2028}" + TransferLetterBody.template(for: id)!
-    catalog.individual[id] = TransferLetterCustomization(letterTemplate: template)
+    catalog.individual[id] = TransferLetterCustomization(manualCommittee: true, letterTemplate: template)
 }
-let reloaded = try JSONDecoder().decode(TransferLetterCustomizationStore.self, from: JSONEncoder().encode(catalog))
+var reloaded = try JSONDecoder().decode(TransferLetterCustomizationStore.self, from: JSONEncoder().encode(catalog))
 try reloaded.validateUnifiedTemplates()
 for id in bookIDs {
     let original = catalog.individual[id]!.letterTemplate!
     let savedForm = reloaded.effective(for: id).letterTemplate!
-    precondition(savedForm == original)
+    precondition(savedForm.firstSigner.isEmpty && original.firstSigner == "اسم تجريبي")
+    reloaded.saveTemplate(original, original: original, changes: .init(), for: id)
+    precondition(reloaded.individual[id]?.manualCommittee == false)
+    precondition(reloaded.individual[id]?.letterTemplate?.firstSigner == "")
     let values = Dictionary(uniqueKeysWithValues: TransferLetterBody.fieldNames(for: id).map { ($0, "تجربة") })
     let text = try TransferLetterBody.render(id: id, custom: savedForm.body, values: values)
     precondition(text.hasPrefix("يرجى الاطلاع\u{2028}") && !text.contains("{{"))
+}
+try reloaded.validateUnifiedTemplates()
+reloaded.bankCommittee = .init(first: "مدير\r\nأول\r\nاللجنة", second: "عضو", third: "ثالث")
+let snapshot = try JSONDecoder().decode(TransferLetterCustomizationStore.self, from: reloaded.encoded(over: JSONEncoder().encode(catalog)))
+for id in bookIDs {
+    let template = snapshot.effective(for: id).letterTemplate!
+    precondition([template.firstSigner, template.secondSigner, template.thirdSigner] == ["مدير\nأول\nاللجنة","عضو","ثالث"])
 }
 print("PASS all built-in letter templates saved, reloaded and rendered with manual breaks")
 var headings = TransferLetterCustomizationStore()
@@ -63,7 +73,9 @@ guard case .paragraph(let otherBody) = blocks[4] else { fatalError() }
 var editedRefund = RefundLetterSettings()
 var editedForm = editedRefund.editorTemplate
 editedForm.body = "للتجربة\u{2028}" + editedForm.body
+editedForm.firstSigner = "تعديل غير مسموح"
 try editedRefund.applyEditor(editedForm)
+precondition(editedRefund.first.isEmpty && editedRefund.template?.firstSigner == "")
 let decodedRefund = try JSONDecoder().decode(RefundLetterSettings.self, from: JSONEncoder().encode(editedRefund))
 let changedLetter = try EmployeeRefundExport.letter(other, batch: batch, letters: decodedRefund, date: " / ١١ / ٢٠٢٦")
 guard case .paragraph(let changedBody) = changedLetter[4] else { fatalError() }

@@ -72,6 +72,9 @@ nonisolated enum BankCSVWorkbook {
                     }
                     guard !c[3].isEmpty else { throw BankCSVLibrary.error(tr("خانة السويفت (SWIFT) فارغة.", "The SWIFT cell is empty.")) }
                     guard TransferRules.validBIC(c[3]) else { throw BankCSVLibrary.error(tr("صيغة السويفت غير صالحة. راجع الرمز المصرفي المكوّن من ٨ أو ١١ خانة.", "Invalid SWIFT format. Check the 8- or 11-character bank code.")) }
+                    guard TransferRules.swiftMatchesIBAN(c[3], iban) else {
+                        throw BankCSVLibrary.error(tr("السويفت لا يطابق مصرف الآيبان.", "SWIFT does not match the IBAN bank."))
+                    }
                     guard payments.count < 100_000 else { throw CheckedArchive.Failure.tooLarge }
                     payments.append(.init(beneficiary: c[0], amount: Int64(amount), bank: c[2], bic: c[3].uppercased(), iban: iban))
                     sum += Decimal(Int64(amount))
@@ -102,7 +105,8 @@ nonisolated enum BankCSVWorkbook {
         var groups: [String: [String]] = [:]
         var filenames: [String: String] = [:]
         for (index, row) in rows.enumerated() {
-            try row.validate()
+            do { try row.validate(forTransfer: true) }
+            catch { throw BankCSVLibrary.error(tr("السجل \(index + 1) · ", "Record \(index + 1) · ") + error.localizedDescription) }
             let prefix = row.bankCode == "RAFB" ? TransferCategory.rafidain.prefix : TransferCategory.otherBanks.prefix
             let line = try TransferRules.bankRow(reference: day + prefix + String(index + 1), day: day, payer: name,
                 payerAccount: account, amount: String(row.amount), bic: row.bic, beneficiary: row.beneficiary, iban: row.iban, information: info)

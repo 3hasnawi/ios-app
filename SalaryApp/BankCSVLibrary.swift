@@ -6,7 +6,10 @@ nonisolated struct BankCSVPayment: Codable, Equatable, Sendable {
     var bank: String
     var bic: String
     var iban: String
-    func validate() throws {
+    func validate(forTransfer: Bool = false) throws {
+        if forTransfer && !TransferRules.swiftMatchesIBAN(bic, iban) {
+            throw BankCSVLibrary.error(tr("السويفت لا يطابق مصرف الآيبان.", "SWIFT does not match the IBAN bank."))
+        }
         let chars = Array(iban.utf8)
         guard amount > 0, amount <= 999_999_999_999_999, !beneficiary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, TransferRules.safeField(beneficiary),
               !bank.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, TransferRules.validBIC(bic),
@@ -28,13 +31,16 @@ nonisolated struct BankCSVBatch: Codable, Identifiable, Equatable, Sendable {
     var information: String
     var rows: [BankCSVPayment]
 
-    func validate() throws {
+    func validate(forTransfer: Bool = false) throws {
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !rows.isEmpty, rows.count <= 100_000,
               !payer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !information.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               TransferRules.safeField(payer), TransferRules.validIBAN(account), TransferRules.safeField(information) else {
             throw BankCSVLibrary.error(tr("راجع اسم الدفعة وبيانات الدافع والحوالة.", "Check the batch name, payer and remittance."))
         }
-        for row in rows { try row.validate() }
+        for (index, row) in rows.enumerated() {
+            do { try row.validate(forTransfer: forTransfer) }
+            catch { throw BankCSVLibrary.error(tr("السجل \(index + 1) · ", "Record \(index + 1) · ") + error.localizedDescription) }
+        }
     }
 }
 

@@ -82,9 +82,7 @@ static partial class MacLetters {
                 var refs=A.LetterReferencePack.Read(s);
                 original=original with{Account=A.LetterReferencePack.IndividualAccount(refs,"tax_social",A.TransferPreparation.Payer(s).Iban)??""};
             }
-            var defaults=A.GroupLetterSettingsReader.BankCommittee(s);
-            return new {template=original,accountEnabled=binding!=null||treasury,
-                committee=defaults==null?null:new[]{defaults.First,defaults.Second,defaults.Third}};
+            return new {template=original,accountEnabled=binding!=null||treasury};
         }
         var t=request["template"]!.Deserialize<A.LetterTemplate>(A.LetterTemplate.Json)!;
         if(action is not ("save" or "delete")||(!custom&&action=="delete"))throw new InvalidDataException();
@@ -103,7 +101,7 @@ static partial class MacLetters {
                 }
             }
         }
-        var saved=store.SaveLetterTemplate(s,custom?null:kind,t,action=="delete",update,request["template"]?["useBankCommittee"]?.GetValue<bool>() == true);
+        var saved=store.SaveLetterTemplate(s,custom?null:kind,t,action=="delete",update);
         if(custom && Store.LetterLibrary(saved).Any(b=>b.Id==t.Id)!=(action=="save"))throw new InvalidDataException("تعذّر التحقق من حفظ القالب.");
         store.ExportBookCopy(Path.Combine(dir,"backup.zip"));
         return new {success=true};

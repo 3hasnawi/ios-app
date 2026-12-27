@@ -42,8 +42,8 @@ static partial class MacLetters{
                 ? t with{FirstSigner=c.First,SecondSigner=c.Second,ThirdSigner=c.Third}:t;
         }
         Page Save(RefundBatch value,bool final=false,bool remove=false){
-            // Seed only draft placeholders. Archived letters keep their own committee.
-            if(!remove && (value.ArchiveId is null or "draft" || value.Original?["letters"]==null)){
+            // New refunds use bank signatures. Archived letters keep their own committee.
+            if(!remove && value.ArchiveId is (null or "draft")){
                 value=value.SeedCommittee(Committee);
             }
             store.SaveRefund(value,store.Active,out var savedKey,remove:remove,asDraft:!final&&!remove);
@@ -81,6 +81,7 @@ static partial class MacLetters{
         }
         var batch=id==""?new RefundBatch(Guid.NewGuid().ToString().ToUpperInvariant(),"",day,payer.Name,payer.Iban,[],ArchiveId:"draft"):batches.Single(b=>b.ArchiveId==id);
         bool draftMode=batch.ArchiveId=="draft";
+        if(draftMode && op is ("refundLetter" or "refundBundle"))batch=batch.SeedCommittee(Committee);
         bool edit=draftMode || op is "refundEdit" or "refundUpdate" or "refundMeta" or "refundSave";
         if(op=="refundRemove")return Save(batch,remove:true);
         if(op is "refundNew" or "refundMeta" or "refundSave"){
@@ -171,6 +172,7 @@ static partial class MacLetters{
                     if(editing.Length>0){
                         var draftTemplate=JsonSerializer.Deserialize<A.LetterTemplate>(editing,A.LetterTemplate.Json)
                             ??throw new InvalidDataException("تعذّر قراءة قالب الإعادة.");
+                        draftTemplate=draftTemplate with{FirstSigner=style.First,SecondSigner=style.Second,ThirdSigner=style.Third};
                         RefundBatch.ValidateRefundTemplate(draftTemplate);
                         style=draftTemplate.Style();
                     }
@@ -183,10 +185,6 @@ static partial class MacLetters{
                     }
                     var result=LetterFile(dir,"إعادة "+name,pdf,"refund");
                     result.RefundTemplate=RefundBatch.RefundEditor(style);
-                    result.RefundCommittee=[committee.FirstSigner,committee.SecondSigner,committee.ThirdSigner];
-                    if(editing.Length==0 && batch.Original?["letters"]?[set.Key?"rafidain":"otherBanks"]?["template"]==null &&
-                       new[]{style.First,style.Second,style.Third}.All(string.IsNullOrWhiteSpace))
-                        result.RefundTemplate=result.RefundTemplate with{FirstSigner=committee.FirstSigner,SecondSigner=committee.SecondSigner,ThirdSigner=committee.ThirdSigner};
                     result.Marker=id;
                     result.Info=code;
                     return result;

@@ -44,6 +44,8 @@ nonisolated struct DeductionPeriodOptions: Sendable {
     let all: DeductionAvailableMonths
     let references: [DeductionCaseReference]
     let byReference: [String: DeductionAvailableMonths]
+    // nil is the whole agency, including rows without a case number.
+    let byAmount: [String?: [Double: DeductionAvailableMonths]]
 }
 
 nonisolated struct EmployeeDeductionStatement: Sendable {
@@ -84,6 +86,11 @@ nonisolated struct EmployeeDeductionStatement: Sendable {
     var contractInfo: ContractInfo? = nil
     var hasUnrecognizedMonths = false
     var references: [String] = []
+    var selectedAmount: Double? = nil
+    static func amountText(_ amount: Double) -> String {
+        amount.formatted(.number.precision(.fractionLength(0...15)).locale(Locale(identifier: "en_US")))
+    }
+    var amountLabel: String? { selectedAmount.map { "مبلغ الاستقطاع " + Self.amountText($0) } }
     var total: Double { contractInfo?.total() ?? rows.reduce(0) { result, row in
         if case .amount(let value) = row.state { return result + value }
         if case .status(let amount, _) = row.state { return result + (amount ?? 0) }
@@ -172,12 +179,19 @@ actor EmployeeDeductionEngine {
         var d = FetchDescriptor<Deduction>(predicate: #Predicate { $0.matchKey == key && $0.title == title })
         d.propertiesToFetch = [\.month, \.note, \.amount]
         var names = Set<String>()
+        var amountMonths: [String?: [Double: Set<String>]] = [:]
         var monthsByReference: [String: Set<String>] = [:]
         var references: [String: DeductionCaseReference] = [:]
         for record in try modelContext.fetch(d) {
             try Task.checkCancellation()
             names.insert(record.month)
-            if let ref = DeductionCaseReference(note: record.note, amount: record.amount) {
+            let ref = DeductionCaseReference(note: record.note, amount: record.amount)
+            if let value = record.amount, value.isFinite, value >= 0,
+               DeductionStatus.read(record.note, amount: value) == nil {
+                amountMonths[nil, default: [:]][value, default: []].insert(record.month)
+                if let ref { amountMonths[ref.id, default: [:]][value, default: []].insert(record.month) }
+            }
+            if let ref {
                 monthsByReference[ref.id, default: []].insert(record.month)
                 if references[ref.id].map({ ref.title < $0.title }) ?? true { references[ref.id] = ref }
             }
@@ -189,11 +203,12 @@ actor EmployeeDeductionEngine {
         }
         return DeductionPeriodOptions(all: periods(names), references: references.values.sorted {
             ArabicText.alphabeticalOrder($0.title, $1.title) == .orderedAscending
-        }, byReference: monthsByReference.mapValues(periods))
+        }, byReference: monthsByReference.mapValues(periods),
+           byAmount: amountMonths.mapValues { $0.mapValues(periods) })
     }
 
     func statement(person: DeductionPerson, entity: String, from: Int, to: Int,
-                   reference: DeductionCaseReference? = nil) throws -> EmployeeDeductionStatement {
+                   reference: DeductionCaseReference? = nil, amount selectedAmount: Double? = nil) throws -> EmployeeDeductionStatement {
         try Task.checkCancellation()
         let span = try DeductionCalendar.span(from: from, to: to)
         let key = person.key
@@ -227,6 +242,7 @@ actor EmployeeDeductionEngine {
             try Task.checkCancellation()
             let rowReference = DeductionCaseReference(note: d.note, amount: d.amount)
             if let reference, rowReference?.id != reference.id { continue }
+            if let selectedAmount, d.amount != selectedAmount { continue }
             let date = MonthName.sortKey(d.month)
             if date == 0 { hasUnrecognizedMonths = true; continue }
             guard date >= from && date <= to else { continue }
@@ -259,7 +275,7 @@ actor EmployeeDeductionEngine {
             else if let total = totals[name] { rows.append(DeductionPeriodRow(year: year, month: month, state: .amount(total))) }
             else { rows.append(DeductionPeriodRow(year: year, month: month, state: .none)) }
         }
-        let statement = EmployeeDeductionStatement(person: person, rank: (latest?.rank.isEmpty == false ? latest!.rank : deductionRank), workplace: latest?.workplace ?? "", entity: entity, rows: rows, hasUnrecognizedMonths: hasUnrecognizedMonths, references: references.sorted())
+        let statement = EmployeeDeductionStatement(person: person, rank: (latest?.rank.isEmpty == false ? latest!.rank : deductionRank), workplace: latest?.workplace ?? "", entity: entity, rows: rows, hasUnrecognizedMonths: hasUnrecognizedMonths, references: references.sorted(), selectedAmount: selectedAmount)
         guard statement.total.isFinite else { throw EmployeeDeductionError.invalidAmount }
         return statement
     }
@@ -272,7 +288,12 @@ struct EmployeeDeductionsView: View {
     @State private var entity = ""
     @State private var options: DeductionPeriodOptions?
     @State private var selectedReference: DeductionCaseReference?
+    @State private var selectedAmount: Double?
+    private var amountPeriods: [Double: DeductionAvailableMonths] {
+        options?.byAmount[selectedReference?.id] ?? [:]
+    }
     private var periods: DeductionAvailableMonths? {
+        if let selectedAmount { return amountPeriods[selectedAmount] }
         if let selectedReference { return options?.byReference[selectedReference.id] }
         return options?.all
     }
@@ -301,7 +322,7 @@ struct EmployeeDeductionsView: View {
     }
     private var dataVersion: String { months.map { "\($0.name):\($0.importedAt.timeIntervalSince1970)" }.joined(separator: ",") }
     private var periodKey: String { "\(person?.key ?? "")|\(entity)|\(dataVersion)" }
-    private var selectionKey: String { "\(periodKey)|\(loadedPeriodKey)|\(selectedReference?.id ?? "")|\(fromMonth)|\(toMonth)" }
+    private var selectionKey: String { "\(periodKey)|\(loadedPeriodKey)|\(selectedReference?.id ?? "")|\(selectedAmount.map { String($0) } ?? "all")|\(fromMonth)|\(toMonth)" }
 
     var body: some View {
         ScrollView {
@@ -334,7 +355,10 @@ struct EmployeeDeductionsView: View {
                             selectionRow(tr("رقم الإضبارة", "Case reference"), selectedReference?.title ?? tr("كل الإضبارات", "All cases"))
                         }
                     }
-
+                    if loadedPeriodKey == periodKey, options != nil {
+                        Divider()
+                        amountMenu
+                    }
                 }.background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
                 if let entityError { Label(entityError, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange) }
                 else if person != nil && entities.isEmpty {
@@ -362,7 +386,7 @@ struct EmployeeDeductionsView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(report.incomplete ? tr("مجموع القيود المتوفرة", "Total available entries") : tr("مجموع الاستقطاعات", "Total deductions")).font(.subheadline)
                         Text(Money.format(report.total)).font(.system(size: 28, weight: .bold, design: .rounded)).monospacedDigit().minimumScaleFactor(0.5).lineLimit(1)
-                        Text(report.entity).font(.caption).opacity(0.8)
+                        Text([report.entity, report.amountLabel].compactMap { $0 }.joined(separator: " · ")).font(.caption).opacity(0.8)
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(18).foregroundStyle(.white)
                         .background(Theme.salaryGradient, in: RoundedRectangle(cornerRadius: 18))
                     if report.incomplete {
@@ -407,7 +431,7 @@ struct EmployeeDeductionsView: View {
             } catch { if !Task.isCancelled { entityError = error.localizedDescription } }
         }
         .task(id: periodKey) {
-            options = nil; selectedReference = nil; fromMonth = 0; toMonth = 0
+            options = nil; selectedReference = nil; selectedAmount = nil; fromMonth = 0; toMonth = 0
             loadedPeriodKey = ""; periodError = nil; loadingPeriods = false
             guard let person, !entity.isEmpty else { return }
             loadingPeriods = true
@@ -433,10 +457,10 @@ struct EmployeeDeductionsView: View {
             guard let person, !entity.isEmpty, loadedPeriodKey == periodKey,
                   availableMonths.contains(fromMonth), availableMonths.contains(toMonth) else { return }
             loading = true
-            let title = entity, from = fromMonth, to = toMonth, reference = selectedReference, requested = selectionKey
+            let title = entity, from = fromMonth, to = toMonth, reference = selectedReference, amount = selectedAmount, requested = selectionKey
             do {
                 let container = SharedModel.container
-                let work = Task.detached(priority: .userInitiated) { try await EmployeeDeductionEngine(modelContainer: container).statement(person: person, entity: title, from: from, to: to, reference: reference) }
+                let work = Task.detached(priority: .userInitiated) { try await EmployeeDeductionEngine(modelContainer: container).statement(person: person, entity: title, from: from, to: to, reference: reference, amount: amount) }
                 let result = try await awaitDeductionWork(work)
                 guard !Task.isCancelled, requested == selectionKey else { return }
                 reportKey = requested
@@ -451,6 +475,25 @@ struct EmployeeDeductionsView: View {
 
     private func selectReference(_ reference: DeductionCaseReference?) {
         selectedReference = reference
+        selectAmount(nil)
+    }
+
+    private var amountMenu: some View {
+        let all = tr("كل المبالغ", "All amounts")
+        return Menu {
+            Picker(tr("مبلغ الاستقطاع", "Deduction amount"), selection: Binding(get: { selectedAmount }, set: selectAmount)) {
+                Text(all).tag(nil as Double?)
+                ForEach(amountPeriods.keys.sorted(), id: \.self) { amount in
+                    Text(verbatim: EmployeeDeductionStatement.amountText(amount)).tag(Optional(amount))
+                }
+            }
+        } label: {
+            selectionRow(tr("مبلغ الاستقطاع", "Deduction amount"), selectedAmount.map(EmployeeDeductionStatement.amountText) ?? all)
+        }.disabled(amountPeriods.isEmpty)
+    }
+
+    private func selectAmount(_ amount: Double?) {
+        selectedAmount = amount
         fromMonth = availableMonths.first ?? 0
         toMonth = availableMonths.last ?? 0
     }
@@ -658,7 +701,7 @@ extension EmployeeDeductionStatement {
         }
         lines.append(["", "المجموع", "", incomplete ? "البيانات غير مكتملة" : ""])
         values.append(total)
-        let info = [rank, person.name, workplace, entity] + references
+        let info = [rank, person.name, workplace, entity] + references + [amountLabel].compactMap { $0 }
         var report = ReportSheet(header: info.filter { !$0.isEmpty }.joined(separator: " · "), title: "كشف استقطاعات",
                                  columns: columns, rows: lines, amounts: Array(repeating: 0, count: lines.count), showTotal: false, deductionList: true)
         report.workbookNumbers = [2: values]
@@ -705,7 +748,8 @@ nonisolated enum EmployeeDeductionPDF {
             guard let size = sizes.first(where: { fits(value, width: width, size: $0) }) else { throw EmployeeDeductionError.textTooLong }
             return size
         }
-        let reference = statement.references.isEmpty ? "—" : statement.references.joined(separator: " | ")
+        let details = statement.references + [statement.amountLabel].compactMap { $0 }
+        let reference = details.isEmpty ? "—" : details.joined(separator: " | ")
         // لا نختصر رقم الإضبارة أو نرسمه فوق الجدول عند كثرة المراجع.
         let referenceFont = ReportFont.bold(9)
         let referenceBox = (reference as NSString).boundingRect(with: CGSize(width: width * 0.51 - 8, height: 1000), options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: referenceFont], context: nil)
@@ -825,7 +869,7 @@ nonisolated enum EmployeeDeductionPDF {
                     let countRect = CGRect(x: refLabel.maxX, y: refY, width: width * 0.19, height: referenceHeight)
                     let countLabel = CGRect(x: countRect.maxX, y: refY, width: width * 0.14, height: referenceHeight)
                     cell(refRect, fill: .white); cell(refLabel, fill: light); cell(countRect, fill: .white); cell(countLabel, fill: light)
-                    text(reference, refRect, size: 9, wrap: true); text("رقم وتاريخ الإضبارة", refLabel, size: 8)
+                    text(reference, refRect, size: 9, wrap: true); text(statement.references.isEmpty && statement.selectedAmount != nil ? "التصفية" : "رقم وتاريخ الإضبارة", refLabel, size: 8)
                     text(String(count), countRect, size: 13); text("عدد الأشهر", countLabel, size: 8)
                 }
                 let heights = monthHeights[pageIndex]

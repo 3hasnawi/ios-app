@@ -10,9 +10,9 @@ var bankStore = try JSONDecoder().decode(TransferLetterCustomizationStore.self, 
 bankStore.individual["one"]?.footer = "تجربة"
 let exchanged = try bankStore.encoded(over: legacy)
 let again = try JSONDecoder().decode(TransferLetterCustomizationStore.self, from: exchanged)
-precondition(again.effective(for: "one").letterTemplate?.firstSigner == "X")
+precondition(again.effective(for: "one").letterTemplate?.firstSigner == "A\nB")
 precondition(again.effective(for: "two").committeeFirst == "A\nB")
-// Coincident names must not silently cancel manual signatures.
+// Legacy overrides and coincident names must not detach built-ins from the bank.
 var inherited = again
 let form = inherited.effective(for: "one").letterTemplate!
 inherited.bankCommittee = .init(first: "X", second: "Y", third: "Z")
@@ -20,16 +20,28 @@ inherited.saveTemplate(form, original: form, changes: .init(footer: "تذييل"
 inherited.bankCommittee?.third = "جديد"
 let persistedCommittee = try inherited.encoded(over: exchanged)
 var editedCommittee = try JSONDecoder().decode(TransferLetterCustomizationStore.self, from: persistedCommittee)
-precondition(editedCommittee.effective(for: "one").letterTemplate?.thirdSigner == "Z")
-editedCommittee.individual["one"]?.manualCommittee = false
+precondition(editedCommittee.individual["one"]?.manualCommittee == false)
+precondition(editedCommittee.effective(for: "one").letterTemplate?.thirdSigner == "جديد")
 let inheritedForm = editedCommittee.effective(for: "one").letterTemplate!
 precondition(inheritedForm.thirdSigner == "جديد")
 var manualForm = inheritedForm
 manualForm.secondSigner = "خاص"
 editedCommittee.saveTemplate(manualForm, original: inheritedForm, changes: .init(), for: "one")
 editedCommittee.bankCommittee?.second = "آخر"
-precondition(editedCommittee.effective(for: "one").committeeSecond == "خاص")
+precondition(editedCommittee.effective(for: "one").committeeSecond == "آخر")
 precondition(editedCommittee.effective(for: "two").committeeSecond == "آخر")
+let frozen = editedCommittee.effective(for: "one").letterTemplate!
+editedCommittee.bankCommittee = .init(first: "", second: "", third: "")
+editedCommittee.apply(.init(footer: "نسخة"), to: "one")
+let cleared = try JSONDecoder().decode(TransferLetterCustomizationStore.self, from: editedCommittee.encoded(over: persistedCommittee))
+precondition(cleared.effective(for: "one").letterTemplate?.secondSigner == "")
+precondition(frozen.secondSigner == "آخر")
+var absentCommittee = again
+absentCommittee.bankCommittee = nil
+precondition(absentCommittee.effective(for: "one").letterTemplate?.firstSigner == "")
+absentCommittee.saveTemplate(manualForm, original: nil, changes: .init(), for: "one")
+precondition(absentCommittee.individual["one"]?.letterTemplate?.secondSigner == "")
+print("PASS inherited, changed, cleared, absent, historical and CRLF committee")
 let raw = try JSONSerialization.jsonObject(with: exchanged) as! [String:Any]
 let one = (raw["individual"] as! [String:[String:Any]])["one"]!
 precondition(raw["future"] as? Int == 7 && one["extra"] as? Int == 1 && (one["letterTemplate"] as! [String:Any])["more"] as? Int == 2)

@@ -185,3 +185,27 @@ nonisolated struct ContractTransferArchive: Codable {
     }
 }
 
+
+// A share sheet may report dismissal as well as its activity result. Consume only one.
+@MainActor
+final class ContractDelivery {
+    private var completion: ((Result<Bool, Error>) -> Void)?
+    init(_ completion: @escaping (Result<Bool, Error>) -> Void) { self.completion = completion }
+
+    var pending: Bool { completion != nil }
+    func finish(completed: Bool, error: Error?) {
+        guard let callback = completion else { return }
+        completion = nil
+        if let error { callback(.failure(error)) }
+        else { callback(.success(completed)) }
+    }
+}
+
+extension ContractTransferArchive {
+    /// Called only after the destination accepted the files. Bank execution is a separate action.
+    mutating func registerDelivery(_ reviewed: Record, key: String, at date: Date) throws {
+        guard let i = records.firstIndex(where: { $0.id == reviewed.id && $0.cancelledAt == nil }),
+              records[i] == reviewed else { throw TransferIndividualPlan.Failure.invalidSource }
+        if records[i].prepared[key] == nil { records[i].prepared[key] = date }
+    }
+}

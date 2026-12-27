@@ -67,9 +67,10 @@ import SwiftData
         batchID = saved.batchID; rows = saved.rows; banks = saved.banks
         source = saved.source; date = saved.date; payer = saved.payer; account = saved.account
         letters = saved.letters; initialized = true
-        if archivedRecord == nil, let defaults = RefundLetters.groupDefaults() {
-            letters.rafidain.fillMissingCommittee(from: defaults.rafidain)
-            letters.otherBanks.fillMissingCommittee(from: defaults.otherBanks)
+        if archivedRecord == nil {
+            let defaults = RefundLetters.groupDefaults() ?? RefundLetters()
+            letters.rafidain.useBankCommittee(from: defaults.rafidain)
+            letters.otherBanks.useBankCommittee(from: defaults.otherBanks)
         }
         updating = false
     }
@@ -220,9 +221,9 @@ import SwiftData
 }
 
 extension RefundLetterSettings {
-    mutating func fillMissingCommittee(from group: RefundLetterSettings) {
-        guard template == nil, [first, second, third].allSatisfy({ $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { return }
+    mutating func useBankCommittee(from group: RefundLetterSettings) {
         first = group.first; second = group.second; third = group.third
+        template?.firstSigner = first; template?.secondSigner = second; template?.thirdSigner = third
     }
 }
 

@@ -241,7 +241,7 @@ struct BankCSVView: View {
                 else { updated.batches.append(batch) }
                 let value = updated
                 let data = try await Task.detached {
-                    if removed == nil { try batch.validate() }
+                    if removed == nil { try batch.validate(forTransfer: true) }
                     return try JSONEncoder().encode(value)
                 }.value
                 guard !BackupManager.shared.isWorking, !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting,
@@ -527,7 +527,7 @@ private struct BankCSVPaymentEditor: View {
                     row.amount = Int64(value)
                     row.iban = ArabicText.latinDigits(row.iban).uppercased().filter { !$0.isWhitespace && $0 != "-" }
                     row.bic = row.bic.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-                    try row.validate(); save(row); dismiss()
+                    try row.validate(forTransfer: true); save(row); dismiss()
                 } catch { self.error = error.localizedDescription }
             }
         } }

@@ -342,7 +342,7 @@ private struct RefundTemplateButton: View {
         Button(title) { editing = true }
             .sheet(isPresented: $editing) {
                 NavigationStack {
-                    CustomTransferTemplateEditor(template: settings.editorTemplate, monthName: month, bookID: "refund", canEditAccount: false, refundRafidain: rafidain, originalPDF: preview) { form in
+                    CustomTransferTemplateEditor(template: settings.editorTemplate, monthName: month, bookID: "refund", canEditAccount: false, originalPDF: preview) { form in
                         try settings.applyEditor(form)
                     }
                 }

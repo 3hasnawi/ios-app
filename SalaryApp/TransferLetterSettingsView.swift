@@ -144,7 +144,7 @@ struct TransferLetterSettingsView: View {
                 Button(tr("استيراد القيم من النماذج", "Import values from letter templates"), systemImage: "square.and.arrow.down") { importDefaults() }
                     .disabled(busy)
                 if importing { ProgressView() }
-            } footer: { Text(tr("يملأ العدد والتواقيع والهامش من ملف الإعدادات الخاص، مع الاحتفاظ بتخصيصاتك السابقة. راجع العدد وأسماء اللجنة بعد الاستيراد.", "Fills the reference number, signatures and footer from the private settings file while preserving existing customizations. Review the reference number and committee names after import.")) }
+            } footer: { Text(tr("يملأ العدد والهامش من ملف الإعدادات الخاص، مع الاحتفاظ بتخصيصاتك السابقة. تُعدّل التواقيع من إعدادات كشف البنك.", "Fills the reference number and footer from the private settings file while preserving existing customizations. Edit signatures in Bank Statement settings.")) }
             Section {
                 if let bookID {
                     Picker(tr("تطبيق التغييرات على", "Apply changes to"), selection: $target) {
@@ -160,9 +160,7 @@ struct TransferLetterSettingsView: View {
             } header: { Text(tr("نطاق التخصيص", "Customization scope")) } footer: { Text(tr("اختر الحقول التي تريد تعديلها فقط؛ تطبيق حقل على جميع الكتب يستبدل تخصيصه السابق في كل كتاب.", "Select only the fields to change. Applying a field to all letters replaces its previous individual overrides.")) }
             Section {
                 field("header", tr("الترويسة", "Header"), text: $header, lines: true)
-                field("first", tr("عضو اللجنة الأول", "First committee member"), text: $first)
-                field("second", tr("عضو اللجنة الثاني", "Second committee member"), text: $second)
-                field("third", tr("عضو اللجنة الثالث", "Third committee member"), text: $third)
+                BankSignerSummary(names: [first, second, third])
                 datesAndBodyMonth
                 VStack(alignment: .leading, spacing: 10) {
                     Toggle(tr("موضع تواقيع اللجنة", "Committee signature position"), isOn: Binding(get: { selected.contains("signatureOffset") }, set: { if $0 { selected.insert("signatureOffset") } else { selected.remove("signatureOffset") } }))
@@ -201,16 +199,6 @@ struct TransferLetterSettingsView: View {
                 Button(tr("حفظ التخصيص", "Save customization"), systemImage: "checkmark.circle") { save() }
                     .disabled(selected.isEmpty || busy)
                 if target != "all" {
-                    if let store = try? readStore(), store.bankCommittee != nil, store.individual[target]?.manualCommittee == true {
-                        Button(tr("الرجوع لتواقيع كشف البنك", "Use bank committee")) {
-                            do {
-                                var current = try readStore()
-                                current.individual[target]?.manualCommittee = false
-                                storedData = try current.encoded(over: storedData)
-                                BackupManager.shared.markChanged(); loadTarget(); saved = true
-                            } catch { self.error = error.localizedDescription }
-                        }.disabled(busy)
-                    }
                     Button(tr("إزالة تخصيص هذا الكتاب", "Remove this letter's overrides"), role: .destructive) { removeIndividual() }
                         .disabled(busy)
                 }
@@ -302,9 +290,6 @@ struct TransferLetterSettingsView: View {
         }
         var changes = TransferLetterCustomization()
         if selected.contains("header") { changes.header = header }
-        if selected.contains("first") { changes.committeeFirst = first }
-        if selected.contains("second") { changes.committeeSecond = second }
-        if selected.contains("third") { changes.committeeThird = third }
         if selected.contains("footer") { changes.footer = footer }
         if selected.contains("fixedNumber") { changes.fixedNumber = fixedNumber }
         if selected.contains("foodContractReference") { changes.foodContractReference = foodContractReference }
@@ -321,22 +306,9 @@ struct TransferLetterSettingsView: View {
         do {
             var store = try readStore()
             if target == "all" {
-                if store.bankCommittee != nil {
-                    if let value = changes.committeeFirst { store.bankCommittee?.first = value }
-                    if let value = changes.committeeSecond { store.bankCommittee?.second = value }
-                    if let value = changes.committeeThird { store.bankCommittee?.third = value }
-                    changes.committeeFirst = nil; changes.committeeSecond = nil; changes.committeeThird = nil
-                }
                 store.applyToAll(changes)
             } else {
-                if store.bankCommittee != nil && !selected.isDisjoint(with: ["first", "second", "third"]) {
-                    changes.manualCommittee = true
-                    changes.committeeFirst = first; changes.committeeSecond = second; changes.committeeThird = third
-                }
                 if var form = store.individual[target]?.letterTemplate {
-                    if let first = changes.committeeFirst { form.firstSigner = first }
-                    if let second = changes.committeeSecond { form.secondSigner = second }
-                    if let third = changes.committeeThird { form.thirdSigner = third }
                     if let footer = changes.footer { form.footer = footer }
                     changes.letterTemplate = form
                 }

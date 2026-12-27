@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import SwiftUI
 import PDFKit
 
@@ -197,6 +198,132 @@ struct ReportButton:View {
                 let doc=try await input.document(output,title:[label,period].filter{!$0.isEmpty}.joined(separator:" · "))
                 if !Task.isCancelled {RecentReports.shared.put(doc,input);preview=doc}
             }catch {if !Task.isCancelled {self.error=error.localizedDescription}}
+        }
+    }
+}
+
+private struct DirectorateOptions: Decodable, Sendable {
+    struct Item: Decodable, Sendable {
+        let title: String
+        let count: Int
+        let total: String?
+    }
+    let directorates: [Item]
+}
+
+struct DirectorateExportButton: View {
+    let month: String
+    let revision: LocalRevision
+    @State private var presented = false
+
+    var body: some View {
+        Button { presented = true } label: {
+            Label("كل مديريات التنفيذ", systemImage: "tablecells")
+        }.deskButtons(primary: true)
+        .sheet(isPresented: $presented) {
+            DirectorateExportSheet(month: month, revision: revision)
+        }
+    }
+}
+
+private struct DirectorateExportSheet: View {
+    let month: String
+    let revision: LocalRevision
+    @Environment(\.dismiss) private var dismiss
+    @State private var items: [DirectorateOptions.Item] = []
+    @State private var selected: Set<String> = []
+    @State private var loading = true
+    @State private var exporting = false
+    @State private var issue: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Label("كل مديريات التنفيذ", systemImage: "building.columns").font(.title2.bold())
+                Spacer()
+                Text(month).foregroundStyle(.secondary)
+            }
+            Text("استقطاعات الشهر كاملة · ورقة لكل مديرية ضمن ملف Excel واحد")
+                .foregroundStyle(.secondary)
+            if loading {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if items.isEmpty {
+                Text(issue ?? "لا توجد قيود فعّالة لمديريات التنفيذ في هذا الشهر.")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                HStack {
+                    Text("المحدد  \(selected.count) من \(items.count)").monospacedDigit()
+                    Spacer()
+                    Button(selected.count == items.count ? "إلغاء تحديد الكل" : "تحديد الكل") {
+                        selected = selected.count == items.count ? [] : Set(items.map(\.title))
+                    }
+                }
+                List(items, id: \.title) { item in
+                    Toggle(isOn: Binding(get: { selected.contains(item.title) }, set: { active in
+                        if active { selected.insert(item.title) } else { selected.remove(item.title) }
+                    })) {
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text(item.title).fontWeight(.medium)
+                                Text("عدد القيود  \(item.count)").font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if let total = item.total { Text(total+" د.ع").monospacedDigit() }
+                            else { Text("راجع المبالغ").foregroundStyle(Color.reviewWarning) }
+                        }
+                    }.toggleStyle(.checkbox).padding(.vertical, 4)
+                }.listStyle(.plain).clipShape(RoundedRectangle(cornerRadius: 12))
+                if let issue { Text(issue).foregroundStyle(Color.reviewWarning) }
+            }
+            HStack {
+                Button("إغلاق") { dismiss() }.keyboardShortcut(.cancelAction)
+                Spacer()
+                if exporting { ProgressView().controlSize(.small) }
+                Button("تصدير Excel") { export() }.deskButtons(primary: true).disabled(selected.isEmpty)
+            }
+        }
+        .padding(20).frame(width: 550, height: 500).background(DeskPalette.paper)
+        .disabled(exporting).interactiveDismissDisabled(exporting)
+        .onChange(of: selected) { _, _ in issue = nil }
+        .task {
+            defer { loading = false }
+            let fields = ["operation":"report","kind":"directorateOptions","month":month]
+            let source = revision
+            do {
+                let result: DirectorateOptions = try await letterTask {
+                    try ReportSession.shared.request(fields,revision:source,store:.standard) { bytes,_ in
+                        try JSONDecoder().decode(DirectorateOptions.self,from:bytes)
+                    }
+                }
+                items = result.directorates
+                selected = Set(items.map(\.title))
+            } catch { issue = error.localizedDescription }
+        }
+    }
+
+    private func export() {
+        if let invalid = items.first(where: { selected.contains($0.title) && $0.total == nil }) {
+            issue = "راجع مبالغ الاستقطاعات في " + invalid.title
+            return
+        }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "xlsx") ?? .spreadsheet]
+        panel.nameFieldStringValue = "قائمة مديريات التنفيذ - " + month + ".xlsx"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        exporting = true
+        issue = nil
+        let names = selected.sorted(), source = revision, period = month
+        Task {
+            defer { exporting = false }
+            do {
+                try await letterTask {
+                    let json = try JSONEncoder().encode(names)
+                    let report = WindowsReport(kind:"directorateExcel",month:period,revision:source,compare:String(decoding:json,as:UTF8.self))
+                    guard let data = try report.load(mode:"excel").excel, !data.isEmpty else { throw StoreProblem.damaged }
+                    try data.write(to:url,options:.atomic)
+                }
+                dismiss()
+            } catch { issue = error.localizedDescription }
         }
     }
 }

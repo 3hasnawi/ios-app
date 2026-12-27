@@ -64,7 +64,9 @@ nonisolated struct RefundLetterSettings: Codable, Sendable {
             throw CustomTransferTemplate.invalid("أكمل ترويسة الكتاب والجهة المخاطبة.")
         }
         header = form.header; recipient = form.recipient
-        first = form.firstSigner; second = form.secondSigner; third = form.thirdSigner
+        // A layout edit cannot replace the signatures captured for this refund.
+        var form = form
+        form.firstSigner = first; form.secondSigner = second; form.thirdSigner = third
         signatureOffset = form.signatureVerticalOffset ?? 0; template = form
     }
 
@@ -88,6 +90,7 @@ nonisolated enum EmployeeRefundExport {
             var urls: [URL] = []
             for group in batch.groups where only == nil || only == .csv(group.code) {
                 let data = EmployeeRefund.csv(group, batch: batch, day: day)
+                try TransferRules.validateSavedCSV(data)
                 let url = folder.appendingPathComponent("إعادة مبالغ - " + group.code + ".csv")
                 try data.write(to: url, options: [.atomic, .completeFileProtection])
                 urls.append(url)

@@ -215,7 +215,7 @@ static partial class MacLetters {
             }
             if(op=="group"&&id==gid){
                 var data=A.GroupLetterPreparation.Prepare(plan,g,A.BankReconciliation.BaghdadDay(DateTimeOffset.UtcNow));
-                return key=="csv"?FilePage(dir,GroupName(g),"csv",data.Csv,batch==null?"":marker):
+                return key=="csv"?FilePage(dir,GroupName(g),"csv",data.Csv,batch==null || Store.PreparedDate(s,month,marker)!=null?"":marker):
                     LetterFile(dir,GroupName(g),A.GroupLetterPdf.Generate(data,Builtin(s,gid).Style(),LetterFont(),Fonts().Bold,Logo()),gid);
             }
             var date=batch==null?null:Store.PreparedDate(s,month,marker);
@@ -224,6 +224,16 @@ static partial class MacLetters {
         }
         foreach(var (b,i) in branch.Select((b,i)=>(b,i.ToString()))){
             if(b.Id=="entry_only")continue;
+            var marker=batch==null ? "" : b.Id switch {
+                "contracts" => (held?"deferred":"current")+"|guarantee",
+                "split" => (held?"deferred":"current")+"|entity|deductions|"+month+"|false|"+b.Entry!.Title+"|execution",
+                _ => ""
+            };
+            var prepared=marker==""?null:Store.PreparedDate(s,month,marker);
+            if(op=="prepared" && marker!="" && id==marker){
+                store.UpdateBatch(s,month,prepared:marker,date:DateTime.UtcNow);
+                return Saved(store,dir,"سُجّل تجهيز الملف");
+            }
             if(op=="book"&&id==i){
                 if(b.Template!=null)return LetterFile(dir,b.Title,A.TemplateLetterPdf.Custom(b.Template,s,month,DocumentFonts(),plan),"custom",b.Template.Id);
                 if(b.Id=="treasury_guarantee")
@@ -241,10 +251,12 @@ static partial class MacLetters {
                 var t=Builtin(s,templateKind);
                 if(b.Id=="split")t=t with{Body=DefaultBody(b.Entry?.Account==null?"rafidain_anbar":"ramadi")};
                 var files=IndividualFiles(s,plan,batch,held,b.Id,b.Entry)(t.Style(),t.Account,key!="all");
-                return key=="all"?BundlePage(dir,b.Title,files):LetterFile(dir,b.Title,files["الكتاب.pdf"],templateKind);
+                var output=key=="all"?BundlePage(dir,b.Title,files):LetterFile(dir,b.Title,files["الكتاب.pdf"],templateKind);
+                if(prepared==null && (key=="all" || b.Id=="contracts"))output.Marker=marker;
+                return output;
             }
             List<Cmd> commands=[new("معاينة","book",i)];
-            if(b.Template==null&&!b.Id.StartsWith("treasury_"))commands.Add(new("المرفقات","book",i,"all"));
+            if(b.Template==null&&!b.Id.StartsWith("treasury_"))commands.Add(new(marker==""?"المرفقات":b.Id=="split"?"تصدير الحزمة":"تصدير كتاب الخزينة","book",i,"all",prepared==null?"":"repeat"));
             string displayedAmount=b.Entry==null?"":Money(b.Entry.Amount);
             if(b.Id=="contracts" && batch==null && !held){
                 var summary=A.BankStatementCalculator.Calculate(s,month);
@@ -260,7 +272,7 @@ static partial class MacLetters {
                 var title=b.Template?.Title??BookTitles.GetValueOrDefault(b.Id,b.Title);
                 previews.Add((title,preview with {Title=title},page.Rows.Count,b.Id));
             }
-            page.Rows.Add(new Item(b.Title,"كتاب فردي",displayedAmount,commands.ToArray()));
+            page.Rows.Add(new Item(b.Title,prepared==null?"كتاب فردي":"جُهّز "+prepared.Value.ToString("yyyy-MM-dd"),displayedAmount,commands.ToArray()));
         }
         foreach(var e in plan.Entries){
             var detail=string.Join(" · ",new[]{GroupName(e.Group),e.Beneficiary,e.Account?.Iban}.Concat(A.TransferPreparation.Issues(e)).Where(x=>!string.IsNullOrEmpty(x)));

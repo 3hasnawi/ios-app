@@ -6,12 +6,12 @@ struct RegisterAction:Identifiable,Sendable{
     let row:RegisterPage.Entry,kind:Kind
     var title:String{switch kind{case .statement:"كشف استقطاعات المنتسب";case .agency:"توحيد جهة التنفيذ";case .reference:"توحيد رقم الإضبارة"}}
     struct Range:Codable,Equatable,Sendable {
-        var reference:String,start=0,end=0
+        var reference:String,start=0,end=0,amount:String? = nil
         var encoded:String{let encoder=JSONEncoder();encoder.outputFormatting = .sortedKeys;return String(decoding:(try? encoder.encode(self)) ?? Data(),as:UTF8.self)}
     }
     struct Options:Decodable,Sendable{
         struct Period:Decodable,Sendable{let key:Int,title:String}
-        let periods:[Period],references,agencies:[String],reference,total:String,start,end,count,months:Int,complete:Bool
+        let periods:[Period],references,agencies,amounts:[String],reference,total:String,start,end,count,months:Int,complete:Bool
     }
     struct Preview:Decodable,Sendable{
         let target:String,choices:[String],count,months:Int
@@ -122,7 +122,7 @@ struct RegisterDialog:View {
                 let result=try await letterTask{try job.options(selected,pick,source)}
                 try Task.checkCancellation()
                 options=result
-                range = .init(reference:result.reference,start:result.start,end:result.end)
+                range = .init(reference:result.reference,start:result.start,end:result.end,amount:pick.amount)
                 loadedKey=request.cacheKey
             }catch{if !Task.isCancelled{self.error=error.localizedDescription}}
         }
@@ -167,8 +167,14 @@ struct RegisterDialog:View {
                     Divider().padding(.horizontal,14)
                     field("رقم الإضبارة وتاريخها","folder",range.reference.isEmpty ? "كل الإضبارات":range.reference,
                           items:["كل الإضبارات"]+options.references){value in
-                        range = .init(reference:value=="كل الإضبارات" ? "":value)
+                        let reference = value=="كل الإضبارات" ? "":value
+                        if reference != range.reference { range = .init(reference:reference) }
                     }
+                    Divider().padding(.horizontal,14)
+                    field("مبلغ الاستقطاع","banknote",range.amount ?? "كل المبالغ",items:["كل المبالغ"]+options.amounts){value in
+                        let amount = value=="كل المبالغ" ? nil:value
+                        if amount != range.amount { range = .init(reference:range.reference,amount:amount) }
+                    }.disabled(options.amounts.isEmpty)
                 }.background(DeskPalette.card,in:RoundedRectangle(cornerRadius:12))
                     .overlay(RoundedRectangle(cornerRadius:12).stroke(.quaternary))
                 HStack(alignment:.bottom,spacing:12){

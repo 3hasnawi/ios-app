@@ -81,7 +81,7 @@ with tempfile.TemporaryDirectory() as tmp:
     ios.write_text("import Foundation\nimport SwiftData\n" + model + (tests / "IOS.support").read_text())
     target = work / "Target.swift"
     target.write_text("import SwiftData\n" + section("RefundSearchEntrySheet.swift", "struct RefundSearchTarget:", "struct RefundSearchEntrySheet:"))
-    shared = [str(app / "RefundBackup.swift"), str(app / "BackupLineReader.swift"), str(app / "RefundStorage.swift"), str(ios), str(app / "RefundPayrollSearch.swift"), str(app / "RefundDraft.swift")]
+    shared = [str(app / "TransferLetterBody.swift"), str(app / "TransferLetterCustomization.swift"), str(app / "RefundBackup.swift"), str(app / "BackupLineReader.swift"), str(app / "RefundStorage.swift"), str(ios), str(app / "RefundPayrollSearch.swift"), str(app / "RefundDraft.swift")]
     # Avoid iOS-only protection flags in the unsigned macOS test harness.
     # The iPhone type check below still reads the original sources.
     host_shared = list(shared)
@@ -108,6 +108,8 @@ with tempfile.TemporaryDirectory() as tmp:
     header = editor.read_text().replace("import SwiftUI", "import SwiftUI\nenum ContractTransferPhase { case current, deferred }")
     editor.write_text(header[:header.index("    @Environment")] + "    @State private var template: CustomTransferTemplate\n"
                       + header[header.index("    let monthName:"):])
+    with editor.open("a") as out:
+        out.write("\n" + section("ContractTransferBatch.swift", "@MainActor\nfinal class ContractDelivery", "extension ContractTransferArchive {\n    /// Called only"))
     sdk = subprocess.check_output(["xcrun", "--sdk", "iphoneos", "--show-sdk-path"], text=True).strip()
     subprocess.run(["xcrun", "swiftc", "-typecheck", "-sdk", sdk, "-target", "arm64-apple-ios26.0",
                     *files, str(editor), str(preview), str(app / "FloatingContextMenu.swift"), str(app / "OneDriveAuthorizationReply.swift"), str(app / "OneDriveTrialView.swift"), str(app / "TransferAdaptivePDF.swift"), str(app / "DocumentPicker.swift"), *shared, str(app / "RefundAmountField.swift"), str(app / "RefundHistoryView.swift"), str(app / "EmployeeRefundView.swift"), str(app / "RefundSearchEntrySheet.swift")], check=True)

@@ -49,6 +49,35 @@ public static class TransferPreparation
         var bic = value.Trim().ToUpperInvariant();
         return bic.Length is 8 or 11 && bic.Take(6).All(c => c is >= 'A' and <= 'Z') && bic.Skip(6).All(char.IsAsciiLetterOrDigit);
     }
+    public static bool SwiftMatchesIban(string iban, string swift)
+    {
+        var account = NormalizeAccount(iban);
+        return ValidIban(account) && account[2..4].All(char.IsAsciiDigit) && account[8..11].All(char.IsAsciiDigit) && ValidSwift(swift) &&
+            swift.Trim().StartsWith(account[4..8]+"IQ", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static byte[] CheckSavedCsv(byte[] data)
+    {
+        var lines = new UTF8Encoding(false,true).GetString(data).TrimStart('\uFEFF').TrimEnd('\r','\n').Split('\n');
+        if (lines.Length < 2 || lines[0].TrimEnd('\r') != CsvHeader) throw new InvalidDataException("تعذّر التحقق من ملف التحويل المحفوظ.");
+        for (int i=1; i<lines.Length; i++)
+        {
+            InvalidDataException Invalid(string field) => new($"ملف التحويل المحفوظ، الصف {i+1} · راجع {field}.");
+            var line=lines[i].TrimEnd('\r');
+            var fields=line.Split('|');
+            if (fields.Length!=11 || line.Contains('\r')) throw Invalid("عدد الحقول وفواصلها");
+            if (!ValidIban(fields[3])) throw Invalid("آيبان الجهة الدافعة");
+            if (!long.TryParse(fields[4],NumberStyles.None,CultureInfo.InvariantCulture,out var amount) ||
+                amount is <=0 or >9_007_199_254_740_991L || !fields[4].All(char.IsAsciiDigit))
+                throw Invalid("المبلغ، يجب أن يكون عدداً صحيحاً موجباً بالدينار");
+            if (fields[5]!="IQD") throw Invalid("عملة التحويل IQD");
+            if (!ValidIban(fields[8])) throw Invalid("آيبان المستفيد");
+            if (!SwiftMatchesIban(fields[8],fields[6])) throw Invalid("مطابقة رمز SWIFT لمصرف المستفيد");
+            if (fields[10]!="SLEV") throw Invalid("تعليمات الرسوم SLEV");
+        }
+        return data;
+    }
+
     public static string AccountLinkKey(TransferEntry entry) => entry.Id.StartsWith("payroll|",StringComparison.Ordinal)
         ? entry.Id[8..] : "deduction|"+PayrollAnalysis.Normalize(entry.Title);
 
@@ -89,6 +118,8 @@ public static class TransferPreparation
         {
             var detected = Classify(account);
             if (detected != TransferGroup.Unresolved && entity.Group != TransferGroup.Unresolved && detected != entity.Group) issues.Add("المجموعة لا تطابق مصرف الحساب.");
+            if (account.Iban.Length>0 && account.Swift.Length>0 && !SwiftMatchesIban(account.Iban,account.Swift))
+                issues.Add("رمز SWIFT لا يطابق مصرف الآيبان.");
             if (entity.Group == TransferGroup.Anbar) { if (LocalAccount(account) is null) issues.Add("الحساب المحلي غير صالح أو غير مطابق."); }
             else
             {
@@ -200,6 +231,7 @@ public static class TransferPreparation
     internal static string BankRow(string reference, string day, string payer, string payerAccount, decimal amount,
         string bic, string beneficiary, string iban, string information)
     {
+        if (!ValidIban(iban) || !SwiftMatchesIban(iban,bic)) throw new InvalidDataException("راجع الآيبان ومطابقة رمز SWIFT للمصرف.");
         string[] fields = [reference, day, payer, NormalizeAccount(payerAccount), amount.ToString("0",CultureInfo.InvariantCulture),
             "IQD", bic.Trim().ToUpperInvariant(), beneficiary, NormalizeAccount(iban), information, "SLEV"];
         if (fields.Any(x => !SafeField(x))) throw new InvalidDataException("تحتوي بيانات التحويل على رمز غير مسموح.");
@@ -211,14 +243,17 @@ public static class TransferPreparation
             snapshot.Entries.Any(x => x.Group == TransferGroup.Unresolved) || !ValidIban(snapshot.PayerAccount) || !SafeField(snapshot.Payer) || !SafeField(snapshot.Month))
             throw new InvalidDataException("راجع مصادر الشهر والتصنيف وبيانات الحساب الدافع قبل التصدير.");
         var entries = snapshot.Entries.Where(x => x.Group == group).ToArray();
-        if (entries.Length == 0 || entries.Any(x => Issues(x).Count != 0) || entries.Select(e => e.Id).Distinct(StringComparer.Ordinal).Count() != entries.Length)
+        if (entries.Length == 0 || entries.Select(e => e.Id).Distinct(StringComparer.Ordinal).Count() != entries.Length)
             throw new InvalidDataException("راجع حسابات ومبالغ جهات المجموعة قبل التصدير.");
         const string header = CsvHeader;
         var day = date.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
         var rows = new List<string> { header };
         for (var i = 0; i < entries.Length; i++)
         {
-            var entry = entries[i]; var account = entry.Account ?? throw new InvalidDataException("حساب المستفيد غير متوفر.");
+            var entry = entries[i];
+            if (Issues(entry).FirstOrDefault() is { } issue)
+                throw new InvalidDataException($"السجل {i+1} · {entry.Title} · {issue}");
+            var account = entry.Account ?? throw new InvalidDataException("حساب المستفيد غير متوفر.");
             rows.Add(BankRow(day + (group == TransferGroup.Rafidain ? "30000" : "20000") + snapshot.ReferenceScope + (i + 1).ToString(CultureInfo.InvariantCulture),
                 day, snapshot.Payer, snapshot.PayerAccount, entry.Amount, account.Swift, entry.Beneficiary ?? entry.Title, account.Iban, "استقطاعات " + snapshot.Month));
         }

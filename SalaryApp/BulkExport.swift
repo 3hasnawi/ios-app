@@ -54,9 +54,57 @@ nonisolated enum EntityCategory: String, CaseIterable, Identifiable, Sendable {
     func contains(_ title: String) -> Bool { self == .all || Self.of(title) == self }
 }
 
+nonisolated enum DirectorateExportError: LocalizedError {
+    case invalid(String), incomplete
+    var errorDescription: String? {
+        switch self {
+        case .invalid(let title): tr("راجع مبالغ الاستقطاعات في ", "Review deductions in ") + title
+        case .incomplete: tr("بيانات الشهر غير مكتملة أو تغيّرت. أعد فتح الكشف.", "Month data is incomplete or changed. Reopen the report.")
+        }
+    }
+}
+
 extension ReportEngine {
+    func directorates(month: String, expected: Int) throws -> (groups: [ReportGroup], invalid: Set<String>) {
+        var descriptor = FetchDescriptor<Deduction>(predicate: #Predicate { $0.month == month })
+        descriptor.propertiesToFetch = [\.title, \.note, \.amount]
+        let items = try modelContext.fetch(descriptor)
+        guard items.count == expected else { throw DirectorateExportError.incomplete }
+        var totals: [String: (count: Int, amount: Double)] = [:]
+        var invalid = Set<String>()
+        var included = [String: Bool]()
+        for (index, item) in items.enumerated() {
+            if index.isMultiple(of: 512) { try Task.checkCancellation() }
+            if included[item.title] == nil { included[item.title] = EntityCategory.of(item.title) == .directorates }
+            guard included[item.title] == true, DeductionStatus.read(item.note, amount: item.amount) == nil else { continue }
+            totals[item.title, default: (0, 0)].count += 1
+            if let value = item.amount, value.isFinite, value >= 0 {
+                totals[item.title, default: (0, 0)].amount += value
+            } else { invalid.insert(item.title) }
+        }
+        let groups = totals.map { ReportGroup(kind: .deductions, month: month, title: $0.key, count: $0.value.count,
+                                               total: $0.value.amount, byEntity: false) }
+            .sorted { ArabicText.alphabeticalOrder($0.title, $1.title) == .orderedAscending }
+        return (groups, invalid)
+    }
+
+    func directorateSheets(month: String, expected: Int, selected: [ReportGroup]) throws -> [BulkExport.Entity] {
+        let names = Set(selected.map(\.title))
+        guard !names.isEmpty, names.count == selected.count else { throw DirectorateExportError.incomplete }
+        let descriptor = FetchDescriptor<Deduction>(predicate: #Predicate { $0.month == month })
+        guard try modelContext.fetchCount(descriptor) == expected else { throw DirectorateExportError.incomplete }
+        let rows = try deductionRows(month: month, byEntity: false, selected: names)
+        return try selected.map { group in
+            guard group.kind == .deductions, !group.byEntity, group.month == month,
+                  EntityCategory.of(group.title) == .directorates,
+                  let list = rows[group.title], !list.isEmpty, list.count == group.count,
+                  list.reduce(0, { $0 + $1.amount }) == group.total else { throw DirectorateExportError.incomplete }
+            return BulkExport.Entity(group: group, rows: list)
+        }
+    }
+
     /// صفوف كل الجهات دفعة واحدة (للتصدير المجمّع): الجهة ← صفوفها مرتبة بالاسم.
-    func deductionRows(month: String, byEntity: Bool) throws -> [String: [ReportRow]] {
+    func deductionRows(month: String, byEntity: Bool, selected: Set<String>? = nil) throws -> [String: [ReportRow]] {
         var e = FetchDescriptor<Employee>(predicate: #Predicate { $0.month == month })
         e.propertiesToFetch = [\.matchKey, \.rank, \.workplace]
         var info: [String: (String, String)] = [:]
@@ -67,10 +115,16 @@ extension ReportEngine {
         for (i, item) in try modelContext.fetch(d).enumerated() {
             if DeductionStatus.read(item.note, amount: item.amount) != nil { continue }
             let key = byEntity ? Self.entity(of: item.title) : item.title
+            if let selected, !selected.contains(key) { continue }
+            guard let amount = item.amount, amount.isFinite, amount >= 0 else {
+                // Transfer books already track missing amounts and block the affected group.
+                if selected == nil { continue }
+                throw DirectorateExportError.invalid(key)
+            }
             let (payrollRank, workplace) = info[item.matchKey] ?? ("", "")
             let rank = item.rank.isEmpty ? payrollRank : item.rank
             result[key, default: []].append(ReportRow(id: i, name: item.employeeName, rank: rank, workplace: workplace,
-                                                      amount: item.amount ?? 0, note: item.note, entity: item.title))
+                                                      amount: amount, note: item.note, entity: item.title))
         }
         for key in result.keys { result[key]?.sort(by: ReportRow.nameOrder) }
         return result

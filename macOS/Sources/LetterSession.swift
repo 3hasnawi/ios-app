@@ -5,7 +5,6 @@ struct LetterDraft:Codable,Identifiable,Equatable,Sendable {
     var id:UUID
     var title,header,number,recipient,subject,body,firstSigner,secondSigner,thirdSigner,footer,source,sourceName,account:String
     // Transient editor intent. It never becomes part of the saved template.
-    var useBankCommittee:Bool?=nil
     var treasuryItems:[String]?
     var bodyAlignment,bodyKashida,bodySpacing:String?
     var bodyBold:Bool?
@@ -82,10 +81,9 @@ struct LetterSelection:Identifiable,Sendable {
     var isNewDraft=false
     var kind="custom"
     var accountEnabled=true
-    var refundCommittee:[String]?=nil
 }
 final class LetterSession:Sendable {
-    struct Opened:Decodable {let template:LetterDraft;let accountEnabled:Bool;let committee:[String]?}
+    struct Opened:Decodable {let template:LetterDraft;let accountEnabled:Bool}
     struct Request:Encodable {
         var operation="letters"
         let month,action,kind:String
@@ -149,7 +147,7 @@ final class LetterSession:Sendable {
     func list()throws->LetterLibrary { try JSONDecoder().decode(LetterLibrary.self,from:call("list")) }
     func open(_ kind:String)throws->LetterSelection {
         let opened=try JSONDecoder().decode(Opened.self,from:call("open",kind:kind))
-        return LetterSelection(draft:opened.template,kind:kind,accountEnabled:opened.accountEnabled,refundCommittee:opened.committee)
+        return LetterSelection(draft:opened.template,kind:kind,accountEnabled:opened.accountEnabled)
     }
     private func refundCall(_ draft:LetterDraft,save:Bool)throws->FinanceCall.Reply {
         guard let refund else {throw StoreProblem.damaged}

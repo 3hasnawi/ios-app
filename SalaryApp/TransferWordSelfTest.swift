@@ -98,7 +98,8 @@ import CryptoKit
         let decoded = try TransferWordDefaults.decode(JSONEncoder().encode(package))
         var prior = TransferLetterCustomizationStore()
         prior.applyToAll(.init(header: "ترويسة مخصصة"))
-        prior.apply(.init(committeeFirst: "عضو مخصص"), to: "food_company")
+        prior.bankCommittee = .init(first: "عضو مخصص", second: "عضو ثان", third: "الثالث")
+        prior.apply(.init(committeeFirst: "قديم"), to: "food_company")
         let merged = TransferWordDefaults.merging(decoded.defaults, preserving: prior)
         try check(merged.effective(for: "food_company").header == "ترويسة مخصصة" &&
                   merged.effective(for: "food_company").committeeFirst == "عضو مخصص" &&

@@ -648,7 +648,7 @@ private struct PayrollWindow: View {
             showProgress=host && quick==nil
             let copy = try TemporaryBackup()
             defer { withExtendedLifetime(copy) {} }
-            if let source { try await background { try db.export(source,to:copy.url) } }
+            if let source { try await background { try db.export(source,to:copy.url,verifyContents:true) } }
             try Task.checkCancellation()
             let session = quick?.session ?? WiFiSession(send:source != nil)
             wifi = session
@@ -702,8 +702,7 @@ private struct PayrollWindow: View {
             let copy=try TemporaryBackup()
             defer{withExtendedLifetime(copy){}}
             try await background{
-                try db.export(current,to:copy.url)
-                try PayrollStore.verifyForUpload(copy.url,digest:current.digest)
+                try db.export(current,to:copy.url,verifyContents:true)
             }
             guard !AppLock.shared.locked,try db.history().current?.id==current.id else{throw DriveIssue("افتح التطبيق وتحقق من البيانات ثم أعد الرفع.")}
             let progress=DriveMeter(total:current.bytes)
@@ -820,7 +819,7 @@ private struct PayrollWindow: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let db = store
         run("جارٍ تصدير النسخة والتحقق منها…",kind:.export) {
-            try await background { try db.export(revision,to:url) }
+            try await background { try db.export(revision,to:url,verifyContents:true) }
             notice="تم تصدير النسخة والتحقق من تطابقها مع الملف المستورد."
         }
     }
@@ -1364,7 +1363,9 @@ private struct PayrollBrowser: View {
                 if [.csv,.zero,.deferred,.trust].contains(page),let revision,page.global || !month.isEmpty || page.hasLedger {
                     FinanceButton(page:page,month:month,revision:revision,saved:contractSaved).id(page.rawValue+month)
                 }
-                if [.funding,.variance,.command,.health,.fund].contains(page),!month.isEmpty,page != .variance || !compare.isEmpty {
+                if page == .grouped, let revision, !month.isEmpty {
+                    DirectorateExportButton(month:month,revision:revision).id(month+revision.id.uuidString)
+                } else if [.funding,.variance,.command,.health,.fund].contains(page),!month.isEmpty,page != .variance || !compare.isEmpty {
                     ReportButton(title:page == .variance ? "كشف المقارنة" : "كشف الشهر الكامل",request:.init(kind:page.rawValue,month:month,revision:revision,compare:compare))
                         .id(page.rawValue+month+compare)
                         .help("يضم كل قيود الكشف بغض النظر عن البحث")

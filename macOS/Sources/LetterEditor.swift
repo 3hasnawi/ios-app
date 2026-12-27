@@ -76,7 +76,7 @@ struct LetterCanvas:View {
             Divider()
             GeometryReader {space in
                 HStack(spacing:0) {
-                    LetterForm(draft:$draft,kind:selection.kind,accounts:accounts,accountEnabled:selection.accountEnabled,refundCommittee:selection.refundCommittee,tab:startTab)
+                    LetterForm(draft:$draft,kind:selection.kind,accounts:accounts,accountEnabled:selection.accountEnabled,tab:startTab)
                         .frame(width:min(460,max(340,space.size.width*0.43)))
                     Divider()
                     VStack(spacing:12) {
@@ -242,6 +242,7 @@ struct TransferLetterPreview:View {
     let templateID:UUID?
     let month:String
     let revision:LocalRevision?
+    var preparation:FinanceCall?=nil
     let saved:(LocalSession)->Void
     private struct Editing:Sendable {
         let session:LetterSession
@@ -255,7 +256,7 @@ struct TransferLetterPreview:View {
         if let editor {
             LetterEditor(selection:editor.selection,session:editor.session,accounts:editor.accounts,showPreview:false,saved:saved)
         } else {
-            PersonPreview(item:item,editTemplate:{loading=true})
+            PersonPreview(item:item,editTemplate:{loading=true},preparation:preparation,onPrepared:saved)
                 .environment(\.layoutDirection,.leftToRight)
                 .disabled(loading)
                 .overlay{if loading {ProgressView().padding().background(.regularMaterial,in:RoundedRectangle(cornerRadius:12))}}
@@ -288,7 +289,6 @@ struct TransferLetterPreview:View {
 struct RefundPreview:View {
     let item:PersonDocument
     let draft:LetterDraft
-    let committee:[String]?
     let month:String
     let revision:LocalRevision?
     let command:FinanceCommand
@@ -306,7 +306,7 @@ struct RefundPreview:View {
         .environment(\.layoutDirection,.leftToRight)
         .sheet(isPresented:Binding(get:{editor != nil},set:{if !$0 {editor=nil}})){
             if let editor {
-                LetterEditor(selection:LetterSelection(draft:updated ?? draft,kind:"refund",accountEnabled:false,refundCommittee:committee),
+                LetterEditor(selection:LetterSelection(draft:updated ?? draft,kind:"refund",accountEnabled:false),
                              session:editor,accounts:[],showPreview:false,refundSaved:{book,document in
                     updated=book
                     replacement=document

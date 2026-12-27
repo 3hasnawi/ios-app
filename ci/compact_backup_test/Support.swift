@@ -34,7 +34,7 @@ enum TransferHeaderFont { static let boldSettingsKey = "bold", regularSettingsKe
 enum ReportSheet { static let headerKey = "report-header"; static func easternDigits(_ text: String) -> String { text } }
 enum RestoreSafety { static func prepare(store: URL, includeRefunds: Bool = false) throws { throw CocoaError(.featureUnsupported) } }
 
-struct RefundSnapshot: Codable { let source: String }
+struct RefundSnapshot: Codable { let source: String; var date = Date(timeIntervalSinceReferenceDate: 0) }
 struct RefundStorage {
     let root: URL
     static var local: Self { Self(root: URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("test-refunds")) }

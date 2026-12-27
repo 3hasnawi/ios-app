@@ -35,7 +35,10 @@ with tempfile.TemporaryDirectory() as temp:
             form["thirdSigner"] = "الثالث"
             assert "وكالة" in form["header"]
         form["body"] = "يرجى التفضل بالاطلاع وإجراء اللازم ومفاتحة الجهات المختصة\u2028" + form["body"]
-        expected[kind] = form
+        expected[kind] = dict(form)
+        if kind != "custom":
+            for field in ("firstSigner", "secondSigner", "thirdSigner"):
+                expected[kind][field] = ""
         run(operation="letterLayout", action="preview", kind=kind, template=form)
         assert (root / "letter.pdf").read_bytes().startswith(b"%PDF")
         run(operation="letters", action="save", kind=kind, template=form)
@@ -90,7 +93,7 @@ with tempfile.TemporaryDirectory() as temp:
         (root / "backup.zip").replace(root / "base.zip")
         current = run(operation="letters", action="list")
         for book in current["builtin"]:
-            assert names(book["template"])[0] == ("يدوي" if book["kind"] == "rafidain_group" else "الجديد"), book["kind"]
+            assert names(book["template"])[0] == "الجديد", book["kind"]
         run(operation="finance", page="refunds", op="refundSave", id="draft",
             date="2026-11-01", source="اختبار", payer="دافع تجريبي", account="")
         with zipfile.ZipFile(root / "backup.zip") as saved:
@@ -99,9 +102,9 @@ with tempfile.TemporaryDirectory() as temp:
             letters = json.loads(base64.b64decode(draft["contents"]))["letters"]
             for key in ("rafidain", "otherBanks"):
                 assert [letters[key][k] for k in ("first", "second", "third")] == ["الجديد", "الثاني", "الثالث"]
-        print("PASS cached settings, bank committee, manual override and both refund groups")
+        print("PASS cached settings, bank committee, ignored override and both refund groups")
 
-        # Matching committee names must not implicitly remove a manual override.
+        # Saving only a footer must not restore an override.
         def change_bank(first):
             fields["sign1"] = first
             run(operation="finance", op="bankSettingsSave", page="bank", **fields)
@@ -120,8 +123,15 @@ with tempfile.TemporaryDirectory() as temp:
         save_group(firstSigner="الجديد")
         save_group(footer="تعديل التذييل")
         change_bank("لجنة جديدة")
-        assert group_form()["firstSigner"] == "الجديد"
-        save_group(firstSigner="لجنة جديدة", useBankCommittee=True)
+        assert group_form()["firstSigner"] == "لجنة جديدة"
+        save_group(firstSigner="قديم")
         change_bank("لجنة لاحقة")
         assert group_form()["firstSigner"] == "لجنة لاحقة"
-        print("PASS matching manual committee and explicit reset")
+        fields.update(sign2="",sign3="")
+        change_bank("")
+        assert names(group_form()) == ["","",""]
+        save_group(footer="بعد المسح")
+        assert names(group_form()) == ["","",""]
+        change_bank("اسم\r\nجديد")
+        assert names(group_form()) == ["اسم\nجديد","",""]
+        print("PASS footer, clearing, unsigned save and normalized signature")

@@ -810,7 +810,7 @@ struct PayrollStore: Sendable {
             guard try Self.digest(destination)==revision.digest else{throw StoreProblem.damaged}
         }
     }
-    func export(_ revision:LocalRevision,to destination:URL) throws {
+    func export(_ revision:LocalRevision,to destination:URL,verifyContents:Bool=false) throws {
         try locked {
             let h = try history()
             guard h.current?.id == revision.id else { throw StoreProblem.busy }
@@ -823,6 +823,7 @@ struct PayrollStore: Sendable {
             try CheckedArchive.checkSpace(for:UInt64(revision.bytes),at:staging)
             guard try Self.digest(archive(revision.id),copyTo:temp) == revision.digest,
                   try Self.digest(temp) == revision.digest else { throw StoreProblem.damaged }
+            if verifyContents { try Self.verifyForUpload(temp,digest:revision.digest) }
             try Task.checkCancellation()
             if fm.fileExists(atPath:destination.path) {
                 _ = try fm.replaceItemAt(destination,withItemAt:temp)

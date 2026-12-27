@@ -100,6 +100,39 @@ nonisolated enum TransferRules {
         return (c.count == 8 || c.count == 11) && c.prefix(6).allSatisfy { (65...90).contains($0) }
             && c.dropFirst(6).allSatisfy { (65...90).contains($0) || (48...57).contains($0) }
     }
+    static func swiftMatchesIBAN(_ bic: String, _ iban: String) -> Bool {
+        let account = ArabicText.latinDigits(iban).uppercased().filter { !$0.isWhitespace && $0 != "-" }
+        let code = bic.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard validIBAN(account), validBIC(code),
+              account.dropFirst(2).prefix(2).allSatisfy(\.isNumber),
+              account.dropFirst(8).prefix(3).allSatisfy(\.isNumber) else { return false }
+        return code.hasPrefix(String(account.dropFirst(4).prefix(4)) + "IQ")
+    }
+
+    static func validateSavedCSV(_ data: Data) throws {
+        guard var text = String(data: data, encoding: .utf8) else { throw CocoaError(.fileReadCorruptFile) }
+        while text.first == "\u{feff}" { text.removeFirst() }
+        text = text.replacingOccurrences(of: "\r\n", with: "\n")
+        while text.last == "\n" || text.last == "\r" { text.removeLast() }
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        guard lines.count > 1, lines.first == Substring(csvHeader) else { throw CocoaError(.fileReadCorruptFile) }
+        for (index, line) in lines.dropFirst().enumerated() {
+            func invalid(_ field: String) -> NSError {
+                NSError(domain: "Transfer", code: 1, userInfo: [NSLocalizedDescriptionKey:
+                    tr("ملف التحويل المحفوظ، الصف \(index + 2) · راجع \(field).", "Saved transfer, row \(index + 2) · check \(field).")])
+            }
+            let fields = line.components(separatedBy: "|")
+            guard fields.count == 11, !line.contains("\r") else { throw invalid(tr("عدد الحقول وفواصلها", "fields and separators")) }
+            guard validIBAN(fields[3]) else { throw invalid(tr("آيبان الجهة الدافعة", "payer IBAN")) }
+            guard fields[4].utf8.allSatisfy({ (48...57).contains($0) }), let amount = Int64(fields[4]),
+                  amount > 0, amount <= 9_007_199_254_740_991 else { throw invalid(tr("المبلغ", "amount")) }
+            guard fields[5] == "IQD" else { throw invalid(tr("عملة التحويل IQD", "currency IQD")) }
+            guard validIBAN(fields[8]) else { throw invalid(tr("آيبان المستفيد", "beneficiary IBAN")) }
+            guard swiftMatchesIBAN(fields[6], fields[8]) else { throw invalid(tr("مطابقة رمز SWIFT لمصرف المستفيد", "beneficiary SWIFT")) }
+            guard fields[10] == "SLEV" else { throw invalid(tr("تعليمات الرسوم SLEV", "charge instructions SLEV")) }
+        }
+    }
+
     /// الجزء المحلي المكوّن من 15 رقماً في IBAN العراقي، بعد التحقق من كامل الرقم.
     static func localAccountDigits(_ value: String) -> String? {
         guard validIBAN(value) else { return nil }
@@ -127,6 +160,9 @@ nonisolated enum TransferRules {
         if entity.account == nil && !entity.isDirectAnbarBank { return [tr("الحساب غير محفوظ", "Account is missing")] }
         if entity.duplicateSource { result.append(tr("البند موجود أيضاً في ملف الجهات؛ راجع مصدره لتجنب التكرار", "This item also exists in execution deductions; review for duplication")) }
         if let account = entity.account {
+            if !account.iban.isEmpty && !account.swift.isEmpty && !swiftMatchesIBAN(account.swift, account.iban) {
+                result.append(tr("رمز SWIFT لا يطابق مصرف الآيبان.", "SWIFT does not match the IBAN bank."))
+            }
             let detected = classify(account)
             if detected != .unresolved && entity.category != .unresolved && detected != entity.category {
                 result.append(tr("المجموعة لا تطابق مصرف الحساب؛ راجع الحساب والتصنيف.", "The group does not match the account bank; review the account and category."))
@@ -162,6 +198,7 @@ nonisolated enum TransferRules {
         func normalize(_ account: String) -> String {
             ArabicText.latinDigits(account).uppercased().filter { !$0.isWhitespace && $0 != "-" }
         }
+        guard swiftMatchesIBAN(bic, iban) else { throw CocoaError(.fileWriteUnknown) }
         let fields = [reference, day, payer, normalize(payerAccount), amount, "IQD",
                       bic.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(), beneficiary, normalize(iban), information, "SLEV"]
         guard fields.allSatisfy(safeField) else { throw CocoaError(.fileWriteUnknown) }
@@ -171,12 +208,16 @@ nonisolated enum TransferRules {
         guard category == .rafidain || category == .otherBanks, !entities.isEmpty,
               safeField(payer), validIBAN(payerIBAN), safeField(month),
               Set(entities.map(\.id)).count == entities.count,
-              entities.allSatisfy({ $0.category == category && $0.group.month == month && issues($0).isEmpty }) else {
+              entities.allSatisfy({ $0.category == category && $0.group.month == month }) else {
             throw NSError(domain: "TransferFiles", code: 1, userInfo: [NSLocalizedDescriptionKey: tr("تحقق من الحسابات والمبالغ وبيانات الجهة الدافعة.", "Check accounts, amounts and payer details.")])
         }
         let day = bankValueDay(date)
         var rows = [csvHeader]
         for (index, entity) in entities.enumerated() {
+            if let issue = issues(entity).first {
+                throw NSError(domain: "TransferFiles", code: 1, userInfo: [NSLocalizedDescriptionKey:
+                    tr("السجل \(index + 1) · ", "Record \(index + 1) · ") + entity.group.title + " · " + issue])
+            }
             guard let account = entity.account else { throw CocoaError(.fileWriteUnknown) }
             let amount = String(format: "%.0f", locale: Locale(identifier: "en_US_POSIX"), entity.group.total)
             rows.append(try bankRow(reference: day + category.prefix + referenceScope + String(index + 1), day: day,
