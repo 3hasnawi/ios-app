@@ -17,6 +17,15 @@
       "category": "utilities",
       "versions": [
         {
+          "version": "8.0",
+          "buildVersion": "235",
+          "marketingVersion": "8.0",
+          "date": "2026-12-27T10:46:01+00:00",
+          "downloadURL": "https://github.com/3hasnawi/ios-app/releases/download/build-235/SalaryApp.ipa",
+          "size": 15393773,
+          "minOSVersion": "26.0"
+        },
+        {
           "version": "7.9",
           "buildVersion": "234",
           "marketingVersion": "7.9",
