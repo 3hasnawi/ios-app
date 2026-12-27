@@ -24,10 +24,10 @@ public partial class MainWindow
                 Footer="نسخة منه إلى\n• مديرية خزينة الأنبار للتفضل بالاطلاع وإعلامنا الاستلام ... مع التقدير.\n• شعبة المصروفات / شعبة الموازنة / شعبة الرواتب / إجراء اللازم والمتابعة.\n• الأرشيف."};
         return template;
     }
-    A.LetterTemplate? EditLetter(A.LetterTemplate t,string kind,A.BackupSnapshot s,string month,bool account=false,Func<A.LetterTemplate,byte[]>? render=null,Action<A.LetterTemplate>? extra=null,A.GroupLetterSettings? committee=null,Window? owner=null,Action? relinkCommittee=null){
+    A.LetterTemplate? EditLetter(A.LetterTemplate t,string kind,A.BackupSnapshot s,string month,bool account=false,Func<A.LetterTemplate,byte[]>? render=null,Action<A.LetterTemplate>? extra=null,Window? owner=null){
         void Validate(A.LetterTemplate result){
             if(kind=="refund")RefundBatch.ValidateRefundTemplate(result);
-            else result.Validate(kind!="custom");
+            else result.Validate(kind!="custom",allowUnsignedTemplate:true);
             if(kind.EndsWith("_group"))A.GroupLetterPdf.ValidateBodyTemplate(result.Body);
             else if(BookTitles.ContainsKey(kind))A.IndividualLetterBody.Validate(kind,result.Body);
             extra?.Invoke(result);
@@ -35,9 +35,8 @@ public partial class MainWindow
         var plan=new Lazy<A.TransferSnapshot>(()=>store.LetterTransfers(s,month));
         var source=new Lazy<A.BackupSnapshot>(()=>Store.CustomBookData(s,month,t.Source));
         byte[] Custom(A.LetterTemplate book)=>A.TemplateLetterPdf.Custom(book,book.TransferLink==null?source.Value:s,month,DocumentFonts(),book.TransferLink==null?null:plan.Value);
-        var dialog=new LetterWindow(t,kind,s,account,Validate,render??Custom,month,committee){Owner=owner??this};
+        var dialog=new LetterWindow(t,kind,s,account,Validate,render??Custom,month){Owner=owner??this};
         if(dialog.ShowDialog()!=true)return null;
-        if(dialog.UseBankCommittee)relinkCommittee?.Invoke();
         return dialog.Result;
     }
     Guid? selectedCustomBook;
@@ -210,7 +209,6 @@ public partial class MainWindow
             t=t with{Account=A.LetterReferencePack.IndividualAccount(refs,"tax_social",A.TransferPreparation.Payer(s).Iban)??""};
         }
         A.IndividualAccountOverride? update=null;
-        bool useBankCommittee=false;
         var edited=EditLetter(t,kind,s,month,kind=="custom"||binding!=null||treasury,render,extra:draft=>{
             if(treasury&&draft.Account.Length>0&&(!A.TransferPreparation.ValidIban(draft.Account)||draft.Account==A.TransferPreparation.Payer(s).Iban))throw new InvalidDataException("راجع آيبان حساب الخزينة.");
             if(binding!=null){
@@ -221,12 +219,12 @@ public partial class MainWindow
                 
                 update=binding with{Value=value};
             }
-        },relinkCommittee:()=>useBankCommittee=true);
+        });
         while(edited is {} draft){
             A.BackupSnapshot? saved=null;
             await Working(()=>{
                 if(checkPdf)render!(draft);
-                saved=store.SaveLetterTemplate(s,kind=="custom"?null:kind,draft,account:update,useBankCommittee:useBankCommittee);
+                saved=store.SaveLetterTemplate(s,kind=="custom"?null:kind,draft,account:update);
             },kind=="custom"?"حُفظت المسودة ضمن النسخة الاحتياطية.":"حُفظ القالب ضمن النسخة الاحتياطية.",()=>{
                 if(kind=="custom")selectedCustomBook=draft.Id;
                 else if(saved!=null && page is (CurrentTransfers or DeferredTransfers) &&

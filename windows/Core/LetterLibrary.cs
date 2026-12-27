@@ -65,10 +65,14 @@ public sealed partial class Store
         }
         return latest;
     }
-    public A.BackupSnapshot SaveLetterTemplate(A.BackupSnapshot s,string? book,A.LetterTemplate t,bool remove=false, A.IndividualAccountOverride? account=null,bool useBankCommittee=false){
+    public A.BackupSnapshot SaveLetterTemplate(A.BackupSnapshot s,string? book,A.LetterTemplate t,bool remove=false, A.IndividualAccountOverride? account=null){
         if(book==null && !remove)s=CustomEditSource(s,t);
         var key=book==null?LibraryKey:BuiltinKey;
         var root=LetterData(s,key);
+        if(book!=null){
+            var committee=A.GroupLetterSettingsReader.BankCommittee(s)??new("","","");
+            t=t with{FirstSigner=committee.First,SecondSigner=committee.Second,ThirdSigner=committee.Third};
+        }
         var node=JsonSerializer.SerializeToNode(t,A.LetterTemplate.Json)!.AsObject();
         if(book==null){
             var existing=LetterLibrary(s);
@@ -86,15 +90,11 @@ public sealed partial class Store
                 else MergeTemplate(list[index]!.AsObject(),node);
             }
         }else{
-            t.Validate();
+            t.Validate(allowUnsignedTemplate:true);
             if(book.EndsWith("_group"))A.GroupLetterPdf.ValidateBodyTemplate(t.Body);else A.IndividualLetterBody.Validate(book,t.Body);
             root["common"]??=new JsonObject();root["individual"]??=new JsonObject();
             var books=root["individual"]!.AsObject();books[book]??=new JsonObject();var item=books[book]!.AsObject();
-            if(A.GroupLetterSettingsReader.BankCommittee(s) is {} defaults){
-                var signers=new A.GroupLetterSettingsReader.Committee(t.FirstSigner,t.SecondSigner,t.ThirdSigner);
-                if(signers!=defaults)item["manualCommittee"]=true;
-                else if(useBankCommittee)item["manualCommittee"]=false;
-            }
+            item["manualCommittee"]=false;
             item["letterTemplate"]??=new JsonObject();MergeTemplate(item["letterTemplate"]!.AsObject(),node);
             item["bodyMonth"]=t.BodyMonth??"";item["outgoingMonth"]=t.OutgoingMonth??"";
             if(book is "food_company" or "food_tax"){

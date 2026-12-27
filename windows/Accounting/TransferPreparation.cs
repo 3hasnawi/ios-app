@@ -49,6 +49,26 @@ public static class TransferPreparation
         var bic = value.Trim().ToUpperInvariant();
         return bic.Length is 8 or 11 && bic.Take(6).All(c => c is >= 'A' and <= 'Z') && bic.Skip(6).All(char.IsAsciiLetterOrDigit);
     }
+    public static bool SwiftMatchesIban(string iban, string swift)
+    {
+        var account = NormalizeAccount(iban);
+        return account.Length == 23 && ValidSwift(swift) &&
+            swift.Trim().StartsWith(account[4..8]+"IQ", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static byte[] CheckSavedCsv(byte[] data)
+    {
+        var lines = new UTF8Encoding(false,true).GetString(data).TrimStart('\uFEFF').TrimEnd('\r','\n').Split('\n');
+        if (lines.Length < 2 || lines[0].TrimEnd('\r') != CsvHeader) throw new InvalidDataException("تعذّر التحقق من ملف التحويل المحفوظ.");
+        foreach (var line in lines.Skip(1))
+        {
+            var fields = line.Split('|');
+            if (fields.Length != 11 || !ValidIban(fields[8]) || !SwiftMatchesIban(fields[8],fields[6]))
+                throw new InvalidDataException("راجع آيبان المستفيد ورمز SWIFT في الدفعة المحفوظة.");
+        }
+        return data;
+    }
+
     public static string AccountLinkKey(TransferEntry entry) => entry.Id.StartsWith("payroll|",StringComparison.Ordinal)
         ? entry.Id[8..] : "deduction|"+PayrollAnalysis.Normalize(entry.Title);
 
@@ -89,6 +109,8 @@ public static class TransferPreparation
         {
             var detected = Classify(account);
             if (detected != TransferGroup.Unresolved && entity.Group != TransferGroup.Unresolved && detected != entity.Group) issues.Add("المجموعة لا تطابق مصرف الحساب.");
+            if (account.Iban.Length>0 && ValidSwift(account.Swift) && !SwiftMatchesIban(account.Iban,account.Swift))
+                issues.Add("رمز SWIFT لا يطابق مصرف الآيبان.");
             if (entity.Group == TransferGroup.Anbar) { if (LocalAccount(account) is null) issues.Add("الحساب المحلي غير صالح أو غير مطابق."); }
             else
             {
@@ -200,6 +222,7 @@ public static class TransferPreparation
     internal static string BankRow(string reference, string day, string payer, string payerAccount, decimal amount,
         string bic, string beneficiary, string iban, string information)
     {
+        if (!ValidIban(iban) || !SwiftMatchesIban(iban,bic)) throw new InvalidDataException("راجع الآيبان ومطابقة رمز SWIFT للمصرف.");
         string[] fields = [reference, day, payer, NormalizeAccount(payerAccount), amount.ToString("0",CultureInfo.InvariantCulture),
             "IQD", bic.Trim().ToUpperInvariant(), beneficiary, NormalizeAccount(iban), information, "SLEV"];
         if (fields.Any(x => !SafeField(x))) throw new InvalidDataException("تحتوي بيانات التحويل على رمز غير مسموح.");

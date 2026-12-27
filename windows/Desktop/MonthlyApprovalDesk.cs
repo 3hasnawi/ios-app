@@ -148,7 +148,7 @@ public partial class MainWindow
             foreach(var file in record.Files){
                 MenuAction(menu,file.Title+" · "+file.Ext.ToUpperInvariant(),()=>{
                     if(string.Equals(file.Ext,"pdf",StringComparison.OrdinalIgnoreCase))OpenCopy(file);
-                    else if(file.Ext=="csv")_=SaveFile(file.Title,"csv",()=>file.Data);
+                    else if(file.Ext=="csv")_=SaveFile(file.Title,"csv",()=>A.TransferPreparation.CheckSavedCsv(file.Data));
                 });
             }
         });

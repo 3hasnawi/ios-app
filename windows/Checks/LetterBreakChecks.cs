@@ -18,7 +18,7 @@ static class LetterBreakChecks
         foreach(var id in ids){
             var body=id=="custom"?"مع التقدير":id.EndsWith("_group")?A.GroupLetterPdf.DefaultBodyTemplate:A.IndividualLetterBody.Default(id);
             var draft=new A.LetterTemplate{Title=id,Body="يرجى التفضل بالاطلاع وإجراء اللازم ومفاتحة الجهات المختصة\u2028"+body,
-                Header=id.EndsWith("_group")?A.LetterTemplate.LegacyHeading:"ترويسة تجريبية",FirstSigner="اسم تجريبي",FoodContractReference="١٢٣ / ٢٠٢٦",BodyKashida="medium"};
+                Header=id.EndsWith("_group")?A.LetterTemplate.LegacyHeading:"ترويسة تجريبية",FirstSigner=id=="custom"?"اسم تجريبي":"",FoodContractReference="١٢٣ / ٢٠٢٦",BodyKashida="medium"};
             source=store.SaveLetterTemplate(source,id=="custom"?null:id,draft);
             drafts[id]=draft with{Header=A.LetterTemplate.CompleteHeading(draft.Header)};
         }
@@ -37,7 +37,7 @@ static class LetterBreakChecks
         }
         var payer=A.TransferPreparation.Payer(snapshot);
         const string signer="صفة\r\nاسم تجريبي\r\nمنصب";
-        var legacyBytes=JsonSerializer.SerializeToUtf8Bytes(new{common=new{},bankCommittee=new{first=signer,second=signer,third=signer}});
+        var legacyBytes=JsonSerializer.SerializeToUtf8Bytes(new{common=new{},individual=new{rafidain_group=new{manualCommittee=true,committeeFirst="قديم"}},bankCommittee=new{first=signer,second=signer,third=signer}});
         using var plist=new MemoryStream();
         Claunia.PropertyList.PropertyListParser.SaveAsBinary(new Claunia.PropertyList.NSData(legacyBytes),plist);
         var legacy=snapshot with{SettingsPlists=new Dictionary<string,byte[]>(snapshot.SettingsPlists){["transferLetterCustomizations"]=plist.ToArray()}};
@@ -65,11 +65,11 @@ static class LetterBreakChecks
         var changed=committee with{First="الجديد"};
         restored.SaveBankStatementSettings(snapshot,month,null,payer.Name,payer.Iban,changed);
         snapshot=restored.Snapshot();
-        check(A.GroupLetterSettingsReader.Read(snapshot,"rafidain_group").First=="يدوي" &&
+        check(A.GroupLetterSettingsReader.Read(snapshot,"rafidain_group").First==changed.First &&
             A.GroupLetterSettingsReader.Read(snapshot,"other_banks_group").First=="الجديد" &&
             A.GroupLetterSettingsReader.BankCommittee(snapshot)==changed &&
             AnbarPayroll.Store.LetterLibrary(snapshot).Single(t=>t.Id==drafts["custom"].Id).FirstSigner=="اسم تجريبي",
-            "bank committee, independent manual override and unchanged custom book");
+            "bank committee overrides built-in signer input and leaves manual drafts unchanged");
 
         const string idForOverride="rafidain_group";
         var same=new A.GroupLetterSettingsReader.Committee(manual.FirstSigner,manual.SecondSigner,manual.ThirdSigner);
@@ -84,14 +84,22 @@ static class LetterBreakChecks
         again.SaveBankStatementSettings(again.Snapshot(),month,null,payer.Name,payer.Iban,changed);
         var after=again.Snapshot();
         var fixedStyle=A.GroupLetterSettingsReader.Read(after,idForOverride);
-        check(fixedStyle.First==same.First && fixedStyle.Footer==footerOnly.Footer &&
+        check(fixedStyle.First==changed.First && fixedStyle.Footer==footerOnly.Footer &&
             A.GroupLetterSettingsReader.Read(after,"other_banks_group").First==changed.First,
-            "matching manual committee survives footer edit, export, restore and bank change");
+            "both built-in letters follow the bank after footer edit, export and restore");
         var linked=changed.Apply(fixedStyle).Template!;
-        after=again.SaveLetterTemplate(after,idForOverride,linked,useBankCommittee:true);
+        after=again.SaveLetterTemplate(after,idForOverride,linked);
         again.SaveBankStatementSettings(after,month,null,payer.Name,payer.Iban,committee);
         check(A.GroupLetterSettingsReader.Read(again.Snapshot(),idForOverride).First==committee.First,
-            "explicit reset restores bank signature inheritance");
+            "saved built-in letter still follows a later bank change");
+        again.SaveBankStatementSettings(again.Snapshot(),month,null,payer.Name,payer.Iban,new("","",""));
+        var cleared=again.Snapshot();
+        var unsigned=A.GroupLetterSettingsReader.Read(cleared,idForOverride).Template!;
+        check(unsigned.FirstSigner=="" && unsigned.SecondSigner=="" && unsigned.ThirdSigner=="" &&
+            AnbarPayroll.Store.LetterLibrary(cleared).Single(t=>t.Id==drafts["custom"].Id).FirstSigner=="اسم تجريبي",
+            "clearing bank signers never revives a built-in override or alters manual drafts");
+        try{unsigned.Validate();throw new Exception("unsigned issue");}
+        catch(InvalidDataException ex){check(ex.Message.Contains("كشف البنك"),"unsigned built-in template cannot issue a letter");}
     }
 
     public static void Run(A.LetterFonts fonts, Action<bool,string> check)

@@ -670,7 +670,7 @@ public static class AdaptiveLetterPdf
             var signatureDate=CommitteeMonthYear(date,namedMonth:i==2);
             rows.Add(string.Join('\n',parts)+"\n"+signatureDate);
         }
-        return rows.Count switch{1=>["","",rows[0]],2=>[rows[0],"",rows[1]],3=>rows.ToArray(),_=>throw new InvalidDataException("أدخل توقيعاً واحداً على الأقل.")};
+        return rows.Count switch{1=>["","",rows[0]],2=>[rows[0],"",rows[1]],3=>rows.ToArray(),_=>throw new InvalidDataException("أدخل توقيعاً واحداً على الأقل في إعدادات كشف البنك، أو في المسودة إذا كان الكتاب مسودة.")};
     }
     /// الكتل الأولى في كل الكتب: الترويسة، العدد والتاريخ، الجهة، الموضوع، المتن.
     public static List<LetterBlock> Opening(GroupLetterSettings settings, string date, string body,string recipient="مصرف الرافدين / فرع الأنبار") =>

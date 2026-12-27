@@ -106,6 +106,21 @@ internal static class BankSettingsChecks
             for(int i=0;i<150 && mode=="light" && store.Active==before;i++)await Task.Delay(100);
             await Task.Delay(450);
             if(mode=="dark")Require(store.Active==before,"cancel changed revision");
+            var savedSource=store.Snapshot(month);
+            var bank=A.GroupLetterSettingsReader.BankCommittee(savedSource)!;
+            foreach(var kind in new[]{"rafidain_group","other_banks_group","contracts","treasury_guarantee","refund","custom"}){
+                var template=new A.LetterTemplate{Title="تجربة",FirstSigner="يدوي",SecondSigner="ثان",ThirdSigner="ثالث"};
+                var editor=new LetterWindow(template,kind,savedSource,false,_=>{},_=>[],month);
+                try{
+                    var fields=(Dictionary<string,TextBox>)typeof(LetterWindow).GetField("fields",flags)!.GetValue(editor)!;
+                    var boxes=new[]{fields["first"],fields["second"],fields["third"]};
+                    var expected=kind=="custom"?new[]{"يدوي","ثان","ثالث"}:new[]{bank.First,bank.Second,bank.Third};
+                    Require(boxes.All(b=>b.IsReadOnly==(kind!="custom")) &&
+                        boxes.Select(b=>b.Text.ReplaceLineEndings("\n")).SequenceEqual(expected),"signer policy "+kind);
+                    Require(!fields["body"].IsReadOnly && !fields["committeeDate"].IsReadOnly,"other fields still editable");
+                }finally{editor.Close();}
+            }
+            Console.WriteLine("PASS "+mode+" only custom drafts allow manual signatures in the WPF editor");
             var now=Summary();
             Require(now.Additions.Count==2 && now.BankTotal==original.BankTotal+13000,"incorrect saved total");
             await OpenBank();

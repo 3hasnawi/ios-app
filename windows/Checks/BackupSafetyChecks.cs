@@ -25,6 +25,29 @@ internal static class BackupSafetyChecks
         }
         try{
             const string november="تشرين الثاني 2026";
+            var protectedStore=Load("protected-restore","refunds");
+            var beforeRestore=protectedStore.Active;
+            var beforeBytes=File.ReadAllBytes(protectedStore.Archive);
+            foreach(var bad in new[]{"bad-iban","bad-local","missing-rows","invalid-date","bad-person"}){
+                Reject(()=>protectedStore.Import(Fixture(bad)),"reject malformed payload with valid digest · "+bad);
+                check(beforeRestore==protectedStore.Active && beforeBytes.SequenceEqual(File.ReadAllBytes(protectedStore.Archive)) &&
+                    protectedStore.Refunds().Count==2,"failed import preserves prior archive and draft · "+bad);
+            }
+            foreach(var bad in new[]{"bad-iban","missing-rows"}){
+                // Simulate an old installation that already accepted the bad archive.
+                var prior=Load("prior-"+bad);
+                var priorExport=PathIn("safe-"+bad+".zip");
+                var originalBytes=File.ReadAllBytes(prior.Archive);
+                File.WriteAllBytes(priorExport,originalBytes);
+                var invalid=File.ReadAllBytes(Fixture(bad));
+                File.WriteAllBytes(prior.Archive,invalid);
+                File.WriteAllText(Path.Combine(prior.Active!,"archive.sha256"),Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(invalid)));
+                Reject(()=>prior.ExportBackup(priorExport),"export preflight rejects malformed legacy contents · "+bad);
+                Reject(()=>prior.OpenWiFiExport(out _).Dispose(),"Wi-Fi preflight rejects malformed legacy contents · "+bad);
+                check(File.ReadAllBytes(priorExport).SequenceEqual(originalBytes),"rejected export preserves good backup · "+bad);
+            }
+            check(Load("local-account","local-only").Snapshot().Accounts.Single().LocalAccount=="000000000000001",
+                "legacy local-only account remains readable");
             var legacy=Load("legacy-fraction","fractional-bank");
             var legacySnapshot=legacy.Snapshot(november);
             var originalAmounts=A.BankStatementCalculator.Manual(legacySnapshot,november);

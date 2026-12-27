@@ -44,10 +44,9 @@ internal sealed class LetterWindow:ActionWindow
     int x,y;
     string? kashida;
     internal bool DocumentVisible {get;private set;}
-    public bool UseBankCommittee {get;private set;}
     public A.LetterTemplate? Result {get;private set;}
 
-    public LetterWindow(A.LetterTemplate template,string kind,A.BackupSnapshot snapshot,bool accountEnabled,Action<A.LetterTemplate> validate,Func<A.LetterTemplate,byte[]> preview,string month="",A.GroupLetterSettings? committee=null){
+    public LetterWindow(A.LetterTemplate template,string kind,A.BackupSnapshot snapshot,bool accountEnabled,Action<A.LetterTemplate> validate,Func<A.LetterTemplate,byte[]> preview,string month=""){
         PreviewPalette.Attach(this,viewer);
         error.SetResourceReference(TextBlock.ForegroundProperty,"SystemFillColorCriticalBrush");
         render=preview;initial=template;sizes=new(template.FontSizes??[]);Title=kind=="custom"?"تحرير المسودة":"قالب الكتاب";Width=Math.Min(1240,SystemParameters.WorkArea.Width);Height=Math.Min(860,SystemParameters.WorkArea.Height);MinHeight=450;MinWidth=Math.Min(740,SystemParameters.WorkArea.Width);WindowStartupLocation=WindowStartupLocation.CenterOwner;FlowDirection=FlowDirection.RightToLeft;
@@ -202,22 +201,16 @@ internal sealed class LetterWindow:ActionWindow
         page=pages[3];
         Field("committeeDate","تاريخ توقيع اللجنة",template.CommitteeDate??"").FlowDirection=FlowDirection.LeftToRight;
         Label("اترك تاريخ اللجنة فارغاً لاستخدام شهر الإصدار بتوقيت بغداد.");
-        if(!refund && kind!="custom" && A.GroupLetterSettingsReader.BankCommittee(snapshot) is {} bank)
-            committee=bank.Apply(template.Style());
-        if(committee!=null){
-            if(new[]{committee.First,committee.Second,committee.Third}.Any(v=>!string.IsNullOrWhiteSpace(v))){
-                var restore=new Button{Content="استرجاع التواقيع الافتراضية",HorizontalAlignment=HorizontalAlignment.Left};
-                restore.Click+=(_,_)=>{
-                    UseBankCommittee=true;
-                    fields["first"].Text=committee.First;
-                    fields["second"].Text=committee.Second;
-                    fields["third"].Text=committee.Third;
-                };
-                page.Children.Add(restore);
-            }else Label("يمكنك حفظ التواقيع الافتراضية في إعدادات كشف البنك.");
+        bool manual=kind=="custom";
+        if(!manual){
+            var bank=A.GroupLetterSettingsReader.BankCommittee(snapshot)??new("","","");
+            template=template with{FirstSigner=bank.First,SecondSigner=bank.Second,ThirdSigner=bank.Third};
+            Label("تُعدّل التواقيع من إعدادات كشف البنك.");
         }
-        Field("first","التوقيع الأول",template.FirstSigner,true);Field("second","التوقيع الثاني",template.SecondSigner,true);Field("third","التوقيع الثالث",template.ThirdSigner,true);
-        Label("لكل عضو اكتب العنوان الوظيفي والاسم والمنصب في ثلاثة أسطر.");
+        Field("first","التوقيع الأول",template.FirstSigner,true,!manual);
+        Field("second","التوقيع الثاني",template.SecondSigner,true,!manual);
+        Field("third","التوقيع الثالث",template.ThirdSigner,true,!manual);
+        if(manual)Label("لكل عضو اكتب العنوان الوظيفي والاسم والمنصب في ثلاثة أسطر.");
         SignatureArrows();
         page=pages[4];
         Field("attachments","المرفقات",template.Attachments??"",true,refund);

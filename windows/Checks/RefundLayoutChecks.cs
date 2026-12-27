@@ -101,8 +101,8 @@ internal static class RefundLayoutChecks
             var empty=style with{First="",Second="",Third=""};
             var draft=batch.WithLetter(raf,empty) with{ArchiveId="draft"};
             var placeholder=draft.LetterStyle(raf,style);
-            var committee=style with{First="MemberOne",Second="MemberTwo",Third="MemberThree"};
-            var form=RefundBatch.RefundEditor(draft.ForRefundEdit(raf,placeholder,committee));
+            var committee=new A.GroupLetterSettingsReader.Committee("MemberOne","MemberTwo","MemberThree");
+            var form=RefundBatch.RefundEditor(committee.Apply(placeholder));
             var saved=draft.WithLetter(raf,form.Style()).LetterStyle(raf,empty);
             var banks=groups.Where(g=>(g.Code=="RAFB")==raf).ToList();
             using var pdf=PdfDocument.Open(draft.Letter(banks,saved,fonts));
@@ -111,11 +111,11 @@ internal static class RefundLayoutChecks
                 throw new InvalidDataException("Missing committee in refund PDF "+raf);
             var cleared=draft.WithLetter(raf,RefundBatch.RefundEditor(empty).Style());
             var blank=cleared.LetterStyle(raf,style);
-            if(cleared.ForRefundEdit(raf,blank,committee)!=blank ||
-               draft.ForRefundEdit(raf,style,committee)!=style || placeholder.First!="")
-                throw new InvalidDataException("Existing committee changed");
+            if(committee.Apply(blank).Template?.FirstSigner!=committee.First ||
+               committee.Apply(style).First!=committee.First || placeholder.First!="" || blank.First!="")
+                throw new InvalidDataException("Bank committee not applied or archived letter changed");
         }
-        Console.WriteLine("PASS three committee signatures restored in both refund PDFs and saved overrides preserved");
+        Console.WriteLine("PASS three committee signatures restored in both refund PDFs without rewriting archived copies");
         var editor=RefundBatch.RefundEditor(style);
         var edited=editor with{Body="للتجربة\u2028"+editor.Body};
         RefundBatch.ValidateRefundTemplate(edited);

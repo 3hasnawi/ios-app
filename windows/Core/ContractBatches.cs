@@ -84,12 +84,14 @@ public sealed partial class Store
         if(committee!=null){
             var names=new[]{committee.First,committee.Second,committee.Third};
             if(names.Any(n=>n.Length>500 || n.Contains('\0')))throw new InvalidDataException("راجع طول ونص التواقيع.");
-            var next=names.All(string.IsNullOrWhiteSpace)?null:committee;
-            if(next!=A.GroupLetterSettingsReader.BankCommittee(source)){
+            if(committee!=(A.GroupLetterSettingsReader.BankCommittee(source)??new("","",""))){
                 var root=LetterData(source,BuiltinKey);
                 root["common"]??=new JsonObject();
-                if(next==null)root.Remove("bankCommittee");
-                else root["bankCommittee"]=JsonSerializer.SerializeToNode(next,A.LetterTemplate.Json);
+                // Keep the explicit empty committee on clearing to prevent legacy fallback.
+                root["bankCommittee"]=JsonSerializer.SerializeToNode(committee,A.LetterTemplate.Json);
+                if(root["individual"] is JsonObject books)
+                    foreach(var (_,book) in books)
+                        if(book is JsonObject item && item.ContainsKey("manualCommittee"))item["manualCommittee"]=false;
                 changes[BuiltinKey]=Plist(new NSData(JsonSerializer.SerializeToUtf8Bytes(root)));
             }
         }
@@ -111,6 +113,9 @@ public sealed partial class Store
         SaveUnindexedSettings(snapshot,new Dictionary<string,byte[]>{{key,Plist(new NSData(JsonSerializer.SerializeToUtf8Bytes(links)))}});
     }
     public void SaveAccounts(A.BackupSnapshot s,string payer,string iban,IReadOnlyCollection<A.ExecutionAccount> accounts,IReadOnlyDictionary<string,string>? addedLinks=null){
+        var previous=s.Accounts.ToHashSet();
+        if(accounts.Any(a=>!previous.Contains(a) && a.Iban.Length>0 && a.Swift.Length>0 && !A.TransferPreparation.SwiftMatchesIban(a.Iban,a.Swift)))
+            throw new InvalidDataException("راجع مطابقة رموز SWIFT لمصارف الآيبان.");
         var keys=accounts.Select(a=>A.PayrollAnalysis.Normalize(a.Entity)).ToHashSet();if(keys.Contains("")||keys.Count!=accounts.Count)throw new InvalidDataException("اسم حساب مكرر أو فارغ.");
         var settings=new Dictionary<string,byte[]>{{"bankStatementAccountName",PayerNameSetting(payer)},{"bankStatementIBAN",PayerIbanSetting(iban)}};
         if(addedLinks!=null){

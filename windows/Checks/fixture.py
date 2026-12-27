@@ -112,6 +112,15 @@ v14 = dict(entries)
 v14["refunds.jsonl"] = lines([dict(id=i, contents=b64(pack(snapshot))) for i in ("draft", batch_id)])
 manifest = json.loads(entries["manifest.json"])
 write_variant("refunds", v14, dict(manifest, version=14, refundBatchCount=1, hasRefundDraft=True))
+# Recompute supportingDigest so these exercise the decoder, not the checksum.
+for label, bad in [("missing-rows", {k:v for k,v in snapshot.items() if k!="rows"}),
+                   ("invalid-date", dict(snapshot,date=1e20)),
+                   ("bad-person", dict(snapshot,rows=[dict(amount="10",candidate=dict(id={},month=names[-1],person=dict(payrollBIC=dict(empty={}))))]))]:
+    data=lines([dict(id=batch_id,contents=b64(pack(bad)))])
+    write_variant(label,dict(entries,**{"refunds.jsonl":data}),dict(manifest,version=14,refundBatchCount=1,hasRefundDraft=False))
+for label, iban, local in [("bad-iban",123,None),("bad-local","",123),("local-only","","000000000000001")]:
+    data=lines([dict(entity="تجربة",iban=iban,branch="",swift="",localAccount=local)])
+    write_variant(label,dict(entries,**{"accounts.jsonl":data}),dict(manifest,accounts=1))
 duplicated = dict(entries)
 duplicated["employees.jsonl"] = lines([employee, employee])
 full_row = b"".join(field(employee[k].encode()) for k in ("month","name","rank","workplace")) + u64(1) + struct.pack(">d",employee["net"]) + field(None) + field(None) + field(raw[:offset]+header+raw[offset:])

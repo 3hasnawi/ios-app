@@ -13,6 +13,55 @@ static class AccountingTests
             var decimalText=string.Concat((bban+"IQ00").Select(c=>char.IsAsciiLetter(c)?(c-'A'+10).ToString():c.ToString()));
             return "IQ"+(98-(int)(BigInteger.Parse(decimalText)%97)).ToString("D2")+bban;
         }
+    static void CheckExport(string dir,string source,Action<bool,string> check){
+        const string month="تشرين الثاني 2026",marker="current|group|otherBanks";
+        var store=new Store(Path.Combine(dir,"export-record"));
+        store.Import(source);
+        var snapshot=store.Snapshot(month);
+        var plan=Store.ActiveBatch(snapshot,month)!.Plan(false);
+        var day=new DateOnly(2026,11,20);
+        var group=A.TransferGroup.OtherBanks;
+        var csv=A.GroupLetterPreparation.Prepare(plan,group,day).Csv;
+        var target=Path.Combine(dir,"locked.csv");
+        File.WriteAllText(target,"prior");
+        var prev=store.Active;
+        void Record(){
+            if(!File.ReadAllBytes(target).SequenceEqual(csv))throw new Exception("premature record");
+            store.UpdateBatch(snapshot,month,prepared:marker,date:day.ToDateTime(TimeOnly.MinValue));
+        }
+        using(var held=File.OpenRead(target)){
+            try{A.ReportFiles.Save(csv,target,".csv",Record);throw new Exception("expected lock");}
+            catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){}
+        }
+        var backup=Path.Combine(dir,"after-lock.zip");
+        store.ExportBackup(backup);
+        var restored=new Store(Path.Combine(dir,"export-reload"));
+        restored.Import(backup);
+        check(File.ReadAllText(target)=="prior" && store.Active==prev && !Store.PreparedDate(restored.Snapshot(month),month,marker).HasValue,
+            "locked CSV leaves previous file, revision and restored prepared flag unchanged");
+        restored.Import(source);
+        foreach(var file in new[]{target,Path.Combine(dir,"fresh.csv")}){
+            try{A.ReportFiles.Save(csv,file,".csv",()=>throw new IOException("stale"));throw new Exception("expected stale revision");}
+            catch(IOException ex) when(ex.Message=="stale"){}
+            check(file==target?File.ReadAllText(file)=="prior":!File.Exists(file),"failed recording rolls back export · "+Path.GetFileName(file));
+        }
+        A.ReportFiles.Save(csv,target,".csv",Record);
+        check(Store.PreparedDate(store.Snapshot(month),month,marker).HasValue && A.TransferPreparation.CheckSavedCsv(File.ReadAllBytes(target)).SequenceEqual(csv),
+            "successful publication records prepared flag and preserves CSV");
+        var entry=plan.Entries.First(e=>e.Group==group && e.Account!=null);
+        var a=entry.Account!;
+        var wrong=a.Iban[4..8]=="RAFB"?"RDBAIQB1":"RAFBIQBA";
+        var modified=entry with{Account=a with{Swift=wrong}};
+        void Reject(Action action,string label){
+            try{action();throw new Exception(label);}catch(InvalidDataException){check(true,label);}
+        }
+        Reject(()=>AccountDirectory.Account(entry.Title,a.Branch,a.Iban,wrong,a.LocalAccount??""),"deny conflicting directory bank");
+        check(A.TransferPreparation.Issues(modified).Count>0,"mark legacy conflicting payment for correction");
+        Reject(()=>A.GroupLetterPreparation.Prepare(plan with{Entries=[modified]},group,day),"block group letter and CSV for inconsistent bank");
+        Reject(()=>A.BankCsvWorkbook.Files([new(entry.Title,1,a.Branch,wrong,a.Iban)],plan.Payer,plan.PayerAccount,"اختبار",day),"block inconsistent manual CSV");
+        var utf8=System.Text.Encoding.UTF8;
+        Reject(()=>A.TransferPreparation.CheckSavedCsv(utf8.GetBytes(utf8.GetString(csv).Replace(a.Swift,wrong))),"block conflicting cached CSV");
+    }
     public static void Volume(string dir,Action<bool,string> check){
         string[] headers=Enumerable.Range(0,72).Select(i=>"بند حسابي تجريبي "+i).ToArray();
         string[] vals=Enumerable.Repeat("0",headers.Length).ToArray();
@@ -232,6 +281,11 @@ static class AccountingTests
         var csvStore=new Store(Path.Combine(dir,"csv-only"));
         var batch=new BankCsvBatch(Guid.NewGuid(),"دفعة تجريبية","transfers.xlsx","دافع تجريبي",Iban("TEST",9),"بيان تجريبي",rows);
         var original=csvStore.SaveCsvBatch(null,batch.Id,batch);
+        var revision=csvStore.Active;
+        var conflict=batch with{Rows=[rows[0] with{Bic="RAFBIQBA"}]};
+        conflict.Validate();
+        try{csvStore.SaveCsvBatch(original,batch.Id,conflict);throw new Exception("bad CSV saved");}
+        catch(InvalidDataException){check(csvStore.Active==revision,"legacy CSV remains readable but conflicting new save leaves prior revision intact");}
         var batchCopy=batch with{ Name="اسم آخر",Rows=[rows[0] with{ Amount=123 },..rows.Skip(1)] };
         var revised=csvStore.SaveCsvBatch(original,batch.Id,batchCopy);
         var restored=new Store(Path.Combine(dir,"csv-restored"));
@@ -312,7 +366,7 @@ static class AccountingTests
             check(rejected,"mismatched workbook total prevents a partial bank export");
             sheet.Cell(7,3).Value=303;
             foreach(var (row,col,value,detail) in new[] {
-                (3,5,"","خانة السويفت"),(3,5,"BAD","صيغة السويفت"),(3,6,"","خانة الآيبان"),
+                (3,5,"","خانة السويفت"),(3,5,"BAD","صيغة السويفت"),(3,5,"RAFBIQBA","لا يطابق"),(3,6,"","خانة الآيبان"),
                 (3,6,Iban("TEST",1)[..^1],"22"),(3,6,"IQ00"+Iban("TEST",1)[4..],"الآيبان غير صالح"),
                 (2,5,"","مفقود")
             }){
@@ -623,6 +677,7 @@ static class AccountingTests
         MonthlyCycleTests.Run(dir,s,returned,period,check);
         string exchange=Path.Combine(dir,"exchange");Directory.CreateDirectory(exchange);
         File.Copy(s.Archive,Path.Combine(exchange,"windows-exchange.zip"),true);
+        CheckExport(dir,Path.Combine(exchange,"windows-exchange.zip"),check);
         using(var zip=ZipFile.OpenRead(s.Archive)){
             using var line=new StreamReader(zip.GetEntry("refunds.jsonl")!.Open());using var doc=JsonDocument.Parse(line.ReadLine()!);
             File.WriteAllBytes(Path.Combine(exchange,"refund.json"),doc.RootElement.GetProperty("contents").GetBytesFromBase64());

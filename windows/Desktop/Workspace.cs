@@ -95,8 +95,7 @@ public partial class MainWindow
     {
         var dialog=new SaveFileDialog{Filter=ext+"|*."+ext,FileName=name,DefaultExt=ext};if(dialog.ShowDialog(owner??this)!=true)return;
         await Working(()=>{var bytes=generate();if(bytes.Length==0)throw new InvalidDataException("الملف فارغ.");
-            string temp=dialog.FileName+"."+Guid.NewGuid().ToString("N")+".tmp";
-            try{File.WriteAllBytes(temp,bytes);record?.Invoke();File.Move(temp,dialog.FileName,true);}finally{if(File.Exists(temp))File.Delete(temp);}
+            A.ReportFiles.Save(bytes,dialog.FileName,"."+ext,record);
         },"حُفظ الملف.",finish);
     }
     Task Working(Action action,string message,Action? finish=null,string? syncNote=null,ActivityKind kind=ActivityKind.Save)

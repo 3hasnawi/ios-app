@@ -25,7 +25,7 @@ public partial class MainWindow
                 throw new InvalidDataException("أدخل المبلغ بالدينار كعدد صحيح موجب.");
             var row = new A.BankCsvPayment(Beneficiary.Trim(), (long)amount.Value, Bank.Trim(),
                 Bic.Trim().ToUpperInvariant(), A.TransferPreparation.NormalizeAccount(Iban));
-            row.Validate();
+            row.ValidateForTransfer();
             return row;
         }
     }

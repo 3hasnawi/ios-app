@@ -63,13 +63,6 @@ public sealed record RefundBatch(string Id,string Source,DateOnly Date,string Pa
         return fallback with{BodyMonth=template.BodyMonth,OutgoingMonth=template.Style().OutgoingMonth,Template=template with{Recipient=(string?)saved["recipient"]??template.Recipient},BodyTemplate=null,Header=Store.RefundHeading((string?)saved["header"]??fallback.Header),First=(string?)saved["first"]??fallback.First,Second=(string?)saved["second"]??fallback.Second,
             Third=(string?)saved["third"]??fallback.Third,SignatureOffset=(int?)saved["signatureOffset"]??fallback.SignatureOffset,Footer=Copies};
     }
-    // A plain draft has empty placeholders for both banks. An explicitly saved
-    // template (including a deliberately empty committee) takes precedence.
-    public A.GroupLetterSettings ForRefundEdit(bool raf,A.GroupLetterSettings current,A.GroupLetterSettings committee){
-        if(Original?["letters"]?[raf?"rafidain":"otherBanks"]?["template"]!=null ||
-           !new[]{current.First,current.Second,current.Third}.All(string.IsNullOrWhiteSpace))return current;
-        return current with{First=committee.First,Second=committee.Second,Third=committee.Third};
-    }
     public RefundBatch WithLetter(bool rafidain,A.GroupLetterSettings style){
         var data=Original?.DeepClone().AsObject()??new();data["letters"]??=DefaultLetters();var letters=data["letters"]!.AsObject();
         var key=rafidain?"rafidain":"otherBanks";
@@ -84,7 +77,7 @@ public sealed record RefundBatch(string Id,string Source,DateOnly Date,string Pa
         if(!A.TransferPreparation.ValidIban(Account)||!Safe(Payer)||Source.Length>0&&!Safe(Source)||People.Count==0)throw new InvalidDataException("أكمل بيانات الجهة الدافعة والمستفيدين.");
         var rows=new Dictionary<string,List<RefundPayee>>();var seen=new HashSet<string>();long sum=0;
         foreach(var p in People){
-            if(!Safe(p.Name)||!A.TransferPreparation.ValidIban(p.Iban)||p.Iban==Account||!seen.Add(p.Iban)||!A.TransferPreparation.ValidSwift(p.Bic)||!p.Bic.StartsWith(p.Iban.Substring(4,4)+"IQ")||p.Amount<=0||p.Amount>999_999_999_999_999L-sum)throw new InvalidDataException("راجع المبلغ والسويفت وتفرّد آيبان "+p.Name);
+            if(!Safe(p.Name)||!A.TransferPreparation.ValidIban(p.Iban)||p.Iban==Account||!seen.Add(p.Iban)||!A.TransferPreparation.SwiftMatchesIban(p.Iban,p.Bic)||p.Amount<=0||p.Amount>999_999_999_999_999L-sum)throw new InvalidDataException("راجع المبلغ والسويفت وتفرّد آيبان "+p.Name);
             sum+=p.Amount;var bank=p.Iban.Substring(4,4);if(!rows.TryGetValue(bank,out var list))rows[bank]=list=[];list.Add(p);
         }
         return rows.OrderBy(p=>p.Key,StringComparer.Ordinal).Select(pair=>{
@@ -105,6 +98,8 @@ public sealed record RefundBatch(string Id,string Source,DateOnly Date,string Pa
         var day=exportDay.ToString("yyyyMMdd",CultureInfo.InvariantCulture);
         var lines=new List<string>{RefundRecovery.Header};
         foreach(var p in group.People){
+            if(!A.TransferPreparation.ValidIban(p.Iban)||!A.TransferPreparation.SwiftMatchesIban(p.Iban,p.Bic))
+                throw new InvalidDataException("راجع الآيبان ورمز SWIFT في الإعادة.");
             var amount=p.Amount.ToString(CultureInfo.InvariantCulture);
             string reference=Reference(exportDay,Account,p.Iban,p.Amount,Source,p.Bic);
             var recovered=p.Original?["recoveredReference"];if((string?)recovered?["computed"]==reference&&((string?)recovered?["original"]) is {} original&&original.All(char.IsAsciiDigit))reference=original;
@@ -181,13 +176,55 @@ public sealed record RefundBatch(string Id,string Source,DateOnly Date,string Pa
 }
 public sealed partial class Store
 {
-    public static RefundBatch DecodeRefund(JsonObject data,string? archiveId=null){
-        var entries=new List<RefundPayee>();foreach(var row in data["rows"]!.AsArray()){
-            var c=row!["candidate"]!;var p=c["person"]!;var parsed=A.PayrollSpreadsheet.ParseMoney((string?)row["amount"]??"");long value=parsed is >0 and <=999_999_999_999_999m && parsed==decimal.Truncate(parsed.Value)?(long)parsed.Value:0;
-            entries.Add(new((string)p["name"]!,(string)p["rank"]!,(string)p["workplace"]!,(string)c["month"]!,(string)p["iban"]!,(string)p["bank"]!,(string?)p["payrollBIC"]?["value"]?["_0"]??"",value,row.AsObject()){BicState=p["payrollBIC"]?.AsObject().FirstOrDefault().Key??"missingColumn"});
+    internal static RefundBatch ReadRefund(byte[] contents,string id){
+        try{
+            if(JsonNode.Parse(contents) is not JsonObject data)throw new InvalidDataException("تعذّرت قراءة دفعة إعادة المبالغ.");
+            return DecodeRefund(data,id);
+        }catch(Exception ex) when(ex is JsonException or InvalidOperationException or FormatException or ArgumentException or OverflowException){
+            throw new InvalidDataException("تعذّرت قراءة بيانات دفعة إعادة المبالغ في النسخة.",ex);
         }
-        var date=AppleEpoch.AddSeconds((double)data["date"]!).ToLocalTime();
-        return new((string)data["batchID"]!,(string)data["source"]!,DateOnly.FromDateTime(date),(string)data["payer"]!,(string)data["account"]!,entries,data,archiveId);
+    }
+    public static RefundBatch DecodeRefund(JsonObject data,string? archiveId=null){
+        static InvalidDataException Invalid(string key)=>new("حقل غير صالح في دفعة إعادة المبالغ · "+key);
+        static string Required(JsonNode obj,string key)=>obj[key] is JsonValue v && v.TryGetValue<string>(out var text)?text:throw Invalid(key);
+        string batchId=Required(data,"batchID");
+        if(!Guid.TryParse(batchId,out _))throw Invalid("batchID");
+        if(data["date"] is not JsonValue time || !time.TryGetValue<double>(out var seconds) || !double.IsFinite(seconds))throw Invalid("date");
+        var date=AppleEpoch.AddSeconds(seconds).ToLocalTime();
+        if(data["banks"] is not JsonObject banks)throw Invalid("banks");
+        foreach(var (_,bank) in banks){
+            if(bank is not JsonObject info)throw Invalid("banks");
+            Required(info,"name");Required(info,"bic");
+        }
+        if(data["letters"] is not JsonObject letters)throw Invalid("letters");
+        foreach(var key in new[]{"rafidain","otherBanks"}){
+            if(letters[key] is not JsonObject letter)throw Invalid(key);
+            foreach(var field in new[]{"header","number","recipient","first","second","third","footer"})Required(letter,field);
+            if(letter["signatureOffset"] is not JsonValue offset || !offset.TryGetValue<int>(out _))throw Invalid("signatureOffset");
+            if(letter["template"] is {} template)template.Deserialize<A.LetterTemplate>(A.LetterTemplate.Json);
+        }
+        if(data["rows"] is not JsonArray rows)throw Invalid("rows");
+        var entries=new List<RefundPayee>();
+        foreach(var element in rows){
+            if(element is not JsonObject row || row["candidate"] is not JsonObject c || c["person"] is not JsonObject p)throw Invalid("candidate");
+            if(c["id"] is null)throw Invalid("candidate.id");
+            if(row["recoveredReference"] is {} recovered){
+                Required(recovered,"computed");Required(recovered,"original");
+            }
+            // Preserve unfinished amounts and payroll warnings in editable drafts.
+            var parsed=A.PayrollSpreadsheet.ParseMoney(Required(row,"amount"));
+            long value=parsed is >0 and <=999_999_999_999_999m && parsed==decimal.Truncate(parsed.Value)?(long)parsed.Value:0;
+            if(p["payrollBIC"] is not JsonObject code || code.Count!=1 || code.First().Value is not JsonObject info)
+                throw Invalid("payrollBIC");
+            var state=code.First().Key;
+            var bic=state switch{
+                "value"=>Required(info,"_0"),
+                "empty" or "conflicting" or "missingColumn"=>"",
+                _=>throw Invalid("payrollBIC")
+            };
+            entries.Add(new(Required(p,"name"),Required(p,"rank"),Required(p,"workplace"),Required(c,"month"),Required(p,"iban"),Required(p,"bank"),bic,value,row){BicState=state});
+        }
+        return new(batchId,Required(data,"source"),DateOnly.FromDateTime(date),Required(data,"payer"),Required(data,"account"),entries,data,archiveId);
     }
     public List<RefundBatch> Refunds(bool draftOnly=false,string? archiveId=null){
         var result=new List<RefundBatch>();using var zip=System.IO.Compression.ZipFile.OpenRead(Archive);
@@ -195,8 +232,7 @@ public sealed partial class Store
             if(draftOnly && line.GetProperty("id").GetString()!="draft")return;
             if(archiveId!=null && line.GetProperty("id").GetString()!=archiveId)return;
             var bytes=line.GetProperty("contents").GetBytesFromBase64();
-            var data=JsonNode.Parse(bytes)!.AsObject();
-            result.Add(DecodeRefund(data,line.GetProperty("id").GetString()) with {ArchiveDigest=Convert.ToHexStringLower(SHA256.HashData(bytes))});
+            result.Add(ReadRefund(bytes,line.GetProperty("id").GetString()!) with {ArchiveDigest=Convert.ToHexStringLower(SHA256.HashData(bytes))});
         });return result.OrderByDescending(b=>b.Date).ToList();
     }
     // Refunds do not change the payroll or deduction indices. Patch a verified staged
@@ -229,8 +265,7 @@ public sealed partial class Store
                 });
                 foreach(var (id,contents) in changes){
                     if(contents==null)continue;
-                    using var payload=JsonDocument.Parse(contents);
-                    payload.RootElement.GetProperty("batchID");
+                    ReadRefund(contents,id);
                     Append(id,JsonSerializer.SerializeToElement(new{id,contents}));
                 }
                 manifest["hasRefundDraft"]=ids.Remove("draft");

@@ -18,6 +18,7 @@ public static class AccountDirectory
         if(key.Length>0 && !A.TransferPreparation.ValidIban(key))throw new InvalidDataException("راجع رقم IBAN العراقي وأرقام التحقق.");
         if(number.Length>0 && A.TransferPreparation.LocalAccount(account)==null)throw new InvalidDataException("راجع الحساب المحلي ذي ١٥ رقماً ومطابقته للآيبان.");
         if(code.Length>0 && !A.TransferPreparation.ValidSwift(code))throw new InvalidDataException("راجع رمز SWIFT.");
+        if(key.Length>0 && code.Length>0 && !A.TransferPreparation.SwiftMatchesIban(key,code))throw new InvalidDataException("رمز SWIFT لا يطابق مصرف الآيبان.");
         return account;
     }
 
@@ -39,7 +40,7 @@ public static class AccountDirectory
                 branch=label;
             }
             if(bic.Length>0){
-                if(!A.TransferPreparation.ValidSwift(bic) || !bic.StartsWith(iban[4..8]+"IQ",StringComparison.Ordinal)
+                if(!A.TransferPreparation.SwiftMatchesIban(iban,bic)
                     || swift.Length>0 && swift!=bic)return null;
                 swift=bic;
             }

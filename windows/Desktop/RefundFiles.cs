@@ -12,7 +12,7 @@ public partial class MainWindow
     static A.GroupLetterSettings RefundCommittee(A.BackupSnapshot source,bool raf)=>
         RefundDefaults(source,A.GroupLetterSettingsReader.Read(source,raf?A.TransferGroup.Rafidain:A.TransferGroup.OtherBanks));
     static A.GroupLetterSettings RefundDefaults(A.BackupSnapshot source,A.GroupLetterSettings style)=>
-        A.GroupLetterSettingsReader.BankCommittee(source)?.Apply(style)??style;
+        (A.GroupLetterSettingsReader.BankCommittee(source)??new("","","")).Apply(style);
 
     static A.GroupLetterSettings RefundStyle(RefundBatch batch,bool raf,A.BackupSnapshot source)
     {
@@ -20,7 +20,8 @@ public partial class MainWindow
         var baseline=new A.GroupLetterSettings(header,"١‏/٢٢/ح/","","","",RefundBatch.Copies,null,null,0,null);
         if(batch.Original?["letters"]?[raf?"rafidain":"otherBanks"]!=null){
             var saved=batch.LetterStyle(raf,baseline);
-            return batch.ArchiveId is null or "draft" ? batch.ForRefundEdit(raf,saved,RefundCommittee(source,raf)) : saved;
+            // A finalized refund keeps the signed copy. New letters use bank settings.
+            return batch.ArchiveId is null or "draft" ? RefundDefaults(source,saved) : saved;
         }
         var fallback=RefundCommittee(source,raf);
         return fallback with{Header=Store.RefundHeading(fallback.Header),Footer=RefundBatch.Copies,
@@ -347,9 +348,8 @@ public partial class MainWindow
                         preview.ShowDialog();
                         if(!preview.EditRequested)return;
                         var style=RefundStyle(batch,raf,source);
-                        var committee=RefundCommittee(source,raf);
-                        var form=RefundBatch.RefundEditor(batch.ForRefundEdit(raf,style,committee));
-                        var edited=EditLetter(form,"refund",source,view.Month,committee:committee,
+                        var form=RefundBatch.RefundEditor(RefundDefaults(source,style));
+                        var edited=EditLetter(form,"refund",source,view.Month,
                             render:t=>{RefundBatch.ValidateRefundTemplate(t);return batch.Letter(recipients,t.Style(),DocumentFonts());},owner:owner);
                         if(edited==null)continue;
                         await Task.Run(()=>batch.Letter(recipients,edited.Style(),DocumentFonts()));

@@ -13,6 +13,10 @@ public sealed record BankCsvPayment(string Beneficiary, long Amount, string Bank
            !Iban.Substring(2,2).All(char.IsAsciiDigit) || !Iban.Substring(4,4).All(char.IsAsciiLetterUpper) || !Iban.Substring(8,3).All(char.IsAsciiDigit))
             throw new InvalidDataException("راجع المستفيد والمبلغ والمصرف والآيبان والسويفت.");
     }
+    public void ValidateForTransfer(){
+        Validate();
+        if(!TransferPreparation.SwiftMatchesIban(Iban,Bic))throw new InvalidDataException("رمز SWIFT لا يطابق مصرف الآيبان.");
+    }
     [System.Text.Json.Serialization.JsonIgnore]
     public string BankCode => Iban.Substring(4, 4);
 }
@@ -72,6 +76,7 @@ public static class BankCsvWorkbook
                     throw Error("الآيبان غير صالح. تحقّق من حروفه وأرقامه.");
                 if (bic.Length == 0) throw Error("خانة السويفت (SWIFT) فارغة.");
                 if (!TransferPreparation.ValidSwift(bic)) throw Error("صيغة السويفت غير صالحة. راجع الرمز المصرفي المكوّن من ٨ أو ١١ خانة.");
+                if (!TransferPreparation.SwiftMatchesIban(iban,bic)) throw Error("رمز SWIFT لا يطابق مصرف الآيبان.");
                 if (payments.Count >= 100000) throw Error("تجاوز الملف عدد الحوالات المدعوم.");
                 payments.Add(new(values[0], (long)amount.Value, values[2], bic, iban));
                 sum += amount.Value;

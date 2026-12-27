@@ -23,7 +23,7 @@ public static class GroupLetterPreparation
             day ??= fields[1];
             if (fields[0] != day + (plan.Group == TransferGroup.Rafidain ? "30000" : "20000") + plan.ReferenceScope + (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture) ||
                 fields[2] != plan.Payer || fields[3] != plan.PayerAccount || fields[4] != line.Amount.ToString(System.Globalization.CultureInfo.InvariantCulture) ||
-                fields[5] != "IQD" || !TransferPreparation.ValidSwift(fields[6]) || fields[7] != line.Title || fields[8] != line.Iban ||
+                fields[5] != "IQD" || !TransferPreparation.ValidIban(fields[8]) || !TransferPreparation.SwiftMatchesIban(fields[8],fields[6]) || fields[7] != line.Title || fields[8] != line.Iban ||
                 fields[9] != "استقطاعات " + plan.Month || fields[10] != "SLEV") throw new InvalidDataException("أحد صفوف ملف التحويل لا يطابق جدول الكتاب.");
         }
     }

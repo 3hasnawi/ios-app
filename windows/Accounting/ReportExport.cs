@@ -88,7 +88,7 @@ public sealed record ReportSheet(string Header, string Title, IReadOnlyList<Repo
 /// حفظ ذري: ملف مؤقت في المجلد نفسه ثم استبدال، فلا يبقى ملف ناقص عند الفشل.
 public static class ReportFiles
 {
-    public static void Save(byte[] bytes, string destination, string extension)
+    public static void Save(byte[] bytes, string destination, string extension, Action? record = null)
     {
         var target = Path.GetFullPath(destination);
         if (!string.Equals(Path.GetExtension(target), extension, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException($"اختر ملفاً بالامتداد {extension}.");
@@ -98,7 +98,38 @@ public static class ReportFiles
         {
             using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, FileOptions.WriteThrough)) { file.Write(bytes); file.Flush(true); }
             using (var file = File.OpenRead(temporary)) if (!SHA256.HashData(file).AsSpan().SequenceEqual(SHA256.HashData(bytes))) throw new InvalidDataException("تعذّر التحقق من الملف المحفوظ.");
-            File.Move(temporary, target, true);
+            if (record == null) { File.Move(temporary, target, true); return; }
+
+            // Publish before marking a batch prepared. Keep the previous export
+            // beside it only until the application's revision is committed.
+            var previous = File.Exists(target) ? temporary + ".previous" : null;
+            if (previous != null) File.Replace(temporary, target, previous);
+            else File.Move(temporary, target);
+            bool MatchesExport(Stream file) => SHA256.HashData(file).AsSpan().SequenceEqual(SHA256.HashData(bytes));
+            try
+            {
+                using var published = File.OpenRead(target);
+                if (!MatchesExport(published)) throw new IOException("تغيّر الملف بعد التصدير.");
+                record();
+            }
+            catch (Exception failure)
+            {
+                try
+                {
+                    using (var current = File.OpenRead(target))
+                        if (!MatchesExport(current)) throw new IOException("تغيّر الملف خارج التطبيق.");
+                    if (previous != null) File.Move(previous, target, true);
+                    else File.Delete(target);
+                }
+                catch (Exception rollback)
+                {
+                    throw new IOException("تعذّر تسجيل التصدير والتراجع عن الملف. راجع " + target +
+                        (previous == null ? "" : " والملف السابق " + previous), new AggregateException(failure, rollback));
+                }
+                throw;
+            }
+            if (previous != null)
+                try { File.Delete(previous); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
         finally { try { File.Delete(temporary); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
     }
