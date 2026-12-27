@@ -121,6 +121,53 @@ for label, bad in [("missing-rows", {k:v for k,v in snapshot.items() if k!="rows
 for label, iban, local in [("bad-iban",123,None),("bad-local","",123),("local-only","","000000000000001")]:
     data=lines([dict(entity="تجربة",iban=iban,branch="",swift="",localAccount=local)])
     write_variant(label,dict(entries,**{"accounts.jsonl":data}),dict(manifest,accounts=1))
+# Same synthetic cases as APPLE_HANDOFF. Each corrupt archive differs in a
+# single field, with a new manifest digest so it reaches the data decoder.
+def apple_case(label):
+    payer = "IQ34RAFB123000000000001"
+    receiver = "IQ96RDBA123000000000001"
+    account = dict(entity="مصرف تجريبي", branch="الرشيد", iban=receiver, swift="RDBAIQBA")
+    if label != "absent-local":
+        account["localAccount"] = None if label == "null-local" else ""
+    if label == "numeric-iban":
+        account["iban"] = 123
+    if label == "numeric-local":
+        account["localAccount"] = 123
+    person = dict(name="منتسب تجريبي", rank="موظف", workplace="قسم تجريبي", iban=receiver,
+                  bank="الرشيد", payrollBIC=dict(value=dict(_0="RDBAIQBA")))
+    if label == "missing-name":
+        del person["name"]
+    if label == "unknown-bic":
+        person["payrollBIC"] = dict(unknown={})
+    store = str(uuid.UUID(int=42)).upper()
+    identity = dict(implementation=dict(storeIdentifier=store, entityName="Employee", primaryKey="p1",
+                                        isTemporary=False, uriRepresentation="x-coredata://"+store+"/Employee/p1"))
+    row = dict(candidate=dict(id=identity, month=names[-1], person=person), amount="25000")
+    saved = dict(snapshot, rows=[row], banks=dict(RDBA=dict(name="الرشيد",bic="RDBAIQBA")),
+                 account=payer, payer="جهة اختبار", letters=dict(rafidain=letter, otherBanks=dict(letter)))
+    draft = dict(snapshot,batchID=str(uuid.UUID(int=55)).upper())
+    if label == "no-saved-rows":
+        del saved["rows"]
+    if label == "no-draft-rows":
+        del draft["rows"]
+    if label == "bad-date":
+        saved["date"] = 1e20
+    if label == "no-heading":
+        del saved["letters"]["otherBanks"]["header"]
+    reward = 12.5 if label == "fractional-reward" else 0 if label == "empty-draft" else 13
+    manual = {names[-1]:dict(accumulatedLeave=0,employeeRewards=reward,singleList=0)}
+    settings = dict(json.loads(entries["settings.json"]),bankStatementManualAmounts=plist(pack(manual)))
+    records = [dict(id=batch_id,contents=b64(pack(saved)))]
+    # The empty-draft variant specifically includes the draft alongside history.
+    if label not in ("absent-local","null-local","empty-local"):
+        records.append(dict(id="draft",contents=b64(pack(draft))))
+    data = dict(entries, **{"accounts.jsonl":lines([account]), "refunds.jsonl":lines(records), "settings.json":pack(settings)})
+    write_variant("apple-"+label, data, dict(manifest,version=14,accounts=1,refundBatchCount=1,hasRefundDraft=len(records)==2))
+
+
+for case in ("absent-local","empty-local","null-local","empty-draft","whole-reward","numeric-iban","numeric-local",
+             "no-saved-rows","no-draft-rows","bad-date","missing-name","unknown-bic","no-heading","fractional-reward"):
+    apple_case(case)
 duplicated = dict(entries)
 duplicated["employees.jsonl"] = lines([employee, employee])
 full_row = b"".join(field(employee[k].encode()) for k in ("month","name","rank","workplace")) + u64(1) + struct.pack(">d",employee["net"]) + field(None) + field(None) + field(raw[:offset]+header+raw[offset:])
@@ -151,6 +198,10 @@ approved_settings = dict(json.loads(entries["settings.json"]), monthlyTransferAp
 approved = dict(v14, **{"settings.json": pack(approved_settings)})
 approved_manifest = dict(manifest, version=16, approvalCount=1, refundBatchCount=1, hasRefundDraft=True)
 write_variant("approved", approved, approved_manifest)
+legacy_conflict = dict(approval, entries=[dict(title="جهة تجريبية",amount=100,category="otherBanks",
+    account=dict(entity="جهة تجريبية",iban="IQ96RDBA123000000000001",swift="RAFBIQBA",branch="مصرف الرشيد"))])
+legacy_settings = dict(approved_settings, monthlyTransferApprovalsV1=plist(pack([legacy_conflict])))
+write_variant("legacy-conflict",dict(v14,**{"settings.json":pack(legacy_settings)}),dict(approved_manifest))
 # Independently encoded Apple-compatible split settings and a pre-fix Windows amount.
 key = "monthlyTransferApprovalsV1"
 part = base64.b64decode(approved_settings[key])

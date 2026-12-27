@@ -34,7 +34,10 @@ public sealed partial class Store
         var all=MonthlyApproval.Read(source);
         int index=all.FindIndex(r=>r.Period==record.Period && r.CancelledAt==null);
         if(cancel && index>=0 && all[index].Id==record.Id)all[index]=all[index] with{CancelledAt=DateTimeOffset.UtcNow.ToUnixTimeSeconds(),Files=[]};
-        else if(!cancel && index<0)all.Add(record);
+        else if(!cancel && index<0){
+            foreach(var entry in record.Entries)A.TransferPreparation.RequireMatchingBank(entry.Account,entry.Title);
+            all.Add(record);
+        }
         else throw new InvalidDataException("تغيّر اعتماد الشهر. أعد فتح الدفعة.");
         var changes=new Dictionary<string,byte[]>{{MonthlyApproval.Key,Plist(new NSData(JsonSerializer.SerializeToUtf8Bytes(all,MonthlyApproval.Json)))}};
         int? count=null;

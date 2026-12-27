@@ -48,7 +48,13 @@ internal static class BackupSafetyChecks
             }
             check(Load("local-account","local-only").Snapshot().Accounts.Single().LocalAccount=="000000000000001",
                 "legacy local-only account remains readable");
-            var legacy=Load("legacy-fraction","fractional-bank");
+            // Simulate a previously installed revision, not a new import. Only
+            // unindexed manual settings differ from valid.zip.
+            Reject(()=>protectedStore.Import(Fixture("fractional-bank")),"incoming fractional leave cannot replace the active archive");
+            var legacy=Load("legacy-fraction");
+            File.Copy(Fixture("fractional-bank"),legacy.Archive,true);
+            File.WriteAllText(Path.Combine(legacy.Active!,"archive.sha256"),Convert.ToHexString(
+                System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(legacy.Archive))));
             var legacySnapshot=legacy.Snapshot(november);
             var originalAmounts=A.BankStatementCalculator.Manual(legacySnapshot,november);
             var originalRevision=legacy.Active;

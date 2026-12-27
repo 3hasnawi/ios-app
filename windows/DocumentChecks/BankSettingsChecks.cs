@@ -106,8 +106,31 @@ internal static class BankSettingsChecks
             for(int i=0;i<150 && mode=="light" && store.Active==before;i++)await Task.Delay(100);
             await Task.Delay(450);
             if(mode=="dark")Require(store.Active==before,"cancel changed revision");
+            var now=Summary();
             var savedSource=store.Snapshot(month);
             var bank=A.GroupLetterSettingsReader.BankCommittee(savedSource)!;
+            // Exercise the same capture routine the approval button uses. A
+            // failed second group must never reach the warnings confirmation.
+            var captureApproval=typeof(MainWindow).GetMethod("CaptureApproval",flags)!;
+            var books=Activator.CreateInstance(captureApproval.GetParameters()[5].ParameterType);
+            var coverage=new BookCoverage();
+            coverage.Warnings.Add("تنبيه عادي");
+            var stamp=store.Active;
+            object? Capture(string bic){
+                var a=new A.ExecutionAccount("المجموعة الأولى","IQ07RAFB123000000000002","الرافدين / فرع آخر","RAFBIQBA",null);
+                var b=new A.ExecutionAccount("المجموعة الثانية","IQ96RDBA123000000000001","مصرف الرشيد",bic,null);
+                var plan=new A.TransferSnapshot(month,"دافع تجريبي","IQ34RAFB123000000000001",[
+                    new("a",month,a.Entity,25000,1,0,a,A.TransferGroup.Rafidain,null,false),
+                    new("b",month,b.Entity,25000,1,0,b,A.TransferGroup.OtherBanks,null,false)],[]);
+                return captureApproval.Invoke(main,[savedSource,plan,null,now,coverage,books]);
+            }
+            try{Capture("RAFBIQBA123");throw new InvalidDataException("conflict became an overridable warning");}
+            catch(TargetInvocationException e) when(e.InnerException is InvalidDataException reason &&
+                reason.Message.Contains("المجموعة الثانية") && reason.Message.Contains("SWIFT")){}
+            var valid=(MonthlyApproval)Capture("RDBAIQBA123")!;
+            Require(store.Active==stamp && valid.Warnings.Contains("تنبيه عادي") &&
+                valid.Files.Count(f=>f.Ext=="csv")==2,"capture must retain both groups and ordinary warnings");
+            Console.WriteLine("PASS "+mode+" capture stops before warning override and retains both valid groups");
             foreach(var kind in new[]{"rafidain_group","other_banks_group","contracts","treasury_guarantee","refund","custom"}){
                 var template=new A.LetterTemplate{Title="تجربة",FirstSigner="يدوي",SecondSigner="ثان",ThirdSigner="ثالث"};
                 var editor=new LetterWindow(template,kind,savedSource,false,_=>{},_=>[],month);
@@ -121,7 +144,6 @@ internal static class BankSettingsChecks
                 }finally{editor.Close();}
             }
             Console.WriteLine("PASS "+mode+" only custom drafts allow manual signatures in the WPF editor");
-            var now=Summary();
             Require(now.Additions.Count==2 && now.BankTotal==original.BankTotal+13000,"incorrect saved total");
             await OpenBank();
             capture((FrameworkElement)main.Content,"bank-"+mode);

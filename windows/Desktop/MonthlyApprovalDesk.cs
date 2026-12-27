@@ -30,6 +30,8 @@ public partial class MainWindow
 
     MonthlyApproval CaptureApproval(A.BackupSnapshot source,A.TransferSnapshot plan,ContractBatch? split,
         A.BankSummary bank,BookCoverage report,List<IndividualBook> branch){
+        // Check both groups before any generation error can become a warning.
+        foreach(var entry in plan.Entries)A.TransferPreparation.RequireMatchingBank(entry.Account,entry.Title);
         var date=DateTimeOffset.UtcNow;
         var files=new List<ApprovalFile>();var warnings=report.Warnings.ToList();
         var titles=report.Rows.Where(r=>r.Current>0).SelectMany(r=>r.Books).ToHashSet();

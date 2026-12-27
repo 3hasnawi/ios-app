@@ -14,9 +14,13 @@ public sealed record BankManualAmounts(decimal AccumulatedLeave, decimal Employe
     public void ValidateForSave()
     {
         Validate();
-        if (decimal.Truncate(AccumulatedLeave) != AccumulatedLeave ||
-            decimal.Truncate(EmployeeRewards) != EmployeeRewards || decimal.Truncate(SingleList) != SingleList)
-            throw new InvalidDataException("أدخل المبالغ اليدوية بالدينار دون كسور.");
+        static void Whole(decimal amount,string label)
+        {
+            if (decimal.Truncate(amount)!=amount) throw new InvalidDataException($"راجع {label}، أدخل المبلغ بالدينار دون كسور.");
+        }
+        Whole(AccumulatedLeave,"الإجازات المتراكمة");
+        Whole(EmployeeRewards,"مكافآت المنتسبين");
+        Whole(SingleList,"مجموع البنود المضافة");
         if (Total > SalaryTrust.Maximum)
             throw new InvalidDataException("مجموع المبالغ اليدوية أكبر من الحد المسموح.");
     }
@@ -174,6 +178,12 @@ public static class BankStatementCalculator
             catch (InvalidDataException ex) { return new(month, amounts, items, ex.Message); }
         }
         return null;
+    }
+
+    public static void ValidatePortableAmounts(byte[]? plist)
+    {
+        if (FindCorrection(plist) is {} pending)
+            throw new InvalidDataException($"راجع المبالغ المضافة في إعدادات كشف البنك لشهر {pending.Month}. {pending.Reason}");
     }
 
     private static (BankManualAmounts Manual, BankAddition[] Items) ReadEntry(ManualData entry)

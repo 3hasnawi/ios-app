@@ -196,6 +196,10 @@ internal static class BackupReader
             if(ids.Count!=m.GetProperty("refundBatchCount").GetInt32()||draft!=m.GetProperty("hasRefundDraft").GetBoolean())throw Invalid();
         }
         var settings=BackupSettings.Read(zip,m);
+        // An already active legacy month must stay editable. Incoming and
+        // staged portable copies must be readable on every device.
+        if(!localLedger)SalaryDesktop.Core.BankStatementCalculator.ValidatePortableAmounts(
+            settings.GetValueOrDefault(SalaryDesktop.Core.BankStatementCalculator.ManualSettingsKey));
         RequireContents(m,localLedger && version>=15 && entries.ContainsKey(TrustFile),()=>HasBankPeriods(settings));
         using var meta=Command("INSERT INTO meta VALUES($key,$value)","$key","$value");
         Insert(meta,"format",version.ToString());Insert(meta,"refunds",Count(m,"refundBatchCount").ToString());

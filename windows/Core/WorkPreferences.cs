@@ -120,9 +120,8 @@ public sealed partial class Store
             var manifest=ReadJson<System.Text.Json.Nodes.JsonObject>(archive,"manifest.json")!;
             migrateApprovals=(int)manifest["version"]!<BackupReader.ApprovalVersion && (int?)manifest["approvalCount"]>0;
             var settings=ReadSettings(archive);
-            if(SalaryDesktop.Core.BankStatementCalculator.FindCorrection(
-                settings.GetValueOrDefault(SalaryDesktop.Core.BankStatementCalculator.ManualSettingsKey)) is {} pending)
-                throw new InvalidDataException($"راجع المبالغ المضافة في إعدادات كشف البنك لشهر {pending.Month}. {pending.Reason}");
+            SalaryDesktop.Core.BankStatementCalculator.ValidatePortableAmounts(
+                settings.GetValueOrDefault(SalaryDesktop.Core.BankStatementCalculator.ManualSettingsKey));
             migrateTrust=archive.GetEntry(BackupReader.TrustFile)==null && settings.ContainsKey(SalaryDesktop.Core.SalaryTrust.SettingsKey);
             containsPreferences=settings.Keys.Any(DeviceKeys.Contains);
         }

@@ -56,15 +56,33 @@ public static class TransferPreparation
             swift.Trim().StartsWith(account[4..8]+"IQ", StringComparison.OrdinalIgnoreCase);
     }
 
+    // A bank conflict is not an overridable coverage warning. Local accounts
+    // without a bank identifier or SWIFT remain on their existing path.
+    public static void RequireMatchingBank(ExecutionAccount? account,string title)
+    {
+        if (account is null || string.IsNullOrWhiteSpace(account.Iban) || string.IsNullOrWhiteSpace(account.Swift)) return;
+        if (!SwiftMatchesIban(account.Iban,account.Swift))
+            throw new InvalidDataException($"تعذّر اعتماد الدفعة. راجع {title}، رمز SWIFT لا يطابق مصرف الآيبان.");
+    }
+
     public static byte[] CheckSavedCsv(byte[] data)
     {
         var lines = new UTF8Encoding(false,true).GetString(data).TrimStart('\uFEFF').TrimEnd('\r','\n').Split('\n');
         if (lines.Length < 2 || lines[0].TrimEnd('\r') != CsvHeader) throw new InvalidDataException("تعذّر التحقق من ملف التحويل المحفوظ.");
-        foreach (var line in lines.Skip(1))
+        for (int i=1; i<lines.Length; i++)
         {
-            var fields = line.Split('|');
-            if (fields.Length != 11 || !ValidIban(fields[8]) || !SwiftMatchesIban(fields[8],fields[6]))
-                throw new InvalidDataException("راجع آيبان المستفيد ورمز SWIFT في الدفعة المحفوظة.");
+            InvalidDataException Invalid(string field) => new($"ملف التحويل المحفوظ، الصف {i+1} · راجع {field}.");
+            var line=lines[i].TrimEnd('\r');
+            var fields=line.Split('|');
+            if (fields.Length!=11 || line.Contains('\r')) throw Invalid("عدد الحقول وفواصلها");
+            if (!ValidIban(fields[3])) throw Invalid("آيبان الجهة الدافعة");
+            if (!long.TryParse(fields[4],NumberStyles.None,CultureInfo.InvariantCulture,out var amount) ||
+                amount is <=0 or >9_007_199_254_740_991L || !fields[4].All(char.IsAsciiDigit))
+                throw Invalid("المبلغ، يجب أن يكون عدداً صحيحاً موجباً بالدينار");
+            if (fields[5]!="IQD") throw Invalid("عملة التحويل IQD");
+            if (!ValidIban(fields[8])) throw Invalid("آيبان المستفيد");
+            if (!SwiftMatchesIban(fields[8],fields[6])) throw Invalid("مطابقة رمز SWIFT لمصرف المستفيد");
+            if (fields[10]!="SLEV") throw Invalid("تعليمات الرسوم SLEV");
         }
         return data;
     }
