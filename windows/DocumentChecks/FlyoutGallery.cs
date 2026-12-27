@@ -52,7 +52,7 @@ internal static class FlyoutGallery
         protected override void OnStartup(StartupEventArgs e) { }
     }
 
-    public static void CheckQuickPairing(string fixture)
+    public static void CheckQuickPairing(string fixture,bool upload=true)
     {
         var app=new PairingCheckApp{ShutdownMode=ShutdownMode.OnExplicitShutdown};
         EventManager.RegisterClassHandler(typeof(Window),Keyboard.KeyDownEvent,new KeyEventHandler(App.CloseOnEscape));
@@ -77,8 +77,9 @@ internal static class FlyoutGallery
         async Task Exercise()
         {
             // A second run must start after cancelling the pending host and releasing the archive.
+            var revision=store.Active;
             for(int attempt=0;attempt<2;attempt++){
-                Invoke(main,"ShowQuickBackup",main);
+                Invoke(main,"ShowQuickBackup",main,upload);
                 var window=app.Windows.OfType<ActionWindow>().Single(w=>w.IsVisible);
                 Button Find(string label)=>Children<Button>(window).Single(b=>AutomationProperties.GetName(b)==label);
                 Find("واي فاي").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -94,14 +95,15 @@ internal static class FlyoutGallery
                     throw new InvalidOperationException($"Expected only the full square code: {symbol}, {window.RenderSize}");
                 if(attempt==0){
                     await Task.Delay(500);
-                    FlyoutPreview.Verify(window,"wifi-quick-upload.png");
+                    FlyoutPreview.Verify(window,upload?"wifi-quick-upload.png":null);
                     window.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(window),0,Key.Escape)
                         {RoutedEvent=Keyboard.KeyDownEvent});
                 }else FlyoutChecks.ClickBackdrop(main);
                 await WaitUntil(()=>!window.IsVisible && !main.HasActiveWorkspaceOperation);
+                if(store.Active!=revision)throw new InvalidOperationException("Cancellation changed active data");
             }
         }
-        try{Finish(Exercise());Console.WriteLine("PASS QR-only upload, Escape, backdrop dismissal and immediate retry");}
+        try{Finish(Exercise());Console.WriteLine($"PASS QR-only {(upload?"upload":"import")}, Escape, backdrop dismissal and immediate retry");}
         finally{
             foreach(var window in app.Windows.OfType<ActionWindow>().ToArray())window.Close();
             Finish(WaitUntil(()=>!main.HasActiveWorkspaceOperation));
@@ -421,7 +423,8 @@ internal static class FlyoutGallery
             }
             Shot("storage","تفصيل مساحة النسخة",()=>Open("ShowStorageBreakdown",BackupDetails.Read(store.Active!),main));
             Shot("release","تفاصيل تحديث محاسبي",()=>Open("ShowUpdate",new WindowsRelease(new Version(6,7,0),"بيانات توضيحية لمعاينة نافذة التحديث.",64000000,""),main));
-            Shot("backup","النسخ الاحتياطي السريع",()=>Open("ShowQuickBackup",main));
+            Shot("backup","النسخ الاحتياطي السريع",()=>Open("ShowQuickBackup",main,true));
+            Shot("restore","استيراد نسخة",()=>Open("ShowQuickBackup",main,false));
             foreach(var upload in new[]{true,false}){
                 string verb=upload?"رفع":"استيراد";
                 Shot("wifi-"+(upload?"send":"receive"),verb+" نسخة عبر الواي فاي",()=>NetworkDialog("OpenWiFiBackup",upload));

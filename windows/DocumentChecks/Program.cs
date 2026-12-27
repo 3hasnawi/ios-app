@@ -12,6 +12,7 @@ internal static class Program
 
     [STAThread]
     static void Main(string[] args){
+        if(args is ["--agency-groups",var agencyData,var agencyShots]){ GlassChecks.Run(agencyData,agencyShots,agencyGroups:true);return; }
         if(args is ["--audit-groups",var auditData,var auditShots]){ GlassChecks.Run(auditData,auditShots,auditGroups:true);return; }
         if(args is ["--bank-settings",var bankData,var bankShots]){ GlassChecks.Run(bankData,bankShots,bankSettings:true);return; }
         if(args is ["--treasury-preview",var payroll]){ FlyoutGallery.Run(payroll,renderDirectly:true,treasuryOnly:true);return; }
@@ -23,6 +24,7 @@ internal static class Program
         if(args is ["--adasa",var sample,var query]){ AdasaProbe.Run(sample,query); return; }
         if(args is ["--glass-flyouts",var data]){ FlyoutGallery.Run(data,renderDirectly:true);return; }
         if(args is ["--flyout-gallery",var fixtures]){ FlyoutGallery.Run(fixtures); return; }
+        if(args is ["--wifi-import",var incoming]){ FlyoutGallery.CheckQuickPairing(incoming,upload:false);return; }
         if(args is ["--wifi-pairing",var fixture]){ FlyoutGallery.CheckQuickPairing(fixture); return; }
         if(args is ["--flyouts"]){ FlyoutChecks.Run(); return; }
         if(args is ["--sf-arabic"]){ SfArabicChecks.Run(); return; }

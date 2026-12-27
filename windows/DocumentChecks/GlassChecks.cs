@@ -14,7 +14,7 @@ internal static class GlassChecks
 {
     sealed class TestApp : App { protected override void OnStartup(StartupEventArgs e) {} }
 
-    public static void Run(string fixture,string output,bool refunds=false,bool rows=false,bool focus=false,bool bankSettings=false,bool auditGroups=false)
+    public static void Run(string fixture,string output,bool refunds=false,bool rows=false,bool focus=false,bool bankSettings=false,bool auditGroups=false,bool agencyGroups=false)
     {
         var app=new TestApp { ShutdownMode=ShutdownMode.OnExplicitShutdown };
 #pragma warning disable WPF0001
@@ -33,6 +33,12 @@ internal static class GlassChecks
             {"الاسم الكامل","منتسب افتراضي "+names[i]},{"الرقم الاحصائي",(700001+i).ToString()},
             {i==2?"حالة الخدمة":"الحالة الوظيفية",state},{"القسم","قسم تجريبي"},{"الرتبة","موظف"}})).ToList(),
             "test.accdb",store.Active);
+        if(agencyGroups){
+            var month=store.Snapshot().Months.Single(x=>x.EmployeeCount>0).Name;
+            var cuts=store.Snapshot(month).Deductions.Where(x=>x.Month==month).ToList();
+            cuts.Add(new(month,"منتسب تجريبي","مديرية تنفيذ النور",25000,"٣ / ٢٠٢٦","رقيب"));
+            store.ApplyExcel(new(month,[],cuts,[]),store.Active);
+        }
         if(auditGroups){
             var month=store.Snapshot().Months.Single(x=>x.EmployeeCount>0).Name;
             A.Employee Employee(string name,string label,string number)=>new(month,name,"موظف","قسم",1000,null,
@@ -57,7 +63,7 @@ internal static class GlassChecks
         {
             var image=new DrawingVisual();
             using(var context=image.RenderOpen()){
-                if(root.FlowDirection==FlowDirection.RightToLeft && root.TemplatedParent is not ActionWindow)
+                if(root is not Window && root.FlowDirection==FlowDirection.RightToLeft && root.TemplatedParent is not ActionWindow)
                     context.PushTransform(new MatrixTransform(-1,0,0,1,shot.PixelWidth,0));
                 context.DrawImage(shot,new Rect(0,0,shot.PixelWidth,shot.PixelHeight));
             }
@@ -85,6 +91,38 @@ internal static class GlassChecks
         {
             main.Show();
             if(!await ((TaskCompletionSource<bool>)Get("workspaceReady")!).Task.WaitAsync(TimeSpan.FromSeconds(25)))throw new InvalidOperationException();
+            if(agencyGroups){
+                var revision=store.Active;
+                foreach(var theme in new[]{"light","dark"}){
+                    new Appearance(Theme:theme).Apply();
+                    Call("Activate","تنفيذات مجمعة");
+                    await (Task)Get("workPageLoad")!;
+                    var book=Children<ComboBox>(main.CanvasArea).Single(x=>x.Items.Contains("كل مديريات التنفيذ"));
+                    if(book.Items.Count!=3 || book.SelectedIndex!=0)throw new Exception("Book choices changed");
+                    book.SelectedIndex=1;
+                    book.SelectedIndex=2;
+                    var excel=Children<Button>(main.CanvasArea).Single(x=>System.Windows.Automation.AutomationProperties.GetName(x)=="تصدير Excel");
+                    for(int i=0;i<100 && !excel.IsEnabled;i++)await Task.Delay(50);
+                    await Task.Delay(180);main.UpdateLayout();
+                    var scope=Children<ComboBox>(main.CanvasArea).Single(x=>x.Items.Contains("استقطاعات الشهر"));
+                    if(scope.IsEnabled || scope.Items.Count!=1)throw new Exception("Unexpected batch selector for ledger report");
+                    var boxes=Children<CheckBox>(main.CanvasArea).Where(x=>x.IsVisible).ToArray();
+                    if(boxes.Length!=2 || !excel.IsEnabled || boxes.Any(x=>x.IsChecked!=true ||
+                        !A.StandardReports.IsExecutionDirectorate(System.Windows.Automation.AutomationProperties.GetName(x))))
+                        throw new Exception("Incorrect directorate selection");
+                    Capture((FrameworkElement)main.Content,"directorates-"+theme);
+                    var detail=Children<DataGridRow>(main.CanvasArea).First(x=>x.IsVisible && x.GetIndex()==1);
+                    if(detail.Background is not SolidColorBrush background ||
+                        (background.Color.R>150)!=(theme=="light"))throw new Exception("Incorrect directorate row background");
+                    foreach(var box in boxes){box.IsChecked=false;box.RaiseEvent(new RoutedEventArgs(Button.ClickEvent,box));}
+                    if(excel.IsEnabled)throw new Exception("Empty workbook export enabled");
+                    boxes[0].IsChecked=true;boxes[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent,boxes[0]));
+                    if(!excel.IsEnabled || store.Active!=revision)throw new Exception("Selection or revision changed");
+                    Console.WriteLine("PASS "+theme+" directorates picker, rapid switching and export availability");
+                    Call("Activate","الرئيسية");
+                }
+                main.Close();return;
+            }
             if(auditGroups){
                 var revision=store.Active;
                 foreach(var theme in new[]{"light","dark"}){
@@ -112,7 +150,12 @@ internal static class GlassChecks
                 main.Close();return;
             }
             if(bankSettings){await BankSettingsChecks.Run(main,store,Capture);main.Close();return;}
-            if(focus){await SearchFocusChecks.Run(main);main.Close();return;}
+            if(focus){
+                var revision=store.Active;
+                await SearchFocusChecks.Run(main,Capture);
+                if(store.Active!=revision)throw new Exception("Shortcut changed active backup");
+                main.Close();return;
+            }
             if(rows){
                 var more=new (string Id,string Name)[]{
                     ("agency","تنفيذات مجمعة"),("command","استقطاعات القيادة"),("contracts","ضمان العقود 17٪"),

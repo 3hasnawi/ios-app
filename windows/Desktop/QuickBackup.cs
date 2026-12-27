@@ -9,10 +9,11 @@ namespace AnbarPayroll.Desktop;
 public partial class MainWindow
 {
     Window? quickBackup;
+    Action<bool>? selectBackupMode;
 
     internal static void QuickBackupShortcut(object sender, KeyEventArgs e)
     {
-        if (e.Key != Key.S || Keyboard.Modifiers != ModifierKeys.Control || sender is not Window active || !active.IsActive)
+        if (e.Key is not (Key.S or Key.O) || Keyboard.Modifiers != ModifierKeys.Control || sender is not Window active || !active.IsActive)
             return;
         Window? owner = active;
         while (owner != null && owner is not MainWindow) owner = owner.Owner;
@@ -20,24 +21,30 @@ public partial class MainWindow
         e.Handled = true;
         if (e.IsRepeat) return;
         var existing = Application.Current.Windows.OfType<MainWindow>().FirstOrDefault(w => w.quickBackup?.IsVisible == true);
-        if (existing != null) { existing.quickBackup!.Activate(); return; }
-        if (desk.CanStartQuickBackup()) desk.Guard(() => desk.ShowQuickBackup(active));
+        bool upload = e.Key == Key.S;
+        if (existing != null)
+        {
+            existing.quickBackup!.Activate();
+            existing.selectBackupMode?.Invoke(upload);
+            return;
+        }
+        if (desk.CanStartQuickBackup()) desk.Guard(() => desk.ShowQuickBackup(active, upload));
     }
 
     bool CanStartQuickBackup() => !startupBlocked && !((App)Application.Current).DeviceLock.SyncLocked &&
         !Application.Current.Windows.OfType<MainWindow>().Any(w => w.syncing || w.busy || w.wifiDialog != null || w.syncDialog != null);
 
-    void ShowQuickBackup(Window owner)
+    void ShowQuickBackup(Window owner, bool upload)
     {
         var window = new ActionWindow
         {
-            Owner = owner, Title = "رفع نسخة", Width = 296, SizeToContent = SizeToContent.Height,
+            Owner = owner, Width = 296, SizeToContent = SizeToContent.Height,
             ShowFlyoutCaption = false,
             ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             UseLayoutRounding = true
         };
-        var title = Text("رفع نسخة", 14, true);
+        var title = Text("", 14, true);
         title.TextAlignment = TextAlignment.Center;
         title.Margin = new Thickness(0, 0, 0, 8);
         var choices = new Grid();
@@ -50,6 +57,13 @@ public partial class MainWindow
         bool choosing = true;
         var cloud = MakeButton("ون درايف", FluentIcons.Cloud, 0);
         var wifi = MakeButton("واي فاي", FluentIcons.Wifi, 2);
+        void SelectMode(bool send)
+        {
+            if (!choosing) return;
+            upload = send;
+            window.Title = title.Text = upload ? "رفع نسخة" : "استيراد نسخة";
+        }
+        SelectMode(upload);
 
         Button MakeButton(string label, string icon, int column)
         {
@@ -82,12 +96,16 @@ public partial class MainWindow
                     if (column == 0)
                     {
                         window.Close();
-                        cloudUpload = true;
-                        _ = WorkspaceRun("backup-upload");
+                        if (upload)
+                        {
+                            cloudUpload = true;
+                            _ = WorkspaceRun("backup-upload");
+                        }
+                        else OpenWorkspaceSync(false);
                     }
                     else
                     {
-                        try { OpenWiFiBackup(true, window); }
+                        try { OpenWiFiBackup(upload, window); }
                         catch { if (window.IsVisible) window.Close(); throw; }
                     }
                 });
@@ -104,7 +122,8 @@ public partial class MainWindow
             if (e.Key is Key.Right or Key.Up) { cloud.Focus(); e.Handled = true; }
         };
         window.ContentRendered += (_, _) => { if (choosing) cloud.Focus(); };
-        window.Closed += (_, _) => quickBackup = null;
+        window.Closed += (_, _) => { quickBackup = null; selectBackupMode = null; };
+        selectBackupMode = SelectMode;
         quickBackup = window;
         window.Show();
     }

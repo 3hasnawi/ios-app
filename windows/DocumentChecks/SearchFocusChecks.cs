@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
@@ -10,7 +11,7 @@ internal static class SearchFocusChecks
     [DllImport("user32.dll")]
     static extern bool SetKeyboardState(byte[] keys);
 
-    public static async Task Run(MainWindow main)
+    public static async Task Run(MainWindow main,Action<FrameworkElement,string> capture)
     {
         static void Require(bool ok,string message){
             if(!ok)throw new InvalidOperationException(message);
@@ -18,7 +19,7 @@ internal static class SearchFocusChecks
         void Press(Key key,bool control=false){
             var source=Keyboard.FocusedElement as UIElement??throw new InvalidOperationException("No keyboard focus");
             var args=new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(source),Environment.TickCount,key){
-                RoutedEvent=control?Keyboard.PreviewKeyDownEvent:Keyboard.KeyDownEvent
+                RoutedEvent=key is Key.F or Key.K or Key.Left?Keyboard.PreviewKeyDownEvent:Keyboard.KeyDownEvent
             };
             // ضغط افتراضي في خيط نافذة الاختبار فقط، من دون إرسال مفاتيح إلى سطح المكتب.
             var state=new byte[256];
@@ -36,6 +37,8 @@ internal static class SearchFocusChecks
             await main.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
             await Task.Delay(200);
         }
+        EventManager.RegisterClassHandler(typeof(Window),Keyboard.KeyDownEvent,new KeyEventHandler(MainWindow.QuickBackupShortcut));
+        EventManager.RegisterClassHandler(typeof(Window),Keyboard.KeyDownEvent,new KeyEventHandler(App.CloseOnEscape));
         main.Activate();
         await Settle();
         foreach(string theme in new[]{"light","dark"}){
@@ -79,6 +82,26 @@ internal static class SearchFocusChecks
             await Settle();
             Require(!main.SearchIsOpen && main.FindPerson.IsKeyboardFocused,"A closed search reclaimed focus");
             Console.WriteLine("PASS "+theme+" shortcuts, first letter, typing, repeat, sidebar, full table and Escape");
+            Press(Key.O,true);
+            await Settle();
+            ActionWindow Picker()=>Application.Current.Windows.OfType<ActionWindow>().Single(w=>w.IsVisible);
+            var picker=Picker();
+            var choices=((Grid)((StackPanel)picker.Content).Children[1]).Children.OfType<Button>().ToArray();
+            Require(picker.Title=="استيراد نسخة" && choices.Select(AutomationProperties.GetName).SequenceEqual(["ون درايف","واي فاي"])
+                && choices[0].IsKeyboardFocused,"Import picker missing or unfocused");
+            capture(picker,"import-"+theme);
+            Press(Key.O,true);
+            Require(Picker()==picker && !main.HasActiveWorkspaceOperation,"Duplicate dialog or automatic transfer");
+            Press(Key.Left);
+            Require(choices[1].IsKeyboardFocused,"Cannot select Wi-Fi");
+            Press(Key.S,true);
+            Require(Picker()==picker && picker.Title=="رفع نسخة","Ctrl+S route");
+            Press(Key.O,true);
+            Require(Picker()==picker && picker.Title=="استيراد نسخة","Ctrl+O route");
+            Press(Key.Escape);
+            await Settle();
+            Require(!picker.IsVisible && !main.HasActiveWorkspaceOperation,"Import cancellation");
+            Console.WriteLine("PASS "+theme+" Ctrl+O, two import sources, focus, repeat, Ctrl+S switch and Escape");
         }
     }
 }

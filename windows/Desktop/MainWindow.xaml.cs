@@ -66,7 +66,7 @@ public partial class MainWindow : Window
         (CommandName,"استقطاعات القيادة للشهر",FluentIcons.ReceiptMoney,"Blue"),
         (HealthName,"المشتركون والمبالغ غير المنتظمة",FluentIcons.HeartPulse,"Rose"),
         (FundName,"الاستقطاعات حسب الفئة",FluentIcons.ShieldPerson,"Amber"),
-        (GroupAgencyName,"قوائم الجهات ومجاميعها حسب كتاب التحويل",FluentIcons.Gavel,"Amber"),
+        (GroupAgencyName,"جهات الكتب أو مديريات التنفيذ من الاستقطاعات",FluentIcons.Gavel,"Amber"),
         (FoodName,"عقد الإطعام وتفاصيل النسبة",FluentIcons.Phone,"Violet"),
         (TaxName,"سجل أمانات عقد الإطعام",FluentIcons.MoneyCalculator,"Blue"),
         (LeaveName,"دفعات الإجازات المتراكمة",FluentIcons.CalendarClock,"Violet"),

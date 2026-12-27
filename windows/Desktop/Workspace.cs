@@ -386,9 +386,7 @@ public partial class MainWindow
                 return;
             }
             if(key==GroupAgencyName){
-                var data=await LoadTransferMonth(revision!,month);
-                if(requestGeneration!=generation || revision!=store.Active)return;
-                AgencyBookDesk(data);
+                AgencyBookDesk(revision!,month);
                 return;
             }
             if(key is CurrentTransfers or DeferredTransfers){

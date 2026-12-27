@@ -373,7 +373,16 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
         }
     }
 
-    public void Excel(string file)
+    public void Excel(string file)=>WriteExcel(book=>book.SaveAs(file));
+
+    public byte[] ExcelBytes()
+    {
+        using var stream=new MemoryStream();
+        WriteExcel(book=>book.SaveAs(stream));
+        return stream.ToArray();
+    }
+
+    void WriteExcel(Action<XLWorkbook> save)
     {
         const decimal maxExcel=999_999_999_999_999m;
         if(Sheets.Any(s=>s.Rows.Count>1_048_570||s.Total>maxExcel||s.Rows.SelectMany(r=>r).Any(v=>v is string text&&text.Length>32_767||v is decimal amount&&(Math.Abs(amount)>maxExcel||!WideTable&&(decimal)(double)amount!=amount))))
@@ -565,6 +574,6 @@ public record Statement(string Header,List<Sheet> Sheets,string Person="",string
             }
             w.SheetView.FreezeRows(head);w.PageSetup.PaperSize=XLPaperSize.A4Paper;w.PageSetup.PageOrientation=WideTable||s.Annual||s.Command?XLPageOrientation.Landscape:XLPageOrientation.Portrait;w.PageSetup.FitToPages(1,s.ContractStatistics?1:0);w.PageSetup.SetRowsToRepeatAtTop(1,head);
         }
-        book.SaveAs(file);
+        save(book);
     }
 }

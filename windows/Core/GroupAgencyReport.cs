@@ -4,16 +4,33 @@ using A=SalaryDesktop.Core;
 namespace AnbarPayroll;
 
 public sealed record AgencyBookRow(string Rank,string Name,decimal? Amount,string Reference);
-public sealed record AgencyBookSection(A.TransferEntry Entry,AgencyBookRow[] Rows)
+public sealed record AgencyBookSection(string Title,string Month,AgencyBookRow[] Rows,A.TransferEntry? Entry=null)
 {
+    public AgencyBookSection(A.TransferEntry entry,AgencyBookRow[] rows):this(entry.Title,entry.Month,rows,entry){}
+    public decimal Amount=>Entry?.Amount??DetailTotal;
     public decimal DetailTotal { get; }=Rows.Sum(r=>r.Amount??0);
-    public bool MatchesBook=>Rows.Length>0 && Entry.MissingAmounts==0 && Rows.All(r=>r.Amount.HasValue)
-        && DetailTotal==Entry.Amount;
+    public bool CanExport=>Rows.Length>0 && Rows.All(r=>r.Amount.HasValue)
+        && (Entry==null || (Entry.MissingAmounts==0 && DetailTotal==Entry.Amount));
 }
 
 public static class GroupAgencyReport
 {
     static readonly StringComparer NameOrder=StringComparer.Create(CultureInfo.GetCultureInfo("ar-IQ"),false);
+    // The monthly ledger is independent of bank links, transfer books and frozen portions.
+    public static AgencyBookSection[] AllDirectorates(Store store,string month)
+    {
+        var period=Arabic.Period(month);
+        if(period<=0)throw new InvalidDataException("اختر شهر الاستقطاعات أولاً.");
+        var filter=new Filters(Year:period/100,Month:period%100,Category:"مديريات التنفيذ");
+        return store.Find(filter)
+            .Where(row=>row.Month==month && row.Status.Length==0)
+            .GroupBy(row=>row.Agency,StringComparer.Ordinal)
+            .OrderBy(group=>group.Key,NameOrder)
+            .Select(group=>new AgencyBookSection(group.Key,month,
+                group.Select(row=>new AgencyBookRow(row.Rank,row.Name,row.Amount,row.Reference)).ToArray()))
+            .ToArray();
+    }
+
     public static AgencyBookSection[] Sections(A.BackupSnapshot source,A.TransferSnapshot plan,
         A.TransferGroup group,ContractBatch? batch,bool deferred)
     {
@@ -40,9 +57,10 @@ public static class GroupAgencyReport
         if(selected.Count==0)throw new InvalidOperationException("اختر جهة واحدة على الأقل.");
         var sheets=new List<Sheet>();
         foreach(var section in selected){
-            if(!section.MatchesBook)throw new InvalidDataException("راجع مطابقة "+section.Entry.Title);
+            if(!section.CanExport)throw new InvalidDataException(section.Entry==null
+                ?"راجع مبالغ الاستقطاعات في "+section.Title:"راجع مطابقة "+section.Title);
             var rows=section.Rows.Select((r,i)=>new object?[]{i+1,r.Rank,r.Name,r.Amount,r.Reference}).ToList();
-            sheets.Add(Sheet.AgencyList(section.Entry.Title,section.Entry.Title,section.Entry.Month,rows,section.DetailTotal));
+            sheets.Add(Sheet.AgencyList(section.Title,section.Title,section.Month,rows,section.DetailTotal));
         }
         return new Statement(header,sheets){GroupBookTitle=title,FitDeductionRows=true};
     }
