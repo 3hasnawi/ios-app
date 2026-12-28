@@ -648,7 +648,7 @@ private struct PayrollWindow: View {
             showProgress=host && quick==nil
             let copy = try TemporaryBackup()
             defer { withExtendedLifetime(copy) {} }
-            if let source { try await background { try db.export(source,to:copy.url,verifyContents:true) } }
+            if let source { try await background { _ = try db.exportBackup(source,to:copy.url) } }
             try Task.checkCancellation()
             let session = quick?.session ?? WiFiSession(send:source != nil)
             wifi = session
@@ -701,14 +701,14 @@ private struct PayrollWindow: View {
             activity="تجهيز ملف النسخة والتحقق منه…"
             let copy=try TemporaryBackup()
             defer{withExtendedLifetime(copy){}}
-            try await background{
-                try db.export(current,to:copy.url,verifyContents:true)
+            let receipt = try await background{
+                try db.exportBackup(current,to:copy.url)
             }
             guard !AppLock.shared.locked,try db.history().current?.id==current.id else{throw DriveIssue("افتح التطبيق وتحقق من البيانات ثم أعد الرفع.")}
-            let progress=DriveMeter(total:current.bytes)
+            let progress=DriveMeter(total:receipt.bytes)
             try Task.checkCancellation()
             uploading=true;meter=progress;activity="رفع النسخة إلى OneDrive"
-            let result=try await DriveWorkspace.call("backup-upload",client:client,stamp:current.digest,fields:["local":copy.url.path],meter:progress)
+            let result=try await DriveWorkspace.call("backup-upload",client:client,stamp:receipt.digest,fields:["local":copy.url.path],meter:progress)
             guard result.status=="uploaded" else{throw DriveIssue.invalid}
             retryCloud=nil
             let changed=history.current?.id != current.id
@@ -819,8 +819,8 @@ private struct PayrollWindow: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let db = store
         run("جارٍ تصدير النسخة والتحقق منها…",kind:.export) {
-            try await background { try db.export(revision,to:url,verifyContents:true) }
-            notice="تم تصدير النسخة والتحقق من تطابقها مع الملف المستورد."
+            try await background { _ = try db.exportBackup(revision,to:url) }
+            notice="تم تصدير النسخة والتحقق من تطابق محتوياتها."
         }
     }
     private func preview(_ url:URL) {

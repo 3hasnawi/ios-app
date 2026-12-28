@@ -21,6 +21,7 @@ targets:
       - path: ../SalaryApp/CheckedArchive.swift
       - path: ../SalaryApp/BoundedFile.swift
       - path: ../SalaryApp/BackupLineReader.swift
+      - path: ../SalaryApp/StrongBackupZIP.swift
       - path: ../SalaryApp/CompactPayrollBackup.swift
       - path: ../SalaryApp/SharedPayrollColumns.swift
       - path: ../SalaryApp/ReferenceInk.swift
@@ -71,8 +72,8 @@ targets:
         OTHER_LDFLAGS: '$(inherited) "$(SRCROOT)/WiFi/libPayrollWiFi.a" -framework Security -framework CoreFoundation -framework SystemConfiguration -lresolv'
         ENABLE_USER_SELECTED_FILES: readwrite
         ENABLE_HARDENED_RUNTIME: YES
-        MARKETING_VERSION: "1.9"
-        CURRENT_PROJECT_VERSION: 49
+        MARKETING_VERSION: "2.0"
+        CURRENT_PROJECT_VERSION: 50
       configs:
         Release:
           CODE_SIGN_IDENTITY: "Apple Development"

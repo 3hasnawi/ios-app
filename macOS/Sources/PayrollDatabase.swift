@@ -867,6 +867,69 @@ struct PayrollStore: Sendable {
             guard try Self.digest(destination)==revision.digest else{throw StoreProblem.damaged}
         }
     }
+    struct ExportReceipt: Sendable {
+        let digest: String
+        let bytes: Int64
+    }
+
+    // Snapshot under the lock, then compress outside it. Internal engine copies,
+    // including local edits, continue to use export() without recompression.
+    func exportBackup(_ revision: LocalRevision, to destination: URL) throws -> ExportReceipt {
+        let copy = try TemporaryBackup()
+        defer { withExtendedLifetime(copy) {} }
+        try export(revision, to: copy.url)
+        let access = destination.startAccessingSecurityScopedResource()
+        defer { if access { destination.stopAccessingSecurityScopedResource() } }
+        guard !destination.resolvingSymlinksInPath().path.hasPrefix(root.resolvingSymlinksInPath().path+"/") else { throw StoreProblem.database }
+        let staging = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: destination, create: true)
+        defer { try? fm.removeItem(at: staging) }
+        try CheckedArchive.checkSpace(for: UInt64(revision.bytes), at: staging)
+        let temp = staging.appendingPathComponent("backup.zip")
+        let source = try Archive(url: copy.url, accessMode: .read)
+        let index = try CheckedArchive.Index(source, backupURL: copy.url)
+        var hashes = [String: Data]()
+        try StrongBackupZIP.create(at: temp) { output in
+            for entry in index.entries {
+                var hash = SHA256()
+                try output.add(entry.path, size: entry.uncompressedSize) { consume in
+                    try CheckedArchive.consume(entry, from: source, limit: entry.uncompressedSize) { data in
+                        hash.update(data: data)
+                        try consume(data)
+                    }
+                }
+                hashes[entry.path] = Data(hash.finalize())
+            }
+        }
+        guard let size = try temp.resourceValues(forKeys: [.fileSizeKey]).fileSize else { throw StoreProblem.damaged }
+        let receipt: ExportReceipt
+        if Int64(size) >= revision.bytes {
+            // Already optimised ZIPs and scanned PDFs can grow when recompressed.
+            try fm.removeItem(at: temp)
+            try cloneForBook(copy.url, to: temp)
+            receipt = ExportReceipt(digest: revision.digest, bytes: revision.bytes)
+        } else {
+            let packed = try Archive(url: temp, accessMode: .read)
+            let result = try CheckedArchive.Index(packed, backupURL: temp)
+            guard result.entries.count == hashes.count else { throw StoreProblem.damaged }
+            for item in result.entries {
+                guard let original = index[item.path], original.uncompressedSize == item.uncompressedSize else { throw StoreProblem.damaged }
+                var hash = SHA256()
+                try CheckedArchive.consume(item, from: packed, limit: original.uncompressedSize) { hash.update(data: $0) }
+                guard hashes[item.path] == Data(hash.finalize()) else { throw StoreProblem.damaged }
+            }
+            receipt = ExportReceipt(digest: try Self.digest(temp), bytes: Int64(size))
+        }
+        try Self.verifyForUpload(temp, digest: receipt.digest)
+        try locked {
+            guard try history().current == revision else { throw StoreProblem.busy }
+            try Task.checkCancellation()
+            if fm.fileExists(atPath: destination.path) {
+                _ = try fm.replaceItemAt(destination, withItemAt: temp)
+            } else { try fm.moveItem(at: temp, to: destination) }
+        }
+        return receipt
+    }
+
     func export(_ revision:LocalRevision,to destination:URL,verifyContents:Bool=false) throws {
         try locked {
             let h = try history()

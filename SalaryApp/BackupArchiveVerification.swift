@@ -34,23 +34,19 @@ nonisolated enum BackupArchiveVerification {
         }
         let total = max(1.0, sizes.reduce(0.0) { $0 + Double($1) })
         var written = 0.0
-        do {
-            let archive = try Archive(url: url, accessMode: .create)
+        try StrongBackupZIP.create(at: url) { archive in
             for (name, size) in zip(files, sizes) {
                 try pace.checkpoint()
                 let input = try FileHandle(forReadingFrom: source.appendingPathComponent(name))
                 defer { try? input.close() }
-                try archive.addEntry(with: name, type: .file, uncompressedSize: size,
-                                     compressionMethod: .deflate, bufferSize: 256 * 1024) { position, count in
-                    try pace.checkpoint()
-                    if count == 0 { return Data() }
-                    guard let chunk = try BackupLineReader.chunk(from: input, count: count), chunk.count == count else {
-                        throw BackupError.notBackup
+                try archive.add(name, size: UInt64(size)) { consume in
+                    while let chunk = try BackupLineReader.chunk(from: input, count: 256 * 1024), !chunk.isEmpty {
+                        try pace.checkpoint()
+                        try consume(chunk)
+                        written += Double(chunk.count)
+                        progress(0.62 * written / total)
                     }
-                    progress(0.62 * (written + Double(position) + Double(count)) / total)
-                    return chunk
                 }
-                written += Double(size)
             }
         }
         progress(0.62)
