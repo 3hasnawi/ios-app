@@ -28,6 +28,7 @@ static partial class MacLetters {
         public Page Open(){
             if(op.StartsWith("audit"))return Audit();
             var source=store.Active==null?null:op.StartsWith("bank") && op!="bankReport" ? store.BookSnapshot():
+                op is "trustPaySave" or "trustSave" ? store.BookSnapshot():
                 op is "trustPreview" or "trustBooks" or "bankReport" ? store.Snapshot():store.Snapshot(month);
             if(op.StartsWith("leave"))return Leave(source);
             if(op.StartsWith("tax"))return Tax(source);

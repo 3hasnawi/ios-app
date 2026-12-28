@@ -55,7 +55,32 @@ public sealed partial class Store
     }
     void SaveTrustChanges(A.BackupSnapshot source,A.SalaryTrustLedger ledger) {
         A.SalaryTrust.ValidateBooks(ledger,source.Books);
-        Rewrite(Path.GetDirectoryName(source.SourcePath),null,new Dictionary<string,byte[]>{{A.SalaryTrust.SettingsKey,A.SalaryTrust.Plist(ledger)}});
+        var bytes=A.SalaryTrust.Plist(ledger);
+        if(bookWorkspace && bytes.Length<=64_000_000){
+            var revision=Path.GetDirectoryName(source.SourcePath);
+            if(revision!=Active || !source.SettingsPlists.TryGetValue(A.SalaryTrust.SettingsKey,out var original))
+                throw new InvalidDataException("تغيّرت بيانات الأمانات. أعد فتح الشاشة.");
+            Install(source.SourcePath,null,default,true,revision,changeSupportingFiles:path=>{
+                PatchSupportingEntries(path,(zip,manifest,updates)=>{
+                    var saved=BackupReader.ReadTrust(zip,source.Version,null);
+                    if(saved==null || !saved.AsSpan().SequenceEqual(original) ||
+                        (int?)manifest["salaryTrustEntries"]!=ledger.Entries.Count)
+                        throw new InvalidDataException("تغيّرت بيانات الأمانات. أعد فتح الشاشة.");
+                    // A payment never changes the schema of other ledgers or the entry count.
+                    updates.Add(BackupReader.TrustFile,bytes);
+                });
+                using var staged=System.IO.Compression.ZipFile.OpenRead(path);
+                var written=BackupReader.ReadTrust(staged,source.Version,null);
+                if(written==null || !written.AsSpan().SequenceEqual(bytes))
+                    throw new InvalidDataException("تعذّر التحقق من حفظ الأمانات.");
+            });
+            return;
+        }
+        if(bookWorkspace){
+            // The ledger grew past the inline limit. Re-read the complete settings before repartitioning.
+            bookWorkspace=false;
+        }
+        Rewrite(Path.GetDirectoryName(source.SourcePath),null,new Dictionary<string,byte[]>{{A.SalaryTrust.SettingsKey,bytes}});
     }
     public void ImportStaff(IReadOnlyList<A.StaffMember> members,string file,string? revision,long? sourceBytes=null){
         if(members.Count is 0 or >500000||members.Any(r=>string.IsNullOrWhiteSpace(r.Name)||r.Details==null))throw new InvalidDataException("راجع أسماء الملاك وتفاصيلهم.");

@@ -119,7 +119,7 @@ enum PayrollDatabase {
                     }
                 }
             }
-            let snapshot=try PayrollSnapshot.scan(archive,rowLimit:0,consume:{kind,month,row in
+            let snapshot=try PayrollSnapshot.scan(archive,rowLimit:0,hashCache:archive.appendingPathExtension("hashes"),consume:{kind,month,row in
                 try Task.checkCancellation()
                 let stmt = insert.handle
                 guard sqlite3_bind_int64(stmt,1,Int64(row.id)) == SQLITE_OK,
@@ -180,9 +180,15 @@ enum PayrollDatabase {
               manifest.employees==before.employees,manifest.deductions==before.deductions,
               manifest.staff==before.staff,manifest.payrollDigest==before.payrollDigest,
               manifest.refundBatchCount==before.refundBatchCount,manifest.hasRefundDraft==before.hasRefundDraft,
-              page == .archive || page == .custom || page == .refunds || page == .bank || page == .transfers else{throw StoreProblem.damaged}
+              page == .trust || page == .archive || page == .custom || page == .refunds || page == .bank || page == .transfers else{throw StoreProblem.damaged}
+        if page == .trust {
+            guard before.contentVersion==manifest.contentVersion,
+                  before.salaryTrustEntries==manifest.salaryTrustEntries,
+                  before.approvalCount==manifest.approvalCount else{throw StoreProblem.damaged}
+        }
         func changed(_ path:String)->Bool {
             if path=="manifest.json" {return true}
+            if page == .trust {return path=="salary-trust.plist"}
             if page == .refunds {return path=="refunds.jsonl"}
             if page == .archive {return path.hasPrefix("books/")}
             return path=="settings.json" || path=="ledger-parts.json" || path.hasPrefix("ledger-part-")
@@ -447,6 +453,9 @@ struct LocalRevision: Codable, Sendable, Identifiable, Equatable {
     let bytes:Int64
     let version:Int
     var bookDigest:String? { version == 17 ? digest:nil }
+    var standaloneTrust:Bool?
+    var sections:LocalSections?
+    var sectionFolder:String?
     var databaseDigest:String
     var label:String { imported.formatted(date:.abbreviated,time:.shortened) + " · " + ByteCountFormatter.string(fromByteCount:bytes,countStyle:.file) }
 }
@@ -520,9 +529,32 @@ struct PayrollStore: Sendable {
               revision.bytes>0,let info=try? archive(id).resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey]),
               info.isRegularFile==true,info.isSymbolicLink==false,info.fileSize.map(Int64.init)==revision.bytes,
               try Self.digest(archive(id))==revision.digest else {throw StoreProblem.damaged}
+        try verifySections(revision)
         let restored=LocalHistory(current:revision)
         try commit(restored)
         return restored
+    }
+    private func sectionsURL(_ revision:LocalRevision)throws->URL {
+        guard let name=revision.sectionFolder,let uuid=UUID(uuidString:name),uuid.uuidString==name else {throw StoreProblem.damaged}
+        return folder(revision.id).appendingPathComponent("sections-"+name,isDirectory:true)
+    }
+    private func verifySections(_ revision:LocalRevision)throws {
+        guard (revision.sections != nil)==(revision.sectionFolder != nil) else{throw StoreProblem.damaged}
+        try revision.sections?.verify(sectionsURL(revision),bytes:revision.bytes,digest:revision.digest)
+    }
+    private func stageSections(_ revision:inout LocalRevision)throws {
+        revision.sectionFolder=UUID().uuidString
+        let path=try sectionsURL(revision)
+        revision.sections=try LocalSections.stage(archive(revision.id),bytes:revision.bytes,at:path)
+        if revision.sections==nil {revision.sectionFolder=nil}
+    }
+    private func materialize(_ revision:LocalRevision,to url:URL)throws {
+        if let layout=revision.sections {
+            try layout.assemble(sectionsURL(revision),bytes:revision.bytes,to:url)
+        } else {
+            guard revision.sectionFolder==nil else{throw StoreProblem.damaged}
+            try cloneForBook(archive(revision.id),to:url)
+        }
     }
     private func saveReceipt(_ revision:LocalRevision)throws {
         let data=try JSONEncoder().encode(revision)
@@ -609,6 +641,10 @@ struct PayrollStore: Sendable {
             try fm.moveItem(at:staged,to:destination)
             var published=false
             defer{if !published{try? fm.removeItem(at:destination)}}
+            try verifySections(revision)
+            guard try Self.digest(archive(revision.id))==revision.digest,
+                  try Self.digest(database(revision.id))==revision.databaseDigest else{throw StoreProblem.damaged}
+            try Task.checkCancellation()
             // Rebind lazy queries and document references to the final paths.
             let snapshot=try PayrollDatabase.read(database(revision.id),archive:archive(revision.id),digest:revision.digest)
             let next=LocalHistory(current:revision)
@@ -678,7 +714,13 @@ struct PayrollStore: Sendable {
             let marker = dir.appendingPathComponent(".staging")
             try Data().write(to:marker)
             let digest:String
-            let bookReceipt = bookPage != nil && old.current?.bookDigest != nil
+            // A payment that grows beyond the standalone limit is rewritten and indexed in full.
+            let fullTrust = bookPage == .trust && !fm.fileExists(atPath:source.appendingPathExtension("sha256").path)
+            if fullTrust {
+                let archive=try Archive(url:source,accessMode:.read)
+                guard archive["salary-trust.plist"]?.uncompressedSize==0 else{throw StoreProblem.damaged}
+            }
+            let bookReceipt = bookPage != nil && old.current?.bookDigest != nil && !fullTrust
             if bookReceipt {
                 let expectedHash=try String(contentsOf:source.appendingPathExtension("sha256"),encoding:.utf8).lowercased()
                 try cloneForBook(source,to:zip)
@@ -694,7 +736,7 @@ struct PayrollStore: Sendable {
                let session = try? load(current,history:old) { return try migrate(session) }
             let format = try BackupFormat.readVersion(zip)
             let snapshot:PayrollSnapshot
-            if let page=bookPage,let current=old.current,current.bookDigest != nil,format==17,
+            if bookReceipt,let page=bookPage,let current=old.current,current.bookDigest != nil,format==17,
                let verifiedIndex {
                 try fm.moveItem(at:verifiedIndex,to:db)
                 try PayrollDatabase.updateBooks(db,previous:current,base:archive(current.id),zip:zip,digest:digest,receipt:source.appendingPathExtension("hashes"),page:page)
@@ -704,7 +746,8 @@ struct PayrollStore: Sendable {
                 try autoreleasepool {try PayrollDatabase.build(from:zip,to:db,digest:digest)}
                 snapshot=try PayrollDatabase.read(db,archive:zip,digest:digest)
             }
-            let revision = LocalRevision(id:id,name:name,imported:Date(),digest:digest,bytes:Int64(size),version:format,databaseDigest:try Self.digest(db))
+            var revision = LocalRevision(id:id,name:name,imported:Date(),digest:digest,bytes:Int64(size),version:format,standaloneTrust:try Self.hasStandaloneTrust(zip),databaseDigest:try Self.digest(db))
+            try stageSections(&revision)
             if !bookReceipt {guard try Self.digest(zip)==digest else{throw StoreProblem.damaged}}
             try Task.checkCancellation()
             try saveReceipt(revision)
@@ -716,8 +759,14 @@ struct PayrollStore: Sendable {
         }
     }
 
+    private static func hasStandaloneTrust(_ url:URL)throws->Bool {
+        let zip=try Archive(url:url,accessMode:.read)
+        return (zip["salary-trust.plist"]?.uncompressedSize ?? 0)>0
+    }
+
     private func load(_ revision:LocalRevision,history h:LocalHistory) throws -> LocalSession {
         let db = database(revision.id),zip = archive(revision.id)
+        try verifySections(revision)
         guard try Self.digest(zip) == revision.digest else { throw StoreProblem.damaged }
         // Older derived indexes lack the search fields. Reuse the verified archive
         // and atomic rebuild below once, keeping the original ZIP unchanged.
@@ -774,7 +823,15 @@ struct PayrollStore: Sendable {
         try locked {
             let h = try history()
             guard let revision = h.current else { return nil }
-            let result=try migrate(load(revision,history:h))
+            var result=try migrate(load(revision,history:h))
+            if var current=result.history.current,current.standaloneTrust == nil {
+                current.standaloneTrust=try Self.hasStandaloneTrust(archive(current.id))
+                try stageSections(&current)
+                let upgraded=LocalHistory(current:current)
+                try saveReceipt(current)
+                try commit(upgraded)
+                result=LocalSession(snapshot:result.snapshot,history:upgraded,rebuilt:result.rebuilt,upgraded:true)
+            }
             if let current=result.history.current {
                 // Backfill previous installations after verifying the archive.
                 try? saveReceipt(current)
@@ -792,7 +849,7 @@ struct PayrollStore: Sendable {
         try locked {
             guard try history().current==revision else {throw StoreProblem.busy}
             let url=archive(revision.id)
-            try cloneForBook(url,to:destination)
+            try materialize(revision,to:destination)
             let cache=url.appendingPathExtension("hashes")
             if let size=try? cache.resourceValues(forKeys:[.fileSizeKey]).fileSize,size<=8<<20 {
                 try? fm.copyItem(at:cache,to:destination.appendingPathExtension("hashes"))
@@ -806,14 +863,14 @@ struct PayrollStore: Sendable {
         try locked{
             let h=try history()
             guard h.current==revision else{throw StoreProblem.busy}
-            try fm.copyItem(at:archive(revision.id),to:destination)
+            try materialize(revision,to:destination)
             guard try Self.digest(destination)==revision.digest else{throw StoreProblem.damaged}
         }
     }
     func export(_ revision:LocalRevision,to destination:URL,verifyContents:Bool=false) throws {
         try locked {
             let h = try history()
-            guard h.current?.id == revision.id else { throw StoreProblem.busy }
+            guard h.current == revision else { throw StoreProblem.busy }
             let access = destination.startAccessingSecurityScopedResource()
             defer { if access { destination.stopAccessingSecurityScopedResource() } }
             guard !destination.resolvingSymlinksInPath().path.hasPrefix(root.resolvingSymlinksInPath().path+"/") else { throw StoreProblem.database }
@@ -821,8 +878,11 @@ struct PayrollStore: Sendable {
             defer { try? fm.removeItem(at:staging) }
             let temp = staging.appendingPathComponent("export.zip")
             try CheckedArchive.checkSpace(for:UInt64(revision.bytes),at:staging)
-            guard try Self.digest(archive(revision.id),copyTo:temp) == revision.digest,
-                  try Self.digest(temp) == revision.digest else { throw StoreProblem.damaged }
+            if revision.sections != nil {
+                guard try Self.digest(archive(revision.id))==revision.digest else {throw StoreProblem.damaged}
+            }
+            try materialize(revision,to:temp)
+            guard try Self.digest(temp) == revision.digest else { throw StoreProblem.damaged }
             if verifyContents { try Self.verifyForUpload(temp,digest:revision.digest) }
             try Task.checkCancellation()
             if fm.fileExists(atPath:destination.path) {

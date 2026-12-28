@@ -108,7 +108,9 @@ struct FinanceCall:Sendable {
         let root=copy.root
         func file(_ name:String)->URL {root.appendingPathComponent(name)}
         let settings=command.op=="bankSettingsSave"
-        let incremental=(command.op=="refundTemplateSave" || settings || bankWrite || transferWrite || directRead) && revision?.bookDigest != nil
+        let trustWrite = page == "trust" && command.mode == "write" && ["trustSave","trustPaySave"].contains(command.op)
+            && revision?.standaloneTrust == true
+        let incremental=(trustWrite || command.op=="refundTemplateSave" || settings || bankWrite || transferWrite || directRead) && revision?.bookDigest != nil
         if let revision,incremental {try store.bookCopy(revision,to:file("base.zip"))}
         else if let revision {try store.export(revision,to:file("base.zip"))}
         else if page=="audit",command.op=="auditReport",let demo=Bundle.main.url(forResource:"valid",withExtension:"zip"){
@@ -131,9 +133,9 @@ struct FinanceCall:Sendable {
         }
         if incremental,let revision {
             var result:FinancePage?
-            let target:Desk = transferWrite ? .transfers : (settings || bankWrite ? .bank : .refunds)
+            let target:Desk = trustWrite ? .trust : transferWrite ? .transfers : (settings || bankWrite ? .bank : .refunds)
             let title = command.op == "approve" ? "اعتماد الدفعة الشاملة" : "إلغاء اعتماد الدفعة الشاملة"
-            let name = transferWrite ? title : (bankWrite ? "مطابقة المصرف" : (settings ? "إعدادات كشف البنك":"قالب كتاب الإعادة"))
+            let name = trustWrite ? "أمانات الرواتب" : transferWrite ? title : (bankWrite ? "مطابقة المصرف" : (settings ? "إعدادات كشف البنك":"قالب كتاب الإعادة"))
             let session=try store.editBook(copy.url,name:name,revision:revision,page:target){
                 let page=try JSONDecoder().decode(FinancePage.self,from:MonthEngine.execute(root))
                 guard page.changed else{throw StoreProblem.damaged}

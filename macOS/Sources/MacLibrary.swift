@@ -339,6 +339,7 @@ struct MacLibrary: Sendable {
         }
         func json(_ bytes:Data) throws -> Any { try JSONSerialization.jsonObject(with:bytes) }
         for path in ["accounts.jsonl","staff.jsonl","refunds.jsonl","books/index.json","settings.json","salary-trust.plist","ledger-parts.json"] where index[path] != nil {
+            if bookPage == .trust && path != "salary-trust.plist" {continue}
             if bookPage == .refunds && path != "refunds.jsonl" {continue}
             if bookPage == .archive && path != "books/index.json" {continue}
             if (bookPage == .custom || bookPage == .bank || bookPage == .transfers) && path != "settings.json" && path != "ledger-parts.json" {continue}
@@ -481,6 +482,11 @@ struct MacLibrary: Sendable {
             catch { throw BackupError.notBackup }
         }
         if bookPage == .transfers && approvalCount != manifest.approvalCount {throw BackupError.notBackup}
+        if bookPage == .trust {
+            guard separate, let trustCount, trustCount == manifest.salaryTrustEntries,
+                  trustVersion < 2 || manifest.dataVersion >= 11,
+                  manifest.dataVersion != 11 || trustVersion == 2 else {throw BackupError.notBackup}
+        }
         if bookPage != nil {return}
         if transfersOnly {
             guard approvalCount==manifest.approvalCount else{throw BackupError.notBackup}

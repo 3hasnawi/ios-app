@@ -320,7 +320,7 @@ struct StorageBreakdown:Sendable {
                 ocr+=bytes(item)
             }
         }
-        let metadata=size("revision.json")+bytes(store.root.appendingPathComponent("current.json"))
+        let metadata=(revision.sections?.overhead ?? 0)+size("revision.json")+bytes(store.root.appendingPathComponent("current.json"))
         let database=size("records.sqlite")+size("records.sqlite-wal")+size("records.sqlite-shm")
         let index=size("reports.db")+size("reports.db.stamp")+size("reports.db-wal")+size("reports.db-shm")
         return Self(entries:entries,database:database,index:index,ocr:ocr,metadata:metadata,created:created,counts:counts)

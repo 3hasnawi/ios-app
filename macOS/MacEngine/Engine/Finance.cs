@@ -69,7 +69,9 @@ static partial class MacLetters {
         return FilePage(dir,title,"zip",mem.ToArray());
     }
     static Page Saved(Store store,string dir,string title){
-        File.Copy(store.Archive,Path.Combine(dir,"backup.zip"));
+        var output=Path.Combine(dir,"backup.zip");
+        if(File.Exists(output))throw new IOException("ملف الحفظ موجود مسبقاً.");
+        store.ExportBookCopy(output);
         return new(){Changed=true,Title=title};
     }
     static List<A.ExecutionAccount> ReadAccounts(string path){

@@ -242,7 +242,7 @@ struct PayrollSnapshot: Sendable {
 
     // Only direct previews retain rows. During installation SQLite consumes them
     // in the same pass that validates the archive and computes the monthly totals.
-    static func scan(_ url:URL, rowLimit:Int? = nil,
+    static func scan(_ url:URL, rowLimit:Int? = nil, hashCache:URL? = nil,
                      consume:(Kind,String,Row)throws->Void = {_,_,_ in},
                      flush:(inout MacLibrary)throws->Void = {_ in}) throws -> Self {
         try Task.checkCancellation()
@@ -294,6 +294,11 @@ struct PayrollSnapshot: Sendable {
                 }
             }
             guard Data(combined.finalize()) == manifest.supportingDigest else { throw BackupError.notBackup }
+            // Private acceleration hint only. The helper checks it against the manifest.
+            if let hashCache, fingerprints.count<60000,
+               let data=try? JSONEncoder().encode(fingerprints), data.count<=8<<20 {
+                try? data.write(to:hashCache,options:.atomic)
+            }
         }
         var expected = [String: BackupFormat.Month]()
         try BackupLineReader.read(file("months.jsonl"), maxLineBytes: CompactPayrollBackup.rowLimit) {
