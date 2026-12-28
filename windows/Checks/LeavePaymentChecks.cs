@@ -21,7 +21,7 @@ static class LeavePaymentChecks
             workbook.SaveAs(path);
         }
         var incoming=A.LeaveRegister.Import(path);
-        var store=new Store(Path.Combine(folder,"leave-source"));
+        var store=new Store(Path.Combine(folder,"leave-source"),localSections:true);
         store.SaveLeavePayments(null,incoming);
         string revision=store.Active!;
         store.SaveLeavePayments(store.Snapshot(),A.LeaveRegister.Import(path));

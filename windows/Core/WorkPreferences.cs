@@ -21,7 +21,7 @@ public sealed partial class Store
         if(File.Exists(PreferencesPath))return;
         var result=new Dictionary<string,string>();
         if(current is {} revision){
-            using var zip=ZipFile.OpenRead(Path.Combine(revision,BackupName));
+            using var zip=LocalArchive.Open(RevisionPath(revision));
             var stored=ReadSettings(zip);
             string path=Path.Combine(revision,"portable-settings.json");
             if(File.Exists(path)){
@@ -84,7 +84,7 @@ public sealed partial class Store
     public WorkspaceValidation? PrepareWorkspace(string archive,bool forInstall,IProgress<string>? progress=null)
     {
         var revision=Active;
-        if(revision!=null)CheckRestoredTransfers(Path.Combine(revision,BackupName),archive);
+        if(revision!=null)CheckRestoredTransfers(RevisionPath(revision),archive);
         if(!forInstall){
             using var input=File.OpenRead(archive);
             var digest=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(input));
@@ -116,7 +116,7 @@ public sealed partial class Store
     {
         var revision = Active ?? throw new InvalidOperationException("اختر نسخة أولاً.");
         bool migrateTrust, migrateApprovals, containsPreferences;
-        using(var archive=ZipFile.OpenRead(Path.Combine(revision,BackupName))){
+        using(var archive=LocalArchive.Open(RevisionPath(revision))){
             var manifest=ReadJson<System.Text.Json.Nodes.JsonObject>(archive,"manifest.json")!;
             migrateApprovals=(int)manifest["version"]!<BackupReader.ApprovalVersion && (int?)manifest["approvalCount"]>0;
             var settings=ReadSettings(archive);
@@ -127,13 +127,65 @@ public sealed partial class Store
         }
         if(migrateTrust)revision=Rewrite(revision,null,null);
         else if(migrateApprovals || containsPreferences)
-            revision=SaveUnindexedSettings(ReadSnapshot([],null,Path.Combine(revision,BackupName)),new Dictionary<string,byte[]>());
+            revision=SaveUnindexedSettings(ReadSnapshot([],null,RevisionPath(revision)),new Dictionary<string,byte[]>());
         return revision;
+    }
+
+    sealed record PreparedCopy(string Revision,string Digest);
+    volatile PreparedCopy? prepared;
+    string PortablePath(string revision,CancellationToken token=default){
+        var source=RevisionPath(revision);
+        if(!LocalArchive.IsLocal(source))return source;
+        var destination=Path.Combine(revision,"portable.zip");
+        if(prepared is {} prior && prior.Revision==revision && File.Exists(destination) && LocalArchive.Hash(destination,token)==prior.Digest){
+            using var verified=LocalArchive.Open(source,verify:true,token:token);
+            return destination;
+        }
+        BuildPortable(revision,destination,null,token);
+        return destination;
+    }
+    void BuildPortable(string revision,string destination,IProgress<double>? progress,CancellationToken token){
+        var temp=destination+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try{
+            using var local=LocalArchive.Open(RevisionPath(revision),verify:true,token:token);
+            progress?.Report(.15);
+            local.Pack(temp,token);
+            progress?.Report(.5);
+            // Lock the exact bytes while comparing every entry and rebuilding a
+            // disposable index with the full import rules. No duplicate ZIP or
+            // supporting-hashes file is written in the destination directory.
+            string digest;
+            using(var locked=new FileStream(temp,FileMode.Open,FileAccess.Read,FileShare.Read,262144,FileOptions.SequentialScan)){
+                using(var archive=LocalArchive.Open(temp))local.CompareContents(archive,token);
+                progress?.Report(.65);
+                var check=Directory.CreateTempSubdirectory("accounting-preflight-");
+                try{
+                    using var db=Connect(check.FullName,false);
+                    BackupReader.Index(temp,db,null,token,cacheHashes:false);
+                }finally{check.Delete(true);}
+                progress?.Report(.9);
+                digest=Convert.ToHexString(System.Security.Cryptography.SHA256.HashDataAsync(locked,token).AsTask().GetAwaiter().GetResult());
+                progress?.Report(1);
+                token.ThrowIfCancellationRequested();
+                if(Active!=revision)throw new IOException("تغيّرت البيانات أثناء التصدير.");
+            }
+            // Same-directory rename is the only operation on the old destination.
+            File.Move(temp,destination,true);
+            prepared=new(revision,digest);
+        }finally{if(File.Exists(temp))File.Delete(temp);}
     }
 
     // لا تكفي بصمة الحفظ المحلي، إذ يُسمح محلياً بحذف آخر قيد وإبقاء دفتر فارغ.
     string CheckPortable(FileStream file,string revision,CancellationToken token=default)
     {
+        if(LocalArchive.IsLocal(RevisionPath(revision))){
+            file.Position=0;
+            var actual=Convert.ToHexString(System.Security.Cryptography.SHA256.HashDataAsync(file,token).AsTask().GetAwaiter().GetResult());
+            file.Position=0;
+            if(prepared!=new PreparedCopy(revision,actual) || Active!=revision)
+                throw new InvalidDataException("ملف الرفع لا يطابق النسخة المجهّزة.");
+            return actual;
+        }
         var digest=VerifyArchive(file,revision,token);
         if(digest==lastValidatedUpload)return digest;
         using var staged=StageWorkspace(file.Name,null,token);
@@ -148,17 +200,22 @@ public sealed partial class Store
     {
         var revision=Active;
         if(revision==null || Stamp(revision)!=stamp)throw new IOException("تغيّرت البيانات أثناء تجهيز النسخة.");
-        CheckRestoredTransfers(Path.Combine(revision,BackupName),export.Name);
+        CheckRestoredTransfers(RevisionPath(revision),export.Name);
         return CheckPortable(export,revision).ToLowerInvariant();
     }
 
     // يمنع مقبض القراءة تعديل الملف أو حذفه حتى يكتمل إرسال نفس النسخة المفحوصة.
-    public FileStream OpenWiFiExport(out string stamp,CancellationToken cancellationToken=default)
+    public FileStream OpenWiFiExport(out string stamp,CancellationToken cancellationToken=default,string? transferFile=null)
     {
         var revision=PortableRevision();
         using var lease=new FileStream(Path.Combine(Root,"import.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
         if(Active!=revision)throw new IOException("تغيّرت البيانات أثناء تجهيز النسخة.");
-        var file=File.OpenRead(Path.Combine(revision,BackupName));
+        string path;
+        if(transferFile!=null && LocalArchive.IsLocal(RevisionPath(revision))){
+            BuildPortable(revision,transferFile,null,cancellationToken);
+            path=transferFile;
+        }else path=PortablePath(revision,cancellationToken);
+        var file=File.OpenRead(path);
         try {
             CheckPortable(file,revision,cancellationToken);
             stamp=Stamp(revision);
@@ -169,11 +226,17 @@ public sealed partial class Store
     public string ExportBackup(string destination,IProgress<double>? progress=null)
     {
         var revision=PortableRevision();
+        if(Path.GetFullPath(destination).StartsWith(revision+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))
+            throw new IOException("اختر وجهة خارج مجلد البيانات النشطة.");
         using var lease = new FileStream(Path.Combine(Root, "import.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         if (Active != revision) throw new IOException("تغيّرت الإعدادات أثناء الحفظ. أعد حفظ النسخة.");
+        if(LocalArchive.IsLocal(RevisionPath(revision))){
+            BuildPortable(revision,destination,progress,default);
+            return Stamp(revision);
+        }
         var temp = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try {
-            using var input=File.OpenRead(Path.Combine(revision,BackupName));
+            using var input=File.OpenRead(PortablePath(revision));
             using(var output=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
                 var buffer=new byte[128*1024];
                 using var hash=System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);

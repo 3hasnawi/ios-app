@@ -118,6 +118,7 @@ public partial class MainWindow
             if(result.Value is {} value){
                 var old=view.Batch.ArchiveId;
                 view.Source=view.Source with{SourcePath=Path.Combine(result.Next,Path.GetFileName(view.Source.SourcePath)),
+                    StaffSection=view.Source.StaffSection is {} staff ? (Path.Combine(result.Next,Path.GetFileName(staff.File)),staff.Digest) : null,
                     SourceDigest=File.ReadAllText(Path.Combine(result.Next,"archive.sha256"))};
                 view.Batch=value;
                 view.History=RefundEntries(view.History.Select(r=>r.Batch.ArchiveId==old?value:r.Batch));

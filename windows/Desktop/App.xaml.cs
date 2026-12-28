@@ -65,7 +65,7 @@ public partial class App : Application
             DeskMessage.Show("تعذّر التحقق من إعداد قفل التطبيق.","قفل التطبيق");
             Shutdown(1);return;
         }
-        var window=new MainWindow(new Store(root));MainWindow=window;
+        var window=new MainWindow(new Store(root,localSections:true));MainWindow=window;
         ShutdownMode=ShutdownMode.OnMainWindowClose;
         if(capture)window.Loaded+=async (_,_)=>{try{await window.Capture(e.Args[2]);Shutdown(0);}catch(Exception ex){File.WriteAllText(Path.Combine(e.Args[2],"capture-error.txt"),ex.ToString());Shutdown(1);}};
         window.Show();

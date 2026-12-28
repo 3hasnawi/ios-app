@@ -23,7 +23,51 @@ internal static class BackupSafetyChecks
             catch(InvalidDataException){check(true,label);return;}
             throw new Exception(label);
         }
+        void CheckPayouts(){
+            foreach(var variant in new[]{"embedded-trust","separate-trust","approved-with-trust","split-approval-trust","segmented-trust"}){
+                var store=Load("payout-"+variant,variant);
+                var source=store.Snapshot();
+                var entry=A.SalaryTrust.ReadFromBackup(source).Entries.Single();
+                var key=A.PersonProfiles.Key(entry.Name);
+                void Pay()=>store.PayTrustMonths(source,key,new Dictionary<string,long>{{entry.Id,1800}});
+                if(variant=="split-approval-trust"){
+                    var revision=store.Active;
+                    // Interrupt publication after the staged archive and profile index have changed.
+                    if(OperatingSystem.IsWindows()){
+                        using(var locked=File.OpenRead(Path.Combine(store.Root,"current"))){
+                            try{Pay();throw new Exception("replaced locked revision");}
+                            catch(Exception e) when(e is IOException or UnauthorizedAccessException){}
+                        }
+                        check(store.Active==revision && store.EmployeeDetails(entry.Name).Trust.Entries.Single().Payments.Count==0 &&
+                            A.SalaryTrust.ReadFromBackup(store.Snapshot()).Entries.Single().Payments.Count==0,
+                            "interrupted payout leaves both the live index and archive untouched");
+                    }
+                }
+                Pay();
+                try{Pay();throw new Exception("replayed payout");}catch(IOException){}
+                var paid=store.EmployeeDetails(entry.Name).Trust.Entries.Single();
+                check(A.SalaryTrust.Remaining(paid)==3000 && store.SearchPeople(entry.Name).Any(h=>h.TrustPaid==1800 && h.OutstandingTrust==3000),
+                    "profile and search agree after partial payout · "+variant);
+                var note=new A.SalaryTrustPayment(Guid.NewGuid().ToString(),3000,"123","2026-11-29","صرف");
+                store.EditTrust(store.Snapshot(),paid with {Payments=[..paid.Payments,note]});
+                var export=PathIn("paid-"+variant+".zip");
+                var stamp=store.ExportBackup(export);
+                using(var stream=File.OpenRead(export))store.VerifyUpload(stream,stamp);
+                var receiver=new Store(PathIn("receiver-"+variant));
+                using(var ready=receiver.PrepareWorkspace(export,true))receiver.ApplyWorkspace(export,receiver.WorkspaceStamp,ready);
+                var restored=receiver.EmployeeDetails(entry.Name).Trust.Entries.Single();
+                check(restored.Payments.SequenceEqual(paid.Payments.Append(note)) && A.SalaryTrust.Remaining(restored)==0 &&
+                    restored.BookIds!.SequenceEqual(entry.BookIds!) && restored.LocallyManaged==true &&
+                    MonthlyApproval.Read(receiver.Snapshot()).Count==MonthlyApproval.Read(source).Count,
+                    "payout history, reference, book links and approvals survive restore · "+variant);
+                if(variant=="split-approval-trust"){
+                    using var zip=System.IO.Compression.ZipFile.OpenRead(export);
+                    check(zip.GetEntry("ledger-part-0-0.bin")!=null,"payout keeps the existing segmented approval");
+                }
+            }
+        }
         try{
+            CheckPayouts();
             const string november="تشرين الثاني 2026";
             var protectedStore=Load("protected-restore","refunds");
             var beforeRestore=protectedStore.Active;

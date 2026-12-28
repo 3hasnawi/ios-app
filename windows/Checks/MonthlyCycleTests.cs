@@ -11,7 +11,7 @@ static class MonthlyCycleTests
 {
     public static void Run(string dir,Store seed,RefundBatch refund,A.BankPeriod period,Action<bool,string> check)
     {
-        var store=new Store(Path.Combine(dir,"monthly-cycle"));store.Import(seed.Archive);
+        var store=new Store(Path.Combine(dir,"monthly-cycle"),localSections:true);store.Import(seed.Archive);
         string month=period.Month;
         var records=refund.People.Select(p=>p.Name).ToArray();string name=records[0];
         var paths=refund.Groups().Select(g=>{var path=Path.Combine(dir,g.Code+".csv");File.WriteAllBytes(path,refund.Csv(g,refund.Date));return path;}).ToArray();

@@ -14,13 +14,13 @@ public sealed partial class Store
     static readonly JsonSerializerOptions IosJson=new(){PropertyNamingPolicy=JsonNamingPolicy.CamelCase,PropertyNameCaseInsensitive=true,
         DefaultIgnoreCondition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull};
     static double NowIos=>(DateTime.UtcNow-new DateTime(2001,1,1,0,0,0,DateTimeKind.Utc)).TotalSeconds;
-    static T? ReadJson<T>(ZipArchive? archive,string name)
+    static T? ReadJson<T>(LocalArchive? archive,string name)
     {
         var entry=archive?.GetEntry(name);if(entry==null)return default;
         using var stream=entry.Open();return JsonSerializer.Deserialize<T>(stream,IosJson);
     }
-    static Dictionary<string,byte[]> ReadSettings(ZipArchive zip,CancellationToken token=default)=>BackupSettings.Read(zip,ReadJson<JsonElement>(zip,"manifest.json"),token);
-    static Dictionary<string,byte[]> ReadLedgerSettings(ZipArchive? source,int version,CancellationToken token=default)
+    static Dictionary<string,byte[]> ReadSettings(LocalArchive zip,CancellationToken token=default)=>BackupSettings.Read(zip,ReadJson<JsonElement>(zip,"manifest.json"),token);
+    static Dictionary<string,byte[]> ReadLedgerSettings(LocalArchive? source,int version,CancellationToken token=default)
     {
         var settings=source==null?new Dictionary<string,byte[]>():ReadSettings(source,token);
         token.ThrowIfCancellationRequested();
@@ -29,7 +29,7 @@ public sealed partial class Store
         token.ThrowIfCancellationRequested();
         return settings;
     }
-    static void Records(ZipArchive? archive,string name,Action<JsonElement> handle,CancellationToken token=default)
+    static void Records(LocalArchive? archive,string name,Action<JsonElement> handle,CancellationToken token=default)
     {
         if(archive?.GetEntry(name) is {} entry)BackupReader.Lines(entry,handle,token);
     }
@@ -56,8 +56,8 @@ public sealed partial class Store
     public A.BackupSnapshot BankSnapshot(CancellationToken token=default)
     {
         token.ThrowIfCancellationRequested();
-        var file=Archive;
-        using var zip=ZipFile.OpenRead(file);
+        var file=DataPath;
+        using var zip=LocalArchive.Open(file);
         var manifest=ReadJson<JsonElement>(zip,"manifest.json");
         var months=new List<A.PayrollMonth>();
         Records(zip,"months.jsonl",r=>months.Add(r.Deserialize<A.PayrollMonth>(IosJson)!),token);
@@ -69,7 +69,7 @@ public sealed partial class Store
     {
         if(amountSource=="execution"){
             var rows=new List<A.Deduction>();
-            using var archive=ZipFile.OpenRead(source.SourcePath);
+            using var archive=LocalArchive.Open(source.SourcePath);
             Records(archive,"deductions.jsonl",row=>{
                 if(row.GetProperty("month").GetString()==month)rows.Add(row.Deserialize<A.Deduction>(IosJson)!);
             });
@@ -77,7 +77,7 @@ public sealed partial class Store
         }
         if(amountSource=="payroll" && source.Months.FirstOrDefault(m=>m.Name==month)?.Summary is not {Length:>0}){
             var rows=new List<A.Employee>();
-            using var archive=ZipFile.OpenRead(source.SourcePath);
+            using var archive=LocalArchive.Open(source.SourcePath);
             var schemas=ReadJson<byte[][]>(archive,"payroll-headers.json")??[];
             Records(archive,"employees.jsonl",row=>{
                 if(row.GetProperty("month").GetString()==month)rows.Add(Expanded(row,schemas));
@@ -87,7 +87,7 @@ public sealed partial class Store
         return source;
     }
     public static List<A.StaffMember> StaffForPerson(A.BackupSnapshot snapshot,string name){
-        using var zip=ZipFile.OpenRead(snapshot.SourcePath);var list=new List<A.StaffMember>();var key=A.PersonProfiles.Key(name);
+        using var zip=LocalArchive.Open(snapshot.SourcePath);var list=new List<A.StaffMember>();var key=A.PersonProfiles.Key(name);
         Records(zip,"staff.jsonl",row=>{
             if(A.PersonProfiles.Key(row.GetProperty("name").GetString()??"")==key)list.Add(row.Deserialize<A.StaffMember>(IosJson)!);
         });
@@ -99,7 +99,7 @@ public sealed partial class Store
     A.BackupSnapshot ReadSnapshot(string[] periods,string? person,string? path=null,CancellationToken token=default,bool payrollOnly=false)
     {
         token.ThrowIfCancellationRequested();
-        var file=path??Archive;using var zip=ZipFile.OpenRead(file);
+        var file=path??DataPath;using var zip=LocalArchive.Open(file);
         var manifest=ReadJson<JsonObject>(zip,"manifest.json")!;
         var emps=new List<A.Employee>();var deductions=new List<A.Deduction>();var accounts=new List<A.ExecutionAccount>();var months=new List<A.PayrollMonth>();
         bool Selected(JsonElement row)=>person!=null?A.PersonProfiles.Key(row.GetProperty("name").GetString()??"")==person:periods.Contains(row.GetProperty("month").GetString(),StringComparer.Ordinal);
@@ -111,7 +111,7 @@ public sealed partial class Store
         Records(zip,"accounts.jsonl",r=>accounts.Add(r.Deserialize<A.ExecutionAccount>(IosJson)!),token);
         Records(zip,"months.jsonl",r=>months.Add(r.Deserialize<A.PayrollMonth>(IosJson)!),token);
         return new(file,File.ReadAllText(Path.Combine(Path.GetDirectoryName(file)!,"archive.sha256")),manifest["version"]!.GetValue<int>(),months,emps,deductions,
-            manifest["staff"]!.GetValue<int>(),accounts,ReadJson<List<A.ArchiveBook>>(zip,"books/index.json")??[],ReadLedgerSettings(zip,(int)manifest["version"]!,token));
+            manifest["staff"]!.GetValue<int>(),accounts,ReadJson<List<A.ArchiveBook>>(zip,"books/index.json")??[],ReadLedgerSettings(zip,(int)manifest["version"]!,token)){StaffSection=zip.StaffSource};
     }
     public A.PayrollImportPreview PreviewExcel(string file,string month,ImportData parts=ImportData.Salaries|ImportData.Deductions)
     {
@@ -216,12 +216,12 @@ public sealed partial class Store
         });
     }
 
-    static void PatchSupportingEntries(string path,Action<ZipArchive,JsonObject,Dictionary<string,byte[]>> prepare)
+    static void PatchSupportingEntries(string path,Action<LocalArchive,JsonObject,Dictionary<string,byte[]>> prepare)
     {
         const string manifestName="manifest.json";
         var updates=new Dictionary<string,byte[]>(StringComparer.Ordinal);
         var removed=new List<string>();
-        using(var source=ZipFile.OpenRead(path)){
+        using(var source=LocalArchive.Open(path)){
             var manifest=ReadJson<JsonObject>(source,manifestName)??throw new InvalidDataException("بيانات النسخة مفقودة.");
             bool segmented=(int?)manifest["version"]==BackupSettings.Version;
             prepare(source,manifest,updates);
@@ -252,6 +252,7 @@ public sealed partial class Store
 
             updates.Add(manifestName,manifestBytes);
         }
+        if(LocalArchive.IsLocal(path)){LocalArchive.Patch(path,updates,removed);return;}
         using var updated=ZipFile.Open(path,ZipArchiveMode.Update);
         foreach(var name in removed)updated.GetEntry(name)?.Delete();
         foreach(var (name,bytes) in updates){
@@ -265,7 +266,7 @@ public sealed partial class Store
     internal static void SaveSupportingHashes(string archive,SortedDictionary<string,byte[]> hashes)
         =>File.WriteAllBytes(Path.Combine(Path.GetDirectoryName(archive)!,SupportingHashFile),JsonSerializer.SerializeToUtf8Bytes(hashes));
 
-    static SortedDictionary<string,byte[]> SupportingHashes(string path,ZipArchive archive,JsonObject manifest)
+    static SortedDictionary<string,byte[]> SupportingHashes(string path,LocalArchive archive,JsonObject manifest)
     {
         var cache=Path.Combine(Path.GetDirectoryName(path)!,SupportingHashFile);
         string expected=Convert.ToBase64String(Convert.FromBase64String((string)manifest["supportingDigest"]!));
@@ -346,13 +347,15 @@ public sealed partial class Store
         string output=Path.Combine(Root,"edit-"+Guid.NewGuid().ToString("N")+".zip");
         try {
             BackupReader.RetainedIndex? retainedIndex=null;
-            using(var input=expected==null?null:File.OpenRead(Path.Combine(expected,BackupName)))
-            using(var source=input==null?null:new ZipArchive(input,ZipArchiveMode.Read,true))
+            LocalArchive.Delta? delta=null;
+            using(var source=expected==null?null:LocalArchive.Open(RevisionPath(expected)))
             using(var target=ZipFile.Open(output,ZipArchiveMode.Create)){
                 // نتحقق من المصدر قبل إعادة حساب البصمات حتى عند استيراد رواتب جديدة.
-                if(input!=null)VerifyArchive(input,expected!);
+                if(source is {Split:false}){using var input=File.OpenRead(RevisionPath(expected!));VerifyArchive(input,expected!);}
                 var manifest=ReadJson<JsonObject>(source,"manifest.json")??new JsonObject{["version"]=12,["contentVersion"]=5,["staff"]=0,["accounts"]=0,["books"]=0};
                 int version=(int)manifest["version"]!;
+                var priorHashes=source is {Split:true} && version>=12?SupportingHashes(RevisionPath(expected!),source,manifest):null;
+                if(priorHashes!=null)delta=new(output,new(StringComparer.Ordinal));
                 var settings=ReadLedgerSettings(source,version);
                 foreach(var key in DeviceKeys)settings.Remove(key);
                 if(changes!=null)foreach(var (key,bytes) in changes){if(bytes.Length==0)settings.Remove(key);else settings[key]=bytes;}
@@ -394,6 +397,16 @@ public sealed partial class Store
                     using var hash=SHA256.Create();using var stream=new CryptoStream(dest,hash,CryptoStreamMode.Write,true);
                     write(stream);stream.FlushFinalBlock();digests.Add(name,hash.Hash!);
                 }
+                void CopyOriginal(ZipArchiveEntry entry,bool supporting=true){
+                    var name=entry.FullName;
+                    if(delta==null){
+                        Entry(name,d=>{using var stream=entry.Open();stream.CopyTo(d);},supporting);
+                        return;
+                    }
+                    var digest=supporting?priorHashes![name]:Array.Empty<byte>();
+                    delta.Kept.Add(name,digest);
+                    if(supporting)digests.Add(name,digest);
+                }
                 void Json(string name,object value,bool supporting=true)=>Entry(name,s=>JsonSerializer.Serialize(s,value,IosJson),supporting);
                 long Line(Stream stream,JsonElement row){using var writer=new Utf8JsonWriter(stream);row.WriteTo(writer);writer.Flush();stream.WriteByte(10);return writer.BytesCommitted+1;}
                 var replaced=new HashSet<string>{BackupSettings.Index,BackupReader.TrustFile,"settings.json","employees.jsonl","payroll-headers.json","months.jsonl","deductions.jsonl","manifest.json"};
@@ -401,7 +414,7 @@ public sealed partial class Store
                 if(book!=null)replaced.Add("books/index.json");
                 foreach(var entry in source?.Entries.AsEnumerable()??Enumerable.Empty<ZipArchiveEntry>()){
                     if(entry.FullName.StartsWith(BackupSettings.Prefix,StringComparison.Ordinal)||replaced.Contains(entry.FullName)||refunds!=null&&entry.FullName=="refunds.jsonl"||accounts!=null&&entry.FullName=="accounts.jsonl")continue;
-                    Entry(entry.FullName,d=>{using var s=entry.Open();s.CopyTo(d);});
+                    CopyOriginal(entry);
                 }
                 if(accounts!=null){Entry("accounts.jsonl",s=>{foreach(var account in accounts)Line(s,JsonSerializer.SerializeToElement(account,IosJson));});manifest["accounts"]=accounts.Count;}
                 if(staff!=null){
@@ -418,8 +431,8 @@ public sealed partial class Store
                 foreach(var name in new[]{"accounts.jsonl","staff.jsonl","books/index.json"})if(!digests.ContainsKey(name))Entry(name,s=>{if(name.EndsWith(".json"))s.Write("[]"u8);});
                 using var payHash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                 if(copyPayroll){
-                    Entry("employees.jsonl",s=>{using var original=source!.GetEntry("employees.jsonl")!.Open();original.CopyTo(s);},false);
-                    Entry("payroll-headers.json",s=>{using var original=source!.GetEntry("payroll-headers.json")!.Open();original.CopyTo(s);});
+                    CopyOriginal(source!.GetEntry("employees.jsonl")!,false);
+                    CopyOriginal(source!.GetEntry("payroll-headers.json")!);
                 }else{
                     var schemas=ReadJson<List<byte[]>>(source,"payroll-headers.json")??[];
                     Entry("employees.jsonl",s=>{
@@ -445,7 +458,7 @@ public sealed partial class Store
                     manifest["employees"]=payCounts.Values.Sum();manifest["payrollDigest"]=Convert.ToBase64String(payHash.GetHashAndReset());
                 }
                 if(copyDeductions){
-                    Entry("deductions.jsonl",s=>{using var original=source!.GetEntry("deductions.jsonl")!.Open();original.CopyTo(s);});
+                    CopyOriginal(source!.GetEntry("deductions.jsonl")!);
                 }else Entry("deductions.jsonl",s=>{
                     void Emit(JsonElement row){string m=row.GetProperty("month").GetString()!;cutCounts[m]=cutCounts.GetValueOrDefault(m)+1;
                         if(rename is {} edit&&row.GetProperty("title").GetString()==edit.From){var node=row.Deserialize<JsonObject>()!;node["title"]=edit.To;row=JsonSerializer.SerializeToElement(node);}
@@ -507,7 +520,7 @@ public sealed partial class Store
                 manifest["supportingDigest"]=SupportingDigest(digests);
                 Json("manifest.json",manifest,false);
             }
-            return Install(output,null,default,true,expected,retainedIndex:retainedIndex);
+            return Install(delta==null?output:RevisionPath(expected!),null,default,true,expected,retainedIndex:retainedIndex,delta:delta);
         }finally{if(File.Exists(output))File.Delete(output);}
     }
 }

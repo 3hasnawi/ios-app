@@ -15,7 +15,7 @@ static class AccountingTests
         }
     static void CheckExport(string dir,string source,Action<bool,string> check){
         const string month="تشرين الثاني 2026",marker="current|group|otherBanks";
-        var store=new Store(Path.Combine(dir,"export-record"));
+        var store=new Store(Path.Combine(dir,"export-record"),localSections:true);
         store.Import(source);
         var snapshot=store.Snapshot(month);
         var plan=Store.ActiveBatch(snapshot,month)!.Plan(false);
@@ -67,7 +67,7 @@ static class AccountingTests
         string[] vals=Enumerable.Repeat("0",headers.Length).ToArray();
         var raw=JsonSerializer.SerializeToUtf8Bytes(new{headers,values=vals});
         const int count=20_000;var clock=Stopwatch.StartNew();
-        var store=new Store(Path.Combine(dir,"volume"));
+        var store=new Store(Path.Combine(dir,"volume"),localSections:true);
         foreach(var month in new[]{"أيلول 2026","تشرين الأول 2026"}){
             var rows=Enumerable.Range(1,count).Select(i=>new A.Employee(month,"اسم اختباري "+i,"موظف","قسم تجريبي",i,null,null,raw)).ToList();
             var cuts=Enumerable.Range(1,count).Select(i=>new A.Deduction(month,"اسم اختباري "+i,"جهة تجريبية",i,"إضبارة طويلة رقم "+i,"موظف")).ToList();
@@ -158,7 +158,7 @@ static class AccountingTests
         Console.WriteLine("PASS period, repeated movements, stale save rejection, metadata and restore");
     }
     static void TrustCashCycle(string dir,Action<bool,string> check) {
-        var store=new Store(Path.Combine(dir,"trust-cash-cycle"));
+        var store=new Store(Path.Combine(dir,"trust-cash-cycle"),localSections:true);
         const string october="تشرين الأول 2026", november="تشرين الثاني 2026";
         var prior=new A.SalaryTrustEntry(Guid.NewGuid().ToString(),"اسم تجريبي","رتبة","قسم",2026,10,2000,"","","غير مصروف",false,false,[]);
         store.ImportTrust(new(2,[prior],true),null);
@@ -176,7 +176,7 @@ static class AccountingTests
         store.ApplyExcel(Payroll(november),store.Active);
         check(store.AddSavedTrustCash(store.Snapshot(),november)==0,"manual recovery and payroll reimport are idempotent");
         store.ImportTrust(new(2,[prior],true),store.Active);
-        var reopened=new Store(Path.Combine(dir,"trust-cash-portable"));reopened.Import(store.Archive);
+        var reopened=new Store(Path.Combine(dir,"trust-cash-portable"),localSections:true);reopened.Import(store.Archive);
         var recovered=A.SalaryTrust.ReadFromBackup(reopened.Snapshot()).Entries.Single(e=>e.Month==11);
         check(recovered.Id==cash.Id && recovered.Payments.Single()==payment && A.SalaryTrust.Remaining(recovered)==700,"partial payment survives Excel and backup round trip");
         var unpaid=recovered with{Id=Guid.NewGuid().ToString(),Name="اسم ثانٍ غير مصروف",Payments=[],Amount=2000};
@@ -206,7 +206,7 @@ static class AccountingTests
         check(kept.Id==prior.Id && kept.Name==cash.Name && kept.Amount==prior.Amount,"deleting a paid monthly entry preserves the same employee's other month in backup");
         try{reopened.DeleteTrustEntry(beforeDelete,prior.Id);throw new Exception("stale deletion accepted");}
         catch(IOException){check(A.SalaryTrust.ReadFromBackup(reopened.Snapshot()).Entries.Single().Id==prior.Id,"stale deletion leaves current ledger intact");}
-        var solo=new Store(Path.Combine(dir,"trust-only-delete"));
+        var solo=new Store(Path.Combine(dir,"trust-only-delete"),localSections:true);
         solo.ImportTrust(new(2,[prior],true),null);
         var pending=prior with{Id=Guid.NewGuid().ToString(),Month=9,Amount=450,ImportedStatus="تدقيق",ReviewPending=true};
         var paid=prior with{LegacyPaid=true,ImportedStatus="مصروف"};
@@ -249,7 +249,7 @@ static class AccountingTests
     static void CaseReferenceCycle(string dir,Action<bool,string> check)
     {
         const string sep="أيلول 2026", oct="تشرين الأول 2026", name="منتسب تجريبي", agency="جهة تجريبية";
-        var store=new Store(Path.Combine(dir,"case-reference"));
+        var store=new Store(Path.Combine(dir,"case-reference"),localSections:true);
         A.Deduction Cut(string month,string person,string entity,string note,decimal? amount=125)
             =>new(month,person,entity,amount,note,"رتبة");
         store.ApplyExcel(new(sep,[],[
@@ -386,7 +386,7 @@ static class AccountingTests
         string[] periods=["أيلول 2026","تشرين الأول 2026","تشرين الثاني 2026"];
 
         {
-            var directory=new Store(Path.Combine(dir,"account-directory"));
+            var directory=new Store(Path.Combine(dir,"account-directory"),localSections:true);
             var account=AccountDirectory.Account("جهة تجريبية","الرافدين / فرع الأنبار",Iban("RAFB",31),"","000000000000031");
             directory.SaveDirectoryAccount(null,null,account);
             var original=directory.Snapshot();
@@ -416,7 +416,7 @@ static class AccountingTests
             }
             var savedRevision=directory.LinkIndividual(original,"housing",entry,[entry,otherBranch]);
             var linked=directory.Snapshot();
-            var linkedSnapshot=new Store(Path.Combine(dir,"account-directory")).Snapshot();
+            var linkedSnapshot=new Store(Path.Combine(dir,"account-directory"),localSections:true).Snapshot();
             check(Path.GetDirectoryName(linkedSnapshot.SourcePath)==savedRevision &&
                 A.IndividualLetterLinks.Resolve(linkedSnapshot,"housing",[otherBranch,entry])?.Id==entry.Id,
                 "manual choice rereads the selected housing entry from its committed revision");
@@ -504,7 +504,7 @@ static class AccountingTests
         check(Arabic.Period("رواتب ايلول",2026)==202609 && Arabic.Period("رواتب (أيلول_٢٠٢٥)",2026)==202509 &&
             Arabic.Period("رواتب تشرين الثاني",2027)==202711 && Arabic.Period("رواتب نسخة 2",2026)==0 &&
             Arabic.Period("أيلول تشرين الأول",2026)==0,"recognize the filename month and use the current year only when missing");
-        var selective=new Store(Path.Combine(dir,"selective"));
+        var selective=new Store(Path.Combine(dir,"selective"),localSections:true);
         const string selectedPeriod="أيلول 2026";
         selective.ApplyExcel(new(selectedPeriod,[new(selectedPeriod,"راتب سابق","","",19,null,null,null)],
             [new(selectedPeriod,"استقطاع سابق","جهة سابقة",7,"","")],[]),selective.Active);
@@ -555,7 +555,7 @@ static class AccountingTests
             tab.Delete();staffBook.SaveAs(path);
             check(Inspect(path).Kind==ImportData.Trust,"recognize trusts before requesting a payroll month");
         }
-        var s=new Store(Path.Combine(dir,"work"));foreach(var m in periods){var preview=s.PreviewExcel(xlsx,m);check(preview.Employees.Count==3&&preview.Deductions.Count==4,"mixed Excel with zero-value rows skipped "+m);s.ApplyExcel(preview,s.Active);}
+        var s=new Store(Path.Combine(dir,"work"),localSections:true);foreach(var m in periods){var preview=s.PreviewExcel(xlsx,m);check(preview.Employees.Count==3&&preview.Deductions.Count==4,"mixed Excel with zero-value rows skipped "+m);s.ApplyExcel(preview,s.Active);}
         string month=periods[^1];var snapshot=s.Snapshot(periods);
         check(snapshot.Employees.Count==9&&snapshot.Deductions.Count==12,"third payroll preserves all salaries and deductions");
         var employee=snapshot.Employees[0];var items=JsonSerializer.Deserialize<Dictionary<string,decimal>>(employee.Items!)!;

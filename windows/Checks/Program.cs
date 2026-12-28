@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using AnbarPayroll;
 using ClosedXML.Excel;
 
+if(args is ["--local-sections",var localFixtures]){SectionStorageChecks.Run(localFixtures,Check);return;}
 if(args is ["--portable-stress"]){AccountingTests.PortableStress();return;}
 if(args is ["--bank-save",var syntheticArchive]){
     var folder=Directory.CreateTempSubdirectory("bank-save-");
@@ -87,6 +88,7 @@ FoodContractChecks.Run();
 if(args is ["--food-contract"])return;
 var path=args.Single();PreferenceExchange.CheckLegacy(Path.Combine(path,"legacy-preferences.zip"));LeavePaymentChecks.Run(path,Check);MobileTaxChecks.Run(path);ArchiveBookChecks.Run(path,Check);GroupAgencyReportChecks.Run(path);var store=new Store(Path.Combine(path,"store"));
 void Check(bool condition,string name){if(!condition)throw new Exception(name);Console.WriteLine("PASS "+name);}
+SectionStorageChecks.Run(path,Check);
 BackupSafetyChecks.Run(path,Check);
 TransferSafetyChecks.Run(path,Check);
 var trustStore=new Store(Path.Combine(path,"trust-storage"));

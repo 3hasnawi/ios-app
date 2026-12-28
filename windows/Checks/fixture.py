@@ -209,6 +209,12 @@ split = dict(approved, **{"settings.json": entries["settings.json"],
                           "ledger-parts.json": pack([dict(kind="setting", key=key, size=len(part))]),
                           "ledger-part-0-0.bin": part})
 write_variant("split-approval", split, dict(approved_manifest, version=17))
+trust_v17 = dict(approved_manifest, version=17, salaryTrustEntries=1, contentVersion=11)
+write_variant("split-approval-trust", dict(split, **{"salary-trust.plist": trust_plist}), dict(trust_v17))
+parts = json.loads(split["ledger-parts.json"])
+parts.append(dict(kind="setting", key="salaryTrustLedgerV1", size=len(trust_plist)))
+write_variant("segmented-trust", dict(split, **{"salary-trust.plist": b"", "ledger-parts.json": pack(parts),
+                                             "ledger-part-1-0.bin": trust_plist}), dict(trust_v17))
 legacy_bank = {names[-1]: dict(accumulatedLeave=12.5, employeeRewards=0, singleList=0)}
 settings = dict(json.loads(entries["settings.json"]), bankStatementManualAmounts=plist(pack(legacy_bank)))
 write_variant("fractional-bank", dict(entries, **{"settings.json": pack(settings)}), dict(manifest))

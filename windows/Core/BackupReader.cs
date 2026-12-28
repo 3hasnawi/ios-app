@@ -13,7 +13,7 @@ internal static class BackupReader
     private static InvalidDataException Invalid()=>new("تعذّر التحقق من محتوى نسخة الآيفون.");
     internal const int ApprovalVersion = 16;
     internal const string TrustFile = "salary-trust.plist";
-    internal static byte[]? ReadTrust(ZipArchive archive,int version,byte[]? embedded)
+    internal static byte[]? ReadTrust(LocalArchive archive,int version,byte[]? embedded)
     {
         var entry=archive.GetEntry(TrustFile);
         if(version>=ApprovalVersion && entry==null && embedded==null)return null;
@@ -81,9 +81,9 @@ internal static class BackupReader
 
     internal sealed record RetainedIndex(bool Deductions,bool Staff,bool Trust,bool Leave);
 
-    internal static void Index(string path,SqliteConnection db,IProgress<string>? progress,CancellationToken token,bool localLedger=false,RetainedIndex? retained=null)
+    internal static void Index(string path,SqliteConnection db,IProgress<string>? progress,CancellationToken token,bool localLedger=false,RetainedIndex? retained=null,IReadOnlyDictionary<string,byte[]>? unchanged=null,bool cacheHashes=true)
     {
-        using var zip=ZipFile.OpenRead(path);
+        using var zip=LocalArchive.Open(path);
         var entries=zip.Entries.ToDictionary(e=>e.FullName,StringComparer.Ordinal);
         ZipArchiveEntry Entry(string name)=>entries.GetValueOrDefault(name)??throw Invalid();
         long manifestLimit=1_000_000;
@@ -113,12 +113,13 @@ internal static class BackupReader
             }
             var hashes=new SortedDictionary<string,byte[]>(StringComparer.Ordinal);
             foreach(var e in entries.Values.Where(e=>e.FullName is not ("manifest.json" or "employees.jsonl"))){
+                if(unchanged!=null && unchanged.TryGetValue(e.FullName,out var prior)){hashes.Add(e.FullName,prior);continue;}
                 using var digest=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);using var stream=e.Open();byte[] buf=new byte[262144];int n;
                 while((n=stream.Read(buf))>0){token.ThrowIfCancellationRequested();digest.AppendData(buf,0,n);}
                 hashes.Add(e.FullName,digest.GetHashAndReset());
             }
             if(!Convert.FromBase64String(Store.SupportingDigest(hashes)).SequenceEqual(Data(m,"supportingDigest")??[]))throw Invalid();
-            Store.SaveSupportingHashes(path,hashes);
+            if(cacheHashes)Store.SaveSupportingHashes(path,hashes);
         }
         progress?.Report("التحقق من الرواتب وفهرسة الاستقطاعات…");
         if(retained==null)Store.Exec(db,"PRAGMA journal_mode=DELETE; CREATE TABLE months(name TEXT PRIMARY KEY,key INTEGER,expected INTEGER,actual INTEGER DEFAULT 0); CREATE TABLE people(kind TEXT,person TEXT,month TEXT,info TEXT,search TEXT); CREATE TABLE payidentity(period INTEGER,personkey TEXT,rank TEXT); CREATE TABLE deductions(id INTEGER PRIMARY KEY,month TEXT,period INTEGER,person TEXT,rank TEXT,agency TEXT,reference TEXT,casekey TEXT,amount TEXT,status TEXT,search TEXT); CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT)");

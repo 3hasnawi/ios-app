@@ -132,7 +132,7 @@ public sealed partial class Store
     }
     static bool CheckRestoredTransfers(string before,string after,bool startupRecovery=false){
         static byte[]? Ledger(string path){
-            using var zip=ZipFile.OpenRead(path);
+            using var zip=LocalArchive.Open(path);
             var settings=ReadSettings(zip);
             return settings?.GetValueOrDefault(ContractKey) is {} raw?((NSData)SalaryDesktop.Core.AccountingPlist.Parse(raw)).Bytes:null;
         }

@@ -5,7 +5,7 @@ using System.Text.Json;
 
 namespace AnbarPayroll;
 
-public sealed partial class Store(string root)
+public sealed partial class Store(string root,bool localSections=false)
 {
     public string Root {get;}=Path.GetFullPath(root);
     private string Pointer=>Path.Combine(Root,"current");
@@ -33,10 +33,23 @@ public sealed partial class Store(string root)
             throw new InvalidDataException("تغيّر ملف النسخة بعد التحقق منه. أُوقفت العملية لحماية البيانات.");
         return digest;
     }
-    public string Archive=>Path.Combine(Active??throw new InvalidOperationException("اختر نسخة أولاً."),BackupName);
+    internal static string RevisionPath(string dir){
+        var local=Path.Combine(dir,LocalArchive.Catalog);
+        return File.Exists(local)?local:Path.Combine(dir,BackupName);
+    }
+    string DataPath=>RevisionPath(Active??throw new InvalidOperationException("اختر نسخة أولاً."));
+    public string Archive=>PortablePath(Active??throw new InvalidOperationException("اختر نسخة أولاً."));
+    internal static void LinkOrCopy(string source,string destination,string? digest=null){
+        bool linked=OperatingSystem.IsWindows()?CreateHardLinkW(destination,source,IntPtr.Zero):LinkFile(source,destination)==0;
+        if(linked)return;
+        File.Copy(source,destination);
+        if(digest!=null && LocalArchive.Hash(destination)!=digest)
+            throw new InvalidDataException("فشل التحقق من القسم المنسوخ.");
+    }
     public void Import(string source,IProgress<string>? progress=null,CancellationToken token=default) => Install(source,progress,token, false,null,imported:true);
     public void RestoreAtStartup(string source)=>Install(source,null,default,false,null,imported:true,startupRecovery:true);
-    private string Install(string source,IProgress<string>? progress,CancellationToken token,bool checkRevision,string? expected,bool restoring=false,WorkspaceValidation? verified=null,bool imported=false,Action<string>? changeSupportingFiles=null,BackupReader.RetainedIndex? retainedIndex=null,bool startupRecovery=false)
+    private string Install(string source,IProgress<string>? progress,CancellationToken token,bool checkRevision,string? expected,bool restoring=false,WorkspaceValidation? verified=null,bool imported=false,Action<string>? changeSupportingFiles=null,BackupReader.RetainedIndex? retainedIndex=null,bool startupRecovery=false,
+        (string Person,SalaryDesktop.Core.SalaryTrustLedger Ledger)? trustChange=null,LocalArchive.Delta? delta=null)
     {
         Directory.CreateDirectory(Root);
         using var lease=new FileStream(Path.Combine(Root,"import.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
@@ -44,42 +57,62 @@ public sealed partial class Store(string root)
         bool unresolved=false;
         try{previous=Active;}
         catch(InvalidDataException) when(startupRecovery){previous=null;unresolved=true;}
-        if(startupRecovery && previous!=null && !File.Exists(Path.Combine(previous,BackupName)))unresolved=true;
-        if(checkRevision && previous!=expected)throw new InvalidOperationException("تغيرت النسخة. أعد فتح البيانات قبل الحفظ.");
+        if(startupRecovery && previous!=null && !File.Exists(RevisionPath(previous)))unresolved=true;
+        if(checkRevision && previous!=expected)throw new IOException("تغيرت النسخة. أعد فتح البيانات قبل الحفظ.");
         var id=Guid.NewGuid().ToString("N");
         string stage=Path.Combine(Root,id),next=Path.Combine(Root,"current."+id);
         Directory.CreateDirectory(stage);
         bool committed=false;
         try {
             var zip=Path.Combine(stage,BackupName);
-            using var fileHash=System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
-            progress?.Report("نسخ الأرشيف المحلي…");
-            using(var input=File.OpenRead(source))
-            using(var output=new FileStream(zip,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
-                byte[] buffer=new byte[262144];int n;
-                while((n=input.Read(buffer))>0){token.ThrowIfCancellationRequested();output.Write(buffer,0,n);fileHash.AppendData(buffer,0,n);}
-                output.Flush(true);
+            bool fromLocal=checkRevision && !restoring && expected!=null && source==RevisionPath(expected) && LocalArchive.IsLocal(source);
+            string digest;
+            if(fromLocal){
+                using var current=LocalArchive.Open(source,verify:changeSupportingFiles==null && delta==null,token:token);
+                current.CloneTo(stage);
+                zip=RevisionPath(stage);
+                digest=LocalArchive.Hash(zip,token);
+            }else{
+                using var fileHash=System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+                progress?.Report("نسخ الأرشيف المحلي…");
+                using(var input=File.OpenRead(source))
+                using(var output=new FileStream(zip,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+                    byte[] buffer=new byte[262144];int n;
+                    while((n=input.Read(buffer))>0){token.ThrowIfCancellationRequested();output.Write(buffer,0,n);fileHash.AppendData(buffer,0,n);}
+                    output.Flush(true);
+                }
+                digest=Convert.ToHexString(fileHash.GetHashAndReset());
             }
-            var digest=Convert.ToHexString(fileHash.GetHashAndReset());
-            if(changeSupportingFiles==null && checkRevision && !restoring && expected!=null && source==Path.Combine(expected,BackupName)
+            if(changeSupportingFiles==null && checkRevision && !restoring && expected!=null && source==RevisionPath(expected)
                 && File.Exists(Path.Combine(expected,"archive.sha256")) && digest!=File.ReadAllText(Path.Combine(expected,"archive.sha256")))
                 throw new InvalidDataException("تغيّر ملف النسخة أثناء التجهيز.");
+            if(delta!=null){
+                if(!fromLocal)throw new InvalidDataException("تغيّر موقع أقسام النسخة المحلية.");
+                delta.Apply(zip);
+                digest=LocalArchive.Hash(zip,token);
+            }
             if(changeSupportingFiles!=null){
                 if(expected==null || digest!=File.ReadAllText(Path.Combine(expected,"archive.sha256")))
                     throw new InvalidDataException("تغيّرت بيانات النسخة أثناء الحفظ.");
                 var cache=Path.Combine(expected,SupportingHashFile);
                 if(File.Exists(cache))File.Copy(cache,Path.Combine(stage,SupportingHashFile));
                 changeSupportingFiles(zip);
-                using(var staged=ZipFile.OpenRead(zip))
+                using(var staged=LocalArchive.Open(zip))
                     BackupSettings.VerifyPartLayout(staged,ReadJson<JsonElement>(staged,"manifest.json"));
-                using var updated=File.OpenRead(zip);
-                digest=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(updated));
-                // يبقى فهرس الرواتب والاستقطاعات صالحاً عند تعديل الكتب أو حسابات الدليل.
-                ReuseLookup(expected,stage);
+                using(var updated=trustChange==null || fromLocal ? File.OpenRead(zip)
+                    : new FileStream(zip,FileMode.Open,FileAccess.ReadWrite,FileShare.Read,1024*1024,FileOptions.SequentialScan)){
+                    if(trustChange!=null && !fromLocal)updated.Flush(true);
+                    digest=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(updated));
+                }
+                // الأمانات تغيّر ملف المنتسب، بخلاف الكتب وحسابات الدليل.
+                if(trustChange is {} change)StageTrustLookup(expected,stage,change.Person,change.Ledger);
+                else ReuseLookup(expected,stage);
             }else if(verified!=null){
                 if(digest!=File.ReadAllText(Path.Combine(verified.Revision,"archive.sha256")))
                     throw new InvalidDataException("تغيّر ملف المزامنة بعد التحقق منه.");
                 File.Copy(Path.Combine(verified.Revision,"lookup.db"),Path.Combine(stage,"lookup.db"));
+                var verifiedHashes=Path.Combine(verified.Revision,SupportingHashFile);
+                if(File.Exists(verifiedHashes))File.Copy(verifiedHashes,Path.Combine(stage,SupportingHashFile));
             }else{
                 using var db=Connect(stage,false);
                 if(retainedIndex!=null){
@@ -89,11 +122,17 @@ public sealed partial class Store(string root)
                     if(Convert.ToInt32(schema.ExecuteScalar())==PersonIndexWriter.Version)previousIndex.BackupDatabase(db);
                     else retainedIndex=null;
                 }
-                BackupReader.Index(zip,db,progress,token,localLedger:!imported && !restoring,retained:retainedIndex);
+                BackupReader.Index(zip,db,progress,token,localLedger:!imported && !restoring,retained:retainedIndex,unchanged:delta?.Kept);
             }
-            File.WriteAllText(Path.Combine(stage,"archive.sha256"),digest);
+            if(!fromLocal && (localSections || previous!=null && LocalArchive.IsLocal(RevisionPath(previous)))){
+                progress?.Report("فصل أقسام البيانات والتحقق من محتوياتها…");
+                LocalArchive.Separate(zip,token);
+                zip=RevisionPath(stage);
+                digest=LocalArchive.Hash(zip,token);
+            }
+            LocalArchive.Durable(Path.Combine(stage,"archive.sha256"),System.Text.Encoding.ASCII.GetBytes(digest));
             if((restoring || !checkRevision) && !unresolved && previous is {} before)
-                unresolved=!CheckRestoredTransfers(Path.Combine(before,BackupName),zip,startupRecovery);
+                unresolved=!CheckRestoredTransfers(RevisionPath(before),zip,startupRecovery);
             token.ThrowIfCancellationRequested();
             if(!unresolved)MigrateDevicePreferences(previous);
             var receipt=Path.Combine(stage,BackupDetails.ImportReceipt);
@@ -101,7 +140,7 @@ public sealed partial class Store(string root)
                 File.WriteAllText(receipt,JsonSerializer.Serialize(DateTimeOffset.UtcNow));
             else if(previous is {} prior && File.Exists(Path.Combine(prior,BackupDetails.ImportReceipt)))
                 File.Copy(Path.Combine(prior,BackupDetails.ImportReceipt),receipt);
-            File.WriteAllText(next,id);
+            LocalArchive.Durable(next,System.Text.Encoding.ASCII.GetBytes(id));
             if(unresolved){
                 // لا تُحذف الملفات التي تعذّر تحديدها أو قراءتها حتى بعد عمليات الحفظ التالية.
                 foreach(var dir in Directory.EnumerateDirectories(Root))
@@ -110,7 +149,7 @@ public sealed partial class Store(string root)
             }
             File.Move(next,Pointer,true);
             committed=true;
-            if(imported || restoring)lastValidatedUpload=digest;
+            if(imported || restoring)lastValidatedUpload=LocalArchive.IsLocal(zip)?null:digest;
         } finally {
             if(!committed)Directory.Delete(stage,true);
             if(File.Exists(next))File.Delete(next);
@@ -134,8 +173,7 @@ public sealed partial class Store(string root)
             using var version=read.CreateCommand();version.CommandText="PRAGMA user_version";
             // الفهرس المكتمل يُقرأ فقط. تحتفظ كل مراجعة باسم مستقل للملف نفسه.
             if(Convert.ToInt32(version.ExecuteScalar())==PersonIndexWriter.Version){
-                bool linked=OperatingSystem.IsWindows()?CreateHardLinkW(destination,source,IntPtr.Zero):LinkFile(source,destination)==0;
-                if(!linked)File.Copy(source,destination);
+                LinkOrCopy(source,destination);
                 return;
             }
             using var copy=Connect(stage,false);
@@ -276,14 +314,17 @@ public sealed partial class Store(string root)
     public void UpgradeIndex()
     {
         if(Active is not {} revision)return;
-        var path=Path.Combine(revision,BackupName);
+        var path=RevisionPath(revision);
+        if(LocalArchive.IsLocal(path)){
+            using var verified=LocalArchive.Open(path,verify:true);
+        }
         if(File.Exists(Path.Combine(revision,"archive.sha256"))){
             using(var input=File.OpenRead(path))VerifyArchive(input,revision);
             try{
                 using var db=Connect(revision);
                 using var cmd=db.CreateCommand();
                 cmd.CommandText="PRAGMA user_version";
-                if(Convert.ToInt32(cmd.ExecuteScalar())>=2)return;
+                if(Convert.ToInt32(cmd.ExecuteScalar())>=2 && (!localSections || LocalArchive.IsLocal(path)))return;
             }catch(SqliteException ex) when(ex.SqliteErrorCode is 11 or 26 || !File.Exists(Path.Combine(revision,"lookup.db"))){
                 // يمكن إعادة إنشاء الفهرس من الأرشيف الذي تحقّقنا منه.
             }
@@ -375,7 +416,7 @@ public sealed partial class Store(string root)
     public List<ArchivedBook> Books()
     {
         if(Active==null)return [];
-        using var zip=ZipFile.OpenRead(Archive);
+        using var zip=LocalArchive.Open(DataPath);
         var index=zip.GetEntry("books/index.json");
         if(index==null)return [];
         using var stream=index.Open();using var data=JsonDocument.Parse(stream);
@@ -385,7 +426,7 @@ public sealed partial class Store(string root)
             e.TryGetProperty("number",out var number)?number.GetString():null))
             .OrderByDescending(b=>Arabic.Period(b.Month)).ThenBy(b=>b.Title).ToList();
     }
-    static ZipArchiveEntry BookEntry(ZipArchive zip,ArchivedBook book)
+    static ZipArchiveEntry BookEntry(LocalArchive zip,ArchivedBook book)
     {
         var entry=zip.GetEntry("books/"+book.Id.ToString().ToUpperInvariant()+".pdf")??throw new InvalidDataException("ملف الكتاب غير موجود.");
         if(entry.Length is <=0 or >60_000_000)throw new InvalidDataException("حجم ملف الكتاب غير صالح.");
@@ -393,7 +434,7 @@ public sealed partial class Store(string root)
     }
     public byte[] ReadBook(ArchivedBook book)
     {
-        using var zip=ZipFile.OpenRead(Archive);
+        using var zip=LocalArchive.Open(DataPath);
         var entry=BookEntry(zip,book);
         using var input=entry.Open();
         var bytes=new byte[checked((int)entry.Length)];
@@ -402,7 +443,7 @@ public sealed partial class Store(string root)
     }
     public void SaveBook(ArchivedBook book,string output)
     {
-        using var zip=ZipFile.OpenRead(Archive);
+        using var zip=LocalArchive.Open(DataPath);
         var entry=BookEntry(zip,book);
         var temp=output+"."+Guid.NewGuid().ToString("N")+".tmp";
         try{using(var file=File.Create(temp)){using var input=entry.Open();input.CopyTo(file);if(file.Length!=entry.Length)throw new InvalidDataException();file.Flush(true);}File.Move(temp,output,true);}
@@ -412,13 +453,13 @@ public sealed partial class Store(string root)
         if(Active==null)return "";
         // These fields can change independently of the shared read-only lookup.
         if(key=="bank"){
-            using var archive=ZipFile.OpenRead(Archive);
+            using var archive=LocalArchive.Open(DataPath);
             var settings=BackupSettings.ReadBankSettings(archive,ReadJson<JsonElement>(archive,"manifest.json"));
             return settings.TryGetValue(SalaryDesktop.Core.BankReconciliation.SettingsKey,out var data)
                 ?System.Text.Encoding.UTF8.GetString(PlistData.Unwrap(data)):"";
         }
         if(key is "refunds" or "format"){
-            using var archive=ZipFile.OpenRead(Archive);
+            using var archive=LocalArchive.Open(DataPath);
             var manifest=ReadJson<JsonElement>(archive,"manifest.json");
             return manifest.TryGetProperty(key=="refunds"?"refundBatchCount":"version",out var field)?field.ToString():"0";
         }

@@ -14,7 +14,7 @@ static class PrintChecks
         var assets=new A.ReportAssets(File.ReadAllBytes(Path.Combine(fonts,"arial.ttf")),File.ReadAllBytes(Path.Combine(fonts,"arialbd.ttf")),null);
         var logo=File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,"IraqEmblem.png"));var times=File.ReadAllBytes(Path.Combine(fonts,"timesbd.ttf"));
         var style=new A.GroupLetterSettings("ترويسة تجريبية\nقسم الحسابات","١‏/٢٢/ح/","العضو الأول","العضو الثاني","العضو الثالث","نسخة منه إلى\nشعبة الحسابات",null,null,0,null);
-        var s=new Store(Path.Combine(dir,"print-source"));s.Import(Path.Combine(dir,"exchange","windows-exchange.zip"));
+        var s=new Store(Path.Combine(dir,"print-source"),localSections:true);s.Import(Path.Combine(dir,"exchange","windows-exchange.zip"));
         // يضم شهر المقارنة بندين فعليين حتى تُختبر تصفية كشفي الرعاية والصندوق من الواجهة.
         using(var demo=new XLWorkbook(Path.Combine(dir,"monthly.xlsx"))){
             var pay=demo.Worksheet("الرواتب");
@@ -26,7 +26,7 @@ static class PrintChecks
             var path=Path.Combine(dir,"screen-october.xlsx");demo.SaveAs(path);
             s.ApplyExcel(s.PreviewExcel(path,"تشرين الأول 2026"),s.Active);
         }
-        var cycle=new Store(Path.Combine(dir,"monthly-cycle")).Snapshot();
+        var cycle=new Store(Path.Combine(dir,"monthly-cycle"),localSections:true).Snapshot();
         s.ImportStaff(A.StaffRecords.Read(cycle),"ملاك تجريبي",s.Active);
         s.ImportTrust(A.SalaryTrustSpreadsheet.Read(Path.Combine(dir,"trust-cycle.xlsx")),s.Active);
         var snapshot=s.Snapshot("تشرين الثاني 2026");var refund=s.Refunds().Single();var groups=refund.Groups();

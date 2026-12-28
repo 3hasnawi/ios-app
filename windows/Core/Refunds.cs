@@ -227,7 +227,7 @@ public sealed partial class Store
         return new(batchId,Required(data,"source"),DateOnly.FromDateTime(date),Required(data,"payer"),Required(data,"account"),entries,data,archiveId);
     }
     public List<RefundBatch> Refunds(bool draftOnly=false,string? archiveId=null){
-        var result=new List<RefundBatch>();using var zip=System.IO.Compression.ZipFile.OpenRead(Archive);
+        var result=new List<RefundBatch>();using var zip=LocalArchive.Open(DataPath);
         Records(zip,"refunds.jsonl",line=>{
             if(draftOnly && line.GetProperty("id").GetString()!="draft")return;
             if(archiveId!=null && line.GetProperty("id").GetString()!=archiveId)return;
@@ -243,9 +243,9 @@ public sealed partial class Store
         const int limit=16*1024*1024;
         string Full()=>Rewrite(revision,null,null,refunds:changes);
         if(revision==null)return Full();
-        var path=Path.Combine(revision,BackupName);
+        var path=RevisionPath(revision);
         bool patch;
-        using(var zip=System.IO.Compression.ZipFile.OpenRead(path)){
+        using(var zip=LocalArchive.Open(path)){
             int version=ReadJson<JsonElement>(zip,"manifest.json").GetProperty("version").GetInt32();
             patch=version>=14 && (zip.GetEntry(file)?.Length??0)+changes.Values.Sum(x=>2L*(x?.Length??0))<limit;
         }
@@ -296,7 +296,7 @@ public sealed partial class Store
         if(!remove && !asDraft && revision!=null && batch.ArchiveId is null or "draft"){
             // قد يختلف اسم الملف المستلم عن معرّف الدفعة داخله.
             var used=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            using var archive=System.IO.Compression.ZipFile.OpenRead(Path.Combine(revision,BackupName));
+            using var archive=LocalArchive.Open(RevisionPath(revision));
             Records(archive,"refunds.jsonl",row=>{
                 var name=row.GetProperty("id").GetString()!;
                 if(name=="draft")return;

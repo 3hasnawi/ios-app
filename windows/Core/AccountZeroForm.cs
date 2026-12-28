@@ -55,6 +55,6 @@ public sealed partial class Store
     {
         var revision=SaveUnindexedSettings(source,new Dictionary<string,byte[]>{{AccountZeroForm.Key,Plist(new NSData(document.Encode()))}},
             manifest=>manifest["hasAccountZeroForm"]=true);
-        return ReadSnapshot([],null,Path.Combine(revision,BackupName));
+        return ReadSnapshot([],null,RevisionPath(revision));
     }
 }

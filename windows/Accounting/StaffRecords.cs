@@ -18,8 +18,9 @@ public static class StaffRecords
     public static IReadOnlyList<StaffMember> Read(BackupSnapshot source)
     {
         if (source.StaffCount is < 0 or > 500_000) throw new InvalidDataException("عدد سجلات الملاك غير مدعوم.");
-        using var file = new FileStream(source.SourcePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (Convert.ToHexString(SHA256.HashData(file)) != source.SourceDigest) throw new InvalidDataException("تغيّرت نسخة المصدر؛ أعد فتحها قبل عرض الملاك.");
+        var digest=source.StaffSection?.Digest??source.SourceDigest;
+        using var file = new FileStream(source.StaffSection?.File??source.SourcePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (Convert.ToHexString(SHA256.HashData(file)) != digest) throw new InvalidDataException("تغيّرت نسخة المصدر؛ أعد فتحها قبل عرض الملاك.");
         file.Position = 0; using var zip = new ZipArchive(file, ZipArchiveMode.Read);
         var found = zip.Entries.Where(e => e.FullName == "staff.jsonl").ToArray();
         if (found.Length != 1 || found[0].Length > 1_500_000_000) throw new InvalidDataException("ملف الملاك غير صالح.");
@@ -37,7 +38,7 @@ public static class StaffRecords
         catch (Exception ex) when (ex is JsonException or DecoderFallbackException or FormatException) { throw new InvalidDataException("تعذّر قراءة سجلات الملاك.", ex); }
         if (result.Count != source.StaffCount) throw new InvalidDataException("عدد سجلات الملاك لا يطابق النسخة.");
         reader.Dispose(); stream.Dispose(); file.Position = 0;
-        if (Convert.ToHexString(SHA256.HashData(file)) != source.SourceDigest) throw new InvalidDataException("تغيّرت نسخة المصدر أثناء قراءة الملاك.");
+        if (Convert.ToHexString(SHA256.HashData(file)) != digest) throw new InvalidDataException("تغيّرت نسخة المصدر أثناء قراءة الملاك.");
         return result;
     }
     public static IReadOnlyList<StaffSection> Sections(StaffMember member)

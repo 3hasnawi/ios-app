@@ -34,6 +34,15 @@ internal sealed class PersonIndexWriter:IDisposable
         meta.Parameters.AddWithValue("$version",ledger.Version.ToString());meta.Parameters.AddWithValue("$opening",ledger.OpeningImported?"1":"0");meta.ExecuteNonQuery();
         foreach(var entry in ledger.Entries)Add(entry.Name,"trust",entry);
     }
+    internal void ReplaceTrustPerson(string person,A.SalaryTrustLedger ledger){
+        var entries=ledger.Entries.Where(e=>A.PersonProfiles.Key(e.Name)==person).ToArray();
+        using var remove=insert.Connection!.CreateCommand();remove.Transaction=insert.Transaction;
+        remove.CommandText="DELETE FROM profile_rows WHERE person=$person AND kind='trust'";
+        remove.Parameters.AddWithValue("$person",person);
+        if(entries.Length==0 || remove.ExecuteNonQuery()!=entries.Length)
+            throw new InvalidDataException("فهرس أمانات المنتسب غير مطابق للدفتر.");
+        foreach(var entry in entries)Add(entry.Name,"trust",entry);
+    }
     void Add<T>(string name,string kind,T value){
         using var bytes=new MemoryStream();
         using(var compressed=new BrotliStream(bytes,CompressionLevel.Fastest,true))JsonSerializer.Serialize(compressed,value);
@@ -51,6 +60,23 @@ public sealed record EmployeeFile(string Name,A.ProfileMonth[] Months,List<Deduc
 public sealed partial class Store
 {
     readonly object profileIndexLock=new();
+    void StageTrustLookup(string previous,string stage,string person,A.SalaryTrustLedger ledger){
+        // Never write through ReuseLookup's hard link into the active revision.
+        using var db=Connect(stage,false);
+        lock(profileIndexLock){
+            using var read=Connect(previous);
+            using var version=read.CreateCommand();version.CommandText="PRAGMA user_version";
+            if(Convert.ToInt32(version.ExecuteScalar())!=PersonIndexWriter.Version){
+                BackupReader.Index(RevisionPath(stage),db,null,default,localLedger:true);
+                return;
+            }
+            read.BackupDatabase(db);
+        }
+        using var tx=db.BeginTransaction();
+        using var writer=new PersonIndexWriter(db,tx,existing:true);
+        writer.ReplaceTrustPerson(person,ledger);
+        tx.Commit();
+    }
     public void PreparePersonIndex(string dir){
         lock(profileIndexLock)EnsurePersonIndex(dir);
     }
@@ -68,7 +94,7 @@ public sealed partial class Store
             index.ExecuteNonQuery();tx.Commit();return;
         }
         // ترقية الفهرس السابق في معاملة واحدة وبقاء النسخة وتخصيصاتها في موضعها.
-        using var zip=ZipFile.OpenRead(Path.Combine(dir,BackupName));using var writer=new PersonIndexWriter(db,tx);
+        using var zip=LocalArchive.Open(RevisionPath(dir));using var writer=new PersonIndexWriter(db,tx);
         Records(zip,"employees.jsonl",writer.Payroll);Records(zip,"staff.jsonl",writer.Staff);
         var settings=ReadLedgerSettings(zip,ReadJson<JsonElement>(zip,"manifest.json").GetProperty("version").GetInt32());
         if(settings?.TryGetValue(A.SalaryTrust.SettingsKey,out var raw)==true && PlistData.Unwrap(raw) is {Length:>0} data)

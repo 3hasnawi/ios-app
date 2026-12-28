@@ -148,20 +148,24 @@ public partial class MainWindow
                 metrics.Children.Add(active==null?Text("تظهر تفاصيل النسخة بعد إنشائها أو استيرادها.",13):new DataLoadingState("جارٍ قراءة تفاصيل النسخة…"));
                 if(active!=null)_=WithSettingsDetails(active,result=>{
                     metrics.Children.Clear();
-                    metrics.Children.Add(BatchMetrics(("حجم النسخة",BackupSize(result.Total)),
+                    metrics.Children.Add(BatchMetrics(("حجم البيانات المحلية",BackupSize(result.Total)),
                         ("تاريخ الإنشاء",result.Created?.LocalDateTime.ToString("g")??"غير مسجّل"),
                         ("آخر استيراد",result.Imported?.LocalDateTime.ToString("g")??"غير مسجّل")));
-                },()=>{metrics.Children.Clear();metrics.Children.Add(Text("تعذّرت قراءة تفاصيل ملف النسخة.",13));});
+                },()=>{metrics.Children.Clear();metrics.Children.Add(Text("تعذّرت قراءة تفاصيل البيانات المحلية.",13));});
                 return backup;
             case 1:return AppearanceSettings(dialog);
             case 2:
                 BackupDetails? details=null;
                 var space=ButtonFor("تفصيل المساحة",()=>{if(details!=null)ShowStorageBreakdown(details,dialog??this);},FluentIcons.DataPie);
                 space.ToolTip="تفصيل حجم محتويات النسخة الاحتياطية";space.IsEnabled=false;
-                if(active!=null)_=WithSettingsDetails(active,result=>{details=result;space.IsEnabled=true;},
-                    ()=>space.ToolTip="تعذّرت قراءة تفاصيل ملف النسخة.");
+                var size=StorageRow("ملفات البيانات المحلية",active==null?"—":"…");
+                if(active!=null)_=WithSettingsDetails(active,result=>{
+                    details=result;space.IsEnabled=true;
+                    ((TextBlock)size.Children[1]).Text=BackupSize(result.Total);
+                },
+                    ()=>space.ToolTip="تعذّرت قراءة تفاصيل البيانات المحلية.");
                 return SettingsCard(dialog!=null,SettingsTitles[2],FluentIcons.Database,
-                    StorageRow("ملف النسخة الاحتياطية",active==null?"—":BackupSize(new FileInfo(store.Archive).Length)),
+                    size,
                     StorageRow("فهرس البحث المحلي",active==null?"—":BackupSize(new FileInfo(Path.Combine(active,"lookup.db")).Length)),
                     SettingsActions(space,ButtonFor("استيراد ملف بيانات",()=>{leave?.Invoke();_=ImportDataFile(dialog!=null);},FluentIcons.DocumentArrowDown)));
             case 3:return SecuritySettings(dialog??this);

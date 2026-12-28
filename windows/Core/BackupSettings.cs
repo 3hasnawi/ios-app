@@ -19,7 +19,7 @@ internal static class BackupSettings
 
     // Fast edits reuse the payroll index. Check the staged ZIP before the
     // previous revision can be retired, without inflating large ledgers again.
-    internal static IReadOnlyList<Part> VerifyPartLayout(ZipArchive zip,JsonElement manifest){
+    internal static IReadOnlyList<Part> VerifyPartLayout(LocalArchive zip,JsonElement manifest){
         var index=zip.GetEntry(Index);
         var members=zip.Entries.Where(e=>e.FullName.StartsWith(Prefix,StringComparison.Ordinal))
             .ToDictionary(e=>e.FullName,StringComparer.Ordinal);
@@ -42,7 +42,7 @@ internal static class BackupSettings
 
     // Keep segmented data byte-for-byte when only an inline template changed.
     // Any split template, device preference or capacity change uses the full writer.
-    internal static byte[]? InlineBook(ZipArchive zip,IReadOnlyDictionary<string,byte[]> changes,ISet<string> deviceKeys){
+    internal static byte[]? InlineBook(LocalArchive zip,IReadOnlyDictionary<string,byte[]> changes,ISet<string> deviceKeys){
         var entry=zip.GetEntry(Index);
         if(entry==null || entry.Length>32_000_000)return null;
         using var stream=entry.Open();
@@ -108,13 +108,13 @@ internal static class BackupSettings
         return inline;
     }
 
-    static Dictionary<string,byte[]> ReadInline(ZipArchive zip){
+    static Dictionary<string,byte[]> ReadInline(LocalArchive zip){
         var entry=zip.GetEntry("settings.json")??throw Invalid();
         if(entry.Length>64_000_000)throw Invalid();
         using var stream=entry.Open();
         return JsonSerializer.Deserialize<Dictionary<string,byte[]>>(stream)??throw Invalid();
     }
-    internal static Dictionary<string,byte[]> ReadBankSettings(ZipArchive zip,JsonElement manifest,CancellationToken token=default){
+    internal static Dictionary<string,byte[]> ReadBankSettings(LocalArchive zip,JsonElement manifest,CancellationToken token=default){
         token.ThrowIfCancellationRequested();
         // لا نفكّ دفاتر العقود لمعاينة المصرف. عند تجزئة إعداد نعود إلى القارئ الكامل.
         if(manifest.GetProperty("version").GetInt32()!=Version ||
@@ -126,7 +126,7 @@ internal static class BackupSettings
         token.ThrowIfCancellationRequested();
         return settings;
     }
-    internal static Dictionary<string,byte[]> Read(ZipArchive zip,JsonElement manifest,CancellationToken token=default){
+    internal static Dictionary<string,byte[]> Read(LocalArchive zip,JsonElement manifest,CancellationToken token=default){
         token.ThrowIfCancellationRequested();
         var settings=ReadInline(zip);
         token.ThrowIfCancellationRequested();

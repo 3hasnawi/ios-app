@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Claunia.PropertyList;
@@ -33,9 +34,12 @@ public sealed partial class Store
     }
     public void EditTrust(A.BackupSnapshot source,A.SalaryTrustEntry entry) {
         var old = A.SalaryTrust.ReadFromBackup(source);
-        if (!old.Entries.Any(e=>e.Id==entry.Id)) throw new InvalidDataException("أعد فتح القيد.");
+        var prior=old.Entries.FirstOrDefault(e=>e.Id==entry.Id)??throw new InvalidDataException("أعد فتح القيد.");
         var ledger = old with { Entries = old.Entries.Select(e=>e.Id==entry.Id ? entry with {LocallyManaged=true} : e).ToArray() };
-        SaveTrustChanges(source,ledger);
+        // The people search row contains these fields. Rebuild it if any of them changed.
+        bool sameSearchRow=prior.Name==entry.Name && prior.Year==entry.Year && prior.Month==entry.Month &&
+            prior.Amount==entry.Amount && prior.ImportedStatus==entry.ImportedStatus && prior.ImportedPaymentDate==entry.ImportedPaymentDate;
+        SaveTrustChanges(source,ledger,sameSearchRow ? A.PersonProfiles.Key(entry.Name) : null);
     }
     public void PayTrustMonths(A.BackupSnapshot source,string personKey,IReadOnlyDictionary<string,long> amounts) {
         var ledger=A.SalaryTrust.ReadFromBackup(source);
@@ -51,11 +55,38 @@ public sealed partial class Store
             entries[i]=entry with {Payments=entry.Payments.Append(payment).ToArray(),LocallyManaged=true};
         }
         if(pending.Count!=0)throw new InvalidDataException("تغيّرت القيود؛ أعد مراجعة الصرف.");
-        SaveTrustChanges(source,ledger with {Entries=entries});
+        SaveTrustChanges(source,ledger with {Entries=entries},personKey);
     }
-    void SaveTrustChanges(A.BackupSnapshot source,A.SalaryTrustLedger ledger) {
+    void SaveTrustChanges(A.BackupSnapshot source,A.SalaryTrustLedger ledger,string? changedPerson=null) {
+        var revision=Path.GetDirectoryName(source.SourcePath);
+        if(revision!=Active)throw new IOException("تغيّرت النسخة بعد فتح الشاشة.");
         A.SalaryTrust.ValidateBooks(ledger,source.Books);
-        Rewrite(Path.GetDirectoryName(source.SourcePath),null,new Dictionary<string,byte[]>{{A.SalaryTrust.SettingsKey,A.SalaryTrust.Plist(ledger)}});
+        var encoded=A.SalaryTrust.Plist(ledger);
+        // Older, segmented or newly created ledgers require the full settings writer.
+        if(changedPerson==null || source.Version<15 || encoded.Length>64_000_000 ||
+            !source.SettingsPlists.TryGetValue(A.SalaryTrust.SettingsKey,out var original) || original.Length>64_000_000 ||
+            source.SettingsPlists.Keys.Any(DeviceKeys.Contains) || !StandaloneTrust(source)){
+            Rewrite(revision,null,new Dictionary<string,byte[]>{{A.SalaryTrust.SettingsKey,encoded}});
+            return;
+        }
+        Install(source.SourcePath,null,default,true,revision,changeSupportingFiles:path=>{
+            PatchSupportingEntries(path,(zip,manifest,updates)=>{
+                var saved=BackupReader.ReadTrust(zip,source.Version,null);
+                if(saved==null || !saved.AsSpan().SequenceEqual(original) || (int?)manifest["salaryTrustEntries"]!=ledger.Entries.Count)
+                    throw new InvalidDataException("تغيّرت بيانات الأمانات. أعد فتح الشاشة.");
+                updates.Add(BackupReader.TrustFile,encoded);
+            });
+            using var staged=LocalArchive.Open(path);
+            var written=BackupReader.ReadTrust(staged,source.Version,null);
+            if(written==null || !written.AsSpan().SequenceEqual(encoded))
+                throw new InvalidDataException("تعذّر التحقق من حفظ الأمانات.");
+        },trustChange:(changedPerson,ledger));
+    }
+    static bool StandaloneTrust(A.BackupSnapshot source){
+        if(source.Version!=BackupSettings.Version)return true;
+        // v17 may store even a small ledger in parts, with an empty placeholder.
+        using var zip=LocalArchive.Open(source.SourcePath);
+        return zip.GetEntry(BackupReader.TrustFile) is {Length:>0};
     }
     public void ImportStaff(IReadOnlyList<A.StaffMember> members,string file,string? revision,long? sourceBytes=null){
         if(members.Count is 0 or >500000||members.Any(r=>string.IsNullOrWhiteSpace(r.Name)||r.Details==null))throw new InvalidDataException("راجع أسماء الملاك وتفاصيلهم.");
@@ -73,7 +104,7 @@ public sealed partial class Store
     public void ImportReferences(byte[] bytes,string? revision){
         if(revision==null)throw new InvalidDataException("استورد الرواتب أو الملاك أو الأمانات أولاً لحفظ مراجع الكتب ضمن نسختها.");
         _=A.LetterReferencePack.ReadArchive(bytes);
-        SaveUnindexedSettings(ReadSnapshot([],null,Path.Combine(revision,BackupName)),new Dictionary<string,byte[]>{{"transferReferenceArchiveData",Plist(new NSData(bytes))}});
+        SaveUnindexedSettings(ReadSnapshot([],null,RevisionPath(revision)),new Dictionary<string,byte[]>{{"transferReferenceArchiveData",Plist(new NSData(bytes))}});
     }
     public string LinkIndividual(A.BackupSnapshot s,string id,A.TransferEntry entry,IReadOnlyList<A.TransferEntry> monthEntries){
         if(id is not ("ramadi" or "housing" or "water" or "rafidain_anbar")||entry.Group!=A.TransferGroup.Anbar)throw new InvalidDataException("اختر جهة من الكتب المنفردة.");
@@ -123,7 +154,7 @@ public sealed partial class Store
     void SaveArchiveBook(string revision,int version,A.ArchiveBook book,byte[] pdf)
     {
         if(version>=12)
-            Install(Path.Combine(revision,BackupName),null,default,true,revision,changeSupportingFiles:path=>
+            Install(RevisionPath(revision),null,default,true,revision,changeSupportingFiles:path=>
                 ChangeBookIndex(path,index=>index.Add(JsonSerializer.SerializeToNode(book,IosJson)),(book.Id,pdf)));
         else
             Rewrite(revision,null,null,book:(book,pdf));
@@ -155,7 +186,7 @@ public sealed partial class Store
             if(entity.Length==0)row.Remove("entity");else row["entity"]=entity;
             if(number.Length==0)row.Remove("number");else row["number"]=number;
         }
-        Install(Path.Combine(revision,BackupName),null,default,true,revision,
+        Install(RevisionPath(revision),null,default,true,revision,
             changeSupportingFiles:path=>ChangeBookIndex(path,Edit,expandedPdf==null?null:(id,expandedPdf),replacePdf:expandedPdf!=null));
     }
 

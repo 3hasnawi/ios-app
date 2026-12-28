@@ -17,6 +17,7 @@ public sealed record BackupSnapshot(string SourcePath, string SourceDigest, int 
     IReadOnlyList<Employee> Employees, IReadOnlyList<Deduction> Deductions, int StaffCount,
     IReadOnlyList<ExecutionAccount> Accounts, IReadOnlyList<ArchiveBook> Books, IReadOnlyDictionary<string, byte[]> SettingsPlists)
 {
+    public (string File,string Digest)? StaffSection {get;init;}
     /// كتب أُضيفت أو استُبدل ملفها في ويندوز: المعرّف ← مسار PDF المحلي (من LocalArchiveStore)؛ الباقي يُقرأ من ملف النسخة.
     public IReadOnlyDictionary<Guid, string>? LocalBookFiles { get; init; }
     /// تاريخ إنشاء النسخة من manifest.json بثواني الآيفون (منذ ٢٠٠١ UTC)؛ null إن غاب أو لم يكن رقماً.

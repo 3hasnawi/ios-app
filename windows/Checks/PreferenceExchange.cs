@@ -51,7 +51,7 @@ internal static class PreferenceExchange
     {
         string root=Path.Combine(Path.GetTempPath(),"preference-check-"+Guid.NewGuid().ToString("N"));
         try {
-            var store=new Store(root);
+            var store=new Store(root,localSections:true);
             const string month="تشرين الثاني 2026";
             const string refundId="ABC00000-0000-4000-8000-000000000001";
             const string appleId="ABC00000-0000-4000-8000-000000000002";

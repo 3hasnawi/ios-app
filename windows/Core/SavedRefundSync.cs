@@ -10,7 +10,7 @@ public sealed partial class Store
     (string Key,byte[] Data)? SharedRefund(Guid batchId)
     {
         if(Active==null)return null;
-        using var zip=ZipFile.OpenRead(Archive);
+        using var zip=LocalArchive.Open(DataPath);
         (string Key,byte[] Data)? found=null;
         Records(zip,"refunds.jsonl",row=>{
             string key=row.GetProperty("id").GetString()!;

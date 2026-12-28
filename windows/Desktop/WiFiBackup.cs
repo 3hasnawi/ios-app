@@ -99,7 +99,7 @@ public partial class MainWindow
                 var ip=((WiFiAddress)address.SelectedItem).IP;
                 var stamp=store.WorkspaceStamp;
                 if(send)status.Text="تجهيز النسخة الكاملة…";
-                using var outgoing=send ? await Task.Run(()=>store.OpenWiFiExport(out stamp,token),token) : null;
+                using var outgoing=send ? await Task.Run(()=>store.OpenWiFiExport(out stamp,token,temp),token) : null;
                 if(send && stamp!=store.WorkspaceStamp)throw new IOException("تغيّرت البيانات أثناء تجهيز النسخة.");
                 token.ThrowIfCancellationRequested();
                 status.Text="تجهيز رمز الاقتران…";

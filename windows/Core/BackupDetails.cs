@@ -12,8 +12,7 @@ public sealed record BackupDetails(long Total, DateTimeOffset? Created, DateTime
 
     public static BackupDetails Read(string revision)
     {
-        using var file = File.OpenRead(Path.Combine(revision, Store.BackupName));
-        using var zip = new ZipArchive(file, ZipArchiveMode.Read);
+        using var zip = LocalArchive.Open(Store.RevisionPath(revision));
         long Size(string name) => zip.GetEntry(name)?.CompressedLength ?? 0;
         long payroll = Size("employees.jsonl") + Size("payroll-headers.json");
         long deductions = Size("deductions.jsonl"), staff = Size("staff.jsonl"), months = Size("months.jsonl");
@@ -47,7 +46,7 @@ public sealed record BackupDetails(long Total, DateTimeOffset? Created, DateTime
             ? BackupSnapshot.IosDate(seconds) : null;
         var receipt = Path.Combine(revision, ImportReceipt);
         DateTimeOffset? imported = File.Exists(receipt) ? JsonSerializer.Deserialize<DateTimeOffset>(File.ReadAllText(receipt)) : null;
-        return new(file.Length, created, imported, payroll, deductions, staff, books, accounts, refunds, months, settings, storedTrust, trust,
-            file.Length - payroll - deductions - staff - books - accounts - refunds - months - settings - (storedTrust ?? 0));
+        return new(zip.Length, created, imported, payroll, deductions, staff, books, accounts, refunds, months, settings, storedTrust, trust,
+            zip.Length - payroll - deductions - staff - books - accounts - refunds - months - settings - (storedTrust ?? 0));
     }
 }

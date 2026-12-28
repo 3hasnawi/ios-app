@@ -109,7 +109,7 @@ public sealed partial class Store
         var plist=Plist(new NSData(payload));
         var revision=SaveUnindexedSettings(s,new Dictionary<string,byte[]>{{key,plist}},m=>m["contentVersion"]=Math.Max((int?)m["contentVersion"]??5,book==null?9:10));
         // تعديل القالب لا يغير صفوف الشهر التي قرأها العارض مسبقاً.
-        return ReadSnapshot([],null,Path.Combine(revision,BackupName)) with{Employees=s.Employees,Deductions=s.Deductions};
+        return ReadSnapshot([],null,RevisionPath(revision)) with{Employees=s.Employees,Deductions=s.Deductions};
     }
     static void MergeTemplate(JsonObject target,JsonObject source){
         foreach(var prop in typeof(A.LetterTemplate).GetProperties()){

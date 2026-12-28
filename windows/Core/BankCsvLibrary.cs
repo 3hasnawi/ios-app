@@ -65,6 +65,6 @@ public sealed partial class Store
         }
         var revision=SaveUnindexedSettings(source,new Dictionary<string,byte[]>{{BankCsvLibrary.Key,Plist(new NSData(library.Encode()))}},
             m=>{m["contentVersion"]=13;m["csvBatchCount"]=library.Batches.Count;});
-        return ReadSnapshot([],null,Path.Combine(revision,BackupName));
+        return ReadSnapshot([],null,RevisionPath(revision));
     }
 }

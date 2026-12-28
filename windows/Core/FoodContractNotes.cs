@@ -28,6 +28,6 @@ public sealed partial class Store
     {
         var revision=SaveUnindexedSettings(source,new Dictionary<string,byte[]>{
             [FoodContractNotes.Key]=Plist(new NSData(JsonSerializer.SerializeToUtf8Bytes(values)))});
-        return ReadSnapshot([],null,Path.Combine(revision,BackupName));
+        return ReadSnapshot([],null,RevisionPath(revision));
     }
 }
