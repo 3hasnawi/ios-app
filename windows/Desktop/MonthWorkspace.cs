@@ -7,9 +7,9 @@ using A=SalaryDesktop.Core;
 namespace AnbarPayroll.Desktop;
 public partial class MainWindow
 {
-    async Task ImportDataFile(bool keepPage=false)
+    async Task ImportDataFile(bool keepPage=false,bool trustOnly=false)
     {
-        var dialog=new OpenFileDialog{Title="استيراد ملف بيانات",Filter="الملفات المدعومة|*.xlsx;*.accdb;*.mdb;*.zip"};
+        var dialog=new OpenFileDialog{Title=trustOnly?"استيراد الأمانات":"استيراد ملف بيانات",Filter=trustOnly?"Excel|*.xlsx":"الملفات المدعومة|*.xlsx;*.accdb;*.mdb;*.zip"};
         if(dialog.ShowDialog(this)!=true)return;
         var file=dialog.FileName;
         var origin=generation;
@@ -20,8 +20,10 @@ public partial class MainWindow
             Action save;
             // يبقى ملف Excel نفسه مفتوحاً للقراءة من التعرف على أوراقه إلى مراجعة بياناته.
             using var workbook=extension==".xlsx"?File.Open(file,FileMode.Open,FileAccess.Read,FileShare.Read):null;
+            if(trustOnly && workbook==null)throw new InvalidDataException("اختر ملف أمانات Excel.");
             if(workbook!=null){
                 var inspection=await InspectImport(()=>ImportWorkbook.Inspect(workbook));
+                if(trustOnly && inspection.Kind!=ImportData.Trust)throw new InvalidDataException("اختر ملف أمانات الرواتب فقط.");
                 if(inspection.Kind==ImportData.Staff){
                     kind="الملاك";review=$"{inspection.Members.Count:N0} منتسب";
                     var sourceBytes=workbook.Length;

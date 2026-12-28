@@ -26,6 +26,16 @@ public sealed partial class Store
         if (count > 0) SaveTrustChanges(snapshot,ledger);
         return count;
     }
+    public void AppendLocalTrust(A.BackupSnapshot source,A.SalaryTrustEntry item) {
+        var ledger=A.SalaryTrust.ReadFromBackup(source);
+        if(A.PersonProfiles.Key(item.Name).Length==0 || item.Amount<=0 || item.ReviewPending || item.LegacyPaid || item.Payments.Count!=0)
+            throw new InvalidDataException("راجع الاسم ومبلغ الأمانة الجديدة.");
+        if(ledger.Entries.Any(e=>A.SalaryTrust.Key(e)==A.SalaryTrust.Key(item)))
+            throw new InvalidDataException("يوجد قيد لهذا المنتسب في الشهر نفسه.");
+        var updated=ledger with{Entries=[..ledger.Entries,item with{LocallyManaged=true}]};
+        A.SalaryTrust.Validate(updated);
+        SaveTrustChanges(source,updated);
+    }
     public void DeleteTrustEntry(A.BackupSnapshot source,string entryId) {
         var ledger=A.SalaryTrust.ReadFromBackup(source);
         var remaining=ledger.Entries.Where(entry=>entry.Id!=entryId).ToArray();

@@ -14,7 +14,7 @@ internal static class GlassChecks
 {
     sealed class TestApp : App { protected override void OnStartup(StartupEventArgs e) {} }
 
-    public static void Run(string fixture,string output,bool refunds=false,bool rows=false,bool focus=false,bool bankSettings=false,bool auditGroups=false,bool agencyGroups=false,bool employeeAmounts=false)
+    public static void Run(string fixture,string output,bool refunds=false,bool rows=false,bool focus=false,bool bankSettings=false,bool auditGroups=false,bool agencyGroups=false,bool employeeAmounts=false,bool trust=false)
     {
         var app=new TestApp { ShutdownMode=ShutdownMode.OnExplicitShutdown };
 #pragma warning disable WPF0001
@@ -99,6 +99,10 @@ internal static class GlassChecks
         {
             main.Show();
             if(!await ((TaskCompletionSource<bool>)Get("workspaceReady")!).Task.WaitAsync(TimeSpan.FromSeconds(25)))throw new InvalidOperationException();
+            if(trust){
+                await TrustUiChecks.Run(main,store,Capture,()=>Call("ShowPage","أمانات الرواتب",null,true),()=> (Task)Get("workPageLoad")!);
+                main.Close();return;
+            }
             if(employeeAmounts){
                 var revision=store.Active;
                 var row=store.Find(new(Person:twoLoans,Agency:bankName)).First();

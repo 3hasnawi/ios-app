@@ -52,6 +52,30 @@ internal static class SectionStorageChecks
             var first=At("first.zip");
             store.ExportBackup(first);
             check(Contents(first).SequenceEqual(Contents(Fixture("split-approval-trust"))),"migration retains every portable entry byte for byte");
+            // نقيس ضغط كل ملف في العينة الصغيرة، ونقارن المحتوى المفكوك مستقلاً عن الحجم.
+            using(var portable=ZipFile.OpenRead(first)){
+                static long Compressed(ZipArchiveEntry entry,CompressionLevel level){
+                    if(entry.Length==0 || level==CompressionLevel.NoCompression)return entry.Length;
+                    using var output=new MemoryStream();
+                    using(var compressed=new DeflateStream(output,level,true))
+                    using(var input=entry.Open())input.CopyTo(compressed);
+                    return output.Length;
+                }
+                long localSize=0,portableSize=0;
+                foreach(var file in Directory.GetFiles(store.Active!,"*.part")){
+                    using var part=ZipFile.OpenRead(file);
+                    foreach(var entry in part.Entries){
+                        var packed=portable.GetEntry(entry.FullName)!;
+                        var localLevel=entry.FullName.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase)
+                            ?CompressionLevel.NoCompression:CompressionLevel.Fastest;
+                        if(entry.CompressedLength!=Compressed(entry,localLevel) ||
+                           packed.CompressedLength!=Compressed(entry,CompressionLevel.Optimal))
+                            throw new Exception("Unexpected compression for "+entry.FullName);
+                        localSize+=entry.CompressedLength;portableSize+=packed.CompressedLength;
+                    }
+                }
+                check(portableSize<localSize,"portable ZIP uses optimal compression while local sections retain fast writes");
+            }
             var person=A.SalaryTrust.ReadFromBackup(store.Snapshot()).Entries.Single();
             var name=person.Name;
             var snap=store.Snapshot();
@@ -131,6 +155,22 @@ internal static class SectionStorageChecks
             check(Digest(output)==expected && Digest(FileIn("payroll.part"))==payroll,"missing section blocks startup, writes and export");
             reopened.RestoreAtStartup(output);
             check(reopened.EmployeeDetails(name).Trust.Entries.Single().Payments.Single().Amount==1800,"explicit recovery from a missing section restores all entries");
+            var local=new A.SalaryTrustEntry(Guid.NewGuid().ToString(),"أمانة محلية تجريبية","","",2026,12,65000,"","","",false,false,[]);
+            var start=reopened.Snapshot();
+            reopened.AppendLocalTrust(start,local);
+            var added=reopened.Snapshot();
+            var active=reopened.Active;
+            Reject(()=>reopened.AppendLocalTrust(added,local with{Id=Guid.NewGuid().ToString()}));
+            Reject(()=>reopened.AppendLocalTrust(start,local with{Id=Guid.NewGuid().ToString(),Month=11}));
+            check(reopened.Active==active,"duplicate and stale manual trust additions are blocked");
+            reopened.PayTrustMonths(added,A.PersonProfiles.Key(local.Name),new Dictionary<string,long>{{local.Id,25000}});
+            reopened.ExportBackup(At("manual.zip"));
+            var again=new Store(At("manual"),true);
+            again.Import(At("manual.zip"));
+            var paid=A.SalaryTrust.ReadFromBackup(again.Snapshot()).Entries.Single(e=>e.Id==local.Id);
+            check(paid.LocallyManaged==true && A.SalaryTrust.Paid(paid)==25000 && A.SalaryTrust.Remaining(paid)==40000 &&
+                again.EmployeeDetails(name).Trust.Entries.Single().Payments.Single().Amount==1800,
+                "manual trust addition and partial payment round-trip alongside previous balances");
         }finally{dir.Delete(true);}
     }
 }

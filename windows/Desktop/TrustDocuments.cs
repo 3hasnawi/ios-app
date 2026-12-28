@@ -10,7 +10,7 @@ namespace AnbarPayroll.Desktop;
 
 public partial class MainWindow
 {
-    void TrustSelectionMenu(DataGrid grid,Action preview)
+    void TrustSelectionMenu(DataGrid grid,Action preview,Action<ContextMenu,TrustLine> actions)
     {
         grid.ContextMenuOpening+=(_,e)=>{
             if(e.OriginalSource is not DependencyObject hit)return;
@@ -22,6 +22,7 @@ public partial class MainWindow
             var target=(UIElement?)row??grid;
             var menu=new ContextMenu{PlacementTarget=target,FlowDirection=FlowDirection.RightToLeft,
                 Placement=e.CursorLeft<0?PlacementMode.Bottom:PlacementMode.MousePoint};
+            if(grid.SelectedItems.Count==1 && grid.SelectedItem is TrustLine item)actions(menu,item);
             MenuAction(menu,"معاينة المحدد PDF",preview);
             FieldCopy.AddCellAction(menu,e.CursorLeft<0?FieldCopy.CurrentCellValue(grid):FieldCopy.ValueAt(hit),target);
             e.Handled=true;
@@ -29,21 +30,9 @@ public partial class MainWindow
         };
     }
 
-    sealed class TrustMonthRow(A.SalaryTrustEntry entry,string month,string amount,string remaining,string status,string fileStatus,string date,string note) {
-        public A.SalaryTrustEntry Entry { get; }=entry;
-        public string Month { get; }=month;
-        public string Amount { get; }=amount;
-        public string Remaining { get; }=remaining;
-        public string Status { get; }=status;
-        public string FileStatus { get; }=fileStatus;
-        public string Date { get; }=date;
-        public string Note { get; }=note;
-        public bool Payable=>!Entry.ReviewPending && A.SalaryTrust.Remaining(Entry)>0;
-        public string Payment { get; set; }="";
-    }
     void TrustDetails(A.BackupSnapshot source,string key,string name,Action<A.BackupSnapshot> refreshed){
         var dialog=new ActionWindow{Title="أمانات المنتسب · "+name,Owner=this,WindowStartupLocation=WindowStartupLocation.CenterOwner,
-            Width=Math.Min(1020,ActualWidth*.94),Height=Math.Min(660,ActualHeight*.9),FlowDirection=FlowDirection.RightToLeft};
+            Width=Math.Min(1100,ActualWidth*.96),Height=Math.Min(660,ActualHeight*.9),FlowDirection=FlowDirection.RightToLeft};
         bool saving=false,changed=false;
         Dictionary<string,string>? draftAfterDelete=null;
         dialog.Closing+=(_,e)=>e.Cancel=saving;
@@ -63,15 +52,12 @@ public partial class MainWindow
             var entries=ledger.Entries.Where(e=>A.PersonProfiles.Key(e.Name)==key).OrderByDescending(e=>e.Year).ThenByDescending(e=>e.Month).ToArray();
             if(entries.Length==0 && changed){saving=false;dialog.Close();return;}
             var sheet=A.SalaryTrustReports.Sheet(ledger,entries,A.ReportSheet.HeaderFor(source),"كل الأشهر","كل الحالات",name);
-            var grid=GridViewWithAmounts([1,2], ("الشهر","Month",1),("المبلغ","Amount",.85),("المتبقي","Remaining",.85),("حالة الصرف","Status",1),("الحالة بالملف","FileStatus",1),("تاريخ الصرف","Date",1),("الملاحظات","Note",1.5));
-            grid.SelectionMode=DataGridSelectionMode.Extended;grid.SelectionUnit=DataGridSelectionUnit.FullRow;
-            grid.ItemsSource=entries.Select(e=>new TrustMonthRow(e,A.SalaryTrust.MonthLabel(e.Year,e.Month),Arabic.Money(e.Amount),e.ReviewPending?"—":Arabic.Money(A.SalaryTrust.Remaining(e)),A.SalaryTrust.PaymentStatus(e),
-                e.ImportedStatus,A.SalaryTrust.PaymentDates(e),
-                string.Join(" · ",new[]{e.CaseStatus,e.Note}.Where(x=>x.Length>0).Distinct()))).ToList();
-            var rows=(List<TrustMonthRow>)grid.ItemsSource;
+            var grid=TrustGrid(true);
+            var rows=entries.Select(e=>new TrustLine([e],true)).ToList();
+            grid.ItemsSource=rows;
             if(draftAfterDelete!=null)
                 foreach(var row in rows)row.Payment=draftAfterDelete.GetValueOrDefault(row.Entry.Id,"");
-            A.SalaryTrustEntry[] Selected()=>grid.SelectedItems.Cast<TrustMonthRow>().Select(r=>r.Entry).ToArray();
+            A.SalaryTrustEntry[] Selected()=>grid.SelectedItems.Cast<TrustLine>().Select(r=>r.Entry).ToArray();
             var linked=new ComboBox{DisplayMemberPath="Title",Width=175,ToolTip="الكتب المرتبطة"};
             var preview=PreviewButton("الكتاب المرتبط",()=>{
                 var b=(A.ArchiveBook)linked.SelectedItem;
@@ -82,71 +68,137 @@ public partial class MainWindow
                 if(ConfirmFormFor(dialog,"إزالة ارتباط الكتاب بالأشهر المحددة","تأكيد",Text(b.Title)))
                     Commit(()=>store.UpdateTrustBook(source,ids,b.Id,unlink:true),"أُزيل ارتباط الكتاب بالقيود المحددة.");
             }));
-            var edit=ButtonFor("تعديل القيد والصرف",()=>Guard(()=>EditTrustEntry(source,Selected().Single(),dialog,Commit)));
-            var delete=ButtonFor("حذف القيد",()=>Guard(()=>{
-                if(grid.SelectedItems.Count!=1 || grid.SelectedItem is not TrustMonthRow row)return;
+            void Edit(TrustLine row)=>Guard(()=>EditTrustEntry(source,row.Entry,dialog,Commit));
+            TrustOpenRow(grid,Edit);
+            grid.AddHandler(Button.ClickEvent,new RoutedEventHandler((_,e)=>{
+                if(e.OriginalSource is Button{Tag:"TrustEdit",DataContext:TrustLine line}){e.Handled=true;Edit(line);}
+            }));
+            var edit=ButtonFor("تعديل القيد والصرف",()=>{if(grid.SelectedItem is TrustLine row)Edit(row);},FluentIcons.Edit);
+            void Delete(TrustLine row)=>Guard(()=>{
                 if(!ConfirmFormFor(dialog,"حذف قيد الأمانة؟","حذف القيد",
-                    Text(row.Entry.Name+" · "+row.Month,16,true),
+                    Text(row.Entry.Name+" · "+row.Title,16,true),
                     Text("مبلغ القيد　"+row.Amount),
                     Text("يُحذف قيد هذا الشهر مع دفعاته المسجّلة.")))return;
                 draftAfterDelete=rows.Where(r=>r.Payment.Length>0).ToDictionary(r=>r.Entry.Id,r=>r.Payment);
-                Commit(()=>store.DeleteTrustEntry(source,row.Entry.Id),"حُذف قيد "+row.Month+" من أمانات "+row.Entry.Name+".");
-            }),FluentIcons.Delete);
+                Commit(()=>store.DeleteTrustEntry(source,row.Entry.Id),"حُذف قيد "+row.Title+" من أمانات "+row.Entry.Name+".");
+            });
+            var delete=ButtonFor("حذف القيد",()=>{
+                if(grid.SelectedItems.Count==1 && grid.SelectedItem is TrustLine row)Delete(row);
+            },FluentIcons.Delete);
             delete.SetResourceReference(Control.ForegroundProperty,"DeskAlertInk");
             void Draw(){
                 var selected=Selected();edit.IsEnabled=delete.IsEnabled=selected.Length==1;
                 var ids=selected.SelectMany(e=>e.BookIds??[]).Select(Guid.Parse).ToHashSet();
                 linked.ItemsSource=source.Books.Where(b=>ids.Contains(b.Id)).ToArray();linked.SelectedIndex=0;
                 linked.IsEnabled=preview.IsEnabled=unlink.IsEnabled=linked.SelectedItem!=null;
+                foreach(var item in new Control[]{linked,preview,unlink})item.Visibility=linked.IsEnabled?Visibility.Visible:Visibility.Collapsed;
             }
-            grid.SelectionChanged+=(_,_)=>Draw();grid.SelectedIndex=0;Draw();
+
             var field=new FrameworkElementFactory(typeof(TextBox));
             field.SetBinding(TextBox.TextProperty,new Binding("Payment"){Mode=BindingMode.TwoWay,UpdateSourceTrigger=UpdateSourceTrigger.PropertyChanged,NotifyOnSourceUpdated=true});
-            field.SetBinding(IsEnabledProperty,new Binding("Payable"));
+            field.SetBinding(VisibilityProperty,new Binding(nameof(TrustLine.Payable)){Converter=new BooleanToVisibilityConverter()});
+            field.SetValue(TextBox.TextAlignmentProperty,TextAlignment.Center);
+            field.SetValue(ToolTipProperty,"مبلغ الصرف الجزئي لهذا الشهر");
             field.SetValue(TextBox.MaxLengthProperty,24);
-            grid.Columns.Insert(3,new DataGridTemplateColumn{Header="يصرف الآن",CellTemplate=new DataTemplate{VisualTree=field},MinWidth=95});
-            var total=Text("",16,true);
+            var input=new DataGridTemplateColumn{Header="يصرف الآن",CellTemplate=new DataTemplate{VisualTree=field},
+                Width=126,Visibility=draftAfterDelete?.Count>0?Visibility.Visible:Visibility.Collapsed};
+            grid.Columns.Insert(6,input);
+            void FitColumns()=>FitTrustColumns(grid,input.Visibility==Visibility.Visible?900:810);
+            grid.SizeChanged+=(_,_)=>FitColumns();
+            bool Partial()=>input.Visibility==Visibility.Visible;
+            var note=Text("",13);note.Margin=new Thickness(8,4,8,0);
+            note.SetResourceReference(TextBlock.ForegroundProperty,"DeskDim");
             var amounts=new Dictionary<string,long>();
-            var review=ButtonFor("مراجعة الصرف",()=>{
+            var review=ButtonFor("مراجعة الصرف",()=>{},primary:true);
+            var reviewLabel=(TextBlock)((StackPanel)review.Content).Children[0];
+            var cancel=ButtonFor("إلغاء التحديد",grid.UnselectAll);
+            review.Click+=(_,_)=>{
+                Calculate();
+                if(!review.IsEnabled || amounts.Count==0)return;
                 var reviewed=new Dictionary<string,long>(amounts);
-                var labels=rows.Where(r=>reviewed.ContainsKey(r.Entry.Id)).Select(r=>Text(r.Month+"　"+Arabic.Money(reviewed[r.Entry.Id]))).ToList();
-                labels.Add(Text("مجموع الصرف　"+Arabic.Money(reviewed.Values.Sum()),17,true));
+                var labels=rows.Where(r=>reviewed.ContainsKey(r.Entry.Id)).Select(r=>Text(r.Title+"　"+Arabic.Money(reviewed[r.Entry.Id]))).ToList();
+                labels.Add(Text("مجموع الصرف　"+Arabic.Money(reviewed.Values.Sum())+" د.ع",17,true));
                 if(ConfirmFormFor(dialog,"مراجعة صرف "+name,"تأكيد الصرف",labels.ToArray()))
                     Commit(()=>store.PayTrustMonths(source,key,reviewed),"حُفظت دفعات الأشهر.");
-            });
+            };
             void Calculate(){
                 amounts.Clear();
-                foreach(var row in rows.Where(r=>r.Payable && !string.IsNullOrWhiteSpace(r.Payment))){
-                    var raw=Arabic.Digits(row.Payment.Trim()).Replace('٬',',');
-                    if(!System.Text.RegularExpressions.Regex.IsMatch(raw,@"^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)$") ||
-                       !long.TryParse(raw.Replace(",",""),NumberStyles.None,CultureInfo.InvariantCulture,out var value) || value>A.SalaryTrust.Remaining(row.Entry)){
-                        total.Text="راجع مبلغ الصرف والمتبقي لكل شهر.";review.IsEnabled=false;return;
+                bool valid=true;
+                cancel.Visibility=grid.SelectedItems.Count==0?Visibility.Collapsed:Visibility.Visible;
+                if(Partial()){
+                    foreach(var row in rows.Where(r=>r.Payable && !string.IsNullOrWhiteSpace(r.Payment))){
+                        if(!TrustMoney(row.Payment,out var value)||value>row.Due){valid=false;break;}
+                        if(value>0)amounts.Add(row.Entry.Id,value);
                     }
-                    if(value>0)amounts.Add(row.Entry.Id,value);
+                    note.Text=valid?"أدخل مبالغ الصرف في عمود «يصرف الآن». تشمل المراجعة جميع المبالغ المدخلة.":"راجع مبلغ الصرف والمتبقي لكل شهر.";
+                }else{
+                    foreach(var row in grid.SelectedItems.Cast<TrustLine>()){
+                        if(!row.Payable){valid=false;break;}
+                        amounts.Add(row.Entry.Id,row.Due);
+                    }
+                    note.Text=valid?"":"اختر «تحديد المستحق» لصرف المتبقي. القيود المصروفة وقيود المراجعة متاحة للمعاينة فقط.";
                 }
-                total.Text="مجموع الصرف الآن　"+Arabic.Money(amounts.Values.Sum());review.IsEnabled=amounts.Count>0;
+                note.Visibility=note.Text.Length==0?Visibility.Collapsed:Visibility.Visible;
+                reviewLabel.Text="مراجعة الصرف"+(valid && amounts.Count>0?" · "+Arabic.Money(amounts.Values.Sum()):"");
+                review.IsEnabled=valid && amounts.Count>0;
             }
             Binding.AddSourceUpdatedHandler(grid,(_,_)=>Calculate());
-            var all=ButtonFor("صرف كامل المتبقي لكل الأشهر",()=>{
-                foreach(var r in rows.Where(r=>r.Payable))r.Payment=A.SalaryTrust.Remaining(r.Entry).ToString(CultureInfo.InvariantCulture);
-                grid.Items.Refresh();Calculate();
-            });all.IsEnabled=rows.Any(r=>r.Payable);
-            Calculate();
-            TrustSelectionMenu(grid,()=>{
+            var partial=ButtonFor("صرف جزئي",()=>{},FluentIcons.Edit);
+            var partialLabel=(TextBlock)((StackPanel)partial.Content).Children[1];
+            void Switch(bool show){
+                input.Visibility=show?Visibility.Visible:Visibility.Collapsed;
+                FitColumns();
+                partialLabel.Text=show?"إلغاء الجزئي":"صرف جزئي";
+                if(!show){
+                    foreach(var row in rows)row.Payment="";
+                    grid.Items.Refresh();
+                }
+                grid.UnselectAll();Calculate();
+            }
+            partial.Click+=(_,_)=>{
+                if(Partial() && rows.Any(r=>r.Payment.Length>0) && !ConfirmFormFor(dialog,"إلغاء الصرف الجزئي","إلغاء الإدخال",Text("سيتم مسح مبالغ الصرف غير المحفوظة.")))return;
+                Switch(!Partial());
+            };
+            if(Partial())partialLabel.Text="إلغاء الجزئي";
+            var all=ButtonFor("تحديد المستحق",()=>{
+                if(Partial() && rows.Any(r=>r.Payment.Length>0) && !ConfirmFormFor(dialog,"تحديد المستحق","متابعة",Text("سيتم استبدال المبالغ المدخلة بكامل المتبقي لكل الأشهر المستحقة.")))return;
+                Switch(false);
+                foreach(var row in rows.Where(r=>r.Payable))grid.SelectedItems.Add(row);
+            },FluentIcons.Checkmark);
+            all.ToolTip="صرف كامل المتبقي لكل الأشهر";
+            partial.IsEnabled=all.IsEnabled=rows.Any(r=>r.Payable);
+            void ShowSelection(){
                 var selected=Selected();
                 if(selected.Length==0)return;
                 var report=A.SalaryTrustReports.Sheet(ledger,selected,A.ReportSheet.HeaderFor(source),"الأشهر المحددة","",name);
-                _=ShowPreparedPreview(grid,TrustName+" - "+name,()=>Task.Run(()=>A.SalaryTrustReports.Pdf(report,Fonts(),DateTime.Now)),null);
+                _=ShowPreparedPreview(grid,TrustName+" - "+name,()=>Task.Run(()=>A.SalaryTrustReports.Pdf(report,Fonts(),DateTime.Now)),
+                    null,()=>A.SalaryTrustReports.Excel(report,selected));
+            }
+            void Actions(ContextMenu menu,TrustLine item){
+                MenuAction(menu,"تعديل القيد والصرف الجزئي",()=>Edit(item));
+                MenuAction(menu,"حذف القيد",()=>Delete(item));
+            }
+            TrustSelectionMenu(grid,ShowSelection,Actions);
+            DeskOptionsButton.AddTo(grid,(row,anchor)=>{
+                var menu=DeskOptionsButton.Menu(anchor);Actions(menu,(TrustLine)row.Item);DeskOptionsButton.Open(menu);
             });
-            var sum=Text("المجموع　"+Arabic.Money(entries.Sum(e=>e.Amount)),16,true);
-            sum.Margin=new Thickness(12,2,12,2);
+            var picked=TrustPreview(grid,ShowSelection);
             System.Windows.Automation.AutomationProperties.SetName(linked,"الكتب المرتبطة");
-            var books=Text("الكتب المرتبطة",13,true);books.Margin=new Thickness(10,0,6,0);
-            var actions=CommandRow(
-                PreviewButton(TrustName+" - "+name,()=>Task.Run(()=>A.SalaryTrustReports.Pdf(sheet,Fonts(),DateTime.Now)),excel:()=>A.SalaryTrustReports.Excel(sheet,entries)),edit,delete,books,linked,preview,unlink);
-            var top=Column(sum,actions);var dock=new DockPanel();
+            var full=PreviewButton(TrustName+" - "+name,()=>Task.Run(()=>A.SalaryTrustReports.Pdf(sheet,Fonts(),DateTime.Now)),
+                caption:"معاينة كل الأشهر",excel:()=>A.SalaryTrustReports.Excel(sheet,entries));
+            var sum=Text("الاستحقاق  "+Arabic.Money(entries.Sum(e=>e.Amount))+" د.ع",15,true);
+            sum.Margin=new Thickness(8,2,8,2);
+            var actions=CommandRow(sum,full,edit,delete,linked,preview,unlink);
+            var top=Column(actions,TrustSummary(rows,true));var dock=new DockPanel{Margin=new Thickness(8,0,8,8)};
             DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
-            var footer=CommandRow(all,total,review,ButtonFor("إغلاق",dialog.Close));DockPanel.SetDock(footer,Dock.Bottom);dock.Children.Add(footer);dock.Children.Add(new SectionDivider());dock.Children.Add(grid);
+            var tools=CommandRow(picked,review,ButtonFor("إغلاق",dialog.Close,FluentIcons.Dismiss));
+            var foot=new DockPanel{Margin=new Thickness(0,6,0,0)};
+            DockPanel.SetDock(tools,Dock.Right);foot.Children.Add(tools);foot.Children.Add(CommandRow(all,partial,cancel));
+            var footer=Column(note,foot);DockPanel.SetDock(footer,Dock.Bottom);dock.Children.Add(footer);
+            dock.Children.Add(TrustSurface(grid,Text("")));
+            grid.SelectionChanged+=(_,_)=>{Draw();Calculate();};
+            Draw();Calculate();
+            dock.SetResourceReference(Panel.BackgroundProperty,"DeskReviewSurface");
             dialog.Content=dock;
         }
         Display();dialog.ShowDialog();if(changed)refreshed(source);

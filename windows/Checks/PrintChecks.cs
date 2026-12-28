@@ -68,6 +68,7 @@ static class PrintChecks
         var trust=new A.SalaryTrustEntry(Guid.NewGuid().ToString(),"اسم أمانة تجريبي","عقد","مركز تجريبي",2026,11,3500,"حالة تجريبية","ملاحظة طويلة","مصروف",true,false,[],null,"٢٠٢٦/١١/١٠");
         var trustSheet=A.SalaryTrustReports.Sheet(new(2,[trust],true),[trust],"اختبار","الكل","الكل","");
         Pdf("trust",A.SalaryTrustReports.Pdf(trustSheet,assets,DateTime.UtcNow),n=>n==1);
+        TrustReportChecks.Run(assets,check);
         var trustMonth=A.SalaryTrustReports.MonthlySheet(new(2,[trust,trust with{Id=Guid.NewGuid().ToString(),Year=2025,Amount=100},trust with{Id=Guid.NewGuid().ToString(),Month=12,Amount=200}],true),2026,11,"اختبار");
         check(!trustMonth.Landscape && trustMonth.Total==trust.Amount && trustMonth.Rows.Single().SequenceEqual(new[]{"",trust.Rank,trust.Name,"",trust.Workplace}) &&
             trustMonth.Columns.Select(c=>c.Title).SequenceEqual(new[]{"ت","الرتبة","الاسم الكامل","المبلغ","محل العمل"}),"monthly trust includes the original amount for the selected year and month");

@@ -59,7 +59,7 @@ public partial class MainWindow : Window
         ("كشف البنك","فترات المطابقة المحفوظة",FluentIcons.BuildingBank,"Teal"),
         (TransfersName,"كتب المصارف ودفعات الشهر",FluentIcons.ArrowSwap,"Teal"),
         (AuditName,"حالات المراجعة والتغييرات",FluentIcons.ClipboardCheckmark,"Teal"),
-        (TrustName,"المنتسبون وحالات الصرف",FluentIcons.Vault,"Blue"),
+        (TrustName,"المنتسبون وحالات الصرف",FluentIcons.Vault,"Violet"),
         (FundingName,"مصروفات الشهر حسب الجهة أو البند",FluentIcons.MoneyHand,"Blue"),
         (VarianceName,"مقارنة مصروفات شهرين",FluentIcons.ChartMultiple,"Blue"),
         (WorkReports.ContractGuaranteeTitle,"حصة 12٪ والتوقيفات الفعلية لكل عقد",FluentIcons.DocumentBriefcase,"Teal"),

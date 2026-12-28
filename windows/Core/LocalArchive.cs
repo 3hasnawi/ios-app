@@ -108,12 +108,12 @@ internal sealed class LocalArchive : IDisposable
         var info=new FileInfo(file);
         return new(name,info.Length,info.LastWriteTimeUtc.Ticks,Hash(file));
     }
-    static CompressionLevel Level(string name)=>name.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase)
+    static CompressionLevel LocalLevel(string name)=>name.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase)
         ?CompressionLevel.NoCompression:CompressionLevel.Fastest;
-    static void Copy(ZipArchiveEntry entry,ZipArchive target,CancellationToken token){
+    static void Copy(ZipArchiveEntry entry,ZipArchive target,CompressionLevel level,CancellationToken token){
         using var src=entry.Open();
         // Preserve the member time so two exports of one revision are byte-identical.
-        var member=target.CreateEntry(entry.FullName,Level(entry.FullName));
+        var member=target.CreateEntry(entry.FullName,level);
         member.LastWriteTime=entry.LastWriteTime;
         using var dest=member.Open();
         var buffer=System.Buffers.ArrayPool<byte>.Shared.Rent(131072);
@@ -132,7 +132,8 @@ internal sealed class LocalArchive : IDisposable
             Options=FileOptions.SequentialScan,BufferSize=131072
         });
         using(var zip=new ZipArchive(output,ZipArchiveMode.Create,true))
-            foreach(var entry in Entries)Copy(entry,zip,token);
+            // الضغط الأقوى للنسخة المحمولة فقط. تبقى كتابة الأقسام المحلية سريعة.
+            foreach(var entry in Entries)Copy(entry,zip,CompressionLevel.Optimal,token);
         output.Flush(true);
     }
     internal void CompareContents(LocalArchive other,CancellationToken token){
@@ -160,7 +161,7 @@ internal sealed class LocalArchive : IDisposable
                 var path=Part(dir,group.Key);
                 using(var output=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
                     using(var zip=new ZipArchive(output,ZipArchiveMode.Create,true))
-                        foreach(var e in group)Copy(e,zip,token);
+                        foreach(var e in group)Copy(e,zip,LocalLevel(e.FullName),token);
                     output.Flush(true);
                 }
                 sections.Add(Describe(path,group.Key));
@@ -204,11 +205,11 @@ internal sealed class LocalArchive : IDisposable
                 using var file=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None);
                 using(var target=new ZipArchive(file,ZipArchiveMode.Create,true)){
                     foreach(var entry in preserved[group.Key])
-                        Copy(entry,target,default);
+                        Copy(entry,target,LocalLevel(entry.FullName),default);
                     foreach(var name in group){
                         if(!updates.TryGetValue(name,out var open))continue;
                         using var input=open();
-                        using var stream=target.CreateEntry(name,Level(name)).Open();
+                        using var stream=target.CreateEntry(name,LocalLevel(name)).Open();
                         input.CopyTo(stream);
                     }
                 }

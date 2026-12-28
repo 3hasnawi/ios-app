@@ -404,7 +404,7 @@ internal static class FlyoutGallery
                     parent.UpdateLayout();
                     try{
                         Button ButtonNamed(string name)=>Children<Button>(parent).First(b=>AutomationProperties.GetName(b)==name);
-                        if(full)Click(ButtonNamed("صرف كامل المتبقي لكل الأشهر"));
+                        if(full)Click(ButtonNamed("تحديد المستحق"));else Children<DataGrid>(parent).First().SelectedIndex=0;
                         Click(ButtonNamed(caption));
                     }finally{parent.Close();}
                 },DispatcherPriority.Loaded);

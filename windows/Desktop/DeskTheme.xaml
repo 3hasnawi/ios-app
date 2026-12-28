@@ -626,6 +626,46 @@
     <Setter Property="FontSize" Value="{DynamicResource UiFont13}"/>
     <Setter Property="Foreground" Value="{DynamicResource DeskDim}"/>
   </Style>
+  <DataTemplate x:Key="TrustPick">
+    <CheckBox IsChecked="{Binding IsSelected,RelativeSource={RelativeSource AncestorType=DataGridRow},Mode=OneWay}"
+              HorizontalAlignment="Center" VerticalAlignment="Center" Focusable="False" IsHitTestVisible="False"
+              AutomationProperties.Name="{Binding Title}"/>
+  </DataTemplate>
+  <DataTemplate x:Key="TrustDescription">
+    <StackPanel Margin="8,6" VerticalAlignment="Center" ToolTip="{Binding Hint}">
+      <TextBlock Text="{Binding Title, Converter={StaticResource NumeralConverter}}" Style="{StaticResource SearchResultLine}" FontWeight="SemiBold"/>
+      <TextBlock Text="{Binding Detail, Converter={StaticResource NumeralConverter}}" Style="{StaticResource SearchResultSecondary}"
+                 MaxHeight="46" TextTrimming="CharacterEllipsis"/>
+      <TextBlock Text="{Binding CompactPaid, Converter={StaticResource NumeralConverter}}" Style="{StaticResource SearchResultSecondary}"
+                 Visibility="{Binding Tag,RelativeSource={RelativeSource AncestorType=DataGrid}}"/>
+    </StackPanel>
+  </DataTemplate>
+  <DataTemplate x:Key="TrustBadge">
+    <Border x:Name="Badge" CornerRadius="14" Background="{DynamicResource DeskSoft}"
+            Padding="10,3" VerticalAlignment="Center" HorizontalAlignment="Center" ToolTip="{Binding Hint}">
+      <TextBlock x:Name="Label" Text="{Binding Status}" FontSize="{DynamicResource UiFont13}" FontWeight="SemiBold" Foreground="{DynamicResource DeskDim}"/>
+    </Border>
+    <DataTemplate.Triggers>
+      <DataTrigger Binding="{Binding Tone}" Value="Review">
+        <Setter TargetName="Badge" Property="Background" Value="{DynamicResource DeskCardFillAmber}"/>
+        <Setter TargetName="Label" Property="Foreground" Value="{DynamicResource DeskCardInkAmber}"/>
+      </DataTrigger>
+      <DataTrigger Binding="{Binding Tone}" Value="Paid">
+        <Setter TargetName="Badge" Property="Background" Value="{DynamicResource DeskCurrentFill}"/>
+        <Setter TargetName="Label" Property="Foreground" Value="{DynamicResource DeskCurrentInk}"/>
+      </DataTrigger>
+      <DataTrigger Binding="{Binding Tone}" Value="Partial">
+        <Setter TargetName="Badge" Property="Background" Value="{DynamicResource DeskCardFillViolet}"/>
+        <Setter TargetName="Label" Property="Foreground" Value="{DynamicResource DeskCardInkViolet}"/>
+      </DataTrigger>
+    </DataTemplate.Triggers>
+  </DataTemplate>
+  <DataTemplate x:Key="TrustEdit">
+    <Button Style="{StaticResource DeskIconButton}" Width="30" Height="30" ToolTip="تعديل القيد والصرف الجزئي"
+            AutomationProperties.Name="تعديل القيد والصرف" Tag="TrustEdit">
+      <local:CenteredIcon Text="{x:Static local:FluentIcons.Edit}" FontSize="17"/>
+    </Button>
+  </DataTemplate>
   <DataTemplate x:Key="SearchPersonCell">
     <StackPanel Margin="8,6" VerticalAlignment="Center">
       <TextBlock Text="{Binding Name}" Style="{StaticResource SearchResultLine}"/>
