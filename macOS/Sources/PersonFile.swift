@@ -18,13 +18,13 @@ struct PersonFile:Decodable,Sendable {
         let net:Decimal?
     }
     struct Salary:Decodable,Sendable {
-        let month,rank,workplace:String
+        let month,rank,workplace,unified:String
         let slip:Slip
         let active:[Cut]
     }
     struct Change:Decodable,Sendable { let title,before,after,difference:String }
     struct Comparison:Decodable,Sendable { let before,after:String;let lines:[Change] }
-    struct Entry:Decodable,Sendable { let month,title,note,value:String;let amount:Decimal? }
+    struct Entry:Decodable,Sendable { let month,unified,title,note,value:String;let amount:Decimal? }
     struct Field:Decodable,Sendable { let label,value:String }
     struct Section:Decodable,Sendable { let title:String;let fields:[Field] }
     struct Staff:Decodable,Sendable { let name,mother,stat,unified,rank,status,workplace:String;let sections:[Section] }
@@ -43,7 +43,7 @@ struct PersonFile:Decodable,Sendable {
         let total:Decimal
         let incomplete,hasUnrecognizedMonths:Bool
     }
-    struct Annual:Decodable,Sendable { let year:Int;let entity:String;let statement:Statement?;let error:String? }
+    struct Annual:Decodable,Sendable { let year:Int;let entity:String;let statement:Statement?;let periods:[Period]?;let error:String? }
     struct Trust:Decodable,Sendable {
         struct Payment:Decodable,Sendable {
             let amount:Decimal
@@ -59,6 +59,9 @@ struct PersonFile:Decodable,Sendable {
     let trusts:[Trust]
     let name:String
     let matched,unknown:Bool
+    let warnings,notes:[String]
+    let numberChanged:Bool
+    let rosters:[Staff]
     let roster:Staff?
     let salaries:[Salary]
     let comparisons:[Comparison]

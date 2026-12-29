@@ -284,13 +284,29 @@ public sealed partial class Store(string root)
     public Statement PersonStatement(string person,string agency,string reference,int start,int end,string header,decimal? amount=null)
     {
         using var db=Open();using var cmd=db.CreateCommand();
-        cmd.CommandText="SELECT count(*),max(rank) FROM payidentity WHERE personkey=$p AND period BETWEEN $a AND $b GROUP BY period ORDER BY period DESC";
+        cmd.CommandText="SELECT COUNT(*) FROM pragma_table_info('payidentity') WHERE name='unified'";
+        var indexed=Convert.ToInt32(cmd.ExecuteScalar())>0;
+        cmd.CommandText="SELECT count(*),max(rank),period,"+(indexed?"max(unified)":"''")+" FROM payidentity WHERE personkey=$p AND period BETWEEN $a AND $b GROUP BY period ORDER BY period DESC";
         cmd.Parameters.AddWithValue("$p",Arabic.Match(person));cmd.Parameters.AddWithValue("$a",start);cmd.Parameters.AddWithValue("$b",end);
         using var rows=cmd.ExecuteReader();string? rank=null;
+        var identities=new HashSet<string>();
+        if(!indexed){
+            // Older local indexes have no unified number. Read only matching rows.
+            using var zip=System.IO.Compression.ZipFile.OpenRead(Archive);
+            var key=Arabic.Match(person);
+            Records(zip,"employees.jsonl",r=>{
+                if(Arabic.Match(r.GetProperty("name").GetString()!)!=key)return;
+                var e=r.Deserialize<SalaryDesktop.Core.Employee>(IosJson)!;
+                var k=Arabic.Period(e.Month);
+                if(k>=start && k<=end)identities.Add(ProfileId(e));
+            });
+        }
         while(rows.Read()){
-            if(rows.GetInt32(0)>1)throw new InvalidDataException("يوجد أكثر من سجل راتب بالاسم نفسه في شهر واحد. راجع الهوية قبل إصدار الكشف.");
+            if(rows.GetInt32(0)>1)throw new InvalidDataException($"تكرّر الاسم في سجلات رواتب {rows.GetInt32(2)%100}/{rows.GetInt32(2)/100}. اختر فترة بلا تعارض.");
+            identities.Add(rows.GetString(3));
             rank??=rows.GetString(1);
         }
+        if(identities.Count(id=>id!="")>1)throw new InvalidDataException("اختلف الرقم الموحّد خلال الفترة. اختر فترة بلا تعارض.");
         var statement=Statement.Employee(Find(new(Person:person)),Months(),person,agency,reference,start,end,header,amount);
         return string.IsNullOrEmpty(rank)?statement:statement with {Rank=rank};
     }

@@ -33,6 +33,7 @@ private struct PersonDetails:View {
     @LocalState private var tab:Int
     @LocalState private var index:Int
     @LocalState private var prior:Int
+    @LocalState private var showConflicts = true
     @LocalState private var filter=""
     @LocalState private var year:Int
     @LocalState private var rangeAction:RegisterAction?
@@ -67,7 +68,30 @@ private struct PersonDetails:View {
     var body:some View {
         VStack(alignment:.leading,spacing:12) {
             DeskTabs("قسم الملف", selection: $tab, options: fileTabs)
-            if file.matched {
+            if !file.warnings.isEmpty {
+                DisclosureGroup(isExpanded:$showConflicts) {
+                    ScrollView {
+                        VStack(alignment:.leading,spacing:6) {
+                            ForEach(file.warnings.indices,id:\.self) { i in Text(file.warnings[i]) }
+                        }.textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)
+                    }.frame(height:min(154,CGFloat(file.warnings.count)*24+6))
+                } label: {
+                    Label("تكرّر الاسم في الشهر نفسه · عرض السجلات",systemImage:"exclamationmark.triangle").foregroundStyle(Color.reviewWarning)
+                }.padding(10).background(Color.reviewWarning.opacity(0.08),in:RoundedRectangle(cornerRadius:12))
+            }
+            if !file.notes.isEmpty {
+                DisclosureGroup {
+                    ScrollView {
+                        VStack(alignment:.leading,spacing:5) {
+                            ForEach(file.notes.indices,id:\.self) { i in Text(file.notes[i]) }
+                        }.textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)
+                    }.frame(maxHeight:110)
+                } label: {
+                    Label(file.numberChanged ? "تختلف الأرقام الموحّدة · عرض التفاصيل" : "عدة سجلات ملاك بالاسم نفسه", systemImage:"info.circle")
+                }.font(.callout).foregroundStyle(.secondary)
+            } else if !file.warnings.isEmpty {
+                EmptyView()
+            } else if file.matched {
                 Label("تطابقت الرواتب والملاك بالرقم الموحّد. الاستقطاعات والأمانات حسب الاسم.",systemImage:"checkmark.seal").foregroundStyle(DeskPalette.teal)
             } else {
                 Label("نتائج حسب الاسم. لم تُثبت مطابقة الهوية بين السجلات. راجعها قبل المشاركة.",systemImage:"info.circle").foregroundStyle(.secondary)
@@ -78,6 +102,7 @@ private struct PersonDetails:View {
                         DeskChoice("شهر الراتب", display: salary.month, selection:$index) {
                             ForEach(file.salaries.indices,id:\.self) { n in Text(file.salaries[n].month).tag(n) }
                         }.frame(maxWidth:270)
+                        if file.numberChanged, !salary.unified.isEmpty { Text(salary.unified).monospacedDigit() }
                         Spacer()
                         if tab==0 {
                             ReportButton(title:"كشف الراتب",request:.init(kind:"salary",month:salary.month,revision:request.revision,name:file.name)).id(salary.month)
@@ -101,9 +126,12 @@ private struct PersonDetails:View {
                         PersonOverview(file:file,salary:salary,tab:$tab)
                         if !request.leave.isEmpty { PersonLeaveHistory(rows:request.leave) }
                     case 5:
-                        if file.trusts.isEmpty {empty("لا توجد أمانات رواتب لهذا الاسم")}
+                        if !file.warnings.isEmpty && !file.trusts.isEmpty {
+                            Text("قيود بالاسم فقط، معروضة دون جمع").foregroundStyle(.secondary)
+                            ForEach(file.trusts.indices,id:\.self) { n in PersonTrustHistory(entries:[file.trusts[n]]) }
+                        } else if file.trusts.isEmpty {empty("لا توجد أمانات رواتب لهذا الاسم")}
                         else {PersonTrustHistory(entries:file.trusts)}
-                    case 0: if let salary { payroll(salary) } else { empty("لا توجد رواتب محفوظة لهذا الاسم") }
+                    case 0: if let salary { payroll(salary) } else { empty(file.warnings.isEmpty ? "لا توجد رواتب محفوظة لهذا الاسم" : "راجع السجلات المكررة أعلاه") }
                     case 1: roster
                     case 2: history
                     case 3: comparison
@@ -177,15 +205,19 @@ private struct PersonDetails:View {
         }
     }
     @ViewBuilder private var roster:some View {
-        if let member=file.roster {
+        if file.rosters.isEmpty { empty("لا يوجد سجل ملاك مطابق للاسم") }
+        ForEach(file.rosters.indices,id:\.self) { i in
+            let member=file.rosters[i]
             HStack {
                 Label(file.matched ? "المعلومات الشخصية والوظيفية" : "سجل الملاك بالاسم نفسه",
                       systemImage:"person.text.rectangle").font(.headline)
                 Spacer()
-                ReportButton(title:"كشف الملاك",request:.init(kind:"staff",month:"",revision:request.revision,name:file.name))
+                if file.rosters.count == 1 {
+                    ReportButton(title:"كشف الملاك",request:.init(kind:"staff",month:"",revision:request.revision,name:file.name))
+                }
             }
             RosterFields(member:member)
-        } else { empty("لا يوجد سجل ملاك مطابق للاسم") }
+        }
     }
     private var history:some View {
         let term=PayrollSnapshot.key(filter)
@@ -198,7 +230,12 @@ private struct PersonDetails:View {
                 ForEach(entries.indices,id:\.self) { n in
                     let row=entries[n]
                     HStack {
-                        Text(row.month).frame(width:140,alignment:.leading)
+                        VStack(alignment:.leading,spacing:3) {
+                            Text(row.month)
+                            if file.numberChanged && !row.unified.isEmpty {
+                                Text(row.unified).monospacedDigit().font(.caption).foregroundStyle(.secondary)
+                            }
+                        }.frame(width:140,alignment:.leading)
                         VStack(alignment:.leading) { Text(row.title).bold(); if let note=ProfileDisplay.value(row.note) { Text(note).foregroundStyle(.secondary) } }
                         Spacer()
                         if let value=ProfileDisplay.value(row.value){Text(value).monospacedDigit()}
@@ -242,8 +279,12 @@ private struct PersonDetails:View {
             if let data=statement?.statement {
                 metric(data.incomplete ? "مجموع القيود المتوفرة فقط" : "المجموع السنوي",DeskLine.money(data.total))
                 if data.incomplete { Text("الشهر غير المتحقق لا يُحسب صفراً.").foregroundStyle(Color.reviewWarning) }
-                ForEach(data.rows.indices,id:\.self) { n in
-                    let row=data.rows[n]
+            } else if statement?.periods != nil {
+                Text("تُعرض الأشهر منفصلة لاختلاف الرقم الموحّد. لإصدار كشف اختر فترة برقم واحد.").foregroundStyle(.secondary)
+            }
+            if let rows=statement?.statement?.rows ?? statement?.periods {
+                ForEach(rows.indices,id:\.self) { n in
+                    let row=rows[n]
                     if row.isUnavailable || ProfileDisplay.value(row.valueText) != nil {
                         LabeledContent(row.label,value:row.valueText).foregroundStyle(row.isUnavailable ? Color.secondary:.primary)
                         Divider()

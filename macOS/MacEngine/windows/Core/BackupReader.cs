@@ -117,7 +117,7 @@ internal static class BackupReader
             Store.SaveSupportingHashes(path,hashes);
         }
         progress?.Report("التحقق من الرواتب وفهرسة الاستقطاعات…");
-        if(retained==null)Store.Exec(db,"PRAGMA journal_mode=DELETE; CREATE TABLE months(name TEXT PRIMARY KEY,key INTEGER,expected INTEGER,actual INTEGER DEFAULT 0); CREATE TABLE people(kind TEXT,person TEXT,month TEXT,info TEXT,search TEXT); CREATE TABLE payidentity(period INTEGER,personkey TEXT,rank TEXT); CREATE TABLE deductions(id INTEGER PRIMARY KEY,month TEXT,period INTEGER,person TEXT,rank TEXT,agency TEXT,reference TEXT,casekey TEXT,amount TEXT,status TEXT,search TEXT); CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT)");
+        if(retained==null)Store.Exec(db,"PRAGMA journal_mode=DELETE; CREATE TABLE months(name TEXT PRIMARY KEY,key INTEGER,expected INTEGER,actual INTEGER DEFAULT 0); CREATE TABLE people(kind TEXT,person TEXT,month TEXT,info TEXT,search TEXT); CREATE TABLE payidentity(period INTEGER,personkey TEXT,rank TEXT,unified TEXT); CREATE TABLE deductions(id INTEGER PRIMARY KEY,month TEXT,period INTEGER,person TEXT,rank TEXT,agency TEXT,reference TEXT,casekey TEXT,amount TEXT,status TEXT,search TEXT); CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT)");
         using var tx=db.BeginTransaction();
         if(retained!=null){
             using var reset=db.CreateCommand();
@@ -145,7 +145,7 @@ internal static class BackupReader
         void Person(string kind,string person,string month,string info,string extra=""){
             if(!reportsOnly)Insert(personIndex,kind,person,month,info,Arabic.Key(person+" "+month+" "+info+" "+extra));
         }
-        using var identity=Command("INSERT INTO payidentity VALUES($k,$p,$r)","$k","$p","$r");
+        using var identity=Command("INSERT INTO payidentity VALUES($k,$p,$r,$u)","$k","$p","$r","$u");
         if(retained==null){
             var paid=Lines(Entry("employees.jsonl"),r=>{
                 if(!names.Contains(Text(r,"month")))throw Invalid();
@@ -158,7 +158,7 @@ internal static class BackupReader
                 if(reportsOnly && Arabic.Key(Text(r,"rank"))=="عقود")
                     Insert(personIndex,"راتب",Text(r,"name"),Text(r,"month"),info,"");
                 else Person("راتب",Text(r,"name"),Text(r,"month"),info,extra);
-                Insert(identity,Arabic.Period(Text(r,"month")),Arabic.Match(Text(r,"name")),Text(r,"rank"));
+                Insert(identity,Arabic.Period(Text(r,"month")),Arabic.Match(Text(r,"name")),Text(r,"rank"),Store.ProfileNumber(details?.GetValueOrDefault("الرقم الموحد")));
                 if(profiles==null)_=PersonIndexWriter.ReadPayroll(r);
                 else profiles.Payroll(r);
                 if(version<12)return;

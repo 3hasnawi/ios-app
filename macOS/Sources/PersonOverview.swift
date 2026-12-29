@@ -14,8 +14,8 @@ struct PersonHeader: View {
                             in: RoundedRectangle(cornerRadius: 16))
             VStack(alignment:.leading,spacing:4) {
                 Text(name).font(.title2.bold()).textSelection(.enabled)
-                let rank = [file?.roster?.rank,file?.salaries.first?.rank,file?.trusts.first?.rank].compactMap(ProfileDisplay.value).first
-                let office = [file?.roster?.workplace,file?.salaries.first?.workplace,file?.trusts.first?.workplace].compactMap(ProfileDisplay.value).first
+                let rank = [file?.roster?.rank,file?.salaries.first?.rank,file?.warnings.isEmpty == true ? file?.trusts.first?.rank : nil].compactMap(ProfileDisplay.value).first
+                let office = [file?.roster?.workplace,file?.salaries.first?.workplace,file?.warnings.isEmpty == true ? file?.trusts.first?.workplace : nil].compactMap(ProfileDisplay.value).first
                 let subtitle = [rank,office].compactMap{$0}.filter{!$0.isEmpty}.joined(separator:"  ·  ")
                 Text(subtitle.isEmpty ? "ملف المنتسب" : subtitle).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal:false,vertical:true)
             }
@@ -82,9 +82,10 @@ struct PersonOverview: View {
     }
 
     var body:some View {
-        let totals=TrustTotals(file.trusts)
+        let showTrust = file.warnings.isEmpty && !file.trusts.isEmpty
+        let totals=TrustTotals(showTrust ? file.trusts : [])
         let deductions=ProfileDisplay.value(salary?.slip.totalDeductions?.value)
-        let count = [salary != nil,!file.trusts.isEmpty,deductions != nil || !file.history.isEmpty,file.roster != nil].filter{$0}.count
+        let count = [salary != nil,showTrust,deductions != nil || !file.history.isEmpty,file.roster != nil].filter{$0}.count
         LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:14,alignment:.top),count:count > 1 ? 2:1),spacing:14) {
             if let salary {
                 card(0,"صافي الراتب","wallet.pass.fill",DeskPalette.teal) {
@@ -95,7 +96,7 @@ struct PersonOverview: View {
                     line("الاستحقاق",salary.slip.gross?.value ?? "")
                 }
             }
-            if !file.trusts.isEmpty {
+            if showTrust {
                 card(5,"أمانات الرواتب","lock.shield.fill",DeskPalette.violet) {
                     line("المتبقي",DeskLine.money(totals.remaining))
                     line("المصروف",DeskLine.money(totals.paid))
@@ -124,7 +125,7 @@ struct PersonOverview: View {
             }
         }
         HStack {
-            if salary != nil || !file.trusts.isEmpty {Text("المبالغ بالدينار العراقي").font(.caption).foregroundStyle(.secondary)}
+            if salary != nil || showTrust {Text("المبالغ بالدينار العراقي").font(.caption).foregroundStyle(.secondary)}
             Spacer()
             Label("اختر بطاقة لعرض التفاصيل",systemImage:"cursorarrow.click")
         }
