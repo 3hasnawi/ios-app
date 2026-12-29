@@ -191,6 +191,7 @@ struct SalaryTrustPreviewSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(tr("إغلاق", "Close")) { dismiss() } }
+                ToolbarItem(placement: .primaryAction) { PrintPreviewButton(url: stored == request.ledgerData ? pdf : nil) }
                 ToolbarItem(placement: .primaryAction) {
                     ReportShareMenu(isWorking: busy, pdf: { share(excel: false) },
                                     excel: { share(excel: true) })

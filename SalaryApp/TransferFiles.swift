@@ -394,6 +394,7 @@ struct TransferFilesView: View {
         } label: {
             categoryLabel(category)
         }
+        .amountMenu(category != .unresolved && linksValid && categoriesValid ? groupTotals[category] : nil)
         .accessibilityIdentifier("transferGroup-\(category.rawValue)")
     }
     private func categoryLabel(_ category: TransferCategory) -> some View {
@@ -424,6 +425,16 @@ struct TransferFilesView: View {
 
     var body: some View {
         List {
+            if !approvals.isEmpty && approvalReadError == nil {
+                Button { destination = .approvals } label: {
+                    HStack {
+                        Label(tr("سجل الدفعات", "Batch history"), systemImage: "clock.arrow.circlepath")
+                        Spacer()
+                        Text(Num.format(approvals.count)).monospacedDigit().foregroundStyle(.secondary)
+                        Image(systemName: "chevron.forward").font(.caption)
+                    }
+                }
+            }
             if let approvalReadError { Text(approvalReadError).foregroundStyle(.red) }
             else if let approved { MonthlyApprovalView(record: approved) }
             else { openBatch }
@@ -481,7 +492,16 @@ struct TransferFilesView: View {
                 List {
                     ForEach(approvals.reversed()) { record in
                         NavigationLink { List { MonthlyApprovalView(record: record) } } label: {
-                            LabeledContent(record.month, value: record.cancelledAt == nil ? "معتمدة" : "أُلغي الاعتماد")
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Text(record.month).font(.headline)
+                                    Spacer()
+                                    Text(record.cancelledAt == nil ? tr("معتمدة", "Approved") : tr("ملغاة", "Cancelled"))
+                                        .font(.caption.bold()).foregroundStyle(record.cancelledAt == nil ? Color.teal : .secondary)
+                                }
+                                LabeledContent(tr("مبلغ الدفعة", "Batch amount"), value: Money.format(record.required)).amountMenu(record.required)
+                                    .font(.subheadline.monospacedDigit())
+                            }.padding(.vertical, 4).amountMenu(record.required)
                         }
                     }
                 }.navigationTitle("سجل اعتماد الدفعات")
@@ -888,7 +908,7 @@ private struct TransferCategoryView: View {
                     HStack {
                         VStack(alignment: .leading) {
                             Text(entry.group.title)
-                            Text(Money.format(entry.group.total)).font(.caption).foregroundStyle(.secondary)
+                            Text(Money.format(entry.group.total)).amountMenu(entry.group.total).font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
                         CreateEntityLetterButton(entry: entry, month: month, revision: revision)
@@ -904,7 +924,7 @@ private struct TransferCategoryView: View {
                 ForEach(unresolved) { entity in
                     VStack(alignment: .leading, spacing: 7) {
                         Text(entity.group.title).font(.headline)
-                        Text(Money.format(entity.group.total)).font(.subheadline.weight(.semibold)).monospacedDigit()
+                        Text(Money.format(entity.group.total)).amountMenu(entity.group.total).font(.subheadline.weight(.semibold)).monospacedDigit()
                         if let account = entity.account {
                             Text(account.branch).font(.caption).foregroundStyle(.secondary)
                             Menu {
@@ -958,7 +978,7 @@ private struct TransferCategoryView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(entity.group.title).font(.subheadline.weight(.semibold))
                             HStack {
-                                Text(Money.format(entity.group.total)).font(.subheadline.weight(.semibold)).monospacedDigit()
+                                Text(Money.format(entity.group.total)).amountMenu(entity.group.total).font(.subheadline.weight(.semibold)).monospacedDigit()
                                 Spacer(minLength: 8)
                                 if let account = entity.account {
                                     Text(account.branch).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -1016,7 +1036,7 @@ private struct TransferCategoryView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Text(account.branch).font(.caption).foregroundStyle(.secondary)
-            if !account.iban.isEmpty { Text(account.iban).font(.caption.monospaced()).foregroundStyle(.secondary).privacySensitive() }
+            if !account.iban.isEmpty { Text(account.iban).accountMenu(account.iban).font(.caption.monospaced()).foregroundStyle(.secondary).privacySensitive() }
             if let local = account.localAccount { Text(tr("حساب محلي: \(local)", "Local account: \(local)")).font(.caption.monospaced()).foregroundStyle(.secondary).privacySensitive() }
             if !account.swift.isEmpty { Text("SWIFT: \(account.swift)").font(.caption).foregroundStyle(.secondary) }
             Menu {
@@ -1113,7 +1133,7 @@ private struct TransferCategoryView: View {
                             entityDetails(entity)
                         } label: {
                             LabeledContent {
-                                Text(Money.format(entity.group.total)).monospacedDigit()
+                                Text(Money.format(entity.group.total)).amountMenu(entity.group.total).monospacedDigit()
                             } label: {
                                 Text(entity.beneficiaryName ?? entity.group.title)
                                 if !TransferRules.issues(entity).isEmpty {
@@ -1176,7 +1196,7 @@ private struct TransferCategoryView: View {
                             }
                         } else { link }
                     }
-                    .contextMenu {
+                    .appContextMenu(tr("ضمان العقود", "Contract guarantee"), icon: "shield.fill") {
                         Button(context.figures.contractOverrideTotal == nil
                             ? tr("اعتماد المبلغ ومعاينة الكتاب", "Approve amount and preview")
                             : tr("تعديل المبلغ ومعاينة الكتاب", "Edit amount and preview"),

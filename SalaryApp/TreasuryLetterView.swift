@@ -146,7 +146,7 @@ struct TreasuryLetterView: View {
                 Section {
                     ForEach(firstRows) { row in
                         VStack(alignment: .leading) {
-                            Text("\(row.rank) · \(row.name)")
+                            Text("\(row.rank) · \(row.name)").personMenu(row.name, month: monthName)
                             LabeledContent(tr("المبلغ", "Amount"), value: Money.format(row.amount))
                         }
                     }

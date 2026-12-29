@@ -86,7 +86,7 @@ struct ContractSuggestionRows: View {
         ForEach(offer.lines.indices,id: \.self) { i in
             let line=offer.lines[i]
             VStack(alignment:.leading) {
-                Text([line.person.name,line.person.workplace].filter { !$0.isEmpty }.joined(separator:" · ")).font(.headline)
+                Text([line.person.name,line.person.workplace].filter { !$0.isEmpty }.joined(separator:" · ")).font(.headline).personMenu(line.person.name)
                 if let paid=line.paidWithholding,let before=line.beforeWithholding {
                     Text("١٢٪　قبل "+(line.before-before).formatted()+"　·　بعد "+(line.after-paid).formatted()).font(.subheadline)
                     Text("٥٪　قبل "+before.formatted()+"　·　بعد "+paid.formatted()).font(.subheadline)

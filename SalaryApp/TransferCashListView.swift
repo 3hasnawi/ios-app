@@ -44,7 +44,7 @@ struct TransferCashListView: View {
                                     .font(.caption).foregroundStyle(.secondary)
                                 Text(Money.format(employee.amount)).font(.subheadline.weight(.semibold)).monospacedDigit()
                             }
-                        }.padding(.vertical, 4)
+                        }.padding(.vertical, 4).personMenu(employee.name, month: month) { CopyAmount(employee.amount) }
                     }
                 }
             } else if let error {

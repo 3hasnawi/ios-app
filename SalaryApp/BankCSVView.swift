@@ -60,7 +60,7 @@ struct BankCSVView: View {
                         .contentShape(card)
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("bankCSVPayerCard")
-                        .floatingContextMenu { payerAction }
+                        .appContextMenu(tr("الجهة الدافعة", "Payer"), icon: "building.columns.fill") { payerAction; CopyAccount(account) }
                         .disabled(busy || !loaded)
                     if hasFile { bankList }
                 }
@@ -192,7 +192,7 @@ struct BankCSVView: View {
         }
         .buttonStyle(.plain)
         .accessibilityHint(tr("اضغط لاختيار دفعة، أو اضغط مطولاً لإجراءات الدفعة.", "Tap to choose a batch or touch and hold for batch actions."))
-        .floatingContextMenu {
+        .appContextMenu(batch.name, icon: "archivebox.fill") {
             payerAction
             paymentsAction
             saveAction
@@ -319,7 +319,8 @@ struct BankCSVView: View {
                     }
                     .padding(.vertical, 12).frame(maxWidth: .infinity)
                     .contentShape(Rectangle()).accessibilityElement(children: .combine)
-                    .floatingContextMenu {
+                    .appContextMenu(bank.bank, icon: "building.columns.fill", detail: tr("عدد الحوالات", "Transfers") + " · " + Num.format(bank.count)) {
+                        Button(tr("نسخ المبلغ", "Copy amount"), systemImage: "doc.on.doc") { copyToClipboard(NSDecimalNumber(decimal: bank.total).stringValue) }
                         ContextAction(tr("حوالات المصرف", "Bank payments"), systemImage: "list.bullet") { showPayments(bank: bank.id) }
                     }
                     .disabled(busy || !loaded)
@@ -469,7 +470,9 @@ private struct BankCSVPaymentsEditor: View {
                         LabeledContent(row.beneficiary, value: row.amount.formatted()).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .floatingContextMenu {
+                    .appContextMenu(row.beneficiary, icon: "arrow.left.arrow.right", detail: row.bank) {
+                        CopyAmount(Double(row.amount))
+                        CopyAccount(row.iban)
                         ContextAction(tr("تعديل الحوالة", "Edit payment"), systemImage: "pencil") { editIndex = index }
                         ContextAction(tr("حذف الحوالة", "Delete payment"), systemImage: "trash", role: .destructive) { deleteIndex = index }
                     }

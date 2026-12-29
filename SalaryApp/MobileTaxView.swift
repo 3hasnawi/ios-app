@@ -126,12 +126,13 @@ struct MobileTaxView: View {
         .alert(tr("أمانات ضريبية","Tax deposits"),isPresented: Binding(get: { error != nil },set: { if !$0 { error = nil } })) {
             Button(tr("حسناً","OK")) { error = nil }
         } message: { Text(error ?? "") }
-        .sheet(item: $preview) { item in
+        .fullScreenCover(item: $preview) { item in
             NavigationStack {
                 PDFPreview(url:item.pdf)
                     .navigationTitle(WorkReport.mobileTax.title).navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement:.cancellationAction) { Button(tr("إغلاق","Close")) { preview = nil } }
+                        ToolbarItem(placement: .primaryAction) { PrintPreviewButton(url: item.pdf) }
                         ToolbarItem(placement: .primaryAction) {
                             ReportShareMenu(pdf: { ActivityShare.present([item.pdf]) },
                                             excel: { ActivityShare.present([item.excel]) })

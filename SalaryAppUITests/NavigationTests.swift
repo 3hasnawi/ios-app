@@ -80,11 +80,15 @@ final class NavigationTests: XCTestCase {
         payer.press(forDuration: 1.0)
         let action = app.buttons["بيانات الدافع والحوالة"]
         XCTAssertTrue(action.waitForExistence(timeout: 5))
-        XCTAssertGreaterThanOrEqual(action.frame.height, 44)
-        XCTAssertEqual(action.frame.midX, app.frame.midX, accuracy: 4)
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.2)).tap()
+        XCTAssertTrue(action.isHittable)
+        XCTAssertTrue(app.frame.contains(action.frame))
+        // iOS positions the menu according to the available space.
+        let outsideY: CGFloat = action.frame.midY < app.frame.midY ? 0.87 : 0.13
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: outsideY)).tap()
+        XCTAssertTrue(action.waitForNonExistence(timeout: 5))
         XCTAssertTrue(payer.waitForExistence(timeout: 5))
         payer.press(forDuration: 1.0)
+        XCTAssertTrue(action.waitForExistence(timeout: 5))
         action.tap()
         XCTAssertTrue(app.navigationBars["الدافع والحوالة"].waitForExistence(timeout: 5))
     }
@@ -170,14 +174,14 @@ final class NavigationTests: XCTestCase {
     }
 
     func testReportsBackGestures() {
-        app.launchArguments += ["-homePinnedWorkItems", "reports|entities"]
+        app.launchArguments += ["-homePinnedWorkItems", "reports|entities", "-homeHeadlineDeductions", "YES"]
         continueAfterFailure = false
         app.launchArguments += ["-skipLock", "YES", "-seedReportNavigation", "YES"]
         app.launch()
-        let home = element("homeReportsEntry")
+        let home = element("homeNetCard")
         XCTAssertTrue(home.waitForExistence(timeout: 40)); home.tap()
-        let entities = element("entitiesCard")
-        XCTAssertTrue(entities.waitForExistence(timeout: 20)); entities.tap()
+        XCTAssertTrue(app.navigationBars["جهات التنفيذ"].waitForExistence(timeout: 20))
+        XCTAssertFalse(app.navigationBars["التقارير"].exists)
         let group = element("reportGroup")
         XCTAssertTrue(group.waitForExistence(timeout: 30)); group.tap()
         XCTAssertTrue(element("previewReport").waitForExistence(timeout: 20))
@@ -193,7 +197,6 @@ final class NavigationTests: XCTestCase {
             XCTAssertTrue(bar.waitForExistence(timeout: 12), "back to \(title): \(app.debugDescription)")
         }
         backTo("جهات التنفيذ")
-        backTo("التقارير")
         backTo("الرئيسية")
     }
 
@@ -520,9 +523,9 @@ final class NavigationTests: XCTestCase {
         XCTAssertTrue(settingsTab.isHittable)
         XCTAssertFalse(app.tabBars.buttons["مشاركة"].exists)
         homeTab.tap()
-        element("homeReportsEntry").tap()
-        XCTAssertTrue(app.navigationBars["التقارير"].waitForExistence(timeout: 8))
-        app.navigationBars["التقارير"].buttons["BackButton"].tap()
+        element("homeShowAllReports").tap()
+        XCTAssertFalse(app.navigationBars["التقارير"].exists)
+        element("homeShowAllReports").tap()
         XCTAssertTrue(app.navigationBars["الرئيسية"].waitForExistence(timeout: 8))
         if UIDevice.current.userInterfaceIdiom == .phone {
             let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
@@ -553,6 +556,16 @@ final class NavigationTests: XCTestCase {
             XCTFail("لم تظهر خيارات الضغط المطول: \(app.debugDescription)")
             return
         }
+        let profile = element("employeeProfileAction")
+        XCTAssertTrue(profile.exists)
+        profile.tap()
+        let profileName = element("profileName")
+        XCTAssertTrue(profileName.waitForExistence(timeout: 10))
+        XCTAssertTrue(profileName.label.contains(expectedName))
+        app.buttons["إغلاق"].tap()
+        XCTAssertTrue(profileName.waitForNonExistence(timeout: 10))
+        result.press(forDuration: 1.2)
+        XCTAssertTrue(deductionAction.waitForExistence(timeout: 10))
         deductionAction.tap()
         let selectedPerson = element("deductionSelectedPerson")
         XCTAssertTrue(selectedPerson.waitForExistence(timeout: 10))
@@ -595,7 +608,8 @@ final class NavigationTests: XCTestCase {
             return
         }
         let statementAction = element("payslipDeductionAction")
-        XCTAssertGreaterThan(statementAction.frame.midY, image.frame.midY)
+        XCTAssertTrue(statementAction.waitForExistence(timeout: 5))
+        XCTAssertTrue(statementAction.isHittable)
         image.tap()
         XCTAssertTrue(app.navigationBars["قسيمة راتب"].waitForExistence(timeout: 8))
         let copy = app.buttons["copyPayslipImage"]
@@ -647,7 +661,7 @@ final class NavigationTests: XCTestCase {
     }
 
     func testNavigationFlow() {
-        app.launchArguments += ["-homePinnedWorkItems", "reports|entities"]
+        app.launchArguments += ["-homePinnedWorkItems", "reports|entities|transferFiles|fundingExpenses"]
         step("تشغيل التطبيق") {
             app.launch()
             wait(app.navigationBars["الرئيسية"], "الشاشة الرئيسية", timeout: 30)
@@ -700,19 +714,15 @@ final class NavigationTests: XCTestCase {
                 app.swipeDown()
             }
         }
-        step("التقارير: بطاقة جهات التنفيذ ثم المعاينة") {
+        step("الرئيسية: بطاقة جهات التنفيذ ثم المعاينة") {
             homeTab.tap()
-            let entry = element("homeReportsEntry")
-            if wait(entry, "بطاقة التقارير") { entry.tap() }
-            wait(app.navigationBars["التقارير"], "التقارير")
-            wait(element("reportsMonthMenu"), "زر شهر التقارير")
-            let transfers = element("transferFilesButton")
-            if wait(transfers, "زر تحويلات مالية في التقارير") {
+            let transfers = element("pinned-transferFiles")
+            if wait(transfers, "بطاقة تحويلات مالية") {
                 transfers.tap()
                 wait(app.navigationBars["تحويلات مالية"], "تحويلات مالية")
                 app.navigationBars.buttons.element(boundBy: 0).tap()
             }
-            let expenses = element("fundingExpensesCard")
+            let expenses = element("pinned-fundingExpenses")
             if wait(expenses, "بطاقة المصروفات") {
                 if !expenses.isHittable { app.swipeUp() }
                 expenses.tap()
@@ -728,7 +738,7 @@ final class NavigationTests: XCTestCase {
                 app.navigationBars.buttons.element(boundBy: 0).tap()
                 app.swipeDown()
             }
-            let card = element("entitiesCard")
+            let card = element("pinned-entities")
             if wait(card, "بطاقة جهات التنفيذ") {
                 card.tap()
                 wait(app.navigationBars["جهات التنفيذ"], "صفحة جهات التنفيذ")
@@ -747,8 +757,8 @@ final class NavigationTests: XCTestCase {
                 app.navigationBars.buttons.element(boundBy: 0).tap()
             }
         }
-        step("التقارير: نافذة التصدير") {
-            let card = element("entitiesCard")
+        step("الرئيسية: نافذة التصدير") {
+            let card = element("pinned-entities")
             if wait(card, "بطاقة جهات التنفيذ") { card.tap() }
             let export = element("deductionExportButton")
             if wait(export, "زر التصدير") {
@@ -765,9 +775,6 @@ final class NavigationTests: XCTestCase {
             }
             if app.navigationBars["جهات التنفيذ"].exists {
                 app.navigationBars["جهات التنفيذ"].buttons["BackButton"].tap()
-            }
-            if wait(app.navigationBars["التقارير"], "العودة للتقارير") {
-                app.navigationBars["التقارير"].buttons["BackButton"].tap()
             }
             wait(app.navigationBars["الرئيسية"], "الرئيسية بعد التقارير")
         }

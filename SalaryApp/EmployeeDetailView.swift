@@ -16,7 +16,7 @@ struct EmployeeDetailView: View {
     var body: some View {
         List {
             Section {
-                SalaryHeader(employee: employee)
+                SalaryHeader(employee: employee).personMenu(employee.name, month: employee.month)
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
             }
@@ -34,7 +34,7 @@ struct EmployeeDetailView: View {
                 } else {
                     ForEach(deductions) { deduction in
                         LabeledContent {
-                            Text(Money.format(deduction.amount)).monospacedDigit()
+                            Text(Money.format(deduction.amount)).amountMenu(deduction.amount).monospacedDigit()
                         } label: {
                             Label {
                                 Text(deduction.title.orDash)
@@ -47,7 +47,7 @@ struct EmployeeDetailView: View {
                         }
                     }
                     LabeledContent {
-                        Text(Money.format(deductions.total))
+                        Text(Money.format(deductions.total)).amountMenu(deductions.total)
                             .bold()
                             .monospacedDigit()
                             .foregroundStyle(.red)
@@ -75,7 +75,7 @@ struct EmployeeDetailView: View {
                 }
             }
         }
-        .sheet(item: $salaryDocument) { SalaryDocumentPreview(request: $0) }
+        .fullScreenCover(item: $salaryDocument) { SalaryDocumentPreview(request: $0) }
         .task {
             if LaunchOptions.share { salaryDocument = .init(employee: employee, kind: LaunchOptions.salaryDocumentKind) }
         }

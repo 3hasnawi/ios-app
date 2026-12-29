@@ -205,7 +205,7 @@ struct ReportDetailView: View {
                         VStack(alignment: .leading, spacing: 0) {
                             Text(tr("المجموع", "Total")).font(.caption).foregroundStyle(.secondary)
                             if let activeGroup {
-                                Text(Money.format(activeGroup.total))
+                                Text(Money.format(activeGroup.total)).amountMenu(activeGroup.total)
                                     .font(.system(size: 26, weight: .bold, design: .rounded))
                                     .monospacedDigit()
                                     .lineLimit(1).minimumScaleFactor(0.6)
@@ -265,8 +265,8 @@ struct ReportDetailView: View {
                     if ArabicText.normalize(account.entity) != ArabicText.normalize(group.title) {
                         LabeledContent(tr("الحساب المرتبط", "Linked account"), value: account.entity)
                     }
-                    if !account.iban.isEmpty { LabeledContent("IBAN") { Text(account.iban).monospaced().textSelection(.enabled).privacySensitive() } }
-                    if let local = account.localAccount { LabeledContent(tr("الحساب المحلي", "Local account")) { Text(local).monospaced().textSelection(.enabled).privacySensitive() } }
+                    if !account.iban.isEmpty { LabeledContent("IBAN") { Text(account.iban).accountMenu(account.iban).monospaced().textSelection(.enabled).privacySensitive() } }
+                    if let local = account.localAccount { LabeledContent(tr("الحساب المحلي", "Local account")) { Text(local).accountMenu(local).monospaced().textSelection(.enabled).privacySensitive() } }
                     if !account.branch.isEmpty { LabeledContent(tr("الفرع", "Branch"), value: account.branch) }
                     if !account.swift.isEmpty { LabeledContent("SWIFT", value: account.swift) }
                     if !account.iban.isEmpty { Button(tr("نسخ IBAN", "Copy IBAN"), systemImage: "doc.on.doc") { copyToClipboard(account.iban) } }
@@ -339,10 +339,15 @@ struct ReportDetailView: View {
             else if let rows, let activeGroup { ReportExportSheet(group: activeGroup, rows: rows, fundRows: fundRows, foodRows: foodRows, healthLists: healthLists) }
             else { loadingState }
         }
-        .sheet(isPresented: $showPreview) {
-            if loadError != nil { loadingState }
-            else if let rows, let activeGroup { ReportPreviewSheet(group: activeGroup, rows: rows, fundRows: fundRows, foodRows: foodRows, healthLists: healthLists) }
-            else { loadingState }
+        .fullScreenCover(isPresented: $showPreview) {
+            if loadError == nil, let rows, let activeGroup {
+                ReportPreviewSheet(group: activeGroup, rows: rows, fundRows: fundRows, foodRows: foodRows, healthLists: healthLists)
+            } else {
+                VStack {
+                    loadingState
+                    Button(tr("إغلاق", "Close")) { showPreview = false }.buttonStyle(.glass).padding()
+                }
+            }
         }
         .task(id: loadKey) {
             let container = SharedModel.container

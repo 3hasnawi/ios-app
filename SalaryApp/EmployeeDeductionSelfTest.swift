@@ -61,7 +61,7 @@ enum EmployeeDeductionSelfTest {
         context.insert(duplicate)
         try context.save()
         do { _ = try await engine.statement(person: person, entity: "جهة وهمية", from: 202401, to: 202404); throw Failure(message: "Ambiguous name accepted") }
-        catch EmployeeDeductionError.ambiguousName { }
+        catch EmployeeDeductionError.identityConflict { }
         context.delete(duplicate)
         context.insert(Deduction(month: jan, employeeName: name, title: "جهة وهمية", amount: -1, note: ""))
         try context.save()

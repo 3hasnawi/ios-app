@@ -47,6 +47,7 @@ for i in range(1, 5):
     call("trustCreate", year="2026", number=str(i), name="منتسب تجريبي", amount=str(i*1000))
 call("trustCreate", year="2026", number="1", name="اسم آخر", amount="900")
 home = call("trust")
+assert not {"trustImport","trustCash"}.intersection(a["op"] for a in home["actions"])
 assert len(home["rows"]) == 2
 person = next(r for r in home["rows"] if r["trust"]["count"] == 4)["commands"][0]["id"]
 def months():
@@ -68,6 +69,13 @@ def pay(keys, expected):
 pay(ids[::2], {ids[0]:3700, ids[2]:2000})
 assert [r["trust"]["paid"] for r in months()] == [4200,0,2000,0]
 call("trustReview", id=person, key=json.dumps(ids), reject=True)
+assert next(f for f in home["fields"] if f["key"]=="status")["options"] == ["مصروف","غير مصروف","مصروف جزئياً"]
+mixed = call("trust", status="مصروف جزئياً", search="تجريبي")["rows"]
+assert len(mixed)==1 and mixed[0]["trust"]["paid"]==6200 and mixed[0]["trust"]["amount"]==10200
+assert not call("trust", status="مصروف", search="تجريبي")["rows"]
+assert not call("trust", status="غير مصروف", search="تجريبي")["rows"]
+assert call("trust",status="مصروف",period=rows[0]["title"])["rows"][0]["trust"]["paid"]==4200
+assert not call("trust",status="مصروف جزئياً",period=rows[1]["title"])["rows"]
 partial = call("trust", status="غير مصروف", period=rows[1]["title"])
 assert len(partial["rows"]) == 1 and partial["rows"][0]["trust"]["amount"] == 3000
 sheet = call("trustSelected", key=json.dumps([person]), status="غير مصروف", period=rows[1]["title"])
@@ -77,6 +85,8 @@ def cells(data):
         assert b"FF4A6259" in styles and b"FF1F4E79" not in styles
         xml = ET.fromstring(archive.read("xl/worksheets/sheet1.xml"))
         return {cell.get("r"): "".join(cell.itertext()) for cell in xml.findall(".//{*}c")}
+mixedSheet=cells(call("trustSelected", key=json.dumps([person]), status="مصروف جزئياً"))
+assert mixedSheet["H8"]=="4000"
 start = time.perf_counter()
 for _ in range(3):
     sheet = call("trustSelected", key=json.dumps([person]), status="غير مصروف", period=rows[1]["title"])

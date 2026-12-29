@@ -31,6 +31,7 @@ struct CommandDeductionReportView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let preview {
+                PrintPreviewButton(url: preview.url)
                 ReportFileShareMenu(pdf: { preview.url }, excel: preview.excel)
             }
         }

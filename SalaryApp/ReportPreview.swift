@@ -70,6 +70,7 @@ struct ReportPreviewSheet: View {
                         }
                     }
                 }
+                ToolbarItem(placement: .primaryAction) { PrintPreviewButton(url: current) }
                 ToolbarItem(placement: .primaryAction) {
                     GroupReportShare(group: group, rows: rows, fundRows: part == .special ? fundRows : nil,
                                      foodRows: part == .special ? foodRows : nil, healthLists: part == .special ? healthLists : nil,
@@ -167,6 +168,8 @@ struct PDFPreview: UIViewRepresentable {
 /// يحمّل صفوف الكشف (والكشف الخاص إن وُجد) ثم يعرض المعاينة: يُفتح من البطاقات والقوائم مباشرة.
 struct ReportPreviewLoader: View {
     let group: ReportGroup
+    @Environment(\.dismiss) private var dismiss
+    @State private var failure: String?
     @State private var rows: [ReportRow]?
     @State private var fundRows: [FundReport.Row]?
     @State private var healthLists: HealthCareReport.Lists?
@@ -181,9 +184,11 @@ struct ReportPreviewLoader: View {
             if let rows {
                 ReportPreviewSheet(group: group, rows: rows, fundRows: fundRows, foodRows: foodRows, healthLists: healthLists)
             } else {
-                ProgressView(tr("جارٍ تجهيز الجدول…", "Preparing the table…"))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .presentationDetents([.large])
+                VStack(spacing: 16) {
+                    if let failure { Text(failure).foregroundStyle(.secondary) }
+                    else { ProgressView(tr("جارٍ تجهيز الجدول…", "Preparing the table…")) }
+                    Button(tr("إغلاق", "Close")) { dismiss() }.buttonStyle(.glass)
+                }.padding()
             }
         }
         .task {
@@ -199,9 +204,11 @@ struct ReportPreviewLoader: View {
                     try await ReportEngine(modelContainer: container).fundSummary(month: group.month, title: group.title)
                 }.value
             }
-            rows = (try? await Task.detached(priority: .userInitiated) {
-                try await ReportEngine(modelContainer: container).rows(for: group)
-            }.value) ?? []
+            do {
+                rows = try await Task.detached(priority: .userInitiated) {
+                    try await ReportEngine(modelContainer: container).rows(for: group)
+                }.value
+            } catch { failure = error.localizedDescription }
         }
     }
 }

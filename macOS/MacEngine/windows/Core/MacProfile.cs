@@ -5,12 +5,9 @@ using A=SalaryDesktop.Core;
 namespace AnbarPayroll;
 
 public sealed partial class Store {
-    internal static string ProfileNumber(string? value) {
-        var n=string.Concat(Arabic.Digits(value??"").Where(c=>!char.IsWhiteSpace(c)));
-        return n.All(c=>c=='0') ? "" : n;
-    }
+    internal static string ProfileNumber(string? value) => A.SalaryReview.Identifier(value ?? "");
     internal static string ProfileId(A.Employee employee) =>
-        ProfileNumber(A.PersonProfiles.Details(employee).GetValueOrDefault("الرقم الموحد"));
+        A.MonthNames.SortKey(employee.Month)<202612 ? "" : ProfileNumber(A.PersonProfiles.Details(employee).GetValueOrDefault("الرقم الموحد"));
 
     public static object Profile(string file,string name){
         var key=A.PersonProfiles.Key(name);
@@ -34,8 +31,6 @@ public sealed partial class Store {
         var source=new A.BackupSnapshot(file,"",12,months,pay,cuts,staff.Count,[],[],new Dictionary<string,byte[]>());
         var profile=A.PersonProfiles.Build(source,name,null);
         var numbered=pay.Select(e=>(row:e,id:ProfileId(e))).ToArray();
-        var ids=numbered.Select(x=>x.id).Concat(staff.Select(m=>ProfileNumber(m.Unified)))
-            .Where(x=>x!="").Distinct().Order().ToArray();
         var notes=new List<string>();
         var warnings=new List<string>();
         // Alternate spellings of one calendar month must not bypass duplicate detection.
@@ -47,13 +42,12 @@ public sealed partial class Store {
                 warnings.Add(string.Join(" · ",new[]{item.row.Name,item.row.Rank,item.row.Workplace,item.id,item.row.Net?.ToString("N0")}.Where(v=>!string.IsNullOrWhiteSpace(v))));
         }
         if(staff.Count>1)notes.Add("أكثر من سجل في الملاك بالاسم نفسه");
-        if(ids.Length>1){
-            foreach(var id in ids){
-                var labels=numbered.Where(x=>x.id==id).Select(x=>x.row.Month).Distinct().OrderByDescending(A.MonthNames.SortKey).ToList();
-                if(staff.Any(m=>ProfileNumber(m.Unified)==id))labels.Add("الملاك");
-                notes.Add(id+" — "+string.Join("، ",labels));
-            }
-        }
+        // Only unambiguous payroll months can supply the displayed identifier.
+        var trusted=numbered.Where(x=>x.id!="" && !duplicateMonths.Contains(x.row.Month)).OrderByDescending(x=>A.MonthNames.SortKey(x.row.Month)).ToArray();
+        var changed=trusted.Select(x=>x.id).Distinct().Skip(1).Any();
+        if(changed) foreach(var item in trusted) notes.Add(item.row.Month+" — "+item.id);
+        var number=changed || trusted.Length==0 ? null : trusted[0].id;
+        var numberMonth=number==null ? null : trusted[0].row.Month;
         var conflict=warnings.Count>0;
         var manifest=ReadJson<JsonElement>(zip,"manifest.json");
         var settings=ReadLedgerSettings(zip,manifest.GetProperty("version").GetInt32(),booksOnly:true);
@@ -69,8 +63,6 @@ public sealed partial class Store {
                 e.ImportedPaymentDate, e.LegacyPaid, e.Payments
             }).ToArray();
         if(pay.Count+cuts.Count+staff.Count+trusts.Length==0)throw new InvalidDataException("لم يُعثر على السجل في هذه النسخة.");
-        var member=staff.Count==1?staff[0]:null;
-        var matched=member!=null && ids.Length==1 && ProfileNumber(member.Unified)==ids[0] && pay.Count>0 && !conflict && numbered.All(x=>x.id==ids[0]);
         var rosters=staff.Select(m=>new {m.Name,m.Rank,m.Workplace,m.Stat,m.Unified,m.Mother,m.Status,sections=A.StaffRecords.Sections(m)}).ToArray();
         var roster=!conflict && rosters.Length==1 ? rosters[0] : null;
         var person=new A.DeductionPerson(key,profile.Name,"");
@@ -79,12 +71,10 @@ public sealed partial class Store {
             var available=A.EmployeeDeductions.AvailableMonths(source,key,entity);
             foreach(int year in available.Keys.Select(k=>k/100).Distinct().OrderDescending()){
                 try{
-                    var withinYear=numbered.Where(x=>A.MonthNames.SortKey(x.row.Month)/100==year).ToArray();
-                    var separate=withinYear.Select(x=>x.id).Where(id=>id!="").Distinct().Count()>1;
-                    var s=A.EmployeeDeductions.Statement(source,person,entity,year*100+1,year*100+12,counts);
-                    // Show individual periods without attributing a combined total to different IDs.
-                    if(separate) annual.Add(new {year,entity,periods=s.Rows});
-                    else annual.Add(new {year,entity,statement=s});
+                    if(duplicateMonths.Any(m=>A.MonthNames.SortKey(m)/100==year))
+                        throw new InvalidDataException("تكرّر الاسم في هذه السنة. اختر فترة لا تشمل شهر التكرار.");
+                    var statement=A.EmployeeDeductions.Statement(source,person,entity,year*100+1,year*100+12,counts);
+                    annual.Add(new {year,entity,statement});
                 }catch(InvalidDataException e){annual.Add(new {year,entity,error=e.Message});}
             }
         }
@@ -98,6 +88,6 @@ public sealed partial class Store {
             var unified=m.Employee is {} row ? ProfileId(row) : "";
             return A.PersonProfiles.Payslip(m).EntityDeductions.Select(d=>new {m.Month,unified,d.Title,d.Value,d.Note,d.Amount});
         }).ToArray();
-        return new {profile.Name,matched,warnings,notes,numberChanged=ids.Length>1,rosters,roster,salaries,comparisons,history,annual,trusts,unknown=cuts.Any(d=>A.MonthNames.SortKey(d.Month)==0)};
+        return new {profile.Name,number,numberMonth,warnings,notes,numberChanged=changed,rosters,roster,salaries,comparisons,history,annual,trusts,unknown=cuts.Any(d=>A.MonthNames.SortKey(d.Month)==0)};
     }
 }

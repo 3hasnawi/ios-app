@@ -34,13 +34,17 @@ struct ContractHistoryView: View {
             NavigationLink { ContractTransferRecordView(id: item.id) } label: {
                 VStack(alignment: .leading) {
                     LabeledContent(item.month, value: Money.format(item.held))
+                    if item.cancelledAt == nil {
+                        Label(tr("مؤجلة", "Deferred"), systemImage: "clock").font(.caption).foregroundStyle(.orange)
+                    }
                     if let date = item.cancelledAt {
                         LabeledContent(tr("أُلغي التأجيل", "Deferral cancelled")) { Text(date, style: .date) }
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
-            .floatingContextMenu(enabled: item.cancelledAt != nil) {
+            .appContextMenu(tr("دفعة العقود", "Contract batch"), icon: "calendar", detail: item.month) {
+                CopyAmount(item.held)
                 if item.cancelledAt != nil {
                     ContextAction(role: .destructive) {
                         selection = item
@@ -83,8 +87,8 @@ struct ContractBatchOverview: View {
         Section(tr("حصة العقود المؤجلة", "Deferred contract amounts")) {
             LabeledContent(tr("جهات التنفيذ", "Execution entities"), value: Money.format(heldEntities.reduce(0) { $0 + ($1.portion(.deferred)?.group.total ?? 0) }))
             LabeledContent(tr("صندوق الشهداء", "Martyrs fund"), value: Money.format(heldFund.reduce(0) { $0 + ($1.portion(.deferred)?.group.total ?? 0) }))
-            LabeledContent(tr("الضمان الاجتماعي للعقود", "Contract social security"), value: Money.format(batch.guarantee))
-            LabeledContent(tr("المجموع المؤجل", "Deferred total"), value: Money.format(batch.held)).bold()
+            LabeledContent(tr("الضمان الاجتماعي للعقود", "Contract social security"), value: Money.format(batch.guarantee)).amountMenu(batch.guarantee)
+            LabeledContent(tr("المجموع المؤجل", "Deferred total"), value: Money.format(batch.held)).amountMenu(batch.held).bold()
         }
     }
 }
@@ -108,9 +112,9 @@ struct ContractBatchActivation: View {
                 }
                 ForEach(letters) { letter in
                     Section {
-                        LabeledContent(tr("مبلغ الكتاب قبل الفصل", "Letter total before deferral"), value: Money.format(letter.original))
-                        LabeledContent(tr("المؤجل من الكتاب", "Deferred from this letter"), value: Money.format(letter.deferred))
-                        LabeledContent(tr("المتبقي للتحويل الحالي", "Remaining in current transfer"), value: Money.format(letter.current)).bold()
+                        LabeledContent(tr("مبلغ الكتاب قبل الفصل", "Letter total before deferral"), value: Money.format(letter.original)).amountMenu(letter.original)
+                        LabeledContent(tr("المؤجل من الكتاب", "Deferred from this letter"), value: Money.format(letter.deferred)).amountMenu(letter.deferred)
+                        LabeledContent(tr("المتبقي للتحويل الحالي", "Remaining in current transfer"), value: Money.format(letter.current)).amountMenu(letter.current).bold()
                         ContractRecipientListLink(batch: batch, phase: .deferred, entities: letter.recipients, title: letter.title)
                     } header: {
                         Label(letter.title, systemImage: "doc.text")
@@ -164,7 +168,7 @@ private struct ContractRecipientRows: View {
                         }
                         ForEach(source.rows(phase)) { row in
                             VStack(alignment: .leading) {
-                                LabeledContent(row.name, value: Money.format(row.amount))
+                                LabeledContent(row.name, value: Money.format(row.amount)).personMenu(row.name, month: entity.group.month) { CopyAmount(row.amount) }
                                 Text([row.rank, row.note].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption)
                             }
                         }

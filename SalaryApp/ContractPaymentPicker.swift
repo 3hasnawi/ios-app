@@ -29,6 +29,9 @@ struct ContractPaymentPicker: View {
         let load: () async throws -> StatementPDF
         var id: UUID { file.id }
     }
+    @AppStorage("phone.contract.limited") private var rememberLimited = false
+    @AppStorage("phone.contract.from") private var rememberedFrom = 0
+    @AppStorage("phone.contract.to") private var rememberedTo = 0
     @SwiftUI.State private var preview: Preview?
     @SwiftUI.State private var preparing = false
     #endif
@@ -70,6 +73,11 @@ struct ContractPaymentPicker: View {
                         selected = person
                         from = person.payments.keys.min() ?? 0
                         to = person.payments.keys.max() ?? 0
+                        #if os(iOS)
+                        limited = rememberLimited && ReportFilterMemory.validPeriod(rememberedFrom, rememberedTo, in: options)
+                            && !person.selected(rememberedFrom, rememberedTo).isEmpty
+                        if limited { from = rememberedFrom; to = rememberedTo }
+                        #endif
                         searching = false
                         failure = nil
                     } label: {
@@ -82,6 +90,9 @@ struct ContractPaymentPicker: View {
                             if selected?.id == person.id { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor) }
                         }.padding(.vertical, 4).contentShape(Rectangle())
                     }.buttonStyle(.plain)
+                    #if os(iOS)
+                    .personMenu(person.name)
+                    #endif
                 }.listStyle(.plain).scrollDismissesKeyboard(.interactively)
                     .overlay { if matches.isEmpty && failure == nil { Text("لا توجد نتائج معتمدة").foregroundStyle(.secondary) } }
             }
@@ -99,7 +110,7 @@ struct ContractPaymentPicker: View {
         .frame(width: 520, height: 540)
         #else
         .disabled(preparing).interactiveDismissDisabled(preparing)
-        .sheet(item: $preview) { item in
+        .fullScreenCover(item: $preview) { item in
             ContractSharePreview(original:item.file,load:item.load,content:{ StatementPreview(file:$0,contractShares:$1) })
         }
         #endif
@@ -124,6 +135,16 @@ struct ContractPaymentPicker: View {
             Text("كل السنوات").tag(false)
             Text("فترة محددة").tag(true)
         }.pickerStyle(.segmented).labelsHidden()
+        #if os(iOS)
+        .onChange(of: [start, end]) { _, _ in
+            if !limited { rememberLimited = false }
+            else if !paid.isEmpty && start <= end {
+                rememberedFrom = start
+                rememberedTo = end
+                rememberLimited = true
+            }
+        }
+        #endif
         if limited {
             HStack {
                 period("من", $from)
@@ -167,9 +188,18 @@ struct ContractPaymentPicker: View {
     private func period(_ label: String, _ selection: Binding<Int>) -> some View {
         VStack(alignment: .leading) {
             Text(label).font(.caption).foregroundStyle(.secondary)
+        #if os(iOS)
+        CompactFilter(title: label, values: options, selection: selection,
+                      reset: (label == "من" ? options.first : options.last) ?? selection.wrappedValue,
+                      text: ContractPaymentPerson.label) {
+            Label(ContractPaymentPerson.label(selection.wrappedValue), systemImage: "calendar")
+                .lineLimit(1).minimumScaleFactor(0.7).frame(minHeight: 44)
+        }
+        #else
             Picker(label,selection:selection) {
                 ForEach(options,id: \.self) { Text(ContractPaymentPerson.label($0)).tag($0) }
             }.labelsHidden().pickerStyle(.menu)
+        #endif
         }.frame(maxWidth:.infinity,alignment:.leading)
     }
 }
@@ -234,6 +264,14 @@ struct ContractDirectPreview: View {
     @SwiftUI.State private var failure: String?
 
     private func period(_ title: String, selection: Binding<Int>, options: [Int]) -> some View {
+        #if os(iOS)
+        CompactFilter(title: title, values: options, selection: selection,
+                      reset: (title == "من" ? options.first : options.last) ?? selection.wrappedValue,
+                      text: ContractPaymentPerson.label) {
+            Label(title + " " + ContractPaymentPerson.label(selection.wrappedValue), systemImage: "calendar")
+                .lineLimit(1).minimumScaleFactor(0.7).frame(minHeight: 44)
+        }
+        #else
         Menu {
             ForEach(options, id: \.self) { key in
                 Button(ContractPaymentPerson.label(key)) { selection.wrappedValue = key }
@@ -241,6 +279,7 @@ struct ContractDirectPreview: View {
         } label: {
             Text(title + " " + ContractPaymentPerson.label(selection.wrappedValue)).lineLimit(1).minimumScaleFactor(0.7)
         }.fixedSize(horizontal: false, vertical: true)
+        #endif
     }
 
     var body: some View {
@@ -249,6 +288,9 @@ struct ContractDirectPreview: View {
             HStack {
                 if from == 0 {
                     Text(name).font(.headline).lineLimit(1)
+                        #if os(iOS)
+                        .personMenu(name)
+                        #endif
                     Spacer()
                     Button("كل السنوات", systemImage: "calendar") {
                         if let first = periods.first, let last = periods.last { start = first; end = last }

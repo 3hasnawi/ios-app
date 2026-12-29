@@ -4,7 +4,6 @@ struct EntityWorklist: View {
     let group: ReportGroup
     let rows: [ReportRow]
     @State private var query = ""
-    @State private var statementRow: ReportRow?
 
     private var visible: [ReportRow] {
         let terms = AutomaticSearchQuery.normalize(query).split(separator: " ")
@@ -45,8 +44,8 @@ struct EntityWorklist: View {
                     }.padding(.vertical, 2)
                 }
                 .accessibilityIdentifier("entityWorklistRow")
-                .floatingContextMenu {
-                    ContextAction(tr("كشف استقطاعات المنتسب", "Employee deduction statement"), systemImage: "list.bullet.rectangle") { statementRow = row }
+                .personMenu(row.name, month: group.month, entity: row.entity) {
+                    CopyAmount(row.amount)
                     if !row.note.isEmpty {
                         ContextAction(tr("نسخ رقم وتاريخ الإضبارة", "Copy case reference and date"), systemImage: "doc.on.doc") { copyToClipboard(row.note) }
                     }
@@ -57,7 +56,6 @@ struct EntityWorklist: View {
         .listSectionSpacing(.compact)
         .adaptiveSearchable(text: $query, prompt: tr("ابحث بالاسم أو رقم الإضبارة", "Search by name or case reference"))
         .navigationTitle(group.title).navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item: $statementRow) { row in statement(for: row) }
     }
 
     private func statement(for row: ReportRow) -> some View {
@@ -84,7 +82,7 @@ struct EntityMonthComparison: View {
                     List {
                         ForEach(c.entries.filter { $0.kind != .unchanged }) { change in
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(change.name).font(.headline)
+                                Text(change.name).font(.headline).personMenu(change.name, month: group.month)
                                 LabeledContent(change.kind.title, value: Money.format(change.difference))
                                 if !change.note.isEmpty { Text(change.note).font(.caption) }
                             }

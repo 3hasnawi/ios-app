@@ -68,6 +68,13 @@ private struct PersonDetails:View {
     var body:some View {
         VStack(alignment:.leading,spacing:12) {
             DeskTabs("قسم الملف", selection: $tab, options: fileTabs)
+            if let number=file.number,let month=file.numberMonth {
+                HStack {
+                    Label("الرقم الموحّد",systemImage:"number")
+                    Text(number).fontWeight(.semibold).monospacedDigit().textSelection(.enabled)
+                    Text("رواتب "+month).foregroundStyle(.secondary)
+                }.font(.callout)
+            }
             if !file.warnings.isEmpty {
                 DisclosureGroup(isExpanded:$showConflicts) {
                     ScrollView {
@@ -89,12 +96,6 @@ private struct PersonDetails:View {
                 } label: {
                     Label(file.numberChanged ? "تختلف الأرقام الموحّدة · عرض التفاصيل" : "عدة سجلات ملاك بالاسم نفسه", systemImage:"info.circle")
                 }.font(.callout).foregroundStyle(.secondary)
-            } else if !file.warnings.isEmpty {
-                EmptyView()
-            } else if file.matched {
-                Label("تطابقت الرواتب والملاك بالرقم الموحّد. الاستقطاعات والأمانات حسب الاسم.",systemImage:"checkmark.seal").foregroundStyle(DeskPalette.teal)
-            } else {
-                Label("نتائج حسب الاسم. لم تُثبت مطابقة الهوية بين السجلات. راجعها قبل المشاركة.",systemImage:"info.circle").foregroundStyle(.secondary)
             }
             if tab==0 || tab==3 || tab==6 {
                 if let salary {
@@ -188,7 +189,7 @@ private struct PersonDetails:View {
         section("الراتب والمخصصات",slip.allowances)
         section("استقطاعات الراتب",slip.deductions)
         let payment=["IBAN","طريقة الدفع","توطين المصرف"]
-        section("المعلومات الوظيفية",slip.info.filter{!payment.contains($0.title)})
+        section("المعلومات الوظيفية",slip.info.filter{!payment.contains($0.title) && $0.title != "الرقم الموحد"})
         section("بيانات الدفع",slip.info.filter{payment.contains($0.title)})
         Text("سجل الرواتب").font(.headline)
         ForEach(file.salaries.indices,id:\.self) { n in
@@ -209,7 +210,7 @@ private struct PersonDetails:View {
         ForEach(file.rosters.indices,id:\.self) { i in
             let member=file.rosters[i]
             HStack {
-                Label(file.matched ? "المعلومات الشخصية والوظيفية" : "سجل الملاك بالاسم نفسه",
+                Label("الملاك · معلومات إضافية حسب الاسم",
                       systemImage:"person.text.rectangle").font(.headline)
                 Spacer()
                 if file.rosters.count == 1 {
@@ -279,8 +280,6 @@ private struct PersonDetails:View {
             if let data=statement?.statement {
                 metric(data.incomplete ? "مجموع القيود المتوفرة فقط" : "المجموع السنوي",DeskLine.money(data.total))
                 if data.incomplete { Text("الشهر غير المتحقق لا يُحسب صفراً.").foregroundStyle(Color.reviewWarning) }
-            } else if statement?.periods != nil {
-                Text("تُعرض الأشهر منفصلة لاختلاف الرقم الموحّد. لإصدار كشف اختر فترة برقم واحد.").foregroundStyle(.secondary)
             }
             if let rows=statement?.statement?.rows ?? statement?.periods {
                 ForEach(rows.indices,id:\.self) { n in

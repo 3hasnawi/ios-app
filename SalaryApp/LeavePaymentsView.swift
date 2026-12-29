@@ -8,7 +8,7 @@ struct LeavePaymentLabel: View {
             Text(row.name).font(.headline)
             Text([row.rank, row.month, String(row.year)].filter { !$0.isEmpty }.joined(separator: " · "))
                 .font(.subheadline).foregroundStyle(.secondary)
-            Text(tr("المبلغ المستلم", "Received") + "  " + Money.format(Double(row.amount)))
+            Text(tr("المبلغ المستلم", "Received") + "  " + Money.format(Double(row.amount))).amountMenu(Double(row.amount))
                 .monospacedDigit()
             if !row.note.isEmpty { Text(row.note).font(.subheadline).foregroundStyle(.secondary) }
         }.padding(.vertical, 3)
@@ -42,7 +42,7 @@ struct LeavePaymentsView: View {
             }.disabled(busy || blocked)
             if busy { ProgressView() }
             Section(tr("الدفعات", "Payments") + " · " + Num.format(rows.count)) {
-                ForEach(rows) { LeavePaymentLabel(row: $0) }
+                ForEach(rows) { LeavePaymentLabel(row: $0).personMenu($0.name, month: $0.month + " " + String($0.year)) }
             }
         }
         .navigationTitle(WorkReport.leavePayments.title)

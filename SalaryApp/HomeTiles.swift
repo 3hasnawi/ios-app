@@ -2,7 +2,7 @@ import SwiftUI
 
 /// مصادر البطاقات المعروضة في الرئيسية؛ كلها من الرواتب والاستقطاعات.
 enum HomeTileKind: String, CaseIterable, Identifiable {
-    case net, employees, deductionCount, deductionTotal, attention, reports
+    case net, employees, deductionCount, deductionTotal, attention
     case changes, entities, categories, special, fileStatus, hidden
 
     var id: String { rawValue }
@@ -14,7 +14,6 @@ enum HomeTileKind: String, CaseIterable, Identifiable {
         case .deductionCount: tr("الاستقطاعات", "Deductions")
         case .deductionTotal: tr("مبلغ الاستقطاعات", "Deduction amount")
         case .attention: tr("يحتاج انتباهك", "Needs attention")
-        case .reports: tr("التقارير والكشوف", "Reports and statements")
         case .changes: tr("متغيرات الشهر", "Monthly changes")
         case .entities: tr("جهات الاستقطاع", "Deduction entities")
         case .categories: tr("فئات الرواتب", "Payroll categories")
@@ -26,12 +25,12 @@ enum HomeTileKind: String, CaseIterable, Identifiable {
 
     static let payroll: [Self] = [.net, .employees, .changes, .categories, .fileStatus]
     static let deductions: [Self] = [.deductionCount, .deductionTotal, .attention, .entities]
-    static let navigation: [Self] = [.reports, .special]
+    static let navigation: [Self] = [.special]
 }
 
 enum HomeTileLayout {
     static let key = "homeTileLayout"
-    static let defaults: [HomeTileKind] = [.net, .employees, .deductionCount, .attention, .reports, .hidden]
+    static let defaults: [HomeTileKind] = [.net, .employees, .deductionCount, .attention, .hidden, .hidden]
     static var positions: [String] { [
         tr("البطاقة الرئيسية", "Main card"), tr("البطاقة الصغيرة اليمنى", "Right small card"),
         tr("البطاقة الصغيرة اليسرى", "Left small card"), tr("البطاقة الأولى", "First card"),
@@ -41,7 +40,7 @@ enum HomeTileLayout {
     static func decode(_ raw: String) -> [HomeTileKind] {
         // Keep other custom slots in place when loading a layout with the retired history tile.
         let kinds = raw.split(separator: "|").compactMap { value -> HomeTileKind? in
-            value == "recents" ? .hidden : HomeTileKind(rawValue: String(value))
+            value == "recents" || value == "reports" ? .hidden : HomeTileKind(rawValue: String(value))
         }
         return kinds.count == defaults.count ? kinds : defaults
     }

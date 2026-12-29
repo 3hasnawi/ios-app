@@ -458,7 +458,7 @@ private struct FoodSubscriberList: View {
             Section {
                 ForEach(row.people) { person in
                     VStack(alignment: .leading, spacing: 4) {
-                        LabeledContent(person.name) { Text(Money.format(person.amount)).monospacedDigit() }
+                        LabeledContent(person.name) { Text(Money.format(person.amount)).monospacedDigit() }.personMenu(person.name, month: month)
                         if !person.workplace.isEmpty { Text(person.workplace).foregroundStyle(.secondary) }
                         if !person.note.isEmpty { Text(person.note).font(.footnote) }
                     }

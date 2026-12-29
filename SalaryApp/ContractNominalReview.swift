@@ -47,7 +47,7 @@ struct ContractNominalReviewView: View {
                     if rows.isEmpty { Text(tr("لم تُعثر على سجلات ناقصة.", "No missing records found.")).foregroundStyle(.secondary) }
                     ForEach(rows) { row in
                         VStack(alignment: .leading, spacing: 5) {
-                            Text(row.name.isEmpty ? tr("اسم غير متوفر", "Name unavailable") : row.name).font(.headline).textSelection(.enabled)
+                            Text(row.name.isEmpty ? tr("اسم غير متوفر", "Name unavailable") : row.name).font(.headline).personMenu(row.name, month: month)
                             if !row.workplace.isEmpty { Text(row.workplace).font(.caption).foregroundStyle(.secondary) }
                             if !row.name.isEmpty { Button(tr("نسخ الاسم", "Copy name"), systemImage: "doc.on.doc") { copyToClipboard(row.name) }.font(.caption) }
                         }.padding(.vertical, 4)

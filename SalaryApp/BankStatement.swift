@@ -531,7 +531,7 @@ struct BankStatementView: View {
                                 Button(tr("اعتماد مبلغ العقود", "Approve contract amount"), systemImage: "checkmark.circle") {
                                     contractAction = .init(summary: summary, editing: false)
                                 }
-                                .floatingContextMenu {
+                                .appContextMenu(tr("ضمان العقود", "Contract guarantee"), icon: "shield.fill") {
                                     ContextAction(tr("تعديل المبلغ", "Edit amount"), systemImage: "pencil") {
                                         contractAction = .init(summary: summary, editing: true)
                                     }
@@ -672,6 +672,7 @@ struct BankStatementView: View {
 
     private func copyValue(_ value: String) -> some View {
         Menu { copyAction(value) } label: { Text(value) }
+        .appContextMenu(value, icon: "doc.on.doc") { copyAction(value) }
         .accessibilityHint(tr("اضغط لإظهار خيار النسخ", "Tap to show copy option"))
     }
 

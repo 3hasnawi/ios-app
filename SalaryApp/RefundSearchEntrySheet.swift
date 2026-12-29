@@ -29,7 +29,7 @@ struct RefundSearchEntrySheet: View {
                 if let candidate {
                     let person = candidate.person
                     Section {
-                        Text(person.name).font(.headline)
+                        Text(person.name).font(.headline).personMenu(person.name, month: candidate.month)
                         LabeledContent(tr("شهر الرواتب", "Payroll month"), value: candidate.month)
                         LabeledContent(tr("المصرف", "Bank"), value: person.bank)
                         LabeledContent("IBAN", value: "…" + person.iban.suffix(4)).privacySensitive()

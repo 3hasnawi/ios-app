@@ -7,7 +7,6 @@ extension WorkReport {
         case .bankCSV: "csv"
         case .leavePayments: tr("الإجازات المتراكمة", "Accumulated leave")
         case .archive: tr("الأرشيف", "Archive")
-        case .reports: tr("التقارير", "Reports")
         case .transferFiles: tr("تحويلات مالية", "Financial transfers")
         case .deductionAudit: tr("تدقيق الاستقطاعات", "Deduction audit")
         case .salaryAudit: tr("تدقيق الرواتب", "Payroll audit")
@@ -33,7 +32,6 @@ extension WorkReport {
         case .bankCSV: "arrow.up.doc"
         case .leavePayments: "calendar.badge.clock"
         case .archive: "doc.viewfinder"
-        case .reports: "doc.text"
         case .transferFiles: "arrow.left.arrow.right"
         case .deductionAudit: "checkmark.shield"
         case .salaryAudit: "checklist"

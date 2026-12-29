@@ -165,7 +165,7 @@ private struct LedgerMonthView<MonthPicker: View>: View {
                 List {
                     Section {
                         LabeledContent(tr("الرتبة", "Rank"), value: entry.person.detail.orDash)
-                        LabeledContent(tr("الاسم", "Name"), value: entry.person.name)
+                        LabeledContent(tr("الاسم", "Name"), value: entry.person.name).personMenu(entry.person.name, month: month, entity: entry.agency)
                         LabeledContent(tr("المبلغ", "Amount"), value: entry.status ?? Money.format(entry.amount))
                         LabeledContent(tr("جهة التنفيذ", "Agency"), value: entry.agency.orDash)
                         LabeledContent(tr("رقم الإضبارة", "Case reference"), value: entry.reference?.title ?? "—")
@@ -179,7 +179,7 @@ private struct LedgerMonthView<MonthPicker: View>: View {
                 .toolbar { Button(tr("إغلاق", "Close")) { selected = nil } }
             }
         }
-        .sheet(item: $preview) { StatementPreview(file: $0) }
+        .fullScreenCover(item: $preview) { StatementPreview(file: $0) }
         .alert(tr("تعذّر تجهيز الكشف", "Couldn't prepare the statement"),
                isPresented: Binding(get: { entries != nil && error != nil }, set: { if !$0 { error = nil } })) {
             Button(tr("حسناً", "OK")) { error = nil }
@@ -266,7 +266,7 @@ private struct LedgerMonthView<MonthPicker: View>: View {
     private func ledgerLine(_ row: LedgerEntry?, width: CGFloat, wide: Bool) -> some View {
         HStack(spacing: 0) {
             if wide { cell(row?.person.detail.orDash ?? tr("الرتبة", "Rank"), width * 0.13) }
-            cell(row?.person.name ?? tr("الاسم", "Name"), width * (wide ? 0.26 : 0.63))
+            cell(row?.person.name ?? tr("الاسم", "Name"), width * (wide ? 0.26 : 0.63)).personMenu(row?.person.name ?? "", month: month, entity: row?.agency ?? "")
             cell(row.map { $0.status ?? Money.format($0.amount) } ?? tr("المبلغ", "Amount"), width * (wide ? 0.16 : 0.37))
                 .monospacedDigit()
             if wide {

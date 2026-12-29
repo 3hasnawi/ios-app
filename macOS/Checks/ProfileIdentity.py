@@ -8,7 +8,7 @@ import zipfile
 
 engine = Path(__file__).resolve().parents[1] / 'LedgerBuild/MacLedger'
 name = 'منتسب اختبار التعارض'
-months = ['كانون الثاني 2026', 'شباط 2026', 'آذار 2026', 'نيسان 2026']
+months = ['تشرين الثاني 2026','كانون الأول 2026','كانون الثاني 2027','شباط 2027']
 
 def profile(ids, staff, duplicate=False):
     pay = []
@@ -34,24 +34,20 @@ def profile(ids, staff, duplicate=False):
         assert result.returncode == 0, (result.stderr,[(p.name,p.read_text()[:200]) for p in path.glob('*.txt')])
         return json.loads((path/'result.json').read_text())
 
-good = profile(['١٢٣','123'], ['123'])
-assert good['matched'] and not good['notes'] and good['annual'][0]['statement']['total']==100
-mixed = profile(['١٢٣','123','456','456'], ['123'], True)
-assert len(mixed['salaries'])==3 and len(mixed['history'])==3
-assert all(any(m in note for note in mixed['notes']) for m in months)
-assert mixed['warnings'] and len(mixed['comparisons'])==3 and mixed['annual'][0]['error']
-assert not mixed['roster'] and len(mixed['rosters'])==1
-staff = profile(['123'], ['123','123'])
-assert not staff['warnings'] and staff['notes'] and len(staff['rosters'])==2 and len(staff['salaries'])==1
-dup = profile(['123','123'], ['123'], True)
-assert dup['warnings'] and len(dup['salaries'])==1 and len(dup['history'])==1 and dup['annual'][0]['error']
-assert profile(['123'], ['456'])['notes']
-assert not profile(['','0'], [])['notes']
-print('PASS clean, mixed numbers, duplicate payroll, duplicate staff, staff mismatch, empty IDs')
-
-changed = profile(['123','123','456'], ['123'])
-assert changed['numberChanged'] and not changed['warnings'] and changed['roster']
-assert not changed['matched'] and len(changed['salaries'])==3 and len(changed['comparisons'])==3
-assert len(changed['history'])==3 and len(changed['annual'][0]['periods'])==12
-assert 'statement' not in changed['annual'][0]
-print('PASS name match, number change is informational only, no automatic combined total')
+assert not profile(['123'],['123']).get('number')
+good = profile(['123','٠٠٤٥٦'], ['777'])
+assert good['number']=='00456' and good['numberMonth']==months[1] and good['roster']
+assert not good['warnings'] and not good['notes'] and good['annual'][0]['statement']['total']==100
+changed = profile(['123','٠٠٤٥٦','00456','987'],['555'])
+assert changed['numberChanged'] and not changed.get('number') and not changed['warnings']
+assert len(changed['notes'])==3 and all(any(m in note for note in changed['notes']) for m in months[1:])
+for key in ('history','salaries'):
+    assert next(r for r in changed[key] if r['month']==months[0])['unified']==''
+assert len(changed['history'])==4 and [a['statement']['total'] for a in changed['annual']]==[100,100]
+staff = profile(['123','456'], ['123','456'])
+assert not staff['warnings'] and staff['notes'] and len(staff['rosters'])==2 and staff['number']=='456'
+assert not profile(['123','٠٠','12A'], ['456']).get('number')
+dup = profile(['1','22','33'], ['55'], True)
+assert dup['warnings'] and dup['number']=='22' and len(dup['salaries'])==2
+assert dup['annual'][0]['error'] and dup['annual'][1]['statement']['total']==100
+print('PASS trust cutoff, name matching, staff, number changes, duplicates by year')

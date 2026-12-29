@@ -145,7 +145,7 @@ static partial class MacLetters {
         "عدد الاطفال"=>"تغيّر عدد الأطفال", "الحالة الزوجية"=>"تغيّر الزوجية", "اسم الشهادة"=>"تغيّر الشهادة",
         "IBAN فارغ" or "IBAN مكرر" or "IBAN يحتاج مراجعة"=>"IBAN",
         "استقطاع بلا راتب"=>"استقطاعات بلا راتب", "مجموع الاستقطاعات"=>"مطابقة المجاميع",
-        "حساب الصافي"=>"خطأ في الحساب", "رقم مكرر"=>"الرقم الوظيفي / الموحد",
+        "حساب الصافي"=>"خطأ في الحساب", "رقم مكرر"=>"تكرار الرقم الموحّد",
         "راتب بلا ملاك"=>"لهم راتب وليسوا في الملاك", "ملاك بلا راتب"=>"في الملاك بلا راتب",
         "رتبة مختلفة عن الملاك"=>"الرتبة مختلفة عن الملاك", _=>kind
     };
@@ -157,13 +157,13 @@ static partial class MacLetters {
             var all=result.Rows.OrderByDescending(r=>A.SalaryReviewDiagnosis.Severe.Contains(r.Kind)).ToArray();
             string filter=Filter("category","نوع الحالة",["كل الحالات",..all.Select(r=>ReviewTitle(r.Kind)).Distinct()]);
             var search=V("search");
-            if(filter=="الرقم الوظيفي / الموحد"){
+            if(filter=="تكرار الرقم الموحّد"){
                 Form("search","اسم المنتسب أو الرقم",search);
                 var groups=AuditStatements.SharedNumbers(all,search);
                 if(op=="auditReport"){
                     Check(groups.Length>0,"لا توجد حالات مطابقة.");
                     return SheetPage(dir,"تدقيق الرواتب",AuditStatements.SharedNumberReport(Header(s),
-                        "الأرقام الوظيفية والموحّدة المكرّرة · "+month,groups));
+                        "الأرقام الموحّدة المكرّرة · "+month,groups));
                 }
                 page.Title="تدقيق الرواتب";
                 page.Info=month+" · عدد الأرقام المكرّرة "+groups.Length;

@@ -7,7 +7,7 @@ struct TrustBalance:Decodable,Sendable {
     var status:String {
         if review==count{return "للمراجعة"}
         if review>0{return "مراجعة جزئية"}
-        if remaining==0{return "مصروف بالكامل"}
+        if remaining==0{return "مصروف"}
         return paid==0 ? "غير مصروف":"مصروف جزئياً"
     }
     var tint:Color {review>0 ? .orange:remaining==0 ? .green:paid>0 ? DeskPalette.violet:.secondary}
@@ -17,7 +17,6 @@ struct TrustPanel:View {
     let page:FinancePage
     @Binding var filters:[String:String]
     @Binding var search:String
-    let month:String
     let run:(FinanceCommand,String)->Void
     @LocalState private var selection:Set<String>=[]
     @FocusState private var focused:Bool
@@ -55,7 +54,21 @@ struct TrustPanel:View {
         HStack(spacing:10){
             searchBar
             ForEach(page.fields,id:\.key){field in
-                if let options=field.options {
+                if let options=field.options, field.key=="status" {
+                    let active=filters[field.key] ?? field.value
+                    Menu {
+                        ForEach(options,id:\.self){ option in
+                            Button {
+                                selection=[]
+                                filters[field.key]=active==option ? "كل الحالات":option
+                                run(FinanceCommand("trust"),"")
+                            } label: {
+                                if active==option { Label(option,systemImage:"checkmark") } else { Text(option) }
+                            }
+                        }
+                    } label: { Text(options.contains(active) ? active:field.title) }
+                    .fixedSize().help("اضغط الحالة المحددة مرة ثانية لإلغاء التصفية")
+                } else if let options=field.options {
                     DeskChoice(field.title, showTitle: false, selection:Binding(get:{filters[field.key] ?? field.value},set:{value in
                         selection=[]
                         filters[field.key]=value
@@ -72,13 +85,12 @@ struct TrustPanel:View {
                 ForEach(page.actions.indices,id:\.self){i in
                     let action=page.actions[i]
                     switch action.op {
-                    case "trustImport","trustExcel": Button(action.title){run(action,"")}
+                    case "trustExcel": Button(action.title){run(action,"")}
                     case "trustMonthly": Button("كشف الشهر بالكامل"){run(action,"")}.disabled(filters["period"]=="كل الأشهر")
-                    case "trustCash": Button("إضافة رواتب الكاش · "+month){run(action,"")}
                     default: EmptyView()
                     }
                 }
-            }label:{Image(systemName:"ellipsis.circle")}.menuIndicator(.hidden).fixedSize().help("استيراد وكشوف وتصدير")
+            }label:{Image(systemName:"ellipsis.circle")}.menuIndicator(.hidden).fixedSize().help("الكشوف والتصدير")
         }
     }
     private func summary(_ rows:[Record])->some View {

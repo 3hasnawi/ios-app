@@ -23,6 +23,7 @@ struct AccountZeroView: View {
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 if let form, let pdf {
+                    PrintPreviewButton(url: loaded == stored ? pdf : nil)
                     ReportShareMenu(pdf: { ActivityShare.present([pdf]) }, excel: { exportWorkbook(form, beside: pdf) })
                 }
                 Button {

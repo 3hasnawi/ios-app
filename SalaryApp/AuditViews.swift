@@ -80,7 +80,7 @@ struct AuditView: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("auditSalaryCard")
-        .floatingContextMenu {
+        .appContextMenu(tr("تدقيق الرواتب", "Payroll audit"), icon: "banknote.fill") {
             ReportShareMenu(title: tr("مشاركة", "Share"), pdf: { exportSalary(excel: false) },
                             excel: { exportSalary(excel: true) })
             ReportShareMenu(title: tr("مشاركة فحوص الشهر", "Share monthly checks"), pdf: { exportChecks(excel: false) }, excel: { exportChecks(excel: true) })
@@ -97,7 +97,7 @@ struct AuditView: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("auditDeductionCard")
-        .floatingContextMenu {
+        .appContextMenu(tr("تدقيق الاستقطاعات", "Deduction audit"), icon: "list.bullet.rectangle") {
             ReportShareMenu(title: tr("مشاركة", "Share"), pdf: { exportDeductions(excel: false) },
                             excel: { exportDeductions(excel: true) })
         }
@@ -269,22 +269,16 @@ struct MonthPairPicker: View {
 
     private func chip(_ label: String, _ selection: Binding<String>) -> some View {
         HStack(spacing: 6) {
-            Menu {
-                Section {
-                    Button(tr("آخر شهرين تلقائياً", "Last two months"), systemImage: "arrow.counterclockwise") {
-                        to = months.first ?? to
-                        from = months.count > 1 ? months[1] : from
-                    }
-                    Button(tr("تبديل الشهرين", "Swap months"), systemImage: "arrow.left.arrow.right") {
-                        let a = from
-                        from = to
-                        to = a
-                    }
-                }
-                Picker(label, selection: selection) {
-                    ForEach(months, id: \.self) { Text($0).tag($0) }
-                }
-            } label: {
+            CompactFilter(title: label, values: months, selection: selection, reset: selection.wrappedValue,
+                          text: { $0 }, swap: {
+                              let old = from
+                              from = to
+                              to = old
+                          }, resetAction: {
+                              let latest = Self.defaults(months)
+                              from = latest.from
+                              to = latest.to
+                          }) {
                 Image(systemName: "calendar")
                     .accessibilityLabel(tr("اختيار شهر \(label): \(selection.wrappedValue)", "Choose \(label) month: \(selection.wrappedValue)"))
             }
@@ -324,7 +318,7 @@ struct TotalsStrip: View {
         .padding(.vertical, 10)
         .padding(.horizontal, 6)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .floatingContextMenu {
+        .appContextMenu(tr("مقارنة المجاميع", "Compare totals"), icon: "chart.bar.fill", detail: fromTitle + " ← " + toTitle) {
             ContextAction(tr("نسخ المجاميع", "Copy totals"), systemImage: "doc.on.doc") {
                 copyToClipboard("\(fromTitle): \(Money.format(before))\n\(toTitle): \(Money.format(after))\n\(tr("الفرق", "Difference")): \(Money.format(after - before))")
             }
@@ -371,7 +365,7 @@ struct ChangeTile: View {
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.plain)
-        .floatingContextMenu {
+        .appContextMenu(title, icon: "chart.bar.fill") {
             ContextAction(tr("عرض القائمة", "Show list"), systemImage: "list.bullet", action: open)
             ReportShareMenu(title: tr("مشاركة", "Share"), pdf: { export(false) },
                             excel: { export(true) })
@@ -398,7 +392,7 @@ struct AuditCheckLink: View {
             }
         }
         .accessibilityIdentifier("check-\(check.id)")
-        .floatingContextMenu {
+        .appContextMenu(check.title, icon: "checkmark.shield.fill") {
             ReportShareMenu(title: tr("مشاركة", "Share"), pdf: { export(false) }, excel: { export(true) })
             ContextAction(tr("نسخ النتيجة", "Copy result"), systemImage: "doc.on.doc") {
                 copyToClipboard("\(check.title): \(check.subtitle)" + (check.rows.isEmpty ? "" : " (\(Num.format(check.rows.count)))"))
@@ -423,7 +417,9 @@ struct EmployeeLookupView: View {
     }
 
     var body: some View {
-        if let employee = employees.first {
+        if employees.count > 1 {
+            ContentUnavailableView(tr("تكرّر الاسم في رواتب هذا الشهر", "Duplicate name in this month’s payroll"), systemImage: "person.2")
+        } else if let employee = employees.first {
             EmployeeDetailView(employee: employee)
         } else {
             ContentUnavailableView(tr("غير موجود في رواتب هذا الشهر", "Not in this month's payroll"), systemImage: "person.slash")
@@ -445,7 +441,7 @@ private struct PersonActions: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .floatingContextMenu {
+            .personMenu(name, month: month) {
                 if !month.isEmpty {
                     ContextAction(tr("قسيمة الراتب", "Payslip"), systemImage: "doc.text") {
                         payslip = PayslipTarget(month: month, key: ArabicText.matchKey(name))
@@ -594,12 +590,22 @@ struct SalaryAuditView: View {
     @Query private var savedMonths: [PayrollMonth]
     @State private var importState = StaffImportState.shared
 
+    private let historyKey: String?
+    private let anchorMonth: String
     init(months: [String], to selectedMonth: String = "", initialKind: SalaryChangeKind? = nil, initialCheckID: String? = nil) {
         self.months = months
         self.initialKind = initialKind
         self.initialCheckID = initialCheckID
         let d = MonthPairPicker.defaults(months)
-        if let index = months.firstIndex(of: selectedMonth) {
+        let key = "phone.audit.salary"
+        let saved = UserDefaults.standard.stringArray(forKey: key) ?? []
+        let remember = initialKind == nil && initialCheckID == nil
+        historyKey = remember ? key : nil
+        anchorMonth = selectedMonth
+        if remember, let pair = ReportFilterMemory.audit(saved, months: months, anchor: selectedMonth) {
+            _from = State(initialValue: pair.0)
+            _to = State(initialValue: pair.1)
+        } else if let index = months.firstIndex(of: selectedMonth) {
             _to = State(initialValue: selectedMonth)
             _from = State(initialValue: months.indices.contains(index + 1) ? months[index + 1] : "")
         } else {
@@ -618,6 +624,11 @@ struct SalaryAuditView: View {
         List {
             Section {
                 MonthPairPicker(months: months, from: $from, to: $to)
+                    .onChange(of: [from, to]) { _, pair in
+                        if let historyKey, let latest = months.first, from != to {
+                            UserDefaults.standard.set([anchorMonth, latest] + pair, forKey: historyKey)
+                        }
+                    }
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets())
             }
@@ -964,13 +975,23 @@ struct DeductionAuditView: View {
 
     private let initialEntityKind: DeductionEntityAlertKind?
 
+    private let historyKey: String?
+    private let anchorMonth: String
     init(months: [String], to selectedMonth: String = "", initialKind: DeductionGroupKind? = nil, initialCheckID: String? = nil, initialEntityKind: DeductionEntityAlertKind? = nil) {
         self.initialEntityKind = initialEntityKind
         self.months = months
         self.initialKind = initialKind
         self.initialCheckID = initialCheckID
         let d = MonthPairPicker.defaults(months)
-        if let index = months.firstIndex(of: selectedMonth) {
+        let key = "phone.audit.deduction"
+        let saved = UserDefaults.standard.stringArray(forKey: key) ?? []
+        let remember = initialKind == nil && initialCheckID == nil && initialEntityKind == nil
+        historyKey = remember ? key : nil
+        anchorMonth = selectedMonth
+        if remember, let pair = ReportFilterMemory.audit(saved, months: months, anchor: selectedMonth) {
+            _from = State(initialValue: pair.0)
+            _to = State(initialValue: pair.1)
+        } else if let index = months.firstIndex(of: selectedMonth) {
             _to = State(initialValue: selectedMonth)
             _from = State(initialValue: months.indices.contains(index + 1) ? months[index + 1] : "")
         } else {
@@ -995,6 +1016,11 @@ struct DeductionAuditView: View {
         List {
             Section {
                 MonthPairPicker(months: months, from: $from, to: $to)
+                    .onChange(of: [from, to]) { _, pair in
+                        if let historyKey, let latest = months.first, from != to {
+                            UserDefaults.standard.set([anchorMonth, latest] + pair, forKey: historyKey)
+                        }
+                    }
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets())
             }

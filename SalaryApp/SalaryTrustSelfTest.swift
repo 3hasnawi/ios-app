@@ -28,6 +28,21 @@ nonisolated enum SalaryTrustSelfTest {
             guard SalaryTrust.filtered(ledger.entries, month: 202610, status: .partial, search: "").map(\.id) == [entry.id],
                   SalaryTrust.filtered(ledger.entries, month: 202609, status: .partial, search: "").isEmpty,
                   SalaryTrust.filtered(ledger.entries, month: 0, status: .review, search: "").map(\.id) == [review.id] else { return false }
+            guard SalaryTrust.PaymentFilter.choices == [.paid, .unpaid, .partial] else { return false }
+            var paidMonth = entry
+            paidMonth.payments = []; paidMonth.legacyPaid = true
+            var dueMonth = paidMonth
+            dueMonth.month = 11; dueMonth.id = UUID().uuidString; dueMonth.legacyPaid = false
+            var pending = review
+            pending.name = entry.name
+            let mixed = [paidMonth, dueMonth, pending]
+            guard SalaryTrust.filtered(mixed, month: 0, status: .partial, search: "وهمي") == [dueMonth, paidMonth],
+                  SalaryTrust.filtered(mixed, month: 0, status: .paid, search: "").isEmpty,
+                  SalaryTrust.filtered(mixed, month: 0, status: .unpaid, search: "").isEmpty,
+                  SalaryTrust.filtered(mixed, month: 202610, status: .paid, search: "") == [paidMonth],
+                  SalaryTrust.filtered(mixed, month: 202611, status: .unpaid, search: "") == [dueMonth],
+                  SalaryTrust.filtered(mixed, month: 202611, status: .partial, search: "").isEmpty,
+                  SalaryTrust.filtered(mixed, month: 0, status: .all, search: "").count == 3 else { return false }
             let bookID = UUID()
             let ids: Set<String> = [entry.id, review.id]
             let linked = try SalaryTrust.linking(ledger, bookID: bookID, entries: ids)

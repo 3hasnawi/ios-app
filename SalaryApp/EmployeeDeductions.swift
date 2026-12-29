@@ -100,12 +100,13 @@ nonisolated struct EmployeeDeductionStatement: Sendable {
 }
 
 nonisolated enum EmployeeDeductionError: LocalizedError {
-    case invalidRange, tooManyMonths, ambiguousName, ambiguousMonth, invalidAmount, textTooLong
+    case identityConflict(String)
+    case invalidRange, tooManyMonths, ambiguousMonth, invalidAmount, textTooLong
     var errorDescription: String? {
         switch self {
+        case .identityConflict(let message): message
         case .invalidRange: tr("يجب أن يكون شهر البداية قبل شهر النهاية أو مساوياً له.", "The start month must not be after the end month.")
         case .tooManyMonths: tr("الفترة طويلة جداً؛ اختر مدة لا تتجاوز ١٠٠ سنة.", "Choose a period of at most 100 years.")
-        case .ambiguousName: tr("يوجد أكثر من سجل راتب بالاسم نفسه في شهر واحد. لا يمكن التأكد من تطابق الاستقطاعات؛ راجع الأسماء قبل إصدار الكشف.", "Multiple payroll records share this name in one month. Check the identities before generating a statement.")
         case .ambiguousMonth: tr("يوجد أكثر من ملف محفوظ للشهر نفسه بأسماء مختلفة. راجع الأشهر المستوردة قبل إصدار الكشف.", "More than one saved month has the same date. Check the imported months first.")
         case .invalidAmount: tr("يوجد مبلغ استقطاع فارغ أو سالب أو غير صالح لهذه الجهة. راجع ملف الاستقطاعات قبل إصدار الكشف.", "A deduction amount is empty, negative, or invalid. Check the deduction file before generating the statement.")
         case .textTooLong: tr("بعض البيانات أطول من مساحة الكشف؛ تعذّر إنشاء PDF دون اقتطاعها.", "Some details do not fit in the report without truncation.")
@@ -213,16 +214,15 @@ actor EmployeeDeductionEngine {
         let span = try DeductionCalendar.span(from: from, to: to)
         let key = person.key
         var ed = FetchDescriptor<Employee>(predicate: #Predicate { $0.matchKey == key })
-        ed.propertiesToFetch = [\.month, \.rank, \.workplace]
+        ed.propertiesToFetch = [\.month, \.rank, \.workplace, \.detailsData]
         let employees = try modelContext.fetch(ed)
-        var byMonth: [String: Int] = [:]
-        for e in employees { byMonth[e.month, default: 0] += 1 }
-        if byMonth.contains(where: { name, count in
-            let date = MonthName.sortKey(name)
-            return count > 1 && date >= from && date <= to
-        }) { throw EmployeeDeductionError.ambiguousName }
-        let latest = employees.filter { let k = MonthName.sortKey($0.month); return k >= from && k <= to }
-            .sorted { MonthName.sortKey($0.month) > MonthName.sortKey($1.month) }.first
+        let ranged = employees.filter { let k = MonthName.sortKey($0.month); return k >= from && k <= to }
+            .sorted { MonthName.sortKey($0.month) > MonthName.sortKey($1.month) }
+        let check = ProfileIdentity(pay: ranged.map { ($0.month, $0.details["الرقم الموحد"] ?? "") })
+        if !check.duplicates.isEmpty {
+            throw EmployeeDeductionError.identityConflict(check.notes.joined(separator: "\n") + tr("\nاختر فترة بلا تعارض.", "\nChoose a non-conflicting period."))
+        }
+        let latest = ranged.first
         let allMonths = try modelContext.fetch(FetchDescriptor<PayrollMonth>())
         var monthMap: [Int: PayrollMonth] = [:]
         for m in allMonths where m.sortKey >= from && m.sortKey <= to {
@@ -313,6 +313,14 @@ struct EmployeeDeductionsView: View {
     @State private var pdf: StatementPDF?
     @State private var generating = false
 
+    // One in-memory selection, never persisted or reused across employees or source revisions.
+    private struct LastPeriod {
+        let scope: String
+        let reference: String?
+        let amount: Double?
+        let start, end: Int
+    }
+    @MainActor private static var lastPeriod: LastPeriod?
     @State private var pendingReference: DeductionCaseReference?
 
     init(initialPerson: DeductionPerson? = nil, initialEntity: String = "", initialReference: DeductionCaseReference? = nil) {
@@ -332,26 +340,19 @@ struct EmployeeDeductionsView: View {
                     Button { showingSearch = true } label: {
                         selectionRow(tr("الموظف", "Employee"), person?.name ?? tr("اختر موظفاً", "Choose an employee"))
                     }
-                    .accessibilityIdentifier("deductionSelectedPerson")
+                    .accessibilityIdentifier("deductionSelectedPerson").personMenu(person?.name ?? "")
                     Divider()
-                    Menu {
-                        ForEach(entities, id: \.self) { name in Button(name) { entity = name } }
-                    } label: { selectionRow(tr("جهة الاستقطاع", "Deduction entity"), entity.isEmpty ? tr("اختر الجهة", "Choose an entity") : entity) }
+                    CompactFilter(title: tr("جهة الاستقطاع", "Deduction entity"), values: entities, selection: $entity,
+                                  reset: "", text: { $0 }) {
+                        selectionRow(tr("جهة الاستقطاع", "Deduction entity"), entity.isEmpty ? tr("اختر الجهة", "Choose an entity") : entity)
+                    }
                     .disabled(entities.isEmpty)
                     if loadedPeriodKey == periodKey, let options, !options.references.isEmpty {
                         Divider()
-                        Menu {
-                            Button { selectReference(nil) } label: {
-                                if selectedReference == nil { Label(tr("كل الإضبارات", "All cases"), systemImage: "checkmark") }
-                                else { Text(tr("كل الإضبارات", "All cases")) }
-                            }
-                            ForEach(options.references) { reference in
-                                Button { selectReference(reference) } label: {
-                                    if selectedReference?.id == reference.id { Label(reference.title, systemImage: "checkmark") }
-                                    else { Text(verbatim: reference.title) }
-                                }
-                            }
-                        } label: {
+                        CompactFilter(title: tr("رقم الإضبارة", "Case reference"),
+                                      values: [nil] + options.references.map { Optional($0) },
+                                      selection: Binding(get: { selectedReference }, set: selectReference),
+                                      reset: nil, text: { $0?.title ?? tr("كل الإضبارات", "All cases") }) {
                             selectionRow(tr("رقم الإضبارة", "Case reference"), selectedReference?.title ?? tr("كل الإضبارات", "All cases"))
                         }
                     }
@@ -385,7 +386,7 @@ struct EmployeeDeductionsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                     VStack(alignment: .leading, spacing: 8) {
                         Text(report.incomplete ? tr("مجموع القيود المتوفرة", "Total available entries") : tr("مجموع الاستقطاعات", "Total deductions")).font(.subheadline)
-                        Text(Money.format(report.total)).font(.system(size: 28, weight: .bold, design: .rounded)).monospacedDigit().minimumScaleFactor(0.5).lineLimit(1)
+                        Text(Money.format(report.total)).amountMenu(report.total).font(.system(size: 28, weight: .bold, design: .rounded)).monospacedDigit().minimumScaleFactor(0.5).lineLimit(1)
                         Text([report.entity, report.amountLabel].compactMap { $0 }.joined(separator: " · ")).font(.caption).opacity(0.8)
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(18).foregroundStyle(.white)
                         .background(Theme.salaryGradient, in: RoundedRectangle(cornerRadius: 18))
@@ -399,7 +400,11 @@ struct EmployeeDeductionsView: View {
                             HStack {
                                 Text(DeductionCalendar.label(row.year, row.month))
                                 Spacer()
-                                Text(value(row.state)).foregroundStyle(isUnavailable(row.state) ? Color.orange : Color.primary)
+                                switch row.state {
+                                case .amount(let amount): Text(value(row.state)).amountMenu(amount)
+                                case .status(let amount, _): Text(value(row.state)).amountMenu(amount)
+                                default: Text(value(row.state)).foregroundStyle(isUnavailable(row.state) ? Color.orange : Color.primary)
+                                }
                             }.font(.subheadline).padding(.horizontal).padding(.vertical, 9)
                             Divider().padding(.horizontal)
                         }
@@ -415,7 +420,7 @@ struct EmployeeDeductionsView: View {
         .navigationTitle(tr("كشف الاستقطاعات", "Deduction statement"))
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showingSearch) { DeductionPersonPicker { person = $0; entity = "" } }
-        .sheet(item: $pdf) { StatementPreview(file: $0) }
+        .fullScreenCover(item: $pdf) { StatementPreview(file: $0) }
         .task(id: "\(person?.key ?? "")|\(dataVersion)") {
             let previous = entity
             entities = []; entityError = nil
@@ -443,7 +448,16 @@ struct EmployeeDeductionsView: View {
                 let result = try await awaitDeductionWork(work)
                 guard !Task.isCancelled, requested == periodKey else { return }
                 options = result
-                selectReference(result.references.first { $0.id == pendingReference?.id })
+                let previous = Self.lastPeriod
+                if pendingReference == nil, let previous, previous.scope == requested,
+                   previous.reference == nil || result.references.contains(where: { $0.id == previous.reference }) {
+                    selectReference(result.references.first { $0.id == previous.reference })
+                    if let amount = previous.amount, amountPeriods[amount] != nil { selectAmount(amount) }
+                    if ReportFilterMemory.validPeriod(previous.start, previous.end, in: availableMonths) {
+                        fromMonth = previous.start
+                        toMonth = previous.end
+                    }
+                } else { selectReference(result.references.first { $0.id == pendingReference?.id }) }
                 pendingReference = nil
                 loadedPeriodKey = requested
             } catch {
@@ -451,6 +465,12 @@ struct EmployeeDeductionsView: View {
                 periodError = error.localizedDescription
             }
             loadingPeriods = false
+        }
+        .onChange(of: selectionKey) { _, _ in
+            if loadedPeriodKey == periodKey, fromMonth > 0, toMonth >= fromMonth {
+                Self.lastPeriod = LastPeriod(scope: periodKey, reference: selectedReference?.id, amount: selectedAmount,
+                                             start: fromMonth, end: toMonth)
+            }
         }
         .task(id: selectionKey) {
             report = nil; error = nil; loading = false
@@ -480,14 +500,10 @@ struct EmployeeDeductionsView: View {
 
     private var amountMenu: some View {
         let all = tr("كل المبالغ", "All amounts")
-        return Menu {
-            Picker(tr("مبلغ الاستقطاع", "Deduction amount"), selection: Binding(get: { selectedAmount }, set: selectAmount)) {
-                Text(all).tag(nil as Double?)
-                ForEach(amountPeriods.keys.sorted(), id: \.self) { amount in
-                    Text(verbatim: EmployeeDeductionStatement.amountText(amount)).tag(Optional(amount))
-                }
-            }
-        } label: {
+        return CompactFilter(title: tr("مبلغ الاستقطاع", "Deduction amount"),
+                             values: [nil] + amountPeriods.keys.sorted().map { Optional($0) },
+                             selection: Binding(get: { selectedAmount }, set: selectAmount), reset: nil,
+                             text: { $0.map(EmployeeDeductionStatement.amountText) ?? all }) {
             selectionRow(tr("مبلغ الاستقطاع", "Deduction amount"), selectedAmount.map(EmployeeDeductionStatement.amountText) ?? all)
         }.disabled(amountPeriods.isEmpty)
     }
@@ -503,24 +519,15 @@ struct EmployeeDeductionsView: View {
     }
     private func periodPicker(_ title: String, isStart: Bool) -> some View {
         let selected = isStart ? fromMonth : toMonth
-        let years = Array(Set(availableMonths.map { $0 / 100 })).sorted()
+        let period = Binding<Int>(get: { selected }, set: { key in
+            if isStart { fromMonth = key; if toMonth < key { toMonth = key } }
+            else { toMonth = key; if fromMonth > key { fromMonth = key } }
+        })
         return VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.caption).foregroundStyle(.secondary)
-            Menu {
-                ForEach(years, id: \.self) { year in
-                    Section {
-                        ForEach(availableMonths.filter { $0 / 100 == year }, id: \.self) { key in
-                            Button {
-                                if isStart { fromMonth = key; if toMonth < key { toMonth = key } }
-                                else { toMonth = key; if fromMonth > key { fromMonth = key } }
-                            } label: {
-                                if key == selected { Label(DeductionCalendar.label(key / 100, key % 100), systemImage: "checkmark") }
-                                else { Text(DeductionCalendar.label(key / 100, key % 100)) }
-                            }
-                        }
-                    } header: { Text(Num.digits(String(year))) }
-                }
-            } label: {
+            CompactFilter(title: title, values: availableMonths, selection: period,
+                          reset: (isStart ? availableMonths.first : availableMonths.last) ?? 0,
+                          text: { DeductionCalendar.label($0 / 100, $0 % 100) }) {
                 HStack {
                     Text(selected == 0 ? tr("اختر الجهة أولاً", "Choose an entity first") : DeductionCalendar.label(selected / 100, selected % 100)).lineLimit(1).minimumScaleFactor(0.65)
                     Image(systemName: "chevron.down")
@@ -565,7 +572,7 @@ struct DeductionPersonPicker: View {
                 ForEach(people) { person in
                     Button { select(person); dismiss() } label: {
                         VStack(alignment: .leading) { Text(person.name).foregroundStyle(.primary); if !person.detail.isEmpty { Text(person.detail).font(.caption).foregroundStyle(.secondary) } }
-                    }
+                    }.personMenu(person.name)
                 }
                 if query.count >= 2 && people.isEmpty && error == nil { Text(tr("لا توجد نتائج", "No results")).foregroundStyle(.secondary) }
             }
@@ -619,6 +626,9 @@ struct StatementPreview: View {
                         ToolbarItem(placement: .primaryAction) {
                             Button(tr("تعديل القالب", "Edit template"), systemImage: "pencil", action: editTemplate)
                         }
+                    }
+                    if UIDevice.current.userInterfaceIdiom == .phone {
+                        ToolbarItem(placement: .primaryAction) { PrintPreviewButton(url: file.url) }
                     }
                     if UIDevice.current.userInterfaceIdiom == .pad {
                         ToolbarItemGroup(placement: .primaryAction) {

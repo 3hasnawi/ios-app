@@ -63,11 +63,20 @@ actor LeavePaymentSearch {
     private var source: Data?
     private var entries: [(String, LeavePayment)] = []
 
-    func find(_ query: String, data: Data) throws -> [LeavePayment] {
+    private func prepare(_ data: Data) throws {
         if source != data {
             entries = try LeaveRegister.decode(data).rows.sorted { $0.year > $1.year }.map { (ArabicText.normalize($0.name), $0) }
             source = data
         }
+    }
+
+    func forPerson(_ key: String, data: Data) throws -> [LeavePayment] {
+        try prepare(data)
+        return entries.compactMap { $0.0.replacingOccurrences(of: " ", with: "") == key ? $0.1 : nil }
+    }
+
+    func find(_ query: String, data: Data) throws -> [LeavePayment] {
+        try prepare(data)
         let tokens = ArabicText.normalize(query).split(separator: " ")
         return entries.compactMap { key, row in tokens.allSatisfy { key.contains($0) } ? row : nil }
     }

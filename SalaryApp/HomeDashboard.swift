@@ -185,7 +185,8 @@ enum HomeCard: String, CaseIterable, Identifiable {
 
 /// صفحات تُفتح من بطاقات الرئيسية (بالضغط أو من قائمة الضغط المطوّل).
 enum HomeRoute: Hashable, Identifiable {
-    case audit, salary, deductions, backup, reports, transferFiles, payrollBreakdown
+    case audit, salary, deductions, backup, transferFiles, payrollBreakdown
+    case entities(String), group(ReportGroup)
     case salaryTrust, fundingExpenses, expenseVariance, employeeDeductions, payrollItems, refunds(String), refundDraft(String)
     case contractGuarantee, commandDeductions, transferGroupAgencies, mobileTax, archive, leavePayments, bankCSV, accountZero
     case entityAlert(DeductionEntityAlertKind)
@@ -201,6 +202,7 @@ struct HomeDashboard: View {
     let months: [PayrollMonth]
     let current: PayrollMonth?
 
+    @State private var showAllReports = false
     @State private var pullStartedAtTop = false
     @State private var preview: ReportGroup?
     @AppStorage(PinnedEntities.key) private var pinnedData = Data()
@@ -248,7 +250,7 @@ struct HomeDashboard: View {
                 if let current {
                     HomeAccounting(month: current, previous: previous, overview: overview, audit: audit,
                                    openRoute: { open($0) },
-                                   openEntities: { openReports(.entities, month: current) }) {
+                                   openEntities: { open(.entities(current.name)) }) {
                         workShortcuts(current)
                     }
                 } else {
@@ -299,14 +301,15 @@ struct HomeDashboard: View {
                 .accessibilityHidden(true)
                 .allowsHitTesting(false)
         }
-        .sheet(item: $preview) { ReportPreviewLoader(group: $0) }
+        .fullScreenCover(item: $preview) { ReportPreviewLoader(group: $0) }
         .navigationDestination(for: HomeRoute.self) { route in
             switch route {
             case .accountZero: AccountZeroView(initialMonth: current?.name ?? "")
             case .bankCSV: BankCSVView()
             case .leavePayments: LeavePaymentsView()
             case .archive: OfficialBooksView()
-            case .reports: ReportsView(pushedFromHome: true, homePath: $navigationPath)
+            case .entities(let name): ReportsView(directMonth: name)
+            case .group(let group): ReportDetailView(group: group)
             case .transferFiles: TransferFilesView()
             case .transferGroupAgencies:
                 if let current { GroupedExecutionsView(initialMonth: current.name) }
@@ -329,7 +332,7 @@ struct HomeDashboard: View {
                             LabeledContent(tr("صافي الرواتب", "Net payroll"), value: Money.format(overview.netTotal))
                             ForEach(overview.categories, id: \.title) { category in
                                 LabeledContent {
-                                    Text(Money.format(category.total)).monospacedDigit()
+                                    Text(Money.format(category.total)).amountMenu(category.total).monospacedDigit()
                                 } label: {
                                     Text(category.title)
                                     Text(tr("\(Num.format(category.count)) منتسب", "\(category.count) people")).font(.caption)
@@ -359,6 +362,12 @@ struct HomeDashboard: View {
         WorkReport.pins(saved: savedPins, legacyHidden: hiddenReports)
     }
 
+    private var visibleReports: [WorkReport] {
+        let pins = pinnedReports
+        guard showAllReports else { return pins }
+        return pins + (WorkReport.sections + WorkReport.statements).filter { !pins.contains($0) }
+    }
+
     private var shortcutColumns: [GridItem] {
         if horizontalSizeClass == .regular {
             return [GridItem(.adaptive(minimum: 200), spacing: 8)]
@@ -366,12 +375,67 @@ struct HomeDashboard: View {
         return Array(repeating: GridItem(.flexible(minimum: 0), spacing: 8), count: 2)
     }
 
+    private func launchReport(_ report: WorkReport, month: PayrollMonth?, group: ReportGroup?) {
+        guard reportAvailable(report, month: month, group: group) else { return }
+        switch report {
+        case .accountZero: open(.accountZero)
+        case .bankCSV: open(.bankCSV)
+        case .leavePayments: open(.leavePayments)
+        case .archive: open(.archive)
+        case .transferGroupAgencies: open(.transferGroupAgencies)
+        case .contractGuarantee: open(.contractGuarantee)
+        case .commandDeductions: open(.commandDeductions)
+        case .mobileTax: open(.mobileTax)
+        case .salaryTrust: open(.salaryTrust)
+        case .expenseVariance: open(.expenseVariance)
+        case .fundingExpenses: open(.fundingExpenses)
+        case .employeeDeductions: open(.employeeDeductions)
+        case .payrollItems: open(.payrollItems)
+        case .refunds:
+            let payroll = (month?.employeeCount ?? 0) > 0 ? month : months.first { $0.employeeCount > 0 }
+            open(.refunds(refund.month ?? payroll?.name ?? ""))
+        case .entities:
+            if let month { open(.entities(month.name)) }
+        case .transferFiles:
+            if let month { UserDefaults.standard.set(month.name, forKey: "reportMonth") }
+            open(.transferFiles)
+        case .salaryAudit: open(.salary)
+        case .deductionAudit: open(.deductions)
+        case .food, .fund, .health: preview = group
+        }
+    }
+
+    private func reportAvailable(_ report: WorkReport, month: PayrollMonth?, group: ReportGroup?) -> Bool {
+        if [.food, .fund, .health].contains(report) { return group != nil }
+        return month != nil || [.salaryTrust, .contractGuarantee, .refunds, .mobileTax, .archive, .leavePayments, .bankCSV, .accountZero].contains(report)
+    }
+
+    private func reorder(_ source: WorkReport, to target: WorkReport) -> Bool {
+        let pins = pinnedReports
+        let updated = WorkReport.moving(source, to: target, in: pins)
+        guard updated != pins else { return false }
+        withAnimation(.snappy) { savedPins = WorkReport.saving(updated, previous: savedPins) }
+        BackupManager.shared.markSettingChanged(WorkReport.pinsKey)
+        return true
+    }
+
     private func workShortcuts(_ month: PayrollMonth?) -> some View {
         let summary = PayrollItems.decodeSummary(month?.itemSummaryData) ?? [:]
+        let orderedPins = pinnedReports
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(tr("كشوفي المثبّتة", "Pinned reports")).font(.headline)
+                Text(tr("كشوفي", "My reports")).font(.headline)
                 Spacer()
+                Button {
+                    withAnimation(.snappy) { showAllReports.toggle() }
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(showAllReports ? tr("المثبّتة فقط", "Pinned only") : tr("كل الكشوف", "All reports"))
+                        Image(systemName: showAllReports ? "chevron.up" : "chevron.down").font(.caption)
+                    }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                }
+                .foregroundStyle(HomePalette.accent(for: colorScheme))
+                .accessibilityIdentifier("homeShowAllReports")
                 Menu {
                     Section(tr("الأقسام", "Sections")) { pinOptions(WorkReport.sections) }
                     Section(tr("الكشوف", "Reports")) { pinOptions(WorkReport.statements) }
@@ -380,46 +444,22 @@ struct HomeDashboard: View {
                 .accessibilityLabel(tr("تخصيص الكشوف", "Customize reports"))
             }
             LazyVGrid(columns: shortcutColumns, alignment: .leading, spacing: 8) {
-                ForEach(pinnedReports) { report in
+                ForEach(visibleReports) { report in
                     let group = report.group(month: month?.name ?? "", summary: summary)
                     Button {
-                        switch report {
-                        case .accountZero: open(.accountZero)
-                        case .bankCSV: open(.bankCSV)
-                        case .leavePayments: open(.leavePayments)
-                        case .archive: open(.archive)
-                        case .transferGroupAgencies: open(.transferGroupAgencies)
-                        case .contractGuarantee: open(.contractGuarantee)
-                        case .commandDeductions: open(.commandDeductions)
-                        case .mobileTax: open(.mobileTax)
-                        case .salaryTrust: open(.salaryTrust)
-                        case .expenseVariance: open(.expenseVariance)
-                        case .fundingExpenses: open(.fundingExpenses)
-                        case .employeeDeductions: open(.employeeDeductions)
-                        case .payrollItems: open(.payrollItems)
-                        case .refunds:
-                            let payroll = (month?.employeeCount ?? 0) > 0 ? month : months.first { $0.employeeCount > 0 }
-                            open(.refunds(refund.month ?? payroll?.name ?? ""))
-                        case .entities:
-                            if let month { openReports(.entities, month: month) }
-                        case .reports, .transferFiles:
-                            if let month { UserDefaults.standard.set(month.name, forKey: "reportMonth") }
-                            open(report == .reports ? .reports : .transferFiles)
-                        case .salaryAudit: open(.salary)
-                        case .deductionAudit: open(.deductions)
-                        case .food, .fund, .health: preview = group
-                        }
+                        launchReport(report, month: month, group: group)
                     } label: { shortcutLabel(report.title, icon: report.icon) }
-                    .accessibilityIdentifier(report == .reports ? "homeReportsEntry" : "pinned-" + report.rawValue)
-                    .disabled((month == nil && ![WorkReport.salaryTrust, .contractGuarantee, .reports, .refunds, .mobileTax, .archive, .leavePayments, .bankCSV, .accountZero].contains(report)) || [WorkReport.food, .fund, .health].contains(report) && group == nil)
+                    .accessibilityIdentifier("pinned-" + report.rawValue)
+                    .disabled(!reportAvailable(report, month: month, group: group))
+                    .modifier(ReportReorder(report: report, pins: orderedPins, move: reorder))
                 }
                 ForEach(PinnedEntities.read(pinnedData), id: \.self) { title in
                     Button {
                         guard let month else { return }
-                        openReports(.group(ReportGroup(kind: .deductions, month: month.name, title: title, count: 0, total: 0, byEntity: false)), month: month)
+                        open(.group(ReportGroup(kind: .deductions, month: month.name, title: title, count: 0, total: 0, byEntity: false)))
                     } label: { shortcutLabel(title, icon: "pin") }
                     .disabled(month == nil)
-                    .floatingContextMenu {
+                    .appContextMenu(title, icon: "pin.fill") {
                         ContextAction(tr("إلغاء التثبيت", "Unpin"), systemImage: "pin.slash") { pinnedData = PinnedEntities.toggle(title, in: pinnedData) }
                     }
                 }
@@ -482,7 +522,7 @@ struct HomeDashboard: View {
             HomeTileCard(kind: kind, spec: tileSpec(kind, month: month), compact: compact) {
                 openTile(kind, month: month)
             }
-            .floatingContextMenu {
+            .appContextMenu(kind.title, icon: "square.grid.2x2.fill", detail: month.name) {
                 Menu {
                     Section(tr("الرواتب", "Payroll")) {
                         tileChoices(HomeTileKind.payroll, index: index, selected: kind)
@@ -500,7 +540,7 @@ struct HomeDashboard: View {
                     layoutRaw = HomeTileLayout.select(.hidden, at: index, in: layoutRaw)
                 }
             }
-            .accessibilityIdentifier(kind == .reports ? "homeReportsEntry" : kind == .net ? "homeNetCard" : "homeSlot\(index)")
+            .accessibilityIdentifier(kind == .net ? "homeNetCard" : "homeSlot\(index)")
         }
     }
 
@@ -540,8 +580,6 @@ struct HomeDashboard: View {
             return HomeTileSpec(title: kind.title, value: audit.map { Num.format($0.issues.count) } ?? "—",
                                 subtitle: audit?.issues.isEmpty == true ? tr("لا ملاحظات هذا الشهر", "No issues this month") : tr("ملاحظات الرواتب والاستقطاعات", "Payroll and deduction issues"),
                                 rows: audit?.issues.prefix(2).map(\.title) ?? [])
-        case .reports:
-            return HomeTileSpec(title: kind.title, value: "", subtitle: tr("التدقيق والكشوفات وجهات التنفيذ", "Audits, statements and entities"))
         case .changes:
             let count = audit.map { $0.added + $0.removed + $0.stopped + $0.started + $0.changed }
             return HomeTileSpec(title: kind.title, value: count.map(Num.format) ?? "—",
@@ -569,40 +607,13 @@ struct HomeDashboard: View {
 
     private func openTile(_ kind: HomeTileKind, month: PayrollMonth) {
         switch kind {
-        case .reports, .special: open(.reports)
+        case .special: showAllReports = true
         case .attention: open(.audit)
         case .changes: open(.salary)
-        case .deductionCount, .deductionTotal, .entities: openReports(.entities, month: month)
+        case .deductionCount, .deductionTotal, .entities: open(.entities(month.name))
         case .employees: AppRouter.shared.tab = .search
         case .net, .categories, .fileStatus, .hidden: break
         }
-    }
-
-    /// مدخل ثابت للتقارير بعد نقلها من الشريط السفلي.
-    private var reportsEntry: some View {
-        Button {
-            open(.reports)
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "chart.bar.doc.horizontal")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(.blue)
-                    .frame(width: 40, height: 40)
-                    .background(Color.blue.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(tr("التقارير", "Reports")).font(.headline)
-                    Text(tr("التدقيق والكشوفات وجهات التنفيذ", "Audits, statements and execution entities"))
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-            }
-            .padding(14)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("homeReportsEntry")
     }
 
     private static let overviewCacheKey = "homeOverviewCache"
@@ -698,7 +709,7 @@ struct HomeDashboard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
         .background(Theme.salaryGradient, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .floatingContextMenu {
+        .appContextMenu(tr("صافي الرواتب", "Net payroll"), icon: "banknote.fill") {
             if let overview {
                 ContextAction(tr("نسخ الصافي", "Copy net"), systemImage: "doc.on.doc") { copyToClipboard(Money.format(overview.netTotal)) }
             }
@@ -852,13 +863,13 @@ struct HomeDashboard: View {
                 EmptyView()
             } else {
                 cardShell(.entities) {
-                    cardHeader(.entities, link: tr("كل الجهات", "All entities")) { openReports(.entities, month: month) }
+                    cardHeader(.entities, link: tr("كل الجهات", "All entities")) { open(.entities(month.name)) }
                     if let overview {
                         let top = overview.topEntities.first?.total ?? 1
                         ForEach(overview.topEntities, id: \.title) { entity in
                             Button {
-                                openReports(.group(ReportGroup(kind: .deductions, month: month.name, title: entity.title,
-                                                               count: entity.count, total: entity.total, byEntity: false)), month: month)
+                                open(.group(ReportGroup(kind: .deductions, month: month.name, title: entity.title,
+                                                               count: entity.count, total: entity.total, byEntity: false)))
                             } label: {
                                 HStack(spacing: 8) {
                                     Text(entity.title).font(.footnote).lineLimit(1).frame(width: 130, alignment: .leading)
@@ -885,8 +896,8 @@ struct HomeDashboard: View {
                         loadingLine(nil)
                     }
                 }
-                .floatingContextMenu {
-                    ContextAction(tr("كل الجهات", "All entities"), systemImage: "building.columns") { openReports(.entities, month: month) }
+                .appContextMenu(tr("جهات الاستقطاع", "Deduction entities"), icon: "building.columns.fill") {
+                    ContextAction(tr("كل الجهات", "All entities"), systemImage: "building.columns") { open(.entities(month.name)) }
                     hideButton(.entities)
                 }
                 .accessibilityIdentifier("homeEntities")
@@ -910,7 +921,7 @@ struct HomeDashboard: View {
             ForEach(list.indices, id: \.self) { index in
                 let (name, icon, color, item) = list[index]
                 Button {
-                    if let item { openReports(.group(group(item, month: month)), month: month) }
+                    if let item { open(.group(group(item, month: month))) }
                 } label: {
                     VStack(alignment: .leading, spacing: 5) {
                         Image(systemName: icon).font(.footnote.weight(.semibold)).foregroundStyle(.white)
@@ -928,12 +939,12 @@ struct HomeDashboard: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(item == nil)
-                .floatingContextMenu {
+                .appContextMenu(name, icon: icon, detail: month.name) {
                     if let item {
-                        ContextAction(tr("فتح الكشف", "Open report"), systemImage: "doc.text") { openReports(.group(group(item, month: month)), month: month) }
+                        ContextAction(tr("فتح الكشف", "Open report"), systemImage: "doc.text") { open(.group(group(item, month: month))) }
                         ContextAction(tr("مشاركة", "Share"), systemImage: ReportSymbols.export) {
                             UserDefaults.standard.set(true, forKey: "homeExportReport")
-                            openReports(.group(group(item, month: month)), month: month)
+                            open(.group(group(item, month: month)))
                         }
                     }
                     hideButton(.special)
@@ -985,7 +996,7 @@ struct HomeDashboard: View {
                 loadingLine(nil)
             }
         }
-        .floatingContextMenu {
+        .appContextMenu(tr("توزيع المنتسبين", "Employee categories"), icon: "person.3.fill") {
             if let overview {
                 ContextAction(tr("نسخ التوزيع", "Copy"), systemImage: "doc.on.doc") {
                     copyToClipboard(overview.categories.map { "\($0.title): \(Num.format($0.count)) · \(Money.format($0.total))" }.joined(separator: "\n"))
@@ -1017,7 +1028,7 @@ struct HomeDashboard: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
-        .floatingContextMenu {
+        .appContextMenu(tr("حالة البيانات", "Data status"), icon: "externaldrive.fill") {
             ContextAction(tr("النسخ الاحتياطي", "Backup"), systemImage: "externaldrive") { open(.backup) }
             hideButton(.dataStatus)
         }
@@ -1084,7 +1095,7 @@ struct HomeDashboard: View {
             .buttonStyle(.plain)
             content()
         }
-        .floatingContextMenu {
+        .appContextMenu(kind.title, icon: "chart.bar.fill") {
             ContextAction(link, systemImage: "arrow.forward.circle") { open(target) }
             hideButton(kind)
         }
@@ -1130,10 +1141,31 @@ struct HomeDashboard: View {
         .padding(.vertical, 4)
     }
 
-    /// يفتح التقارير من الرئيسية على شهرها المعروض.
-    private func openReports(_ route: ReportsRoute, month: PayrollMonth) {
-        UserDefaults.standard.set(month.name, forKey: "reportMonth")
-        AppRouter.shared.pendingReport = route
-        open(.reports)
+
+}
+
+private struct ReportReorder: ViewModifier {
+    let report: WorkReport
+    let pins: [WorkReport]
+    let move: (WorkReport, WorkReport) -> Bool
+    @State private var targeted = false
+
+    func body(content: Content) -> some View {
+        if let index = pins.firstIndex(of: report), pins.count > 1 {
+            content
+                .overlay { if targeted { RoundedRectangle(cornerRadius: 16).stroke(Color.accentColor, lineWidth: 2).allowsHitTesting(false) } }
+                .draggable("mahasibi-report:" + report.rawValue)
+                .dropDestination(for: String.self) { values, _ in
+                    let prefix = "mahasibi-report:"
+                    guard values.count == 1, let token = values.first, token.hasPrefix(prefix),
+                          let source = WorkReport(rawValue: String(token.dropFirst(prefix.count))) else { return false }
+                    return move(source, report)
+                } isTargeted: { targeted = $0 }
+                .accessibilityHint(tr("اسحب فوق بطاقة مثبّتة لتغيير الترتيب", "Drag onto a pinned card to reorder"))
+                .accessibilityAdjustableAction { direction in
+                    let next = index + (direction == .increment ? 1 : -1)
+                    if pins.indices.contains(next) { _ = move(report, pins[next]) }
+                }
+        } else { content }
     }
 }

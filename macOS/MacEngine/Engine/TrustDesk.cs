@@ -51,19 +51,32 @@ static partial class MacLetters {
                 Action("استبدال السجل المستورد","trustReplace","","","delete");return page;
             }
             if(op is "trust" or "trustReport" or "trustMonthly" or "trustExcel" or "trustSelected"){
-                Action("استيراد Excel","trustImport","","","pick");
                 Action("إضافة قيد","trustNew");
-                if((source!=null||cached!=null)&&Arabic.Period(month)>=A.SalaryTrust.FirstCashMonth)Action("رواتب الكاش","trustCash");
-                if(entries.Count==0){page.Info="أضف قيداً أو استورد سجل الأمانات.";return page;}
+                if(entries.Count==0){page.Info="تُضاف الأمانات تلقائياً عند استيراد الرواتب.";return page;}
                 var periods=entries.Select(e=>e.Year*100+e.Month).Distinct().OrderDescending().ToArray();
                 var label=Filter("period","الشهر",["كل الأشهر",..periods.Select(Label)]);
-                var state=Filter("status","حالة الصرف",A.SalaryTrust.Filters.Select(f=>f.Title).ToArray());
+                string[] choices=["مصروف","غير مصروف","مصروف جزئياً"];
+                var state=V("status") switch {
+                    "مصروف بالكامل"=>"مصروف", var value when choices.Contains(value)=>value, _=>"كل الحالات"
+                };
+                Form("status","حالة الصرف",state,choices);
                 var search=V("search");Form("search","اسم المنتسب",search);
                 int period=periods.FirstOrDefault(k=>Label(k)==label);
-                var filter=A.SalaryTrust.Filters.Single(f=>f.Title==state).Filter;
+                // Match the balance shown for the person within the selected period.
+                IReadOnlyList<A.SalaryTrustEntry> Visible(IEnumerable<A.SalaryTrustEntry> sourceRows){
+                    var scoped=A.SalaryTrustReports.Filtered(sourceRows,period,A.SalaryTrustFilter.All,search);
+                    if(state=="كل الحالات")return scoped;
+                    var confirmed=scoped.Where(e=>!e.ReviewPending).ToArray();
+                    var names=confirmed.GroupBy(Person).Where(group=>{
+                        var paid=group.Sum(A.SalaryTrust.Paid);
+                        var status=paid==0?"غير مصروف":paid==group.Sum(e=>e.Amount)?"مصروف":"مصروف جزئياً";
+                        return status==state;
+                    }).Select(group=>group.Key).ToHashSet();
+                    return confirmed.Where(e=>names.Contains(Person(e))).ToArray();
+                }
                 if(op=="trustSelected"){
                     var keys=JsonSerializer.Deserialize<HashSet<string>>(key)!;
-                    var selected=A.SalaryTrustReports.Filtered(entries.Where(e=>keys.Contains(Person(e))),period,filter,search);
+                    var selected=Visible(entries.Where(e=>keys.Contains(Person(e))));
                     Check(selected.Select(Person).Distinct().Count()==keys.Count);
                     return Report(selected,label,state,"القيود المحددة");
                 }
@@ -72,7 +85,7 @@ static partial class MacLetters {
                     var sheet=A.SalaryTrustReports.MonthlySheet(ledger,period/100,period%100,reportHeader??Header(source));
                     return FilePage(dir,"كشف أمانات "+label,"pdf",A.ReportPdf.Generate([sheet],Fonts(),DateTime.Now));
                 }
-                var shown=A.SalaryTrustReports.Filtered(entries,period,filter,search);
+                var shown=Visible(entries);
                 if(op=="trustReport")return Report(shown,label,state,search);
                 if(op=="trustExcel")return Report(A.SalaryTrustReports.Filtered(entries,0,A.SalaryTrustFilter.All,""),"كل الأشهر","كل الحالات","",true);
                 Action("عرض النتائج","trust");Action("كشف التصفية","trustReport");Action("كشف شهري","trustMonthly");Action("Excel للكل","trustExcel");

@@ -112,13 +112,13 @@ struct EmployeeRefundView: View {
                     ForEach(draft.rows) { row in
                         VStack(alignment: .leading, spacing: 5) {
                             HStack {
-                                Text(row.candidate.person.name).bold()
+                                Text(row.candidate.person.name).bold().personMenu(row.candidate.person.name, month: row.candidate.month)
                                 Spacer()
                                 Button(role: .destructive) { draft.remove(row.id) } label: {
                                     Image(systemName: "minus.circle").accessibilityLabel(tr("إزالة", "Remove"))
                                 }.buttonStyle(.borderless)
                             }
-                            Text(row.candidate.person.iban).font(.caption.monospaced()).privacySensitive()
+                            Text(row.candidate.person.iban).accountMenu(row.candidate.person.iban).font(.caption.monospaced()).privacySensitive()
                             RefundPayrollBICLabel(person: row.candidate.person)
                             RefundAmountField(tr("المبلغ بالدينار", "Amount in IQD"), identifier: "refundRecipientAmount",
                                               text: Binding(get: { row.amount }, set: { draft.setAmount($0, for: row.id) })) { editing in
@@ -162,9 +162,9 @@ struct EmployeeRefundView: View {
                     ForEach(codes, id: \.self) { code in
                         let bank = code == EmployeeRefund.rafidainCode ? EmployeeRefund.rafidainBank : draft.banks[code]
                         let total = batch?.groups.first(where: { $0.code == code })?.total
-                        LabeledContent(bank?.name ?? code, value: total.map { Money.format(Double($0)) } ?? "—")
+                        LabeledContent(bank?.name ?? code, value: total.map { Money.format(Double($0)) } ?? "—").amountMenu(total.map { Double($0) })
                     }
-                    LabeledContent(tr("المجموع الكلي", "Grand total"), value: batch.map { Money.format(Double($0.total)) } ?? "—").bold()
+                    LabeledContent(tr("المجموع الكلي", "Grand total"), value: batch.map { Money.format(Double($0.total)) } ?? "—").bold().amountMenu(batch.map { Double($0.total) })
                     if !isEditingArchive {
                         Button(tr("حفظ الدفعة بتاريخها", "Save dated batch"), systemImage: "archivebox") { finish(share: false) }
                         Button(tr("تصدير الكتب وملفات CSV وقائمة المنتسبين", "Export letters, CSVs and employee list"), systemImage: "square.and.arrow.up") {
@@ -245,7 +245,7 @@ struct EmployeeRefundView: View {
                 Spacer()
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
             }
-        }.disabled(code == nil && !selected)
+        }.disabled(code == nil && !selected).personMenu(person.name, month: candidate.month)
     }
 
     @ViewBuilder private func bankLetterBIC(_ code: String, leaders: [String]) -> some View {

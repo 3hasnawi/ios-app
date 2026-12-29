@@ -311,7 +311,8 @@ struct EmployeeList: View {
                                 NavigationLink(value: employee) {
                                     EmployeeRow(employee: employee, showSalary: showSalary, showDeductions: showDeductions)
                                 }
-                                .floatingContextMenu {
+                                .personMenu(employee.name, month: employee.month) {
+                                    if showSalary { CopyAmount(employee.netSalary) }
                                     SalaryDocumentActions(employee: employee) { salaryDocument = $0 }
                                 }
                                 .swipeActions(edge: .leading, allowsFullSwipe: false) {
@@ -323,7 +324,7 @@ struct EmployeeList: View {
                 }
                 .listStyle(.insetGrouped)
                 .scrollDismissesKeyboard(.immediately)
-                .sheet(item: $salaryDocument) { SalaryDocumentPreview(request: $0) }
+                .fullScreenCover(item: $salaryDocument) { SalaryDocumentPreview(request: $0) }
             }
         } else {
             ContentUnavailableView(
@@ -413,7 +414,7 @@ struct DeductionLines: View {
                             }
                         }
                         Spacer(minLength: 8)
-                        Text(Money.format(deduction.amount))
+                        Text(Money.format(deduction.amount)).amountMenu(deduction.amount)
                             .monospacedDigit()
                             .foregroundStyle(.red)
                     }
@@ -424,7 +425,7 @@ struct DeductionLines: View {
                     HStack {
                         Text(tr("المجموع", "Total")).fontWeight(.semibold)
                         Spacer()
-                        Text(Money.format(deductions.total))
+                        Text(Money.format(deductions.total)).amountMenu(deductions.total)
                             .fontWeight(.bold)
                             .monospacedDigit()
                             .foregroundStyle(.red)

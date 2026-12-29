@@ -84,7 +84,14 @@ private struct SettingsBackupMenu: UIViewRepresentable {
                                     configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
             guard let bar, let button = settings(at: location, in: bar), QuickBackupAccess.ready else { return nil }
             settingsButton = button
-            return UIContextMenuConfiguration(identifier: "settings.backup" as NSString, previewProvider: nil) { [weak self] _ in
+            return UIContextMenuConfiguration(identifier: "settings.backup" as NSString, previewProvider: {
+                let preview = MenuPreview(title: tr("النسخ الاحتياطي", "Backup"), icon: "icloud.fill",
+                                          detail: tr("الإعدادات", "Settings"))
+                let controller = UIHostingController(rootView: preview)
+                controller.view.backgroundColor = .clear
+                controller.preferredContentSize = controller.sizeThatFits(in: CGSize(width: 292, height: 320))
+                return controller
+            }) { [weak self] _ in
                 UIMenu(children: [BackupOperation.restore, .upload].map { operation in
                     UIAction(title: operation.quickTitle, image: UIImage(systemName: operation.quickSymbol)) { [weak self] _ in
                         self?.select?(operation)

@@ -30,7 +30,7 @@ struct SavedLetterAccountPicker: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(account.entity).font(.headline).foregroundStyle(.primary)
                             if !account.branch.isEmpty { Text(account.branch).font(.caption).foregroundStyle(.secondary) }
-                            if !account.iban.isEmpty { Text(account.iban).font(.caption.monospaced()).foregroundStyle(.secondary).privacySensitive() }
+                            if !account.iban.isEmpty { Text(account.iban).accountMenu(account.iban).font(.caption.monospaced()).foregroundStyle(.secondary).privacySensitive() }
                             if let local = account.localAccount, !local.isEmpty { Text(local).font(.caption.monospaced()).foregroundStyle(.secondary).privacySensitive() }
                         }.padding(.vertical, 4)
                     }

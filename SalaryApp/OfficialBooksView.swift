@@ -27,7 +27,8 @@ struct OfficialBooksView: View {
     @Query(sort: [SortDescriptor(\PayrollMonth.sortKey, order: .reverse), SortDescriptor(\PayrollMonth.importedAt, order: .reverse)])
     private var months: [PayrollMonth]
     @State private var store = OfficialBookStore.shared
-    @State private var selectedMonth = ""
+    @State private var documentPreview: UUID?
+    @AppStorage("phone.archive.month") private var selectedMonth = ""
     @State private var search = ""
     @State private var contents = ArchiveContentSearch()
     @State private var showingScanner = false
@@ -109,12 +110,8 @@ struct OfficialBooksView: View {
                 HStack {
                     Text(tr("الشهر", "Month"))
                     Spacer()
-                    Menu {
-                        Button(tr("كل الأشهر", "All months")) { selectedMonth = "" }
-                        ForEach(monthNames, id: \.self) { month in
-                            Button(month) { selectedMonth = month }
-                        }
-                    } label: {
+                    CompactFilter(title: tr("الشهر", "Month"), values: [""] + monthNames, selection: $selectedMonth, reset: "",
+                                  text: { $0.isEmpty ? tr("كل الأشهر", "All months") : $0 }) {
                         Text(selectedMonth.isEmpty ? tr("كل الأشهر", "All months") : selectedMonth)
                     }
                 }
@@ -187,7 +184,13 @@ struct OfficialBooksView: View {
                             }
                         }
                     }
-                    .floatingContextMenu {
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button(tr("مشاركة PDF", "Share PDF"), systemImage: "square.and.arrow.up") {
+                            do { try OfficialBookShare.present(book) } catch { self.error = error.localizedDescription }
+                        }.tint(.teal)
+                        Button(tr("معاينة", "Preview"), systemImage: "eye") { documentPreview = book.id }.tint(.blue)
+                    }
+                    .appContextMenu(book.title, icon: "doc.text.fill", detail: book.month) {
                         ContextAction(tr("مشاركة PDF", "Share PDF"), systemImage: "square.and.arrow.up") {
                             do { try OfficialBookShare.present(book) } catch { self.error = error.localizedDescription }
                         }
@@ -216,9 +219,13 @@ struct OfficialBooksView: View {
         }
         .disabled(reading)
         .overlay { if reading { ProgressView(tr("تجهيز الكتاب…", "Preparing document…")).padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14)) } }
+        .onChange(of: monthNames, initial: true) { _, names in
+            if !names.contains(selectedMonth) { selectedMonth = "" }
+        }
         .task(id:store.revision) { await contents.index(store.books) }
         .task(id:SearchKey(text:search,checked:contents.ready.count,revision:store.revision)) { await contents.find(search,books:store.books) }
         .searchable(text: $search, prompt: tr("ابحث في بيانات الكتاب ونص صفحاته", "Search document details and page text"))
+        .navigationDestination(item: $documentPreview) { OfficialBookDetailView(id: $0) }
         .navigationTitle(tr("الأرشيف", "Archive"))
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showingScanner) {

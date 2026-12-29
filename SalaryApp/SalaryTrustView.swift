@@ -1,6 +1,5 @@
 import SwiftUI
 import SwiftData
-import UniformTypeIdentifiers
 
 /// يحفظ الدفتر كاملاً دفعة واحدة بعد الفحص، ويمنع استبداله أثناء النسخ أو الاسترجاع.
 @MainActor enum SalaryTrustStore {
@@ -31,27 +30,6 @@ import UniformTypeIdentifiers
 }
 
 extension SalaryTrustStore {
-    static func addSavedCash(month: String) async throws -> Int {
-        let period = MonthName.sortKey(month)
-        guard period >= SalaryTrust.firstCashMonth else { return 0 }
-        let expected = UserDefaults.standard.data(forKey: SalaryTrust.settingsKey) ?? Data()
-        let container = SharedModel.container
-        let query = FetchDescriptor<PayrollMonth>(predicate: #Predicate { $0.name == month })
-        let before = try ModelContext(container).fetch(query)
-        guard before.count == 1 else { throw SalaryTrust.invalid(tr("تحقّق من شهر الرواتب.", "Check the payroll month.")) }
-        let stamp = before[0].importedAt
-        let rows = try await TransferCashListEngine(modelContainer: container).trustRows(month: month)
-        let after = try ModelContext(container).fetch(query)
-        guard after.count == 1, after[0].importedAt == stamp else {
-            throw SalaryTrust.invalid(tr("تغيّرت رواتب الشهر؛ أعد المحاولة.", "Payroll changed; try again."))
-        }
-        let old = try SalaryTrust.decode(expected)
-        let ledger = try SalaryTrust.addingCash(rows, period: period, to: old)
-        let count = ledger.entries.count - old.entries.count
-        if count > 0 { try save(ledger, expected: expected) }
-        return count
-    }
-
     static func commitCash(_ ledger: SalaryTrust.Ledger, expected: Data) throws {
         guard ImportCenter.shared.isBusy else { throw SalaryTrust.invalid(tr("أعد استيراد الشهر.", "Retry the payroll import.")) }
         try persist(ledger, expected: expected)
@@ -60,17 +38,11 @@ extension SalaryTrustStore {
 
 struct SalaryTrustView: View {
     @Environment(\.colorScheme) private var colorScheme
-    @Query private var payrollMonths: [PayrollMonth]
     @AppStorage(SalaryTrust.settingsKey) private var stored = Data()
     @State private var search = ""
-    @State private var filterMonth = 0
+    @State private var filterMonth: Int
     @State private var filterStatus: SalaryTrust.PaymentFilter
     @State private var reportRequest: SalaryTrustReportRequest?
-    @State private var problem: String?
-    @State private var preview: SalaryTrust.Ledger?
-    @State private var previewBase = Data()
-    @State private var showingPreview = false
-    @State private var loading = false
     @State private var didLoadLedger = false
     @State private var ledger: SalaryTrust.Ledger?
     @State private var choosingReportMonth = false
@@ -93,7 +65,9 @@ struct SalaryTrustView: View {
     @State private var resultKey: FilterKey?
     @State private var results: Results?
     init(initialStatus: SalaryTrust.PaymentFilter = .all) {
-        _filterStatus = State(initialValue: initialStatus)
+        let saved = SalaryTrust.PaymentFilter(rawValue: UserDefaults.standard.string(forKey: "phone.trust.status") ?? "") ?? .all
+        _filterMonth = State(initialValue: initialStatus == .all ? UserDefaults.standard.integer(forKey: "phone.trust.month") : 0)
+        _filterStatus = State(initialValue: initialStatus == .all && SalaryTrust.PaymentFilter.choices.contains(saved) ? saved : initialStatus)
     }
     var body: some View {
         let key = FilterKey(revision: revision, month: filterMonth, status: filterStatus, search: search)
@@ -132,7 +106,8 @@ struct SalaryTrustView: View {
                                 NavigationLink { SalaryTrustPersonView(personID: person.id, stored: $stored) } label: { personRow(person) }
                             }
                         }
-                        .floatingContextMenu {
+                        .personMenu(person.name) {
+                            if !person.entries.allSatisfy(\.reviewPending) { CopyAmount(Double(person.remaining)) }
                             ContextAction(tr("معاينة المحدد PDF", "Preview selected PDF"), systemImage: "doc.richtext") {
                                 let ids = selectedIDs.isDisjoint(with: person.entryIDs) ? person.entryIDs : selectedIDs
                                 reportRequest = .init(entries: visible.filter { ids.contains($0.id) }, month: tr("القيود المحددة", "Selected entries"),
@@ -188,46 +163,29 @@ struct SalaryTrustView: View {
             ForEach(months, id: \.self) { month in Button(SalaryTrust.monthLabel(month)) { monthlyReport(month) } }
         }
         .navigationTitle(tr("أمانات الرواتب", "Salary trust"))
-        .onChange(of: filterMonth) { _, _ in selectedIDs.removeAll() }
+        .onChange(of: filterMonth) { _, month in
+            selectedIDs.removeAll()
+            UserDefaults.standard.set(month, forKey: "phone.trust.month")
+        }
         .onChange(of: filterStatus) { _, _ in selectedIDs.removeAll() }
         .onChange(of: search) { _, _ in selectedIDs.removeAll() }
-        .sheet(item: $reportRequest) { request in
-            if request.preview { SalaryTrustPreviewSheet(request: request) }
-            else { SalaryTrustExportSheet(request: request) }
+        .fullScreenCover(item: Binding(get: { reportRequest?.preview == true ? reportRequest : nil }, set: { reportRequest = $0 })) { request in
+            SalaryTrustPreviewSheet(request: request)
+        }
+        .sheet(item: Binding(get: { reportRequest?.preview == false ? reportRequest : nil }, set: { reportRequest = $0 })) { request in
+            SalaryTrustExportSheet(request: request)
         }
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Menu {
-                    Picker(tr("حالة الصرف", "Payment status"), selection: $filterStatus) {
-                        ForEach(SalaryTrust.PaymentFilter.allCases) { status in Text(status.title).tag(status) }
-                    }
-                    if filterMonth != 0 || filterStatus != .all {
-                        Button(tr("مسح الفلاتر", "Clear filters"), systemImage: "xmark.circle") { filterMonth = 0; filterStatus = .all }
-                    }
-                } label: {
-                    Image(systemName: filterMonth != 0 || filterStatus != .all ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                CompactFilter(title: tr("حالة الصرف", "Payment status"), values: SalaryTrust.PaymentFilter.choices,
+                              selection: Binding(get: { filterStatus }, set: { value in
+                                  filterStatus = value
+                                  UserDefaults.standard.set(value.rawValue, forKey: "phone.trust.status")
+                              }), reset: .all, text: { $0.title }, toggleSelection: true) {
+                    Image(systemName: filterStatus != .all ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                 }
                 .accessibilityLabel(tr("فلترة حالة الصرف", "Filter payment status"))
                 Menu {
-                    Button(tr("استيراد أو تحديث ملف الأمانات", "Import or update trust spreadsheet"), systemImage: "square.and.arrow.down") { pickOpening() }
-                        .disabled(loading)
-                    Menu(tr("إضافة كاش شهر محفوظ", "Add cash from saved payroll")) {
-                        ForEach(payrollMonths.filter { $0.employeeCount > 0 && MonthName.sortKey($0.name) >= SalaryTrust.firstCashMonth }
-                            .sorted { MonthName.sortKey($0.name) > MonthName.sortKey($1.name) }) { month in
-                            Button(month.name) {
-                                let name = month.name
-                                Task {
-                                    loading = true
-                                    defer { loading = false }
-                                    do {
-                                        let added = try await SalaryTrustStore.addSavedCash(month: name)
-                                        problem = tr("عدد قيود الكاش الجديدة: \(Num.format(added))", "New cash entries: \(added)")
-                                    } catch { problem = error.localizedDescription }
-                                }
-                            }
-                        }
-                    }.disabled(loading || !payrollMonths.contains { $0.employeeCount > 0 && MonthName.sortKey($0.name) >= SalaryTrust.firstCashMonth })
-                    Divider()
                     Button(tr("معاينة الكشف", "Preview report"), systemImage: "doc.text.magnifyingglass") { prepareReport(visible, preview: true) }.disabled(visible.isEmpty)
                     Button(tr("تصدير كل الأمانات إلى Excel", "Export all trusts to Excel"), systemImage: "tablecells") {
                         guard let ledger else { return }
@@ -241,35 +199,12 @@ struct SalaryTrustView: View {
                 .accessibilityLabel(tr("خيارات الأمانات", "Trust options"))
             }
         }
-        .alert(tr("اعتماد ملف الأمانات", "Confirm trust spreadsheet"), isPresented: $showingPreview) {
-            Button(tr("استيراد", "Import")) {
-                guard let preview else { return }
-                do {
-                    try SalaryTrustStore.save(preview, expected: previewBase)
-                    selectedIDs.removeAll(); selectingEntries = false
-                } catch { problem = error.localizedDescription }
-                self.preview = nil
-            }
-            Button(tr("إلغاء", "Cancel"), role: .cancel) { preview = nil }
-        } message: {
-            if let preview {
-
-                Text(tr("بعد الاستيراد يحتوي الدفتر على \(Num.format(preview.entries.count)) قيد. تُحفظ قيود الكاش والصرف والتعديلات المحلية.", "After import the ledger contains \(preview.entries.count) entries. Cash entries, payments and local edits are preserved."))
-            }
-        }
-        .alert(tr("أمانات الرواتب", "Salary trust"), isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
-            Button(tr("حسناً", "OK"), role: .cancel) { problem = nil }
-        } message: { Text(problem ?? "") }
     }
     private func periodControls(_ months: [Int]) -> some View {
         let period = filterMonth == 0 ? tr("كل الأشهر", "All months") : SalaryTrust.monthLabel(filterMonth)
         return HStack(spacing: 0) {
-            Menu {
-                Picker(tr("الشهر", "Month"), selection: $filterMonth) {
-                    Text(tr("كل الأشهر", "All months")).tag(0)
-                    ForEach(months, id: \.self) { Text(SalaryTrust.monthLabel($0)).tag($0) }
-                }
-            } label: {
+            CompactFilter(title: tr("الشهر", "Month"), values: [0] + months, selection: $filterMonth, reset: 0,
+                          text: { $0 == 0 ? tr("كل الأشهر", "All months") : SalaryTrust.monthLabel($0) }) {
                 HStack(spacing: 8) {
                     Text(period)
                     Image(systemName: "chevron.down").font(.caption2).accessibilityHidden(true)
@@ -325,21 +260,6 @@ struct SalaryTrustView: View {
         reportRequest = SalaryTrustReportRequest(entries: visible, month: month, status: filterStatus.title,
             query: search.trimmingCharacters(in: .whitespacesAndNewlines), ledgerData: stored, preview: preview)
     }
-    private func pickOpening() {
-        FilePicker.present(types: [UTType(filenameExtension: "xlsx") ?? .data], multiple: false) { urls in
-            guard let file = urls.first else { return }
-            loading = true; previewBase = stored
-            Task {
-                defer { loading = false; ImportCenter.removeCopy(file) }
-                do {
-                    let existing = try SalaryTrust.decode(previewBase)
-                    let incoming = try await Task.detached(priority: .userInitiated) { try SalaryTrustSpreadsheet.read(file) }.value
-                    preview = try SalaryTrust.replacing(with: incoming, existing: existing)
-                    showingPreview = true
-                } catch { problem = error.localizedDescription }
-            }
-        }
-    }
 }
 
 private struct TrustBalanceCard: View {
@@ -349,7 +269,7 @@ private struct TrustBalanceCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(tr("المتبقي المؤكد", "Confirmed outstanding")).font(.subheadline)
-            Text(Money.format(Double(remaining)))
+            Text(Money.format(Double(remaining))).amountMenu(Double(remaining))
                 .font(.title.bold()).monospacedDigit().privacySensitive()
             Text(detail).font(.caption).foregroundStyle(.secondary)
         }
@@ -431,7 +351,8 @@ struct SalaryTrustPersonView: View {
                                 }
                             }
                         }
-                        .floatingContextMenu {
+                        .appContextMenu(SalaryTrust.monthLabel(entry.year * 100 + entry.month), icon: "tray.full.fill", detail: entry.name) {
+                            CopyAmount(Double(entry.amount))
                             ContextAction(tr("معاينة المحدد PDF", "Preview selected PDF"), systemImage: "doc.richtext") {
                                 let ids = reportMonths.contains(entry.id) ? reportMonths : [entry.id]
                                 let entries = person.entries.filter { ids.contains($0.id) }
@@ -465,7 +386,7 @@ struct SalaryTrustPersonView: View {
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button(tr("إلغاء", "Cancel")) { paying = false } } }
             }.presentationDragIndicator(.visible)
         }
-        .sheet(item: $monthReport) { SalaryTrustPreviewSheet(request: $0) }
+        .fullScreenCover(item: $monthReport) { SalaryTrustPreviewSheet(request: $0) }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
@@ -508,14 +429,14 @@ private struct SalaryTrustEntryView: View {
     var body: some View {
         Form {
             Section {
-                LabeledContent(tr("الاسم", "Name"), value: entry.name).privacySensitive()
+                LabeledContent(tr("الاسم", "Name"), value: entry.name).privacySensitive().personMenu(entry.name, month: SalaryTrust.monthLabel(entry.year * 100 + entry.month))
                 LabeledContent(tr("الرتبة", "Rank"), value: entry.rank.orDash)
                 LabeledContent(tr("محل العمل", "Workplace"), value: entry.workplace.orDash)
                 LabeledContent(tr("حالة الصرف", "Payment status"), value: SalaryTrust.paymentStatus(entry))
                 LabeledContent(tr("تاريخ الصرف المستورد", "Imported payment date"), value: (entry.importedPaymentDate ?? "").orDash)
                 LabeledContent(tr("الشهر", "Month"), value: "\(entry.month)/\(entry.year)")
-                LabeledContent(tr("المبلغ", "Amount"), value: Money.format(Double(entry.amount)))
-                if !entry.reviewPending { LabeledContent(tr("المتبقي", "Remaining"), value: Money.format(Double(entry.remaining))) }
+                LabeledContent(tr("المبلغ", "Amount"), value: Money.format(Double(entry.amount))).amountMenu(Double(entry.amount))
+                if !entry.reviewPending { LabeledContent(tr("المتبقي", "Remaining"), value: Money.format(Double(entry.remaining))).amountMenu(Double(entry.remaining)) }
                  if !entry.importedStatus.isEmpty { LabeledContent(tr("حالة الملف الأصلي", "Original file status"), value: entry.importedStatus) }
             }
             Section(tr("الحالة وملاحظات القيد", "Status and entry notes")) {

@@ -37,7 +37,7 @@ struct TransferAccountLinkPicker: View {
                                 if account.key == selectedKey { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
                             }
                             if !account.branch.isEmpty { Text(account.branch).font(.caption).foregroundStyle(.secondary) }
-                            if !account.iban.isEmpty { Text(account.iban).font(.caption.monospaced()).foregroundStyle(.secondary).privacySensitive() }
+                            if !account.iban.isEmpty { Text(account.iban).accountMenu(account.iban).font(.caption.monospaced()).foregroundStyle(.secondary).privacySensitive() }
                             if let local = account.localAccount { Text(tr("حساب محلي: \(local)", "Local account: \(local)")).font(.caption.monospaced()).foregroundStyle(.secondary).privacySensitive() }
                             if !account.swift.isEmpty { Text("SWIFT: \(account.swift)").font(.caption).foregroundStyle(.secondary) }
                         }.padding(.vertical, 4)

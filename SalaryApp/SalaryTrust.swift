@@ -8,6 +8,7 @@ nonisolated enum SalaryTrust {
 
     enum PaymentFilter: String, CaseIterable, Identifiable, Sendable {
         case all, unfinished, unpaid, partial, paid, review
+        static let choices: [Self] = [.paid, .unpaid, .partial]
         var id: String { rawValue }
         var title: String {
             switch self {
@@ -15,7 +16,7 @@ nonisolated enum SalaryTrust {
             case .unfinished: tr("غير مكتمل", "Not fully paid")
             case .unpaid: tr("غير مصروف", "Unpaid")
             case .partial: tr("مصروف جزئياً", "Partially paid")
-            case .paid: tr("مصروف بالكامل", "Paid in full")
+            case .paid: tr("مصروف", "Paid")
             case .review: tr("للمراجعة", "Needs review")
             }
         }
@@ -51,10 +52,28 @@ nonisolated enum SalaryTrust {
     static func filtered(_ entries: [Entry], month: Int, status: PaymentFilter, search: String,
                          check: () throws -> Void) rethrows -> [Entry] {
         let query = ArabicText.matchKey(search.trimmingCharacters(in: .whitespacesAndNewlines))
-        return try entries.filter { entry in
+        // Apply the period before computing the same balance as the person row.
+        let byPerson = PaymentFilter.choices.contains(status)
+        var totals: [String: (paid: Int64, remaining: Int64)] = [:]
+        var scoped: [(entry: Entry, key: String)] = []
+        for entry in entries {
             try check()
-            return (month == 0 || entry.year * 100 + entry.month == month) && status.includes(entry) &&
-            (query.isEmpty || ArabicText.matchKey(entry.name).contains(query))
+            guard month == 0 || entry.year * 100 + entry.month == month else { continue }
+            guard byPerson ? !entry.reviewPending : status.includes(entry) else { continue }
+            let key = ArabicText.matchKey(entry.name)
+            guard query.isEmpty || key.contains(query) else { continue }
+            scoped.append((entry, key))
+            if byPerson {
+                let paid = entry.paid
+                totals[key, default: (0, 0)].paid += paid
+                totals[key, default: (0, 0)].remaining += entry.amount - paid
+            }
+        }
+        return try scoped.compactMap { row -> Entry? in
+            try check()
+            guard let total = totals[row.key] else { return row.entry }
+            let state: PaymentFilter = total.paid == 0 ? .unpaid : total.remaining == 0 ? .paid : .partial
+            return state == status ? row.entry : nil
         }.sorted { ($0.year, $0.month, $0.name) > ($1.year, $1.month, $1.name) }
     }
     static func outstanding(_ entries: [Entry]) -> Int64 {

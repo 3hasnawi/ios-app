@@ -33,7 +33,7 @@ extension PayrollMonth {
 /// ثم جهات التنفيذ مع البحث، وزر "تصدير" واحد يفتح نافذة التصدير (جهة واحدة أو مجموعة جهات).
 struct ReportsView: View {
     var presentedFromHome = false
-    var pushedFromHome = false
+    @State var directMonth: String? = nil
     /// Use the parent stack for all pushes, including back-swipe bookkeeping.
     var homePath: Binding<NavigationPath>? = nil
     @Environment(\.dismiss) private var dismiss
@@ -59,7 +59,10 @@ struct ReportsView: View {
     /// عدد ملاحظات التدقيق للشهر المختار (لبطاقة التدقيق).
     @State private var auditIssues: Int?
 
-    private var month: PayrollMonth? { months.first { $0.name == monthName } ?? months.first }
+    private var month: PayrollMonth? {
+        if let directMonth { return months.first { $0.name == directMonth } }
+        return months.first { $0.name == monthName } ?? months.first
+    }
 
     private var payrollGroups: [ReportGroup]? { month?.payrollReportGroups }
 
@@ -72,8 +75,30 @@ struct ReportsView: View {
 
     var body: some View {
         Group {
-            if pushedFromHome { reportsContent }
-            else { NavigationStack(path: $path) { reportsContent } }
+            if directMonth != nil {
+                if let month {
+                    destination(.entities)
+                        .toolbar { ToolbarItem(placement: .topBarTrailing) { filters } }
+                        .sheet(isPresented: $showExport) {
+                            DeductionExportSheet(month: month.name, byEntity: byEntity, groups: deductionGroups)
+                        }
+                        .alert(tr("التصدير", "Export"), isPresented: Binding(get: { exporter.error != nil }, set: { if !$0 { exporter.error = nil } })) {
+                            Button(tr("حسناً", "OK"), role: .cancel) {}
+                        } message: { Text(exporter.error ?? "") }
+                        .task(id: loadKey) { await loadDeductions() }
+                } else {
+                    ContentUnavailableView(tr("لا توجد بيانات لهذا الشهر", "No data for this month"), systemImage: "calendar")
+                }
+            } else if let route = router.pendingReport, presentedFromHome {
+                NavigationStack {
+                    destination(route)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button(tr("إغلاق", "Close"), systemImage: "xmark") { dismiss() }
+                            }
+                        }
+                }
+            } else { NavigationStack(path: $path) { reportsContent } }
         }
     }
     private func open(_ route: ReportsRoute) {
@@ -157,7 +182,7 @@ struct ReportsView: View {
                     DeductionExportSheet(month: month.name, byEntity: byEntity, groups: deductionGroups)
                 }
             }
-            .sheet(item: $previewGroup) { ReportPreviewLoader(group: $0) }
+            .fullScreenCover(item: $previewGroup) { ReportPreviewLoader(group: $0) }
             .sheet(isPresented: $simulatorWordPreview) {
                 let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("word-preview-fixture.docx")
                 TransferWordPreview(url: url, loadFailed: $simulatorWordFailed)
@@ -322,7 +347,7 @@ struct ReportsView: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("auditCard")
-        .floatingContextMenu {
+        .appContextMenu(tr("حالات المراجعة", "Review cases"), icon: "checkmark.shield.fill") {
             ContextAction(tr("فتح", "Open"), systemImage: "checkmark.shield") { open(.audit) }
             ContextAction(tr("تدقيق الرواتب", "Payroll audit"), systemImage: "banknote") { open(.salaryAudit) }
             ContextAction(tr("تدقيق الاستقطاعات", "Deduction audit"), systemImage: "arrow.left.arrow.right") { open(.deductionComparison) }
@@ -384,7 +409,7 @@ struct ReportsView: View {
         .padding(14)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
 
-        .floatingContextMenu {
+        .appContextMenu(tr("جهات التنفيذ", "Execution entities"), icon: "building.columns.fill") {
             ContextAction(tr("قائمة الجهات", "Entities list"), systemImage: "list.bullet") { open(.entities) }
             ContextAction(tr("مشاركة", "Share"), systemImage: ReportSymbols.export) { showExport = true }
                 .disabled(deductionGroups.isEmpty)
@@ -422,7 +447,7 @@ struct ReportsView: View {
 
             }
             .buttonStyle(.plain)
-            .floatingContextMenu {
+            .appContextMenu(tr("أمانات الرواتب", "Salary trust"), icon: "tray.full.fill") {
                 ContextAction(tr("فتح الأمانات", "Open trust"), systemImage: "list.bullet") { open(.salaryTrust(.all)) }
                 ContextAction(tr("الأمانات غير المكتملة", "Outstanding trust"), systemImage: "line.3.horizontal.decrease.circle") { open(.salaryTrust(.unfinished)) }
                 ContextAction(tr("القيود للمراجعة", "Entries for review"), systemImage: "exclamationmark.circle") { open(.salaryTrust(.review)) }
@@ -445,11 +470,9 @@ struct ReportsView: View {
     }
 
     private var filters: some View {
-        Menu {
-            Picker(tr("الشهر", "Month"), selection: Binding(get: { month?.name ?? "" }, set: { monthName = $0 })) {
-                ForEach(months) { Text($0.name).tag($0.name) }
-            }
-        } label: {
+        CompactFilter(title: tr("الشهر", "Month"), values: months.map(\.name),
+                      selection: Binding(get: { month?.name ?? "" }, set: { if directMonth != nil { directMonth = $0 } else { monthName = $0 } }),
+                      reset: months.first?.name ?? "", text: { $0 }) {
             Image(systemName: "calendar")
                 .accessibilityLabel(tr("اختيار الشهر: \(month?.name ?? "")", "Choose month: \(month?.name ?? "")"))
         }
@@ -505,7 +528,7 @@ struct ReportsView: View {
             deductionsError = error.localizedDescription
             return
         }
-        await applyLaunchOptions()
+        if directMonth == nil { await applyLaunchOptions() }
     }
 
     /// اختبار المحاكي: -reportKind payroll يفتح البنود، -openReport يفتح أول مجموعة (أو -openReportTitle)،
@@ -616,7 +639,7 @@ private struct ReportCard: View {
         .buttonStyle(.plain)
         .disabled(group == nil)
         // الضغط المطوّل: معاينة الجدول أو تصديره.
-        .floatingContextMenu(enabled: group != nil) {
+        .appContextMenu(title, icon: systemImage, detail: subtitle ?? "", enabled: group != nil) {
             if let group {
                 ContextAction(tr("معاينة الجدول", "Preview table"), systemImage: ReportSymbols.preview) { onPreview(group) }
                 ContextAction(tr("فتح التفاصيل", "Open details"), systemImage: "list.bullet.rectangle") { onOpen(group) }
@@ -687,10 +710,14 @@ struct PayrollItemsView: View {
                             GroupRow(group: group, share: top > 0 ? group.total / top : 0)
                         }
                         .accessibilityIdentifier("reportGroup")
-                        .floatingContextMenu {
+                        .appContextMenu(group.title, icon: "doc.text.fill", detail: group.month) {
+                            CopyAmount(group.total)
                             ContextAction(tr("معاينة الجدول", "Preview table"), systemImage: ReportSymbols.preview) { previewGroup = group }
                         }
-                        .swipeActions(edge: .trailing) {
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button(tr("مشاركة PDF", "Share PDF"), systemImage: ReportSymbols.export) {
+                                QuickExporter.shared.sharePreview(group)
+                            }.tint(.teal).disabled(QuickExporter.shared.isWorking)
                             Button(tr("معاينة", "Preview"), systemImage: ReportSymbols.preview) { previewGroup = group }
                                 .tint(.blue)
                         }
@@ -698,7 +725,7 @@ struct PayrollItemsView: View {
                 }
             }
         }
-        .sheet(item: $previewGroup) { ReportPreviewLoader(group: $0) }
+        .fullScreenCover(item: $previewGroup) { ReportPreviewLoader(group: $0) }
         .adaptiveSearchable(text: $search, prompt: tr("ابحث عن بند", "Search an item"))
         .navigationTitle(tr("بنود الرواتب", "Payroll items"))
         .navigationBarTitleDisplayMode(.inline)
@@ -716,7 +743,16 @@ final class QuickExporter {
     var isWorking = false
     var error: String?
 
-    /// كشف جهة استقطاع واحدة بالشكل المعتمد.
+    /// Match the layout opened by preview, including special payroll reports.
+    func sharePreview(_ group: ReportGroup) {
+        if group.kind == .payroll && (FoodContractReport.applies(to: group.title) ||
+            HealthCareReport.applies(to: group.title) || FundReport.applies(to: group.title)) {
+            special(group, format: .pdf)
+        } else {
+            single(group, format: .pdf)
+        }
+    }
+
     func single(_ group: ReportGroup, format: ExportFormat) {
         run {
             let container = SharedModel.container
@@ -870,7 +906,8 @@ struct EntitiesView: View {
                             ExecutionEntityCard(group: group, account: links.flatMap { TransferAccountLinks.resolve(title: group.title, accounts: accounts, links: $0) })
                         }
                         .accessibilityIdentifier("reportGroup")
-                        .floatingContextMenu {
+                        .appContextMenu(group.title, icon: "doc.text.fill", detail: group.month) {
+                            CopyAmount(group.total)
                             ContextAction(PinnedEntities.read(pinnedData).contains(group.title) ? tr("إلغاء التثبيت", "Unpin") : tr("تثبيت في الرئيسية", "Pin to Home"), systemImage: "pin") {
                                 pinnedData = PinnedEntities.toggle(group.title, in: pinnedData)
                             }
@@ -881,7 +918,10 @@ struct EntitiesView: View {
                             ReportShareMenu(title: tr("مشاركة", "Share"), pdf: { exporter.single(group, format: .pdf) },
                                             excel: { exporter.single(group, format: .excel) })
                         }
-                        .swipeActions(edge: .trailing) {
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button(tr("مشاركة PDF", "Share PDF"), systemImage: ReportSymbols.export) {
+                                QuickExporter.shared.sharePreview(group)
+                            }.tint(.teal).disabled(QuickExporter.shared.isWorking)
                             Button(tr("معاينة", "Preview"), systemImage: ReportSymbols.preview) { previewGroup = group }
                                 .tint(.blue)
                         }
@@ -895,7 +935,7 @@ struct EntitiesView: View {
             }
         }
         .adaptiveSearchable(text: $search, prompt: tr("ابحث عن جهة تنفيذ", "Search an execution entity"))
-        .sheet(item: $previewGroup) { ReportPreviewLoader(group: $0) }
+        .fullScreenCover(item: $previewGroup) { ReportPreviewLoader(group: $0) }
         .sheet(item: $renameGroup) { group in
             EntityRenameSheet(source: group.title) { result in
                 search = ""

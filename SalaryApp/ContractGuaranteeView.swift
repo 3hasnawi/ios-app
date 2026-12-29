@@ -406,7 +406,7 @@ struct ContractGuaranteeView: View {
                             Image(systemName:"doc.text.magnifyingglass")
                         }.contentShape(Rectangle())
                     }.buttonStyle(.plain).disabled(row.name.isEmpty)
-                        .accessibilityHint("فتح كشف تسديدات المنتسب")
+                        .accessibilityHint("فتح كشف تسديدات المنتسب").personMenu(row.name, month: active)
                 }
             } header: {
                 Text((loaded.saved?.approvedRows == nil ? "أسماء الشهر · قبل الاعتماد" : "أسماء الشهر · معتمد") + " · " + String(results.count))
@@ -453,7 +453,7 @@ struct ContractGuaranteeView: View {
                 return try await reader.load(ledger:book,archive:history)
             },make:personPayments)
         }
-        .sheet(item:$preview) { StatementPreview(file:$0) }
+        .fullScreenCover(item:$preview) { StatementPreview(file:$0) }
         .sheet(item:$editor) { request in ContractSettlementEditor(request:request) { edition += 1 } }
         .toolbar {
             ToolbarItem(placement:.topBarTrailing) { moreMenu }

@@ -305,7 +305,7 @@ struct HealthCareSection: View {
                             .foregroundStyle(.red)
                     } label: {
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(row.name).font(.subheadline.weight(.semibold))
+                            Text(row.name).font(.subheadline.weight(.semibold)).personMenu(row.name)
                             if !row.rank.isEmpty { Text(row.rank).font(.caption).foregroundStyle(.secondary) }
                         }
                     }

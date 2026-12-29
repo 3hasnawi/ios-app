@@ -58,7 +58,8 @@ struct PersonFile:Decodable,Sendable {
     }
     let trusts:[Trust]
     let name:String
-    let matched,unknown:Bool
+    let unknown:Bool
+    let number,numberMonth:String?
     let warnings,notes:[String]
     let numberChanged:Bool
     let rosters:[Staff]

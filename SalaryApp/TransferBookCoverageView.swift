@@ -338,7 +338,7 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
         } catch { linkError = error.localizedDescription }
     }
 
-    private func metric(_ title: String, _ value: Double) -> some View { LabeledContent(title, value: Money.format(value)) }
+    private func metric(_ title: String, _ value: Double) -> some View { LabeledContent(title, value: Money.format(value)).amountMenu(value) }
 
     private func apply(_ value: Result) {
         if let previous = confirmations[month.name], previous != value.report.discrepancy {

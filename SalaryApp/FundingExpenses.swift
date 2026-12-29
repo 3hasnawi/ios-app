@@ -129,7 +129,7 @@ struct FundingExpensesView: View {
     var comparing = false
     @State private var selectedFrom: String?
     @State private var selectedTo: String?
-    @State private var includeAll = false
+    @AppStorage("phone.expenses.includeAll") private var includeAll = false
     @Query(sort: \PayrollMonth.sortKey, order: .reverse) private var months: [PayrollMonth]
     @AppStorage("bankStatementManualAmounts") private var manualData = Data()
     @State private var cache = BankStatementCache.shared
@@ -147,9 +147,8 @@ struct FundingExpensesView: View {
         (comparing ? "|\(startMonth)|\(cache.revision(for: startMonth))|\(includeAll)" : "")
     }
     private func monthMenu(_ title: String, value: String, select: @escaping (String) -> Void) -> some View {
-        Menu {
-            ForEach(months) { item in Button(item.name) { select(item.name) } }
-        } label: {
+        CompactFilter(title: title, values: months.map(\.name), selection: Binding(get: { value }, set: select),
+                      reset: month, text: { $0 }) {
             VStack(alignment: .leading) {
                 Text(title).font(.caption).foregroundStyle(.secondary)
                 Text(value.isEmpty ? tr("اختر شهراً", "Choose month") : value)
@@ -181,6 +180,9 @@ struct FundingExpensesView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
+                PrintPreviewButton(url: preview?.key == requestKey ? preview?.url : nil)
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 ReportShareMenu(isWorking: exporter.isWorking, pdf: {
                     guard let preview, preview.key == requestKey else { return }
                     ActivityShare.present([preview.url])
@@ -191,6 +193,17 @@ struct FundingExpensesView: View {
                 })
                 .disabled(preview?.key != requestKey)
                 .accessibilityIdentifier("fundingExpensesShare")
+            }
+        }
+        .onAppear {
+            guard comparing, let saved = UserDefaults.standard.stringArray(forKey: "phone.expenses.range"),
+                  let pair = ReportFilterMemory.audit(saved, months: months.map(\.name), anchor: month) else { return }
+            selectedFrom = pair.0
+            selectedTo = pair.1
+        }
+        .onChange(of: [startMonth, endMonth]) { _, pair in
+            if comparing, let latest = months.first, startMonth != endMonth, !startMonth.isEmpty {
+                UserDefaults.standard.set([month, latest.name] + pair, forKey: "phone.expenses.range")
             }
         }
         .task(id: requestKey) { await load() }

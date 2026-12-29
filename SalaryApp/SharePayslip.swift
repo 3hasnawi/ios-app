@@ -36,6 +36,7 @@ struct SalaryDocumentActions: View {
 struct SalaryDocumentPreview: View {
     private let employee: Employee
     private let kind: SalaryDocumentRequest.Kind
+    @Query private var payroll: [Employee]
     @Query private var deductions: [Deduction]
     @Environment(\.dismiss) private var dismiss
     @State private var image: UIImage?
@@ -53,6 +54,7 @@ struct SalaryDocumentPreview: View {
         kind = request.kind
         let key = request.employee.matchKey
         let month = request.employee.month
+        _payroll = Query(filter: #Predicate<Employee> { $0.month == month && $0.matchKey == key })
         _deductions = Query(filter: #Predicate { $0.month == month && $0.matchKey == key }, sort: \Deduction.title)
     }
 
@@ -64,9 +66,13 @@ struct SalaryDocumentPreview: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 18) {
-                    switch kind {
-                    case .image: imageContent
-                    case .report: reportContent
+                    if payroll.count != 1 {
+                        Label(tr("تعذّر ربط الاستقطاعات براتب واحد في ", "Cannot identify one salary in ") + employee.month, systemImage: "exclamationmark.triangle")
+                    } else {
+                        switch kind {
+                        case .image: imageContent
+                        case .report: reportContent
+                        }
                     }
                 }
                 .padding(20)
@@ -84,6 +90,7 @@ struct SalaryDocumentPreview: View {
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .task(id: kind == .report ? reportKey : "image") {
+            guard payroll.count == 1 else { return }
             switch kind {
             case .image: prepareImage()
             case .report: await makeReport()

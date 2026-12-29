@@ -120,8 +120,6 @@ extension ReportEngine {
         let profile: SalaryReviewProfile
         let account: SalaryAuditAccount
         var iban: String { account.iban }
-        let printedJob, printedUnified: String
-        let jobNumber: String
         let unified: String
         var line: String { [rank, workplace].filter { !$0.isEmpty }.joined(separator: " · ") }
     }
@@ -143,9 +141,7 @@ extension ReportEngine {
             snapshots.append(Snapshot(name: emp.name, key: emp.matchKey, rank: emp.rank, workplace: emp.workplace,
                             net: emp.netSalary ?? 0, values: values, profile: profile,
                             account: SalaryAuditAccount(bank: text("توطين المصرف"), iban: SalaryAuditRules.iban(text("IBAN"))),
-                            printedJob: text("الرقم الوظيفي"), printedUnified: text("الرقم الموحد"),
-                            jobNumber: SalaryAuditRules.number(text("الرقم الوظيفي")),
-                            unified: SalaryAuditRules.number(text("الرقم الموحد"))))
+                            unified: ProfileIdentity.number(text("الرقم الموحد"))))
         }
         return snapshots
     }
@@ -169,12 +165,14 @@ extension ReportEngine {
         func signed(_ v: Double) -> String { (v > 0 ? "+" : v < 0 ? "−" : "") + Money.format(abs(v)) }
         if compared && !old.isEmpty {
             for (key, rows) in newByName where oldByName[key] == nil {
-                let s = rows[0]
-                changes[.added, default: []].append(change(s, before: nil, after: s.net, reasons: []))
+                for s in rows {
+                    changes[.added, default: []].append(change(s, before: nil, after: s.net, reasons: []))
+                }
             }
             for (key, rows) in oldByName where newByName[key] == nil {
-                let s = rows[0]
-                changes[.removed, default: []].append(change(s, before: s.net, after: nil, reasons: []))
+                for s in rows {
+                    changes[.removed, default: []].append(change(s, before: s.net, after: nil, reasons: []))
+                }
             }
             func compareProfile(_ o: Snapshot, _ n: Snapshot) {
                 for kind in SalaryChangeKind.profileKinds {
@@ -186,10 +184,7 @@ extension ReportEngine {
                     }
                 }
             }
-            for (key, current) in newByName {
-                guard let previous = oldByName[key] else { continue }
-                let n = current[0], o = previous[0]
-                if key.hashValue & 0x3FF == 0 { try Task.checkCancellation() }
+            func compare(_ o: Snapshot, _ n: Snapshot) {
                 // البنود التي تغيّرت (المجاميع لا تُذكر سبباً).
                 var deltas: [(title: String, diff: Double)] = []
                 for title in Set(o.values.keys).union(n.values.keys) {
@@ -215,22 +210,20 @@ extension ReportEngine {
                 if let accounts = SalaryBankChange(before: o.account, after: n.account) {
                     changes[.bank, default: []].append(change(n, before: o.net, after: n.net, reasons: [], bankChange: accounts))
                 }
-                // عند تشابه الأسماء نعتمد الرقم الموحّد أو الوظيفي للمقارنة.
+                compareProfile(o, n)
+            }
+            for (key, current) in newByName {
+                guard let previous = oldByName[key] else { continue }
+                if key.hashValue & 0x3FF == 0 { try Task.checkCancellation() }
                 if current.count == 1, previous.count == 1 {
-                    if !n.unified.isEmpty && !o.unified.isEmpty {
-                        guard n.unified == o.unified else { continue }
-                    } else if !n.jobNumber.isEmpty && !o.jobNumber.isEmpty && n.jobNumber != o.jobNumber { continue }
-                    compareProfile(o, n)
+                    compare(previous[0], current[0])
                 } else {
-                    func identity(_ s: Snapshot) -> String? {
-                        if !s.unified.isEmpty { return "u:" + s.unified }
-                        return s.jobNumber.isEmpty ? nil : "j:" + s.jobNumber
-                    }
-                    let priorIDs = Dictionary(grouping: previous, by: identity)
-                    for (id, rows) in Dictionary(grouping: current, by: identity) {
-                        if id != nil, rows.count == 1, let prior = priorIDs[id], prior.count == 1 {
-                            compareProfile(prior[0], rows[0])
-                        }
+                    // Never compare arbitrary first rows when a name repeats.
+                    let priorIDs = Dictionary(grouping: previous, by: \.unified)
+                    for (number, rows) in Dictionary(grouping: current, by: \.unified) {
+                        guard !number.isEmpty, rows.count == 1,
+                              let prior = priorIDs[number], prior.count == 1 else { continue }
+                        compare(prior[0], rows[0])
                     }
                 }
             }
@@ -333,20 +326,20 @@ extension ReportEngine {
                                  subtitle: dupes.isEmpty ? tr("لا يوجد اسم مكرر", "No duplicates") : tr("نفس الاسم أكثر من مرة في نفس الشهر", "Same name more than once"),
                                  ok: dupes.isEmpty, rows: dupes, amountTitle: "مجموع الصافي"))
 
-        // ٤. الرقم الوظيفي / الموحد لأكثر من موظف.
+        // ٤. رقم موحّد واحد في رواتب الشهر لأسماء مختلفة.
         var idRows: [AuditRow] = []
-        for (label, path, printed) in [(tr("الرقم الوظيفي", "Job number"), \Snapshot.jobNumber, \Snapshot.printedJob),
-                                       (tr("الرقم الموحد", "Unified number"), \Snapshot.unified, \Snapshot.printedUnified)] {
-            let groups = Dictionary(grouping: employees.filter { !$0[keyPath: path].isEmpty }, by: { $0[keyPath: path] })
-            for (number, list) in groups.sorted(by: { $0.key < $1.key }) where Set(list.map(\.key)).count > 1 {
-                let names = Set(list.map(\.name)).sorted()
-                let values = Set(list.map { $0[keyPath: printed] }).sorted().joined(separator: " / ")
-                let group = SharedPayrollNumber(label: label, printed: values, number: number, names: names)
-                idRows.append(AuditRow(id: idRows.count, name: label + " · " + values,
-                                       detail: names.joined(separator: "\n"), amount: 0, shared: group))
-            }
+        let label = tr("الرقم الموحد", "Unified number")
+        let numberGroups = Dictionary(grouping: employees.filter { !$0.unified.isEmpty && !$0.key.isEmpty }, by: \.unified)
+        for number in numberGroups.keys.sorted() {
+            guard let list = numberGroups[number], list.count > 1 else { continue }
+            let byName = Dictionary(grouping: list, by: \.key)
+            guard byName.count > 1 else { continue }
+            let names = byName.values.compactMap { $0.first?.name }.sorted()
+            let group = SharedPayrollNumber(label: label, printed: number, number: number, names: names)
+            idRows.append(AuditRow(id: idRows.count, name: label + " · " + number,
+                                   detail: names.joined(separator: "\n"), amount: 0, shared: group))
         }
-        checks.append(AuditCheck(id: "ids", title: tr("الرقم الوظيفي / الموحد", "Job / unified number"),
+        checks.append(AuditCheck(id: "ids", title: tr("تكرار الرقم الموحّد", "Duplicate unified numbers"),
                                  subtitle: idRows.isEmpty ? tr("لا يوجد تكرار", "No duplicates") : tr("الأرقام المشتركة بين عدة أسماء", "Numbers shared by multiple names"),
                                  ok: idRows.isEmpty, rows: idRows, amountTitle: ""))
 
@@ -374,18 +367,12 @@ extension ReportEngine {
 
     private func staffChecks(_ employees: [Snapshot]) throws -> [AuditCheck] {
         var d = FetchDescriptor<StaffMember>()
-        d.propertiesToFetch = [\.name, \.nameKey, \.unifiedNumber, \.rank, \.status, \.workplace]
+        d.propertiesToFetch = [\.name, \.nameKey, \.rank, \.status, \.workplace]
         let staff = try modelContext.fetch(d)
         guard !staff.isEmpty, !employees.isEmpty else { return [] }
         try Task.checkCancellation()
 
-        var byUnified: [String: Int] = [:], byName: [String: Int] = [:]
-        for (i, m) in staff.enumerated() {
-            let u = SalaryAuditRules.number(m.unifiedNumber)
-            if !u.isEmpty, byUnified[u] == nil { byUnified[u] = i }
-            let k = m.nameKey.replacingOccurrences(of: " ", with: "")
-            if byName[k] == nil { byName[k] = i }
-        }
+        let byName = Dictionary(grouping: staff.indices) { staff[$0].nameKey.replacingOccurrences(of: " ", with: "") }
         var matched = Set<Int>()
         var ranks: [String: String] = [:]
         func rank(_ text: String) -> String {
@@ -396,11 +383,12 @@ extension ReportEngine {
         }
         var noStaff: [AuditRow] = [], rankRows: [AuditRow] = []
         for (i, s) in employees.enumerated() {
-            guard let index = (s.unified.isEmpty ? nil : byUnified[s.unified]) ?? byName[s.key] else {
+            guard !s.key.isEmpty, let indices = byName[s.key] else {
                 noStaff.append(AuditRow(id: i, name: s.name, detail: s.line, amount: s.net))
                 continue
             }
-            matched.insert(index)
+            matched.formUnion(indices)
+            guard indices.count == 1, let index = indices.first else { continue }
             let m = staff[index]
             if !s.rank.isEmpty, !m.rank.isEmpty, s.rank != m.rank, rank(s.rank) != rank(m.rank) {
                 rankRows.append(AuditRow(id: i, name: s.name,
@@ -427,7 +415,7 @@ extension ReportEngine {
                        ok: noSalary.isEmpty, rows: noSalary, amountTitle: " ", detailTitle: "الرتبة · الحالة · محل العمل"),
             AuditCheck(id: "salaryNoStaff", title: tr("لهم راتب وليسوا في الملاك", "Salary without staff record"),
                        subtitle: noStaff.isEmpty ? tr("كل من له راتب موجود في الملاك", "Everyone paid is in staff")
-                                                 : tr("بالرقم الموحد أو الاسم", "By unified number or name"),
+                                                 : tr("حسب الاسم المطابق", "By exact name"),
                        ok: noStaff.isEmpty, rows: noStaff, amountTitle: "الصافي"),
             AuditCheck(id: "staffRank", title: tr("الرتبة مختلفة عن الملاك", "Rank differs from staff"),
                        subtitle: rankRows.isEmpty ? tr("الرتب متطابقة", "Ranks match") : tr("رتبة الرواتب غير رتبة الملاك", "Payroll rank differs from staff"),
@@ -449,12 +437,6 @@ nonisolated enum SalaryAuditRules {
 
     /// آخر أربع خانات فقط في العرض.
     static func tail(_ iban: String) -> String { iban.isEmpty ? tr("فارغ", "empty") : "…" + iban.suffix(4) }
-
-    static func number(_ text: String) -> String {
-        let digits = ArabicText.latinDigits(text).filter(\.isNumber)
-        let trimmed = digits.drop { $0 == "0" }
-        return trimmed.isEmpty ? "" : String(trimmed)
-    }
 
     /// "ملازم أول" = "ملازم اول" = "ملازم1"، "مفوض خامس" = "مفوض5".
     static func rank(_ text: String) -> String {

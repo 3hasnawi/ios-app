@@ -40,10 +40,10 @@ struct MonthlyApprovalView: View {
 
     var body: some View {
         Section {
-            LabeledContent("المطلوب حسب كشف البنك", value: Money.format(record.required))
-            LabeledContent("الموزّع على الكتب", value: Money.format(record.report.covered))
+            LabeledContent("المطلوب حسب كشف البنك", value: Money.format(record.required)).amountMenu(record.required)
+            LabeledContent("الموزّع على الكتب", value: Money.format(record.report.covered)).amountMenu(record.report.covered)
             HStack {
-                Text("الفرق"); Text(Money.format(record.required - record.report.covered)).monospacedDigit(); Spacer()
+                Text("الفرق"); Text(Money.format(record.required - record.report.covered)).amountMenu(record.required - record.report.covered).monospacedDigit(); Spacer()
                 if record.cancelledAt == nil {
                     ApprovalBadge(approved: true) { cancelling = true }
                 }
@@ -64,12 +64,12 @@ struct MonthlyApprovalView: View {
             }
             DisclosureGroup("تفاصيل التوزيع") { ForEach(record.rows) { detail($0) } }
             DisclosureGroup("حسابات الدفعة") {
-                Text(record.payer + " · " + record.payerAccount)
+                Text(record.payer + " · " + record.payerAccount).accountMenu(record.payerAccount)
                 ForEach(record.entries.indices, id: \.self) { i in
                     let e = record.entries[i]
                     VStack(alignment: .leading) {
-                        LabeledContent(e.beneficiary ?? e.title, value: Money.format(e.amount))
-                        if let account = e.account { Text(account.branch + " · " + account.iban).font(.footnote) }
+                        LabeledContent(e.beneficiary ?? e.title, value: Money.format(e.amount)).amountMenu(e.amount)
+                        if let account = e.account { Text(account.branch + " · " + account.iban).font(.footnote).accountMenu(account.iban) }
                     }
                 }
             }
@@ -88,7 +88,7 @@ struct MonthlyApprovalView: View {
             }
             Button("رجوع", role: .cancel) {}
         } message: { Text("تعود الدفعة للمراجعة ويُعلّق قيد الأمانات الضريبية المرتبط بها.") }
-        .sheet(isPresented: Binding(get: { document != nil }, set: { if !$0 { document = nil } }), onDismiss: {
+        .fullScreenCover(isPresented: Binding(get: { document != nil }, set: { if !$0 { document = nil } }), onDismiss: {
             if let folder { try? FileManager.default.removeItem(at: folder); self.folder = nil }
         }) {
             if let document {
@@ -96,7 +96,15 @@ struct MonthlyApprovalView: View {
                     Group {
                         if document.pathExtension == "pdf" { PDFPreview(url: document) }
                         else { ScrollView([.vertical,.horizontal]) { Text((try? String(contentsOf: document, encoding: .utf8)) ?? "").font(.caption.monospaced()) } }
-                    }.toolbar { ShareLink(item: document) }
+                    }.toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button(tr("إغلاق", "Close"), systemImage: "xmark") { self.document = nil }
+                        }
+                        ToolbarItemGroup(placement: .primaryAction) {
+                            if document.pathExtension == "pdf" { PrintPreviewButton(url: document) }
+                            ShareLink(item: document)
+                        }
+                    }
                 }
             }
         }

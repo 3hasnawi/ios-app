@@ -61,9 +61,10 @@ struct HomeAccounting<Shortcuts: View>: View {
                 .onTapGesture { if showDeductions { openEntities() } else { openRoute(.payrollBreakdown) } }
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction { if showDeductions { openEntities() } else { openRoute(.payrollBreakdown) } }
-                .floatingContextMenu {
-                    ContextAction(tr("مجموع الاستقطاعات", "Total deductions")) { showDeductions = true }
-                    ContextAction(tr("صافي الرواتب", "Net payroll")) { showDeductions = false }
+                .appContextMenu(showDeductions ? tr("مجموع الاستقطاعات", "Total deductions") : tr("صافي الرواتب", "Net payroll"), icon: showDeductions ? "minus.circle.fill" : "banknote.fill", detail: month.name) {
+                    CopyAmount(showDeductions ? overview?.entityTotal : overview?.netTotal)
+                    ContextAction(tr("مجموع الاستقطاعات", "Total deductions"), systemImage: "minus.circle") { showDeductions = true }
+                    ContextAction(tr("صافي الرواتب", "Net payroll"), systemImage: "banknote") { showDeductions = false }
                 }
             reviewStrip
             shortcuts()
@@ -246,8 +247,12 @@ private struct HomeReviewPager: View {
                                     .padding(.horizontal, 7).padding(.vertical, 3)
                                     .background(item.priority.color.opacity(0.20), in: Capsule())
                                 Spacer()
-                                Text(tr("حالة \(Num.format(index + 1)) من \(Num.format(items.count))", "Review \(index + 1) of \(items.count)"))
-                                    .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                                Text(Num.format(index + 1) + tr(" من ", " of ") + Num.format(items.count))
+                                    .font(.caption.bold().monospacedDigit())
+                                    .padding(.horizontal, 9).padding(.vertical, 4)
+                                    .foregroundStyle(item.priority.color)
+                                    .background(item.priority.color.opacity(0.14), in: Capsule())
+                                    .accessibilityLabel(tr("حالة \(index + 1) من \(items.count)", "Review \(index + 1) of \(items.count)"))
                             }
                             HStack {
                                 Text(item.title).font(.subheadline.weight(.semibold))

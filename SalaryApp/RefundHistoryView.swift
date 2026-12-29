@@ -82,14 +82,19 @@ struct RefundHistoryView: View {
         } label: {
             VStack(alignment: .leading) {
                 Text(record.snapshot.date, format: .dateTime.year().month().day())
+                if let total = record.snapshot.enteredTotal {
+                    Label(Money.format(Double(total)), systemImage: "checkmark.circle.fill").font(.headline.monospacedDigit()).foregroundStyle(.teal)
+                } else {
+                    Label(tr("مبالغ غير مكتملة", "Incomplete amounts"), systemImage: "exclamationmark.circle").foregroundStyle(.orange)
+                }
                 Text([record.snapshot.source, record.snapshot.payrollMonths,
-                      record.snapshot.enteredTotal.map { Money.format(Double($0)) } ?? "",
                       tr("عدد المنتسبين", "Employees") + " " + String(record.snapshot.rows.count)]
                     .filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
             }
         }
         .accessibilityIdentifier("refundHistoryRow")
-        .floatingContextMenu {
+        .appContextMenu(tr("إعادة المبالغ", "Refunds"), icon: "arrow.uturn.right.circle.fill", detail: record.snapshot.source) {
+            if let total = record.snapshot.enteredTotal { CopyAmount(Double(total)) }
             ContextAction(tr("تعديل الدفعة", "Edit batch"), systemImage: "pencil") {
                 editor = RefundDraft(storage: storage, editing: record)
             }.accessibilityIdentifier("editSavedRefund")
@@ -238,7 +243,7 @@ struct RefundArchivedDetail: View {
                 }
             }
         } message: { Text(snapshot.date, format: .dateTime.year().month().day()) }
-        .sheet(item: $preview, onDismiss: {
+        .fullScreenCover(item: $preview, onDismiss: {
             if let folder = previewFolder { try? FileManager.default.removeItem(at: folder); previewFolder = nil }
         }) { file in
             if let raf = previewBank {
@@ -268,9 +273,9 @@ private struct RefundPeople: View {
             }
             ForEach(matches) { row in
                 VStack(alignment: .leading, spacing: 4) {
-                    LabeledContent(row.candidate.person.name, value: Money.format(Double(EmployeeRefund.amount(row.amount) ?? 0)))
+                    LabeledContent(row.candidate.person.name, value: Money.format(Double(EmployeeRefund.amount(row.amount) ?? 0))).personMenu(row.candidate.person.name, month: row.candidate.month) { CopyAmount(EmployeeRefund.amount(row.amount).map { Double($0) }) }
                     Text(row.candidate.person.bank).font(.caption)
-                    Text(row.candidate.person.iban).font(.caption.monospaced()).privacySensitive()
+                    Text(row.candidate.person.iban).accountMenu(row.candidate.person.iban).font(.caption.monospaced()).privacySensitive()
                 }
             }
         }

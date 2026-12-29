@@ -543,8 +543,8 @@ final class ImportCenter {
                     if kind != .deductions {
                         let odd = HealthCareReport.irregularCount(in: result.employees)
                         if odd > 0 {
-                            warnings.append(tr("⚠️ \(month): \(Num.format(odd)) مبلغ رعاية صحية لا يقبل القسمة على \(Num.format(3500)). راجعه في التقارير ← الرعاية الصحية.",
-                                               "⚠️ \(month): \(odd) health care amounts are not divisible by 3,500. Check Reports → Health care."))
+                            warnings.append(tr("⚠️ \(month): \(Num.format(odd)) مبلغ رعاية صحية لا يقبل القسمة على \(Num.format(3500)). راجعه في كشوفي ← الرعاية الصحية.",
+                                               "⚠️ \(month): \(odd) health care amounts are not divisible by 3,500. Check My reports → Health care."))
                         }
                         let key = MonthName.sortKey(month)
                         if newestPayroll == nil || key >= newestPayroll!.key { newestPayroll = (key, month) }
@@ -588,7 +588,7 @@ final class ImportCenter {
             await AuditNotifications.post(audit)
             parts += ["", audit.issues == 0
                       ? tr("🔎 التدقيق (\(auditMonth)): لا ملاحظات.", "🔎 Audit (\(auditMonth)): no issues.")
-                      : tr("🔎 التدقيق (\(auditMonth)): \(Num.format(audit.issues)) ملاحظات — راجعها في التقارير ← التدقيق.", "🔎 Audit (\(auditMonth)): \(audit.issues) issues — see Reports › Audit.")]
+                      : tr("🔎 التدقيق (\(auditMonth)): \(Num.format(audit.issues)) ملاحظات — راجعها في حالات المراجعة.", "🔎 Audit (\(auditMonth)): \(audit.issues) issues — see review cases.")]
         }
         // نسخ احتياطي تلقائي بعد الاستيراد الناجح (إذا كان مفعّلاً).
         if !fromTest, !lines.isEmpty, let backupLine = await BackupManager.shared.autoBackup() {

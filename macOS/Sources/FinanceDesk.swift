@@ -445,8 +445,8 @@ struct FinanceDesk:View {
                     RefundBatchPanel(page:screen,batch:batch,tab:$refundTab){cmd,detail in select(cmd,detail:detail)}
                 }else if section == .tax{
                     MobileTaxPanel(page:screen,values:$values){select($0)}
-                }else if section == .trust && screen.actions.contains(where:{$0.op=="trustImport" || $0.op=="trustPersonReport"}){
-                    TrustPanel(page:screen,filters:$values,search:$trustSearch,month:month){cmd,detail in select(cmd,detail:detail)}
+                }else if section == .trust && screen.actions.contains(where:{$0.op=="trustNew" || $0.op=="trustPersonReport"}){
+                    TrustPanel(page:screen,filters:$values,search:$trustSearch){cmd,detail in select(cmd,detail:detail)}
                 }else if section.hasLedger{
                     LedgerPanel(section:section,page:screen,values:$values,query:$query,bankRows:$bankRows,profile:profile,perform:{cmd,detail in select(cmd,detail:detail)},printRows:{indices in
                         busy=true;error=""

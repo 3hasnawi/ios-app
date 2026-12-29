@@ -18,7 +18,6 @@ final class AppRouter {
     var pendingPayrollImport = false
     /// صفحة التقارير تُفتح من بطاقة الرئيسية، وتبقى مساراتها الداخلية كما هي.
     var showReports = LaunchOptions.startTab == "reports"
-    var reportsAfterSearch = false
     /// صفحة في تبويب التقارير تُفتح من إشعار (التدقيق، الرواتب، الاستقطاعات).
     var pendingReport: ReportsRoute?
 }
@@ -160,20 +159,16 @@ struct RootView: View {
         // النظام يرسم الزجاج ويحرّك المؤشر ويصغّر الشريط أثناء التمرير.
         .tabBarMinimizeBehavior(.onScrollDown)
         .modifier(QuickBackupAccess())
-        .fullScreenCover(isPresented: phoneSearch, onDismiss: {
-            if router.reportsAfterSearch {
-                router.reportsAfterSearch = false
-                router.showReports = true
-            }
-        }) {
+        .fullScreenCover(isPresented: phoneSearch) {
             UnifiedSearchView()
                 .presentationBackground(.regularMaterial)
         }
-        .fullScreenCover(isPresented: $router.showReports) {
+        .fullScreenCover(isPresented: $router.showReports, onDismiss: { router.pendingReport = nil }) {
             ReportsView(presentedFromHome: true)
         }
         // بيانات ملاك وهمية وتنقّل آلي لاختبار المحاكي فقط (-fakeStaff، -autopilot).
         .task {
+            UserDefaults.standard.removeObject(forKey: "phoneRecentReports.v1")
             PerfLog.record("firstAppear", since: PerfLog.processStart)
             await staffImport.refreshStoredCount()
             await BackupManager.shared.establishSafetyBaseline()
@@ -409,12 +404,8 @@ struct StaffView: View {
     }
 
     private var statusMenu: some View {
-        Menu {
-            Picker(tr("الحالة الوظيفية", "Status"), selection: $statusFilter) {
-                Text(tr("كل الحالات", "All statuses")).tag("")
-                ForEach(StaffInfo.statuses, id: \.self) { Text($0).tag($0) }
-            }
-        } label: {
+        CompactFilter(title: tr("الحالة الوظيفية", "Status"), values: [""] + StaffInfo.statuses,
+                      selection: $statusFilter, reset: "", text: { $0.isEmpty ? tr("كل الحالات", "All statuses") : $0 }) {
             pill(statusFilter.isEmpty ? tr("كل الحالات", "All statuses") : statusFilter, systemImage: "line.3.horizontal.decrease")
         }
         .glassButtonStyle()
@@ -509,7 +500,7 @@ struct StaffResultsList: View {
             List {
                 Section {
                     ForEach(results.prefix(300)) { member in
-                        NavigationLink(value: member) { StaffRow(member: member) }
+                        NavigationLink(value: member) { StaffRow(member: member) }.personMenu(member.name)
                     }
                 } header: {
                     Text(tr("\(Num.format(results.count)) نتيجة", "\(Num.format(results.count)) results"))
@@ -577,7 +568,7 @@ struct StaffSectionsContent: View {
                     } label: {
                         Text(field.label)
                     }
-                    .floatingContextMenu {
+                    .appContextMenu(field.label, icon: "doc.on.doc.fill", detail: field.value) {
                         ContextAction(tr("نسخ القيمة", "Copy value"), systemImage: "doc.on.doc") { copyToClipboard(field.value) }
                         ContextAction(tr("نسخ مع العنوان", "Copy with label"), systemImage: "text.badge.plus") { copyToClipboard("\(field.label): \(field.value)") }
                     }
@@ -617,7 +608,7 @@ struct StaffDetailView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(member.name)
-                .font(.title3.bold())
+                .font(.title3.bold()).personMenu(member.name)
             HStack(spacing: 8) {
                 if !member.status.isEmpty { StatusChip(status:member.status).background(.background,in:Capsule()) }
                 ForEach([member.rank, member.statNumber.isEmpty ? "" : tr("الرقم الإحصائي \(member.statNumber)", "Stat. no. \(member.statNumber)")]

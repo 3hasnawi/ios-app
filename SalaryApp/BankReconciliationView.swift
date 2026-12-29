@@ -153,7 +153,7 @@ struct BankReconciliationView: View {
             }
         }
         .sheet(isPresented: $showSuggestions) { NavigationStack { suggestions } }
-        .sheet(isPresented: Binding(get: { pdf != nil }, set: { if !$0 { if let pdf { try? FileManager.default.removeItem(at: pdf) }; pdf = nil } })) {
+        .fullScreenCover(isPresented: Binding(get: { pdf != nil }, set: { if !$0 { if let pdf { try? FileManager.default.removeItem(at: pdf) }; pdf = nil } })) {
             if let pdf, let pdfPeriod, let pdfAccount {
                 BankReconciliationPreview(url: pdf, current: previewIsCurrent, excel: {
                     try await BankReconciliationPDF.excel(pdfPeriod, complete: pdfComplete, account: pdfAccount, issuedAt: pdfDate)
@@ -303,7 +303,8 @@ struct BankReconciliationView: View {
                     }
                 }
                 .contentShape(Rectangle())
-                .floatingContextMenu {
+                .appContextMenu(movement.description, icon: "arrow.left.arrow.right", detail: BankReconciliation.displayDate(movement.date) + " · " + movement.direction.title) {
+                    CopyAmount(Double(movement.amount))
                     if editable {
                         ContextAction(tr("تعديل الحركة", "Edit movement"), systemImage: "pencil") { editor = MovementDraft(movement) }
                         ContextAction(movement.matched ? tr("إلغاء تأشير المطابقة", "Uncheck movement") : tr("تأشير المطابقة", "Check movement"), systemImage: movement.matched ? "circle" : "checkmark.circle") {
@@ -630,6 +631,7 @@ private struct BankReconciliationPreview: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button(tr("تم", "Done")) { dismiss() } }
+                    ToolbarItem(placement: .primaryAction) { PrintPreviewButton(url: current ? url : nil) }
                     ToolbarItem(placement: .primaryAction) { ReportFileShareMenu(pdf: { url }, excel: excel).id(current).disabled(!current) }
                 }
         }

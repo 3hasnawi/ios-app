@@ -75,7 +75,7 @@ def shared_ids(fixtures):
     names=["علي تجريبي","زيد تجريبي","باسم تجريبي","وسام تجريبي"]
     people=[]
     for i,name in enumerate(names):
-        values={"الرقم الموحد":["00123","١٢٣","435","436"][i],"الرقم الوظيفي":["950","951","123","123"][i]}
+        values={"الرقم الموحد":["00123","٠٠١٢٣","123","436"][i],"الرقم الوظيفي":["950","951","123","123"][i]}
         people.append(dict(original,name=name,details=base64.b64encode(json.dumps(values).encode()).decode()))
     files["employees.jsonl"]=b"".join(json.dumps(p).encode()+b"\n" for p in people)
     months=[json.loads(line) for line in files["months.jsonl"].splitlines()]
@@ -87,9 +87,9 @@ def shared_ids(fixtures):
     with zipfile.ZipFile(buf,"w") as out:
         for path,data in files.items():out.writestr(path,data)
     def check(call,root):
-        args=dict(month=month,page="audit",category="الرقم الوظيفي / الموحد")
+        args=dict(month=month,page="audit",category="تكرار الرقم الموحّد")
         groups=call("audit",search="١٢٣",**args)["rows"]
-        assert len(groups)==2
+        assert len(groups)==1 and len(call("audit",**args)["rows"])==1
         args["search"]="علي"
         result=call("audit",**args)["rows"]
         assert len(result)==1 and all(name in result[0]["detail"] for name in names[:2])
@@ -99,7 +99,7 @@ def shared_ids(fixtures):
             labels=book.read("xl/sharedStrings.xml").decode()
         for text in [html,labels]:
             assert all(n in text for n in names[:2]) and not any(n in text for n in names[2:])
-            assert "00123" in text and "١٢٣" in text and "السابق" not in text
+            assert "00123" in text and "٠٠١٢٣" in text and "السابق" not in text
         assert "<br>" in html
     session(buf.getvalue(),check)
     print("PASS shared identifier groups, search, HTML and Excel")

@@ -174,7 +174,6 @@ struct UnifiedSearchView: View {
     @AppStorage("selectedMonth") private var selectedWorkMonth = ""
     @State private var quickPreview: ReportGroup?
     @State private var refundReviewMonth: String?
-    @State private var deductionTarget: DeductionPerson?
     @State private var preparingStaffReport = false
     @State private var staffReportError: String?
     @State private var people: [UnifiedPerson] = []
@@ -289,12 +288,7 @@ struct UnifiedSearchView: View {
                                         UnifiedCard(person: person, query: trimmed)
                                     }
                                     .accessibilityIdentifier("resultCard")
-                                    .floatingContextMenu {
-                                        ContextAction(tr("فتح", "Open"), systemImage: "person.text.rectangle") { path = [person] }
-                                        ContextAction(tr("كشف الاستقطاعات", "Deduction statement"), systemImage: "list.bullet.rectangle") {
-                                            deductionTarget = DeductionPerson(key: person.hit.key, name: person.name, detail: person.subtitle)
-                                        }
-                                        .accessibilityIdentifier("employeeDeductionAction")
+                                    .personMenu(person.name, month: person.hit.month ?? "") {
                                         if let id = person.hit.employeeID, let month = person.hit.month {
                                             let target = RefundSearchTarget(id: id, key: person.hit.key, month: month)
                                             ContextAction(target.isIn(refundDraft)
@@ -318,11 +312,6 @@ struct UnifiedSearchView: View {
                                             .disabled(preparingStaffReport)
                                         }
                                         ContextAction(tr("نسخ الاسم", "Copy name"), systemImage: "doc.on.doc") { copyToClipboard(person.name) }
-                                    } preview: {
-                                        UnifiedCard(person: person, query: trimmed)
-                                            .padding(16)
-                                            .frame(maxWidth: .infinity)
-                                            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
                                     }
                                     if let summary = person.hit.trust {
                                         VStack(alignment: .leading) {
@@ -379,6 +368,13 @@ struct UnifiedSearchView: View {
                                         }
                                     }
                                     .accessibilityIdentifier("smartReportResult")
+                                    .amountMenu(group.total)
+                                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                        Button(tr("مشاركة PDF", "Share PDF"), systemImage: ReportSymbols.export) {
+                                            QuickExporter.shared.sharePreview(group)
+                                        }.tint(.teal).disabled(QuickExporter.shared.isWorking)
+                                        Button(tr("معاينة", "Preview"), systemImage: ReportSymbols.preview) { quickPreview = group }.tint(.blue)
+                                    }
                                 }
                             }
                         }
@@ -390,7 +386,7 @@ struct UnifiedSearchView: View {
                                     } label: {
                                         VStack(alignment: .leading, spacing: 3) {
                                             Text(account.entity).font(.body.weight(.semibold))
-                                            Text(account.iban).font(.caption.monospaced())
+                                            Text(account.iban).accountMenu(account.iban).font(.caption.monospaced())
                                                 .foregroundStyle(.secondary).privacySensitive()
                                         }
                                     }
@@ -402,13 +398,8 @@ struct UnifiedSearchView: View {
                             Section(tr("الأشهر", "Months")) {
                                 ForEach(smartResults.months, id: \.self) { month in
                                     Button {
-                                        UserDefaults.standard.set(month, forKey: "reportMonth")
+                                        UserDefaults.standard.set(month, forKey: "selectedMonth")
                                         AppRouter.shared.tab = .payroll
-                                        if UIDevice.current.userInterfaceIdiom == .phone {
-                                            AppRouter.shared.reportsAfterSearch = true
-                                        } else {
-                                            AppRouter.shared.showReports = true
-                                        }
                                     } label: {
                                         Label(month, systemImage: "calendar")
                                     }
@@ -481,21 +472,8 @@ struct UnifiedSearchView: View {
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(item: $refundReviewMonth) { month in EmployeeRefundView(month: month) }
             .sheet(item: $refundTarget) { target in RefundSearchEntrySheet(target: target) }
-            .sheet(item: $salaryDocument) { SalaryDocumentPreview(request: $0) }
-            .sheet(item: $quickPreview) { ReportPreviewLoader(group: $0) }
-            .sheet(item: $deductionTarget) { target in
-                NavigationStack {
-                    EmployeeDeductionsView(initialPerson: target)
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button(tr("إغلاق", "Close")) { deductionTarget = nil }
-                            }
-                        }
-                }
-                .environment(\.layoutDirection, AppSettings.isEnglish ? .leftToRight : .rightToLeft)
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
-            }
+            .fullScreenCover(item: $salaryDocument) { SalaryDocumentPreview(request: $0) }
+            .fullScreenCover(item: $quickPreview) { ReportPreviewLoader(group: $0) }
             .alert(tr("تقرير الملاك", "Staff report"), isPresented: Binding(
                 get: { staffReportError != nil }, set: { if !$0 { staffReportError = nil } })) {
                 Button(tr("حسناً", "OK"), role: .cancel) {}
@@ -505,7 +483,7 @@ struct UnifiedSearchView: View {
                     if !person.hasPayroll && !person.hasStaff && person.hasTrust && !person.hit.hasDeduction {
                         SalaryTrustPersonView(personID: person.hit.key, stored: $trustData)
                     } else {
-                        UnifiedPersonView(person: person)
+                        PersonFile(name: person.name, month: person.hit.month ?? "", preferStaff: LaunchOptions.personPart == "staff" && person.hasStaff)
                     }
                 }
                     .onAppear {
@@ -601,7 +579,7 @@ private struct SmartAccountDetailView: View {
             Section(tr("حساب جهة التنفيذ", "Execution account")) {
                 LabeledContent(tr("الجهة", "Entity"), value: account.entity)
                 LabeledContent("IBAN") {
-                    Text(account.iban).monospaced().textSelection(.enabled).privacySensitive()
+                    Text(account.iban).accountMenu(account.iban).monospaced().textSelection(.enabled).privacySensitive()
                 }
                 if !account.branch.isEmpty { LabeledContent(tr("الفرع", "Branch"), value: account.branch) }
                 if !account.swift.isEmpty { LabeledContent("SWIFT", value: account.swift) }
@@ -827,8 +805,13 @@ struct UnifiedCard: View {
 
 // MARK: - صفحة الشخص الموحّدة
 
-struct UnifiedPersonView: View {
-    let person: UnifiedPerson
+struct PersonFile: View {
+    let name: String
+    let key: String
+    @State private var hasTrust = false
+    @State private var trustFailure = false
+    @AppStorage(LeaveRegister.key) private var leaveData = Data()
+    @State private var leave: [LeavePayment] = []
     @AppStorage(SalaryTrust.settingsKey) private var trustData = Data()
 
     /// "staff" للملاك، وإلا اسم الشهر.
@@ -839,15 +822,25 @@ struct UnifiedPersonView: View {
     @State private var autopilot = AutoPilot.shared
     @State private var salaryDocument: SalaryDocumentRequest?
     @Query private var records: [Employee]
+    @Query private var staffCandidates: [StaffMember]
+    @State private var showConflicts = true
     @Query(sort: [SortDescriptor(\PayrollMonth.sortKey, order: .reverse), SortDescriptor(\PayrollMonth.importedAt, order: .reverse)])
     private var months: [PayrollMonth]
 
-    init(person: UnifiedPerson) {
-        self.person = person
-        let key = person.hasPayroll ? person.hit.key : "\u{0}"
+    init(name: String, month: String, preferStaff: Bool = false) {
+        self.name = name
+        let key = ArabicText.matchKey(name)
+        self.key = key
+        // Match the payroll key even when the staff file spaces a compound name differently.
+        let first = String(key.prefix(2))
+        let spaced = first.map(String.init).joined(separator: " ")
+        let end = first + "\u{10FFFF}"
+        let spacedEnd = spaced + "\u{10FFFF}"
+        _staffCandidates = Query(filter: #Predicate<StaffMember> {
+            ($0.nameKey >= first && $0.nameKey < end) || ($0.nameKey >= spaced && $0.nameKey < spacedEnd)
+        })
         _records = Query(filter: #Predicate<Employee> { $0.matchKey == key })
-        let wantsStaff = LaunchOptions.personPart == "staff" && person.hasStaff
-        _selection = State(initialValue: wantsStaff || !person.hasPayroll ? Self.staffTag : (person.hit.month ?? Self.staffTag))
+        _selection = State(initialValue: preferStaff ? Self.staffTag : month)
     }
 
     /// رواتب الشخص من الأحدث إلى الأقدم.
@@ -857,20 +850,52 @@ struct UnifiedPersonView: View {
     }
 
     private var selectedRecord: Employee? {
-        sortedRecords.first { $0.month == selection }
+        let selected = records.filter { $0.month == selection }
+        return selected.count == 1 ? selected.first : nil
     }
 
     var body: some View {
-        let staff = person.staff
+        let members = staffCandidates.filter { $0.nameKey.replacingOccurrences(of: " ", with: "") == key }
+        let identity = ProfileIdentity(pay: sortedRecords.map { ($0.month, $0.details["الرقم الموحد"] ?? "") })
+        let staff = members.count == 1 ? members.first : nil
         List {
+            Section {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(name).font(.headline).accessibilityIdentifier("profileName")
+                    if let number = identity.number, let month = identity.numberMonth {
+                        LabeledContent(tr("الرقم الموحّد", "Unified number")) {
+                            Text(verbatim: number).monospacedDigit().textSelection(.enabled)
+                        }.accessibilityIdentifier("profileUnifiedNumber")
+                        Text(tr("رواتب ", "Payroll ") + month).font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        Text(tr("لا يوجد رقم موحّد مؤكّد من الرواتب", "No confirmed payroll number")).font(.caption).foregroundStyle(.secondary)
+                    }
+                }.privacySensitive()
+            }
+            if !identity.notes.isEmpty {
+                Section {
+                    DisclosureGroup(isExpanded: $showConflicts) {
+                        ForEach(identity.notes.indices, id: \.self) { i in Text(identity.notes[i]).font(.subheadline) }
+                    } label: {
+                        Label(tr("عرض منفصل · تفاصيل التعارض", "Separate records · View conflicts"), systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                    }
+                }
+            }
             if selection == Self.staffTag {
-                if let staff {
+                ForEach(members) { staff in
                     Section {
                         staffHeader(staff)
                             .listRowInsets(EdgeInsets())
                             .listRowBackground(Color.clear)
                     }
                     StaffSectionsContent(sections: staff.sections)
+                }
+            } else if identity.duplicates.contains(selection) {
+                ForEach(records.filter { $0.month == selection }) { row in
+                    Section(row.month) {
+                        Text([row.name, row.rank, row.workplace, row.details["الرقم الموحد"] ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
+                        if let net = row.netSalary { LabeledContent(tr("الصافي", "Net"), value: Money.format(net)).amountMenu(net) }
+                    }
                 }
             } else if let record = selectedRecord {
                 Section {
@@ -879,10 +904,11 @@ struct UnifiedPersonView: View {
                         .contentShape(Rectangle())
                         .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("personPayslip")
-                        .floatingContextMenu {
+                        .appContextMenu(record.name, icon: "person.fill", detail: record.month) {
+                            CopyAmount(record.netSalary)
                             SalaryDocumentActions(employee: record) { salaryDocument = $0 }
                             ContextAction(tr("كشف استقطاعات المنتسب", "Employee deduction statement"), systemImage: "list.bullet.rectangle") {
-                                deductionPerson = DeductionPerson(key: record.matchKey, name: record.name, detail: person.subtitle)
+                                deductionPerson = DeductionPerson(key: record.matchKey, name: record.name, detail: "")
                             }
                             .accessibilityIdentifier("payslipDeductionAction")
                         }
@@ -890,33 +916,65 @@ struct UnifiedPersonView: View {
                         .listRowBackground(Color.clear)
                 }
             }
-            if selectedRecord == nil && (person.hasStaff || person.hit.hasDeduction) {
-                Section {
+            Section {
                     NavigationLink {
-                        EmployeeDeductionsView(initialPerson: DeductionPerson(key: person.hit.key, name: person.name, detail: person.subtitle))
+                        EmployeeDeductionsView(initialPerson: DeductionPerson(key: key, name: name, detail: ""))
                     } label: { Label(tr("كشف استقطاعات المنتسب", "Employee deduction statement"), systemImage: "list.bullet.rectangle") }
-                }
             }
-            if person.hasTrust {
+            if trustFailure { Text(tr("تعذّرت قراءة الأمانات", "Could not read trust entries")) }
+            if hasTrust && !identity.duplicates.isEmpty {
+                Section(tr("أمانات بالاسم فقط، دون جمع", "Trust entries by name only, without totals")) {
+                    if let ledger = try? SalaryTrust.decode(trustData) {
+                        ForEach(ledger.entries.filter { ArabicText.matchKey($0.name) == key }) { entry in
+                            LabeledContent(SalaryTrust.monthLabel(entry.year * 100 + entry.month),
+                                           value: SalaryTrust.paymentStatus(entry) + " · " + Money.format(Double(entry.amount)))
+                        }
+                    } else {
+                        Text(tr("تعذّرت قراءة الأمانات", "Could not read trust entries"))
+                    }
+                }
+            } else if hasTrust {
                 Section {
                     NavigationLink {
-                        SalaryTrustPersonView(personID: person.hit.key, stored: $trustData)
+                        SalaryTrustPersonView(personID: key, stored: $trustData)
                     } label: { Label(tr("عرض أمانات الرواتب", "View salary trust"), systemImage: "tray.full") }
                 }
+            }
+            if !leave.isEmpty {
+                Section(tr("الإجازات المتراكمة", "Accumulated leave")) {
+                    ForEach(leave) { LeavePaymentLabel(row: $0) }
+                }
+            }
+        }
+        .task(id: trustData) {
+            do {
+                let result = try await SalaryTrustSearch.shared.summaries(keys: [key], data: trustData)
+                guard !Task.isCancelled else { return }
+                hasTrust = result[key] != nil
+                trustFailure = false
+            } catch { if !Task.isCancelled { trustFailure = true; hasTrust = false } }
+        }
+        .task(id: leaveData) {
+            let rows = try? await LeavePaymentSearch.shared.forPerson(key, data: leaveData)
+            if !Task.isCancelled { leave = rows ?? [] }
+        }
+        .onChange(of: monthChoices, initial: true) {
+            if selection != Self.staffTag && !monthChoices.contains(selection) {
+                selection = monthChoices.first ?? Self.staffTag
             }
         }
         .listSectionSpacing(.compact)
         .contentMargins(.top, 4, for: .scrollContent)
-        .navigationTitle(!person.hasStaff && !person.hasPayroll ? person.name : (selection == Self.staffTag ? tr("الملاك", "Staff") : tr("قسيمة الراتب", "Payslip")))
+        .navigationTitle(members.isEmpty && records.isEmpty ? name : (selection == Self.staffTag ? tr("الملاك", "Staff") : tr("قسيمة الراتب", "Payslip")))
         .navigationBarTitleDisplayMode(.inline)
         // الأشهر والملاك قائمة منسدلة بجانب العنوان، فتبدأ القسيمة من أعلى الصفحة.
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                if staff != nil || !sortedRecords.isEmpty { partMenu(staff: staff) }
+                if !members.isEmpty || !sortedRecords.isEmpty { partMenu(staff: members.first) }
             }
         }
         .navigationDestination(item: $deductionPerson) { EmployeeDeductionsView(initialPerson: $0) }
-        .sheet(item: $salaryDocument) { SalaryDocumentPreview(request: $0) }
+        .fullScreenCover(item: $salaryDocument) { SalaryDocumentPreview(request: $0) }
         .onAppear {
             if LaunchOptions.share, LaunchOptions.openPerson, let record = selectedRecord {
                 salaryDocument = .init(employee: record, kind: LaunchOptions.salaryDocumentKind)
@@ -939,11 +997,16 @@ struct UnifiedPersonView: View {
     }
 
     /// قائمة منسدلة: كل شهر له راتب للشخص (الأحدث أولاً)، ثم الملاك.
+    private var monthChoices: [String] {
+        var seen = Set<String>()
+        return sortedRecords.map(\.month).filter { seen.insert($0).inserted }
+    }
+
     private func partMenu(staff: StaffMember?) -> some View {
         Menu {
             Picker(tr("العرض", "Show"), selection: $selection) {
-                ForEach(sortedRecords) { record in
-                    Label(record.month, systemImage: "calendar").tag(record.month)
+                ForEach(monthChoices, id: \.self) { month in
+                    Label(month, systemImage: "calendar").tag(month)
                 }
                 if staff != nil {
                     Label(tr("الملاك", "Staff"), systemImage: "person.text.rectangle").tag(Self.staffTag)
@@ -1013,7 +1076,7 @@ struct PersonDeductionsSection: View {
             } else {
                 ForEach(deductions) { d in
                     LabeledContent {
-                        Text(DeductionStatus.read(d.note, amount: d.amount) ?? Money.format(d.amount)).monospacedDigit().foregroundStyle(.red)
+                        Text(DeductionStatus.read(d.note, amount: d.amount) ?? Money.format(d.amount)).amountMenu(d.amount).monospacedDigit().foregroundStyle(.red)
                     } label: {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(d.title.orDash)
@@ -1022,7 +1085,7 @@ struct PersonDeductionsSection: View {
                     }
                 }
                 LabeledContent {
-                    Text(Money.format(deductions.total)).bold().monospacedDigit().foregroundStyle(.red)
+                    Text(Money.format(deductions.total)).amountMenu(deductions.total).bold().monospacedDigit().foregroundStyle(.red)
                 } label: {
                     Text(tr("المجموع", "Total")).bold()
                 }
@@ -1048,7 +1111,7 @@ struct PersonMonthsSection: View {
             ForEach(sorted) { record in
                 NavigationLink(value: record) {
                     LabeledContent(record.month) {
-                        Text(Money.format(record.netSalary)).monospacedDigit().fontWeight(.semibold)
+                        Text(Money.format(record.netSalary)).amountMenu(record.netSalary).monospacedDigit().fontWeight(.semibold)
                     }
                 }
             }
