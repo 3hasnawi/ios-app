@@ -157,7 +157,7 @@ public partial class MainWindow
 
     Border BatchToolbar(FrameworkElement fields,Grid metrics,UniformGrid? actions,double fieldWidth,double metricsWidth,bool fitField=false)
     {
-        double scale=1+appearance.Level*.05;
+        double scale=appearance.LayoutScale;
         var grid=new BatchToolbarGrid(fields,metrics,actions,fieldWidth*scale,metricsWidth*scale,fitField);
         AutomationProperties.SetAutomationId(grid,"BatchToolbar");
         var card=Box(grid);card.Padding=new Thickness(10,7,10,7);

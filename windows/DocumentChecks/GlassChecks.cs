@@ -14,7 +14,7 @@ internal static class GlassChecks
 {
     sealed class TestApp : App { protected override void OnStartup(StartupEventArgs e) {} }
 
-    public static void Run(string fixture,string output,bool refunds=false,bool rows=false,bool focus=false,bool bankSettings=false,bool auditGroups=false,bool agencyGroups=false,bool employeeAmounts=false,bool trust=false)
+    public static void Run(string fixture,string output,bool refunds=false,bool rows=false,bool focus=false,bool bankSettings=false,bool auditGroups=false,bool agencyGroups=false,bool employeeAmounts=false,bool trust=false,bool sizes=false)
     {
         var app=new TestApp { ShutdownMode=ShutdownMode.OnExplicitShutdown };
 #pragma warning disable WPF0001
@@ -99,6 +99,32 @@ internal static class GlassChecks
         {
             main.Show();
             if(!await ((TaskCompletionSource<bool>)Get("workspaceReady")!).Task.WaitAsync(TimeSpan.FromSeconds(25)))throw new InvalidOperationException();
+            if(sizes){
+                var revision=store.Active;
+                ComboBox Picker() => Children<ComboBox>(main.CanvasArea).Single(c=>
+                    System.Windows.Automation.AutomationProperties.GetName(c)=="حجم خط المحتوى");
+                Call("LoadWorkPreferences",new Dictionary<string,string>{{"appTextSize","0"}});
+                Call("ShowPage","الإعدادات",null,true);
+                main.UpdateLayout();
+                if(Picker().Items.Count!=9 || Picker().SelectedIndex!=4)
+                    throw new InvalidDataException("Legacy preferences must keep the default 100% size.");
+                foreach(int percent in new[]{80,85,90,95,100,105,110,115,120,100}){
+                    int index=(percent-80)/5;
+                    Picker().SelectedIndex=index;
+                    main.UpdateLayout();
+                    var saved=store.ReadWorkPreferences();
+                    Call("LoadWorkPreferences",saved);
+                    Call("ShowPage","الإعدادات",null,true);
+                    main.UpdateLayout();
+                    var fontSample=Children<TextBlock>(main.CanvasArea).Single(t=>t.Text.Contains("12,500"));
+                    if(Picker().SelectedIndex!=index || Math.Abs(fontSample.FontSize-16*percent/100d)>.001 ||
+                       store.Active!=revision || (double)main.FindResource("TableRowHeight")<34)
+                        throw new InvalidDataException($"Text size {percent}% failed to survive reload");
+                    if(percent is 80 or 120)Capture(main,"settings-"+percent);
+                    Console.WriteLine($"PASS {percent}% sample size, preference reload and unchanged data revision");
+                }
+                main.Close();return;
+            }
             if(trust){
                 await TrustUiChecks.Run(main,store,Capture,()=>Call("ShowPage","أمانات الرواتب",null,true),()=> (Task)Get("workPageLoad")!);
                 main.Close();return;

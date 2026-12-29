@@ -41,9 +41,12 @@ internal static class FlyoutChecks
             ColorMatches(edge.Background,dark?"#343D46":"#FFFFFF","open flyout");
             Check(caption.Background==null && caption.TextAlignment==TextAlignment.Center &&
                   caption.Text==flyout.Title && caption.IsVisible,"Flyout title must share the body surface");
-            ColorMatches(caption.Foreground,dark?"#EEF0F2":"#262D33","flyout heading");
+            ColorMatches(caption.Foreground,dark?"#F5F6F7":"#1C1E22","flyout heading");
             ColorMatches(list.Background,dark?"#343D46":"#FFFFFF","open dropdown");
-            ColorMatches(picker.Foreground,dark?"#EEF0F2":"#262D33","field text");
+            ColorMatches(picker.Foreground,dark?"#F5F6F7":"#1C1E22","field text");
+            foreach (var surface in new FrameworkElement[] { caption, picker, list })
+                Check(TextOptions.GetTextRenderingMode(surface) == TextRenderingMode.Grayscale,
+                    $"Unexpected text rendering in {surface.GetType().Name}");
             Check(picker.Background is LinearGradientBrush {IsFrozen:true} fill && fill.GradientStops.Count==3 &&
                   fill.GradientStops[0].Color==(Color)ColorConverter.ConvertFromString(dark?"#45535F":"#F8FBFC") &&
                   fill.GradientStops[2].Color==(Color)ColorConverter.ConvertFromString(dark?"#35424D":"#DFE8EC"),

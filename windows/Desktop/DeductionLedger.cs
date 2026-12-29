@@ -111,7 +111,7 @@ public partial class MainWindow
         tools.RowDefinitions.Add(new(){Height=GridLength.Auto});
         tools.RowDefinitions.Add(new(){Height=GridLength.Auto});
         tools.SizeChanged+=(_,_)=>{
-            bool compact=tools.ActualWidth<560*(1+appearance.Level*.05);
+            bool compact=tools.ActualWidth<560*appearance.LayoutScale;
             for(int i=0;i<tools.Children.Count;i++){
                 tools.ColumnDefinitions[i].Width=compact?(i<2?new GridLength(1,GridUnitType.Star):new GridLength(0)):widths[i];
                 Grid.SetRow(tools.Children[i],compact?i/2:0);

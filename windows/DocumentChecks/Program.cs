@@ -30,6 +30,7 @@ internal static class Program
         if(args is ["--wifi-pairing",var fixture]){ FlyoutGallery.CheckQuickPairing(fixture); return; }
         if(args is ["--flyouts"]){ FlyoutChecks.Run(); return; }
         if(args is ["--sf-arabic"]){ SfArabicChecks.Run(); return; }
+        if(args is ["--text-sizes",var sizeData,var sizeShots]){ GlassChecks.Run(sizeData,sizeShots,sizes:true);return; }
         try { RunDocumentChecks(args.Single()); }
         finally {
             if (Application.Current is {} app && !app.Dispatcher.HasShutdownStarted) {

@@ -322,7 +322,7 @@ public partial class MainWindow
         Grid.SetColumn(reviewPane,1);panes.Children.Add(reviewPane);
 
         int pinCapacity=0,columns=0;
-        double scale=1+appearance.Level*.05;
+        double scale=appearance.LayoutScale;
         double tileHeight=40*scale;
         void DrawPins(){
             int pages=Math.Max(1,(pins.Count+pinCapacity-1)/pinCapacity);

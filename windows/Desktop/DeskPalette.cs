@@ -40,6 +40,8 @@ internal static class DeskPalette
         if (applied == (dark, contrast)) return;
         applied = (dark, contrast);
         var resources = Application.Current.Resources;
+        // Neutral antialiasing keeps RGB fringes off Arabic strokes on glass and opaque surfaces.
+        resources["DeskTextRendering"] = contrast ? TextRenderingMode.Auto : TextRenderingMode.Grayscale;
         static SolidColorBrush Solid(string color)
         {
             var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color));
@@ -86,12 +88,12 @@ internal static class DeskPalette
         Set("DeskSectionDivider", "#628284", "#3A4046", SystemColors.WindowTextBrush);
         Set("DeskPaper", "#E6E9EC", "#2B323A", SystemColors.WindowBrush);
         Set("DeskCaptionFill", "#DDE2E6", "#29343F", SystemColors.WindowBrush);
-        Set("DeskRailText", "#F3F8F9", "#E0EBEF", SystemColors.WindowTextBrush);
+        Set("DeskRailText", "#FAFBFC", "#F5F7F8", SystemColors.WindowTextBrush);
         Set("DeskReviewSurface", "#FFFFFF", "#343D46", SystemColors.WindowBrush);
         Set("DeskFieldFill", "#F0F2F3", "#3D4852", SystemColors.WindowBrush);
-        Set("DeskInk", "#262D33", "#EEF0F2", SystemColors.WindowTextBrush);
-        Set("DeskDim", "#45535C", "#CBD9E3", SystemColors.WindowTextBrush);
-        Set("DeskDisabledInk", "#59656D", "#C3CFD9", SystemColors.GrayTextBrush);
+        Set("DeskInk", "#1C1E22", "#F5F6F7", SystemColors.WindowTextBrush);
+        Set("DeskDim", "#41474E", "#D8DDE2", SystemColors.WindowTextBrush);
+        Set("DeskDisabledInk", "#555D65", "#C3CBD2", SystemColors.GrayTextBrush);
         Set("DeskAccentInk", "#285867", "#C0DAF2", SystemColors.HotTrackBrush);
         Set("DeskHover", "#DAE2E7", "#435462", SystemColors.HighlightBrush);
         Set("DeskBackdrop", "#30262D33", "#740A0C0E", Brushes.Transparent);
@@ -133,7 +135,7 @@ internal static class DeskPalette
         Set("DeskCurrentFill", "#DDF3E7", "#214B3C", SystemColors.WindowBrush);
         Set("DeskActivitySuccess", "#237748", "#82D6A3", SystemColors.WindowTextBrush);
         Set("DeskActivityFailure", "#B53535", "#FF9696", SystemColors.WindowTextBrush);
-        Set("DeskBrandSecondaryText", "#C6D8DA", "#B8CBD8", SystemColors.WindowTextBrush);
+        Set("DeskBrandSecondaryText", "#D9E3E6", "#D5E0E6", SystemColors.WindowTextBrush);
         Set("DeskBrandHighlight", "#94ECE0", "#A2F2EA", SystemColors.HighlightTextBrush);
         Set("DeskRailResultSuccess", "#91E4AE", "#91E4AE", SystemColors.WindowTextBrush);
         Set("DeskRailResultFailure", "#FFB6B4", "#FFB6B4", SystemColors.WindowTextBrush);

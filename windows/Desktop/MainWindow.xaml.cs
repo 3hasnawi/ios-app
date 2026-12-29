@@ -634,7 +634,7 @@ public partial class MainWindow : Window
         var iconMargin=scanIcon.Margin;
         scan.ToolTip="مسح كتاب بالسكنر";
         top.SizeChanged+=(_,_)=>{
-            bool compact=top.ActualWidth<710*(1+appearance.Level*.05);
+            bool compact=top.ActualWidth<710*appearance.LayoutScale;
             scanText.Visibility=compact?Visibility.Collapsed:Visibility.Visible;
             scanIcon.Margin=compact?new Thickness(0):iconMargin;
         };
@@ -1575,7 +1575,7 @@ public partial class MainWindow : Window
                     }finally{picker.IsDropDownOpen=false;}
                 }
                 await CheckFieldTheme();
-                Setting("حجم خط المحتوى").SelectedIndex=4;Setting("شكل أرقام الواجهة").SelectedIndex=1;
+                Setting("حجم خط المحتوى").SelectedIndex=Appearance.MaxLevel-Appearance.MinLevel;Setting("شكل أرقام الواجهة").SelectedIndex=1;
                 var sampleText=Controls<TextBlock>(CanvasArea).FirstOrDefault(t=>t.Text.Contains("١٢,٥٠٠"));
                 if(sampleText==null||Math.Abs(sampleText.FontSize-19.2)>.1||store.ReadWorkPreferences().GetValueOrDefault("windowsContentTextLevel")!="4" || store.ReadWorkPreferences().GetValueOrDefault("appNumerals")!="arabicIndic")
                     throw new InvalidDataException("تعذّر تطبيق وحفظ حجم الخط والأرقام.");
@@ -1585,7 +1585,7 @@ public partial class MainWindow : Window
                 if(statement.Html()!=originalPreview)throw new InvalidDataException("تغيّرت أرقام كشف القيادة عند تبديل أرقام الواجهة.");
                 Setting("ثيم الواجهة").SelectedIndex=1;
                 await CheckFieldTheme();
-                Setting("ثيم الواجهة").SelectedIndex=themeAtStart;Setting("حجم خط المحتوى").SelectedIndex=0;Setting("شكل أرقام الواجهة").SelectedIndex=0;
+                Setting("ثيم الواجهة").SelectedIndex=themeAtStart;Setting("حجم خط المحتوى").SelectedIndex=-Appearance.MinLevel;Setting("شكل أرقام الواجهة").SelectedIndex=0;
                 if(!Controls<TextBlock>(CanvasArea).Any(t=>t.Text.Contains("12,500")))throw new InvalidDataException("تعذر استرجاع الأرقام العربية.");
             }
             if(name=="كشف البنك"){

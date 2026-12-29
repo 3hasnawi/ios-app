@@ -49,7 +49,20 @@
     <Setter Property="VerticalAlignment" Value="Center"/>
   </Style>
   <CornerRadius x:Key="DeskWindowRadius">16</CornerRadius>
-  <Style x:Key="DeskBaseWindow" TargetType="Window"><Setter Property="NumberSubstitution.Substitution" Value="European"/><Setter Property="Background" Value="{DynamicResource DeskPaper}"/><Setter Property="FontFamily" Value="{Binding Family, Source={x:Static local:InterfaceTypography.Current}, Mode=OneWay}"/><Setter Property="FontSize" Value="{DynamicResource UiFont15}"/><Setter Property="Foreground" Value="{DynamicResource DeskInk}"/><Setter Property="FlowDirection" Value="RightToLeft"/></Style>
+  <!-- Menus and tooltips can have their own presentation source, outside the window tree. -->
+  <Style x:Key="DeskTextRoot" TargetType="Control">
+    <Setter Property="FontFamily" Value="{Binding Family, Source={x:Static local:InterfaceTypography.Current}, Mode=OneWay}"/>
+    <Setter Property="TextOptions.TextFormattingMode" Value="{Binding MainTextMode, Source={x:Static local:InterfaceTypography.Current}, Mode=OneWay}"/>
+    <Setter Property="TextOptions.TextRenderingMode" Value="{DynamicResource DeskTextRendering}"/>
+    <Setter Property="UseLayoutRounding" Value="True"/>
+  </Style>
+  <Style x:Key="DeskBaseWindow" TargetType="Window" BasedOn="{StaticResource DeskTextRoot}">
+    <Setter Property="NumberSubstitution.Substitution" Value="European"/>
+    <Setter Property="Background" Value="{DynamicResource DeskPaper}"/>
+    <Setter Property="FontSize" Value="{DynamicResource UiFont15}"/>
+    <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
+    <Setter Property="FlowDirection" Value="RightToLeft"/>
+  </Style>
   <Style x:Key="DeskCaptionSurface" TargetType="Border">
     <Setter Property="Height" Value="46"/>
     <Setter Property="Background" Value="{DynamicResource DeskCaptionFill}"/>
@@ -78,7 +91,6 @@
   <Style TargetType="Window" BasedOn="{StaticResource DeskBaseWindow}">
     <Setter Property="Background" Value="{DynamicResource DeskReviewSurface}"/>
     <Setter Property="WindowChrome.WindowChrome" Value="{StaticResource DeskResizableChrome}"/>
-    <Setter Property="UseLayoutRounding" Value="True"/>
     <Setter Property="Template"><Setter.Value>
       <ControlTemplate TargetType="Window">
         <AdornerDecorator>
@@ -391,7 +403,7 @@
     <Setter Property="BorderBrush" Value="{DynamicResource DeskLine}"/>
   </Style>
   <Style TargetType="GridSplitter"><Setter Property="Background" Value="{DynamicResource DeskLine}"/></Style>
-  <Style TargetType="ListBox">
+  <Style TargetType="ListBox" BasedOn="{StaticResource DeskTextRoot}">
     <Setter Property="Background" Value="{DynamicResource DeskReviewSurface}"/>
     <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource DeskLine}"/>
@@ -475,8 +487,7 @@
       </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
-  <Style TargetType="ContextMenu">
-    <Setter Property="FontFamily" Value="{Binding Family, Source={x:Static local:InterfaceTypography.Current}, Mode=OneWay}"/>
+  <Style TargetType="ContextMenu" BasedOn="{StaticResource DeskTextRoot}">
     <Setter Property="Background" Value="{DynamicResource DeskGlassFill}"/>
     <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource DeskGlassEdge}"/>
@@ -920,9 +931,8 @@
     <Setter Property="CellStyle" Value="{StaticResource {x:Type DataGridCell}}"/>
     <Setter Property="ColumnHeaderStyle" Value="{StaticResource {x:Type DataGridColumnHeader}}"/>
     <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/><Setter Property="RowBackground" Value="{DynamicResource DeskReviewSurface}"/><Setter Property="VirtualizingPanel.ScrollUnit" Value="Pixel"/><Setter Property="AutoGenerateColumns" Value="False"/><Setter Property="IsReadOnly" Value="True"/><Setter Property="CanUserAddRows" Value="False"/><Setter Property="HeadersVisibility" Value="Column"/><Setter Property="RowHeaderWidth" Value="0"/><Setter Property="GridLinesVisibility" Value="Horizontal"/><Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource DeskLine}"/><Setter Property="AlternatingRowBackground" Value="{DynamicResource DeskReviewSurface}"/><Setter Property="RowHeight" Value="{DynamicResource TableRowHeight}"/><Setter Property="ColumnHeaderHeight" Value="{DynamicResource TableHeaderHeight}"/><Setter Property="BorderBrush" Value="{DynamicResource DeskLine}"/><Setter Property="Background" Value="{DynamicResource DeskReviewSurface}"/><Setter Property="EnableRowVirtualization" Value="True"/><Setter Property="EnableColumnVirtualization" Value="True"/><Setter Property="SelectionMode" Value="Single"/></Style>
-  <Style TargetType="ToolTip">
+  <Style TargetType="ToolTip" BasedOn="{StaticResource DeskTextRoot}">
     <Setter Property="Foreground" Value="{DynamicResource DeskInk}"/><Setter Property="Background" Value="{DynamicResource DeskReviewSurface}"/>
-    <Setter Property="FontFamily" Value="{Binding Family, Source={x:Static local:InterfaceTypography.Current}, Mode=OneWay}"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToolTip">
       <Border Padding="10,6" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource DeskLine}" Background="{TemplateBinding Background}"><ContentPresenter/></Border>
     </ControlTemplate></Setter.Value></Setter>

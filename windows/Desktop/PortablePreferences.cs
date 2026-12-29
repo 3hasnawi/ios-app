@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Text.Json;
 
@@ -12,8 +13,10 @@ public partial class MainWindow
         [WorkReports.ContractGuaranteeTitle]="contractGuarantee", [GroupAgencyName]="transferGroupAgencies", [HealthName]="health", [FundName]="fund", [FoodName]="food", [TaxName]="mobileTax", [LeaveName]="leavePayments", [BankCsvName]="bankCSV", [AccountZeroForm.Name]="accountZero"
     };
 
-    // الأحجام من «عادي» فما فوق. نحتفظ بدرجة ويندوز الدقيقة عندما تتقابل درجتان مع حجم واحد على الآيفون.
-    static readonly int[] PhoneSizes = [3,4,4,5,6];
+    // نحفظ درجة ويندوز الدقيقة محلياً. لا نغير حجم جهاز قديم من قيمة الآيفون الصغيرة وحدها.
+    static int PhoneSize(int level)=>level switch {
+        <= -3=>0, -2=>1, -1=>2, 0=>3, 1 or 2=>4, 3=>5, _=>6
+    };
     Dictionary<string,string> workPreferences = new();
 
     void LoadWorkPreferences(Dictionary<string,string> savedPreferences)
@@ -48,12 +51,12 @@ public partial class MainWindow
         else if(hasLegacy) migration["appNumerals"] = hindi?"arabicIndic":"latin";
         int level = legacyAppearance.Level;
         if(int.TryParse(workPreferences.GetValueOrDefault("appTextSize"),out var phoneSize)){
-            if(!int.TryParse(workPreferences.GetValueOrDefault("windowsContentTextLevel"),out level)
-                || level<0 || level>=PhoneSizes.Length || PhoneSizes[level]!=phoneSize)
+            if(!int.TryParse(workPreferences.GetValueOrDefault("windowsContentTextLevel"),CultureInfo.InvariantCulture,out level)
+                || !Appearance.ValidLevel(level) || PhoneSize(level)!=phoneSize)
                 level = phoneSize>=6?4:phoneSize==5?3:phoneSize==4?1:0;
         }else if(hasLegacy){
-            migration["windowsContentTextLevel"] = level.ToString();
-            migration["appTextSize"] = PhoneSizes[level].ToString();
+            migration["windowsContentTextLevel"] = level.ToString(CultureInfo.InvariantCulture);
+            migration["appTextSize"] = PhoneSize(level).ToString();
         }
         var theme=workPreferences.GetValueOrDefault("appAppearance")??legacyAppearance.Theme;
         if(theme is not ("system" or "dark" or "light"))theme="system";
@@ -94,8 +97,8 @@ public partial class MainWindow
         if(next.Theme!=appearance.Theme)changes["appAppearance"]=next.Theme;
         if(next.Hindi!=appearance.Hindi)changes["appNumerals"]=next.Hindi?"arabicIndic":"latin";
         if(next.Level!=appearance.Level){
-            changes["windowsContentTextLevel"]=next.Level.ToString();
-            changes["appTextSize"]=PhoneSizes[next.Level].ToString();
+            changes["windowsContentTextLevel"]=next.Level.ToString(CultureInfo.InvariantCulture);
+            changes["appTextSize"]=PhoneSize(next.Level).ToString();
         }
         if(changes.Count>0)SavePreferences(revision,changes);
     }

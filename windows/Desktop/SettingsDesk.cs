@@ -227,7 +227,7 @@ public partial class MainWindow
         layout.Children.Add(sectionHeader);Grid.SetColumnSpan(sectionHeader,2);
         foreach(var card in cards)layout.Children.Add(card);
         void Arrange(){
-            double scale=1+appearance.Level*.05;
+            double scale=appearance.LayoutScale;
             bool compact=layout.ActualWidth<780*scale || layout.ActualHeight<380*scale;
             sectionHeader.Visibility=compact?Visibility.Visible:Visibility.Collapsed;
             for(int i=0;i<cards.Length;i++){

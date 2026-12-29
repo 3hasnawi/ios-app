@@ -12,6 +12,10 @@ namespace AnbarPayroll.Desktop;
 internal sealed record Appearance(int Level=0,bool Hindi=false,string Theme="system", string InterfaceFont="IBM Plex Sans Arabic")
 {
     const string FileName="appearance.json";
+    internal const int MinLevel=-4, MaxLevel=4;
+    internal static bool ValidLevel(int level)=>level is >= MinLevel and <= MaxLevel;
+    // تصغير الخط لا يصغّر مساحة النقر أو يقتطع أزرار صفوف الجداول.
+    internal double LayoutScale=>1+Math.Max(0,Level)*.05;
 
     internal const string Plex="IBM Plex Sans Arabic", Segoe="Segoe UI", Tahoma="Tahoma", Arial="Arial", Noto="Noto Sans Arabic", Sf="SF Arabic";
     internal static readonly string[] FontChoices=[Plex,Segoe,Tahoma,Arial,Noto,Sf];
@@ -29,7 +33,7 @@ internal sealed record Appearance(int Level=0,bool Hindi=false,string Theme="sys
 
     public static Appearance Read(string root)
     {
-        try { var saved=JsonSerializer.Deserialize<Appearance>(File.ReadAllText(Path.Combine(root,FileName)));return saved is {Level:>=0 and <=4}?saved:new(); }
+        try { var saved=JsonSerializer.Deserialize<Appearance>(File.ReadAllText(Path.Combine(root,FileName)));return saved!=null && ValidLevel(saved.Level)?saved:new(); }
         catch(Exception ex) when(ex is IOException or JsonException or UnauthorizedAccessException){return new();}
     }
 
@@ -43,15 +47,15 @@ internal sealed record Appearance(int Level=0,bool Hindi=false,string Theme="sys
     {
         DisplayNumerals.Hindi=Hindi;
         ApplyTheme();
-        double scale=1+Level*.05;
+        double scale=(100+5*Level)/100d;
         var resources=Application.Current.Resources;
         InterfaceTypography.Current.Select(InterfaceFont);
         for(int half=20;half<=64;half++){
             double size=half*.5;
             resources[FontKey(size)]=size*scale;
         }
-        resources["TableRowHeight"]=34*scale;
-        resources["TableHeaderHeight"]=38*scale;
+        resources["TableRowHeight"]=34*LayoutScale;
+        resources["TableHeaderHeight"]=38*LayoutScale;
     }
 
     internal void ApplyTheme()
@@ -105,8 +109,9 @@ public partial class MainWindow
 
     Border AppearanceSettings(Window? dialog=null)
     {
-        var sizes=Choices(["عادي (100٪)","105٪","110٪","115٪","120٪"]);
-        sizes.SelectedIndex=appearance.Level;
+        var sizes=Choices(Enumerable.Range(Appearance.MinLevel,Appearance.MaxLevel-Appearance.MinLevel+1)
+            .Select(level=>level==0?"عادي (100٪)":$"{100+5*level}٪"));
+        sizes.SelectedIndex=appearance.Level-Appearance.MinLevel;
         string[] themes=["system","light","dark"];
         var theme=Choices(["حسب النظام","فاتح","داكن"]);
         theme.SelectedIndex=Math.Max(0,Array.IndexOf(themes,appearance.Theme));
@@ -122,7 +127,8 @@ public partial class MainWindow
         font.SelectedIndex=Math.Max(0,Array.IndexOf(Appearance.FontChoices,selectedFont));
         var sample=Text("مثال　12,500 دينار",16,true);
         void Change(bool fontChanged=false){
-            var next=new Appearance(sizes.SelectedIndex,numbers.SelectedIndex==1,themes[theme.SelectedIndex],
+            if(sizes.SelectedIndex<0)return;
+            var next=new Appearance(sizes.SelectedIndex+Appearance.MinLevel,numbers.SelectedIndex==1,themes[theme.SelectedIndex],
                 fontChanged ? (string)((ComboBoxItem)font.SelectedItem).Tag : appearance.InterfaceFont);
             try{
                 bool numbersChanged=appearance.Hindi!=next.Hindi;
@@ -147,7 +153,7 @@ public partial class MainWindow
         }
         fields.SizeChanged+=(_,_)=>{
             // Leave room for the full family name, the arrow and both field insets.
-            double fieldWidth=204*(1+appearance.Level*.05);
+            double fieldWidth=204*appearance.LayoutScale;
             fields.Columns=fields.ActualWidth>=4*fieldWidth?4:fields.ActualWidth>=2*fieldWidth?2:1;
         };
         var example=new Border{Child=sample,Padding=new Thickness(8,3,8,3),Margin=new Thickness(2,6,2,0),CornerRadius=new CornerRadius(4)};
