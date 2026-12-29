@@ -52,8 +52,11 @@
   <!-- Menus and tooltips can have their own presentation source, outside the window tree. -->
   <Style x:Key="DeskTextRoot" TargetType="Control">
     <Setter Property="FontFamily" Value="{Binding Family, Source={x:Static local:InterfaceTypography.Current}, Mode=OneWay}"/>
-    <Setter Property="TextOptions.TextFormattingMode" Value="{Binding MainTextMode, Source={x:Static local:InterfaceTypography.Current}, Mode=OneWay}"/>
-    <Setter Property="TextOptions.TextRenderingMode" Value="{DynamicResource DeskTextRendering}"/>
+    <!-- Keep fractional glyph positions for Arabic joins and dots at fractional display scales. -->
+    <Setter Property="TextOptions.TextFormattingMode" Value="Ideal"/>
+    <!-- Let Windows use the display's text smoothing, including ClearType on opaque surfaces. -->
+    <Setter Property="TextOptions.TextRenderingMode" Value="Auto"/>
+    <Setter Property="TextOptions.TextHintingMode" Value="Fixed"/>
     <Setter Property="UseLayoutRounding" Value="True"/>
   </Style>
   <Style x:Key="DeskBaseWindow" TargetType="Window" BasedOn="{StaticResource DeskTextRoot}">
@@ -173,12 +176,12 @@
                   BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
             <ContentPresenter RecognizesAccessKey="True" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
           </Border>
-          <Border x:Name="Tint" CornerRadius="{DynamicResource GlassButtonRadius}" Background="{DynamicResource DeskDim}" Opacity="0" IsHitTestVisible="False"/>
+          <Border x:Name="Tint" CornerRadius="{DynamicResource GlassButtonRadius}" Background="{DynamicResource DeskControlDetail}" Opacity="0" IsHitTestVisible="False"/>
         </Grid>
         <ControlTemplate.Triggers>
           <Trigger Property="IsMouseOver" Value="True">
             <Setter TargetName="Tint" Property="local:InterfaceMotion.Tint" Value=".10"/>
-            <Setter TargetName="Edge" Property="BorderBrush" Value="{DynamicResource DeskDim}"/>
+            <Setter TargetName="Edge" Property="BorderBrush" Value="{DynamicResource DeskControlDetail}"/>
           </Trigger>
           <Trigger Property="IsPressed" Value="True"><Setter TargetName="Tint" Property="local:InterfaceMotion.Tint" Value=".18"/></Trigger>
           <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".72"/></Trigger>
@@ -346,7 +349,7 @@
         <Setter Property="IsTabStop" Value="False"/><Setter TargetName="PART_EditableTextBox" Property="Visibility" Value="Visible"/>
         <Setter TargetName="SelectedContent" Property="Visibility" Value="Hidden"/>
       </Trigger>
-      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource DeskDim}"/></Trigger>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource DeskControlDetail}"/></Trigger>
       <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource DeskAccentInk}"/></Trigger>
       <Trigger Property="IsDropDownOpen" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource DeskAccentInk}"/></Trigger>
       <MultiTrigger>
@@ -386,7 +389,7 @@
       </Border>
       <ControlTemplate.Triggers>
         <Trigger Property="AcceptsReturn" Value="True"><Setter TargetName="Surface" Property="CornerRadius" Value="10"/><Setter TargetName="Surface" Property="Background" Value="{DynamicResource DeskFieldFill}"/></Trigger>
-        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource DeskDim}"/></Trigger>
+        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource DeskControlDetail}"/></Trigger>
         <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource DeskAccentInk}"/></Trigger>
         <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource DeskDisabledInk}"/></Trigger>
       </ControlTemplate.Triggers>
@@ -481,7 +484,7 @@
         <Popup x:Name="PART_Popup" Placement="Bottom" PopupAnimation="{DynamicResource DeskPopupAnimation}" AllowsTransparency="True" StaysOpen="False"/>
       </Grid>
       <ControlTemplate.Triggers>
-        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource DeskDim}"/></Trigger>
+        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource DeskControlDetail}"/></Trigger>
         <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource DeskAccentInk}"/></Trigger>
         <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource DeskDisabledInk}"/></Trigger>
       </ControlTemplate.Triggers>
@@ -551,7 +554,7 @@
       <Grid Background="Transparent" MinHeight="24">
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
         <Grid Width="20" Height="20" VerticalAlignment="Center">
-          <Border x:Name="CheckSurface" Background="{DynamicResource DeskFieldFill}" BorderBrush="{DynamicResource DeskDim}" BorderThickness="1" CornerRadius="6"/>
+          <Border x:Name="CheckSurface" Background="{DynamicResource DeskFieldFill}" BorderBrush="{DynamicResource DeskControlDetail}" BorderThickness="1" CornerRadius="6"/>
           <Border Background="{DynamicResource DeskGlassLight}" CornerRadius="6"/>
           <Border x:Name="CheckTint" Background="{DynamicResource DeskHover}" CornerRadius="6" Opacity="0"/>
           <local:CenteredIcon FontSize="14" x:Name="Mark" Text="{x:Static local:FluentIcons.Checkmark}" FontFamily="{StaticResource FluentRegular}" FontWeight="Normal" Visibility="Hidden" Foreground="{DynamicResource DeskPrimaryText}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
@@ -608,7 +611,7 @@
         <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center" HorizontalAlignment="Center" ContentSource="Header" RecognizesAccessKey="True" x:Name="TabCaption"/>
       </Grid>
       <ControlTemplate.Triggers>
-        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="TabSurface" Property="BorderBrush" Value="{DynamicResource DeskDim}"/></Trigger>
+        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="TabSurface" Property="BorderBrush" Value="{DynamicResource DeskControlDetail}"/></Trigger>
         <Trigger Property="IsSelected" Value="True"><Setter TargetName="TabShine" Property="Visibility" Value="Collapsed"/><Setter TargetName="TabSurface" Property="BorderBrush" Value="{DynamicResource DeskAccentInk}"/><Setter TargetName="TabSurface" Property="Background" Value="{DynamicResource DeskPrimaryFill}"/><Setter TargetName="TabCaption" Property="TextElement.Foreground" Value="{DynamicResource DeskPrimaryText}"/></Trigger>
         <Trigger Property="IsEnabled" Value="False">
           <Setter TargetName="TabSurface" Property="Background" Value="{DynamicResource DeskSoft}"/>

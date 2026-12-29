@@ -4,7 +4,7 @@
     <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><AssemblyName>AnbarPayroll</AssemblyName>
     <Product>محاسبي</Product><AssemblyTitle>محاسبي</AssemblyTitle>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.5</Version>
+    <Version>1.6</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <FileVersion>$(Version).0.0</FileVersion>
     <!-- Keep the assembly and update tags increasing past 8.23 while the public version restarts at 1.0. -->

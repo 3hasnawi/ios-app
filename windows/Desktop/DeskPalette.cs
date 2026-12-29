@@ -40,8 +40,6 @@ internal static class DeskPalette
         if (applied == (dark, contrast)) return;
         applied = (dark, contrast);
         var resources = Application.Current.Resources;
-        // Neutral antialiasing keeps RGB fringes off Arabic strokes on glass and opaque surfaces.
-        resources["DeskTextRendering"] = contrast ? TextRenderingMode.Auto : TextRenderingMode.Grayscale;
         static SolidColorBrush Solid(string color)
         {
             var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color));
@@ -91,8 +89,9 @@ internal static class DeskPalette
         Set("DeskRailText", "#FAFBFC", "#F5F7F8", SystemColors.WindowTextBrush);
         Set("DeskReviewSurface", "#FFFFFF", "#343D46", SystemColors.WindowBrush);
         Set("DeskFieldFill", "#F0F2F3", "#3D4852", SystemColors.WindowBrush);
-        Set("DeskInk", "#1C1E22", "#F5F6F7", SystemColors.WindowTextBrush);
-        Set("DeskDim", "#41474E", "#D8DDE2", SystemColors.WindowTextBrush);
+        Set("DeskInk", "#000000", "#F5F6F7", SystemColors.WindowTextBrush);
+        Set("DeskDim", "#000000", "#D8DDE2", SystemColors.WindowTextBrush);
+        Set("DeskControlDetail", "#41474E", "#D8DDE2", SystemColors.WindowTextBrush);
         Set("DeskDisabledInk", "#555D65", "#C3CBD2", SystemColors.GrayTextBrush);
         Set("DeskAccentInk", "#285867", "#C0DAF2", SystemColors.HotTrackBrush);
         Set("DeskHover", "#DAE2E7", "#435462", SystemColors.HighlightBrush);
@@ -127,7 +126,7 @@ internal static class DeskPalette
         Set("DeskSelected", "#CEDEE4", "#455A68", SystemColors.HighlightBrush);
         Set("DeskCellFocus", "#537C7E", "#A5BDD8", SystemColors.WindowTextBrush);
         resources["DeskSelectedCellFocus"] = contrast ? SystemColors.HighlightTextBrush : resources["DeskCellFocus"];
-        Set("DeskSelectedText", "#153646", "#F6F7F8", SystemColors.HighlightTextBrush);
+        Set("DeskSelectedText", "#000000", "#F6F7F8", SystemColors.HighlightTextBrush);
         Set("DeskPrimaryText", "#FFFFFF", "#FFFFFF", SystemColors.HighlightTextBrush);
         Set("DeskAlertInk", "#A1192B", "#FFB7BA", SystemColors.WindowTextBrush);
         Set("DeskAlertFill", "#FCE6E8", "#58313B", SystemColors.WindowBrush);
