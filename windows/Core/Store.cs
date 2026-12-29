@@ -298,14 +298,27 @@ public sealed partial class Store(string root,bool localSections=false)
         return curr.Keys.Except(prev.Keys).Select(e=>new Review("جهات جديدة",curr[e],month.Name))
             .Concat(prev.Keys.Except(curr.Keys).Select(e=>new Review("جهات غائبة عن الشهر",prev[e],previous.Name))).ToList();
     }
+    public int[] ConflictingPayrollMonths(string person)
+    {
+        using var db=Open();using var cmd=db.CreateCommand();
+        cmd.CommandText="SELECT period FROM payidentity WHERE personkey=$p GROUP BY period HAVING count(*)>1 ORDER BY period";
+        cmd.Parameters.AddWithValue("$p",Arabic.Match(person));
+        using var rows=cmd.ExecuteReader();
+        var periods=new List<int>();
+        while(rows.Read())periods.Add(rows.GetInt32(0));
+        return periods.ToArray();
+    }
     public Statement PersonStatement(string person,string agency,string reference,int start,int end,string header,decimal? amount=null)
     {
         using var db=Open();using var cmd=db.CreateCommand();
-        cmd.CommandText="SELECT count(*),max(rank) FROM payidentity WHERE personkey=$p AND period BETWEEN $a AND $b GROUP BY period ORDER BY period DESC";
+        cmd.CommandText="SELECT count(*),max(rank),period FROM payidentity WHERE personkey=$p AND period BETWEEN $a AND $b GROUP BY period ORDER BY period DESC";
         cmd.Parameters.AddWithValue("$p",Arabic.Match(person));cmd.Parameters.AddWithValue("$a",start);cmd.Parameters.AddWithValue("$b",end);
         using var rows=cmd.ExecuteReader();string? rank=null;
         while(rows.Read()){
-            if(rows.GetInt32(0)>1)throw new InvalidDataException("يوجد أكثر من سجل راتب بالاسم نفسه في شهر واحد. راجع الهوية قبل إصدار الكشف.");
+            if(rows.GetInt32(0)>1){
+                int period=rows.GetInt32(2);
+                throw new InvalidDataException($"تكرّر الاسم في سجلات رواتب {period%100}/{period/100}. اختر فترة بلا تعارض.");
+            }
             rank??=rows.GetString(1);
         }
         var statement=Statement.Employee(Find(new(Person:person)),Months(),person,agency,reference,start,end,header,amount);

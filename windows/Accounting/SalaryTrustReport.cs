@@ -50,8 +50,18 @@ public static class SalaryTrustReports
     public static IReadOnlyList<SalaryTrustEntry> Filtered(IEnumerable<SalaryTrustEntry> entries, int month, SalaryTrustFilter status, string search)
     {
         var query = PersonProfiles.Key(search.Trim());
-        return entries.Where(e => (month == 0 || e.Year * 100 + e.Month == month) && SalaryTrust.Includes(status, e) &&
-                (query.Length == 0 || PersonProfiles.Key(e.Name).Contains(query, StringComparison.Ordinal)))
+        var scoped = entries.Where(e => month == 0 || e.Year * 100 + e.Month == month)
+            .Select(e => (Entry: e, Key: PersonProfiles.Key(e.Name)))
+            .Where(x => x.Key.Contains(query, StringComparison.Ordinal));
+        // نختار الأسماء برصيد الفترة ثم نحتفظ بكل قيودها المؤكدة في الكشف.
+        if (status != SalaryTrustFilter.All)
+            scoped = scoped.Where(x => !x.Entry.ReviewPending).GroupBy(x => x.Key)
+                .Where(group => {
+                    long paid = group.Sum(x => SalaryTrust.Paid(x.Entry));
+                    return status == (paid == 0 ? SalaryTrustFilter.Unpaid :
+                        paid == group.Sum(x => x.Entry.Amount) ? SalaryTrustFilter.Paid : SalaryTrustFilter.Partial);
+                }).SelectMany(group => group);
+        return scoped.Select(x => x.Entry)
             .OrderByDescending(e => e.Year).ThenByDescending(e => e.Month).ThenByDescending(e => e.Name, StringComparer.Ordinal).ToArray();
     }
 

@@ -309,6 +309,20 @@ public partial class MainWindow
     void WireSearchActions(DataGrid list,DataGridColumn? trustColumn,Func<Store.SearchResult,bool,Task> Open)
     {
         var refundMenu=new ContextMenu{FlowDirection=FlowDirection.RightToLeft};
+        var profileAction=new MenuItem{Header="ملف المنتسب"};
+        profileAction.Click+=async (_,_)=>{if(list.SelectedItem is Store.SearchResult hit)await Open(hit,false);};
+        var deductionsAction=new MenuItem{Header="كشف استقطاعات المنتسب"};
+        deductionsAction.Click+=async (_,_)=>{
+            if(list.SelectedItem is not Store.SearchResult hit)return;
+            var revision=store.Active;
+            try{
+                var rows=await Task.Run(()=>store.Find(new(Person:hit.Name)).ToList());
+                if(!list.IsLoaded || store.Active!=revision || !ReferenceEquals(list.SelectedItem,hit))return;
+                if(rows.Count==0)throw new System.IO.InvalidDataException("لا توجد استقطاعات لهذا الاسم.");
+                OpenEmployee(rows[0],this,rows);
+            }catch(Exception ex){Error(ex);}
+        };
+        refundMenu.Items.Add(profileAction);refundMenu.Items.Add(deductionsAction);
         var refundAction=new MenuItem{Header="إضافة أو تعديل مبلغ في دفعة الإعادة"};
         var trustAction=new MenuItem{Header="عرض أمانات الرواتب"};
         trustAction.Click+=async (_,_)=>{if(list.SelectedItem is Store.SearchResult hit)await Open(hit,true);};
@@ -321,6 +335,7 @@ public partial class MainWindow
             if(e.OriginalSource is DependencyObject el && ItemsControl.ContainerFromElement(list,el) is DataGridRow row)
                 list.SelectedItem=row.Item;
             else if(e.CursorLeft>=0){e.Handled=true;return;}
+            deductionsAction.Visibility=list.SelectedItem is Store.SearchResult {Deductions:true}?Visibility.Visible:Visibility.Collapsed;
             trustAction.Visibility=list.SelectedItem is Store.SearchResult {OutstandingTrust:not null}?Visibility.Visible:Visibility.Collapsed;
             if(list.SelectedItem is not Store.SearchResult)e.Handled=true;
         };

@@ -100,7 +100,7 @@ public static class EmployeeDeductions
         bool InRange(int k) => k >= from && k <= to;
 
         var employees = source.Employees.Where(e => Key(e.Name) == person.Key).ToArray();
-        if (employees.GroupBy(e => e.Month).Any(g => g.Count() > 1 && InRange(MonthNames.SortKey(g.Key))))
+        if (employees.GroupBy(e => MonthNames.SortKey(e.Month)).Any(g => g.Count() > 1 && InRange(g.Key)))
             throw new InvalidDataException("يوجد أكثر من سجل راتب بالاسم نفسه في شهر واحد. لا يمكن التأكد من تطابق الاستقطاعات؛ راجع الأسماء قبل إصدار الكشف.");
         var latest = employees.Where(e => InRange(MonthNames.SortKey(e.Month))).OrderByDescending(e => MonthNames.SortKey(e.Month)).FirstOrDefault();
 

@@ -45,12 +45,20 @@ static class TrustUiChecks
             var filter=Find<ComboBox>(canvas).Single(c=>AutomationProperties.GetName(c)=="الشهر");
             filter.SelectedIndex=2;Check(list.Items.Count==1,"month filter");
             filter.SelectedIndex=0;
-            var state=Find<ComboBox>(canvas).Single(c=>AutomationProperties.GetName(c)=="حالة الصرف");
-            for(int i=1;i<state.Items.Count;i++){
-                state.SelectedIndex=i;
-                Check(list.Items.Count==rows.Where(e=>A.SalaryTrust.Includes(A.SalaryTrust.Filters[i].Filter,e)).Select(e=>e.Name).Distinct().Count(),"filter "+i);
+            var states=Find<System.Windows.Controls.Primitives.ToggleButton>(canvas)
+                .Where(b=>b.Parent is StackPanel panel && AutomationProperties.GetName(panel)=="حالة الصرف").ToArray();
+            Check(states.Select(b=>b.Content).SequenceEqual(new[]{"مصروف","غير مصروف","مصروف جزئياً"}),"three statuses");
+            void Toggle(int i){
+                states[i].RaiseEvent(new RoutedEventArgs(Button.ClickEvent,states[i]));main.UpdateLayout();
             }
-            state.SelectedIndex=0;
+            for(int i=0;i<states.Length;i++){
+                Toggle(i);
+                Check(list.Items.Count==new[]{3,4,2}[i] && states.Count(b=>b.IsChecked==true)==1,"filter "+i);
+            }
+            query.Text="أحمد";filter.SelectedIndex=2;Check(list.Items.Count==0,"partial outside month");
+            Toggle(0);Check(list.Items.Count==1,"paid month");
+            Toggle(0);Check(filter.SelectedIndex==2 && query.Text=="أحمد" && states.All(b=>b.IsChecked==false),"toggle keeps scope");
+            filter.SelectedIndex=0;query.Clear();Check(list.Items.Count==names.Length,"review restored");
             main.Width=960;await Task.Delay(200);capture((FrameworkElement)main.Content,"trust-small-"+theme);
             main.Width=1280;await Task.Delay(150);
             query.Text="أحمد";list.SelectedIndex=0;main.UpdateLayout();

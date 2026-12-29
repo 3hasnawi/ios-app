@@ -108,7 +108,7 @@ public static class SalaryReports
             ("اسم الصنف", Text("اسم الصنف")),
             ("اسم مصرف التوطين", Text("توطين المصرف")),
             ("IBAN", Personal(Text("IBAN"))),
-            ("الرقم الموحد", Personal(Text("الرقم الموحد"))),
+            ("الرقم الموحد", Personal(PersonProfiles.PayrollNumber(employee))),
             ("الرقم الوظيفي", Personal(Text("الرقم الوظيفي"))),
             ("رقم الضمان الصحي", Personal(Text("رقم الضمان الصحي"))),
         };

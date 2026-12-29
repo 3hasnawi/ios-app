@@ -36,8 +36,16 @@ public static class SalaryReview
     }
     public static string Identifier(string value)
     {
-        var digits = string.Concat(value.Select(c => CharUnicodeInfo.GetDecimalDigitValue(c)).Where(n => n >= 0).Select(n => (char)('0' + n))).TrimStart('0');
-        return digits;
+        var digits = new System.Text.StringBuilder(value.Length);
+        bool nonzero = false;
+        foreach (char c in value) {
+            if (char.IsWhiteSpace(c)) continue;
+            int digit = CharUnicodeInfo.GetDecimalDigitValue(c);
+            if (digit < 0) return "";
+            digits.Append((char)('0' + digit));
+            nonzero |= digit != 0;
+        }
+        return nonzero ? digits.ToString() : "";
     }
     private static Dictionary<string, decimal> Items(Employee e)
     {
@@ -94,8 +102,8 @@ public static class SalaryReview
         if (withIban.Length > 0 && withIban.Length * 2 >= current.Length)
             foreach (var row in details.Where(x => Iban(x.Data).Length == 0)) rows.Add(new("IBAN فارغ", row.Employee.Name, "رقم الحساب غير موجود في الراتب.", null, row.Employee.Net) { ComparedField=("", "غير مسجل") });
         if (withIban.Length == 0) notes.Add("لا توجد أرقام IBAN ضمن تفاصيل الرواتب؛ لم يُجرَ فحص الحسابات.");
-        foreach (var label in new[] { "الرقم الوظيفي", "الرقم الموحد" })
         {
+            const string label = "الرقم الموحد";
             var shared = details.Select(x => (x.Employee, Printed: x.Data.GetValueOrDefault(label) ?? "", Number: Identifier(x.Data.GetValueOrDefault(label) ?? ""))).Where(x => x.Number.Length > 0)
                 .GroupBy(x => x.Number).Where(g => g.Select(x => Key(x.Employee.Name)).Distinct(StringComparer.Ordinal).Count() > 1);
             foreach (var group in shared) foreach (var person in group) rows.Add(new("رقم مكرر", person.Employee.Name, label + " مستخدم لأكثر من اسم؛ راجع الهوية.", null, person.Employee.Net) { DuplicateKey=(label,group.Key), ComparedField=("", person.Printed), FieldNote=label+" مستخدم لأكثر من اسم" });
@@ -138,17 +146,14 @@ public static class SalaryReview
             else
             {
                 var oldGroups = old.GroupBy(e => Key(e.Name)).ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal);
-                var ambiguousKeys = oldGroups.Where(x => x.Value.Length != 1).Select(x => x.Key).Concat(currentGroups.Where(x => x.Value.Length != 1).Select(x => x.Key)).ToHashSet(StringComparer.Ordinal);
-                ambiguous = ambiguousKeys.Count;
-                foreach (var (personKey, list) in currentGroups.Where(p => !ambiguousKeys.Contains(p.Key)))
+                var byEmployee = new Dictionary<Employee, Dictionary<string, string>>(ReferenceEqualityComparer.Instance);
+                foreach (var pair in details) byEmployee[pair.Employee] = pair.Data;
+                void Compare(Employee before, Employee after)
                 {
-                    var after = list[0];
-                    if (!oldGroups.TryGetValue(personKey, out var oldList)) { rows.Add(new("جديد في الرواتب", after.Name, after.Workplace, null, after.Net)); continue; }
-                    var before = oldList[0];
                     if (before.Net is not null && after.Net is not null && before.Net != after.Net) rows.Add(new("تغيّر الصافي", after.Name, "راجع سبب تغير صافي الراتب.", before.Net, after.Net));
                     if (!string.IsNullOrWhiteSpace(before.Rank) && !string.IsNullOrWhiteSpace(after.Rank) && Rank(before.Rank) != Rank(after.Rank)) rows.Add(new("تغيّرت الرتبة", after.Name, before.Rank + " ← " + after.Rank, before.Net, after.Net) { ComparedField=(before.Rank, after.Rank) });
                     if (!string.IsNullOrWhiteSpace(before.Workplace) && !string.IsNullOrWhiteSpace(after.Workplace) && PayrollAnalysis.Normalize(before.Workplace) != PayrollAnalysis.Normalize(after.Workplace)) rows.Add(new("تغيّر محل العمل", after.Name, before.Workplace + " ← " + after.Workplace, before.Net, after.Net) { ComparedField=(before.Workplace, after.Workplace) });
-                    var previousDetails=Details(before);var currentDetails=Details(after);
+                    var previousDetails=Details(before);var currentDetails=byEmployee[after];
                     var oldIban=Iban(previousDetails);var newIban=Iban(currentDetails);
                     var oldBank=previousDetails.GetValueOrDefault("توطين المصرف","");var newBank=currentDetails.GetValueOrDefault("توطين المصرف","");
                     if(oldIban!=newIban||PayrollAnalysis.Normalize(oldBank)!=PayrollAnalysis.Normalize(newBank))
@@ -162,8 +167,27 @@ public static class SalaryReview
                         if(was!=now)rows.Add(new(fields[0],after.Name,$"السابق {was} — الجديد {now}",null,null) { ComparedField=(was, now) });
                     }
                 }
-                foreach (var (personKey, list) in oldGroups.Where(p => !ambiguousKeys.Contains(p.Key) && !currentGroups.ContainsKey(p.Key))) rows.Add(new("خارج من الرواتب", list[0].Name, list[0].Workplace, list[0].Net, null));
-                if (ambiguous > 0) notes.Add($"استُبعد {ambiguous} اسم مكرر من مقارنة الشهرين حتى لا تُربط هويات مختلفة خطأً.");
+                foreach (var (keyName, nowRows) in currentGroups)
+                {
+                    if (!oldGroups.TryGetValue(keyName, out var priorRows)) {
+                        foreach (var row in nowRows) rows.Add(new("جديد في الرواتب", row.Name, row.Workplace, null, row.Net));
+                        continue;
+                    }
+                    if (priorRows.Length == 1 && nowRows.Length == 1) { Compare(priorRows[0], nowRows[0]); continue; }
+                    // لا نربط الاسم المتكرر إلا برقم فريد في كلا الشهرين.
+                    var prior = priorRows.ToLookup(e => Identifier(Details(e).GetValueOrDefault("الرقم الموحد") ?? ""));
+                    int pairs = 0;
+                    foreach (var group in nowRows.GroupBy(e => Identifier(byEmployee[e].GetValueOrDefault("الرقم الموحد") ?? ""))) {
+                        if (group.Key.Length == 0 || group.Count() != 1 || prior[group.Key].Count() != 1) continue;
+                        Compare(prior[group.Key].Single(), group.Single());
+                        pairs++;
+                    }
+                    if (pairs != nowRows.Length || pairs != priorRows.Length) ambiguous++;
+                }
+                foreach (var (keyName, priorRows) in oldGroups)
+                    if (!currentGroups.ContainsKey(keyName))
+                        foreach (var row in priorRows) rows.Add(new("خارج من الرواتب", row.Name, row.Workplace, row.Net, null));
+                if (ambiguous > 0) notes.Add($"تعذّرت مقارنة بعض سجلات {ambiguous} اسم مكرر لغياب رقم موحّد فريد في الشهرين.");
             }
         }
         if (staff is not null && staff.Count != source.StaffCount) throw new InvalidDataException("عدد سجلات الملاك لا يطابق النسخة؛ لم تُجرَ المطابقة.");
@@ -172,29 +196,17 @@ public static class SalaryReview
         {
             var indexed = staff.Select((member, index) => (member, index)).ToArray();
             var staffNames = indexed.GroupBy(x => Key(x.member.Name)).ToDictionary(g => g.Key, g => g.Select(x => x.index).ToArray(), StringComparer.Ordinal);
-            var staffIds = indexed.Where(x => Identifier(x.member.Unified).Length > 0).GroupBy(x => Identifier(x.member.Unified)).ToDictionary(g => g.Key, g => g.Select(x => x.index).ToArray(), StringComparer.Ordinal);
-            var payrollIds = details.Select(x => (x.Employee, Id: Identifier(x.Data.GetValueOrDefault("الرقم الموحد") ?? ""))).Where(x => x.Id.Length > 0).GroupBy(x => x.Id).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
-            var uncertain = staffNames.Where(p => p.Key.Length == 0 || p.Value.Length > 1).Select(p => p.Value).Concat(staffIds.Values.Where(v => v.Length > 1)).SelectMany(v => v).ToHashSet();
-            var candidates = new List<(Employee Employee, int StaffIndex)>(); int skipped = 0;
-            foreach (var (employee, info) in details)
-            {
-                var personKey = Key(employee.Name); var unified = Identifier(info.GetValueOrDefault("الرقم الموحد") ?? "");
-                var byName = staffNames.GetValueOrDefault(personKey) ?? []; var byId = unified.Length == 0 ? [] : staffIds.GetValueOrDefault(unified) ?? [];
-                if (currentGroups[personKey].Length > 1 || (unified.Length > 0 && payrollIds.GetValueOrDefault(unified) > 1) || byId.Length > 1 || (byId.Length == 0 && byName.Length > 1))
-                { foreach (var index in byName.Concat(byId)) uncertain.Add(index); skipped++; continue; }
-                var match = byId.Length == 1 ? byId[0] : byName.Length == 1 ? byName[0] : -1;
-                if (match < 0) { rows.Add(new("راتب بلا ملاك", employee.Name, employee.Workplace, null, employee.Net)); continue; }
-                var staffId = Identifier(staff[match].Unified);
-                if (byId.Length == 0 && unified.Length > 0 && staffId.Length > 0 && unified != staffId)
-                { uncertain.Add(match); rows.Add(new("اختلاف الرقم الموحد", employee.Name, "الرقم الموحد في الرواتب لا يطابق سجل الملاك؛ راجع الهوية.", null, employee.Net)); continue; }
-                if (uncertain.Contains(match)) { skipped++; continue; }
-                candidates.Add((employee, match));
-            }
             var matched = new HashSet<int>();
-            foreach (var group in candidates.GroupBy(c => c.StaffIndex))
+            int skipped = 0;
+            foreach (var employee in current)
             {
-                if (group.Count() > 1) { uncertain.Add(group.Key); skipped += group.Count(); continue; }
-                var employee = group.Single().Employee; var member = staff[group.Key]; matched.Add(group.Key);
+                if (!staffNames.TryGetValue(Key(employee.Name), out var indices)) {
+                    rows.Add(new("راتب بلا ملاك", employee.Name, employee.Workplace, null, employee.Net));
+                    continue;
+                }
+                matched.UnionWith(indices);
+                if (indices.Length != 1) { skipped++; continue; }
+                var member = staff[indices[0]];
                 if (!string.IsNullOrWhiteSpace(employee.Rank) && !string.IsNullOrWhiteSpace(member.Rank) && Rank(employee.Rank) != Rank(member.Rank))
                     rows.Add(new("رتبة مختلفة عن الملاك", employee.Name, "الرواتب: " + employee.Rank + " · الملاك: " + member.Rank, null, employee.Net) { ComparedField=(member.Rank, employee.Rank) });
             }
@@ -202,9 +214,9 @@ public static class SalaryReview
             foreach (var (member, index) in indexed)
             {
                 var status = PayrollAnalysis.Normalize(member.Status);
-                if (!matched.Contains(index) && !uncertain.Contains(index) && !inactive.Any(status.Contains)) rows.Add(new("ملاك بلا راتب", member.Name, string.Join(" · ", new[] { member.Rank, member.Status, member.Workplace }.Where(x => !string.IsNullOrWhiteSpace(x))), null, null));
+                if (!matched.Contains(index) && !inactive.Any(status.Contains)) rows.Add(new("ملاك بلا راتب", member.Name, string.Join(" · ", new[] { member.Rank, member.Status, member.Workplace }.Where(x => !string.IsNullOrWhiteSpace(x))), null, null));
             }
-            if (skipped > 0 || uncertain.Count > 0) notes.Add($"توجد {skipped:N0} مطابقة راتب و{uncertain.Count:N0} سجل ملاك غير محسوم بسبب تكرار الاسم أو الرقم؛ راجع الهوية يدوياً.");
+            if (skipped > 0) notes.Add($"لم تُقارن رتبة {skipped:N0} سجل راتب لتكرّر الاسم في الملاك.");
         }
         notes.Add("هذه فحوص أولية؛ بعض تفاصيل التدقيق لم تكتمل بعد.");
         return new(month, previous, current.Length, ambiguous, rows.OrderBy(r => r.Kind, StringComparer.Ordinal).ThenBy(r => r.Name, StringComparer.Ordinal).ToArray(), notes) { ComparisonNote = comparisonNote };

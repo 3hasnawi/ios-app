@@ -22,7 +22,7 @@ public partial class MainWindow
         "عدد الاطفال"=>"تغيّر عدد الأطفال", "الحالة الزوجية"=>"تغيّر الزوجية", "اسم الشهادة"=>"تغيّر الشهادة",
         "IBAN فارغ" or "IBAN مكرر" or "IBAN يحتاج مراجعة"=>"IBAN",
         "استقطاع بلا راتب"=>"استقطاعات بلا راتب", "مجموع الاستقطاعات"=>"مطابقة المجاميع",
-        "حساب الصافي"=>"خطأ في الحساب", "رقم مكرر"=>"الرقم الوظيفي / الموحد",
+        "حساب الصافي"=>"خطأ في الحساب", "رقم مكرر"=>"تكرار الرقم الموحّد",
         "راتب بلا ملاك"=>"لهم راتب وليسوا في الملاك", "ملاك بلا راتب"=>"في الملاك بلا راتب",
         "رتبة مختلفة عن الملاك"=>"الرتبة مختلفة عن الملاك", _=>kind
     };
@@ -85,7 +85,8 @@ public partial class MainWindow
         if(audit!=null){
             foreach(var group in audit.Rows.GroupBy(r=>ReviewTitle(r.Kind)).OrderByDescending(g=>g.Count()).ThenBy(g=>g.Key,StringComparer.Ordinal)){
                 var kind=group.Key;
-                items.Add(new(ReviewSection.Payroll,"salary|"+kind,kind,PayrollPriority(group.First().Kind),()=>{auditFilter=kind;Activate(AuditName);},Count:group.Count()));
+                var count=group.First().Kind=="رقم مكرر" ? group.Select(r=>r.DuplicateKey).Distinct().Count() : group.Count();
+                items.Add(new(ReviewSection.Payroll,"salary|"+kind,kind,PayrollPriority(group.First().Kind),()=>{auditFilter=kind;Activate(AuditName);},Count:count));
             }
         }
 

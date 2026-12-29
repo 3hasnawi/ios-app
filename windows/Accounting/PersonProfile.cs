@@ -9,6 +9,7 @@ public sealed record ProfileMonth(string Month, IReadOnlyList<Employee> Employee
     public Employee? Employee => Employees.Count == 1 ? Employees[0] : null;
     public bool Ambiguous => Employees.Count > 1;
 }
+public sealed record PayrollIdentity(string? Number, string? NumberMonth, IReadOnlyList<ProfileLine> Changes);
 public sealed record PersonProfile(string Key, string Name, IReadOnlyList<ProfileMonth> Months, StaffMember? Staff);
 public sealed record Payslip(IReadOnlyList<ProfileLine> Allowances, ProfileLine? Gross, IReadOnlyList<ProfileLine> Deductions, ProfileLine? TotalDeductions,
     IReadOnlyList<ProfileLine> EntityDeductions, IReadOnlyList<ProfileLine> Info, decimal? Net);
@@ -34,16 +35,40 @@ public static class PersonProfiles
         catch (JsonException ex) { throw new InvalidDataException("تعذّر قراءة تفاصيل راتب المنتسب.", ex); }
     }
 
+    public static string PayrollNumber(Employee employee) =>
+        MonthNames.SortKey(employee.Month) < 202612 ? "" :
+        SalaryReview.Identifier(Details(employee).GetValueOrDefault("الرقم الموحد") ?? "");
+
+    // اختلاف كتابة الشهر لا يجعل صفّي الراتب سجلين صالحين للربط.
+    public static ProfileMonth[] GroupMonths(IEnumerable<Employee> payroll, IEnumerable<Deduction> deductions)
+    {
+        static string Period(string name) => MonthNames.SortKey(name) is > 0 and var key
+            ? key.ToString(CultureInfo.InvariantCulture) : name;
+        var pay = payroll.ToLookup(e => Period(e.Month));
+        var cuts = deductions.ToLookup(e => Period(e.Month));
+        return pay.Select(g => g.Key).Union(cuts.Select(g => g.Key)).Select(key => {
+            var rows = pay[key].ToArray();
+            return new ProfileMonth(rows.FirstOrDefault()?.Month ?? cuts[key].First().Month, rows, cuts[key].ToArray());
+        }).OrderByDescending(m => MonthNames.SortKey(m.Month)).ToArray();
+    }
+
+    public static PayrollIdentity Identity(IEnumerable<ProfileMonth> months)
+    {
+        var trusted = months.Where(m => m.Employee != null)
+            .Select(m => new ProfileLine(m.Month, PayrollNumber(m.Employee!)))
+            .Where(p => p.Value.Length > 0).OrderByDescending(p => MonthNames.SortKey(p.Title)).ToArray();
+        if (trusted.Select(p => p.Value).Distinct().Skip(1).Any()) return new(null, null, trusted);
+        return new(trusted.FirstOrDefault()?.Value, trusted.FirstOrDefault()?.Title, []);
+    }
+
     public static PersonProfile Build(BackupSnapshot source, string name, IReadOnlyList<StaffMember>? staff)
     {
         var key = Key(name);
         if (key.Length == 0) throw new InvalidDataException("اسم المنتسب فارغ.");
-        var months = source.Months.Select(m => m.Name)
-            .Select(month => new ProfileMonth(month, source.Employees.Where(e => e.Month == month && Key(e.Name) == key).ToArray(),
-                source.Deductions.Where(d => d.Month == month && Key(d.Name) == key).ToArray()))
-            .Where(m => m.Employees.Count > 0 || m.Deductions.Count > 0)
-            .OrderByDescending(m => MonthNames.SortKey(m.Month)).ToArray();
-        var member = staff?.FirstOrDefault(s => Key(s.Name) == key);
+        var months = GroupMonths(source.Employees.Where(e => Key(e.Name) == key),
+            source.Deductions.Where(d => Key(d.Name) == key));
+        var members = staff?.Where(s => Key(s.Name) == key).Take(2).ToArray();
+        var member = members is { Length: 1 } && !months.Any(m => m.Ambiguous) ? members[0] : null;
         var display = months.SelectMany(m => m.Employees).Select(e => e.Name).FirstOrDefault() ?? member?.Name ?? months.SelectMany(m => m.Deductions).Select(d => d.Name).FirstOrDefault() ?? name;
         return new PersonProfile(key, display, months, member);
     }
@@ -57,6 +82,7 @@ public static class PersonProfiles
 
     public static Payslip Payslip(ProfileMonth month)
     {
+        if (month.Ambiguous) throw new InvalidDataException("تكرّر الاسم في هذا الشهر. لا يمكن إسناد الاستقطاعات إلى راتب محدد.");
         var employee = month.Employee;
         var details = employee is null ? new Dictionary<string, string>(StringComparer.Ordinal) : Details(employee);
         string? Get(string key) => details.FirstOrDefault(p => PayrollAnalysis.Normalize(p.Key) == PayrollAnalysis.Normalize(key)).Value;
@@ -75,7 +101,7 @@ public static class PersonProfiles
             if (inactive && end >= 0) note = note["⟦حالة الاستقطاع:".Length..end] + note[(end + 1)..];
             return new ProfileLine(d.Title, d.Amount is { } a ? ReportSheet.Money(a) : "غير محتسب", d.Amount, note.Trim());
         }).ToArray();
-        var info = InfoKeys.Select(k => (k, v: Get(k))).Where(p => !string.IsNullOrWhiteSpace(p.v)).Select(p => new ProfileLine(p.k == "NO_markaz" ? "المركز" : p.k, p.v!)).ToArray();
+        var info = InfoKeys.Select(k => (k, v: k == "الرقم الموحد" && employee != null ? PayrollNumber(employee) : Get(k))).Where(p => !string.IsNullOrWhiteSpace(p.v)).Select(p => new ProfileLine(p.k == "NO_markaz" ? "المركز" : p.k, p.v!)).ToArray();
         return new Payslip(allowances, gross, deductions, total, entities, info, employee?.Net);
     }
 
@@ -89,7 +115,7 @@ public static class PersonProfiles
     public static IReadOnlyList<ProfileChange> Changes(PersonProfile profile, string month)
     {
         var current = profile.Months.FirstOrDefault(m => m.Month == month); var previous = Previous(profile, month);
-        if (current is null || previous is null) return [];
+        if (current is null || previous is null || current.Ambiguous || previous.Ambiguous) return [];
         var result = new List<ProfileChange>();
         string Money(decimal? v) => v is { } a ? ReportSheet.Money(a) : "—";
         string Diff(decimal? a, decimal? b) => a is { } x && b is { } y ? (y - x > 0 ? "+" : "") + ReportSheet.Money(y - x) : "";
@@ -121,25 +147,25 @@ public static class PersonProfiles
     }
 
     public static IReadOnlyList<DeductionHistoryRow> History(PersonProfile profile) =>
-        profile.Months.SelectMany(m => m.Deductions.Select(d => new DeductionHistoryRow(m.Month, d.Title, PayrollAnalysis.IsInactive(d) ? null : d.Amount, d.Note.StartsWith("⟦", StringComparison.Ordinal) && d.Note.IndexOf('⟧') is var end and > 0 ? d.Note["⟦حالة الاستقطاع:".Length..end] + d.Note[(end + 1)..] : d.Note))).ToArray();
+        profile.Months.Where(m => !m.Ambiguous).SelectMany(m => m.Deductions.Select(d => new DeductionHistoryRow(m.Month, d.Title, PayrollAnalysis.IsInactive(d) ? null : d.Amount, d.Note.StartsWith("⟦", StringComparison.Ordinal) && d.Note.IndexOf('⟧') is var end and > 0 ? d.Note["⟦حالة الاستقطاع:".Length..end] + d.Note[(end + 1)..] : d.Note))).ToArray();
 
     /// فهرس البحث الشامل: آخر شهر لكل منتسب من الرواتب، ثم من لا رواتب لهم من الملاك.
     public static IReadOnlyList<SearchPerson> SearchIndex(BackupSnapshot source, IReadOnlyList<StaffMember>? staff)
     {
         var people = new Dictionary<string, SearchPerson>(StringComparer.Ordinal);
-        var staffByKey = new Dictionary<string, StaffMember>(StringComparer.Ordinal);
-        foreach (var member in staff ?? Array.Empty<StaffMember>()) staffByKey.TryAdd(Key(member.Name), member);
-        foreach (var month in source.Months.Select(m => m.Name).OrderByDescending(MonthNames.SortKey))
-            foreach (var employee in source.Employees.Where(e => e.Month == month))
-            {
-                var key = Key(employee.Name); if (key.Length == 0 || people.ContainsKey(key)) continue;
-                staffByKey.TryGetValue(key, out var member);
-                var details = Details(employee);
-                people[key] = new SearchPerson(key, employee.Name, employee.Rank, employee.Workplace, month,
-                    member?.Unified is { Length: > 0 } u ? u : details.GetValueOrDefault("الرقم الموحد", ""), member?.Stat ?? "", member?.Mother ?? "");
-            }
+        var staffByKey = (staff ?? []).GroupBy(m => Key(m.Name)).Where(g => g.Count() == 1)
+            .ToDictionary(g => g.Key, g => g.Single(), StringComparer.Ordinal);
+        foreach (var group in source.Employees.GroupBy(e => Key(e.Name)).Where(g => g.Key.Length > 0))
+        {
+            var months = GroupMonths(group, []);
+            var latest = months[0];
+            var employee = latest.Employee;
+            staffByKey.TryGetValue(group.Key, out var member);
+            people[group.Key] = new SearchPerson(group.Key, latest.Employees[0].Name, employee?.Rank ?? "",
+                employee?.Workplace ?? "", latest.Month, Identity(months).Number ?? "", member?.Stat ?? "", member?.Mother ?? "");
+        }
         foreach (var (key, member) in staffByKey)
-            if (!people.ContainsKey(key)) people[key] = new SearchPerson(key, member.Name, member.Rank, member.Workplace, "", member.Unified, member.Stat, member.Mother);
+            if (!people.ContainsKey(key)) people[key] = new SearchPerson(key, member.Name, member.Rank, member.Workplace, "", "", member.Stat, member.Mother);
         return people.Values.ToArray();
     }
 }

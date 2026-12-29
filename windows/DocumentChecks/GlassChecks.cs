@@ -14,7 +14,7 @@ internal static class GlassChecks
 {
     sealed class TestApp : App { protected override void OnStartup(StartupEventArgs e) {} }
 
-    public static void Run(string fixture,string output,bool refunds=false,bool rows=false,bool focus=false,bool bankSettings=false,bool auditGroups=false,bool agencyGroups=false,bool employeeAmounts=false,bool trust=false,bool sizes=false)
+    public static void Run(string fixture,string output,bool refunds=false,bool rows=false,bool focus=false,bool bankSettings=false,bool auditGroups=false,bool agencyGroups=false,bool employeeAmounts=false,bool trust=false,bool sizes=false,bool identity=false)
     {
         var app=new TestApp { ShutdownMode=ShutdownMode.OnExplicitShutdown };
 #pragma warning disable WPF0001
@@ -47,13 +47,21 @@ internal static class GlassChecks
             cuts.Add(new(month,"منتسب تجريبي","مديرية تنفيذ النور",25000,"٣ / ٢٠٢٦","رقيب"));
             store.ApplyExcel(new(month,[],cuts,[]),store.Active);
         }
+        const string repeated="منتسب اختبار مكرر",dec="كانون الأول 2026",jan="كانون الثاني 2027";
+        if(identity){
+            A.Employee Pay(string period,string number,int amount)=>new(period,repeated,"موظف","قسم تجريبي",amount,null,
+                System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string,string>{{"الرقم الموحد",number}}),null);
+            store.ApplyExcel(new(dec,[Pay(dec,"٠٠١٢٣",2000)],[new(dec,repeated,bankName,50,"","موظف")],[]),store.Active);
+            store.ApplyExcel(new(jan,[Pay(jan,"345",2500),Pay(jan,"678",3000)],[new(jan,repeated,bankName,75,"","موظف")],[]),store.Active);
+        }
         if(auditGroups){
             var month=store.Snapshot().Months.Single(x=>x.EmployeeCount>0).Name;
             A.Employee Employee(string name,string label,string number)=>new(month,name,"موظف","قسم",1000,null,
                 System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string,string>{{label,number}}),null);
             store.ApplyExcel(new(month,[
-                Employee("علي مثال","الرقم الوظيفي","00123"),Employee("زيد مثال","الرقم الوظيفي","١٢٣"),
-                Employee("اسم ثالث","الرقم الموحد","123"),Employee("اسم رابع","الرقم الموحد","123")],[],[]),store.Active);
+                Employee("علي مثال","الرقم الموحد","00123"),Employee("زيد مثال","الرقم الموحد","٠٠١٢٣"),
+                Employee("اسم ثالث","الرقم الموحد","123"),Employee("اسم رابع","الرقم الموحد","123"),
+                Employee("وظيفي أول","الرقم الوظيفي","123"),Employee("وظيفي ثان","الرقم الوظيفي","123")],[],[]),store.Active);
         }
         var main=new MainWindow(store){WindowStartupLocation=WindowStartupLocation.Manual,WindowState=WindowState.Normal,
             ShowInTaskbar=false,ShowActivated=false,Left=-10000,Top=-10000,Width=1280,Height=800};
@@ -99,6 +107,53 @@ internal static class GlassChecks
         {
             main.Show();
             if(!await ((TaskCompletionSource<bool>)Get("workspaceReady")!).Task.WaitAsync(TimeSpan.FromSeconds(25)))throw new InvalidOperationException();
+            if(identity){
+                var revision=store.Active;
+                var hit=store.SearchPeople(repeated).Single();
+                foreach(var theme in new[]{"light","dark"}){
+                    new Appearance(Theme:theme).Apply();
+                    bool seen=false;
+                    void Inspect(FrameworkElement page){
+                        var tabs=Children<TabControl>(page).First();
+                        void Select(string title){
+                            tabs.SelectedItem=tabs.Items.Cast<TabItem>().Single(x=>Equals(x.Header,title));
+                            page.UpdateLayout();
+                        }
+                        bool Has(string value)=>Children<TextBlock>(page).Any(t=>t.IsVisible && t.Text.Contains(value));
+                        if(!Has("تكرّر الاسم") || !Has(DisplayNumerals.Format("00123")))throw new Exception("Missing conflict or ID");
+                        Capture(Window.GetWindow(page),"identity-"+theme);
+                        Select("الراتب");
+                        var month=Children<ComboBox>(page).First(b=>b.IsVisible && b.Items.Contains(jan));
+                        var image=Children<Button>(page).Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)=="قسيمة راتب");
+                        month.SelectedItem=jan;page.UpdateLayout();
+                        if(image.IsEnabled || !Has("لا يمكن إسناد") || !Has(DisplayNumerals.Format("678")))throw new Exception("Duplicate salary UI");
+                        Capture(Window.GetWindow(page),"conflict-"+theme);
+                        month.SelectedItem=dec;page.UpdateLayout();
+                        if(!image.IsEnabled)throw new Exception("Safe salary unavailable");
+                        Select("الاستقطاعات");
+                        var grid=Children<DataGrid>(page).Single(g=>g.IsVisible);
+                        if(grid.Items.Count!=1 || !Has("لم تُنسب"))throw new Exception("Ambiguous history");
+                        seen=true;
+                    }
+                    await (Task)type.GetMethod("OpenPerson",flags)!.Invoke(main,[hit,(Action<FrameworkElement>)Inspect,
+                        (Func<bool>)(()=>true),false,Store.PersonSource.All])!;
+                    if(!seen || store.Active!=revision)throw new Exception("Unexpected profile revision");
+                    var row=store.Find(new(Person:repeated,Agency:bankName)).First();
+                    var open=main.Dispatcher.InvokeAsync(()=>main.OpenEmployee(row));
+                    await Task.Delay(420);
+                    var picker=main.OwnedWindows.OfType<ActionWindow>().Single(x=>x.IsVisible);
+                    try{
+                        if(!Children<TextBlock>(picker).Any(t=>t.Text.Contains("تكرّر الاسم في رواتب")) ||
+                            Children<TextBlock>(picker).Any(t=>t.Text==DisplayNumerals.Format("125")))throw new Exception("Mixed amount");
+                        var until=Children<ComboBox>(picker).Single(x=>System.Windows.Automation.AutomationProperties.GetName(x)=="إلى شهر");
+                        until.SelectedIndex=0;picker.UpdateLayout();
+                        if(!Children<TextBlock>(picker).Any(t=>t.Text==DisplayNumerals.Format("50")))throw new Exception("Valid amount missing");
+                    }finally{picker.Close();}
+                    await open;
+                    Console.WriteLine("PASS "+theme+" trusted number, separate salaries, blocked payslip, conflict range and clean history");
+                }
+                main.Close();return;
+            }
             if(sizes){
                 var revision=store.Active;
                 ComboBox Picker() => Children<ComboBox>(main.CanvasArea).Single(c=>
@@ -226,7 +281,7 @@ internal static class GlassChecks
                     new Appearance(Theme:theme).Apply();
                     Call("Activate","الرئيسية");
                     await (Task)Get("homeLoad")!;
-                    type.GetField("auditFilter",flags)!.SetValue(main,"الرقم الوظيفي / الموحد");
+                    type.GetField("auditFilter",flags)!.SetValue(main,"تكرار الرقم الموحّد");
                     Call("Activate","تدقيق الرواتب");
                     await (Task)Get("workPageLoad")!;
                     await Task.Delay(250);

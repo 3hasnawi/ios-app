@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using AnbarPayroll;
 using ClosedXML.Excel;
 
+if(args is ["--identity-trust",var idFixtures]){IdentityTrustChecks.Run(idFixtures,Check);return;}
 if(args is ["--local-sections",var localFixtures]){SectionStorageChecks.Run(localFixtures,Check);return;}
 if(args is ["--portable-stress"]){AccountingTests.PortableStress();return;}
 if(args is ["--bank-save",var syntheticArchive]){
@@ -88,6 +89,7 @@ FoodContractChecks.Run();
 if(args is ["--food-contract"])return;
 var path=args.Single();PreferenceExchange.CheckLegacy(Path.Combine(path,"legacy-preferences.zip"));LeavePaymentChecks.Run(path,Check);MobileTaxChecks.Run(path);ArchiveBookChecks.Run(path,Check);GroupAgencyReportChecks.Run(path);var store=new Store(Path.Combine(path,"store"));
 void Check(bool condition,string name){if(!condition)throw new Exception(name);Console.WriteLine("PASS "+name);}
+IdentityTrustChecks.Run(path,Check);
 SectionStorageChecks.Run(path,Check);
 BackupSafetyChecks.Run(path,Check);
 TransferSafetyChecks.Run(path,Check);
@@ -205,14 +207,14 @@ using(var wb=new XLWorkbook(auditPath)){
     Check(!bankChangeSheet.Landscape && bankChangeSheet.Sheets[0].Columns.Length==4 &&
           bankChangeSheet.Html().Contains("<bdi dir='ltr'") && !bankChangeSheet.Html().Contains(">الحالة<"),
           "portrait bank audit with stacked identifiers");
-    SalaryDesktop.Core.SalaryReviewRow SharedRow(string name,string label,string printed) =>
-        new("رقم مكرر",name,"",null,null){DuplicateKey=(label,"123"),ComparedField=("",printed)};
+    SalaryDesktop.Core.SalaryReviewRow SharedRow(string name,string printed) =>
+        new("رقم مكرر",name,"",null,null){DuplicateKey=("الرقم الموحد",SalaryDesktop.Core.SalaryReview.Identifier(printed)),ComparedField=("",printed)};
     SalaryDesktop.Core.SalaryReviewRow[] duplicateFixture=[
-        SharedRow("زيد مثال","الموحد","00123"),SharedRow("علي مثال","الموحد","١٢٣"),
-        SharedRow("اسم ثالث","الوظيفي","123"),SharedRow("اسم رابع","الوظيفي","123")];
+        SharedRow("زيد مثال","00123"),SharedRow("علي مثال","٠٠١٢٣"),
+        SharedRow("اسم ثالث","١٢٣"),SharedRow("اسم رابع","123")];
     var foundNumbers=AuditStatements.SharedNumbers(duplicateFixture,"علي");
     Check(AuditStatements.SharedNumbers(duplicateFixture,"١٢٣").Length==2 &&
-        foundNumbers.Length==1 && foundNumbers[0].Names.Length==2,"shared number search keeps peers and separates types");
+        foundNumbers.Length==1 && foundNumbers[0].Names.Length==2,"shared number search keeps peers and separates leading zeros");
     var sharedSheet=AuditStatements.SharedNumberReport("رأس","الأرقام",foundNumbers);
     Check(!sharedSheet.Landscape && sharedSheet.Html().Contains("<br>") && sharedSheet.Html().Contains("00123"),"shared names and original zeros");
     var auditFile=Path.Combine(path,"bank-audit.xlsx");

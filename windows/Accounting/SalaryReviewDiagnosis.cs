@@ -26,7 +26,7 @@ public static class SalaryReviewDiagnosis
     public static string GroupOf(string kind) => Severe.Contains(kind) ? "مشكلات مهمة" : Changes.Contains(kind) ? "تغيّرات الشهر" : Staff.Contains(kind) ? "الملاك" : "تحتاج مراجعة";
     public static string Label(string kind) => kind switch
     {
-        "IBAN يحتاج مراجعة" => "IBAN غير صالح", "رقم مكرر" => "الرقم الموحد أو الوظيفي مكرر", "حساب الصافي" => "حساب الصافي لا يطابق",
+        "IBAN يحتاج مراجعة" => "IBAN غير صالح", "رقم مكرر" => "الرقم الموحد مكرر", "حساب الصافي" => "حساب الصافي لا يطابق",
         "مجموع الاستقطاعات" => "مجموع الاستقطاعات لا يطابق", _ => kind,
     };
 
@@ -35,7 +35,7 @@ public static class SalaryReviewDiagnosis
     private static string Key(string text) => PayrollAnalysis.Normalize(text).Replace(" ", "", StringComparison.Ordinal);
     private static string Money(decimal? value) => value?.ToString("#,0.##", Numbers) ?? "—";
     private static string Iban(Person p) => TransferPreparation.NormalizeAccount(p.D.GetValueOrDefault("IBAN") ?? "");
-    private static string Id(string? value) => string.Concat((value ?? "").Select(c => CharUnicodeInfo.GetDecimalDigitValue(c)).Where(n => n >= 0).Select(n => (char)('0' + n))).TrimStart('0');
+    private static string Id(string? value) => SalaryReview.Identifier(value ?? "");
     private static string Text(Person p, string key) => (p.D.GetValueOrDefault(key) ?? "").Trim();
     private static string Show(string value) => value.Length == 0 ? "—" : value;
     private static string Tail(string value, int count) => value.Length == 0 ? "—" : "…" + (value.Length <= count ? value : value[^count..]);
@@ -117,7 +117,7 @@ public static class SalaryReviewDiagnosis
                         var table = fields.Select(f => new ReviewTableRow(f.Label, f.Values.Select(v => new ReviewCell(Show(v), Bad: !identical && !twoPeople && f.Values.Distinct(StringComparer.Ordinal).Count() > 1)).ToArray())).ToArray();
                         var diagnosis = identical
                             ? $"{group.Length} صفوف متطابقة تماماً في ملف {month}؛ الأرجح تكرار صف، وسيُحسب الراتب أكثر من مرة."
-                            : twoPeople ? "الرقم الموحد مختلف؛ الأرجح أنهم أشخاص مختلفون بالاسم نفسه. التدقيق لا يقارنهم بالشهر السابق حتى لا تختلط بياناتهم."
+                            : twoPeople ? "الرقم الموحد مختلف؛ الأرجح أنهم أشخاص مختلفون بالاسم نفسه. تُقارن السجلات عند تطابق رقم موحّد فريد لهذا الاسم في كلا الشهرين."
                             : "الصفوف بالاسم نفسه وبياناتها مختلفة جزئياً (الخانات الملوّنة)؛ تحقق هل هو شخص واحد مكرر أم شخصان.";
                         var action = identical ? "احذف الصف المكرر من ملف الرواتب ثم أعد استيراد الشهر." : twoPeople ? "لا خطأ إن كانوا أشخاصاً مختلفين؛ للتمييز أضف اسم الأب أو اللقب في الملف." : "راجع الصفوف في ملف الرواتب وصحّح المكرر.";
                         issues.Add(new(kind, row.Name, $"الاسم موجود {group.Length} مرات", diagnosis, action,
@@ -207,27 +207,27 @@ public static class SalaryReviewDiagnosis
                     break;
 
                 case "رقم مكرر":
-                    foreach (var label in new[] { "الرقم الوظيفي", "الرقم الموحد" })
-                        foreach (var group in current.Select(p => (P: p, N: Id(Text(p, label)))).Where(x => x.N.Length > 0).GroupBy(x => x.N)
-                                     .Where(g => g.Select(x => Key(x.P.E.Name)).Distinct(StringComparer.Ordinal).Count() > 1))
-                        {
-                            var people = group.Select(x => x.P).ToArray();
-                            var ibans = people.Select(Iban).ToArray();
-                            var sameIban = ibans.All(x => x.Length > 0) && ibans.Distinct().Count() == 1;
-                            var changed = people.Where(p => Prev(p.E.Name) is { } q && Id(Text(q, label)) is { Length: > 0 } old && old != group.Key).Select(p => p.E.Name).ToArray();
-                            var diagnosis = (sameIban ? "IBAN نفسه أيضاً؛ الأرجح شخص واحد كُتب اسمه بطريقتين أو صف مكرر." : "IBAN مختلف؛ الأرجح أشخاص مختلفون وأحد الرقمين خطأ إدخال.")
-                                + (changed.Length > 0 ? $" {label} لـ«{string.Join("» و«", changed)}» تغيّر هذا الشهر وصار مطابقاً." : "");
-                            issues.Add(new(kind, $"{label} {group.Key}", string.Join(" · ", people.Select(p => p.E.Name)), diagnosis,
-                                changed.Length > 0 ? $"راجع {label} لـ«{string.Join("» و«", changed)}» في ملف الرواتب وصحّحه." : $"راجع {label} في ملف الرواتب وسجل الملاك وصحّح الخاطئ.",
-                                [sameIban ? new("نفس الحساب", "warn") : new("حسابات مختلفة", "bad"), .. changed.Length > 0 ? new[] { new ReviewTag("تغيّر هذا الشهر", "bad") } : Array.Empty<ReviewTag>()],
-                                people.Select(p => p.E.Name).ToArray(),
-                                [new(label, people.Select(_ => new ReviewCell(group.Key, Bad: true)).ToArray()),
-                                 new("IBAN", people.Select(p => new ReviewCell(GroupedIban(Iban(p)), Bad: sameIban)).ToArray()),
-                                 new("الرتبة", people.Select(p => new ReviewCell(Show(p.E.Rank))).ToArray()),
-                                 new("محل العمل", people.Select(p => new ReviewCell(Show(p.E.Workplace))).ToArray()),
-                                 new("الصافي", people.Select(p => new ReviewCell(Money(p.E.Net))).ToArray())],
-                                people.Select(p => p.E.Name).ToArray()));
-                        }
+                    const string label = "الرقم الموحد";
+                    foreach (var group in current.Select(p => (P: p, N: Id(Text(p, label)))).Where(x => x.N.Length > 0).GroupBy(x => x.N)
+                                 .Where(g => g.Select(x => Key(x.P.E.Name)).Distinct(StringComparer.Ordinal).Count() > 1))
+                    {
+                        var people = group.Select(x => x.P).ToArray();
+                        var ibans = people.Select(Iban).ToArray();
+                        var sameIban = ibans.All(x => x.Length > 0) && ibans.Distinct().Count() == 1;
+                        var changed = people.Where(p => Prev(p.E.Name) is { } q && Id(Text(q, label)) is { Length: > 0 } old && old != group.Key).Select(p => p.E.Name).ToArray();
+                        var diagnosis = (sameIban ? "IBAN نفسه أيضاً؛ الأرجح شخص واحد كُتب اسمه بطريقتين أو صف مكرر." : "IBAN مختلف؛ الأرجح أشخاص مختلفون وأحد الرقمين خطأ إدخال.")
+                            + (changed.Length > 0 ? $" {label} لـ«{string.Join("» و«", changed)}» تغيّر هذا الشهر وصار مطابقاً." : "");
+                        issues.Add(new(kind, $"{label} {group.Key}", string.Join(" · ", people.Select(p => p.E.Name)), diagnosis,
+                            changed.Length > 0 ? $"راجع {label} لـ«{string.Join("» و«", changed)}» في ملف الرواتب وصحّحه." : $"راجع {label} في ملف الرواتب وسجل الملاك وصحّح الخاطئ.",
+                            [sameIban ? new("نفس الحساب", "warn") : new("حسابات مختلفة", "bad"), .. changed.Length > 0 ? new[] { new ReviewTag("تغيّر هذا الشهر", "bad") } : Array.Empty<ReviewTag>()],
+                            people.Select(p => p.E.Name).ToArray(),
+                            [new(label, people.Select(_ => new ReviewCell(group.Key, Bad: true)).ToArray()),
+                             new("IBAN", people.Select(p => new ReviewCell(GroupedIban(Iban(p)), Bad: sameIban)).ToArray()),
+                             new("الرتبة", people.Select(p => new ReviewCell(Show(p.E.Rank))).ToArray()),
+                             new("محل العمل", people.Select(p => new ReviewCell(Show(p.E.Workplace))).ToArray()),
+                             new("الصافي", people.Select(p => new ReviewCell(Money(p.E.Net))).ToArray())],
+                            people.Select(p => p.E.Name).ToArray()));
+                    }
                     break;
 
                 case "حساب الصافي":

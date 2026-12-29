@@ -120,9 +120,8 @@ public sealed partial class Store
             }
         }
         var records=Find(db,new(Person:name)).Where(d=>A.PersonProfiles.Key(d.Name)==key).OrderByDescending(d=>d.Period).ToList();
-        var byMonth=records.ToLookup(d=>d.Month,d=>new A.Deduction(d.Month,d.Name,d.Agency,d.Amount,d.Status.Length==0?d.Reference:"⟦حالة الاستقطاع:"+d.Status+"⟧"+d.Reference,d.Rank));
-        var months=payroll.GroupBy(e=>e.Month).OrderByDescending(g=>Arabic.Period(g.Key))
-            .Select(g=>new A.ProfileMonth(g.Key,g.ToArray(),byMonth[g.Key].ToArray())).ToArray();
+        var cuts=records.Select(d=>new A.Deduction(d.Month,d.Name,d.Agency,d.Amount,d.Status.Length==0?d.Reference:"⟦حالة الاستقطاع:"+d.Status+"⟧"+d.Reference,d.Rank));
+        var months=A.PersonProfiles.GroupMonths(payroll,cuts).Where(m=>m.Employees.Count>0).ToArray();
         string Meta(string field){using var cmd=db.CreateCommand();cmd.CommandText="SELECT value FROM meta WHERE key=$key";
             cmd.Parameters.AddWithValue("$key",field);return cmd.ExecuteScalar() as string??"";}
         string header=Meta("header").Trim();

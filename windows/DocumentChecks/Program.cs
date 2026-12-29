@@ -12,6 +12,7 @@ internal static class Program
 
     [STAThread]
     static void Main(string[] args){
+        if(args is ["--identity-ui",var idData,var idShots]){ GlassChecks.Run(idData,idShots,identity:true);return; }
         if(args is ["--trust-ui",var trustData,var trustShots]){ GlassChecks.Run(trustData,trustShots,trust:true);return; }
         if(args is ["--employee-amounts",var cutsData,var cutsShots]){ GlassChecks.Run(cutsData,cutsShots,employeeAmounts:true);return; }
         if(args is ["--agency-groups",var agencyData,var agencyShots]){ GlassChecks.Run(agencyData,agencyShots,agencyGroups:true);return; }

@@ -198,6 +198,7 @@ public partial class MainWindow
                 if(node is DataGridCell cell && cell.DataContext is Deduction)return cell;
             return null;
         }
+        void Profile(Deduction row)=>_=OpenPerson(new Store.SearchResult(row.Name,false,true,false,false),current:()=>ledger.IsLoaded);
         void Menu(DataGridCell cell){
             if(cell.DataContext is not Deduction row)return;
             ledger.SelectedItem=row;
@@ -205,7 +206,10 @@ public partial class MainWindow
             void Add(string title,Action action){
                 var item=new MenuItem{Header=title};item.Click+=(_,_)=>Guard(action);menu.Items.Add(item);
             }
-            if(cell.Column==nameColumn)Add("كشف استقطاع منتسب",()=>OpenEmployee(row));
+            if(cell.Column==nameColumn){
+                Add("ملف المنتسب",()=>Profile(row));
+                Add("كشف استقطاع منتسب",()=>OpenEmployee(row));
+            }
             if(cell.Column==agencyColumn)Add("توحيد تسمية جهة التنفيذ",()=>RenameAgency(row.Agency));
             if(cell.Column==referenceColumn && !string.IsNullOrWhiteSpace(row.Reference) &&
                 !string.IsNullOrWhiteSpace(row.Name) && !string.IsNullOrWhiteSpace(row.Agency))
@@ -216,6 +220,7 @@ public partial class MainWindow
         DeskOptionsButton.AddTo(ledger,(container,anchor)=>{
             if(container.Item is not Deduction row)return;
             var menu=DeskOptionsButton.Menu(anchor);
+            MenuAction(menu,"ملف المنتسب",()=>Profile(row));
             MenuAction(menu,"كشف استقطاع منتسب",()=>OpenEmployee(row));
             MenuAction(menu,"توحيد تسمية جهة التنفيذ",()=>RenameAgency(row.Agency));
             if(!string.IsNullOrWhiteSpace(row.Reference) && !string.IsNullOrWhiteSpace(row.Name) && !string.IsNullOrWhiteSpace(row.Agency))
@@ -330,9 +335,23 @@ public partial class MainWindow
         var sumLabel=Text("",12);
         decimal? Amount()=>(amounts.SelectedItem as DeductionAmountChoice)?.Amount;
         IEnumerable<Deduction> Matches(decimal? amount)=>Statement.EmployeeRows(records,row.Name,entities.SelectedItem as string??"",Reference(),amount);
+        var conflicts=store.ConflictingPayrollMonths(row.Name);
+        var shortcut=Text("معاينة الكشف  Enter أو Ctrl+P",12);
+        bool available=false;
         void UpdateBalance(){
+            var first=start.SelectedItem as MonthInfo;
+            var last=end.SelectedItem as MonthInfo;
+            int conflict=first!=null && last!=null ? conflicts.FirstOrDefault(k=>first.Key<=k && k<=last.Key) : 0;
+            available=first!=null && last!=null && conflict==0;
+            shortcut.Visibility=available?Visibility.Visible:Visibility.Collapsed;
+            if(conflict>0){
+                balance.Text="—";
+                sumLabel.Text=DisplayNumerals.Format($"تكرّر الاسم في رواتب {conflict%100}/{conflict/100}");
+                coverage.Text="اختر فترة لا تشمل شهر التكرار.";
+                return;
+            }
             var lines=Matches(Amount())
-                .Where(r=>start.SelectedItem is MonthInfo a && end.SelectedItem is MonthInfo b && a.Key<=r.Period && r.Period<=b.Key).ToArray();
+                .Where(r=>first!=null && last!=null && first.Key<=r.Period && r.Period<=last.Key).ToArray();
             var checkedRows=lines.Where(r=>verified.Contains(r.Period)).ToArray();
             sumLabel.Text=checkedRows.Length==lines.Length?"مجموع الاستقطاعات للفترة":"مجموع القيود المتحققة";
             balance.Text=DisplayNumerals.Format(Arabic.Money(checkedRows.Sum(r=>r.Amount??0)));
@@ -344,7 +363,7 @@ public partial class MainWindow
             new ReportWindow(report){Owner=dialog}.ShowDialog();
         }
         PrintPreviewShortcut.Enable(dialog,"معاينة كشف استقطاعات المنتسب",()=>Guard(Preview),
-            ()=>start.SelectedItem is MonthInfo && end.SelectedItem is MonthInfo);
+            ()=>available);
         AutomationProperties.SetAcceleratorKey(dialog,"Ctrl+P, Enter");
         dialog.PreviewKeyDown+=(_,e)=>{
             if(e.Key!=Key.Enter || Keyboard.Modifiers!=ModifierKeys.None || !dialog.IsActive)return;
@@ -420,7 +439,6 @@ public partial class MainWindow
         agencyField.Margin=referenceField.Margin=amountField.Margin=new Thickness(0,0,0,4);
 
         var footer=new DockPanel();
-        var shortcut=Text("معاينة الكشف  Enter أو Ctrl+P",12);
         shortcut.Margin=new Thickness(5,0,0,0);
         DockPanel.SetDock(shortcut,Dock.Right);
         footer.Children.Add(shortcut);footer.Children.Add(coverage);

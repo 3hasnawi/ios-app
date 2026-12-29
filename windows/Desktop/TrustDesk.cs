@@ -45,7 +45,7 @@ public partial class MainWindow
             bool unknown=ReviewCount==items.Count;
             Paid=unknown?"—":Arabic.Money(PaidValue);
             Remaining=unknown?"—":Arabic.Money(Due);
-            Status=unknown?"للمراجعة":ReviewCount>0?"مراجعة جزئية":Due==0?"مصروف بالكامل":PaidValue>0?"مصروف جزئياً":"غير مصروف";
+            Status=unknown?"للمراجعة":ReviewCount>0?"مراجعة جزئية":Due==0?"مصروف":PaidValue>0?"مصروف جزئياً":"غير مصروف";
             Hint=string.Join("\n",new[]{Title,Detail,ReviewCount>0?"غير محتسب في الرصيد · "+Arabic.Money(ReviewValue)+" د.ع":""}.Where(x=>x.Length>0));
         }
     }
@@ -188,10 +188,11 @@ public partial class MainWindow
         searchBar.Children.Add(clear);
         var periods=ledger.Entries.Select(e=>e.Year*100+e.Month).Distinct().OrderDescending().ToArray();
         var period=Choices(new[]{"كل الأشهر"}.Concat(periods.Select(p=>A.SalaryTrust.MonthLabel(p/100,p%100))));
-        var filter=Choices(A.SalaryTrust.Filters.Select(f=>f.Title));
-        period.MinWidth=155;filter.MinWidth=140;
-        AutomationProperties.SetName(period,"الشهر");AutomationProperties.SetName(filter,"حالة الصرف");
-        period.ToolTip="الشهر";filter.ToolTip="حالة الصرف";
+        period.MinWidth=155;
+        AutomationProperties.SetName(period,"الشهر");period.ToolTip="الشهر";
+        var state=A.SalaryTrustFilter.All;
+        var filter=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
+        AutomationProperties.SetName(filter,"حالة الصرف");
         var summary=new ContentControl{HorizontalContentAlignment=HorizontalAlignment.Stretch};
         var empty=Text("",16);
         var header=A.ReportSheet.HeaderFor(source);
@@ -201,9 +202,9 @@ public partial class MainWindow
             var keys=grid.SelectedItems.Cast<TrustLine>().Select(r=>r.Key).ToHashSet();
             var items=selected?visible.Where(e=>keys.Contains(A.PersonProfiles.Key(e.Name))).ToArray():visible;
             if(items.Count==0)return;
-            var label=(string)period.SelectedItem;var state=(string)filter.SelectedItem;var query=selected?"القيود المحددة":search.Text;
+            var label=(string)period.SelectedItem;var status=A.SalaryTrust.FilterTitle(state);var query=selected?"القيود المحددة":search.Text;
             var current=ledger;
-            var report=new Lazy<A.ReportSheet>(()=>A.SalaryTrustReports.Sheet(current,items,header,label,state,query));
+            var report=new Lazy<A.ReportSheet>(()=>A.SalaryTrustReports.Sheet(current,items,header,label,status,query));
             _=ShowPreparedPreview(grid,selected?"الأمانات المحددة":TrustName,()=>Task.Run(()=>A.SalaryTrustReports.Pdf(report.Value,Fonts(),DateTime.Now)),
                 null,()=>A.SalaryTrustReports.Excel(report.Value,items));
         }
@@ -215,17 +216,14 @@ public partial class MainWindow
         }
         var add=ButtonFor("إضافة قيد",()=>Guard(()=>NewTrustEntry(source)),FluentIcons.Add);
         var more=OptionsButton(menu=>{
-            MenuAction(menu,"استيراد Excel",()=>_=ImportDataFile(true,true));
             MenuAction(menu,"كشف الشهر بالكامل",Monthly,Period()>0);
             MenuAction(menu,"تصدير كل الأمانات إلى Excel",()=>{
                 var all=A.SalaryTrustReports.Filtered(ledger.Entries,0,A.SalaryTrustFilter.All,"");
                 _=SaveFile(TrustName,"xlsx",()=>A.SalaryTrustReports.Excel(
                     A.SalaryTrustReports.Sheet(ledger,all,header,"كل الأشهر","كل الحالات",""),all,true,source.Books));
             },ledger.Entries.Count>0);
-            if(SelectedMonth?.Name is {} month && Arabic.Period(month)>=A.SalaryTrust.FirstCashMonth)
-                MenuAction(menu,"إضافة رواتب الكاش · "+month,()=>_=TrustCash(source,month));
         },FluentIcons.MoreHorizontal);
-        SetButtonIcon(more,FluentIcons.MoreHorizontal,36);more.ToolTip="استيراد وكشوف وتصدير";
+        SetButtonIcon(more,FluentIcons.MoreHorizontal,36);more.ToolTip="الكشوف والتصدير";
         PrintPreviewShortcut.Enable(more,"كشف الشهر بالكامل",Monthly,()=>Period()>0);
         var tools=new DockPanel{Margin=new Thickness(0,0,0,2)};
         foreach(var control in new FrameworkElement[]{more,add,filter,period}){
@@ -250,19 +248,31 @@ public partial class MainWindow
         }
         grid.SelectionChanged+=(_,_)=>Selection();
         void Draw(){
-            if(period.SelectedIndex<0||filter.SelectedIndex<0)return;
+            if(period.SelectedIndex<0)return;
             grid.UnselectAll();
             clear.Visibility=search.Text.Length>0?Visibility.Visible:Visibility.Collapsed;
             promptLabel.Visibility=search.Text.Length==0?Visibility.Visible:Visibility.Collapsed;
-            visible=A.SalaryTrustReports.Filtered(ledger.Entries,Period(),A.SalaryTrust.Filters[filter.SelectedIndex].Filter,search.Text);
+            visible=A.SalaryTrustReports.Filtered(ledger.Entries,Period(),state,search.Text);
             var rows=visible.GroupBy(e=>A.PersonProfiles.Key(e.Name)).OrderBy(g=>g.Key,StringComparer.Create(CultureInfo.GetCultureInfo("ar-IQ"),false))
                 .Select(g=>new TrustLine(g.ToArray())).ToList();
             grid.ItemsSource=rows;summary.Content=TrustSummary(rows,false);
-            empty.Text=ledger.Entries.Count==0?"أضف قيداً أو استورد سجل الأمانات":"لا توجد نتائج مطابقة";
+            empty.Text=ledger.Entries.Count==0?"أضف قيداً أو استورد الرواتب":"لا توجد نتائج مطابقة";
             empty.Visibility=rows.Count==0?Visibility.Visible:Visibility.Collapsed;
             results.IsEnabled=rows.Count>0;Selection();
         }
-        search.TextChanged+=(_,_)=>Draw();period.SelectionChanged+=(_,_)=>Draw();filter.SelectionChanged+=(_,_)=>Draw();Draw();
+        foreach(var option in A.SalaryTrust.Filters){
+            var button=new ToggleButton{Content=option.Title,Style=(Style)FindResource("LetterToggle"),
+                MinHeight=34,Margin=new Thickness(2,0,2,0),Padding=new Thickness(8,4,8,4),
+                ToolTip="اضغط مرة ثانية لعرض كل الحالات"};
+            AutomationProperties.SetName(button,option.Title);
+            button.Click+=(_,_)=>{
+                state=state==option.Filter ? A.SalaryTrustFilter.All : option.Filter;
+                foreach(ToggleButton item in filter.Children)item.IsChecked=item==button && state!=A.SalaryTrustFilter.All;
+                Draw();
+            };
+            filter.Children.Add(button);
+        }
+        search.TextChanged+=(_,_)=>Draw();period.SelectionChanged+=(_,_)=>Draw();Draw();
         void Open(TrustLine row){
             TrustDetails(source,row.Key,row.Title,updated=>{
                 if(!screen.IsLoaded)return;
@@ -307,20 +317,5 @@ public partial class MainWindow
         var raw=Arabic.Digits(text.Trim()).Replace('٬',',');value=0;
         return System.Text.RegularExpressions.Regex.IsMatch(raw,@"^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)$") &&
             long.TryParse(raw.Replace(",",""),NumberStyles.None,CultureInfo.InvariantCulture,out value);
-    }
-
-    async Task TrustCash(A.BackupSnapshot source,string month){
-        try{
-            var added=await Task.Run(()=>{
-                var old=A.SalaryTrust.ReadFromBackup(source);
-                var data=store.Snapshot(month);
-                if(data.SourcePath!=source.SourcePath)throw new System.IO.IOException("تغيّرت النسخة. افتح الأمانات من جديد.");
-                return A.SalaryTrust.AddPayrollCash(old,Arabic.Period(month),data.Employees).Entries.Skip(old.Entries.Count).ToArray();
-            });
-            if(page!=TrustName || SelectedMonth?.Name!=month)return;
-            if(added.Length==0)throw new System.IO.InvalidDataException("لا توجد رواتب كاش جديدة في هذا الشهر.");
-            if(Form("رواتب الكاش · "+month,Text("عدد القيود الجديدة "+added.Length),Text("المجموع "+Arabic.Money(added.Sum(e=>e.Amount))+" د.ع")))
-                await Working(()=>store.AddSavedTrustCash(source,month),"أُضيفت رواتب الكاش.",()=>{if(page==TrustName)ShowPage(TrustName);});
-        }catch(Exception ex){Error(ex);}
     }
 }

@@ -10,7 +10,7 @@ public sealed record SalaryTrustPayment(string Id, long Amount, string BookNumbe
 public sealed record SalaryTrustEntry(string Id, string Name, string Rank, string Workplace, int Year, int Month,
     long Amount, string CaseStatus, string Note, string ImportedStatus, bool LegacyPaid, bool ReviewPending, IReadOnlyList<SalaryTrustPayment> Payments, IReadOnlyList<string>? BookIds = null, string? ImportedPaymentDate = null, bool? LocallyManaged = null);
 public sealed record SalaryTrustLedger(int Version, IReadOnlyList<SalaryTrustEntry> Entries, bool OpeningImported);
-public enum SalaryTrustFilter { All, Unfinished, Unpaid, Partial, Paid, Review }
+public enum SalaryTrustFilter { All, Unpaid, Partial, Paid }
 
 public static class SalaryTrust
 {
@@ -108,24 +108,10 @@ public static class SalaryTrust
     public static bool ValidDate(string text) =>
         text.Length == 10 && DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) && date.Year is >= 1900 and <= 2200;
 
-    /// مرشح حالة الصرف (مطابق لـ PaymentFilter في الآيفون).
     public static readonly (SalaryTrustFilter Filter, string Title)[] Filters =
-        [(SalaryTrustFilter.All, "كل الحالات"), (SalaryTrustFilter.Unfinished, "غير مكتمل"), (SalaryTrustFilter.Unpaid, "غير مصروف"),
-         (SalaryTrustFilter.Partial, "مصروف جزئياً"), (SalaryTrustFilter.Paid, "مصروف بالكامل"), (SalaryTrustFilter.Review, "للمراجعة")];
-    public static string FilterTitle(SalaryTrustFilter filter) => Filters.First(f => f.Filter == filter).Title;
-    public static bool Includes(SalaryTrustFilter filter, SalaryTrustEntry e)
-    {
-        if (filter == SalaryTrustFilter.All) return true;
-        if (e.ReviewPending) return filter == SalaryTrustFilter.Review;
-        return filter switch
-        {
-            SalaryTrustFilter.Unfinished => Remaining(e) > 0,
-            SalaryTrustFilter.Unpaid => Paid(e) == 0,
-            SalaryTrustFilter.Partial => Paid(e) > 0 && Remaining(e) > 0,
-            SalaryTrustFilter.Paid => Remaining(e) == 0,
-            _ => false,
-        };
-    }
+        [(SalaryTrustFilter.Paid, "مصروف"), (SalaryTrustFilter.Unpaid, "غير مصروف"), (SalaryTrustFilter.Partial, "مصروف جزئياً")];
+    public static string FilterTitle(SalaryTrustFilter filter) =>
+        filter == SalaryTrustFilter.All ? "كل الحالات" : Filters.First(f => f.Filter == filter).Title;
     public static string PaymentStatus(SalaryTrustEntry e) =>
         e.ReviewPending ? "للمراجعة" : Remaining(e) == 0 ? "مصروف بالكامل" : Paid(e) > 0 ? "مصروف جزئياً" : "غير مصروف";
     /// المتبقي المؤكد: يستبعد قيود المراجعة.
