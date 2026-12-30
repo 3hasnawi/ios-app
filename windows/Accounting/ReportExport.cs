@@ -151,7 +151,8 @@ public static class XlsxReport
     internal static string Number(decimal value) => value.ToString(value == decimal.Truncate(value) ? "0" : "0.############", CultureInfo.InvariantCulture);
 
     public static byte[] Generate(ReportSheet sheet) => Package([("الكشف", Worksheet(sheet))], sheet.SummaryCount > 0 ? RefundStyles : Styles, sheet.SummaryCount > 0 ? "$1:$2" : "$1:$3");
-    public static byte[] Generate(IReadOnlyList<(string Name, ReportSheet Sheet)> sheets) => Package(sheets.Select(s => (s.Name, Worksheet(s.Sheet))).ToArray(), Styles, "$1:$3");
+    public static byte[] Generate(IReadOnlyList<(string Name, ReportSheet Sheet)> sheets) => Package(sheets.Select(s => (s.Name, Worksheet(s.Sheet))).ToArray(),
+        sheets.All(s => s.Sheet.FitMonthlyTrustRows) ? Styles.Replace("wrapText=\"1\"", "shrinkToFit=\"1\"") : Styles, "$1:$3");
 
     internal static string Worksheet(ReportSheet sheet)
     {
@@ -171,7 +172,7 @@ public static class XlsxReport
             // نترك صفاً فارغاً خارج حدود الجدولين.
             var r = i + 4 + (sheet.SummaryCount > 0 && i >= sheet.SummaryCount ? 1 : 0);
             // في كشف الجهة العمودي تلتف الأسماء والإضبارات الطويلة داخل خلايا Excel.
-            var lines = sheet.ForcePortrait ? sheet.Columns.Select((column, c) => column.Kind == ReportColumnKind.Text
+            var lines = sheet.ForcePortrait && !sheet.FitMonthlyTrustRows ? sheet.Columns.Select((column, c) => column.Kind == ReportColumnKind.Text
                 ? Math.Max(1, (int)Math.Ceiling(sheet.Rows[i][c].Length / Math.Max(1d, column.Width - 3))) : 1).Max() : 1;
             var height = sheet.ForcePortrait ? Math.Min(409, Math.Max(24, lines * 16 + 6)) : 20;
             rows.Append($"<row r=\"{r}\" ht=\"{height}\" customHeight=\"1\">");
@@ -372,18 +373,24 @@ public sealed class ReportCanvas : IDisposable
     private static string Clean(string text) => new string(text.Where(c => c >= ' ' && c != '‏' && c != '‎').ToArray()).Trim();
 
     /// نص داخل مساحة؛ يصغر الخط قليلاً ثم يُختصر بـ "…" بدل أن يتجاوز الخلية (الأرقام لا تُختصر).
-    public void Text(SKPaint paint, string text, float left, float right, float baseline, Align align, bool shrinkOnly = false)
+    public void Text(SKPaint paint, string text, float left, float right, float baseline, Align align, bool shrinkOnly = false, bool fitCell = false)
     {
         text = Clean(text); if (text.Length == 0) return;
         var shaper = Shaper(paint); var size = paint.TextSize; var room = right - left - 8;
         while (ReconciliationPdf.Width(text, shaper, paint) > room && paint.TextSize > Math.Max(6.5f, size - 2.5f)) paint.TextSize -= .5f;
-        if (!shrinkOnly && ReconciliationPdf.Width(text, shaper, paint) > room)
+        if (!fitCell && !shrinkOnly && ReconciliationPdf.Width(text, shaper, paint) > room)
         {
             var runes = text.EnumerateRunes().ToList();
             while (runes.Count > 1 && ReconciliationPdf.Width(string.Concat(runes) + "…", shaper, paint) > room) runes.RemoveAt(runes.Count - 1);
             text = string.Concat(runes).TrimEnd() + "…";
         }
         var width = ReconciliationPdf.Width(text, shaper, paint);
+        if (fitCell && width > room && room > 0)
+        {
+            // نطبّق التحجيم على النص المشكّل كاملاً، بما في ذلك الأرقام والاتجاهات المختلطة.
+            paint.TextSize *= (room - 0.5f) / width;
+            width = ReconciliationPdf.Width(text, shaper, paint);
+        }
         var edge = align switch { Align.Right => right - 4, Align.Left => left + 4 + width, _ => left + (right - left + width) / 2 };
         ReconciliationPdf.DrawRight(Canvas, shaper, paint, text, edge, baseline);
         paint.TextSize = size;
@@ -450,7 +457,7 @@ public static class ReportPdf
         var cells = sheet.Rows.Select(row => row.Select((value, c) => sheet.Columns[c].Kind switch
         {
             // يبقى الآيبان في سطر واحد، ويضبط الرسم حجمه داخل الخلية.
-            ReportColumnKind.Text when sheet.IsRefundRoster && c == 3 => [value],
+            ReportColumnKind.Text when sheet.FitMonthlyTrustRows || (sheet.IsRefundRoster && c == 3) => [value],
             ReportColumnKind.Text => canvas.Lines(UseNameFont(sheet, sheet.Columns[c]) ? name : text, value, widths[c] - 8),
             ReportColumnKind.Amount when value.Length > 0 => canvas.Lines(text, value, widths[c] - 8),
             _ => [value],
@@ -544,12 +551,11 @@ public static class ReportPdf
         if (remaining < 0) throw new InvalidDataException("لا تتسع عناوين الكشف ومبالغه داخل الصفحة العمودية.");
         foreach (var target in new[] { typical, longest })
         {
-            foreach (int c in textColumns.OrderBy(c => target[c] - widths[c]))
-            {
-                var extra = Math.Min(remaining, Math.Max(0, target[c] - widths[c]));
-                widths[c] += extra;
-                remaining -= extra;
-            }
+            var need = textColumns.Sum(c => Math.Max(0, target[c] - widths[c]));
+            if (need <= 0) continue;
+            float fraction = Math.Min(1, remaining / need);
+            foreach (int c in textColumns) widths[c] += Math.Max(0, target[c] - widths[c]) * fraction;
+            remaining = Math.Max(0, remaining - need);
         }
         if (textColumns.Count > 0) widths[textColumns.MaxBy(c => sheet.Columns[c].Width)] += remaining;
         return widths;
@@ -626,7 +632,7 @@ public static class ReportPdf
         void Lines(SKPaint paint, IReadOnlyList<string> lines, SKRect r, ReportCanvas.Align align, bool number)
         {
             var spacing = paint.FontSpacing; var start = r.Top + (r.Height - lines.Count * spacing) / 2 - paint.FontMetrics.Ascent;
-            for (int k = 0; k < lines.Count; k++) canvas.Text(paint, lines[k], r.Left, r.Right, start + k * spacing, align, number);
+            for (int k = 0; k < lines.Count; k++) canvas.Text(paint, lines[k], r.Left, r.Right, start + k * spacing, align, number, sheet.FitMonthlyTrustRows);
         }
         var y = columnsY + ColumnsHeight; var (first, end) = layout.Pages[page];
         for (int i = first; i < end; i++)

@@ -94,7 +94,7 @@ static class AccountingTests
             const int count=60_000;
             var raw=JsonSerializer.SerializeToUtf8Bytes(new{headers=Enumerable.Range(0,72).Select(i=>"بند "+i),values=Enumerable.Repeat("0",72)});
             seed.ApplyExcel(new(month,
-                Enumerable.Range(1,count).Select(i=>new A.Employee(month,"موظف "+i,"موظف","اختبار",i,null,null,raw)).ToList(),
+                Enumerable.Range(1,count).Select(i=>new A.Employee(month,"موظف "+i,"موظف","اختبار",i,null,TrustCashChecks.Card,raw)).ToList(),
                 Enumerable.Range(1,count).Select(i=>new A.Deduction(month,"موظف "+i,"تجربة",i,"","موظف")).ToList(),[]),null);
             seed.ImportStaff(Enumerable.Range(1,15000).Select(i=>new A.StaffMember("موظف "+i,"",""+i,"","موظف","","اختبار","{}"u8.ToArray())).ToArray(),"test",seed.Active);
             void Measure(string phase,Action action){

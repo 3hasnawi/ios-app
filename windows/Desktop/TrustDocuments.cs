@@ -30,7 +30,9 @@ public partial class MainWindow
         };
     }
 
-    void TrustDetails(A.BackupSnapshot source,string key,string name,Action<A.BackupSnapshot> refreshed){
+    void TrustDetails(A.BackupSnapshot source,string key,string name,Action<A.BackupSnapshot> refreshed)=>
+        TrustDetailsForBalance(source,key,name,[],refreshed);
+    void TrustDetailsForBalance(A.BackupSnapshot source,string key,string name,HashSet<string> excluded,Action<A.BackupSnapshot> refreshed){
         var dialog=new ActionWindow{Title="أمانات المنتسب · "+name,Owner=this,WindowStartupLocation=WindowStartupLocation.CenterOwner,
             Width=Math.Min(1100,ActualWidth*.96),Height=Math.Min(660,ActualHeight*.9),FlowDirection=FlowDirection.RightToLeft};
         bool saving=false,changed=false;
@@ -49,7 +51,7 @@ public partial class MainWindow
         }
         void Display(){
             var ledger=A.SalaryTrust.ReadFromBackup(source);
-            var entries=ledger.Entries.Where(e=>A.PersonProfiles.Key(e.Name)==key).OrderByDescending(e=>e.Year).ThenByDescending(e=>e.Month).ToArray();
+            var entries=ledger.Entries.Where(e=>!excluded.Contains(e.Id) && A.PersonProfiles.Key(e.Name)==key).OrderByDescending(e=>e.Year).ThenByDescending(e=>e.Month).ToArray();
             if(entries.Length==0 && changed){saving=false;dialog.Close();return;}
             var sheet=A.SalaryTrustReports.Sheet(ledger,entries,A.ReportSheet.HeaderFor(source),"كل الأشهر","كل الحالات",name);
             var grid=TrustGrid(true);
@@ -174,8 +176,34 @@ public partial class MainWindow
                 _=ShowPreparedPreview(grid,TrustName+" - "+name,()=>Task.Run(()=>A.SalaryTrustReports.Pdf(report,Fonts(),DateTime.Now)),
                     null,()=>A.SalaryTrustReports.Excel(report,selected));
             }
+            void CorrectMonth(TrustLine row,int[] months){
+                var entry=row.Entry;
+                if(rows.Any(r=>!string.IsNullOrWhiteSpace(r.Payment))){
+                    DeskMessage.Show(dialog,"أكمل الصرف الجزئي أو امسح المبالغ المدخلة قبل تصحيح الشهر.","تصحيح شهر الاستحقاق");
+                    return;
+                }
+                string Label(int month)=>A.SalaryTrust.MonthLabel(entry.Year,month);
+                var picker=Choices(new[]{"اختر الشهر"}.Concat(months.Select(Label)));
+                if(!ShowForm(dialog,"تصحيح شهر الاستحقاق","مراجعة",true,
+                    Text(entry.Name,16,true),Text("الشهر الحالي　"+row.Title),
+                    Labeled("شهر الاستحقاق الصحيح",picker,370),
+                    Text("تظهر الأشهر التاريخية الخالية من قيد لهذا المنتسب.",13)))return;
+                if(picker.SelectedIndex<=0){
+                    DeskMessage.Show(dialog,"لم تختر شهراً جديداً. بقي القيد في "+row.Title+".","تصحيح شهر الاستحقاق");
+                    return;
+                }
+                int month=months[picker.SelectedIndex-1];
+                if(!ConfirmFormFor(dialog,"مراجعة تصحيح شهر الاستحقاق","تأكيد التصحيح",
+                    Text(entry.Name,16,true),Text("من　"+row.Title+"　 إلى　"+Label(month),15,true),
+                    Text("الاستحقاق　"+row.Amount+" د.ع　 ·　"+row.Status),
+                    Text("تبقى حركات الصرف وتواريخها والكتب المرتبطة كما هي.",13)))return;
+                Commit(()=>store.CorrectTrustMonth(source,entry.Id,month),"صُحّح شهر الاستحقاق إلى "+Label(month)+" للمنتسب "+entry.Name+".");
+            }
             void Actions(ContextMenu menu,TrustLine item){
                 MenuAction(menu,"تعديل القيد والصرف الجزئي",()=>Edit(item));
+                var months=A.SalaryTrust.CorrectionMonths(ledger,item.Entry);
+                if(item.Entry.Year*100+item.Entry.Month<A.SalaryTrust.FirstCashMonth)
+                    MenuAction(menu,"تصحيح شهر الاستحقاق",()=>CorrectMonth(item,months),months.Length>0);
                 MenuAction(menu,"حذف القيد",()=>Delete(item));
             }
             TrustSelectionMenu(grid,ShowSelection,Actions);

@@ -83,7 +83,7 @@ static class PrintChecks
         Pdf("trust-monthly-43", A.ReportPdf.Generate([denseMonth], assets, DateTime.UtcNow), n => n == 1);
         var longWorkplace = string.Join(" ", Enumerable.Repeat("قسم تجريبي", 18));
         var wrappedMonth = denseMonth with { Rows = denseMonth.Rows.Select(r => new[] { r[0], r[1], r[2], r[3], longWorkplace }).ToArray() };
-        Pdf("trust-monthly-wrapped", A.ReportPdf.Generate([wrappedMonth], assets, DateTime.UtcNow), n => n > 1);
+        Pdf("trust-monthly-single-line", A.ReportPdf.Generate([wrappedMonth], assets, DateTime.UtcNow), n => n == 1);
         using var xl=new XLWorkbook(new MemoryStream(A.SalaryTrustReports.Excel(trustSheet,[trust])));
         check(xl.Worksheet(1).Cell(4,10).GetString()==trust.ImportedPaymentDate,"trust date and notes survive Excel output");
     }

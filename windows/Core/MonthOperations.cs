@@ -23,7 +23,7 @@ public sealed partial class Store
         var old = A.SalaryTrust.ReadFromBackup(snapshot);
         var ledger = A.SalaryTrust.AddPayrollCash(old,Arabic.Period(month),snapshot.Employees);
         var count = ledger.Entries.Count - old.Entries.Count;
-        if (count > 0) SaveTrustChanges(snapshot,ledger);
+        if (!ReferenceEquals(ledger,old)) SaveTrustChanges(snapshot,ledger);
         return count;
     }
     public void AppendLocalTrust(A.BackupSnapshot source,A.SalaryTrustEntry item) {
@@ -32,7 +32,7 @@ public sealed partial class Store
             throw new InvalidDataException("راجع الاسم ومبلغ الأمانة الجديدة.");
         if(ledger.Entries.Any(e=>A.SalaryTrust.Key(e)==A.SalaryTrust.Key(item)))
             throw new InvalidDataException("يوجد قيد لهذا المنتسب في الشهر نفسه.");
-        var updated=ledger with{Entries=[..ledger.Entries,item with{LocallyManaged=true}]};
+        var updated=ledger with{Entries=[..ledger.Entries,item with{LocallyManaged=true,AutomaticCash=false}]};
         A.SalaryTrust.Validate(updated);
         SaveTrustChanges(source,updated);
     }
@@ -42,10 +42,26 @@ public sealed partial class Store
         if(remaining.Length!=ledger.Entries.Count-1)throw new InvalidDataException("تغيّر القيد. أعد فتح الأمانات.");
         SaveTrustChanges(source,ledger with {Entries=remaining});
     }
+    public void CorrectTrustMonth(A.BackupSnapshot source,string entryId,int month) {
+        var ledger=A.SalaryTrust.ReadFromBackup(source);
+        var prior=ledger.Entries.SingleOrDefault(e=>e.Id==entryId)
+            ?? throw new InvalidDataException("لم يُعثر على قيد الأمانة. أعد فتح الأمانات.");
+        if(!A.SalaryTrust.CorrectionMonths(ledger,prior).Contains(month))
+            throw new InvalidDataException("اختر شهراً تاريخياً آخر من السنة نفسها لا يضم قيداً لهذا المنتسب.");
+        var updated=ledger with {Entries=ledger.Entries.Select(e=>e.Id==entryId ? e with {Month=month} : e).ToArray()};
+        // Rebuild the month in search and profile indexes together with the ledger.
+        SaveTrustChanges(source,updated);
+    }
+
     public void EditTrust(A.BackupSnapshot source,A.SalaryTrustEntry entry) {
         var old = A.SalaryTrust.ReadFromBackup(source);
         var prior=old.Entries.FirstOrDefault(e=>e.Id==entry.Id)??throw new InvalidDataException("أعد فتح القيد.");
-        var ledger = old with { Entries = old.Entries.Select(e=>e.Id==entry.Id ? entry with {LocallyManaged=true} : e).ToArray() };
+        if(prior.Year!=entry.Year || prior.Month!=entry.Month || A.SalaryTrust.Key(prior)!=A.SalaryTrust.Key(entry) ||
+            !prior.Payments.SequenceEqual(entry.Payments.Take(prior.Payments.Count)) ||
+            (prior.LegacyPaid && (!entry.LegacyPaid || prior.Amount!=entry.Amount)) ||
+            !(prior.BookIds??[]).SequenceEqual(entry.BookIds??[]) || prior.ImportedPaymentDate!=entry.ImportedPaymentDate)
+            throw new InvalidDataException("لا يمكن تغيير شهر الاستحقاق أو حذف حركات الصرف أو بياناتها السابقة.");
+        var ledger = old with { Entries = old.Entries.Select(e=>e.Id==entry.Id ? entry with {LocallyManaged=true,AutomaticCash=false} : e).ToArray() };
         // The people search row contains these fields. Rebuild it if any of them changed.
         bool sameSearchRow=prior.Name==entry.Name && prior.Year==entry.Year && prior.Month==entry.Month &&
             prior.Amount==entry.Amount && prior.ImportedStatus==entry.ImportedStatus && prior.ImportedPaymentDate==entry.ImportedPaymentDate;

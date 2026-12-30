@@ -8,13 +8,14 @@ namespace AnbarPayroll;
 // فهرس محلي لحقول الملف الشخصي فقط. لا تُنسخ أعمدة Excel الخام إلى الفهرس.
 internal sealed class PersonIndexWriter:IDisposable
 {
-    internal const int Version=4;
-    internal const string SearchIndexSql="CREATE INDEX IF NOT EXISTS search_pay_name ON people(profile_key(person)) WHERE kind='راتب'; PRAGMA user_version=4";
+    internal const int Version=5;
+    internal const string SearchIndexSql="CREATE INDEX IF NOT EXISTS search_pay_name ON people(profile_key(person)) WHERE kind='راتب'; PRAGMA user_version=5";
     readonly SqliteCommand insert;
+    readonly CashIndexWriter? cash;
     internal PersonIndexWriter(SqliteConnection db,SqliteTransaction transaction,bool existing=false){
         using var schema=db.CreateCommand();schema.Transaction=transaction;
         schema.CommandText="CREATE TABLE profile_rows (person TEXT NOT NULL,kind TEXT NOT NULL,payload BLOB NOT NULL)";
-        if(!existing)schema.ExecuteNonQuery();
+        if(!existing){schema.ExecuteNonQuery();cash=new(db,transaction);}
         insert=db.CreateCommand();insert.Transaction=transaction;
         insert.CommandText="INSERT INTO profile_rows VALUES($person,$kind,$payload)";
         foreach(string key in new[]{"$person","$kind","$payload"})insert.Parameters.Add(new SqliteParameter(key,DBNull.Value));
@@ -24,6 +25,7 @@ internal sealed class PersonIndexWriter:IDisposable
         byte[]? Bytes(string k)=>row.TryGetProperty(k,out var v)&&v.ValueKind!=JsonValueKind.Null?v.GetBytesFromBase64():null;
         var pay=new A.Employee(Text("month"),Text("name"),Text("rank"),Text("workplace"),
             row.TryGetProperty("net",out var net)&&net.ValueKind!=JsonValueKind.Null?net.GetDecimal():null,Bytes("items"),Bytes("details"),null);
+        cash?.Add(row);
         Add(pay.Name,"pay",pay);
     }
     public void Leave(A.LeavePayment row)=>Add(row.Name,"leave",row);
@@ -52,7 +54,7 @@ internal sealed class PersonIndexWriter:IDisposable
         using var cmd=insert.Connection!.CreateCommand();cmd.Transaction=insert.Transaction;
         cmd.CommandText="CREATE INDEX IF NOT EXISTS profile_name ON profile_rows(person); "+SearchIndexSql;cmd.ExecuteNonQuery();
     }
-    public void Dispose()=>insert.Dispose();
+    public void Dispose(){cash?.Dispose();insert.Dispose();}
 }
 
 public sealed record EmployeeFile(string Name,A.ProfileMonth[] Months,List<Deduction> Deductions,List<A.StaffMember> Staff,A.SalaryTrustLedger Trust,string Header,IReadOnlyList<A.LeavePayment> Leave);
@@ -89,7 +91,10 @@ public sealed partial class Store
         using var db=Connect(dir,false);using var tx=db.BeginTransaction();
         int version=Version(db,tx);
         if(version>=PersonIndexWriter.Version)return;
-        if(version==3){
+        if(version is 3 or 4){
+            using var archive=LocalArchive.Open(RevisionPath(dir));
+            using var cash=new CashIndexWriter(db,tx);
+            Records(archive,"employees.jsonl",cash.Add);
             using var index=db.CreateCommand();index.Transaction=tx;index.CommandText=PersonIndexWriter.SearchIndexSql;
             index.ExecuteNonQuery();tx.Commit();return;
         }

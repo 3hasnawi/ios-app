@@ -169,7 +169,7 @@ internal static class BackupSafetyChecks
             Reject(()=>source.OpenWiFiExport(out _).Dispose(),"Wi-Fi rejects damaged source");
             Reject(()=>source.ValidateWorkspace(source.Archive),"cloud validation rejects damaged source");
             const string month="كانون الأول 2026";
-            var salary=new A.PayrollImportPreview(month,[new A.Employee(month,"اختبار","موظف","قسم",5000,null,null,null)],[],[]);
+            var salary=new A.PayrollImportPreview(month,[new A.Employee(month,"اختبار","موظف","قسم",5000,null,TrustCashChecks.Card,null)],[],[]);
             Reject(()=>source.ApplyExcel(salary,revision),"payroll import cannot re-sign previously damaged deductions");
             check(source.Active==revision && bytes.SequenceEqual(File.ReadAllBytes(destination)) &&
                   !Directory.EnumerateFiles(root.FullName,"*.tmp").Any(),"failed exports preserve the last good backup without temporary files");

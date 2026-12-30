@@ -167,7 +167,7 @@ public partial class MainWindow
         };
     }
 
-    void TrustDesk(A.BackupSnapshot source){
+    void TrustDesk(A.BackupSnapshot source,Store.CashCheck audit){
         var ledger=A.SalaryTrust.ReadFromBackup(source);
         var screen=new DockPanel();
         var grid=TrustGrid(false);
@@ -208,15 +208,53 @@ public partial class MainWindow
             _=ShowPreparedPreview(grid,selected?"الأمانات المحددة":TrustName,()=>Task.Run(()=>A.SalaryTrustReports.Pdf(report.Value,Fonts(),DateTime.Now)),
                 null,()=>A.SalaryTrustReports.Excel(report.Value,items));
         }
+        bool preparing=false;
+        async Task OfficialReport(int year,int? month){
+            if(preparing || busy || syncing)return;
+            var snapshot=source;
+            bool Current()=>grid.IsLoaded && ReferenceEquals(source,snapshot) &&
+                store.Active==System.IO.Path.GetDirectoryName(snapshot.SourcePath) &&
+                (month==null || Period()==year*100+month);
+            preparing=true;
+            try{
+                TrustReport report;
+                using(var activity=BeginActivity(ActivityKind.Execute,"جارٍ مطابقة أمانات الرواتب…")){
+                    report=await Task.Run(()=>store.TrustStatement(snapshot,year,month));
+                    activity.Complete();
+                }
+                if(!Current())return;
+                if(report.Notices.Count>0){
+                    var info=Text(string.Join("\n",report.Notices),14);
+                    info.MaxWidth=530;info.TextWrapping=TextWrapping.Wrap;
+                    var message=Text("يعتمد الكشف على كاش الرواتب المكتملة، وعلى الدفتر عند غيابها. يبقى الدفتر وحركات الصرف دون تغيير.",14,true);
+                    message.MaxWidth=530;message.TextWrapping=TextWrapping.Wrap;
+                    if(!ConfirmForm("مراجعة فروقات الأمانات",month==null?"متابعة التصدير":"معاينة الكشف",message,info) || !Current())return;
+                }
+                if(month==null)
+                    await SaveFile("أمانات الرواتب "+year,"xlsx",report.Excel);
+                else
+                    await ShowPreparedPreview(grid,"كشف أمانات الرواتب · "+period.SelectedItem,
+                        ()=>Task.Run(()=>A.ReportPdf.Generate([report.Sheets.Single().Sheet],Fonts(),DateTime.Now)),Current);
+            }catch(Exception ex){if(grid.IsLoaded)Error(ex);}
+            finally{preparing=false;}
+        }
         void Monthly(){
-            var p=Period();if(p==0)return;
-            var current=ledger;
-            _=ShowPreparedPreview(grid,"كشف أمانات الرواتب · "+period.SelectedItem,()=>Task.Run(()=>A.ReportPdf.Generate(
-                [A.SalaryTrustReports.MonthlySheet(current,p/100,p%100,header)],Fonts(),DateTime.Now)),null);
+            int p=Period();
+            if(p>0)_=OfficialReport(p/100,p%100);
+        }
+        void Annual(){
+            var years=ledger.Entries.Select(e=>e.Year).Distinct().OrderDescending().ToArray();
+            if(years.Length==0)return;
+            var picker=Choices(years.Select(y=>y.ToString(CultureInfo.InvariantCulture)));
+            picker.SelectedIndex=Math.Max(0,Array.IndexOf(years,Period()/100));
+            if(InputForm("تصدير سنة إلى Excel","تصدير",Labeled("سنة الأمانات",picker,300),
+                Text("ملف واحد يضم ١٢ ورقة لجميع أشهر السنة.",14)) && picker.SelectedIndex>=0)
+                _=OfficialReport(years[picker.SelectedIndex],null);
         }
         var add=ButtonFor("إضافة قيد",()=>Guard(()=>NewTrustEntry(source)),FluentIcons.Add);
         var more=OptionsButton(menu=>{
             MenuAction(menu,"كشف الشهر بالكامل",Monthly,Period()>0);
+            MenuAction(menu,"تصدير سنة إلى Excel",Annual,ledger.Entries.Count>0);
             MenuAction(menu,"تصدير كل الأمانات إلى Excel",()=>{
                 var all=A.SalaryTrustReports.Filtered(ledger.Entries,0,A.SalaryTrustFilter.All,"");
                 _=SaveFile(TrustName,"xlsx",()=>A.SalaryTrustReports.Excel(
@@ -230,7 +268,13 @@ public partial class MainWindow
             control.Margin=new Thickness(4,3,4,3);DockPanel.SetDock(control,Dock.Right);tools.Children.Add(control);
         }
         tools.Children.Add(searchBar);
-        var top=Column(tools,summary);
+        var warning=ButtonFor("مراجعة فروقات كاش الرواتب",()=>{
+            var info=Text(string.Join("\n",audit.Warnings),14);
+            info.MaxWidth=560;info.TextWrapping=TextWrapping.Wrap;
+            ConfirmForm("مطابقة أمانات الرواتب","إغلاق",info);
+        });
+        warning.HorizontalAlignment=HorizontalAlignment.Right;
+        var top=Column(tools,warning,summary);
         DockPanel.SetDock(top,Dock.Top);screen.Children.Add(top);
         var preview=TrustPreview(grid,()=>Preview(true));
         var results=PrintPreviewShortcut.Enable(ButtonFor("معاينة النتائج",()=>Preview(false),FluentIcons.Eye));
@@ -252,7 +296,9 @@ public partial class MainWindow
             grid.UnselectAll();
             clear.Visibility=search.Text.Length>0?Visibility.Visible:Visibility.Collapsed;
             promptLabel.Visibility=search.Text.Length==0?Visibility.Visible:Visibility.Collapsed;
-            visible=A.SalaryTrustReports.Filtered(ledger.Entries,Period(),state,search.Text);
+            warning.Visibility=audit.Warnings.Count>0?Visibility.Visible:Visibility.Collapsed;
+            var balances=audit.Excluded.Count==0 ? ledger.Entries : ledger.Entries.Where(e=>!audit.Excluded.Contains(e.Id)).ToArray();
+            visible=A.SalaryTrustReports.Filtered(balances,Period(),state,search.Text);
             var rows=visible.GroupBy(e=>A.PersonProfiles.Key(e.Name)).OrderBy(g=>g.Key,StringComparer.Create(CultureInfo.GetCultureInfo("ar-IQ"),false))
                 .Select(g=>new TrustLine(g.ToArray())).ToList();
             grid.ItemsSource=rows;summary.Content=TrustSummary(rows,false);
@@ -274,11 +320,12 @@ public partial class MainWindow
         }
         search.TextChanged+=(_,_)=>Draw();period.SelectionChanged+=(_,_)=>Draw();Draw();
         void Open(TrustLine row){
-            TrustDetails(source,row.Key,row.Title,updated=>{
+            TrustDetailsForBalance(source,row.Key,row.Title,audit.Excluded,updated=>{
                 if(!screen.IsLoaded)return;
                 var scroller=grid.Template.FindName("DG_ScrollViewer",grid) as ScrollViewer;
                 var offset=scroller?.VerticalOffset??0;
                 var oldPeriod=Period();source=updated;ledger=A.SalaryTrust.ReadFromBackup(source);
+                audit=store.CheckTrust(ledger,updated.Months);
                 periods=ledger.Entries.Select(e=>e.Year*100+e.Month).Distinct().OrderDescending().ToArray();
                 period.ItemsSource=new[]{"كل الأشهر"}.Concat(periods.Select(p=>A.SalaryTrust.MonthLabel(p/100,p%100))).ToArray();
                 period.SelectedIndex=Array.IndexOf(periods,oldPeriod)+1;

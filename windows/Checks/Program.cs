@@ -2,6 +2,8 @@ using System.Security.Cryptography;
 using AnbarPayroll;
 using ClosedXML.Excel;
 
+if(args is ["--trust-month",var periodFixtures]){TrustMonthChecks.Run(periodFixtures,Check);return;}
+if(args is ["--trust-cash"]){TrustCashChecks.Run(Check);return;}
 if(args is ["--identity-trust",var idFixtures]){IdentityTrustChecks.Run(idFixtures,Check);return;}
 if(args is ["--local-sections",var localFixtures]){SectionStorageChecks.Run(localFixtures,Check);return;}
 if(args is ["--portable-stress"]){AccountingTests.PortableStress();return;}
@@ -89,6 +91,8 @@ FoodContractChecks.Run();
 if(args is ["--food-contract"])return;
 var path=args.Single();PreferenceExchange.CheckLegacy(Path.Combine(path,"legacy-preferences.zip"));LeavePaymentChecks.Run(path,Check);MobileTaxChecks.Run(path);ArchiveBookChecks.Run(path,Check);GroupAgencyReportChecks.Run(path);var store=new Store(Path.Combine(path,"store"));
 void Check(bool condition,string name){if(!condition)throw new Exception(name);Console.WriteLine("PASS "+name);}
+TrustCashChecks.Run(Check);
+TrustMonthChecks.Run(path,Check);
 IdentityTrustChecks.Run(path,Check);
 SectionStorageChecks.Run(path,Check);
 BackupSafetyChecks.Run(path,Check);

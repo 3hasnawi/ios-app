@@ -98,6 +98,13 @@ public static class PayrollSpreadsheet
                         if (net >= 0 ? !includePayroll : !includeDeductions) { skip = true; break; }
                         if (net < 0 && Find(normalized, ["شهر", "الشهر", "month"], new HashSet<int>(), true) >= 0)
                         { problems.Add(new(sheet, row, "ملف استقطاعات متعدد الأشهر يحتاج مستورداً سنوياً؛ لم تُقرأ صفوفه.")); skip = true; break; }
+                        if(net>=0 && MonthNames.SortKey(month)>=SalaryTrust.FirstCashMonth){
+                            var nets=Nets.Select(PayrollAnalysis.Normalize).ToHashSet(StringComparer.Ordinal);
+                            if(normalized.Count(nets.Contains)>1 || normalized.Count(h=>h==PayrollAnalysis.Normalize("طريقة الدفع"))>1){
+                                problems.Add(new(sheet,row,"تكرر عمود صافي الراتب أو طريقة الدفع. راجع رؤوس الأعمدة."));
+                                skip=true;break;
+                            }
+                        }
                         name = n; amount = sum; payroll = net >= 0; headers = raw; rank = Find(normalized, Ranks, used);
                         if (payroll)
                         {

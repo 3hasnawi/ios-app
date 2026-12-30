@@ -20,7 +20,7 @@ static class MobileTaxChecks
             const string month="كانون الأول 2026";
             void Payroll(string period, int amount){
                 var items=JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string,decimal>{{"شركة عراق الجوال",amount*3/4},{"عراق الجوال الإضافي",amount/4}});
-                store.ApplyExcel(new(period,[new A.Employee(period,"منتسب تجريبي","ضابط","قسم تجريبي",1000,items,null,null)],[],[]),store.Active);
+                store.ApplyExcel(new(period,[new A.Employee(period,"منتسب تجريبي","ضابط","قسم تجريبي",1000,items,TrustCashChecks.Card,null)],[],[]),store.Active);
             }
             var day=new DateOnly(2026,12,1);
             var period=new A.BankPeriod(Guid.NewGuid(),month,day,day.AddDays(30),0,"أ","ب",null,null,[]);

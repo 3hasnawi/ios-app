@@ -448,7 +448,15 @@ public partial class MainWindow
                 FoodDesk(snapshot,month,rows);
                 return;
             }
-            if(key==TrustName){TrustDesk(snapshot);return;}
+            if(key==TrustName){
+                var audit=await Task.Run(()=>{
+                    store.PreparePersonIndex(revision!);
+                    return store.CheckTrust(A.SalaryTrust.ReadFromBackup(snapshot),snapshot.Months);
+                },token);
+                if(CanvasArea.Children.Contains(loading) && page==key && revision==store.Active && CurrentMonth()==month)
+                    TrustDesk(snapshot,audit);
+                return;
+            }
             if(key==HealthName||key==FundName){SpecialDesk(snapshot,month,key==HealthName);return;}
             var contracts = key == WorkReports.ContractGuaranteeTitle;
             var book=contracts?await Task.Run(()=>new ContractPaymentBook(snapshot),token):null;

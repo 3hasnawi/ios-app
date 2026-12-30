@@ -60,7 +60,7 @@ internal static class ContractGuaranteeChecks
     {
         const string month="تشرين الأول 2026";
         var items=JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string,int>{{"الاسمي",10001},{"توقيفات تقاعدية",200}});
-        var person=new A.Employee(month,"اسم اختباري","عقود","",null,items,null,null);
+        var person=new A.Employee(month,"اسم اختباري","عقود","",0,items,TrustCashChecks.Card,null);
         var source=new A.BackupSnapshot("","",1,[new(month,4,0)],
             [person,person,person with {Rank="عقد"},person with {Month="آب 2026"}],[],0,[],[],new Dictionary<string,byte[]>());
         var report=WorkReports.ContractGuarantee(source,month);

@@ -9,7 +9,7 @@ static class CustomLetterSaveChecks
         try{
             const string month="تشرين الثاني 2026";
             var store=new Store(dir.FullName);
-            store.ApplyExcel(new(month,[new(month,"اسم تجريبي","موظف","قسم",1000,null,null,null)],[],[]),null);
+            store.ApplyExcel(new(month,[new(month,"اسم تجريبي","موظف","قسم",1000,null,TrustCashChecks.Card,null)],[],[]),null);
             var book=new A.LetterTemplate{Title="كشف حساب",Body="النص الأول"};
             var other=new A.LetterTemplate{Title="كتاب ثان",Body="نص آخر"};
             var opened=store.SaveLetterTemplate(store.Snapshot(),null,book);

@@ -59,11 +59,11 @@ internal static class PreferenceExchange
             if(mode=="--write-preference-archive"){
                 LedgerGrowthChecks.Run();
                 var details=System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string,string>{
-                    ["IBAN"]=payee.Iban,["توطين المصرف"]=payee.Bank,["الرفرنس"]=payee.Bic});
+                    ["طريقة الدفع"]="بطاقة",["IBAN"]=payee.Iban,["توطين المصرف"]=payee.Bank,["الرفرنس"]=payee.Bic});
                 A.Employee row=new(month,"اسم تجريبي","موظف","قسم تجريبي",15000,null,details,null);
                 A.Deduction deduction=new(month,row.Name,"جهة تجريبية",250,"١ / ٢٠٢٦",row.Rank);
                 var items=System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string,int>{{"الاسمي",500002},{"توقيفات تقاعدية",25000}});
-                var contract=new A.Employee(month,"عقد تجريبي للنسخ","عقود","اختبار",null,items,null,null);
+                var contract=new A.Employee(month,"عقد تجريبي للنسخ","عقود","اختبار",0,items,TrustCashChecks.Card,null);
                 store.ApplyExcel(new(month,[row,contract],[deduction],[]),null);
                 var rosterSource=store.Snapshot(month);
                 var people=ContractArchive.List(rosterSource,month).People;

@@ -8,7 +8,8 @@ namespace SalaryDesktop.Core;
 // صيغة JSON نفسها في الآيفون داخل قيمة بيانات plist في settings.json.
 public sealed record SalaryTrustPayment(string Id, long Amount, string BookNumber, string BookDate, string Note);
 public sealed record SalaryTrustEntry(string Id, string Name, string Rank, string Workplace, int Year, int Month,
-    long Amount, string CaseStatus, string Note, string ImportedStatus, bool LegacyPaid, bool ReviewPending, IReadOnlyList<SalaryTrustPayment> Payments, IReadOnlyList<string>? BookIds = null, string? ImportedPaymentDate = null, bool? LocallyManaged = null);
+    long Amount, string CaseStatus, string Note, string ImportedStatus, bool LegacyPaid, bool ReviewPending, IReadOnlyList<SalaryTrustPayment> Payments, IReadOnlyList<string>? BookIds = null, string? ImportedPaymentDate = null, bool? LocallyManaged = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? AutomaticCash = null);
 public sealed record SalaryTrustLedger(int Version, IReadOnlyList<SalaryTrustEntry> Entries, bool OpeningImported);
 public enum SalaryTrustFilter { All, Unpaid, Partial, Paid }
 
@@ -58,32 +59,66 @@ public static class SalaryTrust
     }
     public static string Key(SalaryTrustEntry entry) => $"{entry.Year}-{entry.Month}|{PersonProfiles.Key(entry.Name)}";
 
+    // Historical corrections may change the month only. A payroll month has its own cash source.
+    public static int[] CorrectionMonths(SalaryTrustLedger ledger, SalaryTrustEntry entry)
+    {
+        if (entry.Year * 100 + entry.Month >= FirstCashMonth) return [];
+        var name = PersonProfiles.Key(entry.Name);
+        var occupied = ledger.Entries.Where(e => e.Year == entry.Year && PersonProfiles.Key(e.Name) == name)
+            .Select(e => e.Month).ToHashSet();
+        return Enumerable.Range(1, 12).Where(m => entry.Year * 100 + m < FirstCashMonth && !occupied.Contains(m)).ToArray();
+    }
+
+    public static bool CanReconcileCash(SalaryTrustEntry e) =>
+        e.AutomaticCash!=false && e.LocallyManaged==true && !e.LegacyPaid && !e.ReviewPending && e.Payments.Count==0 &&
+        e.BookIds is not {Count:>0} && string.IsNullOrWhiteSpace(e.Note) && string.IsNullOrWhiteSpace(e.CaseStatus) && string.IsNullOrWhiteSpace(e.ImportedStatus) &&
+        string.IsNullOrWhiteSpace(e.ImportedPaymentDate);
+
+    // A zero net generates no liability. Any other row must be classifiable.
+    public static bool CashMethod(string payment, decimal? amount)
+    {
+        if (amount == 0) return false;
+        var method=PayrollAnalysis.Normalize(payment);
+        bool cash=method.Contains("كاش") || method.Contains("نقد");
+        bool card=method.Contains("بطاق") || method.Contains("كارت") || method.Contains("ماستر");
+        if (cash == card || amount is null or < 0 or > Maximum || decimal.Truncate(amount.Value)!=amount)
+            throw new InvalidDataException("راجع طريقة الدفع وصافي الراتب قبل مطابقة الأمانات.");
+        return cash;
+    }
+
     public static SalaryTrustLedger AddPayrollCash(SalaryTrustLedger ledger, int period, IEnumerable<Employee> employees)
     {
         if (period < FirstCashMonth) return ledger;
         var previous = ledger.Entries.ToDictionary(Key);
         var seen = new HashSet<string>();
+        var labels = new HashSet<string>();
+        var names = new HashSet<string>();
+        var repeated = new HashSet<string>();
         var additions = new List<SalaryTrustEntry>();
         foreach (var person in employees)
         {
+            if(labels.Add(person.Month) && MonthNames.SortKey(person.Month.Replace('/',' ').Replace('.',' '))!=period)
+                throw new InvalidDataException("شهر الراتب لا يطابق شهر الأمانات.");
+            var name=PersonProfiles.Key(person.Name);
+            if(!names.Add(name)) repeated.Add(name);
             var details = person.Details == null ? null : JsonSerializer.Deserialize<Dictionary<string,string>>(person.Details);
-            var method = PayrollAnalysis.Normalize(details?.GetValueOrDefault("طريقة الدفع") ?? "");
-            if (!method.Contains("كاش") && !method.Contains("نقد")) continue;
-            if (new[] { "بطاق", "كارت", "ماستر" }.Any(method.Contains) || person.Net is not decimal amount ||
-                amount < 0 || amount > Maximum || decimal.Truncate(amount) != amount)
-                throw new InvalidDataException("تحقّق من طريقة الدفع وصافي راتب الكاش.");
-            if (amount == 0) continue;
+            if (!CashMethod(details?.GetValueOrDefault("طريقة الدفع") ?? "",person.Net)) continue;
+            var amount=person.Net!.Value;
             var entry = new SalaryTrustEntry(Guid.NewGuid().ToString(), person.Name, person.Rank, person.Workplace,
                 period / 100, period % 100, (long)amount, CashSalaryListPreparation.CaseStatus(person) ?? "",
-                "", "", false, false, [], LocallyManaged:true);
+                "", "", false, false, [], LocallyManaged:true, AutomaticCash:true);
             var key = Key(entry);
             if (!seen.Add(key)) throw new InvalidDataException("توجد قيود كاش مكررة في الشهر.");
             if (previous.TryGetValue(key, out var prior)) {
                 if (prior.Amount != entry.Amount) throw new InvalidDataException("اختلف صافي الكاش عن الأمانة المحفوظة. راجع كشف الشهر.");
             } else additions.Add(entry);
         }
-        if (additions.Count == 0) return ledger;
-        var result = ledger with { Entries = ledger.Entries.Concat(additions).ToArray() };
+        if (repeated.Any(name => seen.Contains($"{period/100}-{period%100}|{name}")))
+            throw new InvalidDataException("تكرر اسم منتسب كاش ضمن رواتب الشهر. راجع الاسم قبل الاستيراد.");
+        if(names.Count==0)return ledger;
+        var retained=ledger.Entries.Where(e=>e.Year*100+e.Month!=period || e.AutomaticCash!=true || !CanReconcileCash(e) || seen.Contains(Key(e))).ToList();
+        if(additions.Count==0 && retained.Count==ledger.Entries.Count)return ledger;
+        var result = ledger with { Entries = retained.Concat(additions).ToArray() };
         Validate(result);
         return result;
     }
@@ -93,7 +128,8 @@ public static class SalaryTrust
         var previous = old.Entries.ToDictionary(Key);
         bool Managed(SalaryTrustEntry e) => e.LocallyManaged == true || e.Payments.Count > 0;
         var rows = new List<SalaryTrustEntry>();
-        foreach (var entry in incoming.Entries) {
+        foreach (var incomingEntry in incoming.Entries) {
+            var entry = incomingEntry with { AutomaticCash = false };
             if (previous.Remove(Key(entry), out var prior))
                 rows.Add(Managed(prior) ? prior with { LocallyManaged = true } : entry with { Id = prior.Id, BookIds = prior.BookIds });
             else rows.Add(entry);
