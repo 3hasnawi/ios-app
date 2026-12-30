@@ -92,6 +92,23 @@ import CoreGraphics
             print("PASS bank-only credit, rehearsal and rejection of empty settings")
         }
         try verifyGrowingRefundHistory(at: root)
+        if let input = ProcessInfo.processInfo.environment["TRUST_STATUS_INPUT"],
+           let output = ProcessInfo.processInfo.environment["TRUST_STATUS_OUTPUT"] {
+            let folder = try await Restore.extractForRestore(URL(fileURLWithPath: input))
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let actor = BackupActor(modelContainer: try database())
+            var settings = try await actor.restore(from: folder, progress: nil)
+            let raw = try PropertyListSerialization.propertyList(from: settings[SalaryTrust.settingsKey]!, format: nil) as! Data
+            let ledger = try SalaryTrust.decode(raw)
+            let entry = ledger.entries.first!
+            precondition(ledger.entries.count == 1 && entry.automaticCash == true && entry.caseStatus == "مراجعة" && entry.note.isEmpty)
+            settings[SalaryTrust.settingsKey] = try PropertyListSerialization.data(fromPropertyList: SalaryTrust.encode(ledger), format: .binary, options: 0)
+            let (file, _) = try await actor.export(settings: settings, progress: nil, validateForTransfer: true)
+            defer { BackupFormat.removeExport(file) }
+            try FileManager.default.copyItem(at: file, to: URL(fileURLWithPath: output))
+            print("PASS restore and re-export protected automatic cash")
+            return
+        }
         if let input = ProcessInfo.processInfo.environment["PREFERENCES_FROM_WINDOWS"],
            let output = ProcessInfo.processInfo.environment["PREFERENCES_FOR_WINDOWS"] {
             let folder = try await Restore.extractForRestore(URL(fileURLWithPath: input))

@@ -244,8 +244,43 @@ do {
 // Payroll changes are scoped to a single period, including on replay.
 do {
     var dec = november
-    dec.id = UUID().uuidString; dec.month = 12; dec.note = ""; dec.bookIds = nil
+    dec.id = UUID().uuidString; dec.month = 12; dec.caseStatus = ""; dec.note = ""; dec.bookIds = nil
     dec.importedStatus = ""; dec.importedPaymentDate = nil
+    func payroll(_ method: String) throws -> [SalaryTrust.Entry] {
+        try ["تجريبي أول", "تجريبي ثان"].compactMap { name in
+            try SalaryTrustCash.entry(period: 202611, payment: method, name: name, rank: "رتبة", workplace: "قسم",
+                net: 1000, columns: .init(headers: ["صافي الراتب", "ملاحظات"], values: ["1000", name == "تجريبي أول" ? "مراجعة" : ""]))
+        }
+    }
+    let cash = try payroll("كاش"), cards = try payroll("بطاقة")
+    let marked = cash[0], clean = cash[1]
+    precondition(marked.caseStatus == "مراجعة" && cards.isEmpty)
+    let pair = try SalaryTrust.addingCash(cash, period: 202611, to: legacy)
+    var before = SalaryTrust.CashCheck(report: pair)
+    try before.match(cards, period: 202611)
+    precondition(before.excluded == [clean.id] && marked.note.isEmpty)
+    // Both employees are now paid by card. A complete payroll yields zero cash rows.
+    let replay = try SalaryTrust.addingCash(cards, period: 202611, to: SalaryTrust.decode(SalaryTrust.encode(pair)))
+    precondition(replay.entries == Array(pair.entries.dropLast()) && replay.entries.last?.automaticCash == true)
+    var diff = SalaryTrust.CashCheck(report: replay)
+    try diff.match(cards, period: 202611)
+    precondition(diff.excluded.isEmpty && diff.warnings.count == 1 && diff.warnings[0].contains(marked.name))
+    precondition(SalaryTrust.outstanding(replay.entries) - SalaryTrust.outstanding(legacy.entries) == 1000)
+    var monthly = SalaryTrustReportRequest(entries: [], month: "", status: "", query: "",
+        ledgerData: try SalaryTrust.encode(replay), preview: true, cashCheck: diff, monthlyPeriod: 202611)
+    let sheet = try SalaryTrustReport.transferSheet(monthly, period: 202611)
+    monthly.cashCheck?.invalidPeriods.insert(202611)
+    rejected { _ = try SalaryTrustReport.transferSheet(monthly, period: 202611) }
+    precondition(sheet.rows.isEmpty && diff.report == legacy)
+    let annual = SalaryTrustReportRequest(entries: replay.entries, month: "", status: "", query: "",
+        ledgerData: try SalaryTrust.encode(replay), preview: false, cashCheck: diff, excelYear: 2026)
+    let file = try await SalaryTrustReport.makeExcel(annual)
+    defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+    let workbook = try Archive(url: file, accessMode: .read)
+    let item = try CheckedArchive.Index(workbook)["xl/worksheets/sheet11.xml"]!
+    let xml = String(decoding: try CheckedArchive.data(item, from: workbook, limit: item.uncompressedSize), as: UTF8.self)
+    precondition(!xml.contains(marked.name) && !xml.contains(clean.name) && xml.contains("<f>0</f><v>0</v>"))
+    print("PASS November two cards: retained status and ID, one notice, balance 1000, statement and Excel 0")
     let both = try SalaryTrust.addingCash([dec], period: 202612, to: added)
     let card = try SalaryTrust.addingCash([], period: 202612, to: both)
     precondition(card == added)
@@ -258,7 +293,7 @@ do {
     var check = SalaryTrust.CashCheck(report: both)
     try check.match([],period: 202612)
     precondition(check.excluded == [dec.id] && check.report == added)
-    for mode in 0...5 {
+    for mode in 0...7 {
         var saved = both
         let i = saved.entries.count - 1
         switch mode {
@@ -269,6 +304,8 @@ do {
         case 2: saved.entries[i].legacyPaid = true
         case 3: saved.entries[i].note = "يدوي"
         case 4: saved.entries[i].bookIds = [book]
+        case 5: saved.entries[i].caseStatus = "مراجعة"
+        case 6: saved.entries[i].reviewPending = true
         default: saved.entries[i].automaticCash = false
         }
         let after = try SalaryTrust.addingCash([], period: 202612, to: SalaryTrust.decode(SalaryTrust.encode(saved)))

@@ -60,7 +60,7 @@ public static class SalaryTrust
 
     public static bool CanReconcileCash(SalaryTrustEntry e) =>
         e.AutomaticCash!=false && e.LocallyManaged==true && !e.LegacyPaid && !e.ReviewPending && e.Payments.Count==0 &&
-        e.BookIds is not {Count:>0} && string.IsNullOrWhiteSpace(e.Note) && string.IsNullOrWhiteSpace(e.ImportedStatus) &&
+        e.BookIds is not {Count:>0} && string.IsNullOrWhiteSpace(e.Note) && string.IsNullOrWhiteSpace(e.CaseStatus) && string.IsNullOrWhiteSpace(e.ImportedStatus) &&
         string.IsNullOrWhiteSpace(e.ImportedPaymentDate);
 
     // A zero net generates no liability. Any other row must be classifiable.

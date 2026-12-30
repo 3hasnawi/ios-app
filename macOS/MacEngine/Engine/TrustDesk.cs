@@ -90,7 +90,7 @@ static partial class MacLetters {
                 if(op=="trustMonthly"){
                     Check(period>0,"اختر شهراً محدداً للكشف الشهري.");
                     Check(audit?.Invalid.Contains(period)!=true,"راجع رواتب الشهر قبل التصدير.");
-                    var sheet=A.SalaryTrustReports.MonthlySheet(reportLedger,period/100,period%100,reportHeader??Header(source));
+                    var sheet=A.SalaryTrustReports.MonthlySheet(reportLedger,period/100,period%100,reportHeader??Header(source),allowEmpty:audit?.Matched.Contains(period)==true);
                     return FilePage(dir,"كشف أمانات "+label,"pdf",A.ReportPdf.Generate([sheet],Fonts(),DateTime.Now));
                 }
                 var shown=Visible(entries);

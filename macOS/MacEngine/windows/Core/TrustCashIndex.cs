@@ -5,15 +5,16 @@ namespace AnbarPayroll;
 public sealed partial class Store
 {
     // Only the disposable, verified payroll index. Never write a report projection to the ledger.
-    public sealed record CashCheck(A.SalaryTrustLedger Report, HashSet<string> Excluded, List<string> Warnings, HashSet<int> Invalid);
+    public sealed record CashCheck(A.SalaryTrustLedger Report, HashSet<string> Excluded, List<string> Warnings, HashSet<int> Invalid, HashSet<int> Matched);
     public CashCheck CheckTrust(A.SalaryTrustLedger ledger, IReadOnlyList<A.PayrollMonth> months)
     {
         var report=ledger.Entries.ToList();
         var hidden=new HashSet<string>();
         var warnings=new List<string>();
         var invalid=new HashSet<int>();
+        var matched=new HashSet<int>();
         var groups=months.GroupBy(m=>Arabic.Period(m.Name)).Where(g=>g.Key>=A.SalaryTrust.FirstCashMonth && g.Any(m=>m.EmployeeCount>0)).ToArray();
-        if(groups.Length==0)return new(ledger,hidden,warnings,invalid);
+        if(groups.Length==0)return new(ledger,hidden,warnings,invalid,matched);
         using var db=Open();
         foreach(var group in groups){
             var period=group.Key;
@@ -51,7 +52,8 @@ public sealed partial class Store
             if(missing>0)warnings.Add(label+" · قيود كاش غير مسجلة بالدفتر: "+missing+"، راجع استيراد الشهر.");
             report.RemoveAll(e=>e.Year*100+e.Month==period);
             report.AddRange(cash.Values);
+            matched.Add(period);
         }
-        return new(ledger with {Entries=report},hidden,warnings,invalid);
+        return new(ledger with {Entries=report},hidden,warnings,invalid,matched);
     }
 }

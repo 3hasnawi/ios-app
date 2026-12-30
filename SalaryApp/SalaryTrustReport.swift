@@ -86,10 +86,15 @@ nonisolated enum SalaryTrustReport {
             amounts: entries.map { Double($0.amount) }, entityDeduction: true, fitMonthlyTrustRows: true)
     }
 
+    static func transferSheet(_ request: SalaryTrustReportRequest, period: Int) throws -> ReportSheet {
+        try monthlySheet(verified(request), period: period,
+                         allowEmpty: request.cashCheck?.matchedPeriods.contains(period) == true)
+    }
+
     static func makePDF(_ request: SalaryTrustReportRequest) async throws -> URL {
         try await PDFWork.run {
             guard let period = request.monthlyPeriod else { return try SalaryTrustPDF.write(sheet(request)) }
-            let report = try monthlySheet(verified(request), period: period)
+            let report = try transferSheet(request, period: period)
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent("trust-report-\(UUID().uuidString)", isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let url = folder.appendingPathComponent("كشف أمانات الرواتب - \(SalaryTrust.monthLabel(period)).pdf")
@@ -123,7 +128,7 @@ nonisolated enum SalaryTrustReport {
     static func previewExcel(_ request: SalaryTrustReportRequest) async throws -> URL {
         if let period = request.monthlyPeriod {
             return try await ReportFiles.table(name: "كشف أمانات الرواتب - " + SalaryTrust.monthLabel(period), format: .excel) {
-                try monthlySheet(verified(request), period: period)
+                try transferSheet(request, period: period)
             }
         }
         return try await makeExcel(request)

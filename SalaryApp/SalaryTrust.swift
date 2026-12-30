@@ -113,7 +113,7 @@ nonisolated enum SalaryTrust {
         var automaticCash: Bool? = nil
         var canReconcileCash: Bool {
             automaticCash != false && locallyManaged == true && !legacyPaid && !reviewPending && payments.isEmpty &&
-                (bookIds ?? []).isEmpty && [note,importedStatus,importedPaymentDate ?? ""].allSatisfy { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                (bookIds ?? []).isEmpty && [note,caseStatus,importedStatus,importedPaymentDate ?? ""].allSatisfy { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         }
         var displayNotes: String {
             [caseStatus, note].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -273,6 +273,7 @@ nonisolated enum SalaryTrust {
         var excluded = Set<String>()
         var warnings = [String]()
         var invalidPeriods = Set<Int>()
+        var matchedPeriods = Set<Int>()
         mutating func match(_ rows: [Entry], period: Int) throws {
             guard period >= firstCashMonth else { return }
             var cash = [String:Entry]()
@@ -295,6 +296,7 @@ nonisolated enum SalaryTrust {
             if !cash.isEmpty { warnings.append(label + " · قيود كاش غير مسجلة بالدفتر: " + String(cash.count) + "، راجع استيراد الشهر.") }
             report.entries.removeAll { $0.year * 100 + $0.month == period }
             report.entries.append(contentsOf: rows)
+            matchedPeriods.insert(period)
         }
     }
 

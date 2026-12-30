@@ -35,13 +35,22 @@ def prepare(work):
  report+=block(report_source,'    static func detailWorksheet(')+'\n'+block(report_source,'    static func makeExcel(')+'\n}\n'
  writer=(root/'SalaryApp/ReportExport.swift').read_text()
  methods=[block(writer,'    static func '+name+'(') for name in ('letter','esc','textCell')]
+ # Test the production annual writer; contract roster layout alone needs UIKit.
+ sheet=writer[writer.index('nonisolated struct ReportSheet'):writer.index('    func fitted()')]+'    static let headerKey="fictional-trust-header",defaultHeader="قيادة وهمية"\n}'
+ methods.extend(block(writer,'    static func '+name+'(') for name in ('writeWorkbook','validate','number','worksheet'))
+ columns=block(writer,'    private static func workbookColumns(')
+ methods.append(columns.replace(block(columns,'if sheet.contractRoster {'),'precondition(!sheet.contractRoster)'))
+ height=block(writer,'    static func rowHeight(')
+ methods.append(height.replace(block(height,'if contractRoster {'),'precondition(!contractRoster)'))
  methods.append(block(writer,'    static func package(sheets:'))
  methods.append(writer[writer.index('    static let styles ='):writer.index('    private static let contentTypes')])
  methods.append(re.search(r'    static let rootRels = """.*?\n    """',writer,re.S).group())
  writer='enum XLSXWriter {\n'+'\n'.join(methods)+'\n}'
  center=(root/'SalaryApp/ImportCenter.swift').read_text()
  parts=[importer,month,arabic,block(models,'nonisolated struct PayrollColumnSnapshot'),block(center,'nonisolated enum ImportKind'),block(center,'struct ImportCandidate')]+[(root/f'SalaryApp/{name}.swift').read_text() for name in ['SalaryTrust','SalaryTrustImport','SalaryTrustSpreadsheet','LeaveRegister','LeaveWorkbook','CheckedArchive','BoundedFile']]
- parts+=[block((root/'SalaryApp/StaffModel.swift').read_text(),'nonisolated enum StaffInfo'),block((root/'SalaryApp/SalaryTrustView.swift').read_text(),'@MainActor enum SalaryTrustStore'),block(backup,'nonisolated enum BackupFormat'),'enum BackupReplacement {\n'+block(backup,'    nonisolated static func checkMissingData(')+'\n}',report,writer]
+ parts.append(block((root/'SalaryApp/SalaryTrustCash.swift').read_text(),'nonisolated enum SalaryTrustCash'))
+ parts.append('enum TransferCashListEngine {\n'+block((root/'SalaryApp/TransferLetterFigures.swift').read_text(),'nonisolated static func caseStatus(')+'\n}')
+ parts+=[block((root/'SalaryApp/StaffModel.swift').read_text(),'nonisolated enum StaffInfo'),block((root/'SalaryApp/SalaryTrustView.swift').read_text(),'@MainActor enum SalaryTrustStore'),block(backup,'nonisolated enum BackupFormat'),'enum BackupReplacement {\n'+block(backup,'    nonisolated static func checkMissingData(')+'\n}',report,sheet,writer]
  # The isolated manifest uses the same format constants as the full archive reader.
  for typename,filename,constants in [
   ('BackupLedgerPart','BackupLedgerParts',['version','indexName','prefix','chunk']),

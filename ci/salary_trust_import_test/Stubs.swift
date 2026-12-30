@@ -26,15 +26,6 @@ enum TransferIssuance { static let settingsKey="test-issuance" }
 enum TransferReferencePack { static let settingsKey="test-reference" }
 enum TransferLetterEntityLinks { static let settingsKey="test-links" }
 enum TransferHeaderFont { static let boldSettingsKey="test-bold",regularSettingsKey="test-regular" }
-struct ReportSheet {
-    enum Kind { case serial,text,amount }
-    struct Column { let title:String;let width:Double;let kind:Kind }
-    let header:String,title:String;let columns:[Column];let rows:[[String]];let amounts:[Double]
-    var showTotal=true
-    var entityDeduction=false
-    var fitMonthlyTrustRows=false
-    static let headerKey="fictional-trust-header",defaultHeader="قيادة وهمية"
-}
 #if os(Linux)
 func autoreleasepool<T>(invoking body:()throws->T) rethrows ->T { try body() }
 extension URL {
@@ -58,10 +49,3 @@ enum PDFWork { static func run<T>(_ work: () throws -> T) async rethrows -> T { 
 
 enum ContractArchive { static let key = "contractPayrollArchiveV1" }
 enum BankCSVLibrary { static let key = "bankCSVNamedBatchesV1" }
-
-// The import harness has no general report renderer. Never silently emulate an annual export.
-extension XLSXWriter {
-    static func writeWorkbook(_ sheets: [(name: String, sheet: ReportSheet)], to url: URL) throws {
-        throw CocoaError(.featureUnsupported)
-    }
-}
