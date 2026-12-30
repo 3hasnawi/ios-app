@@ -64,7 +64,7 @@ struct LetterForm:View {
         field("الموضوع",$draft.subject).disabled(kind=="refund")
         if accountEnabled {
             field("حساب المستفيد",$draft.account).disabled(draft.transferLink != nil)
-            if let link=draft.transferLink {Label(link.entity+" · "+link.branch,systemImage:"link")}
+            if let link=draft.transferLink {Label(link.inactive == true ? "قالب محفوظ · الربط مفصول" : link.entity+" · "+link.branch,systemImage:link.inactive == true ? "link.badge.plus" : "link")}
             else if !accounts.isEmpty {
                 Menu("اختيار حساب محفوظ"){
                     ForEach(accounts.indices,id:\.self){n in Button(accounts[n].label){draft.account=accounts[n].number}}

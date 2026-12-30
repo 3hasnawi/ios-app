@@ -23,7 +23,7 @@ public sealed record SalaryReviewResult(string Month, string? PreviousMonth, int
 public static class SalaryReview
 {
     private static string Key(string text) => PayrollAnalysis.Normalize(text).Replace(" ", "", StringComparison.Ordinal);
-    private static Dictionary<string, string> Details(Employee e)
+    internal static Dictionary<string, string> Details(Employee e)
     {
         try {
             var fields=e.Details is null?new Dictionary<string,string>():JsonSerializer.Deserialize<Dictionary<string,string>>(e.Details)??throw new JsonException();
@@ -47,12 +47,12 @@ public static class SalaryReview
         }
         return nonzero ? digits.ToString() : "";
     }
-    private static Dictionary<string, decimal> Items(Employee e)
+    internal static Dictionary<string, decimal> Items(Employee e)
     {
         try { return e.Items is null ? new() : JsonSerializer.Deserialize<Dictionary<string, decimal>>(e.Items) ?? throw new JsonException(); }
         catch (JsonException ex) { throw new InvalidDataException("تعذّر قراءة بنود أحد الرواتب للتدقيق.", ex); }
     }
-    private static decimal? Value(Dictionary<string, string> details, Dictionary<string, decimal> items, string title)
+    internal static decimal? Value(Dictionary<string, string> details, Dictionary<string, decimal> items, string title)
     {
         var key = PayrollAnalysis.Normalize(title);
         foreach (var (name, text) in details)
@@ -99,7 +99,7 @@ public static class SalaryReview
         foreach (var person in current.Where(e => e.Net is null)) rows.Add(new("صافي ناقص", person.Name, "صافي الراتب غير موجود.", null, null));
         var comparisonFields = new[]{new[]{"عدد الاطفال","عدد الأطفال"},new[]{"مخصصات الأطفال","الاطفال"},new[]{"الحالة الزوجية","الحالة الاجتماعية"},new[]{"مخصصات الزوجية","الزوجية"},new[]{"اسم الشهادة","اسم الشهدة","التحصيل الدراسي"},new[]{"مخصصات الشهادة","الشهادة"}};
         // Preserve the original order and spelling for exact and normalized lookup.
-        var required = comparisonFields.SelectMany(x=>x).Concat(new[]{"الاستحقاق","مجموع الاستقطاعات","الرعاية الصحية","IBAN","توطين المصرف","الرقم الموحد"})
+        var required = comparisonFields.SelectMany(x=>x).Concat(new[]{"الاستحقاق","مجموع الاستقطاعات","مجموع استقطاعات المصارف","الرعاية الصحية","IBAN","توطين المصرف","الرقم الموحد"})
             .Select(PayrollAnalysis.Normalize).ToHashSet(StringComparer.Ordinal);
         var keep = new Dictionary<string,bool>(StringComparer.Ordinal);
         Dictionary<string,string> ReviewData(Employee e){
@@ -130,6 +130,11 @@ public static class SalaryReview
                 .GroupBy(x => x.Number).Where(g => g.Select(x => Key(x.Employee.Name)).Distinct(StringComparer.Ordinal).Count() > 1);
             foreach (var group in shared) foreach (var person in group) rows.Add(new("رقم مكرر", person.Employee.Name, label + " مستخدم لأكثر من اسم؛ راجع الهوية.", null, person.Employee.Net) { DuplicateKey=(label,group.Key), ComparedField=("", person.Printed), FieldNote=label+" مستخدم لأكثر من اسم" });
         }
+        var activeDeductions = source.Deductions.Where(d => d.Month == month && !PayrollAnalysis.IsInactive(d)).ToArray();
+        var byPerson = activeDeductions.Where(d => !TreasuryGuarantee.IsTitle(d.Title))
+            .GroupBy(d => Key(d.Name)).ToDictionary(g => g.Key,
+                g => g.Any(d => d.Amount == null) ? (decimal?)null : g.Sum(d => d.Amount), StringComparer.Ordinal);
+        int incompletePeople = 0;
         var calculations = new List<SalaryReviewRow>(); int calculated = 0, healthFound = 0;
         foreach (var (employee, data) in details)
         {
@@ -139,6 +144,20 @@ public static class SalaryReview
                 calculated++; var expected = entitlement.Value - deductions.Value;
                 if (Math.Abs(expected - employee.Net.Value) >= 1) calculations.Add(new("حساب الصافي", employee.Name, "الاستحقاق ناقص الاستقطاعات لا يساوي الصافي.", expected, employee.Net));
             }
+            if (activeDeductions.Length > 0)
+            {
+                var person = Key(employee.Name);
+                var bankAmount = Value(data, items, "مجموع استقطاعات المصارف");
+                var entities = byPerson.GetValueOrDefault(person, 0m);
+                // Duplicate salaries and deductions without payroll have their own review rows.
+                if (currentGroups[person].Length == 1)
+                {
+                    if (entities is null || (bankAmount is null && entities != 0)) incompletePeople++;
+                    else if (bankAmount is decimal expectedBank && Math.Abs(entities.Value - expectedBank) >= 1m)
+                        rows.Add(new("مطابقة استقطاعات المنتسبين", employee.Name,
+                            "الفرق بين مجموع الجهات واستقطاعات المصارف دون التضمين.", expectedBank, entities));
+                }
+            }
             var health = Value(data, items, "الرعاية الصحية");
             if (health is not null) { healthFound++; if (health != 0 && health % 3500 != 0) rows.Add(new("الرعاية الصحية", employee.Name, "المبلغ لا يقبل القسمة على ٣٬٥٠٠؛ راجع الاستقطاع.", null, health)); }
         }
@@ -146,7 +165,7 @@ public static class SalaryReview
         else if ((decimal)calculations.Count / calculated >= .3m) notes.Add("لم يُعتمد فحص حساب الصافي لأن عدداً كبيراً من الصفوف لا يطابق الأعمدة؛ راجع تنسيق الملف.");
         else rows.AddRange(calculations);
         if (healthFound == 0) notes.Add("لم يُعثر على بند الرعاية الصحية لفحصه.");
-        var activeDeductions = source.Deductions.Where(d => d.Month == month && !PayrollAnalysis.IsInactive(d)).ToArray();
+        if (incompletePeople > 0) notes.Add($"تعذرت مطابقة استقطاعات {incompletePeople} من المنتسبين بسبب نقص مبلغ المصارف أو التنفيذ.");
         foreach (var deduction in activeDeductions.Where(d => !currentGroups.ContainsKey(Key(d.Name)))) rows.Add(new("استقطاع بلا راتب", deduction.Name, deduction.Title, null, deduction.Amount));
         if (activeDeductions.Length == 0) notes.Add("لا توجد استقطاعات فعالة لفحص مطابقتها مع الرواتب.");
         else

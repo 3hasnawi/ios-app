@@ -26,7 +26,7 @@ actor SalaryTrustSearch {
     private func prepare(_ data: Data) throws {
         guard snapshot != data else { return }
         let ledger = try SalaryTrust.decode(data)
-        let grouped = SalaryTrust.people(ledger.entries)
+        let grouped = SalaryTrust.people(ledger.entries.filter { $0.cashDetached != true })
         let summaries = grouped.map(SalaryTrustSearchSummary.init)
         people = grouped
         byKey = Dictionary(uniqueKeysWithValues: summaries.map { ($0.key, $0) })

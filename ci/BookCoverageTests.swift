@@ -102,7 +102,7 @@ let revision = TransferDraftRevision(sourceKey: month, accounts: Data(), categor
 var links = ["housing": TransferLetterEntityLinks.Link(a), "water": TransferLetterEntityLinks.Link(b)]
 func match(_ batch: ContractTransferBatch? = nil, stale: Bool = false) throws -> TransferBookCoverage {
     let routes = try TransferBookCoverage.individualBooks([a, b], revision: revision, saved: JSONEncoder().encode(links))
-    return TransferBookCoverage.calculate(bank: bank, figures: figures, entities: [a, b], batch: batch, individual: routes, stale: stale)
+    return TransferBookCoverage.calculate(bank: bank, figures: figures, entities: [a, b], batch: batch, individual: routes.mapValues { $0.map(\.label) }, stale: stale)
 }
 let all = try match()
 precondition(all.complete && all.covered == 220 && all.required == bank.bankTotal + manual.total - 800 - 10 - 20 - 30)
@@ -110,10 +110,10 @@ precondition(all.rows.first { $0.id == "cash" }?.current == 120)
 precondition(all.groupTotals[.anbar] == 220 && all.groupTotals[.otherBanks] == 0)
 let treasury = TransferBookCoverage.calculate(bank: bank, figures: figures, entities: [a, b], batch: nil,
     individual: [a.id: ["أ"], b.id: ["ب"]], stale: false, treasury: ["treasury_schools": ["بند أ": 20, "بند ب": 30]])
-precondition(treasury.required == 220 && treasury.covered == 270 && treasury.groupTotals[.anbar] == 270 && treasury.excess == 50)
+precondition(treasury.complete && treasury.required == 270 && treasury.covered == 270 && treasury.groupTotals[.anbar] == 270 && treasury.excess == 0)
 links.removeValue(forKey: "water")
 let missing = try match()
-precondition(!missing.complete && missing.missing == 50 && missing.groupTotals[.anbar] == 220)
+precondition(!missing.complete && missing.missing == 50 && missing.groupTotals[.anbar] == 170 && missing.groupTotals[.unresolved] == 50)
 links["water"] = TransferLetterEntityLinks.Link(a)
 let offset = try match()
 precondition(!offset.complete && offset.covered == offset.required && offset.missing == 50 && offset.excess == 50)

@@ -51,8 +51,14 @@ static partial class MacLetters {
                 pdf=A.TemplateLetterPdf.LayoutPreview(draft,month,fonts,includeAccount:true,original:true);
             else {
                 var context=store.Snapshot();
-                pdf=A.TemplateLetterPdf.Custom(draft,draft.TransferLink==null?Store.CustomBookData(context,month,draft.Source):context,month,fonts,
-                    draft.TransferLink==null?null:store.LetterTransfers(context,month));
+                var transfers=draft.TransferLink==null?null:store.LetterTransfers(context,month);
+                if(transfers!=null && Store.ActiveBatch(context,month)==null){
+                    var entry=A.TemplateLetterPdf.LinkedEntry(draft,month,transfers);
+                    var books=SourceBooks(context,transfers,BranchBooks(context,transfers,null,false),entry);
+                    if(books.Any(b=>b.Template?.Id!=draft.Id) || Store.LetterLibrary(context).Any(t=>t.Id==draft.Id && t.TransferLink?.Inactive==true))
+                        throw new InvalidDataException("راجع اختيار كتاب البند في التحويلات قبل التصدير.");
+                }
+                pdf=A.TemplateLetterPdf.Custom(draft,draft.TransferLink==null?Store.CustomBookData(context,month,draft.Source):context,month,fonts,transfers);
             }
             File.WriteAllBytes(Path.Combine(dir,"letter.pdf"),pdf);
             return new {success=true};

@@ -55,6 +55,19 @@ static partial class MacLetters {
         return books;
     }
 
+    static string BookKey(IndividualBook b)=>b.Template?.Id.ToString()??b.Id;
+    static IndividualBook[] SourceBooks(A.BackupSnapshot s,A.TransferSnapshot plan,List<IndividualBook> books,A.TransferEntry entry){
+        if(entry.Group==A.TransferGroup.Anbar)
+            return books.Where(b=>b.Entry?.Id==entry.Id && (b.Template!=null || LinkableBooks.Contains(b.Id))).ToArray();
+        if(entry.Group is not (A.TransferGroup.Rafidain or A.TransferGroup.OtherBanks))return [];
+        var group=entry.Group==A.TransferGroup.Rafidain?"rafidain_group":"other_banks_group";
+        return [new(BookTitles[group],group,entry),..Store.LetterLibrary(s)
+            .Where(t=>t.TransferLink!=null && A.TemplateLetterPdf.MatchesBeneficiary(t,entry) &&
+                (t.TransferLink.EntryId==entry.Id || t.TransferLink.EntryId==null &&
+                    plan.Entries.Count(e=>A.TemplateLetterPdf.MatchesBeneficiary(t,e))==1))
+            .Select(t=>new IndividualBook(t.Title,"beneficiary",entry,t))];
+    }
+
     delegate Dictionary<string,byte[]> RenderFiles(A.GroupLetterSettings style,string? account=null,bool letterOnly=false);
 
     static RenderFiles IndividualFiles(A.BackupSnapshot s,A.TransferSnapshot transfer,ContractBatch? split,bool held,string id,A.TransferEntry? entity){
@@ -118,9 +131,9 @@ static partial class MacLetters {
         if(batch==null){
             var custom=Store.LetterLibrary(source).Where(t=>t.TransferLink!=null);
             foreach(var t in custom){
-                var matches=live.Entries.Where(e=>e.Group is A.TransferGroup.Rafidain or A.TransferGroup.OtherBanks &&
-                    A.TemplateLetterPdf.MatchesBeneficiary(t,e) && (t.TransferLink!.EntryId==null || t.TransferLink.EntryId==e.Id)).Take(2).ToArray();
-                if(matches.Length==1){
+                var matches=live.Entries.Where(e=>A.TemplateLetterPdf.MatchesBeneficiary(t,e) &&
+                    (t.TransferLink!.EntryId==null || t.TransferLink.EntryId==e.Id)).Take(2).ToArray();
+                if(matches.Length==1 && matches[0].Group is A.TransferGroup.Rafidain or A.TransferGroup.OtherBanks){
                     var key=matches[0].Id;
                     links[key]=[..links.GetValueOrDefault(key,[]),t.Title];
                 }
@@ -131,6 +144,8 @@ static partial class MacLetters {
             var names=SchoolSources(Builtin(source,id),items.Where(p=>p.Value.Total>0).Select(p=>p.Key));
             if(names.All(n=>n!=null) && names.Distinct().Count()==names.Length)
                 foreach(var name in names)report.AddTreasuryItem(id,BookTitles[id],name!,items[name!].Total);
+            else if(names.Any(n=>n!=null))
+                report.Warnings.Add("راجع ربط رسم الطابع وبناء المدارس. اختر بندين مختلفين من رواتب الشهر في إعدادات الكتاب.");
         }
         return report;
     }
@@ -150,10 +165,8 @@ static partial class MacLetters {
                 files.Add(new(title,"pdf",A.GroupLetterPdf.Generate(data,Builtin(source,id).Style(),LetterFont(),Fonts().Bold,Logo())));
             }catch(Exception e){warnings.Add(title+" · "+e.Message);}
         }
-        var linked=branch.Where(b=>b.Template!=null).Select(b=>b.Template!.Id).ToHashSet();
-        var all=branch.Concat(Store.LetterLibrary(source).Where(t=>t.TransferLink!=null && !linked.Contains(t.Id))
-            .Select(t=>new IndividualBook(t.Title,"beneficiary",Template:t)));
-        foreach(var book in all){
+        // Only resolved books belong to this month's plan. Titles are not unique IDs.
+        foreach(var book in branch){
             var id=book.Id;
             var title=book.Template?.Title??(id=="split"?book.Title:BookTitles.GetValueOrDefault(id,""));
             if(!titles.Contains(title))continue;
@@ -165,10 +178,14 @@ static partial class MacLetters {
                 }
                 else if(id=="treasury_schools"){
                     var items=report.Rows.Where(r=>r.Key.StartsWith(id+"|") && r.Current>0).Select(r=>r.Title).ToHashSet();
-                    if(!reviewedTreasury.TryGetValue(id,out var reviewed) || 
-                         !items.SetEquals(reviewed.Items))
-                        throw new InvalidDataException("افتح معاينة الكتاب لحفظ ملفه مع الاعتماد.");
-                    pdf=reviewed.Pdf;
+                    if(reviewedTreasury.TryGetValue(id,out var reviewed)){
+                        if(!items.SetEquals(reviewed.Items))throw new InvalidDataException("تغيّرت بنود الخزينة. راجع ربط الكتاب.");
+                        pdf=reviewed.Pdf;
+                    }else{
+                        var selected=report.Rows.Where(r=>r.Key.StartsWith(id+"|") && r.Current>0).Select(r=>r.Title).ToArray();
+                        if(selected.Length!=2)throw new InvalidDataException("راجع بندي رسم الطابع وبناء المدارس.");
+                        pdf=TreasuryDocument(source,plan.Month,id,selected[0],selected[1]);
+                    }
                 }
                 else{
                     var template=Builtin(source,id=="split"?(book.Entry?.Account==null?"rafidain_anbar":"ramadi"):id);
@@ -178,6 +195,11 @@ static partial class MacLetters {
                 files.Add(new(title,"pdf",pdf));
             }catch(Exception e){warnings.Add(title+" · "+e.Message);}
         }
+        foreach(var duplicate in files.GroupBy(f=>(f.Title,f.Ext)).Where(g=>g.Count()>1))
+            warnings.Add(duplicate.Key.Title+" · تكرر الملف. صحّح عنوان الكتاب أو ربطه.");
+        foreach(var title in titles)
+            if(!files.Any(f=>f.Title==title && f.Ext=="pdf" && f.Data.Length>0))
+                warnings.Add(title+" · راجع ربط الكتاب ومعاينته، لم يُحفظ ملف PDF.");
         int period=A.MonthNames.SortKey(plan.Month);
         var tax=period>202611 && bank.FoodPayrollTotal is decimal gross?A.MobileTaxLedger.FromFood(period,gross):null;
         var categories=plan.Entries.ToDictionary(e=>e.Id,e=>System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(e.Group.ToString()));

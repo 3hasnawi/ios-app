@@ -121,8 +121,15 @@ public sealed partial class Store
         if(accounts.Any(a=>!previous.Contains(a) && a.Iban.Length>0 && a.Swift.Length>0 && !A.TransferPreparation.SwiftMatchesIban(a.Iban,a.Swift)))
             throw new InvalidDataException("راجع مطابقة رموز SWIFT لمصارف الآيبان.");
         var keys=accounts.Select(a=>A.PayrollAnalysis.Normalize(a.Entity)).ToHashSet();if(keys.Contains("")||keys.Count!=accounts.Count)throw new InvalidDataException("اسم حساب مكرر أو فارغ.");
-        var settings=new Dictionary<string,byte[]>{{"bankStatementAccountName",PayerNameSetting(payer)},{"bankStatementIBAN",PayerIbanSetting(iban)}};
-        if(addedLinks!=null){
+        // A link requires the saved bank statement payer and must never overwrite it.
+        var settings=new Dictionary<string,byte[]>();
+        if(addedLinks==null){
+            settings["bankStatementAccountName"]=PayerNameSetting(payer);
+            settings["bankStatementIBAN"]=PayerIbanSetting(iban);
+        }else{
+            var current=A.TransferPreparation.Payer(s);
+            _=PayerNameSetting(current.Name);
+            _=PayerIbanSetting(current.Iban);
             var links=s.SettingsPlists.TryGetValue("transferPayrollAccountLinks",out var old)?JsonSerializer.Deserialize<Dictionary<string,string>>(((NSData)SalaryDesktop.Core.AccountingPlist.Parse(old)).Bytes)!:new();
             foreach(var (k,v) in addedLinks){if(!keys.Contains(v))throw new InvalidDataException("حساب الربط غير موجود.");links[k]=v;}
             settings["transferPayrollAccountLinks"]=Plist(new NSData(JsonSerializer.SerializeToUtf8Bytes(links)));
@@ -196,7 +203,7 @@ public sealed partial class Store
         if(b.Month!=month||b.Id!=r["id"].ToString()||b.Held!=decimal.Parse(r["held"].ToString()!,System.Globalization.CultureInfo.InvariantCulture))throw new InvalidDataException("دفعة العقود لا تطابق سجلها.");
         return b;
     }
-    public static ContractBatch PrepareBatch(A.BackupSnapshot s,string month){
+    public static ContractBatch PrepareBatch(A.BackupSnapshot s,string month,bool allowEmpty=false){
         var t=A.TransferPreparation.Prepare(s,month);var bank=A.BankStatementCalculator.Calculate(s,month);
         if(!A.TransferPreparation.ValidIban(t.PayerAccount)||string.IsNullOrWhiteSpace(t.Payer)||bank.ContractOverrideStale||bank.MissingContractNominal>0&&bank.ManualContractOverride==null)throw new InvalidDataException("راجع الحساب الدافع واعتماد ضمان العقود.");
         if(t.SourceWarnings.Count>0)throw new InvalidDataException(string.Join("\n",t.SourceWarnings));
@@ -234,21 +241,49 @@ public sealed partial class Store
         var figures=JsonSerializer.SerializeToNode(new{month,foodFund=food.Fund,foodTax=food.Tax,foodCompany=food.Company,healthcare=bank.Breakdown["الرعاية الصحية"],policeFundDonations=bank.Breakdown["صندوق شهداء الشرطة"],sports=bank.Breakdown["النشاط الرياضي"],incomeTax=bank.Breakdown["الضريبة"],socialProtection=bank.Breakdown["الحماية الاجتماعية"],contractNominalShare=bank.MissingContractNominal==0?(decimal?)bank.ContractNominalShare:null,contractRetirement=bank.ContractRetirement,payrollCash=bank.Cash,contractOverrideTotal=bank.ManualContractOverride?.Total,contractOverrideSnapshot=bank.ManualContractOverride,contractOverrideStale=false,missingContractNominal=bank.MissingContractNominal,availableContractNominalShare=bank.ContractNominalShare,contractNominalReviewed=bank.MissingContractNominal>0&&bank.ManualContractOverride!=null},IosJson)!.AsObject();
         var b=new ContractBatch(Guid.NewGuid().ToString().ToUpperInvariant(),month,s.Months.Single(m=>m.Name==month).ImportedAt,NowIos,figures,t.Payer,t.PayerAccount,
             s.SettingsPlists.TryGetValue("transferPayrollAccountLinks",out var links)?((NSData)SalaryDesktop.Core.AccountingPlist.Parse(links)).Bytes:[],parts.ToArray());
-        if(b.Held<=0)throw new InvalidDataException("لا توجد استقطاعات عقود للتأجيل.");return b;
+        if(!allowEmpty && b.Held<=0)throw new InvalidDataException("لا توجد استقطاعات عقود للتأجيل.");return b;
     }
     public static DateTime? PreparedDate(A.BackupSnapshot s,string month,string key){
         var record=ActiveRecord(ContractRecords(s),month);if(record==null)return null;
         var map=(NSDictionary)record["prepared"];return map.ContainsKey(key)?((NSDate)map[key]).Date.ToLocalTime():null;
     }
+    static NSDictionary NewRecord(ContractBatch insert){
+        var month=insert.Month;
+            var rec=new NSDictionary();rec["month"]=new NSString(month);rec["id"]=new NSString(insert.Id);rec["held"]=new NSNumber((long)insert.Held);
+            rec["importedAt"]=new NSDate(AppleEpoch.AddSeconds(insert.ImportedAt));rec["prepared"]=new NSDictionary();rec["confirmed"]=new NSDictionary();
+            rec["compressed"]=new NSData(Packed(JsonSerializer.SerializeToUtf8Bytes(insert,IosJson),true));return rec;
+    }
+
+    // Called only in the isolated import store, once all files for the period have landed.
+    public string RefreshImportedSplit(string month,bool requireValid=false){
+        var s=Snapshot(month);
+        var records=ContractRecords(s);
+        var old=ActiveRecord(records,month);
+        if(old==null)return "";
+        var prepared=((NSDictionary)old["prepared"]).Count>0;
+        if(((NSDictionary)old["confirmed"]).Count>0)
+            return month+" · يوجد تنفيذ مؤكد. راجع الدفعات المؤجلة قبل إعادة الفصل لتجنب تكرار التحويل.";
+        ContractBatch next;
+        try{next=PrepareBatch(s,month,allowEmpty:true);}
+        catch(InvalidDataException ex){
+            if(requireValid)throw new InvalidDataException(month+" · تعذّر تحديث الفصل. راجع الدفعات المؤجلة أو ألغِ الفصل قبل تعديل الحساب. "+ex.Message);
+            return month+" · توقّف تصدير الفصل السابق. "+ex.Message+" راجع بيانات الشهر والربط ثم أعد الاستيراد.";
+        }
+        if(prepared)old["cancelledAt"]=new NSDate(DateTime.UtcNow);
+        else records.Remove(old);
+        if(next.Held>0)records.Insert(0,NewRecord(next));
+        SaveContractRecords(s,records,next.Held>0?next:null);
+        return month+(next.Held>0?" · أُعيد فصل العقود تلقائياً. المؤجل "+next.Held.ToString("N0")+" د.ع":" · أُلغي الفصل لعدم بقاء مبالغ مؤجلة.")+
+            (prepared?" لا تستخدم الملفات السابقة. أعد التصدير.":"");
+    }
+
     public void UpdateBatch(A.BackupSnapshot s,string month,ContractBatch? insert=null,string? prepared=null,DateTime? date=null){
         if(prepared==null && MonthlyApproval.Read(s).Any(r=>r.Month==month && r.CancelledAt==null))
             throw new InvalidDataException("ألغِ اعتماد الدفعة الشاملة قبل تعديل فصل العقود.");
         var records=ContractRecords(s);var active=ActiveRecord(records,month);
         if(insert!=null){
             if(active!=null||insert.Month!=month)throw new InvalidDataException();
-            var rec=new NSDictionary();rec["month"]=new NSString(month);rec["id"]=new NSString(insert.Id);rec["held"]=new NSNumber((long)insert.Held);
-            rec["importedAt"]=new NSDate(AppleEpoch.AddSeconds(insert.ImportedAt));rec["prepared"]=new NSDictionary();rec["confirmed"]=new NSDictionary();
-            rec["compressed"]=new NSData(Packed(JsonSerializer.SerializeToUtf8Bytes(insert,IosJson),true));records.Insert(0,rec);
+            records.Insert(0,NewRecord(insert));
         }else if(active==null)throw new InvalidDataException();
         else if(prepared!=null){var issued=(NSDictionary)active["prepared"];if(!issued.ContainsKey(prepared))issued[prepared]=new NSDate(date!.Value.ToUniversalTime());}
         else if(((NSDictionary)active["prepared"]).Count==0)records.Remove(active);

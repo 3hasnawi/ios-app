@@ -102,10 +102,16 @@ assert {selected["F4"], selected["F5"]} == {"3000", "1000"} and selected["H6"] =
 call("trustReview", id=person, key=json.dumps([ids[1], "unknown"]), reject=True)
 pay(ids[1::2], {ids[1]:3000, ids[3]:1000})
 assert call("trust", status="غير مصروف")["rows"][0]["trust"]["amount"] == 900
-call("trustDelete", id=ids[0])
-assert [r["remaining"] for r in profile("منتسب تجريبي")] == [0, 0, 0]
-assert len(months()) == 3 and sum(r["trust"]["paid"] for r in months()) == 6000
-print("PASS filtered reports, edits, selected and full settlement, duplicate prevention, isolated deletion")
+settled = profile("منتسب تجريبي")
+call("trustDelete", id=ids[0], reject=True)
+assert profile("منتسب تجريبي") == settled and all(r["remaining"] == 0 for r in settled)
+assert len(months()) == 4 and sum(r["trust"]["paid"] for r in months()) == 10200
+call("trustCreate", year="2026", number="5", name="منتسب تجريبي", amount="50")
+unpaid = months()[0]
+assert unpaid["trust"]["amount"] == 50
+call("trustDelete", id=unpaid["commands"][0]["id"])
+assert profile("منتسب تجريبي") == settled
+print("PASS filtered reports, settlement, duplicate prevention, protected paid and isolated unpaid deletion")
 
 call("trustCreate", year="2025", number="12", name="منتسب سنة مختلفة", amount="100")
 call("trustCreate", year="2026", number="12", name="منتسب تجريبي باسم طويل لاختبار العرض في سطر واحد", rank="رئيس عرفاء", workplace="مديرية شرطة تجريبية / شعبة الحسابات والتدقيق ومتابعة شؤون المنتسبين", amount="177699996")
@@ -116,7 +122,7 @@ xlsx=call("trustExcel",key="2026",status="مصروف",search="غير موجود"
 with zipfile.ZipFile(io.BytesIO(xlsx)) as book:
     tabs=ET.fromstring(book.read("xl/workbook.xml")).findall(".//{*}sheet")
     assert len(tabs)==12 and tabs[0].get("name")=="كانون الثاني" and tabs[-1].get("name")=="كانون الأول"
-    for i,total in enumerate([1900,2000,3000]+[0]*8+[177699996],1):
+    for i,total in enumerate([1900,2000,3000,4200]+[0]*7+[177699996],1):
         rows=ET.fromstring(book.read(f"xl/worksheets/sheet{i}.xml")).findall(".//{*}row")
         assert len(rows[2])==5 and len(rows)==4+(2 if i==1 else int(total>0))
         cell=rows[-1].find("{*}c[@r='D"+rows[-1].get("r")+"']")

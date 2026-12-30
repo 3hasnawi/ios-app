@@ -54,5 +54,5 @@ struct ImportResult: Sendable { var employees:[ImportedEmployee]=[]; var deducti
 with tempfile.TemporaryDirectory() as temp:
  p=Path(temp)
  for file,text in [('Models.swift',models),('Records.swift',records),('Arabic.swift',arabic),('Engine.swift',engine),('Test.swift',main)]: (p/file).write_text(text)
- subprocess.run(['swiftc','Models.swift','Records.swift','Arabic.swift','Engine.swift',str(root/'ci/data_importer_test/CaseReferenceTests.swift'),'Test.swift','-o','test'],cwd=p,check=True)
+ subprocess.run(['swiftc','Models.swift','Records.swift','Arabic.swift','Engine.swift',str(root/'SalaryApp/ProfileIdentity.swift'),str(root/'ci/data_importer_test/CaseReferenceTests.swift'),'Test.swift','-o','test'],cwd=p,check=True)
  subprocess.run([str(p/'test')],cwd=p,check=True)

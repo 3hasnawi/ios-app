@@ -429,10 +429,8 @@ struct BankReconciliationView: View {
                 sourceLines: ["payroll|\(month)|contractNominal", "payroll|\(month)|contractRetirement"])
         }
         if let entities {
-            let unresolved = entities.contains { $0.category == .unresolved }
             for category in [TransferCategory.rafidain, .otherBanks] {
-                let group = entities.filter { $0.category == category }
-                if !unresolved, !group.isEmpty, group.allSatisfy({ TransferRules.issues($0).isEmpty }) {
+                if let group = TransferRules.exportGroup(entities, category: category, month: month) {
                     add("group|\(category.rawValue)", category.title, group.reduce(0.0) { $0 + $1.group.total }, sourceLines: group.map(\.id))
                 }
             }

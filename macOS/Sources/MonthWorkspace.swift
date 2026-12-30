@@ -16,23 +16,18 @@ struct MonthWorkspace:View {
     @LocalState private var existing = ""
     @LocalState private var year = Calendar(identifier:.gregorian).component(.year,from:Date())
     @LocalState private var number = Calendar(identifier:.gregorian).component(.month,from:Date())
-    @LocalState private var query = ""
-    @LocalState private var kind:PayrollSnapshot.Kind = .salary
     @LocalState private var review:MonthReview?
     @LocalState private var work:Task<Void,Never>?
     @LocalState private var failure:String?
-    @LocalState private var matches:[Int] = []
     private let labels=MonthEngine.ImportFile.labels
     private var periods:[String] { snapshot?.months ?? [] }
-    @LocalState private var rows:[PayrollSnapshot.Row] = []
     private var selectedMonth:String { number==0 ? "" : labels[number-1]+" "+String(year) }
     private var canPreview:Bool {
         switch draft.operation {
         case "import":return !files.isEmpty && files.allSatisfy(\.valid) && duplicates.isEmpty
         case "create":return number>0
-        case "edit":return rows.indices.contains(draft.index) && !draft.name.isEmpty
         case "remove":return !existing.isEmpty
-        default:return true
+        default:return false
         }
     }
 
@@ -49,7 +44,6 @@ struct MonthWorkspace:View {
                         Divider()
                         Button("إضافة شهر"){draft.operation="create"}
                         if !periods.isEmpty {
-                            Button("تعديل سجل"){draft.operation="edit"}
                             Button("حذف شهر…"){draft.operation="remove"}
                         }
                     } label:{Label("أدوات الأشهر",systemImage:"ellipsis.circle")}.fixedSize()
@@ -103,27 +97,23 @@ struct MonthWorkspace:View {
         }
         .onDisappear { work?.cancel() }
         .interactiveDismissDisabled(work != nil)
-        .onChange(of:draft.operation) { _,_ in reset() }
-        .onChange(of:kind) { _,_ in reset() }
-        .onChange(of:existing) { _,_ in reset() }
-        .onChange(of:query) { _,_ in draft.index = -1 }
-        .task(id:[existing,kind.rawValue,query,draft.operation]) { await search() }
+        .onChange(of:draft.operation) { _,_ in failure = nil }
+        .onChange(of:existing) { _,_ in failure = nil }
     }
-    private func reset() { failure = nil; draft.index = -1; query = ""; matches = []; rows = [] }
     private var editor:some View {
         VStack(alignment:.leading,spacing:14) {
             ScrollView {
                 VStack(alignment:.leading,spacing:16) {
                     if draft.operation == "import" {
                         importSource
+                        Text("لتصحيح سجل فردي، عدّل الملف الأصلي وأعد استيراد الرواتب أو الاستقطاعات للشهر نفسه.").font(.callout).foregroundStyle(.secondary)
                     }
-                    if draft.operation == "remove" || draft.operation == "edit" {
+                    if draft.operation == "remove" {
                         DeskChoice("الشهر", display: existing.isEmpty ? "اختر الشهر" : existing, selection:$existing) {
                             if existing.isEmpty { Text("اختر الشهر").tag("") }
                             ForEach(periods,id:\.self) { Text($0).tag($0) }
                         }
-                        if draft.operation == "edit" { recordEditor }
-                        else { Label("يشمل الحذف رواتب الشهر واستقطاعاته. تبقى المستندات والكشوف المستقلة وقد يبقى الشهر ظاهراً في الأرشيف.",systemImage:"exclamationmark.triangle").foregroundStyle(Color.reviewWarning) }
+                        Label("يشمل الحذف رواتب الشهر واستقطاعاته. تبقى المستندات والكشوف المستقلة وقد يبقى الشهر ظاهراً في الأرشيف.",systemImage:"exclamationmark.triangle").foregroundStyle(Color.reviewWarning)
                     } else if draft.operation == "create" {
                         HStack {
                             DeskChoice("الشهر", display: (1...12).contains(number) ? labels[number-1] : "اختر الشهر", selection:$number) {
@@ -140,62 +130,6 @@ struct MonthWorkspace:View {
                 }.frame(maxWidth:.infinity,alignment:.leading).padding(4)
             }
         }
-    }
-    @ViewBuilder private var recordEditor:some View {
-        LabeledContent("القسم") { DeskTabs("القسم", selection: $kind, options: PayrollSnapshot.Kind.allCases.map { ($0, $0.rawValue) }) }
-        TextField("ابحث بالاسم أو الجهة أو رقم الإضبارة",text:$query)
-        if draft.index < 0 {
-            Text(matches.isEmpty ? "لا توجد سجلات مطابقة" : "اختر السجل المطلوب · يظهر أول ٥٠ تطابقاً").foregroundStyle(.secondary)
-            ForEach(matches,id:\.self) { idx in
-                if rows.indices.contains(idx) {
-                    let row = rows[idx]
-                    Button { select(row,idx) } label:{
-                        VStack(alignment:.leading) {
-                            Text(row.name + " · " + row.rank + " · " + row.place)
-                            Text(DeskLine.money(row.amount.map{MonthStats.decimal($0)})+" · "+row.note).foregroundStyle(.secondary)
-                        }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
-                    }.deskButtons()
-                }
-            }
-        } else {
-            HStack { Text(draft.original).font(.headline); Spacer(); Button("تغيير السجل") { draft.index = -1 } }
-            Grid(alignment:.leading,horizontalSpacing:12,verticalSpacing:8) {
-                GridRow { Text("الاسم"); TextField("الاسم",text:$draft.name) }
-                GridRow { Text("الرتبة"); TextField("الرتبة",text:$draft.rank) }
-                GridRow { Text(kind == .salary ? "مكان العمل" : "جهة التنفيذ"); TextField("",text:$draft.place) }
-                GridRow { Text(kind == .salary ? "صافي الراتب" : "الاستقطاع"); TextField("المبلغ",text:$draft.amount) }
-                if kind == .deduction { GridRow { Text("الملاحظة"); TextField("",text:$draft.note) } }
-            }
-        }
-    }
-    private func select(_ row:PayrollSnapshot.Row,_ idx:Int) {
-        draft.index = idx; draft.original = row.name; draft.name = row.name
-        draft.rank = row.rank; draft.place = row.place; draft.note = row.note
-        draft.amount = row.amount.map { NSDecimalNumber(decimal:MonthStats.decimal($0)).stringValue } ?? ""
-    }
-    private func search() async {
-        guard draft.operation == "edit" else { return }
-        if rows.isEmpty {
-            let load=Task.detached { [snapshot,existing,kind] in
-                try snapshot?.filter(month:existing,kind:kind,query:"") ?? []
-            }
-            do {
-                let values=try await withTaskCancellationHandler {try await load.value} onCancel:{load.cancel()}
-                guard !Task.isCancelled else{return}
-                rows=values
-            } catch {if !Task.isCancelled {failure=error.localizedDescription};return}
-        }
-        let source = rows, key = PayrollSnapshot.key(query)
-        let task = Task.detached {
-            var indexes = [Int]()
-            for i in source.indices {
-                if Task.isCancelled || indexes.count == 50 { break }
-                if key.isEmpty || source[i].search.contains(key) { indexes.append(i) }
-            }
-            return indexes
-        }
-        let found = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
-        if !Task.isCancelled { matches = found }
     }
     private func preview(_ plan:MonthReview)->some View {
         ScrollView {
@@ -218,7 +152,6 @@ struct MonthWorkspace:View {
     private var taskTitle:String {
         switch draft.operation {
         case "create":"إضافة شهر"
-        case "edit":"تعديل سجل"
         case "remove":"حذف شهر"
         default:"استيراد بيانات"
         }
@@ -271,11 +204,7 @@ struct MonthWorkspace:View {
             return
         }
         var request=draft
-        request.month=["edit","remove"].contains(request.operation) ? existing:selectedMonth
-        if request.operation=="edit" {
-            guard !request.month.isEmpty else{return}
-            request.part=kind == .salary ? "salary":"deduction"
-        }
+        request.month = request.operation == "remove" ? existing : selectedMonth
         let change=request
         perform {
             try MonthEngine.prepare(change,input:nil,base:current,before:previous,store:store)

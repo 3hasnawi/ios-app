@@ -22,38 +22,7 @@ nonisolated enum SalaryTrustCash {
 
 extension TransferCashListEngine {
     func auditTrust(_ ledger: SalaryTrust.Ledger) throws -> SalaryTrust.CashCheck {
-        var audit = SalaryTrust.CashCheck(report: ledger)
-        let months = try modelContext.fetch(FetchDescriptor<PayrollMonth>()).filter {
-            $0.employeeCount > 0 && MonthName.sortKey($0.name) >= SalaryTrust.firstCashMonth
-        }
-        for (period, group) in Dictionary(grouping: months, by: { MonthName.sortKey($0.name) }) {
-            try Task.checkCancellation()
-            do {
-                guard group.count == 1, let metadata = group.first else { throw SalaryTrust.invalid("تكرار الشهر") }
-                let month = metadata.name
-                var query = FetchDescriptor<Employee>(predicate: #Predicate { $0.month == month })
-                query.propertiesToFetch = [\.name, \.rank, \.workplace, \.netSalary, \.detailsData]
-                var rows = [SalaryTrust.Entry]()
-                var names = SalaryTrust.CashNames()
-                var count = 0
-                try modelContext.enumerate(query, batchSize: 256) { person in
-                    if count.isMultiple(of: 256) { try Task.checkCancellation() }
-                    count += 1
-                    names.record(person.name)
-                    if let row = try SalaryTrustCash.entry(period: period, payment: person.details["طريقة الدفع"] ?? "",
-                        name: person.name, rank: person.rank, workplace: person.workplace, net: person.netSalary, columns: nil) {
-                        rows.append(row)
-                    }
-                }
-                guard count == metadata.employeeCount else { throw SalaryTrust.invalid("رواتب غير مكتملة") }
-                try names.check(rows)
-                try audit.match(rows, period: period)
-            } catch is CancellationError { throw CancellationError() }
-            catch {
-                audit.invalidPeriods.insert(period)
-                audit.warnings.append(SalaryTrust.monthLabel(period) + " · " + error.localizedDescription)
-            }
-        }
-        return audit
+        try Task.checkCancellation()
+        return SalaryTrust.CashCheck(report: ledger)
     }
 }

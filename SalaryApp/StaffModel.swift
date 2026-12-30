@@ -68,6 +68,17 @@ nonisolated enum StaffInfo {
     /// الحالات الوظيفية مرتبة من الأكثر إلى الأقل.
     static var statuses: [String] { UserDefaults.standard.stringArray(forKey: statusesKey) ?? [] }
 
+    struct ImportSummary: Sendable {
+        let count: Int
+        let fileName: String
+        let statuses: [String]
+        let sourceBytes: Int64
+        var settings: [String: Any] {
+            let date = Date()
+            return [countKey: count, dateKey: date, fileKey: fileName, statusesKey: statuses,
+                    sourceSizeKey: ["importedAt": date, "bytes": sourceBytes] as [String: Any]]
+        }
+    }
     static func save(count: Int, fileName: String, statuses: [String], sourceBytes: Int64? = nil) {
         let date = Date()
         UserDefaults.standard.set(count, forKey: countKey)
@@ -187,7 +198,7 @@ actor StaffImporter {
     }
 
     /// يقرأ ملف .accdb ويستبدل بيانات الملاك كلها. يعيد عدد الموظفين.
-    func importDatabase(at url: URL, progress: ProgressSink? = nil) throws -> Int {
+    func stageDatabase(at url: URL, progress: ProgressSink? = nil) throws -> StaffInfo.ImportSummary {
         let data = try Data(contentsOf: url, options: .alwaysMapped)
         let fileName = url.deletingPathExtension().lastPathComponent
 
@@ -329,8 +340,7 @@ actor StaffImporter {
 
         committed = true
         let statuses = statusCounts.sorted { $0.value > $1.value }.map(\.key)
-        StaffInfo.save(count: members.count, fileName: fileName, statuses: statuses, sourceBytes: Int64(data.count))
-        return members.count
+        return StaffInfo.ImportSummary(count: members.count, fileName: fileName, statuses: statuses, sourceBytes: Int64(data.count))
     }
 
     func deleteAll() throws {

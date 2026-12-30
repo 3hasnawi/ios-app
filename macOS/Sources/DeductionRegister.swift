@@ -280,6 +280,7 @@ struct DeductionRegister:View {
                 Button("تفاصيل القيد"){selection=i;detailIndex=i}
                 if revision != nil && !r.agency.isEmpty{
                     Button("توحيد جهة التنفيذ"){action = .init(row:r,kind:.agency)}
+                        .disabled(PayrollSnapshot.period(r.month) != periods.latest)
                     Button("توحيد رقم الإضبارة"){action = .init(row:r,kind:.reference)}.disabled(r.reference.isEmpty || r.person.isEmpty)
                     Divider()
                 }

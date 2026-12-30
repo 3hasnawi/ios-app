@@ -103,7 +103,7 @@ static partial class MacLetters {
     public static Page Finance(Store store,string dir,string month,Func<string,string> get){
         string op=get("op"),id=get("id"),key=get("key");
         if(op is "mergeAgency" or "mergeReference"){
-            Merge(store,get("person"),get("agency"),new Change(get("reference"),get("target"),op=="mergeAgency"),true);
+            Merge(store,get("person"),get("agency"),new Change(get("reference"),get("target"),op=="mergeAgency",month),true);
             return Saved(store,dir,op=="mergeAgency"?"توحيد جهة التنفيذ":"توحيد رقم الإضبارة");
         }
         if(new[]{"bank","trust","audit","tax","leave"}.Any(prefix=>op.StartsWith(prefix,StringComparison.Ordinal)))return new LedgerDesk(store,dir,month,get).Open();
@@ -121,7 +121,7 @@ static partial class MacLetters {
             return FilePage(dir,file.Title,ext,ext=="csv"?A.TransferPreparation.CheckSavedCsv(file.Data):file.Data);
         }
         bool metadataOnly=op is "csvReport" or "zeroReport" or "zero" or "zeroEdit" or "saveZero"
-            or "accounts" or "account" or "saveAccount" or "payer" or "savePayer" or "exportAccounts"
+            or "accounts" or "account" or "reviewAccount" or "saveAccount" or "payer" or "savePayer" or "exportAccounts"
             or "refundLetter" or "refundTemplateSave" or "refundOpen" or "refundList" or "refundCsv"
             or "refundBundle" or "refundNew" or "refundMeta" or "refundSave" or "refundRemove" or "refundFinal";
         var s=store.Active==null?null:metadataOnly ? store.BookSnapshot():store.Snapshot(month);
@@ -177,27 +177,55 @@ static partial class MacLetters {
         }
         if(op is "importAccounts" or "saveAccounts"){
             var incoming=ReadAccounts(path);
-            var existing=accounts.Select(a=>Norm(a.Entity)).ToHashSet();
-            Check(!incoming.Any(a=>existing.Contains(Norm(a.Entity))),"توجد جهة محفوظة بالاسم نفسه. عدّل حسابها من الدليل أو استبعدها من ملف الاستيراد.");
+            var existing=accounts.ToDictionary(a=>Norm(a.Entity));
+            // A partial directory sheet must not erase fields omitted from its columns.
+            incoming=incoming.Select(a=>existing.TryGetValue(Norm(a.Entity),out var previous)
+                ? AccountDirectory.Account(a.Entity,a.Branch.Length==0?previous.Branch:a.Branch,a.Iban.Length==0?previous.Iban:a.Iban,
+                    a.Swift.Length==0?previous.Swift:a.Swift,a.LocalAccount??previous.LocalAccount??"")
+                : a).ToList();
+            var added=incoming.Where(a=>!existing.ContainsKey(Norm(a.Entity))).ToList();
+            var updates=incoming.Where(a=>existing.TryGetValue(Norm(a.Entity),out var old) && old!=a).ToList();
+            Check(added.Count+updates.Count>0,"الحسابات مطابقة للدليل ولا توجد تغييرات.");
             if(op=="saveAccounts"){
-                store.ImportDirectory(s,incoming);
-                return Saved(store,dir,"تم استيراد الحسابات");
+                foreach(var next in updates)
+                    store.SaveDirectoryAccount(store.Snapshot(),existing[Norm(next.Entity)],next);
+                if(added.Count>0)store.ImportDirectory(store.Active==null?null:store.Snapshot(),added);
+                return Saved(store,dir,"تم استيراد الحسابات وتحديث الروابط");
             }
-            page.Title="مراجعة الحسابات";page.Info=incoming.Count+" حساب جديد";
-            foreach(var a in incoming)page.Rows.Add(new Item(a.Entity,a.Branch+" · "+a.Swift,a.Iban));
-            Action("إضافة الحسابات","saveAccounts","","","write");return page;
+            page.Title="مراجعة الحسابات";page.Info=added.Count+" جديد · "+updates.Count+" تحديث";
+            foreach(var a in added)page.Rows.Add(new Item(a.Entity,a.Branch+" · "+a.Swift,a.Iban));
+            foreach(var a in updates){
+                var effects=store.SaveDirectoryAccount(s,existing[Norm(a.Entity)],a,true);
+                page.Rows.Add(new Item(a.Entity,string.Join("\n",effects),""));
+            }
+            if(updates.Count>0)page.Warnings.Add("راجع الحسابات والكتب المتأثرة. تبقى الملفات المعتمدة كما هي وأعد تصدير الملفات غير المعتمدة.");
+            Action("تأكيد تحديث الدليل والروابط","saveAccounts","","","write");return page;
         }
-        if(op is "account" or "saveAccount"){
+        if(op is "account" or "reviewAccount" or "saveAccount"){
             var old=id==""?null:accounts.Single(a=>a.Entity==id);
-            if(op=="saveAccount"){
-                var next=AccountDirectory.Account(get("entity"),get("branch"),get("iban"),get("swift"),get("local"));
+            if(op!="account"){
+                var next=op=="saveAccount" && old!=null
+                    ? JsonSerializer.Deserialize<A.ExecutionAccount>(key)??throw new InvalidDataException("أعد فتح معاينة الحساب.")
+                    : AccountDirectory.Account(get("entity"),get("branch"),get("iban"),get("swift"),get("local"));
+                if(op=="reviewAccount"){
+                    Check(old!=null && old!=next,"لم تتغير بيانات الحساب.");
+                    page.Title="مراجعة حساب "+next.Entity;
+                    var effects=store.SaveDirectoryAccount(s,old,next,true);
+                    page.Info=string.Join("\n",effects.Take(2));
+                    page.Warnings.Add("تبقى الملفات المعتمدة كما هي. أعد تصدير الملفات غير المعتمدة بعد التعديل.");
+                    foreach(var effect in effects.Skip(2))page.Rows.Add(new Item(effect,"",""));
+                    Action("تأكيد تحديث الحساب والروابط","saveAccount",id,JsonSerializer.Serialize(next),"write");
+                    return page;
+                }
                 store.SaveDirectoryAccount(s,old,next);
                 return Saved(store,dir,"حُفظ حساب "+next.Entity);
             }
             page.Title=old==null?"إضافة حساب":"تعديل الحساب";
             FieldOf("entity","اسم الجهة",old?.Entity);FieldOf("branch","المصرف والفرع",old?.Branch);FieldOf("iban","IBAN",old?.Iban);
             FieldOf("swift","SWIFT",old?.Swift);FieldOf("local","الحساب المحلي",old?.LocalAccount);
-            Action("حفظ الحساب","saveAccount",id,"","write");return page;
+            if(old==null)Action("حفظ الحساب","saveAccount",id,"","write");
+            else Action("مراجعة التغييرات","reviewAccount",id);
+            return page;
         }
         if(op=="payer"){page.Title="حساب الدافع";Payer();Action("حفظ","savePayer","","","write");return page;}
         if(op=="savePayer"){

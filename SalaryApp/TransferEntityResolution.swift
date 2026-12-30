@@ -18,7 +18,16 @@ nonisolated enum TransferEntityResolution {
             return TransferEntity(group: group, account: account, category: category, missingAmounts: missing[group.title] ?? 0,
                                   beneficiaryName: explicit ? account?.entity : nil)
         }
-        guard let figures else { return deductions }
+        func checked(_ entries: [TransferEntity]) -> [TransferEntity] {
+            entries.map { entry in
+                var row = entry
+                if let account = entry.account {
+                    row.accountConflict = TransferRules.accountIssue(entry, account: account, in: entries)
+                }
+                return row
+            }
+        }
+        guard let figures else { return checked(deductions) }
         let payroll = TransferPayrollRecipient.allCases.compactMap { recipient -> TransferEntity? in
             let amount = recipient.amount(figures)
             guard amount > 0 else { return nil }
@@ -29,6 +38,6 @@ nonisolated enum TransferEntityResolution {
             return TransferEntity(group: group, account: account, category: category, missingAmounts: 0,
                                   beneficiaryName: account?.entity, payrollRecipient: recipient.rawValue, duplicateSource: duplicate)
         }
-        return deductions + payroll
+        return checked(deductions + payroll)
     }
 }

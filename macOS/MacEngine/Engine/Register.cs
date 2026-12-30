@@ -2,7 +2,7 @@ using AnbarPayroll;
 using A=SalaryDesktop.Core;
 
 static partial class MacLetters {
-    internal record Change(string reference,string target,bool agency);
+    internal record Change(string reference,string target,bool agency,string month="");
     internal record Selection(string reference,int start,int end,string? amount=null){
         public decimal? AmountValue {
             get {
@@ -34,28 +34,17 @@ static partial class MacLetters {
             total=Arabic.Money(checkedRows.Sum(r=>r.Amount??0))};
     }
     internal static object Merge(Store store,string person,string agency,Change edit,bool save=false){
+        if(edit.agency)return store.CorrectAgency(edit.month,agency,edit.target,save);
         string target=edit.target.Trim();
-        var choices=store.Agencies();
-        if(!choices.Contains(agency)||agency.Trim()=="")throw new InvalidDataException("راجع جهة التنفيذ.");
-        var records=store.Find(new(Agency:agency,Person:edit.agency?"":person));
-        if(edit.agency){
-            var normalized=A.PayrollAnalysis.Normalize(target);
-            var matches=choices.Where(n=>n!=agency&&A.PayrollAnalysis.Normalize(n)==normalized).ToArray();
-            if(matches.Length==1)target=matches[0];
-            if(matches.Length>1&&!matches.Contains(target))throw new InvalidDataException("اختر التسمية المطابقة من القائمة.");
-            choices.Remove(agency);
-        }else{
-            if(person.Trim()==""||Arabic.CaseKey(edit.reference)=="")throw new InvalidDataException("راجع الاسم ورقم الإضبارة.");
-            records=records.Where(r=>r.Name==person);
-            choices=records.Select(r=>r.Reference).Where(v=>v.Length>0).Distinct().Order().ToList();
-            records=records.Where(r=>Arabic.CaseKey(r.Reference)==Arabic.CaseKey(edit.reference));
-        }
-        var affected=records.Where(r=>(edit.agency?r.Agency:r.Reference)!=target);
+        if(!store.Agencies().Contains(agency)||agency.Trim()=="")throw new InvalidDataException("راجع جهة التنفيذ.");
+        if(person.Trim()==""||Arabic.CaseKey(edit.reference)=="")throw new InvalidDataException("راجع الاسم ورقم الإضبارة.");
+        var records=store.Find(new(Agency:agency,Person:person)).Where(r=>r.Name==person);
+        var choices=records.Select(r=>r.Reference).Where(v=>v.Length>0).Distinct().Order().ToList();
+        var affected=records.Where(r=>Arabic.CaseKey(r.Reference)==Arabic.CaseKey(edit.reference)&&r.Reference!=target);
         var stats=affected.GroupBy(r=>r.Month).Select(g=>g.Count()).ToArray();
         if(save){
             if(target.Length==0||stats.Length==0)throw new InvalidDataException("لا توجد قيود تحتاج إلى تغيير.");
-            if(edit.agency)store.RenameAgency(store.Snapshot(),agency,target);
-            else store.UnifyCaseReference(store.Active!,affected.First(),target);
+            store.UnifyCaseReference(store.Active!,affected.First(),target);
         }
         return new {target,choices,count=stats.Sum(),months=stats.Length};
     }

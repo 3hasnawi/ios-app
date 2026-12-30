@@ -102,6 +102,38 @@ import SwiftData
     }
     var archive = ContractTransferArchive()
     try archive.insert(batch)
+    do {
+        var refresh = archive
+        let old = refresh.records[0]
+        // Recompute from the staged payroll. Both deductions and the fund donation move to current.
+        let person = try context.fetch(FetchDescriptor<Employee>()).first { $0.name == p && $0.month == month }!
+        let previousRank = person.rank
+        person.rank = "شرطي"
+        try context.save()
+        let fresh = try await ContractTransferEngine(modelContainer: container).prepare(month: month,
+            importedAt: date.addingTimeInterval(60), figures: figures, entities: entities, payer: batch.payer,
+            iban: pay, links: Data(), allowEmptyHold: true)
+        person.rank = previousRank
+        try context.save()
+        precondition(fresh.held == batch.held - 272000)
+        try refresh.refreshSplit(old, with: fresh)
+        precondition(refresh.records.count == 1 && refresh.records[0].held == 302000)
+        refresh = archive
+        refresh.records[0].prepared["deferred|group|otherBanks"] = date
+        let prepared = refresh.records[0]
+        try refresh.refreshSplit(prepared, with: fresh)
+        let reopened = try ContractTransferArchive.read(refresh.encoded())
+        let latest = try reopened.activeRecord(for: month)!.batch()
+        precondition(latest.held == 302000 && latest.id == fresh.id && reopened.records[0].prepared.isEmpty)
+        precondition(reopened.records[1].cancelledAt != nil && reopened.records[1].prepared == prepared.prepared)
+        refresh = archive
+        refresh.records[0].prepared["key"] = date
+        refresh.records[0].confirmed["key"] = date
+        let executed = refresh.records[0]
+        do { try refresh.refreshSplit(executed, with: fresh); fatalError("Replaced confirmed split") }
+        catch { precondition(refresh.records == [executed]) }
+        print("PASS automatic split replacement, prepared history, fresh amount, confirmed execution protected")
+    }
     var untouched = archive
     try untouched.cancel(untouched.records[0], at: date)
     precondition(untouched.records.isEmpty)

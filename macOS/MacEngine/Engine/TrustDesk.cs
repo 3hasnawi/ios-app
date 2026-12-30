@@ -9,7 +9,7 @@ static partial class MacLetters {
         A.SalaryTrustLedger? ledger;
         string? header;
         Store.CashCheck? audit;
-        public static bool Handles(string op)=>op is "trust" or "trustEdit" or "trustPay" or "trustReview" or "trustNew" or "trustPerson" or "trustSelected" or "trustMonths"
+        public static bool Handles(string op)=>op is "trust" or "trustMovements" or "trustCancel" or "trustEdit" or "trustPay" or "trustReview" or "trustNew" or "trustPerson" or "trustSelected" or "trustMonths"
             or "trustReport" or "trustPersonReport" or "trustMonthly" or "trustExcel";
         public Page Read(string dir,string month,Func<string,string> get){
             Check(Handles(get("op")));
@@ -29,7 +29,7 @@ static partial class MacLetters {
             if(source!=null && TrustReader.Handles(op))
                 audit=store.CheckTrust(ledger,source.Months);
             var reportLedger=audit?.Report??ledger;
-            var entries=audit==null ? ledger.Entries : ledger.Entries.Where(e=>!audit.Excluded.Contains(e.Id)).ToArray();
+            IReadOnlyList<A.SalaryTrustEntry> entries=ledger.Entries.Where(e=>e.CashDetached!=true).ToArray();
             if(op=="trust" && audit!=null)page.Warnings.AddRange(audit.Warnings);
             string Period(A.SalaryTrustEntry e)=>A.SalaryTrust.MonthLabel(e.Year,e.Month);
             string Person(A.SalaryTrustEntry e)=>A.PersonProfiles.Key(e.Name);
@@ -43,6 +43,34 @@ static partial class MacLetters {
                 return FilePage(dir,"كشف أمانات الرواتب","pdf",A.SalaryTrustReports.Pdf(sheet,Fonts(),DateTime.Now));
             }
             page.Title="أمانات الرواتب";
+            var pendingNames=entries.Where(x=>x.NameReviewIds!=null).ToArray();
+            if(op=="trust" && pendingNames.Length>0)Action($"مراجعة الأسماء ({pendingNames.Length}) · صرف معلّق","trustNames");
+            if(op=="trustNames"){
+                page.Title="مراجعة الأسماء";
+                page.Info="عُلّق صرف هذه القيود فقط. افتح القيد للمقارنة وتأكيد الهوية.";
+                foreach(var fresh in pendingNames)Row(fresh.Name,Period(fresh)+" · "+fresh.Workplace,Money(fresh.Amount),new Cmd("مقارنة الاسم","trustName",fresh.Id));
+                return page;
+            }
+            if(op is "trustName" or "trustSame" or "trustDifferent"){
+                var fresh=pendingNames.SingleOrDefault(x=>x.Id==id)??throw new InvalidDataException("تغيّرت المراجعة. افتح الأمانات مجدداً.");
+                if(op!="trustName"){
+                    store.ResolveTrustName(RequiredSource(),id,op=="trustSame"?key:null);
+                    return Done(op=="trustSame"?"حُفظ تصحيح الاسم والصرف والكتب لهذا الشهر":"بقي الصرف السابق منفصلاً وأتيح الاستحقاق الجديد.");
+                }
+                string Identity(A.SalaryTrustEntry row)=>string.Join(" · ",new[]{row.Rank,row.Workplace,
+                    string.IsNullOrEmpty(row.CashUnifiedId)?"":"الموحّد "+row.CashUnifiedId}.Where(s=>s.Length>0));
+                page.Title="الاسم الجديد · "+fresh.Name+" · "+Period(fresh);
+                page.Info=Identity(fresh)+" · الاستحقاق "+Money(fresh.Amount)+" د.ع";
+                foreach(var old in ledger.Entries.Where(x=>fresh.NameReviewIds!.Contains(x.Id))){
+                    var balance=A.SalaryTrust.Paid(old)>fresh.Amount || old.LegacyPaid && old.Amount!=fresh.Amount?
+                        "اختلاف المبلغ يبقي القيد خارج الرصيد للمراجعة":"المتبقي بعد الربط "+Money(fresh.Amount-A.SalaryTrust.Paid(old));
+                    Row("السابق · "+old.Name,Identity(old)+"\n"+Summary(old)+" · "+A.SalaryTrust.PaymentDates(old)+
+                        " · الكتب المرتبطة "+(old.BookIds?.Count??0),balance,new Cmd("نفس المنتسب · ربط الصرف والكتب","trustSame",id,old.Id,"write"));
+                }
+                Write("منتسب مختلف عن جميع الأسماء السابقة · إتاحة المبلغ كاملاً","trustDifferent",id);
+                Action("المراجعة لاحقاً","trust");
+                return page;
+            }
             if(op is "trustImport" or "trustReplace"){
                 var incoming=A.SalaryTrustSpreadsheet.Read(Input);
                 var merged=A.SalaryTrust.ReplaceSpreadsheet(incoming,ledger);
@@ -59,8 +87,9 @@ static partial class MacLetters {
             }
             if(op is "trust" or "trustReport" or "trustMonthly" or "trustExcel" or "trustSelected"){
                 Action("إضافة قيد","trustNew");
-                if(entries.Count==0 && reportLedger.Entries.Count==0 && ledger.Entries.Count==0){page.Info="تُضاف الأمانات تلقائياً عند استيراد الرواتب.";return page;}
-                var periods=ledger.Entries.Concat(reportLedger.Entries).Select(e=>e.Year*100+e.Month).Distinct().OrderDescending().ToArray();
+                Action("حركات الصرف والإلغاء","trustMovements");
+                if(entries.Count==0 && reportLedger.Entries.Count==0 && ledger.Entries.Count==0 && ledger.CashMonths is not {Count:>0}){page.Info="تُضاف الأمانات تلقائياً عند استيراد الرواتب.";return page;}
+                var periods=ledger.Entries.Concat(reportLedger.Entries).Select(e=>e.Year*100+e.Month).Concat(audit?.Matched??[]).Distinct().OrderDescending().ToArray();
                 var label=Filter("period","الشهر",["كل الأشهر",..periods.Select(Label)]);
                 string[] choices=["مصروف","غير مصروف","مصروف جزئياً"];
                 var state=V("status") switch {
@@ -159,7 +188,7 @@ static partial class MacLetters {
                     }
                     foreach(var e in list)page.Rows.Add(new {
                         Title=Period(e),Detail=string.Join(" · ",new[]{A.SalaryTrust.PaymentDates(e),e.CaseStatus,e.Note}.Where(x=>!string.IsNullOrWhiteSpace(x))),
-                        Value=Balance(e),Commands=new[]{new Cmd("تعديل","trustEdit",e.Id),new Cmd("الكتب","trustBooks",e.Id),new Cmd("حذف","trustDelete",e.Id,"","delete")},
+                        Value=Balance(e),Commands=new[]{e.NameReviewIds!=null?new Cmd("مراجعة الاسم","trustName",e.Id):new Cmd("تعديل","trustEdit",e.Id),new Cmd("الكتب","trustBooks",e.Id),new Cmd("حذف","trustDelete",e.Id,"","delete")}.Where(c=>c.Op!="trustDelete" || A.SalaryTrust.CanDelete(e)).ToArray(),
                         Trust=new { Count=1,Amount=e.ReviewPending?0:e.Amount,Paid=A.SalaryTrust.Paid(e),
                             Review=e.ReviewPending?1:0,ReviewAmount=e.ReviewPending?e.Amount:0 }
                     });
@@ -187,9 +216,46 @@ static partial class MacLetters {
                 page.Info="صرف "+Money(reviewed.Values.Sum())+" دينار · "+reviewed.Count+" شهر";
                 Write("تثبيت الصرف","trustPaySave",id,JsonSerializer.Serialize(reviewed));return page;
             }
+            void Movements(A.SalaryTrustEntry e) {
+                string title=e.Name+" · "+Period(e)+(e.CashDetached==true?" · خارج الرصيد":"");
+                if(e.LegacyPaid) Row(title,"صرف سابق · "+e.ImportedPaymentDate,Money(e.Amount),
+                    new Cmd("إلغاء حركة الصرف","trustCancel",e.Id,"legacy"));
+                foreach(var p in e.Payments)
+                    Row(title,string.Join(" · ",new[]{p.BookNumber,p.BookDate,p.Note}.Where(x=>x!="")),Money(p.Amount),
+                        new Cmd("إلغاء حركة الصرف","trustCancel",e.Id,p.Id));
+            }
+            void History(string? filter) {
+                foreach(var c in (ledger.CancelledPayments??[]).Reverse().Where(c=>filter==null || filter==c.EntryId))
+                    Row("ملغاة · "+c.Name+" · "+A.SalaryTrust.MonthLabel(c.Year,c.Month),
+                        string.Join(" · ",new[]{c.CancelledOn,c.Reason,c.Legacy?"صرف سابق":"",c.ImportedPaymentDate,
+                            c.Payment.BookNumber,c.Payment.BookDate,c.Payment.Note}.Where(x=>!string.IsNullOrEmpty(x))),Money(c.Payment.Amount));
+            }
+            if(op=="trustMovements"){
+                page.Title="حركات الصرف والإلغاء";
+                History(null);
+                foreach(var e in ledger.Entries) Movements(e);
+                if(page.Rows.Count==0) page.Info="لا توجد حركات صرف.";
+                return page;
+            }
             var entry=ledger.Entries.Single(e=>e.Id==id);
             page.Title=entry.Name+" · "+Period(entry);page.Info=Summary(entry)+" · "+Balance(entry);
+            if(op=="trustCancel"){
+                var p=entry.Payments.SingleOrDefault(p=>p.Id==key);
+                Check(p!=null || (entry.LegacyPaid && key=="legacy"),"تغيّرت الحركة. أعد فتح الأمانات.");
+                page.Info="إلغاء صرف "+Money(p?.Amount??entry.Amount)+" · "+
+                    (p==null?"صرف سابق "+entry.ImportedPaymentDate:p.BookNumber+" "+p.BookDate+" "+p.Note)+
+                    " · يُحفظ التاريخ تلقائياً وتبقى الحركة في السجل.";
+                Form("reason","سبب الإلغاء (إلزامي)");
+                Write("تأكيد إلغاء الصرف","trustCancelSave",id,key);
+                return page;
+            }
+            if(op=="trustCancelSave"){
+                store.CancelTrustPayment(RequiredSource(),id,key,V("reason"));
+                return Done("أُلغيت الحركة وحُفظ السبب والتاريخ",entry.CashDetached==true?"":Person(entry));
+            }
             if(op=="trustDelete"){store.DeleteTrustEntry(RequiredSource(),id);return Done("حُذف القيد",entries.Count(e=>Person(e)==Person(entry))>1?Person(entry):"");}
+            if(entry.NameReviewIds!=null && op is "trustSave" or "trustEdit")
+                throw new InvalidDataException("عُلّق الصرف. افتح مراجعة الأسماء من أمانات الرواتب.");
             if(op=="trustSave"){
                 long revised=V("amount")==""?entry.Amount:Whole("amount");
                 Check(revised>=A.SalaryTrust.Paid(entry)&&(!entry.LegacyPaid||revised==entry.Amount),"راجع الاستحقاق والدفعات السابقة.");
@@ -210,7 +276,9 @@ static partial class MacLetters {
                 else if(A.SalaryTrust.Remaining(entry)>0){
                     Form("payment","مبلغ الصرف");Form("book","رقم الكتاب");Form("bookDate","تاريخ الكتاب");Form("memo","ملاحظات الصرف");
                 }
-                foreach(var payment in entry.Payments)Row("دفعة "+payment.BookNumber,payment.BookDate+" · "+payment.Note,Money(payment.Amount));
+                if(!A.SalaryTrust.CanDelete(entry))page.Info+=" · الحذف متوقف ما دام القيد مصروفاً أو مرتبطاً بكتاب.";
+                Movements(entry);
+                History(entry.Id);
                 Write("حفظ القيد والصرف","trustSave",id);return page;
             }
             var s=RequiredSource();

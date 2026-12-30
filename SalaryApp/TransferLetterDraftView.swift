@@ -47,6 +47,7 @@ struct TransferLetterDraftView: View {
     @AppStorage("transferPayrollAccountLinks") private var currentLinks = Data()
     @AppStorage(TransferLetterCustomizationStore.settingsKey) private var currentCustomization = Data()
     @LedgerStorage(TransferReferencePack.settingsKey) private var currentReferences = Data()
+    @AppStorage(CustomTransferTemplate.settingsKey) private var library = Data()
     @AppStorage(TransferLetterEntityLinks.settingsKey) private var savedEntityLinks = Data()
     @AppStorage("bankStatementAccountName") private var currentPayerName = ""
     @AppStorage("bankStatementIBAN") private var currentPayerIBAN = ""
@@ -57,6 +58,14 @@ struct TransferLetterDraftView: View {
     @State private var draftUsedNominalReview = false
     @State private var selectingEntity = false
     @State private var selectionNotice: String?
+    private struct Replacement {
+        let entry: TransferEntity
+        let previous: TransferLetterEntityLinks.Choice
+        let revision: TransferDraftRevision
+        let links: Data
+        let library: Data
+    }
+    @State private var replacement: Replacement?
     @State private var working = false
     @State private var error: String?
     @State private var previewURL: URL?
@@ -80,7 +89,7 @@ struct TransferLetterDraftView: View {
 
     private var candidates: [TransferEntity] {
         entities.filter { $0.payrollRecipient == nil && ($0.account != nil || (kind == .anbar && $0.isDirectAnbarBank)) &&
-            (kind != .anbar || $0.category == .anbar) }
+            $0.category == .anbar && (kind != .anbar || TransferRules.isAnbarBankSource($0.group.title)) }
     }
     private var current: Bool {
         let record = months.first { $0.name == month }
@@ -196,6 +205,12 @@ struct TransferLetterDraftView: View {
         .transferLetterPreview(inline: opensInViewer, presented: $showWordPreview,
             preparing: !checkedInitialInputs || working, onClose: previewClosed) { letterViewer }
         .navigationTitle(kind.title).navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("اختيار كتاب البند", isPresented: Binding(get: { replacement != nil }, set: { if !$0 { replacement = nil } }), titleVisibility: .visible, presenting: replacement) { proposed in
+            Button("اعتماد " + kind.title + " وفك السابق") { replaceBook(proposed) }
+            Button("إبقاء " + proposed.previous.label, role: .cancel) {}
+        } message: { proposed in
+            Text(proposed.entry.group.title + " · " + Money.format(proposed.entry.group.total) + "\nالكتاب الحالي " + proposed.previous.label + ". يسري الاختيار على الأشهر اللاحقة مع حفظ القالب والاعتمادات السابقة.")
+        }
         .task(id: sourceKey) {
             await restoreEntity()
             guard !Task.isCancelled else { return }
@@ -398,21 +413,67 @@ struct TransferLetterDraftView: View {
             } catch { wordCSVError = error.localizedDescription }
         }
     }
+    private func checkCoverage() throws {
+        if let entity = selectedEntity, kind.requiresEntity {
+            try LinkedLetterTransfers.requireUnique(kind.rawValue, entry: entity, in: entities, revision: revision, saved: savedEntityLinks, library: library)
+        } else if kind == .rafidain || kind == .otherBanks {
+            let category: TransferCategory = kind == .rafidain ? .rafidain : .otherBanks
+            let active = try LinkedLetterTransfers.choices(entities, revision: revision, saved: savedEntityLinks, library: library)
+            if entities.contains(where: { $0.category == category && active[$0.id] != nil }) {
+                throw CustomTransferTemplate.invalid("راجع البنود المكررة في مطابقة كتب التحويل.")
+            }
+        }
+    }
+
+    private func replaceBook(_ proposed: Replacement) {
+        do {
+            try LinkedLetterTransfers.requireEditable(month)
+            let batch = ImportBatch()
+            guard current, revision == proposed.revision, savedEntityLinks == proposed.links, library == proposed.library,
+                  (try batch.data(TransferLetterEntityLinks.settingsKey) ?? Data()) == proposed.links,
+                  (try batch.data(CustomTransferTemplate.settingsKey) ?? Data()) == proposed.library,
+                  try LinkedLetterTransfers.options(proposed.entry, in: entities, revision: revision, saved: savedEntityLinks, library: library) == [proposed.previous]
+            else { throw TransferWordDraftGenerator.Failure.sourceChanged }
+            try LinkedLetterTransfers.commitChoice(kind.rawValue, entry: proposed.entry, entries: entities, revision: revision,
+                saved: savedEntityLinks, library: library, choices: [proposed.previous, .init(id: kind.rawValue, title: kind.title)], batch: batch)
+            selectedID = proposed.entry.id
+            selectionNotice = nil
+        } catch { self.error = error.localizedDescription }
+    }
+
     private func selectEntity(_ id: String) {
         guard current, !selectingEntity, !working, !BackupManager.shared.isWorking,
               !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting else { return }
         do {
+            try LinkedLetterTransfers.requireEditable(month)
             var links = try TransferLetterEntityLinks.decode(savedEntityLinks)
-            if id.isEmpty { links.removeValue(forKey: kind.rawValue) }
+            if id.isEmpty {
+                guard let entity = selectedEntity else { return }
+                var disabled = TransferLetterEntityLinks.Link(entity)
+                disabled.inactive = true
+                links[kind.rawValue] = disabled
+            }
             else {
                 guard let entity = candidates.first(where: { $0.id == id }) else { return }
+                let active = try LinkedLetterTransfers.choices(entities, revision: revision, saved: savedEntityLinks, library: library)
+                guard !active.contains(where: { $0.key != entity.id && $0.value.contains(where: { $0.id == kind.rawValue }) })
+                else { throw CustomTransferTemplate.invalid("الكتاب مرتبط ببند آخر. فك ارتباطه من اختيار الجهة أولاً.") }
+                if let books = active[id], let previous = books.first {
+                    guard books.count == 1, previous.id != "treasury_guarantee" else {
+                        throw CustomTransferTemplate.invalid("راجع البند في مطابقة كتب التحويل أولاً.")
+                    }
+                    if previous.id != kind.rawValue {
+                        replacement = Replacement(entry: entity, previous: previous, revision: revision, links: savedEntityLinks, library: library)
+                        return
+                    }
+                }
                 links[kind.rawValue] = TransferLetterEntityLinks.Link(entity)
             }
             savedEntityLinks = try JSONEncoder().encode(links)
             selectedID = id; selectionNotice = nil
             BackupManager.shared.markChanged()
         } catch {
-            self.error = tr("تعذّر قراءة ربط الجهات المحفوظ؛ لم يتم استبداله.", "Could not read saved letter links; they were not replaced.")
+            self.error = error.localizedDescription
         }
     }
     private func restoreEntity() async {
@@ -427,6 +488,7 @@ struct TransferLetterDraftView: View {
             return
         }
         if let link = saved[kind.rawValue] {
+            if link.inactive == true { selectedID = ""; return }
             let custom = customValues(currentCustomization) ?? .init()
             let original = TransferLetterEntityLinks.resolve(link, candidates: candidates, accountLinks: sourceLinks)
             let updated = TransferLetterEntityLinks.resolveUpdated(link, candidates: candidates, accountLinks: sourceLinks, bookID: kind.rawValue, customization: custom)
@@ -457,6 +519,7 @@ struct TransferLetterDraftView: View {
     }
     private func editorPDF(_ style: TransferLetterCustomization) async throws -> URL {
         guard current else { throw TransferWordDraftGenerator.Failure.sourceChanged }
+        try checkCoverage()
         let data = preparedFigures, entries = entities, entity = selectedEntity, refs = references
         let links = sourceLinks, payer = payerName, iban = payerIBAN, font = boldFont, choice = kind, period = month
         let container = SharedModel.container
@@ -498,6 +561,7 @@ struct TransferLetterDraftView: View {
         generation = Task {
             defer { working = false }
             do {
+                try checkCoverage()
                 var individual: TransferIndividualPlan?
                 var cash: TransferCashList?
                 var previousNameSnapshot: String?
@@ -588,6 +652,7 @@ struct TransferLetterDraftView: View {
         generation = Task {
             defer { working = false }
             do {
+                try checkCoverage()
                 let url: URL
                 switch kind {
                 case .foodTax:

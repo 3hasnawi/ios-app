@@ -24,7 +24,7 @@ with tempfile.TemporaryDirectory(prefix="payroll-backup-test-") as folder:
     (work / "Package.swift").write_text('// swift-tools-version:6.2\nimport PackageDescription\n' +
         'let package = Package(name:"BackupTests", platforms:[.macOS(.v26)], dependencies:[.package(url:"https://github.com/weichsel/ZIPFoundation.git",revision:"' +
         revision + '")], targets:[.executableTarget(name:"BackupTests",dependencies:[.product(name:"ZIPFoundation",package:"ZIPFoundation")])], swiftLanguageModes:[.v5])')
-    for name in ["StrongBackupZIP","BackupLedgerParts","ContractArchive","AccountZeroForm","StorageTableUsage","BankCSVLibrary","LeaveRegister","GroupedExecutionReport","HomePinnedReports","FundingApproval","RefundBackup","CompactPayrollBackup","BackupArchiveVerification","CheckedArchive","BoundedFile","BackupLineReader","SharedPayrollColumns","SalaryTrust","ContractOverride","ContractBatchPayload","ContractTransferBatch","ContractTransferDestination","ContractTransferEngine","TransferIndividualPlan","TransferGroupCSVCheck","TransferReconciliation"]:
+    for name in ["TrustRestoreReview","StrongBackupZIP","BackupLedgerParts","ContractArchive","AccountZeroForm","StorageTableUsage","BankCSVLibrary","LeaveRegister","GroupedExecutionReport","HomePinnedReports","FundingApproval","RefundBackup","CompactPayrollBackup","BackupArchiveVerification","CheckedArchive","BoundedFile","BackupLineReader","SharedPayrollColumns","SalaryTrust","ContractOverride","ContractBatchPayload","ContractTransferBatch","ContractTransferDestination","ContractTransferEngine","TransferIndividualPlan","TransferGroupCSVCheck","TransferReconciliation"]:
         (src / (name + ".swift")).write_text(read(name))
     # Keep local ledger files inside this test's disposable workspace.
     (src / "LedgerFiles.swift").write_text(read("LedgerFiles").replace("URL.applicationSupportDirectory", "URL(fileURLWithPath: FileManager.default.currentDirectoryPath)"))
@@ -40,8 +40,17 @@ with tempfile.TemporaryDirectory(prefix="payroll-backup-test-") as folder:
     # Isolate the book store; the PDF and index validation methods are the application's.
     books = section(books, "nonisolated struct OfficialBook:", "    static var root: URL") + '    static var root: URL { URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("test-books") }\n' + books[books.index("    static func file("):]
     imports = 'import Foundation\nimport SwiftData\nimport ZIPFoundation\nimport CryptoKit\nimport CoreGraphics\n'
+    # Exercise the actual switch and its startup rollback inside a private directory and suite.
+    (src / "RestoreSafety.swift").write_text(read("RestoreSafety").replace("FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]", "URL(fileURLWithPath: FileManager.default.currentDirectoryPath)"))
+    batch = section(read("ImportCenter"), "@MainActor final class ImportBatch", "/// نوع الملف المستورد.")
+    batch = batch.replace("UserDefaults.standard", "ImportFixture.defaults").replace("Bundle.main.bundleIdentifier", "ImportFixture.domain as String?").replace("defaults: .standard", "defaults: ImportFixture.defaults")
     code = [
-        "enum SharedModel {\n" + section(read("Shortcuts"), "    nonisolated private static func makeRecoveredContainer", "    static func selectDriveStore") + "}\n",
+        batch,
+        section(read("TransferLetterEntityLinks"), "nonisolated enum TransferLetterEntityLinks", "    static func resolve(") + "}",
+        section(read("ExcelImporter"), "nonisolated struct ImportedExecutionAccount", "/// خلل في خلية IBAN"),
+        section(read("TransferBookCoverage"), "nonisolated struct ApprovalChecks", "    static func individualBooks") + "}",
+        section(read("MonthlyTransferApproval"), "nonisolated struct MonthlyTransferApproval", "    @MainActor static func change(") + "}",
+        "enum SharedModel {\n" + section(read("Shortcuts"), "    nonisolated private static func makeRecoveredContainer", "    static func selectDriveStore").replace("URL.applicationSupportDirectory", "URL(fileURLWithPath: FileManager.default.currentDirectoryPath)") + "}\n",
         section(read("FundingExpenses"), "nonisolated struct FundingExpenses", "    static func build(") + "}",
         section(read("Reports"), "nonisolated enum ReportKind", "/// حسابات التقارير"),
         section(read("TransferFiles"), "nonisolated enum TransferCategory", "@ModelActor"),
@@ -55,7 +64,7 @@ with tempfile.TemporaryDirectory(prefix="payroll-backup-test-") as folder:
         section(models, "/// شهر رواتب واحد", "/// يحفظ نتيجة"), section(models, "nonisolated enum MonthName", "extension PayrollMonth"),
         read("StaffModel").split("// MARK: - ترتيب الحقول")[0], read("ArabicText").split("enum Money")[0],
         section(accounts, "@Model\nfinal class ExecutionAccount", "/// عدد الجهات"),
-        section(accounts, "nonisolated struct SavedExecutionAccount", "    static func merge(") + "}\n",
+        section(accounts, "nonisolated struct SavedExecutionAccount", "/// صفحة الحسابات الدائمة"),
         section(read("BankStatement"), "nonisolated struct BankStatementSummary", "/// القراءة نفسها"),
         read("ContractSettlement"),
         section(read("BankStatement"), "nonisolated enum ContractNominalValue", "/// ملخصات مؤقتة"),
@@ -65,6 +74,6 @@ with tempfile.TemporaryDirectory(prefix="payroll-backup-test-") as folder:
         section(read("FoodContractReport"), "nonisolated enum FoodContractReport", "    static func rows(") + "}", books
     ]
     (src / "Production.swift").write_text(imports + "\n".join(code))
-    for name in ["Support.swift","Test.swift","ContractBatchTests.swift"]:
+    for name in ["Support.swift","Test.swift","ContractBatchTests.swift","ImportBatchTests.swift"]:
         (src / name).write_text((tests / name).read_text())
     subprocess.run(["swift","run","-c","release","BackupTests"],cwd=work,check=True)

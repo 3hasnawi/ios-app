@@ -8,6 +8,7 @@ nonisolated enum TransferLetterEntityLinks {
         let accountKey: String?
         let iban: String?
         let localAccount: String?
+        var inactive: Bool? = nil
         init(_ entity: TransferEntity) {
             title = ArabicText.normalize(entity.group.title)
             accountKey = entity.account?.key
@@ -20,6 +21,49 @@ nonisolated enum TransferLetterEntityLinks {
         if data.isEmpty { return [:] }
         return try JSONDecoder().decode([String: Link].self, from: data)
     }
+    struct Choice: Identifiable, Equatable, Sendable {
+        let id: String
+        let title: String
+        var custom: Bool { UUID(uuidString: id) != nil }
+        var label: String { custom ? title + " · " + String(id.prefix(8)) : title }
+    }
+
+    // Keep dormant built-ins explicit so the reference matcher cannot resurrect a released link.
+    static func selecting(_ selected: String, for entry: TransferEntity, options: [Choice],
+                          saved: Data, library: Data) throws -> (links: Data, library: Data) {
+        let ids = Set(options.map(\.id))
+        guard ids.count == options.count, ids.count > 1, ids.contains(selected),
+              entry.category != .unresolved, entry.category == .anbar || selected == entry.category.rawValue
+        else { throw CocoaError(.fileReadCorruptFile) }
+        var links = try decode(saved)
+        var custom = Set(options.filter(\.custom).map(\.id))
+        for option in options where !option.custom && option.id != entry.category.rawValue {
+            var link = Link(entry)
+            if option.id != selected { link.inactive = true }
+            links[option.id] = link
+        }
+        var updated = library
+        if !custom.isEmpty {
+            guard var root = try JSONSerialization.jsonObject(with: library) as? [String: Any],
+                  var templates = root["templates"] as? [[String: Any]] else { throw CocoaError(.fileReadCorruptFile) }
+            let source = entry.payrollRecipient.map { "payroll|" + $0 } ?? "deduction|" + entry.group.title
+            for index in templates.indices {
+                guard let id = (templates[index]["id"] as? String)?.lowercased(), custom.contains(id) else { continue }
+                guard var link = templates[index]["transferLink"] as? [String: Any],
+                      (link["entryId"] as? String ?? source) == source, link["inactive"] as? Bool != true
+                else { throw CocoaError(.fileReadCorruptFile) }
+                custom.remove(id)
+                link["entryId"] = source
+                if id != selected { link["inactive"] = true }
+                templates[index]["transferLink"] = link
+            }
+            guard custom.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+            root["templates"] = templates
+            updated = try JSONSerialization.data(withJSONObject: root)
+        }
+        return (try JSONEncoder().encode(links), updated)
+    }
+
     static func resolve(_ link: Link, candidates: [TransferEntity], accountLinks: Data) -> TransferEntity? {
         let matches = candidates.filter { entity in
             guard Link(entity) == link else { return false }
@@ -31,7 +75,7 @@ nonisolated enum TransferLetterEntityLinks {
     /// بعد تحديث قائمة الحسابات، يقبل الربط السابق إذا أصبح الحساب المحدث هو الحساب الذي اختاره المستخدم للكتاب.
     static func resolveUpdated(_ link: Link, candidates: [TransferEntity], accountLinks: Data,
                                bookID: String, customization: TransferLetterCustomization) -> TransferEntity? {
-        guard ["ramadi", "housing", "water"].contains(bookID),
+        guard link.inactive != true, ["ramadi", "housing", "water"].contains(bookID),
               let override = customization.beneficiaryAccount, !override.isEmpty else { return nil }
         let previous: String?
         if bookID == "ramadi" { previous = link.iban }

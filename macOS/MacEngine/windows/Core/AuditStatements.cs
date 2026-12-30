@@ -44,7 +44,7 @@ public static class AuditStatements
         var (previous,current)=kind switch {
             "رتبة مختلفة عن الملاك"=>("الملاك","الرواتب"),
             "حساب الصافي"=>("الصافي المتوقع","الصافي المسجّل"),
-            "مجموع الاستقطاعات"=>("استقطاعات المصارف","مجموع الجهات"),
+            "مجموع الاستقطاعات" or "مطابقة استقطاعات المنتسبين"=>("استقطاعات المصارف","مجموع الجهات"),
             _=>("السابق","الجديد")
         };
         var rows=new List<object?[]>();
@@ -57,13 +57,13 @@ public static class AuditStatements
                 note=r.FieldNote??(r.Kind=="رتبة مختلفة عن الملاك" && kind==null?"الملاك / الرواتب":"");
             }else if(kind==null){
                 if(r.Kind=="حساب الصافي")note+=" (المتوقع / المسجّل)";
-                if(r.Kind=="مجموع الاستقطاعات")note+=" (المصارف / الجهات)";
+                if(r.Kind is "مجموع الاستقطاعات" or "مطابقة استقطاعات المنتسبين")note+=" (المصارف / الجهات)";
             }
             if(r.ComparedField is {} numbers && (r.Kind=="عدد الاطفال" || r.Kind.StartsWith("مخصصات ",StringComparison.Ordinal))){
                 before=(object?)PayrollSpreadsheet.ParseMoney(numbers.Previous)??before;
                 after=(object?)PayrollSpreadsheet.ParseMoney(numbers.Current)??after;
             }
-            decimal? difference=r.Kind is "تغيّر الصافي" or "حساب الصافي" or "مجموع الاستقطاعات"?r.After-r.Before:null;
+            decimal? difference=r.Kind is "تغيّر الصافي" or "حساب الصافي" or "مجموع الاستقطاعات" or "مطابقة استقطاعات المنتسبين"?r.After-r.Before:null;
             object?[] values=[before??"—",after??"—",(object?)difference??"—",note];
             rows.Add(showStatus ? [rows.Count+1,r.Name,r.Kind,..values] : [rows.Count+1,r.Name,..values]);
         }

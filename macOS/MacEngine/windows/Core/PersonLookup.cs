@@ -35,7 +35,7 @@ internal sealed class PersonIndexWriter:IDisposable
         using var meta=insert.Connection!.CreateCommand();meta.Transaction=insert.Transaction;
         meta.CommandText="INSERT INTO meta VALUES('profileTrustVersion',$version),('profileTrustOpening',$opening)";
         meta.Parameters.AddWithValue("$version",ledger.Version.ToString());meta.Parameters.AddWithValue("$opening",ledger.OpeningImported?"1":"0");meta.ExecuteNonQuery();
-        foreach(var entry in ledger.Entries)Add(entry.Name,"trust",entry);
+        foreach(var entry in ledger.Entries.Where(e=>e.CashDetached!=true))Add(entry.Name,"trust",entry);
     }
     void Add<T>(string name,string kind,T value){
         using var bytes=new MemoryStream();

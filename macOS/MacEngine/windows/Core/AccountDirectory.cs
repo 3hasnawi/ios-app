@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Claunia.PropertyList;
 using A=SalaryDesktop.Core;
 
@@ -61,7 +62,7 @@ public static class AccountDirectory
 
 public sealed partial class Store
 {
-    public void SaveDirectoryAccount(A.BackupSnapshot? snapshot,A.ExecutionAccount? original,A.ExecutionAccount account)
+    public List<string> SaveDirectoryAccount(A.BackupSnapshot? snapshot,A.ExecutionAccount? original,A.ExecutionAccount account,bool preview=false)
     {
         account=AccountDirectory.Account(account.Entity,account.Branch,account.Iban,account.Swift,account.LocalAccount??"");
         var accounts=snapshot?.Accounts.ToList()??[];
@@ -71,6 +72,8 @@ public sealed partial class Store
         if(accounts.Where((a,i)=>i!=index).Any(a=>A.PayrollAnalysis.Normalize(a.Entity)==key))
             throw new InvalidDataException("يوجد حساب محفوظ باسم هذه الجهة.");
         var settings=new Dictionary<string,byte[]>();
+        var effects=new List<string>();
+        var refresh=new List<string>();
         if(original==null)accounts.Add(account);
         else{
             accounts[index]=account;
@@ -82,17 +85,85 @@ public sealed partial class Store
                 links.TryAdd("deduction|"+oldKey,key);
                 settings["transferPayrollAccountLinks"]=Plist(new NSData(JsonSerializer.SerializeToUtf8Bytes(links)));
             }
+            effects.Add("السابق "+original.Iban+" · "+original.LocalAccount+" · "+original.Branch);
+            effects.Add("الجديد "+account.Iban+" · "+account.LocalAccount+" · "+account.Branch+" · "+account.Swift);
+            var group=A.TransferPreparation.Classify(account);
+            if(group is A.TransferGroup.OtherBanks or A.TransferGroup.Rafidain &&
+                (!A.TransferPreparation.ValidIban(account.Iban) || !A.TransferPreparation.ValidSwift(account.Swift)))
+                throw new InvalidDataException("أكمل IBAN ورمز SWIFT للجهة قبل تحديث مجموعة التحويل.");
+            effects.Add(group switch{ A.TransferGroup.Anbar=>"كتب فرع الأنبار", A.TransferGroup.Rafidain=>"مجموعة الرافدين",
+                A.TransferGroup.OtherBanks=>"الرشيد والمصارف الأخرى",_=>"راجع تصنيف المصرف قبل التصدير" });
+            var bindings=A.TransferPreparation.SettingDictionary(snapshot!,"transferPayrollAccountLinks");
+            foreach(var b in bindings.Where(x=>x.Value==oldKey))
+                effects.Add("بند · "+(b.Key switch{"fundFood"=>"عقد الإطعام","fundDonations"=>"تبرعات","health"=>"الرعاية الصحية","sports"=>"النشاط الرياضي",_=>b.Key.Replace("deduction|","")}));
             var letters=A.IndividualLetterLinks.Read(snapshot!);
+            var built=LetterData(snapshot!,BuiltinKey);
+            bool builtChanged=false;
+            string Number(string prior){
+                if(original.Iban.Length>0 && A.TransferPreparation.NormalizeAccount(prior)==A.TransferPreparation.NormalizeAccount(original.Iban))
+                    return account.Iban.Length>0?account.Iban:account.LocalAccount!;
+                return A.TransferPreparation.LocalAccount(account)??throw new InvalidDataException("أكمل الحساب المحلي للقالب المرتبط.");
+            }
             bool changed=false;
             foreach(var (id,link) in letters.ToArray()){
                 if(link.AccountKey!=oldKey || link.Iban!=A.TransferPreparation.NormalizeAccount(original.Iban) ||
                    link.LocalAccount!=(original.LocalAccount==null?null:A.TransferPreparation.NormalizeAccount(original.LocalAccount)))continue;
+                effects.Add("كتاب · "+link.Title);
+                if(built["individual"]?[id] is JsonObject item && (string?)item["beneficiaryAccount"] is {Length:>0} pinned){
+                    var oldNumber=id=="ramadi"?original.Iban:A.TransferPreparation.LocalAccount(original);
+                    if(A.TransferPreparation.NormalizeAccount(pinned)!=oldNumber)
+                        throw new InvalidDataException("راجع الحساب المخصص في كتاب "+link.Title+" قبل تحديث الدليل.");
+                    item["beneficiaryAccount"]=Number(pinned);
+                    item["beneficiaryOriginal"]=Number(pinned);
+                    builtChanged=true;
+                }
                 var updated=link with{AccountKey=key,Iban=account.Iban,LocalAccount=account.LocalAccount};
                 if(updated!=link){letters[id]=updated;changed=true;}
             }
+            if(builtChanged)settings[BuiltinKey]=Plist(new NSData(JsonSerializer.SerializeToUtf8Bytes(built)));
+            var library=LetterData(snapshot!,LibraryKey);
+            bool edited=false;
+            if(library["templates"] is JsonArray templates){
+                foreach(var t in templates.OfType<JsonObject>()){
+                    if(t["transferLink"] is not JsonObject linked || A.PayrollAnalysis.Normalize((string?)linked["entity"]??"")!=oldKey)continue;
+                    string prior=A.TransferPreparation.NormalizeAccount((string?)t["account"]??"");
+                    if(prior=="" || (prior!=A.TransferPreparation.NormalizeAccount(original.Iban) && prior!=original.LocalAccount)){
+                        effects.Add("ربط مختلف يحتاج مراجعة · "+(string?)t["title"]);continue;
+                    }
+                    var number=Number(prior);
+                    if(library["beneficiaryDefaults"] is JsonObject profiles && profiles[ProfileKey(original.Entity,prior)] is {} profile)
+                        profiles[ProfileKey(account.Entity,number)]=profile.DeepClone();
+                    if((string?)t["recipient"]==(string?)linked["branch"])t["recipient"]=account.Branch;
+                    linked["entity"]=account.Entity;linked["branch"]=account.Branch;
+                    if(group is A.TransferGroup.Rafidain or A.TransferGroup.OtherBanks)linked["individualOnly"]=true;
+                    t["account"]=number;
+                    t.Deserialize<A.LetterTemplate>(A.LetterTemplate.Json)!.Validate(false);
+                    effects.Add("قالب · "+(string?)t["title"]);edited=true;
+                }
+            }
+            if(edited)settings[LibraryKey]=Plist(new NSData(JsonSerializer.SerializeToUtf8Bytes(library)));
+            var locked=MonthlyApproval.Read(snapshot!).Where(r=>r.CancelledAt==null).Select(r=>r.Period).ToHashSet();
+            foreach(var rec in ContractRecords(snapshot!).Where(r=>!r.ContainsKey("cancelledAt"))){
+                string m=rec["month"].ToString()!;
+                var batch=ActiveBatch(snapshot!,m)!;
+                if(!batch.Parts.Any(p=>p.Entity.Account is {} a && A.PayrollAnalysis.Normalize(a.Entity)==oldKey && A.TransferPreparation.SameAccount(a,original)))continue;
+                if(locked.Contains(Arabic.Period(m)) || ((NSDictionary)rec["confirmed"]).Count>0){
+                    effects.Add("محفوظ دون تغيير · "+m);continue;
+                }
+                if(snapshot!.Months.SingleOrDefault(x=>x.Name==m)?.ImportedAt!=batch.ImportedAt)
+                    throw new InvalidDataException("راجع فصل "+m+" بعد تغيير بيانات الشهر قبل تعديل الحساب.");
+                effects.Add("إعادة الفصل والتصدير · "+m);
+                refresh.Add(m);
+            }
             if(changed)settings["transferLetterEntityLinks"]=A.IndividualLetterLinks.Encode(letters);
         }
-        SaveUnindexedSettings(snapshot,settings,accounts:accounts);
+        if(A.TransferPreparation.AccountConflict(accounts.Select(a=>(a.Entity,(A.ExecutionAccount?)a))) is {} conflict)
+            throw new InvalidDataException(conflict);
+        if(!preview){
+            SaveUnindexedSettings(snapshot,settings,accounts:accounts);
+            foreach(var m in refresh)RefreshImportedSplit(m,requireValid:true);
+        }
+        return effects;
     }
 }
 

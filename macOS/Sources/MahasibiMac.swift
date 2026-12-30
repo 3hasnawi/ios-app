@@ -733,7 +733,7 @@ private struct PayrollWindow: View {
         }
     }
     private func fetch(_ list:DriveList,_ point:DrivePoint) {
-        let db=store,expected=history.current?.id,stamp=history.current?.digest ?? ""
+        let expected=history.current?.id,stamp=history.current?.digest ?? ""
         run("جارٍ تنزيل النسخة…",kind:.download) {
             retryCloud=false
             let progress=DriveMeter(total:point.size)
@@ -760,7 +760,7 @@ private struct PayrollWindow: View {
             guard history.current?.id==expected else{throw DriveIssue("تغيّرت البيانات أثناء التنزيل. احتفظنا بالتعديلات المحلية. راجع النسخة قبل إعادة الاستيراد.")}
             committing=true;operationKind = .restore
             activity="فحص النسخة وحفظها محلياً…"
-            let saved=try await background{try db.accept(incoming,expected:expected)}
+            let saved=try await reviewedRestore(incoming,expected:expected)
             apply(saved)
             retryCloud=nil;committing=false;operationKind = .sync;activity="تأكيد الاستلام…"
             showProgress=false
@@ -831,10 +831,65 @@ private struct PayrollWindow: View {
             generation = UUID()
         }
     }
+    private func reviewedRestore(_ incoming:PayrollStore.Incoming,expected:UUID?) async throws -> LocalSession {
+        let db=store, current=history.current
+        guard current?.id == expected else { throw StoreProblem.busy }
+        let review=try await background { try db.reviewTrust(incoming,current:current) }
+        try Task.checkCancellation()
+        if review.needsDecision {
+            guard !AppLock.shared.locked else { throw CancellationError() }
+            let alert=NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText=review.title
+            alert.informativeText=review.summary
+            let scroll=NSScrollView(frame:NSRect(x:0,y:0,width:460,height:240))
+            scroll.hasVerticalScroller=true
+            scroll.borderType = .bezelBorder
+            let text=NSTextView(frame:NSRect(origin:.zero,size:scroll.contentSize))
+            text.isEditable=false
+            text.isVerticallyResizable=true
+            text.autoresizingMask=[.width]
+            text.textContainer?.widthTracksTextView=true
+            text.textContainerInset=NSSize(width:10,height:8)
+            text.string=review.details
+            text.font = .systemFont(ofSize:14)
+            text.alignment = .right
+            scroll.documentView=text
+            alert.accessoryView=scroll
+            alert.addButton(withTitle:"إلغاء الاسترجاع")
+            alert.addButton(withTitle:"حفظ نسخة حالية أولاً")
+            alert.addButton(withTitle:"استرجاع رغم الفروقات").hasDestructiveAction=true
+            let decision=alert.runModal()
+            guard !AppLock.shared.locked else { throw CancellationError() }
+            if decision == .alertSecondButtonReturn, let current {
+                let panel=NSSavePanel()
+                panel.allowedContentTypes=[.zip]
+                panel.nameFieldStringValue="محاسبي قبل الاسترجاع - "+String(UUID().uuidString.prefix(8))+".zip"
+                panel.message="اختر اسماً جديداً لحفظ بيانات الماك الحالية. إلغاء الحفظ يوقف الاسترجاع."
+                guard panel.runModal() == .OK, let url=panel.url else { throw CancellationError() }
+                activity="جارٍ حفظ النسخة الحالية والتحقق منها…"
+                try await background {
+                    _ = try db.exportBackup(current,to:url,requireNew:true)
+                }
+                try Task.checkCancellation()
+                guard !AppLock.shared.locked else { throw CancellationError() }
+                let saved=NSAlert()
+                saved.messageText="حُفظت النسخة الحالية وتحقّقنا منها"
+                saved.informativeText=url.path+"\nهل تريد الآن استرجاع النسخة المختارة؟"
+                saved.addButton(withTitle:"إلغاء الاسترجاع")
+                saved.addButton(withTitle:"متابعة الاسترجاع").hasDestructiveAction=true
+                guard saved.runModal() == .alertSecondButtonReturn, !AppLock.shared.locked else { throw CancellationError() }
+            } else if decision != .alertThirdButtonReturn { throw CancellationError() }
+        }
+        try Task.checkCancellation()
+        return try await background { try db.accept(incoming,expected:expected,reviewedDigest:current?.digest) }
+    }
+
     private func install(_ url:URL,name:String) async throws {
         activity = "جارٍ فحص النسخة وحفظ البيانات على الماك…"
-        let db = store, id = history.current?.id
-        let installed=try await background { try db.install(url,name:name,expected:id) }
+        let id = history.current?.id
+        let incoming=try await background { try PayrollStore.Incoming(file:url,name:name) }
+        let installed=try await reviewedRestore(incoming,expected:id)
         apply(installed)
     }
 }

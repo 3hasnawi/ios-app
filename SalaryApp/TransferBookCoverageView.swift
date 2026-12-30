@@ -37,6 +37,15 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
     @State private var proposal: MonthlyTransferApproval?
     @State private var proposalInputs: Inputs?
     @State private var approvalError: String?
+    @State private var proposalLedger = Data()
+    @State private var trustNotice = ""
+    @State private var names = [ApprovalChecks.NameReview]()
+    @State private var reviewingNames = false
+    @State private var reviewInputs: Inputs?
+    @State private var reviewSnapshot = Data()
+    @State private var savedNames = false
+    private var decisions: Data { UserDefaults.standard.data(forKey: ApprovalChecks.reviewKey) ?? Data() }
+    private var trustData: Data { UserDefaults.standard.data(forKey: SalaryTrust.settingsKey) ?? Data() }
     @State private var confirmApproval = false
     var reviewAction: (() -> Void)? = nil
     var updateGroupTotals: (([TransferCategory: Double], Int) -> Void)? = nil
@@ -66,8 +75,16 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
                     let report = value.report
                     let net = report.required - report.covered
                     Section {
-                        metric(tr("المطلوب حسب كشف البنك", "Required by bank statement"), report.required)
-                        metric(tr("الموزّع على الكتب", "Allocated to letters"), report.covered)
+                        basis(report)
+                        if record == nil {
+                            let totals = report.groupTotals
+                            metric("الموزّع على الجهات المكتملة", (totals[.rafidain] ?? 0) + (totals[.otherBanks] ?? 0) + (totals[.anbar] ?? 0))
+                            if let pending = totals[.unresolved], pending > 0 {
+                                Button { reviewAction() } label: {
+                                    LabeledContent("للمراجعة قبل الاعتماد", value: Money.format(pending))
+                                }.foregroundStyle(.orange)
+                            }
+                        } else { metric(tr("الموزّع على الكتب", "Allocated to letters"), report.covered) }
                         HStack {
                             Text(tr("الفرق", "Difference"))
                             Text(net == 0 ? Money.format(0) : delta(net)).monospacedDigit()
@@ -80,7 +97,18 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
                         } else {
                             Button(tr("تفاصيل المطابقة", "Coverage details"), action: reviewAction).font(.footnote)
                         }
-                        if let approvalError { Text(approvalError).foregroundStyle(.red) }
+                        if reviewInputs == inputs && !names.isEmpty {
+                            Button("مراجعة الأسماء المكررة (\(names.count))", systemImage: "person.2") {
+                                reviewingNames = true
+                            }.disabled(preparing)
+                        }
+                        if savedNames && reviewInputs == inputs {
+                            Text("حُفظ تأكيد المجموع فقط. أعد فحص الدفعة للاعتماد.").foregroundStyle(.secondary)
+                        }
+                        if let approvalError {
+                            Text("الاعتماد متوقف · " + month.name).foregroundStyle(.red).bold()
+                            Text(approvalError).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                        }
                     } header: { Text(tr("الدفعة الشاملة", "Monthly batch")) }
                 } else if let failure {
                     PendingMonthlyApprovalSection()
@@ -90,12 +118,12 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
                 }
             }.alert("مراجعة اعتماد الدفعة", isPresented: $confirmApproval) {
                 Button("مراجعة") { proposal = nil; reviewAction() }
-                Button("اعتماد مع التنبيهات") { commit() }
+                Button("اعتماد مع تنبيه الأمانات") { commit() }
                 Button("إلغاء", role: .cancel) { proposal = nil }
             } message: {
-                if let proposal {
-                    Text(([proposal.report.discrepancy == nil ? "توجد ملاحظات تحتاج مراجعة." : proposal.report.differenceNotice] + proposal.warnings).joined(separator: "\n"))
-                }
+                Text(trustNotice)
+            }.sheet(isPresented: $reviewingNames) {
+                DeductionNameReviewSheet(month: month.name, reviews: names, save: confirmNames)
             }.task(id: inputs) { await load() }
         } else { detail }
     }
@@ -114,18 +142,60 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
             r.regularFont == data(TransferHeaderFont.regularSettingsKey) && r.payerName == (defaults.string(forKey: "bankStatementAccountName") ?? "") &&
             r.payerIBAN == (defaults.string(forKey: "bankStatementIBAN") ?? "")
     }
+    private func confirmNames(_ selected: Set<String>) throws {
+        guard let approvalMonth, let source = reviewInputs, !ImportCenter.shared.isBusy,
+              !BackupManager.shared.isWorking, !ContractBatchStore.busy,
+              !selected.isEmpty, selected.isSubset(of: Set(names.map(\.id))),
+              decisions == reviewSnapshot, try sourceMatches(source, approvalMonth),
+              try !MonthlyTransferApproval.read(UserDefaults.standard.ledgerData(forKey: MonthlyTransferApproval.key) ?? Data())
+                .contains(where: { $0.period == MonthName.sortKey(month.name) && $0.cancelledAt == nil })
+        else { throw TransferWordDraftGenerator.Failure.sourceChanged }
+        var saved = ApprovalChecks.decisions(reviewSnapshot)
+        saved[String(MonthName.sortKey(month.name)), default: []].formUnion(selected)
+        let updated = try JSONEncoder().encode(saved)
+        UserDefaults.standard.set(updated, forKey: ApprovalChecks.reviewKey)
+        BackupManager.shared.markChanged()
+        names.removeAll { selected.contains($0.id) }
+        reviewSnapshot = updated
+        savedNames = true
+        approvalError = nil
+    }
+
     private func prepare(_ value: Result) {
         guard !preparing, let approvalMonth else { return }
         let source = inputs
+        savedNames = false
+        names = []
         preparing = true
         approvalError = nil
         Task {
             defer { preparing = false }
             do {
                 let date = Date.now, period = MonthName.sortKey(month.name)
+                let ledger = trustData, checked = decisions
+                let container = SharedModel.container
+                let name = month.name
+                guard source == value.inputs else { throw TransferWordDraftGenerator.Failure.sourceChanged }
+                let audit = try await Task.detached {
+                    try await ReportEngine(modelContainer: container).approvalChecks(month: name, ledger: ledger, decisions: checked)
+                }.value
+                guard checked == decisions, try sourceMatches(source, approvalMonth) else {
+                    throw TransferWordDraftGenerator.Failure.sourceChanged
+                }
+                reviewInputs = source
+                reviewSnapshot = checked
+                names = audit.reviews.filter { !$0.confirmed }
+                if !names.isEmpty { reviewingNames = true }
                 let batch = try record?.batch()
+                var blockers = audit.blockers(value.report)
+                if !TransferRules.safeField((batch?.payer ?? revision.payerName).trimmingCharacters(in: .whitespacesAndNewlines)) ||
+                    !TransferRules.validIBAN(batch?.iban ?? revision.payerIBAN) {
+                    blockers.append("صحّح اسم الجهة الدافعة وآيبانها في إعدادات كشف البنك ثم أعد الفحص.")
+                }
+                guard blockers.isEmpty else { approvalError = blockers.joined(separator: "\n"); return }
+                try TransferRules.validateAccounts(entities)
+                if let batch { try TransferRules.validateAccounts(batch.parts.map(\.entity)) }
                 let current = batch?.parts.compactMap { $0.portion(.current) } ?? entities
-                // Approval can otherwise proceed with warnings after a group failed to generate.
                 for entry in current {
                     if let account = entry.account, !account.iban.isEmpty, !account.swift.isEmpty,
                        !TransferRules.swiftMatchesIBAN(account.swift, account.iban) {
@@ -135,8 +205,12 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
                 }
                 let (files, failures) = try await MonthlyTransferApproval.capture(month: approvalMonth, figures: figures,
                     report: value.report, revision: revision, entities: entities, batch: batch, links: links, library: library, date: date)
+                guard failures.isEmpty else {
+                    approvalError = audit.blockers(value.report, failures: failures).joined(separator: "\n")
+                    return
+                }
                 for file in files where file.ext.lowercased() == "csv" { try TransferRules.validateSavedCSV(file.data) }
-                guard try sourceMatches(source, approvalMonth) else { throw TransferWordDraftGenerator.Failure.sourceChanged }
+                guard checked == decisions, ledger == trustData, try sourceMatches(source, approvalMonth) else { throw TransferWordDraftGenerator.Failure.sourceChanged }
                 let tax: MobileTaxMonth?
                 if period > 202611, let gross = value.bank.breakdown["شركة عراق الجوال"] {
                     tax = try MobileTaxMonth.fromFood(gross, period: period, judicial: nil)
@@ -153,9 +227,14 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
                     payer: batch?.payer ?? revision.payerName, payerAccount: batch?.iban ?? revision.payerIBAN,
                     entries: current.map { .init(title: $0.group.title, beneficiary: $0.beneficiaryName, account: $0.account, amount: $0.group.total, category: $0.category) },
                     tax: tax, files: files)
+                proposalLedger = ledger
                 proposalInputs = source
                 proposal = saved
-                if saved.report.complete { commit() } else { confirmApproval = true }
+                if audit.notices.isEmpty { commit() }
+                else {
+                    trustNotice = (["تنبيه فقط · قارن قائمة أمانات " + name + " بكاش الشهر. الصرف لا يغيّر أصل الأمانة."] + audit.notices).joined(separator: "\n")
+                    confirmApproval = true
+                }
             } catch { approvalError = error.localizedDescription }
         }
     }
@@ -166,7 +245,7 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
         Task {
             do {
                 try await MonthlyTransferApproval.change(month:saved.month) { all in
-                    guard let approvalMonth, try sourceMatches(source, approvalMonth),
+                    guard saved.report.complete, reviewSnapshot == decisions, proposalLedger == trustData, let approvalMonth, try sourceMatches(source, approvalMonth),
                           !all.contains(where: { $0.period == saved.period && $0.cancelledAt == nil })
                     else { throw TransferWordDraftGenerator.Failure.sourceChanged }
                     all.append(saved)
@@ -224,8 +303,17 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
         (amount > 0 ? tr("نقص", "Shortfall") : tr("زيادة", "Excess")) + " " + Money.format(abs(amount))
     }
 
+    @ViewBuilder private func basis(_ report: TransferBookCoverage) -> some View {
+        let supplement = report.rows.filter { $0.id.hasPrefix("treasury_schools|") }.reduce(0) { $0 + $1.expected }
+        metric(tr("المطلوب حسب كشف البنك", "Required by bank statement"), report.required - supplement)
+        if supplement > 0 {
+            metric("رسم الطابع وبناء المدارس", supplement)
+            metric("إجمالي المطلوب", report.required)
+        }
+    }
+
     @ViewBuilder private func summary(_ report: TransferBookCoverage) -> some View {
-        metric(tr("المطلوب حسب كشف البنك", "Required by bank statement"), report.required)
+        basis(report)
         metric(tr("الموزّع على الكتب", "Allocated to letters"), report.covered)
         let net = report.required - report.covered
         let offset = net == 0 && (report.missing > 0 || report.excess > 0)
@@ -268,13 +356,19 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
                     }.pickerStyle(.segmented)
                     ForEach(report.rows.filter { all || $0.needsReview }) { row in
                         DisclosureGroup {
-                            metric(tr("مبلغ كشف البنك", "Bank amount"), row.expected)
+                            metric(tr("مبلغ المصدر", "Source amount"), row.expected)
                             metric(tr("الشاملة", "Current batch"), row.current)
                             metric(tr("المؤجلة", "Deferred batch"), row.deferred)
                             if !row.books.isEmpty { Text(row.books.joined(separator: "، ")) }
                             if row.needsReview, record == nil,
-                               let entity = entities.first(where: { $0.payrollRecipient == nil && row.id == "deduction|" + $0.group.title }),
-                               entity.category == .anbar, TransferRules.issues(entity).isEmpty {
+                               let entity = entities.first(where: { LinkedLetterTransfers.sourceID($0) == row.id }),
+                               row.notes.contains(tr("مرتبط بأكثر من كتاب", "Linked to multiple letters")) {
+                                ResolveLetterConflict(entry: entity, entries: entities, month: month.name, revision: revision) {
+                                    result?.inputs == inputs && BankStatementCache.shared.revision(for: month.name) == month.revision
+                                }
+                            } else if row.needsReview, record == nil, row.books.isEmpty,
+                                      let entity = entities.first(where: { $0.payrollRecipient == nil && row.id == LinkedLetterTransfers.sourceID($0) }),
+                                      entity.category == .anbar, TransferRules.issues(entity).isEmpty {
                                 if row.books.isEmpty, entity.account != nil {
                                     CreateEntityLetterButton(entry: entity, month: month.name, revision: revision)
                                 }
@@ -331,6 +425,11 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
             let link = TransferLetterEntityLinks.Link(choice.entity)
             guard TransferLetterEntityLinks.resolve(link, candidates: entities.filter { $0.payrollRecipient == nil },
                       accountLinks: revision.payrollLinks)?.id == choice.id else { throw TransferWordDraftGenerator.Failure.sourceChanged }
+            try LinkedLetterTransfers.requireEditable(month.name)
+            try LinkedLetterTransfers.requireUnique(book.rawValue, entry: choice.entity, in: entities, revision: revision, saved: links, library: library, creating: true)
+            let active = try LinkedLetterTransfers.choices(entities, revision: revision, saved: links, library: library)
+            guard !active.contains(where: { $0.key != choice.id && $0.value.contains(where: { $0.id == book.rawValue }) })
+            else { throw CustomTransferTemplate.invalid("الكتاب مرتبط ببند آخر.") }
             var saved = try TransferLetterEntityLinks.decode(links)
             saved[book.rawValue] = link
             links = try JSONEncoder().encode(saved)
@@ -368,16 +467,18 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
                 let templates = try source.revision.customization.isEmpty ? TransferLetterCustomizationStore() :
                     JSONDecoder().decode(TransferLetterCustomizationStore.self, from: source.revision.customization)
                 var treasury: [String: [String: Double]] = [:]
+                var partialTreasury = false
                 for id in ["treasury_schools"] {
                     let names = TreasuryLetterRules.sources(book: id, saved: templates.effective(for: id).letterTemplate?.treasuryItems, available: available)
                     let selected = names.compactMap { $0 }
                     if Set(selected).count == names.count {
                         treasury[id] = amounts.filter { selected.contains($0.key) }.mapValues(\.total)
-                    }
+                    } else if !selected.isEmpty { partialTreasury = true }
                 }
-                let report = TransferBookCoverage.calculate(bank: bank, figures: figures, entities: entities, batch: batch, individual: books,
+                var report = TransferBookCoverage.calculate(bank: bank, figures: figures, entities: entities, batch: batch, individual: books,
                     stale: batch.map { $0.importedAt != source.key.importedAt } ?? false, treasury: treasury)
-                let pending = LinkedLetterTransfers.anbarWithoutLetter(entities, covered: books)
+                if partialTreasury { report.warnings.append("راجع ربط رسم الطابع وبناء المدارس. اختر بندين مختلفين من رواتب الشهر في إعدادات الكتاب.") }
+                let pending = report.rows.filter { $0.needsReview && ($0.id.hasPrefix("payroll|") || $0.id.hasPrefix("deduction|")) }
                 return (report, pending.count)
             }
             let (report, pendingCount) = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
@@ -390,6 +491,58 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
             updateGroupTotals?([:], 0)
             result = nil
             failure = error.localizedDescription
+        }
+    }
+}
+
+private struct DeductionNameReviewSheet: View {
+    let month: String
+    let reviews: [ApprovalChecks.NameReview]
+    let save: (Set<String>) throws -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var selected = Set<String>()
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Text("تأكيد المجموع يخص \(month) فقط. لا يوزّع الاستقطاعات على الأشخاص ولا يعتمد الدفعة. إعادة استيراد الرواتب أو الاستقطاعات تلغي التأكيد.").font(.callout)
+                ForEach(reviews) { group in
+                    Section {
+                        ForEach(group.salaries.indices, id: \.self) { i in
+                            let row = group.salaries[i]
+                            VStack(alignment: .leading) {
+                                LabeledContent(row.name, value: Money.format(row.amount))
+                                Text("الموحّد \(row.number) · \(row.rank) · \(row.workplace)")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                        LabeledContent("مجموع المصارف", value: Money.format(group.total)).bold()
+                        ForEach(group.cuts.indices, id: \.self) { i in
+                            let cut = group.cuts[i]
+                            LabeledContent(cut.title, value: Money.format(cut.amount))
+                        }
+                        LabeledContent("مجموع الجهات دون التضمين", value: Money.format(group.total)).bold()
+                        Button {
+                            if !selected.insert(group.id).inserted { selected.remove(group.id) }
+                        } label: {
+                            Label("راجعت الاسم وأؤكد تطابق المجموع", systemImage: selected.contains(group.id) ? "checkmark.circle.fill" : "circle")
+                        }
+                    } header: { Text(group.name) }
+                }
+            }.navigationTitle("مراجعة الأسماء المكررة").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("رجوع") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("حفظ (\(selected.count))") {
+                        do { try save(selected); dismiss() }
+                        catch { self.error = error.localizedDescription }
+                    }.disabled(selected.isEmpty)
+                }
+            }
+            .alert("تعذّر التأكيد", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+                Button("حسناً") { error = nil }
+            } message: { Text(error ?? "") }
         }
     }
 }

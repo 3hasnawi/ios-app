@@ -30,11 +30,55 @@ public sealed record MonthlyApproval(Guid Id,int Period,string Month,long Approv
 }
 public sealed partial class Store
 {
+    // Called inside Rewrite, so a failed payroll/deductions import cannot cancel the previous batch.
+    public void ConfirmDeductionName(A.BackupSnapshot source,string month,string token){
+        int period=Arabic.Period(month);
+        if(MonthlyApproval.Read(source).Any(x=>x.Period==period && x.CancelledAt==null) ||
+            !A.ApprovalChecks.Inspect(source,month).Reviews.Any(x=>!x.Confirmed && x.Token==token))
+            throw new InvalidDataException("تغيّرت المطابقة أو سبق تأكيدها. راجع الشهر مجدداً.");
+        var key=A.ApprovalChecks.ReviewKey;
+        var values=A.ApprovalChecks.Decisions(source.SettingsPlists.GetValueOrDefault(key));
+        string label=period.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if(!values.TryGetValue(label,out var set))values[label]=set=[];
+        set.Add(token);
+        SaveUnindexedSettings(source,new Dictionary<string,byte[]>{{key,Plist(new NSData(JsonSerializer.SerializeToUtf8Bytes(values)))}});
+    }
+
+    static void CancelImportedApproval(Dictionary<string,byte[]> settings,string month)
+    {
+        int period=Arabic.Period(month);
+        var reviewKey=A.ApprovalChecks.ReviewKey;
+        var reviews=A.ApprovalChecks.Decisions(settings.GetValueOrDefault(reviewKey));
+        if(reviews.Remove(period.ToString(System.Globalization.CultureInfo.InvariantCulture))){
+            if(reviews.Count==0)settings.Remove(reviewKey);
+            else settings[reviewKey]=Plist(new NSData(JsonSerializer.SerializeToUtf8Bytes(reviews)));
+        }
+        var history=MonthlyApproval.FromPlist(settings.GetValueOrDefault(MonthlyApproval.Key));
+        int i=history.FindIndex(r=>r.Period==period && r.CancelledAt==null);
+        if(i<0)return;
+        var prior=history[i];
+        history[i]=prior with {CancelledAt=DateTimeOffset.UtcNow.ToUnixTimeSeconds(),Files=[]};
+        settings[MonthlyApproval.Key]=Plist(new NSData(JsonSerializer.SerializeToUtf8Bytes(history,MonthlyApproval.Json)));
+        if(period>202611 && settings.TryGetValue(A.BankReconciliation.SettingsKey,out var bank)){
+            var taxes=A.MobileTaxLedger.Read(bank);
+            if(taxes.Remove(period))settings[A.BankReconciliation.SettingsKey]=A.MobileTaxLedger.WithRows(bank,taxes.Values);
+        }
+        var book=ContractSettlement.Read(settings.GetValueOrDefault(ContractSettlement.Key));
+        if(book.TryGetValue(prior.Month,out var old) && old.BankManaged && old.ApprovedRows!=null){
+            var archive=ContractArchive.Read(settings.GetValueOrDefault(ContractArchive.Key));
+            if(archive.Remember(prior.Month,old))settings[ContractArchive.Key]=archive.Encode();
+            book[prior.Month]=old with {ApprovedRows=null};
+            settings[ContractSettlement.Key]=Plist(new NSData(ContractSettlement.Encode(book)));
+        }
+    }
+
     public void ChangeApproval(A.BackupSnapshot source,MonthlyApproval record,bool cancel){
         var all=MonthlyApproval.Read(source);
         int index=all.FindIndex(r=>r.Period==record.Period && r.CancelledAt==null);
         if(cancel && index>=0 && all[index].Id==record.Id)all[index]=all[index] with{CancelledAt=DateTimeOffset.UtcNow.ToUnixTimeSeconds(),Files=[]};
         else if(!cancel && index<0){
+            if(A.TransferPreparation.AccountConflict(record.Entries.Select(e=>(e.Title,e.Account))) is {} conflict)
+                throw new InvalidDataException(conflict);
             foreach(var entry in record.Entries)
                 if(entry.Account is { Iban.Length:>0, Swift.Length:>0 } a && !A.TransferPreparation.SwiftMatchesIban(a.Iban,a.Swift))
                     throw new InvalidDataException(entry.Title+" · رمز SWIFT لا يطابق مصرف الآيبان.");

@@ -5,13 +5,6 @@ struct MonthChange:Codable,Sendable {
     var month = ""
     var filename = ""
     var part = "both"
-    var index = -1
-    var original = ""
-    var name = ""
-    var rank = ""
-    var place = ""
-    var note = ""
-    var amount = ""
 }
 
 struct MonthReview:Sendable {
@@ -120,9 +113,6 @@ enum MonthEngine {
                     sample += rows.prefix(2).map { kind.rawValue+" · "+$0.name+" · "+DeskLine.money($0.amount.map{MonthStats.decimal($0)}) }
                 }
             }
-            if update.operation == "edit" {
-                sample = [update.name+" · "+update.rank+" · "+update.place+" · "+update.amount]
-            }
         }
         details.append(contentsOf:next.extra.warnings.sorted())
         return MonthReview(copy:copy,change:change,month:month,staff:staff,dropped:dropped,details:details,sample:sample,digest:try PayrollStore.digest(copy.url),expected:base?.id)
@@ -204,6 +194,7 @@ extension MonthEngine {
     }
     private struct BatchResult:Decodable {
         struct Summary:Decodable {let change,impact:String}
+        let splitNotices:[String]?
         let summaries:[Summary]
         let dropped:[String]
     }
@@ -230,7 +221,7 @@ extension MonthEngine {
         guard result.summaries.count==ordered.count else{throw StoreProblem.damaged}
         try FileManager.default.removeItem(at:root.appendingPathComponent("scratch"))
         let next=try PayrollSnapshot.scan(copy.url,rowLimit:2,flush: { $0.pages.removeAll() })
-        var details=[String](),sample=[String]()
+        var details=result.splitNotices ?? [],sample=[String]()
         func summary(_ stats:MonthStats?)->String {
             String(stats?.storedCount ?? 0)+" سجل · "+DeskLine.money(stats?.total ?? 0)+" د.ع."
         }

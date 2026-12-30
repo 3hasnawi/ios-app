@@ -599,12 +599,12 @@ struct PayrollStore: Sendable {
     final class Incoming:Sendable {
         fileprivate let directory:URL
         fileprivate let revision:LocalRevision
-        init(file:URL,name:String,digest:String)throws{
+        init(file:URL,name:String,digest:String? = nil)throws{
             let root=FileManager.default.temporaryDirectory.appendingPathComponent("Mahasibi-restore-"+UUID().uuidString,isDirectory:true)
             let staging=PayrollStore(root:root)
             do{
                 let session=try staging.install(file,name:name,expected:nil)
-                guard let current=session.history.current,current.digest==digest else{throw StoreProblem.damaged}
+                guard let current=session.history.current,digest == nil || current.digest==digest else{throw StoreProblem.damaged}
                 try Task.checkCancellation()
                 directory=root;revision=current
             }catch{
@@ -628,10 +628,36 @@ struct PayrollStore: Sendable {
         withExtendedLifetime(probe) {}
     }
 
-    func accept(_ incoming:Incoming,expected:UUID?)throws->LocalSession{
+    func reviewTrust(_ incoming:Incoming, current:LocalRevision?) throws -> TrustRestoreReview {
+        guard let current, current.digest != incoming.revision.digest else {
+            return try TrustRestoreReview(current:nil,incoming:nil)
+        }
+        let local = try locked {
+            guard try history().current == current else {throw StoreProblem.busy}
+            return try restoreInventory(current)
+        }
+        let other = PayrollStore(root:incoming.directory)
+        return try TrustRestoreReview(local:local,replacement:other.restoreInventory(incoming.revision))
+    }
+
+    private func restoreInventory(_ revision:LocalRevision) throws -> RestoreInventory {
+        let file=archive(revision.id), db=database(revision.id)
+        guard try Self.digest(file)==revision.digest, try Self.digest(db)==revision.databaseDigest else {throw StoreProblem.damaged}
+        var inventory=try RestoreInventory.archive(file)
+        let sql=try SQL(db,create:false)
+        try sql.read("SELECT kind,month,name,rank,place,note,amount FROM records") { row in
+            let amount=sqlite3_column_type(row.handle,6)==SQLITE_NULL ? nil : sqlite3_column_double(row.handle,6)
+            try inventory.payroll(row.text(1),deduction:sqlite3_column_int(row.handle,0)==1,
+                name:row.text(2),rank:row.text(3),place:row.text(4),note:row.text(5),amount:amount)
+        }
+        return inventory
+    }
+
+    func accept(_ incoming:Incoming,expected:UUID?,reviewedDigest:String? = nil)throws->LocalSession{
         try locked{
             let old=try history()
             guard old.current?.id==expected else{throw StoreProblem("تغيّرت البيانات أثناء التنزيل. احتفظنا بالتعديلات المحلية.")}
+            if let reviewedDigest, old.current?.digest != reviewedDigest { throw StoreProblem.busy }
             let revision=incoming.revision
             if let current=old.current,current.digest==revision.digest,
                let session=try? load(current,history:old){return try migrate(session)}
@@ -889,7 +915,7 @@ struct PayrollStore: Sendable {
 
     // Snapshot under the lock, then compress outside it. Internal engine copies,
     // including local edits, continue to use export() without recompression.
-    func exportBackup(_ revision: LocalRevision, to destination: URL) throws -> ExportReceipt {
+    func exportBackup(_ revision: LocalRevision, to destination: URL, requireNew: Bool = false) throws -> ExportReceipt {
         let copy = try TemporaryBackup()
         defer { withExtendedLifetime(copy) {} }
         try export(revision, to: copy.url)
@@ -939,8 +965,10 @@ struct PayrollStore: Sendable {
             guard try history().current == revision else { throw StoreProblem.busy }
             try Task.checkCancellation()
             if fm.fileExists(atPath: destination.path) {
+                guard !requireNew else { throw StoreProblem("اختر اسماً جديداً لنسخة الرجوع. لم يتم الاسترجاع.") }
                 _ = try fm.replaceItemAt(destination, withItemAt: temp)
             } else { try fm.moveItem(at: temp, to: destination) }
+            if requireNew, try Self.digest(destination) != receipt.digest { throw StoreProblem.damaged }
         }
         return receipt
     }

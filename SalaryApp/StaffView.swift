@@ -43,7 +43,7 @@ final class StaffImportState {
     }
 
     func importDatabase(_ url: URL) {
-        guard !isImporting else { return }
+        guard !isImporting, !ImportCenter.shared.isBusy else { return }
         guard !BackupManager.shared.isWorking else {
             message = tr("انتظر انتهاء النسخ أو الاسترجاع قبل استيراد الملاك.", "Wait for backup or restore to finish before importing staff.")
             return
@@ -52,14 +52,18 @@ final class StaffImportState {
         let progress = ImportProgress.shared
         progress.begin(tr("استيراد الملاك", "Importing staff"))
         let sink = progress.sink(0, 1, tr("فتح الملف", "Opening the file"))
-        let container = SharedModel.container
         Task {
             do {
                 await WorkspaceSync.shared.rememberPoint("import")
-                // يُنشأ في الخلفية حتى لا تعمل القراءة والحفظ على خيط الواجهة.
-                let count = try await Task.detached(priority: .userInitiated) {
-                    try await StaffImporter(modelContainer: container).importDatabase(at: url, progress: sink)
+                let batch = ImportBatch()
+                defer { batch.discard() }
+                let container = try await batch.stage()
+                let summary = try await Task.detached(priority: .userInitiated) {
+                    try await StaffImporter(modelContainer: container).stageDatabase(at: url, progress: sink)
                 }.value
+                batch.updates = summary.settings
+                try batch.commit()
+                let count = summary.count
                 message = tr("تم استيراد الملاك: \(Num.format(count)) موظف.", "Staff imported: \(Num.format(count)) employees.")
             } catch {
                 message = error.localizedDescription

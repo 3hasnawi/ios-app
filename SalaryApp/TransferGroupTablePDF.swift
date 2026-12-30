@@ -40,7 +40,7 @@ nonisolated enum TransferGroupTablePDF {
         let period = try TransferLetterPeriod(month)
         let title = "استقطاعات قيادة شرطة الانبار لشهر ( \(monthNames[period.month - 1]) / \(period.year) )"
         let rows = entities.enumerated().map { index, entity in
-            [String(index + 1), entity.beneficiaryName ?? entity.group.title,
+            [String(index + 1), entity.letterTitle,
              ArabicText.latinDigits(entity.account?.iban ?? "").uppercased().filter { !$0.isWhitespace && $0 != "-" },
              entity.account?.branch ?? "", number(entity.group.total)]
         }

@@ -23,6 +23,7 @@ rules = [
     section("FoodContractReport", "nonisolated enum FoodContractReport", "    static func applies") + "}",
     section("TransferLetterFigures", "nonisolated struct TransferLetterFigures", "@ModelActor"),
     section("ExecutionAccounts", "nonisolated struct SavedExecutionAccount", "nonisolated enum ExecutionAccountStore"),
+    "enum ExecutionAccountStore {\n" + section("ExecutionAccounts", "    static func checkOwners", "    static func saveEncoded") + "}",
     section("ExecutionAccounts", "nonisolated enum BeneficiaryDirectory", "private struct AddBeneficiaryAccountView"),
     section("TransferFiles", "nonisolated enum TransferCategory", "@ModelActor"),
     section("TransferLetterDraftView", "nonisolated enum TransferLetterDraftKind", "struct TransferLetterDraftView"),
@@ -36,7 +37,7 @@ rules = [
     section("TransferLetterEntityLinks", "nonisolated enum TransferLetterEntityLinks"),
     section("TransferBookCoverage", "nonisolated struct TransferBookCoverage"),
     section("BankReconciliation", "nonisolated struct MobileTaxMonth", "    static func validate") + "}",
-    section("MonthlyTransferApproval", "nonisolated struct MonthlyTransferApproval", "    @MainActor static func change") + "}",
+    section("MonthlyTransferApproval", "nonisolated struct MonthlyTransferApproval", "    @MainActor static func prepareImport") + "}",
 ]
 with tempfile.TemporaryDirectory() as tmp:
     directory = Path(tmp)

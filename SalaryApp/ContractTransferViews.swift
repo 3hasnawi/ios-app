@@ -221,6 +221,8 @@ struct ContractTransferRecordView: View {
                     LabeledContent(tr("شهر الاستحقاق", "Funding month"), value: batch.month)
                     if let date = record.cancelledAt {
                         LabeledContent(tr("أُلغي التأجيل", "Deferral cancelled")) { Text(date, style: .date) }
+                    } else if changed && record.confirmed.isEmpty {
+                        Text("تغيّرت بيانات الشهر وتعذّر تحديث الفصل. راجع بيانات الشهر والربط ثم أعد الاستيراد أو ألغِ الفصل وأعده.").foregroundStyle(.orange)
                     } else if changed {
                         Text(tr("أُعيد استيراد الشهر بعد حفظ الدفعة. راجع الأسماء والمبالغ المحفوظة قبل متابعة إصدارها.", "The month was reimported. Review the saved names and amounts before issuing.")).foregroundStyle(.orange)
                         Button(tr("مراجعة واعتماد الدفعة المحفوظة", "Review and retain the saved batch")) { reviewStamp = sourceRevision; review = true }
@@ -289,6 +291,7 @@ struct ContractTransferRecordView: View {
                 let k = key(dest)
                 do { try mutate { r in
                     guard !changed, r.prepared[k] != nil, r.confirmed[k] == nil else { throw TransferIndividualPlan.Failure.invalidSource }
+                    try r.batch().validate()
                     r.confirmed[k] = .now
                 } } catch { self.error = error.localizedDescription }
             }

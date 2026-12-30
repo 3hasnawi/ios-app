@@ -62,6 +62,8 @@ nonisolated struct CustomTransferTemplate: Codable, Identifiable, Equatable, Sen
         var entity: String
         var branch: String
         var entryId: String?
+        var individualOnly: Bool? = nil
+        var inactive: Bool? = nil
     }
     var transferLink: BeneficiaryLink?
     static let linkedBody = "نرجو تحويل مبلغ قدره ({{المبلغ}}) ({{المبلغ كتابة}}) إلى حساب {{المستفيد}} المرقم ({{الحساب}}) لدى {{المصرف والفرع}} عن شهر {{الشهر}} {{السنة}}."

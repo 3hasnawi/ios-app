@@ -44,11 +44,48 @@ nonisolated struct MonthlyTransferApproval: Codable, Identifiable {
         let pending = latest.values.filter { $0.cancelledAt != nil && $0.tax != nil }.sorted { $0.period > $1.period }.map(\.month)
         return ((retained + approved).sorted { $0.period < $1.period }, pending)
     }
+    static func cancelForImport(_ history: inout [Self], period: Int, now: Date = .now) -> String? {
+        guard let index = history.firstIndex(where: { $0.period == period && $0.cancelledAt == nil }) else { return nil }
+        history[index].files.removeAll()
+        history[index].cancelledAt = Int64(now.timeIntervalSince1970)
+        return history[index].month
+    }
+
+    // Stage the fallible changes in the same overlay as payroll, staff and cash.
+    @MainActor static func prepareImport(period: Int, batch: ImportBatch) throws -> String? {
+        let reviewKey = ApprovalChecks.reviewKey
+        var decisions = ApprovalChecks.decisions(try batch.data(reviewKey))
+        if decisions.removeValue(forKey: String(period)) != nil {
+            batch.updates[reviewKey] = try JSONEncoder().encode(decisions)
+        }
+        var history = try read(batch.data(key) ?? Data())
+        guard let month = cancelForImport(&history, period: period) else { return nil }
+        guard !ContractBatchStore.busy else { throw CocoaError(.fileWriteUnknown) }
+        batch.updates[key] = try JSONEncoder().encode(history)
+        let bankKey = BankReconciliation.settingsKey
+        if period > 202611, let data = try batch.data(bankKey) {
+            var bank = try BankReconciliation.decode(data)
+            if bank.taxMonths?.contains(where: { $0.period == period }) == true {
+                bank.taxMonths?.removeAll { $0.period == period }
+                batch.updates[bankKey] = try JSONEncoder().encode(bank)
+            }
+        }
+        var book = try ContractSettlement.decode(batch.data(ContractSettlement.key))
+        if book[month]?.bankManaged == true, book[month]?.approvedRows != nil {
+            var archive = try ContractArchive.decode(batch.data(ContractArchive.key))
+            archive.remember(book)
+            book[month]?.approvedRows = nil
+            batch.updates[ContractArchive.key] = try JSONEncoder().encode(archive)
+            batch.updates[ContractSettlement.key] = try JSONEncoder().encode(book)
+        }
+        return month
+    }
+
     @MainActor static func change(month:String,_ operation: (inout [Self]) throws -> Void) async throws {
         let revision=BankStatementCache.shared.revision(for:month)
         let summary=ContractBankMonth.usesBank(month) ? try await ContractEditorRequest.summary(month) : nil
         guard revision==BankStatementCache.shared.revision(for:month) else { throw TransferWordDraftGenerator.Failure.sourceChanged }
-        guard !ContractBatchStore.busy else { throw TransferWordDraftGenerator.Failure.sourceChanged }
+        guard !ImportCenter.shared.isBusy, !ContractBatchStore.busy else { throw TransferWordDraftGenerator.Failure.sourceChanged }
         let defaults = UserDefaults.standard
         var all = try read(defaults.ledgerData(forKey: key) ?? Data())
         try operation(&all)

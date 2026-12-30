@@ -34,6 +34,7 @@ nonisolated enum SalaryTrust {
         }
     }
     static func paymentStatus(_ entry: Entry) -> String {
+        if entry.cashDetached == true { return tr("خارج الرصيد للمراجعة", "Excluded pending review") }
         if entry.reviewPending { return PaymentFilter.review.title }
         if entry.remaining == 0 { return PaymentFilter.paid.title }
         if entry.paid > 0 { return PaymentFilter.partial.title }
@@ -111,6 +112,11 @@ nonisolated enum SalaryTrust {
         var locallyManaged: Bool? = nil
         // nil in old backups. Only a known automatic row may be replaced on payroll replay.
         var automaticCash: Bool? = nil
+        var cashDetached: Bool? = nil
+        var cashUnifiedId: String? = nil
+        // Only the new, unpaid row is held. Its monthly transfer snapshot stays independent.
+        var nameReviewIds: [String]? = nil
+        var canDelete: Bool { nameReviewIds == nil && !legacyPaid && payments.isEmpty && (bookIds ?? []).isEmpty }
         var canReconcileCash: Bool {
             automaticCash != false && locallyManaged == true && !legacyPaid && !reviewPending && payments.isEmpty &&
                 (bookIds ?? []).isEmpty && [note,caseStatus,importedStatus,importedPaymentDate ?? ""].allSatisfy { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -124,7 +130,7 @@ nonisolated enum SalaryTrust {
                 .reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.joined(separator: "، ")
         }
         var paid: Int64 { legacyPaid ? amount : payments.reduce(0) { $0 + $1.amount } }
-        var remaining: Int64 { amount - paid }
+        var remaining: Int64 { cashDetached == true || nameReviewIds != nil ? 0 : amount - paid }
     }
     /// تجميع للعرض فقط؛ تبقى قيود الأشهر مستقلة في التخزين والتصدير.
     struct Person: Identifiable, Sendable {
@@ -142,11 +148,30 @@ nonisolated enum SalaryTrust {
             Person(id: nameKey, entries: rows.sorted { ($0.year, $0.month, $0.id) > ($1.year, $1.month, $1.id) })
         }.sorted { $0.id < $1.id }
     }
+    struct CashMonth: Codable, Equatable, Sendable {
+        var period: Int
+        var rows: [Entry]
+    }
+    struct Cancellation: Codable, Equatable, Sendable, Identifiable {
+        let entryId: String
+        let name: String
+        let year: Int
+        let month: Int
+        let payment: Payment
+        let cancelledOn: String
+        let reason: String
+        let legacy: Bool
+        let importedPaymentDate: String?
+        var id: String { payment.id }
+    }
     struct Ledger: Codable, Equatable, Sendable {
         var version: Int = 1
         var entries: [Entry] = []
         /// لم يُعتمد ملف الأمانات إلا بعد مراجعته بكامله؛ الاسم باقٍ لتوافق النسخ.
         var openingImported: Bool = false
+        var cashMonths: [CashMonth]? = nil
+        var cancelledPayments: [Cancellation]? = nil
+        var hasTrustHistory: Bool { !entries.isEmpty || !(cancelledPayments ?? []).isEmpty || !(cashMonths ?? []).isEmpty }
     }
     static func invalid(_ text: String) -> NSError {
         NSError(domain: "SalaryTrust", code: 1, userInfo: [NSLocalizedDescriptionKey: text])
@@ -167,7 +192,38 @@ nonisolated enum SalaryTrust {
     }
     static func validate(_ ledger: Ledger) throws {
         guard (1...2).contains(ledger.version) else { throw invalid(tr("دفتر الأمانات غير صالح أو من إصدار أحدث.", "The trust ledger is invalid or from a newer version.")) }
+        if let months = ledger.cashMonths {
+            var periods = Set<Int>()
+            for month in months {
+                guard (firstCashMonth...220012).contains(month.period), (1...12).contains(month.period % 100),
+                      periods.insert(month.period).inserted, month.rows.allSatisfy({
+                          $0.year == month.period / 100 && $0.month == month.period % 100 && $0.payments.isEmpty &&
+                          !$0.legacyPaid && !$0.reviewPending && $0.cashDetached != true && ($0.bookIds ?? []).isEmpty
+                      }) else { throw invalid("قائمة تحويل الأمانات غير صالحة.") }
+            }
+            try validate(Ledger(entries: months.flatMap(\.rows)))
+        }
         var ids = Set<String>(), keys = Set<String>(), payments = Set<String>()
+        for c in ledger.cancelledPayments ?? [] {
+            let p = c.payment
+            guard UUID(uuidString: c.entryId) != nil, !c.name.isEmpty, c.name.utf16.count <= 300,
+                  (1900...2200).contains(c.year), (1...12).contains(c.month), validDate(c.cancelledOn),
+                  !c.reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, c.reason.utf16.count <= 500,
+                  (c.importedPaymentDate ?? "").utf16.count <= 300, UUID(uuidString: p.id) != nil,
+                  payments.insert(p.id.lowercased()).inserted, (1...maximum).contains(p.amount),
+                  p.bookNumber.utf16.count <= 150, p.note.utf16.count <= 2000,
+                  p.bookDate.isEmpty || validDate(p.bookDate) else { throw invalid("سجل إلغاء الصرف غير صالح أو مكرر.") }
+        }
+        let held = ledger.entries.filter { $0.nameReviewIds != nil }
+        if !held.isEmpty {
+            let available = Set(ledger.entries.filter { $0.cashDetached == true && $0.paid > 0 }.map { "\($0.year)-\($0.month)|" + $0.id })
+            for e in held {
+                let ids = e.nameReviewIds ?? []
+                guard e.reviewPending, e.cashDetached != true, !ids.isEmpty, Set(ids).count == ids.count,
+                      ids.allSatisfy({ available.contains("\(e.year)-\(e.month)|" + $0) })
+                else { throw invalid("ارتباط مراجعة اسم الأمانة غير صالح.") }
+            }
+        }
         var total: Int64 = 0
         for e in ledger.entries {
             guard UUID(uuidString: e.id) != nil, ids.insert(e.id.lowercased()).inserted,
@@ -218,7 +274,9 @@ nonisolated enum SalaryTrust {
         }
         let old = Dictionary(uniqueKeysWithValues: existing.entries.map { (key($0), $0) })
         var result = incoming
-        var protected = old.filter { $0.value.locallyManaged == true || !$0.value.payments.isEmpty }
+        result.cashMonths = existing.cashMonths
+        result.cancelledPayments = existing.cancelledPayments
+        var protected = old.filter { $0.value.locallyManaged == true || !$0.value.canDelete }
         for index in result.entries.indices {
             if var managed = protected.removeValue(forKey: key(result.entries[index])) {
                 managed.locallyManaged = true
@@ -236,6 +294,46 @@ nonisolated enum SalaryTrust {
         }
         try validate(result); return result
     }
+    static func cancelling(_ ledger: Ledger, entryID: String, paymentID: String, reason: String) throws -> Ledger {
+        try validate(ledger)
+        let text = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text.utf16.count <= 500 else { throw invalid("اكتب سبب الإلغاء بحدود ٥٠٠ حرف.") }
+        var result = ledger
+        guard let i = result.entries.firstIndex(where: { $0.id == entryID }) else { throw invalid("تغيّر القيد.") }
+        var e = result.entries[i]
+        let original: Payment
+        let legacy = e.legacyPaid
+        if legacy && paymentID == "legacy" {
+            original = Payment(id: UUID().uuidString, amount: e.amount, bookNumber: "", bookDate: "", note: "")
+        } else if let index = e.payments.firstIndex(where: { $0.id == paymentID }) {
+            original = e.payments.remove(at: index)
+        } else { throw invalid("الحركة غير موجودة أو أُلغيت سابقاً.") }
+        let date = DateFormatter()
+        date.locale = Locale(identifier: "en_US_POSIX")
+        date.timeZone = TimeZone(identifier: "Asia/Baghdad")
+        date.dateFormat = "yyyy-MM-dd"
+        let record = Cancellation(entryId: e.id, name: e.name, year: e.year, month: e.month,
+            payment: original, cancelledOn: date.string(from: Date()), reason: text, legacy: legacy,
+            importedPaymentDate: legacy ? e.importedPaymentDate : nil)
+        result.cancelledPayments = (ledger.cancelledPayments ?? []) + [record]
+        if legacy { e.legacyPaid = false; e.importedPaymentDate = nil }
+        e.locallyManaged = true
+        if e.cashDetached == true,
+           let row = ledger.cashMonths?.first(where: { $0.period == e.year * 100 + e.month })?.rows.first(where: { $0.id == e.id }),
+           e.paid <= row.amount {
+            e.amount = row.amount
+            e.name = row.name
+            e.rank = row.rank
+            e.workplace = row.workplace
+            e.caseStatus = row.caseStatus
+            e.cashDetached = nil
+        }
+        result.entries[i] = e
+        if e.paid == 0 { releaseCandidate(e.id, in: &result) }
+        try validate(result)
+        return result
+    }
+
     static func recordingPayments(in ledger: Ledger, personID: String, amounts: [String: Int64]) throws -> Ledger {
         var result = ledger
         var pending = amounts
@@ -274,55 +372,162 @@ nonisolated enum SalaryTrust {
         var warnings = [String]()
         var invalidPeriods = Set<Int>()
         var matchedPeriods = Set<Int>()
-        mutating func match(_ rows: [Entry], period: Int) throws {
-            guard period >= firstCashMonth else { return }
-            var cash = [String:Entry]()
-            for row in rows {
-                guard row.year * 100 + row.month == period, cash.updateValue(row, forKey: key(row)) == nil else {
-                    throw invalid("توجد قيود كاش مكررة أو من شهر مختلف.")
-                }
-            }
-            try validate(Ledger(entries: rows))
-            let label = monthLabel(period)
-            for e in report.entries where e.year * 100 + e.month == period {
-                let row = cash.removeValue(forKey: key(e))
-                guard row?.amount != e.amount else { continue }
-                let hide = row == nil && e.canReconcileCash
-                if hide { excluded.insert(e.id) }
-                let reason = row == nil ? "غير وارد في الكاش" : "اختلاف المبلغ"
-                let status = e.paid > 0 ? "الصرف محفوظ" : hide ? "مستبعد من الرصيد" : "راجع القيد المحفوظ"
-                warnings.append([label,e.name,reason,status].joined(separator:" · "))
-            }
-            if !cash.isEmpty { warnings.append(label + " · قيود كاش غير مسجلة بالدفتر: " + String(cash.count) + "، راجع استيراد الشهر.") }
-            report.entries.removeAll { $0.year * 100 + $0.month == period }
+        init(report ledger: Ledger) {
+            let lists = ledger.cashMonths ?? []
+            matchedPeriods = Set(lists.map(\.period))
+            let rows = lists.flatMap(\.rows)
+            let current = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0.amount) })
+            report = ledger
+            report.cashMonths = nil
+            let periods = matchedPeriods
+            report.entries.removeAll { periods.contains($0.year * 100 + $0.month) || $0.cashDetached == true }
             report.entries.append(contentsOf: rows)
-            matchedPeriods.insert(period)
+            for e in ledger.entries where e.cashDetached == true {
+                excluded.insert(e.id)
+                let reason = current[e.id].map { "الاستحقاق الجديد \($0) · فرق الصرف \(abs(e.paid - $0))" } ?? "غير وارد في الكاش الجديد"
+                warnings.append("\(monthLabel(e.year * 100 + e.month)) · \(e.name) · \(reason) · المصروف المحفوظ \(e.paid) · خارج الرصيد للمراجعة")
+            }
         }
+    }
+
+    // Similarity only suggests candidates. A paid row never changes identity without a decision.
+    static func possibleCorrection(_ old: Entry, _ fresh: Entry) -> Bool {
+        if let a = old.cashUnifiedId, let b = fresh.cashUnifiedId, !a.isEmpty,
+           a.contains(where: { $0 != "0" }), a == b { return true }
+        let a = ArabicText.normalize(old.name).split(separator: " ")
+        let b = ArabicText.normalize(fresh.name).split(separator: " ")
+        let short = a.count <= b.count ? a : b
+        let long = a.count <= b.count ? b : a
+        guard short.count >= 2, long.count - short.count <= 1 else { return false }
+        if long.count != short.count {
+            var j = 0
+            for word in long where j < short.count && word == short[j] { j += 1 }
+            if j == short.count { return true }
+        } else if short.count >= 4 && zip(short,long).filter({ $0 != $1 }).count == 1 { return true }
+        let x = Array(short.joined()), y = Array(long.joined())
+        guard abs(x.count-y.count) <= 1, min(x.count,y.count) >= 5 else { return false }
+        let left = x.count <= y.count ? x : y, right = x.count <= y.count ? y : x
+        let prefix = zip(left,right).prefix { $0 == $1 }.count
+        if prefix == left.count { return true }
+        if left.count < right.count { return left.dropFirst(prefix) == right.dropFirst(prefix+1) }
+        if left.dropFirst(prefix+1) == right.dropFirst(prefix+1) { return true }
+        return prefix+1 < left.count && left[prefix] == right[prefix+1] && left[prefix+1] == right[prefix]
+            && left.dropFirst(prefix+2) == right.dropFirst(prefix+2)
+    }
+
+    private static func releaseCandidate(_ id: String, in ledger: inout Ledger) {
+        for i in ledger.entries.indices {
+            guard var ids = ledger.entries[i].nameReviewIds, ids.contains(id) else { continue }
+            ids.removeAll { $0 == id }
+            ledger.entries[i].nameReviewIds = ids.isEmpty ? nil : ids
+            ledger.entries[i].reviewPending = !ids.isEmpty
+        }
+    }
+
+    static func resolveName(_ ledger: Ledger, newID: String, oldID: String?) throws -> Ledger {
+        try validate(ledger)
+        let stale = invalid("تغيّرت مراجعة الاسم. افتح أمانات الشهر مجدداً.")
+        guard let i = ledger.entries.firstIndex(where: { $0.id == newID }),
+              let ids = ledger.entries[i].nameReviewIds else { throw stale }
+        var result = ledger
+        let fresh = ledger.entries[i]
+        if let oldID {
+            guard ids.contains(oldID), let j = ledger.entries.firstIndex(where: { $0.id == oldID }),
+                  let m = ledger.cashMonths?.firstIndex(where: { $0.period == fresh.year*100 + fresh.month }),
+                  let r = ledger.cashMonths?[m].rows.firstIndex(where: { $0.id == newID && key($0) == key(fresh) && $0.amount == fresh.amount })
+            else { throw stale }
+            var original = ledger.entries[j]
+            original.name = fresh.name
+            original.rank = fresh.rank
+            original.workplace = fresh.workplace
+            original.cashUnifiedId = fresh.cashUnifiedId ?? original.cashUnifiedId
+            original.locallyManaged = true
+            if !fresh.caseStatus.isEmpty { original.caseStatus = fresh.caseStatus }
+            if !fresh.note.isEmpty && fresh.note != original.note {
+                original.note = [original.note, fresh.note].filter { !$0.isEmpty }.joined(separator: "\n")
+            }
+            var books = original.bookIds ?? []
+            for id in fresh.bookIds ?? [] where !books.contains(where: { $0.lowercased() == id.lowercased() }) { books.append(id) }
+            if !books.isEmpty { original.bookIds = books }
+            if original.paid <= fresh.amount && (!original.legacyPaid || original.amount == fresh.amount) {
+                original.amount = fresh.amount
+                original.cashDetached = nil
+            }
+            result.entries[j] = original
+            result.entries.remove(at: i)
+            result.cashMonths?[m].rows[r].id = oldID
+            releaseCandidate(oldID, in: &result)
+        } else {
+            result.entries[i].reviewPending = false
+            result.entries[i].nameReviewIds = nil
+        }
+        try validate(result)
+        return result
     }
 
     static func addingCash(_ rows: [Entry], period: Int, to ledger: Ledger) throws -> Ledger {
         guard period >= firstCashMonth else { return ledger }
-        let existing = Dictionary(uniqueKeysWithValues: ledger.entries.map { (key($0), $0) })
-        var seen = Set<String>()
-        var result = ledger
+        try validate(ledger)
+        let prior = Dictionary(uniqueKeysWithValues: ledger.entries.map { (key($0), $0) })
+        var updates = [String: Entry]()
+        var cash = [Entry]()
         for var entry in rows {
-            let id = key(entry)
-            guard entry.year * 100 + entry.month == period, seen.insert(id).inserted else {
+            let k = key(entry)
+            guard entry.year == period / 100, entry.month == period % 100, updates[k] == nil else {
                 throw invalid(tr("توجد قيود كاش مكررة أو من شهر مختلف.", "Duplicate cash entries or mismatched payroll month."))
-            }
-            if let prior = existing[id] {
-                guard prior.amount == entry.amount else {
-                    throw invalid(tr("اختلف صافي الكاش عن الأمانة المحفوظة. راجع كشف الشهر.", "Cash net differs from the saved trust. Review the payroll month."))
-                }
-                continue
             }
             entry.locallyManaged = true
             entry.automaticCash = true
-            result.entries.append(entry)
+            if var saved = prior[k] {
+                entry.id = saved.id
+                saved.cashUnifiedId = entry.cashUnifiedId ?? saved.cashUnifiedId
+                if saved.paid > entry.amount || (saved.legacyPaid && saved.amount != entry.amount) {
+                    saved.cashDetached = true
+                } else {
+                    saved.name = entry.name
+                    saved.rank = entry.rank
+                    saved.workplace = entry.workplace
+                    saved.amount = entry.amount
+                    saved.caseStatus = entry.caseStatus
+                    saved.cashDetached = nil
+                }
+                updates[k] = saved
+            } else { updates[k] = entry }
+            cash.append(entry)
         }
-        result.entries.removeAll { e in
-            e.year * 100 + e.month == period && e.automaticCash == true && e.canReconcileCash && !seen.contains(key(e))
+        let missingPaid = ledger.entries.filter {
+            $0.year * 100 + $0.month == period && $0.paid > 0 && updates[key($0)] == nil
         }
+        for row in cash {
+            let k = key(row)
+            guard var target = updates[k], target.paid == 0,
+                  prior[k] == nil || target.nameReviewIds != nil || (prior[k]?.cashDetached == true && !target.reviewPending)
+            else { continue }
+            let ids = missingPaid.filter {
+                target.nameReviewIds?.contains($0.id) == true || possibleCorrection($0, row)
+            }.map(\.id)
+            target.nameReviewIds = ids.isEmpty ? nil : ids
+            target.reviewPending = !ids.isEmpty
+            updates[k] = target
+        }
+        var result = ledger
+        result.entries = ledger.entries.compactMap { old in
+            guard old.year * 100 + old.month == period else { return old }
+            if let updated = updates[key(old)] { return updated }
+            if old.automaticCash == true && old.canReconcileCash { return nil }
+            var retained = old
+            if retained.nameReviewIds != nil {
+                retained.nameReviewIds = nil
+                retained.reviewPending = false
+                if retained.automaticCash == true && retained.canReconcileCash { return nil }
+            }
+            retained.cashDetached = true
+            return retained
+        }
+        result.entries.append(contentsOf: cash.compactMap { prior[key($0)] == nil ? updates[key($0)] : nil })
+        var lists = (ledger.cashMonths ?? []).filter { $0.period != period }
+        lists.append(CashMonth(period: period, rows: cash))
+        result.cashMonths = lists.sorted { $0.period < $1.period }
         try validate(result)
         return result
     }

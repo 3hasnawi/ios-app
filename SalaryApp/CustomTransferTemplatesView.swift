@@ -45,6 +45,7 @@ struct CustomTransferTemplatesView: View {
                         } label: {
                             VStack(alignment: .leading) {
                                 Text(item.title).font(.headline)
+                                if item.transferLink?.inactive == true { Text("قالب محفوظ · الربط مفصول").font(.caption).foregroundStyle(.secondary) }
                                 if let detail = [item.sourceName, item.recipient, item.subject, String(item.body.prefix(100))]
                                     .first(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0 != item.title }) {
                                     Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -442,6 +443,7 @@ struct CustomTransferLetterView: View {
     @State private var editTemplateFromPreview = false
     @State private var editDataSnapshot = Data()
     @LedgerStorage(ContractTransferArchive.key) private var splitData = Data()
+    @AppStorage(TransferLetterEntityLinks.settingsKey) private var letterLinks = Data()
     @AppStorage("transferPayrollAccountLinks") private var transferAccounts = Data()
     @AppStorage(ExecutionAccountStore.storageKey) private var directoryData = Data()
     @AppStorage(TransferRules.settingsKey) private var categoryData = Data()
@@ -469,7 +471,7 @@ struct CustomTransferLetterView: View {
         return "\(month.name)|\(String(describing: month.persistentModelID))|\(month.importedAt.timeIntervalSince1970)|\(bankCache.revision(for: month.name))"
     }
     private var request: Request {
-        Request(linkInputs: template.transferLink == nil ? [] : [splitData, transferAccounts, directoryData, categoryData], phase: phase, template: customLetterStyle(letterStyles, template), sourceKey: sourceKey,
+        Request(linkInputs: template.transferLink == nil ? [] : [splitData, transferAccounts, directoryData, categoryData, letterLinks, savedTemplateData], phase: phase, template: customLetterStyle(letterStyles, template), sourceKey: sourceKey,
                 unavailable: BackupManager.shared.isWorking || ImportCenter.shared.isBusy || StaffImportState.shared.isImporting)
     }
     var body: some View {
@@ -547,8 +549,21 @@ struct CustomTransferLetterView: View {
         let amount: Double
         var values: [String: String] = [:]
         if let link = selected.transferLink {
+            guard link.inactive != true else { throw CustomTransferTemplate.invalid("هذا القالب محفوظ وفُك ارتباطه بالبند.") }
             let entries = try await LinkedLetterTransfers.entries(month, phase: phase)
             let entry = try LinkedLetterTransfers.resolve(selected, in: entries)
+            let defaults = UserDefaults.standard
+            if try ContractTransferArchive.read(defaults.ledgerData(forKey: ContractTransferArchive.key) ?? Data()).activeRecord(for: monthName) == nil {
+                let revision = TransferDraftRevision(sourceKey: monthName, accounts: defaults.data(forKey: ExecutionAccountStore.storageKey) ?? Data(),
+                    categories: defaults.data(forKey: TransferRules.settingsKey) ?? Data(), payrollLinks: defaults.data(forKey: "transferPayrollAccountLinks") ?? Data(),
+                    customization: defaults.data(forKey: TransferLetterCustomizationStore.settingsKey) ?? Data(),
+                    references: defaults.ledgerData(forKey: TransferReferencePack.settingsKey) ?? Data(),
+                    payerName: defaults.string(forKey: "bankStatementAccountName") ?? "", payerIBAN: defaults.string(forKey: "bankStatementIBAN") ?? "")
+                let library = defaults.data(forKey: CustomTransferTemplate.settingsKey) ?? Data()
+                let creating = try !CustomTransferTemplate.decode(library).contains(where: { $0.id == selected.id })
+                try LinkedLetterTransfers.requireUnique(selected.id.uuidString.lowercased(), entry: entry, in: entries,
+                    revision: revision, saved: defaults.data(forKey: TransferLetterEntityLinks.settingsKey) ?? Data(), library: library, creating: creating)
+            }
             guard let account = entry.account else { throw CustomTransferTemplate.invalid() }
             if selected.recipient == link.branch { selected.recipient = account.branch }
             amount = entry.group.total

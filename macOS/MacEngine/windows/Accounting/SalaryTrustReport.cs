@@ -33,9 +33,10 @@ public static class SalaryTrustReports
 
     public static ReportSheet MonthlySheet(SalaryTrustLedger ledger, int year, int month, string header, bool allowEmpty=false)
     {
-        var entries = ledger.Entries.Where(e => e.Year == year && e.Month == month)
+        var saved = ledger.CashMonths?.FirstOrDefault(m=>m.Period==year*100+month);
+        var entries = (saved?.Rows ?? ledger.Entries).Where(e => e.Year == year && e.Month == month && e.CashDetached!=true)
             .OrderBy(e => e.Name, StringComparer.Ordinal).ThenBy(e => e.Id, StringComparer.Ordinal).ToArray();
-        if (!allowEmpty && entries.Length == 0) throw new InvalidDataException("لا توجد قيود أمانات لهذا الشهر.");
+        if (saved==null && !allowEmpty && entries.Length == 0) throw new InvalidDataException("لا توجد قيود أمانات لهذا الشهر.");
         ReportColumn[] columns = [new("ت", 9, ReportColumnKind.Serial), new("الرتبة", 19, ReportColumnKind.Text),
             new("الاسم الكامل", 41, ReportColumnKind.Text), new("المبلغ", 24, ReportColumnKind.Amount), new("محل العمل", 43, ReportColumnKind.Text)];
         var rows = entries.Select(e => new[] { "", Clean(e.Rank), Clean(e.Name), "", Clean(e.Workplace) }).ToArray();
@@ -88,13 +89,16 @@ public static class SalaryTrustReports
             $"<cols>{widths}</cols><sheetData>{body}</sheetData><mergeCells count=\"2\"><mergeCell ref=\"A1:{last}1\"/><mergeCell ref=\"A2:{last}2\"/></mergeCells>" +
             "<pageMargins left=\"0.4\" right=\"0.4\" top=\"0.5\" bottom=\"0.5\" header=\"0.3\" footer=\"0.3\"/><pageSetup paperSize=\"9\" orientation=\"landscape\" fitToWidth=\"1\" fitToHeight=\"0\"/></worksheet>";
         var sheets = new List<(string,string)>{("الأمانات",xml)};
-        if(fullExcel) sheets.Add(("تفاصيل القيود والصرف",DetailWorksheet(entries,books)));
+        if(fullExcel) {
+            sheets.Add(("تفاصيل القيود والصرف",DetailWorksheet(entries,books)));
+            sheets.Add(("حركات الصرف",DetailWorksheet(entries,books,true)));
+        }
         return XlsxReport.Package(sheets, XlsxReport.Styles, "$1:$3");
     }
 
-    static string DetailWorksheet(IReadOnlyList<SalaryTrustEntry> entries,IReadOnlyList<ArchiveBook>? books){
+    static string DetailWorksheet(IReadOnlyList<SalaryTrustEntry> entries,IReadOnlyList<ArchiveBook>? books,bool paymentsOnly=false){
         var titles=(books??[]).ToDictionary(b=>b.Id,b=>b.Title);
-        var xml=new StringBuilder("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetViews><sheetView rightToLeft=\"1\" workbookViewId=\"0\"><pane ySplit=\"1\" topLeftCell=\"A2\" state=\"frozen\"/></sheetView></sheetViews><cols><col min=\"1\" max=\"13\" width=\"24\" customWidth=\"1\"/></cols><sheetData>");
+        var xml=new StringBuilder("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetViews><sheetView rightToLeft=\"1\" workbookViewId=\"0\"><pane ySplit=\"1\" topLeftCell=\"A2\" state=\"frozen\"/></sheetView></sheetViews><cols><col min=\"1\" max=\"15\" width=\"24\" customWidth=\"1\"/></cols><sheetData>");
         int row=0;
         void Write(string[] values,long? payment=null){
             if(++row>1048576)throw new InvalidDataException("تفاصيل الدفعات تتجاوز سعة ورقة Excel.");
@@ -105,11 +109,13 @@ public static class SalaryTrustReports
             }
             xml.Append("</row>");
         }
-        Write(["الاسم","الشهر","الرتبة","محل العمل","حالة القيد / ملاحظات الملف","ملاحظة القيد","حالة الصرف الأصلية","تاريخ الصرف المستورد","الكتب المرتبطة","مبلغ الدفعة","رقم الكتاب","تاريخ الكتاب","ملاحظة الصرف"]);
+        Write(["الاسم","الشهر","الرتبة","محل العمل","حالة القيد / ملاحظات الملف","ملاحظة القيد","حالة الصرف الأصلية","تاريخ الصرف المستورد","الكتب المرتبطة","مبلغ الدفعة","رقم الكتاب","تاريخ الكتاب","ملاحظة الصرف","وضع القيد","معرّف الحركة"]);
         foreach(var e in entries){
             string[] info=[e.Name,SalaryTrust.MonthLabel(e.Year,e.Month),e.Rank,e.Workplace,e.CaseStatus,e.Note,e.ImportedStatus,e.ImportedPaymentDate??"",string.Join("، ",(e.BookIds??[]).Select(id=>Guid.TryParse(id,out var guid) && titles.TryGetValue(guid,out var title)?title:id))];
-            if(e.Payments.Count==0)Write([..info,"","","",""]);
-            foreach(var p in e.Payments)Write([..info,"",p.BookNumber,p.BookDate,p.Note],p.Amount);
+            var state=e.CashDetached==true?"خارج الرصيد للمراجعة":"ضمن الدفتر";
+            if(e.Payments.Count==0 && (!paymentsOnly || e.LegacyPaid))
+                Write([..info,"","","",e.LegacyPaid?"صرف مستورد":"",state,""],e.LegacyPaid?e.Amount:null);
+            foreach(var p in e.Payments)Write([..info,"",p.BookNumber,p.BookDate,p.Note,state,p.Id],p.Amount);
         }
         return xml.Append("</sheetData></worksheet>").ToString();
     }

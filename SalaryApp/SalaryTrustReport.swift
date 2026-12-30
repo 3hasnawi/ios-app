@@ -68,10 +68,11 @@ nonisolated enum SalaryTrustReport {
     }
 
     static func monthlySheet(_ ledger: SalaryTrust.Ledger, period: Int, allowEmpty: Bool = false) throws -> ReportSheet {
-        let entries = ledger.entries.filter { $0.year * 100 + $0.month == period }.sorted {
+        let saved = ledger.cashMonths?.first { $0.period == period }
+        let entries = (saved?.rows ?? ledger.entries.filter { $0.year * 100 + $0.month == period && $0.cashDetached != true }).sorted {
             $0.name == $1.name ? $0.id < $1.id : $0.name < $1.name
         }
-        guard allowEmpty || !entries.isEmpty else { throw SalaryTrust.invalid(tr("لا توجد قيود أمانات لهذا الشهر.", "There are no trust entries for this month.")) }
+        guard allowEmpty || saved != nil || !entries.isEmpty else { throw SalaryTrust.invalid(tr("لا توجد قيود أمانات لهذا الشهر.", "There are no trust entries for this month.")) }
         let columns: [ReportSheet.Column] = [
             .init(title: tr("ت", "No."), width: 9, kind: .serial),
             .init(title: tr("الرتبة", "Rank"), width: 19, kind: .text),
@@ -102,8 +103,8 @@ nonisolated enum SalaryTrustReport {
             catch { try? FileManager.default.removeItem(at: folder); throw error }
         }
     }
-    static func detailWorksheet(_ entries: [SalaryTrust.Entry], bookTitles: [UUID: String]) throws -> String {
-        let headers = ["الاسم", "الشهر", "الرتبة", "محل العمل", "حالة القيد / ملاحظات الملف", "ملاحظة القيد", "حالة الصرف الأصلية", "تاريخ الصرف المستورد", "الكتب المرتبطة", "مبلغ الدفعة", "رقم الكتاب", "تاريخ الكتاب", "ملاحظة الصرف"]
+    static func detailWorksheet(_ entries: [SalaryTrust.Entry], bookTitles: [UUID: String], paymentsOnly: Bool = false) throws -> String {
+        let headers = ["الاسم", "الشهر", "الرتبة", "محل العمل", "حالة القيد / ملاحظات الملف", "ملاحظة القيد", "حالة الصرف الأصلية", "تاريخ الصرف المستورد", "الكتب المرتبطة", "مبلغ الدفعة", "رقم الكتاب", "تاريخ الكتاب", "ملاحظة الصرف", "وضع القيد", "معرّف الحركة"]
         func row(_ number: Int, _ values: [String], payment: Int64? = nil) -> String {
             let cells = values.enumerated().map { col, text in
                 let ref = XLSXWriter.letter(col) + String(number)
@@ -112,15 +113,20 @@ nonisolated enum SalaryTrustReport {
             }.joined()
             return "<row r=\"\(number)\">" + cells + "</row>"
         }
-        var xml = "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetViews><sheetView rightToLeft=\"1\" workbookViewId=\"0\"><pane ySplit=\"1\" topLeftCell=\"A2\" state=\"frozen\"/></sheetView></sheetViews><cols><col min=\"1\" max=\"13\" width=\"24\" customWidth=\"1\"/></cols><sheetData>" + row(1, headers)
+        var xml = "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetViews><sheetView rightToLeft=\"1\" workbookViewId=\"0\"><pane ySplit=\"1\" topLeftCell=\"A2\" state=\"frozen\"/></sheetView></sheetViews><cols><col min=\"1\" max=\"15\" width=\"24\" customWidth=\"1\"/></cols><sheetData>" + row(1, headers)
         var number = 1
         for entry in entries {
             let info = [entry.name, SalaryTrust.monthLabel(entry.year * 100 + entry.month), entry.rank, entry.workplace, entry.caseStatus, entry.note, entry.importedStatus, entry.importedPaymentDate ?? "", (entry.bookIds ?? []).map { id in UUID(uuidString: id).flatMap { bookTitles[$0] } ?? id }.joined(separator: "، ")]
             guard max(1,entry.payments.count) <= 1_048_576 - number else { throw SalaryTrust.invalid(tr("تفاصيل الدفعات تتجاوز سعة ورقة Excel.", "Payment details exceed the Excel sheet limit.")) }
-            if entry.payments.isEmpty { number += 1; xml += row(number, info + ["", "", "", ""]) }
+            let state = entry.cashDetached == true ? "خارج الرصيد للمراجعة" : "ضمن الدفتر"
+            if entry.payments.isEmpty && (!paymentsOnly || entry.legacyPaid) {
+                number += 1
+                xml += row(number, info + ["", "", "", entry.legacyPaid ? "صرف مستورد" : "", state, ""],
+                           payment: entry.legacyPaid ? entry.amount : nil)
+            }
             for payment in entry.payments {
                 number += 1
-                xml += row(number, info + ["", payment.bookNumber, payment.bookDate, payment.note], payment: payment.amount)
+                xml += row(number, info + ["", payment.bookNumber, payment.bookDate, payment.note, state, payment.id], payment: payment.amount)
             }
         }
         return xml + "</sheetData></worksheet>"
@@ -139,7 +145,7 @@ nonisolated enum SalaryTrustReport {
             if let year = request.excelYear {
                 let ledger = try verified(request)
                 let original = try SalaryTrust.decode(request.ledgerData)
-                guard ledger.entries.contains(where: { $0.year == year }) || original.entries.contains(where: { $0.year == year }) else {
+                guard original.cashMonths?.contains(where: { $0.period / 100 == year }) == true || ledger.entries.contains(where: { $0.year == year }) || original.entries.contains(where: { $0.year == year }) else {
                     throw SalaryTrust.invalid(tr("لا توجد أمانات لهذه السنة.", "No entries for this year."))
                 }
                 let sheets = try (1...12).map { month -> (name: String, sheet: ReportSheet) in
@@ -191,7 +197,10 @@ nonisolated enum SalaryTrustReport {
             let file = folder.appendingPathComponent("كشف أمانات الرواتب.xlsx")
             do {
                 var sheets = [(name: "الأمانات", xml: xml)]
-                if request.fullExcel { sheets.append(("تفاصيل القيود والصرف", try detailWorksheet(request.entries, bookTitles: request.bookTitles))) }
+                if request.fullExcel {
+                    sheets.append(("تفاصيل القيود والصرف", try detailWorksheet(request.entries, bookTitles: request.bookTitles)))
+                    sheets.append(("حركات الصرف", try detailWorksheet(request.entries, bookTitles: request.bookTitles, paymentsOnly: true)))
+                }
                 try XLSXWriter.package(sheets: sheets, styles: XLSXWriter.styles, printTitles: "$1:$3", to: file); return file }
             catch { try? FileManager.default.removeItem(at: folder); throw error }
         }

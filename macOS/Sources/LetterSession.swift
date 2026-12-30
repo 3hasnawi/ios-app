@@ -1,7 +1,7 @@
 import Foundation
 
 struct LetterDraft:Codable,Identifiable,Equatable,Sendable {
-    struct Link:Codable,Equatable,Sendable {let entity,branch:String;let entryId:String?}
+    struct Link:Codable,Equatable,Sendable {let entity,branch:String;let entryId:String?;var individualOnly:Bool?;var inactive:Bool?}
     var id:UUID
     var title,header,number,recipient,subject,body,firstSigner,secondSigner,thirdSigner,footer,source,sourceName,account:String
     // Transient editor intent. It never becomes part of the saved template.

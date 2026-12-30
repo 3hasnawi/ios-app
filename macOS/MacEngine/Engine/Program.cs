@@ -16,6 +16,7 @@ try {
     var request=JsonNode.Parse(File.ReadAllBytes(FileAt("request.json")))!;
     string Get(string key)=>request[key]?.GetValue<string>()?.Trim()??"";
     var operation=Get("operation");var label=Get("month");
+    if(operation=="edit")throw new InvalidDataException("لتصحيح سجل فردي، عدّل الملف الأصلي وأعد استيراد الرواتب أو الاستقطاعات للشهر نفسه.");
     if(operation=="letterLayout" && Get("action")=="preview"){
         // Manual layouts do not require any archive, even on first use.
         Finish(MacLetters.Run(store:new Store(FileAt("scratch")),request:request,dir:dir,month:label));
@@ -89,7 +90,7 @@ try {
         }
         return 0;
     }
-    var financeCopy=operation=="finance" && Get("op") is ("trustPaySave" or "trustSave" or "refundTemplateSave" or "bankSettingsSave" or
+    var financeCopy=operation=="finance" && Get("op") is ("trustPaySave" or "trustSave" or "trustCancelSave" or "refundTemplateSave" or "bankSettingsSave" or
         "transfers" or "review" or "original" or "differences" or "approve" or "cancelApproval" or
         "bank" or "bankOpen" or "bankMove" or "bankPeriod" or "bankReview" or "bankPeriodSave" or "bankMoveSave" or "bankConfirm" or "bankUnlock" or "bankPost") && Get("bookDigest").Length==64;
     if(financeCopy || (operation is "letters" or "archiveBook" && Get("bookDigest").Length==64))
@@ -165,7 +166,14 @@ try {
             if(operation=="importBatch" && ((part.HasFlag(ImportData.Salaries)&&preview.Employees.Count==0) ||
                 (part.HasFlag(ImportData.Deductions)&&preview.Deductions.Count==0)))
                 throw new InvalidDataException("لم يُعثر على سجلات لأحد الأقسام المختارة.");
+            if(store.Active!=null && store.SavedApprovals().Any(a=>a.Period==Arabic.Period(periodLabel) && a.CancelledAt==null))
+                impact+=" يُلغى اعتماد التحويلات السابق لهذا الشهر. راجع الملفات الجديدة قبل الاعتماد.";
             store.ApplyExcel(preview,store.Active);
+            if(preview.Employees.Count>0 && Arabic.Period(periodLabel)>=A.SalaryTrust.FirstCashMonth){
+                int pending=A.SalaryTrust.ReadFromBackup(store.Snapshot()).Entries.Count(e=>
+                    e.Year*100+e.Month==Arabic.Period(periodLabel) && e.NameReviewIds!=null);
+                if(pending>0)impact+=$" سيُعلّق صرف {pending} من قيود الكاش لاحتمال تصحيح الاسم. افتح أمانات الرواتب ← مراجعة الأسماء.";
+            }
             change=preview.Employees.Count>0?(preview.Deductions.Count>0?"رواتب واستقطاعات":"رواتب فقط"):"استقطاعات فقط";
         }
         }
@@ -196,13 +204,18 @@ try {
                 throw new InvalidDataException($"«{filename}» · {ex.Message}",ex);
             }
         }
-        var finalMonths=store.Snapshot().Months;
+        var imported=store.Snapshot();
+        var splitNotices=imported.SettingsPlists.ContainsKey("contractTransferBatchesV1")
+            ? imported.Months.Where(m=>m.EmployeeCount>0 && used.Any(x=>(x.Item1 is "salary" or "deduction") && x.Item2==Arabic.Period(m.Name)) && Store.ActiveBatch(imported,m.Name)!=null)
+                .Select(m=>store.RefreshImportedSplit(m.Name)).Where(note=>note.Length>0).ToArray()
+            : Array.Empty<string>();
+        var finalMonths=imported.Months;
         bool Retained(int period)=>finalMonths.Any(x=>Arabic.Period(x.Name)==period && x.EmployeeCount>0);
         if(used.Any(x=>x.Item1=="salary" && !Retained(x.Item2)))
             throw new InvalidDataException("تحتوي الدفعة على رواتب خارج آخر ١٢ شهراً. راجع الفترات قبل الاعتماد.");
         var removed=oldMonths.Where(m=>m.EmployeeCount>0 && !Retained(Arabic.Period(m.Name))).Select(m=>m.Name).ToArray();
         File.Copy(store.Archive,FileAt("backup.zip"));
-        Finish(new {summaries,dropped=removed});
+        Finish(new {summaries,dropped=removed,splitNotices});
         return 0;
     }
     if(operation=="import"){
@@ -212,41 +225,13 @@ try {
         store.CreatePeriod(label);change="إضافة شهر فارغ";
     }else if(operation=="remove"){
         deleting=true;store.DeletePeriod(label);change="حذف رواتب الشهر واستقطاعاته دون حذف مستندات الأرشيف";
-    }else if(operation=="edit"){
-        var snap=store.Snapshot(label);
-        var index=request["index"]!.GetValue<int>();
-        var name=Get("name");var rank=Get("rank");var place=Get("place");
-        var amount=A.PayrollSpreadsheet.ParseMoney(Get("amount"));
-        if(name.Length==0||amount==null)throw new InvalidDataException("راجع الاسم والمبلغ. يجب أن يكون المبلغ رقماً غير سالب.");
-        if(Get("part")=="salary"){
-            var list=snap.Employees.ToArray();var row=list[index];
-            if(row.Name!=Get("original").Trim() && row.Name.Trim()!=Get("original"))throw new InvalidDataException("تغيّر السجل المحدد.");
-            byte[]? raw=row.RawColumns;
-            if(raw!=null&&raw.Length>0){
-                var obj=JsonNode.Parse(raw)!;
-                var headers=obj["headers"]!.AsArray().Select(n=>A.PayrollAnalysis.Normalize(n!.GetValue<string>())).ToArray();
-                var values=obj["values"]!.AsArray();
-                var (n,net,_)=A.PayrollSpreadsheet.MonthlyColumns(headers);
-                void Put(int i,string val){if(i<0||i>=values.Count)throw new InvalidDataException("تعذّرت مطابقة عمود في الملف الأصلي. استورد الشهر من ملف مصحح.");values[i]=val;}
-                int Find(params string[] keys)=>Array.FindIndex(headers,h=>keys.Select(A.PayrollAnalysis.Normalize).Contains(h));
-                if(row.Name!=name)Put(n,name);
-                if(row.Net!=amount)Put(net,amount.Value.ToString(CultureInfo.InvariantCulture));
-                if(row.Rank!=rank)Put(Find("الرتبة","الرتبه","rank"),rank);
-                if(row.Workplace!=place)Put(Find("محل العمل","مكان العمل","جهة العمل","NO_markaz","المركز","القسم","الوحدة","الدائرة","اسم المديرية","workplace"),place);
-                raw=JsonSerializer.SerializeToUtf8Bytes(obj);
-            }
-            list[index]=row with{Name=name,Rank=rank,Workplace=place,Net=amount,RawColumns=raw};
-            store.ApplyExcel(new(label,list,[],[]),store.Active);
-            change="تعديل راتب · "+name;
-        }else{
-            var list=snap.Deductions.ToArray();var row=list[index];
-            if(row.Amount==null || row.Note.StartsWith("⟦حالة الاستقطاع:"))throw new InvalidDataException("هذا قيد حالة استقطاع. غيّر الحالة في ملف المصدر وأعد استيراد الاستقطاعات.");
-            if(row.Name.Trim()!=Get("original")||place.Length==0||amount<=0)throw new InvalidDataException("راجع جهة التنفيذ ومبلغ الاستقطاع.");
-            list[index]=row with{Name=name,Rank=rank,Title=place,Amount=amount,Note=Get("note")};
-            store.ApplyExcel(new(label,[],list,[]),store.Active);
-            change="تعديل استقطاع · "+name;
-        }
     }else throw new InvalidDataException();
+    if(operation=="import" && !staff && !independent){
+        var imported=store.Snapshot();
+        var targetMonth=imported.Months.FirstOrDefault(m=>Arabic.Period(m.Name)==Arabic.Period(label) && m.EmployeeCount>0);
+        if(targetMonth!=null && Store.ActiveBatch(imported,targetMonth.Name)!=null)
+            impact+=store.RefreshImportedSplit(targetMonth.Name);
+    }
     var after=store.Snapshot();
     var dropped=oldMonths.Where(m=>m.EmployeeCount>0 && after.Months.Any(x=>x.Name==m.Name&&x.EmployeeCount==0)).Select(m=>m.Name).ToArray();
     var target=staff||independent?"":after.Months.FirstOrDefault(m=>m.Name==label||Arabic.Period(m.Name)==Arabic.Period(label))?.Name??label;

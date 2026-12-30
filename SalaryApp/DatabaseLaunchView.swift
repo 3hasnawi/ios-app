@@ -14,7 +14,7 @@ struct DatabaseLaunchView: View {
         Group {
             if health.restartRequired {
                 ContentUnavailableView {
-                    Label("توقّف الاسترجاع قبل اكتماله", systemImage: "arrow.counterclockwise.circle")
+                    Label(RestoreSafety.importPending ? "توقّف الاستيراد قبل اكتماله" : "توقّف الاسترجاع قبل اكتماله", systemImage: "arrow.counterclockwise.circle")
                 } description: {
                     Text("حُفظت نقطة رجوع محلية. أغلق التطبيق بالكامل وافتحه لإعادة بياناتك السابقة قبل متابعة العمل.")
                 }

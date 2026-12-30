@@ -6,7 +6,76 @@ import SQLite3
 nonisolated enum RestoreSafety {
     private struct Marker: Codable { let folder: String; let store: URL; let hadBooks: Bool; var hadRefunds: Bool? = nil; var switchedStore: Bool? = nil }
     static var root: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("RestoreRecovery", isDirectory: true) }
-    static var pending: Bool { FileManager.default.fileExists(atPath: root.appendingPathComponent("active.json").path) }
+    static var pending: Bool { importPending || FileManager.default.fileExists(atPath: root.appendingPathComponent("active.json").path) }
+    // The active store remains untouched while a whole batch is built in a private copy.
+    // Until the journal is removed, cold launch must select the previous store and settings.
+    static var importJournal: URL { root.appendingPathComponent("import.plist") }
+    static var importPending: Bool { FileManager.default.fileExists(atPath: importJournal.path) }
+    private static func writePreferences(_ values: [String: Any], keys: [String], defaults: UserDefaults, domain: String) throws {
+        var next = defaults.persistentDomain(forName: domain) ?? [:]
+        for key in keys { next[key] = values[key] }
+        defaults.setPersistentDomain(next, forName: domain)
+        guard defaults.synchronize() else { throw failure("تعذّر تثبيت بيانات الاستيراد.") }
+        let saved = defaults.persistentDomain(forName: domain) ?? [:]
+        for key in keys {
+            guard (saved[key] as? NSObject)?.isEqual(values[key]) ?? (values[key] == nil)
+            else { throw failure("تعذّر التحقق من حفظ بيانات الاستيراد.") }
+        }
+    }
+    static func prepareImport(keys: [String], defaults: UserDefaults, domain: String) throws {
+        guard !pending else { throw failure("توجد عملية غير مكتملة.") }
+        let prior = defaults.persistentDomain(forName: domain) ?? [:]
+        let state: [String: Any] = ["keys": keys, "prior": prior.filter { keys.contains($0.key) }]
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try PropertyListSerialization.data(fromPropertyList: state, format: .binary, options: 0)
+            .write(to: importJournal, options: .atomic)
+    }
+    private static func undoImport(defaults: UserDefaults, domain: String) throws {
+        guard let state = try PropertyListSerialization.propertyList(from: Data(contentsOf: importJournal), format: nil) as? [String: Any],
+              let keys = state["keys"] as? [String], let prior = state["prior"] as? [String: Any]
+        else { throw failure("تعذّرت قراءة نقطة رجوع الاستيراد.") }
+        try writePreferences(prior, keys: keys, defaults: defaults, domain: domain)
+        try FileManager.default.removeItem(at: importJournal)
+    }
+    static func publishImport(_ updates: [String: Any], defaults: UserDefaults, domain: String) throws {
+        let keys = Array(updates.keys)
+        try prepareImport(keys: keys, defaults: defaults, domain: domain)
+        do {
+            try writePreferences(updates, keys: keys, defaults: defaults, domain: domain)
+            try FileManager.default.removeItem(at: importJournal)
+        } catch {
+            try undoImport(defaults: defaults, domain: domain)
+            throw error
+        }
+    }
+
+    // A persistent read connection detects writes to the source while staging, including WAL commits.
+    final class ImportSource {
+        private let db: OpaquePointer
+        private let initial: Int64
+        init(_ url: URL) throws {
+            var handle: OpaquePointer?
+            guard sqlite3_open_v2(url.path, &handle, SQLITE_OPEN_READONLY, nil) == SQLITE_OK, let handle else {
+                if let handle { sqlite3_close(handle) }
+                throw failure("تعذّر فتح قاعدة الاستيراد.")
+            }
+            do { initial = try Self.version(handle) }
+            catch { sqlite3_close(handle); throw error }
+            db = handle
+        }
+        deinit { sqlite3_close(db) }
+        private static func version(_ db: OpaquePointer) throws -> Int64 {
+            var query: OpaquePointer?
+            defer { sqlite3_finalize(query) }
+            guard sqlite3_prepare_v2(db, "PRAGMA data_version", -1, &query, nil) == SQLITE_OK,
+                  sqlite3_step(query) == SQLITE_ROW else { throw failure("تعذّر التحقق من قاعدة الاستيراد.") }
+            return sqlite3_column_int64(query, 0)
+        }
+        func check() throws {
+            guard try Self.version(db) == initial else { throw failure("تغيّرت البيانات أثناء الاستيراد. أعد المحاولة.") }
+        }
+    }
+
     static func prepare(store: URL, includeRefunds: Bool = false, defaults: UserDefaults = .standard, domain: String? = Bundle.main.bundleIdentifier) throws {
         guard !pending else { throw failure("يوجد استرجاع غير مكتمل؛ أغلق التطبيق وافتحه لإعادة البيانات السابقة.") }
         let fm = FileManager.default
@@ -74,6 +143,10 @@ nonisolated enum RestoreSafety {
     }
     /// يُستدعى عند البدء فقط، قبل فتح أي ModelContainer للقاعدة.
     static func recoverIfNeeded(defaults preferences: UserDefaults = .standard, domain: String? = Bundle.main.bundleIdentifier) throws {
+        if importPending {
+            guard let domain else { throw failure("تعذّر تحديد مكان حفظ الاستيراد.") }
+            try undoImport(defaults: preferences, domain: domain)
+        }
         guard pending else { try discardInactive(); return }
         let fm = FileManager.default
         let marker = try JSONDecoder().decode(Marker.self, from: Data(contentsOf: root.appendingPathComponent("active.json")))

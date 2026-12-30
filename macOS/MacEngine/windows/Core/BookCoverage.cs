@@ -22,15 +22,31 @@ public sealed class BookCoverage
         return line;
     }
     public IReadOnlyList<Line> Rows=>lines.Values.Where(r=>r.Expected!=0 || r.Covered!=0 || r.Notes.Count>0).ToArray();
-    public decimal Required {get;private init;}
+    public decimal Required {get;private set;}
+    public decimal TreasurySupplement {get;private set;}
     public decimal Covered=>Rows.Sum(r=>r.Covered);
     public decimal Missing=>Rows.Sum(r=>Math.Max(0,r.Difference));
     public decimal Excess=>Rows.Sum(r=>Math.Max(0,-r.Difference));
     public List<string> Warnings {get;}=[];
     public bool Complete=>Warnings.Count==0 && Rows.All(r=>!r.NeedsReview) && Required==Covered;
 
+    public static Dictionary<A.TransferGroup,decimal> Distribution(IEnumerable<ApprovalLine> rows)
+    {
+        var totals=Enum.GetValues<A.TransferGroup>().ToDictionary(k=>k,_=>0m);
+        foreach(var row in rows.Where(r=>r.Id!="bank-difference" && r.Expected>0)){
+            var group=Enum.TryParse<A.TransferGroup>(row.Category,true,out var value) ? value : A.TransferGroup.Anbar;
+            if(row.Difference!=0 || row.Notes.Length>0 || row.Books.Length==0)group=A.TransferGroup.Unresolved;
+            totals[group]+=row.Expected;
+        }
+        return totals;
+    }
+
     public void AddTreasuryItem(string bookId,string book,string source,decimal amount){
         var line=Get(bookId+"|"+source,source);
+        if(line.Books.Count>0){line.Notes.Add("بند خزينة مكرر");return;}
+        line.Expected=amount;
+        TreasurySupplement+=amount;
+        Required+=amount;
         line.Books.Add(book);
         line.Current+=amount;
     }
@@ -72,15 +88,20 @@ public sealed class BookCoverage
             if(held)row.Deferred+=amount;else row.Current+=amount;
         }
         void Phase(A.TransferSnapshot plan,bool held){
+            var seen=new HashSet<string>();
             foreach(var entry in plan.Entries){
                 var row=report.Get(entry.Id,entry.Title);
+                if(!seen.Add(entry.Id))row.Notes.Add("تكرر البند في الدفعة نفسها");
                 string[] books=entry.Group switch{
                     A.TransferGroup.Rafidain=>["مجموعة الرافدين",..individualBooks.GetValueOrDefault(entry.Id,[])],
                     A.TransferGroup.OtherBanks=>["مجموعة الرشيد والمصارف الأخرى",..individualBooks.GetValueOrDefault(entry.Id,[])],
                     A.TransferGroup.Anbar when batch!=null && entry.Id.StartsWith("deduction|")=>[entry.Title],
                     A.TransferGroup.Anbar=>individualBooks.GetValueOrDefault(entry.Id)??[],
                     _=>[]};
-                var notes=A.TransferPreparation.Issues(entry);
+                var notes=A.TransferPreparation.Issues(entry).ToList();
+                if(entry.Account!=null && live.Entries.Any(other=>other.Id!=entry.Id && other.Account!=null &&
+                    A.TransferPreparation.SameAccount(entry.Account,other.Account) && A.TransferPreparation.Conflict([entry,other])!=null))
+                    notes.Add("الحساب مستخدم لجهة أخرى. راجع ربط حساب IBAN.");
                 foreach(var note in notes)if(!row.Notes.Contains(note))row.Notes.Add(note);
                 if(books.Length==0)row.Notes.Add(entry.Group==A.TransferGroup.Unresolved?"تحتاج الجهة إلى تصنيف":"بلا كتاب مرتبط");
                 if(books.Length>1)row.Notes.Add("الجهة مرتبطة بأكثر من كتاب");

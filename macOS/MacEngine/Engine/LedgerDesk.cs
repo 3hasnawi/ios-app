@@ -28,7 +28,7 @@ static partial class MacLetters {
         public Page Open(){
             if(op.StartsWith("audit"))return Audit();
             var source=store.Active==null?null:op.StartsWith("bank") && op!="bankReport" ? store.BookSnapshot():
-                op is "trustPaySave" or "trustSave" ? store.BookSnapshot():
+                op is "trustPaySave" or "trustSave" or "trustCancelSave" ? store.BookSnapshot():
                 op is "trustPreview" or "trustBooks" or "bankReport" ? store.Snapshot():store.Snapshot(month);
             if(op.StartsWith("leave"))return Leave(source);
             if(op.StartsWith("tax"))return Tax(source);
@@ -186,14 +186,14 @@ static partial class MacLetters {
                 if(r.ComparedField is {} fields)parts.Add((fields.Previous+" ← "+fields.Current).Replace('\n',' '));
                 var (beforeTitle,afterTitle)=r.Kind switch{
                     "حساب الصافي"=>("الصافي المتوقع","الصافي المسجل"),
-                    "مجموع الاستقطاعات"=>("استقطاعات المصارف","مجموع الجهات"),
+                    "مجموع الاستقطاعات" or "مطابقة استقطاعات المنتسبين"=>("استقطاعات المصارف","مجموع الجهات"),
                     "استقطاع بلا راتب" or "الرعاية الصحية"=>("","مبلغ الاستقطاع"),
                     _=>("السابق","الحالي")
                 };
                 if(r.Before is {} before)parts.Add(beforeTitle+" "+Money(before));
                 if(r.After is {} after)parts.Add(afterTitle+" "+Money(after));
                 if(!string.IsNullOrEmpty(r.FieldNote))parts.Add(r.FieldNote);
-                var diff=r.Kind is "تغيّر الصافي" or "حساب الصافي" or "مجموع الاستقطاعات"?r.After-r.Before:null;
+                var diff=r.Kind is "تغيّر الصافي" or "حساب الصافي" or "مجموع الاستقطاعات" or "مطابقة استقطاعات المنتسبين"?r.After-r.Before:null;
                 Row((A.SalaryReviewDiagnosis.Severe.Contains(r.Kind)?"⚠ ":"")+r.Name,string.Join(" · ",parts.Distinct()),diff?.ToString("+#,##0.############;-#,##0.############;0")??"—");
             }
             return page;

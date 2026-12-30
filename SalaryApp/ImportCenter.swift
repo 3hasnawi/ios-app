@@ -2,6 +2,79 @@ import SwiftUI
 import SwiftData
 import UniformTypeIdentifiers
 
+/// All writers use the same private store and settings overlay until the last job succeeds.
+@MainActor final class ImportBatch {
+    private let original = SharedModel.container
+    private let stamp = BackupManager.shared.workSyncStamp
+    private let id = UUID()
+    private var source: RestoreSafety.ImportSource?
+    private var candidate: ModelContainer?
+    private var folder: URL?
+    var updates: [String: Any] = [:]
+
+    func stage() async throws -> ModelContainer {
+        guard let url = original.configurations.first?.url, !original.mainContext.hasChanges,
+              !RestoreSafety.pending else { throw BackupError.sourceChanged }
+        source = try RestoreSafety.ImportSource(url)
+        let target = SharedModel.driveStoreURL(id)
+        folder = target.deletingLastPathComponent()
+        let copy = try await Task.detached(priority: .userInitiated) {
+            try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try RestoreSafety.snapshot(from: url, to: target)
+            return try SharedModel.makeDriveStore(at: target)
+        }.value
+        candidate = copy
+        return copy
+    }
+
+    func discard() {
+        candidate = nil
+        source = nil
+        if let folder, !RestoreSafety.importPending { try? FileManager.default.removeItem(at: folder) }
+        folder = nil
+    }
+
+    func data(_ key: String) throws -> Data? {
+        if let data = updates[key] as? Data { return data }
+        let object = try UserDefaults.standard.ledgerObject(forKey: key)
+        guard object == nil || object is Data else { throw CocoaError(.fileReadCorruptFile) }
+        return object as? Data
+    }
+
+    func merge(_ rows: [ImportedExecutionAccount]) throws -> (added: Int, updated: Int) {
+        let key = ExecutionAccountStore.storageKey
+        var saved = try ExecutionAccountStore.decode(data(key) ?? Data())
+        let counts = try ExecutionAccountStore.merge(rows, into: &saved)
+        updates[key] = try ExecutionAccountStore.encode(saved)
+        return counts
+    }
+
+    func commit() throws {
+        try Task.checkCancellation()
+        guard let domain = Bundle.main.bundleIdentifier, original === SharedModel.container,
+              !original.mainContext.hasChanges, !SharedModel.health.restartRequired,
+              !BackupManager.shared.isWorking, !ContractBatchStore.busy,
+              stamp == BackupManager.shared.workSyncStamp else { throw BackupError.sourceChanged }
+        for key in LedgerFiles.keys {
+            if let data = updates[key] as? Data { updates[key] = try LedgerFiles.stage(data, key: key) }
+        }
+        if candidate != nil { updates["activeDriveDatabase"] = id.uuidString }
+        updates["backupDataChangedAt"] = Date()
+        try Task.checkCancellation()
+        try source?.check()
+        do {
+            try RestoreSafety.publishImport(updates, defaults: .standard, domain: domain)
+        } catch {
+            if RestoreSafety.importPending { SharedModel.health.restartRequired = true }
+            throw error
+        }
+        folder = nil
+        if let candidate { SharedModel.adoptPublishedStore(candidate) }
+        BackupManager.shared.markChanged()
+        BankStatementCache.shared.invalidate()
+    }
+}
+
 /// نوع الملف المستورد.
 nonisolated enum ImportKind: String, Sendable, CaseIterable, Identifiable {
     case payrollAndDeductions, payroll, deductions, staff, executionAccounts, salaryTrust, skip
@@ -407,10 +480,11 @@ final class ImportCenter {
         showReview = false
     }
 
-    func run() async {
+    var accountReview: [String]?
+    func run(confirmedEffects: [String]? = nil) async {
         LaunchOptions.writeImportStage("run")
         guard !isBusy else { return }
-        guard !BackupManager.shared.isWorking else {
+        guard !StaffImportState.shared.isImporting, !BackupManager.shared.isWorking else {
             message = tr("انتظر انتهاء النسخ أو الاسترجاع قبل الاستيراد.", "Wait for backup or restore to finish before importing.")
             return
         }
@@ -429,9 +503,6 @@ final class ImportCenter {
             message = tr("اختر ملف رواتب واحداً فقط؛ يحتفظ التطبيق بآخر ١٢ شهراً من الرواتب. تبقى الاستقطاعات محفوظة.", "Choose only one payroll file; the app retains the latest 12 payroll months. Deductions are preserved.")
             return
         }
-        // إزالة علامات الاستيراد الخاصة بالإصدارات القديمة.
-        UserDefaults.standard.removeObject(forKey: "pendingTrustPayrollMonths")
-        UserDefaults.standard.removeObject(forKey: "pendingTrustPayrollStarted")
         let annualMonths = Set(jobs.filter(\.annualSource).map(\.month))
         if jobs.contains(where: { job in
             annualMonths.contains(job.month) && job.kind != .payroll && jobs.filter { $0.month == job.month && $0.kind != .payroll }.count > 1
@@ -439,6 +510,18 @@ final class ImportCenter {
             message = tr("اختير أكثر من ملف استقطاعات للشهر نفسه. اترك ملفاً واحداً لكل شهر قبل الاستيراد.", "More than one deduction file is selected for the same month. Keep one per month before importing.")
             return
         }
+        do {
+            let check = ImportBatch()
+            for job in jobs where job.kind.needsMonth || job.kind == .executionAccounts {
+                if let rows = job.result?.accounts, !rows.isEmpty { _ = try check.merge(rows) }
+            }
+            let effects = try check.directoryPlan().effects
+            if !effects.isEmpty && effects != confirmedEffects {
+                showReview = true
+                accountReview = effects
+                return
+            }
+        } catch { message = error.localizedDescription; return }
         showReview = false
         guard !jobs.isEmpty else { cancel(); return }
         let fromTest = autoRun
@@ -446,7 +529,7 @@ final class ImportCenter {
         await WorkspaceSync.shared.rememberPoint("import")
         let progress = ImportProgress.shared
         progress.begin(jobs.count == 1 ? tr("استيراد ملف", "Importing file") : tr("استيراد \(Num.format(jobs.count)) ملفات", "Importing \(jobs.count) files"))
-        let container = SharedModel.container
+        let batch = ImportBatch()
         let start = Date()
         var lines: [String] = []
         var failures: [String] = []
@@ -457,34 +540,46 @@ final class ImportCenter {
         var months = Set<String>()
         var newestPayroll: (key: Int, name: String)?
 
-        for (index, job) in jobs.enumerated() {
-            let share = 1.0 / Double(jobs.count)
-            let counter = jobs.count > 1 ? tr(" (\(Num.format(index + 1)) من \(Num.format(jobs.count)))", " (\(index + 1) of \(jobs.count))") : ""
-            let sink = progress.sink(Double(index) * share, Double(index + 1) * share, tr("حفظ \(job.fileName)\(counter)", "Saving \(job.fileName)\(counter)"))
-            do {
+        var currentFile = ""
+        let includesStaff = jobs.contains { $0.kind == .staff }
+        do {
+            defer { batch.discard() }
+            let writesStore = jobs.contains { $0.kind.needsMonth || $0.kind == .staff }
+            progress.detail = tr("تجهيز دفعة الاستيراد وحماية البيانات السابقة", "Preparing the import and protecting existing data")
+            let staged = writesStore ? try await batch.stage() : nil
+            for (index, job) in jobs.enumerated() {
+                try Task.checkCancellation()
+                currentFile = job.fileName
+                let share = 1.0 / Double(jobs.count)
+                let counter = jobs.count > 1 ? tr(" (\(Num.format(index + 1)) من \(Num.format(jobs.count)))", " (\(index + 1) of \(jobs.count))") : ""
+                let sink = progress.sink(Double(index) * share, Double(index + 1) * share, tr("حفظ \(job.fileName)\(counter)", "Saving \(job.fileName)\(counter)"))
                 switch job.kind {
                 case .salaryTrust:
                     guard let incoming = job.trustLedger, let expected = job.trustBaseData else {
                         throw SalaryTrust.invalid(tr("أعد اختيار ملف الأمانات ومراجعته.", "Select and review the trust spreadsheet again."))
                     }
-                    try SalaryTrustStore.replaceFromImport(incoming, expected: expected)
+                    guard try (batch.data(SalaryTrust.settingsKey) ?? Data()) == expected else { throw BackupError.sourceChanged }
+                    let replacement = try SalaryTrust.replacing(with: incoming, existing: SalaryTrust.decode(expected))
+                    batch.updates[SalaryTrust.settingsKey] = try SalaryTrust.encode(replacement)
                     sink(1)
                     lines.append(tr("أمانات الرواتب: أصبح عدد قيود الدفتر \(Num.format(incoming.entries.count)) قيداً بعد حفظ القيود المحلية.", "Salary trust: the ledger now contains \(incoming.entries.count) entries, including local entries."))
                 case .staff:
+                    guard let container = staged else { throw BackupError.sourceChanged }
                     StaffImportState.shared.isImporting = true
                     let url = job.url
-                    let count = try await Task.detached(priority: .userInitiated) {
+                    let summary = try await Task.detached(priority: .userInitiated) {
                         let granted = url.startAccessingSecurityScopedResource()
                         defer { if granted { url.stopAccessingSecurityScopedResource() } }
-                        return try await StaffImporter(modelContainer: container).importDatabase(at: url, progress: sink)
+                        return try await StaffImporter(modelContainer: container).stageDatabase(at: url, progress: sink)
                     }.value
                     StaffImportState.shared.isImporting = false
-                    StaffImportState.shared.version += 1
+                    batch.updates.merge(summary.settings) { _, new in new }
+                    let count = summary.count
                     lines.append(tr("الملاك: \(Num.format(count)) موظف", "Staff: \(Num.format(count)) employees"))
                 case .executionAccounts:
-                    guard let result = job.result else { continue }
+                    guard let result = job.result else { throw CocoaError(.fileReadCorruptFile) }
                     LaunchOptions.writeImportStage("save-accounts")
-                    let counts = try ExecutionAccountStore.merge(result.accounts)
+                    let counts = try batch.merge(result.accounts)
                     LaunchOptions.writeImportStage("saved-accounts")
                     accountTotals.added += counts.added
                     accountTotals.updated += counts.updated
@@ -497,12 +592,12 @@ final class ImportCenter {
                         warnings.append(Self.accountWarning(result))
                     }
                 case .payrollAndDeductions, .payroll, .deductions:
-                    guard let result = job.result else { continue }
+                    guard let container = staged, let result = job.result else { throw CocoaError(.fileReadCorruptFile) }
                     let month = job.month
                     let kind = job.kind
                     let expectedCount = job.annualExpectedCount
                     let expectedDate = job.annualExpectedImportDate
-                    let base = UserDefaults.standard.data(forKey: SalaryTrust.settingsKey) ?? Data()
+                    let base = try batch.data(SalaryTrust.settingsKey) ?? Data()
                     let period = MonthName.sortKey(month)
                     var updatedTrust: SalaryTrust.Ledger?
                     if kind != .deductions, !result.employees.isEmpty, period >= SalaryTrust.firstCashMonth {
@@ -510,9 +605,14 @@ final class ImportCenter {
                             var names = SalaryTrust.CashNames()
                             let cash = try result.employees.compactMap { person in
                                 names.record(person.name)
-                                return try SalaryTrustCash.entry(period: period, payment: person.details["طريقة الدفع"] ?? "", name: person.name,
+                                var row = try SalaryTrustCash.entry(period: period, payment: person.details["طريقة الدفع"] ?? "", name: person.name,
                                                           rank: person.rank, workplace: person.workplace, net: person.netSalary,
                                                           columns: PayrollColumnSnapshot.decode(person.rawColumnsData))
+                                if let raw = person.details["الرقم الموحد"] {
+                                    let digits = ArabicText.latinDigits(raw).filter { $0.isASCII && $0.isNumber }
+                                    if digits.contains(where: { $0 != "0" }) { row?.cashUnifiedId = digits }
+                                }
+                                return row
                             }
                             try names.check(cash)
                             return cash
@@ -520,7 +620,12 @@ final class ImportCenter {
                         let prior = try SalaryTrust.decode(base)
                         let ledger = try SalaryTrust.addingCash(rows, period: period, to: prior)
                         if ledger != prior { updatedTrust = ledger }
+                        let held = ledger.entries.filter { $0.year*100 + $0.month == period && $0.nameReviewIds != nil }
+                        if !held.isEmpty {
+                            warnings.append("\(month) · عُلّق صرف \(held.count) من قيود الكاش لاحتمال تصحيح الاسم. افتح أمانات الرواتب ← مراجعة الأسماء.")
+                        }
                     }
+                    let cancelApproval = try MonthlyTransferApproval.prepareImport(period: period, batch: batch)
                     try await Task.detached(priority: .userInitiated) {
                         let importer = DataImporter(modelContainer: container)
                         switch kind {
@@ -534,7 +639,10 @@ final class ImportCenter {
                         default: try await importer.replace(month: month, with: result, progress: sink)
                         }
                     }.value
-                    if let updatedTrust { try SalaryTrustStore.commitCash(updatedTrust, expected: base) }
+                    if cancelApproval != nil {
+                        warnings.append("أُلغي اعتماد تحويلات " + month + " بسبب إعادة الاستيراد. راجع الملفات الجديدة قبل الاعتماد.")
+                    }
+                    if let updatedTrust { batch.updates[SalaryTrust.settingsKey] = try SalaryTrust.encode(updatedTrust) }
                     let e = kind == .deductions ? 0 : result.employees.count
                     let d = kind == .payroll ? 0 : result.deductions.count
                     totals.employees += e
@@ -554,7 +662,7 @@ final class ImportCenter {
                         if newestPayroll == nil || key >= newestPayroll!.key { newestPayroll = (key, month) }
                     }
                     if !result.accounts.isEmpty {
-                        let counts = try ExecutionAccountStore.merge(result.accounts)
+                        let counts = try batch.merge(result.accounts)
                         accountTotals.added += counts.added
                         accountTotals.updated += counts.updated
                         accountTotals.invalid += result.invalidAccounts
@@ -567,9 +675,33 @@ final class ImportCenter {
                 case .skip:
                     break
                 }
-            } catch {
-                StaffImportState.shared.isImporting = false
-                failures.append("\(job.fileName): \(error.localizedDescription)")
+            }
+            let plan = try batch.directoryPlan()
+            guard plan.effects == (confirmedEffects ?? []) else { throw BackupError.sourceChanged }
+            try batch.applyPlan(plan)
+            let targets = months.union(plan.splits)
+            if !targets.isEmpty {
+                warnings += try await batch.refreshSplits(targets, in: staged ?? SharedModel.container, strict: plan.splits.subtracting(months))
+            }
+            try Task.checkCancellation()
+            currentFile = ""
+            progress.detail = tr("تثبيت الدفعة كاملة", "Applying the complete import")
+            try batch.commit()
+            if includesStaff { StaffImportState.shared.version += 1 }
+            await SearchIndex.shared.invalidate()
+            SmartGroupCatalog.shared.invalidate()
+            await AuditResults.shared.invalidate()
+        } catch {
+            StaffImportState.shared.isImporting = false
+            lines.removeAll()
+            warnings.removeAll()
+            newestPayroll = nil
+            months.removeAll()
+            totals = (0, 0)
+            accountTotals = (0, 0, 0)
+            failures.append((currentFile.isEmpty ? "" : currentFile + " · ") + error.localizedDescription)
+            if !RestoreSafety.importPending {
+                warnings.append(tr("لم تُحفظ أي تغييرات من هذه الدفعة. بقيت بياناتك السابقة كما هي.", "Nothing from this batch was saved. Your previous data is unchanged."))
             }
         }
         // نسخ مؤقتة من نافذة الملفات تُحذف بعد الاستيراد (ملفات الاختبار تبقى).
@@ -716,6 +848,14 @@ struct ImportReviewSheet: View {
         }
         .environment(\.layoutDirection, AppSettings.isEnglish ? .leftToRight : .rightToLeft)
         .interactiveDismissDisabled()
+        .sheet(isPresented: Binding(get: { center.accountReview != nil }, set: { if !$0 { center.accountReview = nil } })) {
+            if let lines = center.accountReview {
+                AccountChangeReview(lines: lines) {
+                    center.accountReview = nil
+                    Task { await center.run(confirmedEffects: lines) }
+                }
+            }
+        }
     }
 }
 
@@ -863,5 +1003,89 @@ private struct CandidateRow: View {
         .padding(.vertical, 5)
         .foregroundStyle(color == .secondary ? Color.primary : color)
         .background((color == .secondary ? Color.gray : color).opacity(0.14), in: Capsule())
+    }
+}
+
+@MainActor final class DirectoryEdit: Identifiable {
+    let id = UUID()
+    let batch = ImportBatch()
+    let plan: DirectoryMigration
+    init(before: [SavedExecutionAccount], after: [SavedExecutionAccount]) throws {
+        batch.updates[ExecutionAccountStore.storageKey] = try ExecutionAccountStore.encode(after)
+        plan = try DirectoryMigration(before: before,after: after) { [batch] in try batch.data($0) ?? Data() }
+    }
+    func apply() async throws {
+        guard !ImportCenter.shared.isBusy, !BackupManager.shared.isWorking, !StaffImportState.shared.isImporting else { throw BackupError.sourceChanged }
+        try batch.applyPlan(plan)
+        _ = try await batch.refreshSplits(plan.splits, in: SharedModel.container, strict: plan.splits)
+        guard !ImportCenter.shared.isBusy else { throw BackupError.sourceChanged }
+        try batch.commit()
+    }
+}
+
+private extension ImportBatch {
+    func directoryPlan() throws -> DirectoryMigration {
+        guard let data = updates[ExecutionAccountStore.storageKey] as? Data else {
+            return try DirectoryMigration(before: [], after: []) { _ in Data() }
+        }
+        return try DirectoryMigration(before: ExecutionAccountStore.load(), after: ExecutionAccountStore.decode(data)) {
+            try self.data($0) ?? Data()
+        }
+    }
+    func applyPlan(_ plan: DirectoryMigration) throws {
+        if let data = plan.changes[CustomTransferTemplate.settingsKey] { _ = try CustomTransferTemplate.decode(data) }
+        updates.merge(plan.changes) { _,new in new }
+    }
+    // Run once after the final payroll, deductions and account merges in the candidate store.
+    func refreshSplits(_ imported: Set<String>, in container: ModelContainer, strict: Set<String>) async throws -> [String] {
+        guard !imported.isEmpty else { return [] }
+        let key = ContractTransferArchive.key
+        guard let bytes = try data(key), !bytes.isEmpty else { return [] }
+        var archive = try ContractTransferArchive.read(bytes)
+        let targets = archive.records.filter { $0.cancelledAt == nil && imported.contains($0.month) }
+        guard !targets.isEmpty else { return [] }
+        var notes = [String]()
+        let months = try ModelContext(container).fetch(FetchDescriptor<PayrollMonth>())
+        var changed = false
+        for record in targets {
+            let month = record.month
+            guard record.confirmed.isEmpty else {
+                notes.append(month + " · يوجد تنفيذ مؤكد. راجع الدفعات المؤجلة قبل إعادة الفصل لتجنب تكرار التحويل.")
+                continue
+            }
+            if strict.contains(month) && !months.contains(where: { $0.name == month && $0.employeeCount > 0 && $0.importedAt == record.importedAt }) {
+                throw ContractTransferIssue("راجع فصل " + month + " قبل تغيير الحساب.")
+            }
+            guard let source = months.first(where: { $0.name == month }), source.employeeCount > 0 else { continue }
+            let revision = source.importedAt
+            let accounts = try data(ExecutionAccountStore.storageKey) ?? Data()
+            let categories = try data(TransferRules.settingsKey) ?? Data()
+            let links = try data("transferPayrollAccountLinks") ?? Data()
+            let payer = UserDefaults.standard.string(forKey: "bankStatementAccountName") ?? ""
+            let iban = UserDefaults.standard.string(forKey: "bankStatementIBAN") ?? ""
+            let fresh: ContractTransferBatch
+            do {
+                fresh = try await Task.detached(priority: .userInitiated) {
+                    let figures = try await TransferLetterFigureEngine(modelContainer: container).figures(month: month)
+                    let (groups, missing) = try await TransferDataEngine(modelContainer: container).read(month: month)
+                    let entities = TransferEntityResolution.make(groups: groups, missing: missing, figures: figures,
+                        accounts: try ExecutionAccountStore.decode(accounts),
+                        categories: categories.isEmpty ? [:] : try JSONDecoder().decode([String:String].self, from: categories),
+                        payrollLinks: try TransferAccountLinks.decode(links), linksValid: true)
+                    return try await ContractTransferEngine(modelContainer: container).prepare(month: month, importedAt: revision,
+                        figures: figures, entities: entities, payer: payer, iban: iban, links: links, allowEmptyHold: true)
+                }.value
+            } catch {
+                if error is CancellationError || strict.contains(month) { throw error }
+                notes.append(month + " · توقّف تصدير الفصل السابق. " + error.localizedDescription + " راجع الملف والربط ثم أعد الاستيراد.")
+                continue
+            }
+            try archive.refreshSplit(record, with: fresh)
+            changed = true
+            notes.append(month + (fresh.held > 0 ? " · أُعيد فصل العقود تلقائياً. المؤجل " + Money.format(fresh.held) + " د.ع" : " · أُلغي الفصل لعدم بقاء مبالغ مؤجلة.") +
+                         (record.prepared.isEmpty ? "" : " لا تستخدم الملفات السابقة. أعد التصدير."))
+        }
+        if changed { updates[key] = try archive.encoded() }
+        return notes
     }
 }

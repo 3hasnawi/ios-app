@@ -30,11 +30,57 @@ nonisolated struct AuditCheck: Sendable, Identifiable, Hashable {
 
 // MARK: - فحوص الاستقطاعات
 
+nonisolated struct PersonBankAudit {
+    private var amounts = [String: Double]()
+    private var incomplete = Set<String>()
+    private var payroll = [String: (name: String, bank: Double?)]()
+    private var repeated = Set<String>()
+
+    mutating func add(key: String, amount: Double?) {
+        guard let amount else { incomplete.insert(key); return }
+        amounts[key, default: 0] += amount
+    }
+
+    mutating func salary(key: String, name: String, bank: Double?) {
+        if payroll.updateValue((name, bank), forKey: key) != nil { repeated.insert(key) }
+    }
+
+    func result() -> AuditCheck {
+        var rows = [AuditRow]()
+        var skipped = 0
+        for (key, person) in payroll {
+            let entities = amounts[key] ?? 0
+            guard !key.isEmpty, !repeated.contains(key), !incomplete.contains(key),
+                  let bank = person.bank else {
+                if entities != 0 || person.bank != nil || incomplete.contains(key) { skipped += 1 }
+                continue
+            }
+            let diff = entities - bank
+            guard abs(diff) >= 1 else { continue }
+            let detail = tr("المصارف \(Money.format(bank)) · الجهات \(Money.format(entities)) · الفرق \(Money.format(diff))",
+                            "Payroll \(Money.format(bank)) · Agencies \(Money.format(entities)) · Difference \(Money.format(diff))")
+            rows.append(AuditRow(id: rows.count, name: person.name, detail: detail, amount: diff,
+                comparison: .init(label: "الجهات ناقص المصارف", before: Money.format(bank), after: Money.format(entities))))
+        }
+        let missing = !payroll.values.contains { $0.bank != nil }
+        let orphan = amounts.keys.contains { payroll[$0] == nil } || incomplete.contains { payroll[$0] == nil }
+        var notes = [String]()
+        if missing { notes.append(tr("لم يتوفر عمود المصارف", "Bank column unavailable")) }
+        if skipped > 0 { notes.append(tr("تعذرت مقارنة \(skipped) بسبب تكرار الاسم أو نقص البيانات", "Skipped \(skipped) ambiguous or incomplete entries")) }
+        if orphan { notes.append(tr("راجع استقطاعات بلا راتب", "Check deductions without payroll")) }
+        let ok = rows.isEmpty && notes.isEmpty
+        if !rows.isEmpty { notes.insert(tr("فروقات \(rows.count) · الجهات ناقص المصارف", "\(rows.count) differences · agencies minus payroll"), at: 0) }
+        return AuditCheck(id: "personBank", title: tr("مطابقة استقطاعات المنتسبين", "Deductions by employee"),
+                          subtitle: ok ? tr("تطابقت المبالغ لكل منتسب", "Amounts match per employee") : notes.joined(separator: " · "),
+                          ok: ok, rows: rows.sorted { $0.name < $1.name }, amountTitle: "الفرق")
+    }
+}
+
 extension ReportEngine {
     /// فحوص ملف الاستقطاعات لشهر: استقطاعات بلا راتب، مطابقة المجاميع، التكرار المحتمل.
     func deductionChecks(month: String) throws -> [AuditCheck] {
         var e = FetchDescriptor<Employee>(predicate: #Predicate { $0.month == month })
-        e.propertiesToFetch = [\.matchKey, \.itemsData]
+        e.propertiesToFetch = [\.name, \.matchKey, \.itemsData, \.detailsData]
         let employees = try modelContext.fetch(e)
         var d = FetchDescriptor<Deduction>(predicate: #Predicate { $0.month == month })
         d.propertiesToFetch = [\.employeeName, \.matchKey, \.title, \.amount, \.note]
@@ -76,7 +122,27 @@ extension ReportEngine {
                                      ], amountTitle: "الفرق"))
         }
 
-        // ٣. تكرار محتمل.
+        // Same month and active rows as the aggregate. Never allocate a shared name.
+        if !employees.isEmpty && !deductions.isEmpty {
+            var audit = PersonBankAudit()
+            for item in deductions where !TreasuryMatch.isTitle(ArabicText.normalize(item.title)) {
+                audit.add(key: item.matchKey, amount: item.amount)
+            }
+            let field = "مجموع استقطاعات المصارف"
+            let normalized = ArabicText.normalize(field)
+            for employee in employees {
+                try Task.checkCancellation()
+                let data = employee.details
+                let items = employee.items
+                let raw = data[field] ?? data.first { ArabicText.normalize($0.key) == normalized }?.value
+                let bank = raw.flatMap(ArabicText.number(from:)) ?? items[field]
+                    ?? items.first { ArabicText.normalize($0.key) == normalized }?.value
+                audit.salary(key: employee.matchKey, name: employee.name, bank: bank)
+            }
+            checks.append(audit.result())
+        }
+
+        // تكرار محتمل.
         checks.append(DeductionReview.duplicates(deductions.map {
             DeductionSnapshot(name: $0.employeeName, entity: $0.title, note: $0.note, amount: $0.amount)
         }))
@@ -146,7 +212,7 @@ nonisolated enum AuditExport {
         let headings: (String, String) = switch checkID {
         case "calc": ("المتوقع", "المسجّل")
         case "staffRank": ("الملاك", "الرواتب")
-        case "totals": ("استقطاعات المصارف", "مجموع الجهات")
+        case "totals", "personBank": ("استقطاعات المصارف", "مجموع الجهات")
         default: ("السابق", "الجديد")
         }
         let hasComparison = rows.contains { $0.comparison != nil }
@@ -158,7 +224,7 @@ nonisolated enum AuditExport {
         columns.append(.init(title: hasComparison || !includesAmount ? headings.1 : "الجديد · " + amountTitle,
                              width: 18, kind: hasComparison || !includesAmount ? .text : .amount))
         if hasComparison && includesAmount { columns.append(.init(title: amountTitle, width: 15, kind: .amount)) }
-        let numericSources: [Int: [Double?]] = ["calc", "totals"].contains(checkID) ? [
+        let numericSources: [Int: [Double?]] = ["calc", "totals", "personBank"].contains(checkID) ? [
             3: rows.map { $0.comparison.flatMap { ArabicText.number(from: $0.before) } },
             4: rows.map { $0.comparison.flatMap { ArabicText.number(from: $0.after) } }
         ] : [:]

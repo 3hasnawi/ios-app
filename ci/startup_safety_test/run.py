@@ -9,7 +9,8 @@ boot=s[start:end]
 a=boot.index('    nonisolated private static func recoveredURL(')
 cleanup=boot[boot.index('    nonisolated private static func inactiveDriveStores()'):boot.index('    /// لا تُلمس')].replace('URL.applicationSupportDirectory', 'URL(fileURLWithPath: FileManager.default.currentDirectoryPath)')
 boot=boot[:a] + '    nonisolated static func driveStoreURL(_ id: UUID) -> URL { recoveredURL(id.uuidString) }\n    nonisolated static func recoveredURL(_ id: String) -> URL { URL(fileURLWithPath: "/fictional/" + id) }\n    nonisolated static func makeRecoveredContainer(_ url: URL) throws -> ModelContainer { try ModelContainer(for: Employee.self) }\n' + cleanup + '}\n'
-production='import Foundation\nimport Observation\n'+boot
+ledger=(root/'SalaryApp/LedgerFiles.swift').read_text().split('#if os(iOS)')[0].replace('URL.applicationSupportDirectory', 'URL(fileURLWithPath: FileManager.default.currentDirectoryPath)')
+production='import Foundation\nimport Observation\n'+boot+ledger
 stubs='''import Foundation
 final class ModelContainer: @unchecked Sendable {
     static var count = 0

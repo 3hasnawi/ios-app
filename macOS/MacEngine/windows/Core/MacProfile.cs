@@ -53,7 +53,7 @@ public sealed partial class Store {
         var settings=ReadLedgerSettings(zip,manifest.GetProperty("version").GetInt32(),booksOnly:true);
         var ledger=settings.TryGetValue(A.SalaryTrust.SettingsKey,out var wrapped)
             ? A.SalaryTrust.Decode(PlistData.Unwrap(wrapped)) : A.SalaryTrust.Empty;
-        var trusts=ledger.Entries.Where(e=>A.PersonProfiles.Key(e.Name)==key)
+        var trusts=ledger.Entries.Where(e=>e.CashDetached!=true && A.PersonProfiles.Key(e.Name)==key)
             .OrderByDescending(e=>e.Year).ThenByDescending(e=>e.Month)
             .Select(e=>new {
                 month=A.SalaryTrust.MonthLabel(e.Year,e.Month), e.Rank, e.Workplace, e.Amount,

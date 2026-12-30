@@ -1,5 +1,5 @@
 from pathlib import Path
-import subprocess,tempfile
+import subprocess,tempfile,uuid
 root=Path(__file__).resolve().parents[2]
 s=(root/'SalaryApp/RestoreSafety.swift').read_text().replace('nonisolated ','')
 a=s.index('    static var root: URL');b=s.index('    static var pending:',a)
@@ -8,12 +8,35 @@ with tempfile.TemporaryDirectory() as temp:
  p=Path(temp);(p/'Recovery.swift').write_text(s)
  (p/'main.swift').write_text('''import Foundation
 import SQLite3
-let testRoot=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+let args = CommandLine.arguments
+let testRoot = args.count > 1 ? URL(fileURLWithPath: args[1]) : FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 try FileManager.default.createDirectory(at: testRoot, withIntermediateDirectories: true)
 defer { try? FileManager.default.removeItem(at: testRoot) }
 enum RefundStorage { static let local = RefundStorageRoot(); struct RefundStorageRoot { var root: URL { testRoot.appendingPathComponent("refunds") } } }
 enum RefundBackup { static let lock = NSLock() }
 enum OfficialBookFiles { static var root: URL { testRoot.appendingPathComponent("books") } }
+if args.count > 1 {
+    let suite = args[2], phase = args[3]
+    let prefs = UserDefaults(suiteName: suite)!
+    let keys = ["activeDriveDatabase", "salaryTrustLedgerV1", "monthlyTransferApprovalsV1", "executionAccountsData"]
+    if phase == "reopen" {
+        try RestoreSafety.recoverIfNeeded(defaults: prefs, domain: suite)
+        try RestoreSafety.recoverIfNeeded(defaults: prefs, domain: suite)
+        precondition(!RestoreSafety.pending && prefs.string(forKey: keys[0]) == "old")
+        precondition(prefs.data(forKey: keys[1]) == Data([1]) && prefs.data(forKey: keys[2]) == Data([2]))
+        precondition(prefs.object(forKey: keys[3]) == nil && prefs.string(forKey: "unrelated") == "retained")
+        prefs.removePersistentDomain(forName: suite)
+        exit(0)
+    }
+    prefs.setPersistentDomain([keys[0]: "old", keys[1]: Data([1]), keys[2]: Data([2])], forName: suite)
+    precondition(prefs.synchronize())
+    try RestoreSafety.prepareImport(keys: keys, defaults: prefs, domain: suite)
+    prefs.set("retained", forKey: "unrelated")
+    let changes: [Any] = ["new", Data([10]), Data([20]), Data([30])]
+    for index in 0..<Int(phase)! { prefs.set(changes[index], forKey: keys[index]) }
+    precondition(prefs.synchronize())
+    _exit(77)
+}
 let store=testRoot.appendingPathComponent("test.sqlite")
 var db: OpaquePointer?
 precondition(sqlite3_open(store.path,&db) == SQLITE_OK)
@@ -63,3 +86,8 @@ print("Interrupted in-place restore and staged database switch both rolled back"
 '''.replace('precondition(try String(contentsOf:book,encoding:.utf8) == "original book")','let restoredBook = try String(contentsOf:book,encoding:.utf8)\nprecondition(restoredBook == "original book")'))
  subprocess.run(['swiftc','Recovery.swift','main.swift','-o','test'],cwd=p,check=True)
  subprocess.run([str(p/'test')],cwd=p,check=True)
+ for phase in range(5):
+  args=[str(p/'test'),str(p/'interrupted'),"test-atomic-"+uuid.uuid4().hex]
+  assert subprocess.run(args+[str(phase)],cwd=p).returncode == 77
+  subprocess.run(args+['reopen'],cwd=p,check=True)
+ print('PASS forced process exit before, during and after settings update, followed by two recoveries at each point')

@@ -45,7 +45,8 @@ extension MonthlyTransferApproval {
         targets.append(("food_company", tr("شركة عراق الجوال", "Iraq Al-Jawwal Company"), nil))
         for (id, title, kind) in targets where names.contains(title) {
             if batch != nil && (kind?.requiresEntity == true || [.rafidain, .otherBanks, .contracts].contains(kind)) { continue }
-            let entity = entities.first { individual[$0.id]?.contains(title) == true }
+            let entity = entities.first { individual[$0.id]?.contains(where: { $0.id == id }) == true }
+            if kind?.requiresEntity == true && entity == nil { continue }
             try await collect(title) {
                 try await Task.detached {
                     var plan: TransferIndividualPlan?
@@ -75,7 +76,9 @@ extension MonthlyTransferApproval {
                 }.value
             }
         }
-        for template in try CustomTransferTemplate.decode(library) where template.transferLink != nil && names.contains(template.title) {
+        let active = try batch == nil ? LinkedLetterTransfers.choices(entities, revision: revision, saved: links, library: library) : [:]
+        let selectedTemplates = Set(active.values.flatMap { $0.filter(\.custom).map(\.id) })
+        for template in try CustomTransferTemplate.decode(library) where selectedTemplates.contains(template.id.uuidString.lowercased()) && names.contains(template.title) {
             try await collect(template.title) {
                 [try await CustomLetterDocument.make(styles.customHeading(template), month: month, monthName: figures.month, phase: .current)]
             }
@@ -100,20 +103,58 @@ extension MonthlyTransferApproval {
         for category in [TransferCategory.rafidain, .otherBanks] {
             let title = category == .rafidain ? TransferLetterDraftKind.rafidain.title : TransferLetterDraftKind.otherBanks.title
             let selected = batch?.parts(.current, category: category) ?? entities.filter { $0.category == category }
-            guard !selected.isEmpty, !files.contains(where: { $0.title == title && $0.ext == "csv" }) else { continue }
+            guard !selected.isEmpty else { continue }
             do {
                 let scope = batch == nil ? "" : ContractTransferPhase.current.referenceScope(month: figures.month)
                 let payer = batch?.payer ?? revision.payerName, iban = batch?.iban ?? revision.payerIBAN
-                let csv = try TransferRules.csv(selected, category: category, month: figures.month, payer: payer, payerIBAN: iban, date: date, referenceScope: scope)
+                let existing = files.first { $0.title == title && $0.ext == "csv" }
+                let csv = try existing?.data ?? TransferRules.csv(selected, category: category, month: figures.month, payer: payer, payerIBAN: iban, date: date, referenceScope: scope)
                 _ = try TransferGroupCSVCheck.validate(csv, entities: selected, category: category, month: figures.month,
                     payer: payer, payerIBAN: iban, referenceScope: scope)
-                files.append(.init(title: title, ext: "csv", data: csv))
+                if existing == nil { files.append(.init(title: title, ext: "csv", data: csv)) }
             } catch { failures.append(title + " · CSV · " + error.localizedDescription) }
         }
-        let captured = Set(files.filter { $0.ext == "pdf" }.map(\.title))
+        var seen = Set<[String]>()
+        for file in files where !seen.insert([file.title, file.ext]).inserted {
+            failures.append(file.title + " · تكرر الملف. صحّح عنوان الكتاب أو ربطه.")
+        }
+        let captured = Set(files.filter { $0.ext == "pdf" && !$0.data.isEmpty }.map(\.title))
         for title in names.subtracting(captured).sorted() where !failures.contains(where: { $0.hasPrefix(title + " · ") }) {
             failures.append(title + " · افتح معاينة الكتاب لحفظ ملفه مع الاعتماد.")
         }
         return (files, failures)
+    }
+}
+
+extension ReportEngine {
+    func approvalChecks(month: String, ledger: Data, decisions: Data) throws -> ApprovalChecks {
+        var audit = ApprovalChecks()
+        let period = MonthName.sortKey(month)
+        let cuts = try modelContext.fetch(FetchDescriptor<Deduction>(predicate: #Predicate { $0.month == month }))
+        for cut in cuts where DeductionStatus.read(cut.note, amount: cut.amount) == nil &&
+            !TreasuryMatch.isTitle(ArabicText.normalize(cut.title)) {
+            audit.deduction(cut.employeeName, cut.amount, title: cut.title)
+        }
+        let field = "مجموع استقطاعات المصارف"
+        let normalized = ArabicText.normalize(field)
+        let employees = try modelContext.fetch(FetchDescriptor<Employee>(predicate: #Predicate { $0.month == month }))
+        for employee in employees {
+            try Task.checkCancellation()
+            let data = employee.details
+            let raw = data[field] ?? data.first { ArabicText.normalize($0.key) == normalized }?.value
+            let amount = raw.flatMap(ArabicText.number(from:)) ?? employee.items[field]
+                ?? employee.items.first { ArabicText.normalize($0.key) == normalized }?.value
+            audit.salary(employee.name, amount, unified: data["الرقم الموحد"] ?? "",
+                         rank: employee.rank, workplace: employee.workplace)
+            guard period >= SalaryTrust.firstCashMonth else { continue }
+            do {
+                if let row = try SalaryTrustCash.entry(period: period, payment: data["طريقة الدفع"] ?? "", name: employee.name,
+                    rank: "", workplace: "", net: employee.netSalary, columns: nil) {
+                    audit.cash(employee.name, row.amount)
+                }
+            } catch { audit.errors.append(employee.name + " · " + error.localizedDescription) }
+        }
+        audit.finish(period: period, ledger: ledger, decisions: decisions)
+        return audit
     }
 }

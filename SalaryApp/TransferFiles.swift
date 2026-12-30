@@ -26,6 +26,13 @@ nonisolated struct TransferEntity: Codable, Identifiable, Sendable {
     var beneficiaryName: String? = nil
     var payrollRecipient: String? = nil
     var duplicateSource = false
+    var accountConflict: String?
+    var accountOwner: String {
+        TransferRules.owner(group.title)
+    }
+    var letterTitle: String {
+        TransferRules.fundTitle(group.title) ?? beneficiaryName ?? group.title
+    }
     var id: String { "\(group.id)|\(payrollRecipient ?? "execution")" }
     var isDirectAnbarBank: Bool { payrollRecipient == nil && account == nil && category == .anbar && TransferRules.isAnbarBankSource(group.title) }
 }
@@ -155,9 +162,69 @@ nonisolated enum TransferRules {
     static func safeField(_ value: String) -> Bool {
         !value.isEmpty && !value.contains("|") && !value.contains("\n") && !value.contains("\r") && !value.contains("\"")
     }
+    // Only explicit fund items share an owner. Do not infer ownership from a common IBAN.
+    static func fundTitle(_ title: String) -> String? {
+        func key(_ text: String) -> String {
+            ArabicText.normalize(text).filter { !$0.isWhitespace && !"()/-".contains($0) }
+        }
+        let value = key(title)
+        for item in ["عقد الاطعام", "تبرعات", "تسليف"] {
+            let label = "صندوق شهداء الشرطة ( " + item + " )"
+            if value == key(label) || (item == "عقد الاطعام" && value == key("صندوق شهداء الشرطة (عقد إطعام)")) { return label }
+        }
+        return nil
+    }
+    static func owner(_ title: String) -> String { fundTitle(title) == nil ? title : "صندوق شهداء الشرطة" }
+    static func sameAccount(_ a: SavedExecutionAccount, _ b: SavedExecutionAccount) -> Bool {
+        func normalized(_ value: String) -> String {
+            ArabicText.latinDigits(value).uppercased().filter { !$0.isWhitespace && $0 != "-" }
+        }
+        let x = normalized(a.iban), y = normalized(b.iban)
+        if !x.isEmpty && !y.isEmpty { return x == y }
+        guard let local = individualLocalAccount(a) else { return false }
+        return local == individualLocalAccount(b)
+    }
+    static func conflict(_ name: String, _ other: String) -> String {
+        "الحساب نفسه مستخدم لجهتين مختلفتين «\(name)» و«\(other)». راجع ربط الحساب قبل التحويل."
+    }
+    static func accountIssue(_ entity: TransferEntity, account: SavedExecutionAccount, in entries: [TransferEntity]) -> String? {
+        for other in entries where other.id != entity.id {
+            if let candidate = other.account, sameAccount(account, candidate),
+               ArabicText.normalize(entity.accountOwner) != ArabicText.normalize(other.accountOwner) {
+                return conflict(entity.accountOwner, other.accountOwner)
+            }
+        }
+        return nil
+    }
+    // Never drop a faulty member of the selected group. Other groups are checked
+    // only for conflicts involving a selected account or source.
+    static func payerReady(_ name: String, _ iban: String) -> Bool {
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && safeField(name) && validIBAN(iban)
+    }
+
+    static func exportGroup(_ all: [TransferEntity], category: TransferCategory, month: String) -> [TransferEntity]? {
+        guard category == .rafidain || category == .otherBanks else { return nil }
+        let rows = all.filter { $0.category == category }
+        let counts = Dictionary(grouping: all, by: \.id)
+        guard !rows.isEmpty, rows.allSatisfy({ row in
+            guard let account = row.account else { return false }
+            return counts[row.id]?.count == 1 && row.group.month == month &&
+                issues(row).isEmpty && accountIssue(row, account: account, in: all) == nil
+        }) else { return nil }
+        return rows
+    }
+
+    static func validateAccounts(_ entities: [TransferEntity]) throws {
+        for e in entities {
+            if let account = e.account, let message = e.accountConflict ?? accountIssue(e, account: account, in: entities) {
+                throw NSError(domain: "TransferFiles", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
+            }
+        }
+    }
     static func issues(_ entity: TransferEntity) -> [String] {
         var result: [String] = []
         if entity.account == nil && !entity.isDirectAnbarBank { return [tr("الحساب غير محفوظ", "Account is missing")] }
+        if let conflict = entity.accountConflict { result.append(conflict) }
         if entity.duplicateSource { result.append(tr("البند موجود أيضاً في ملف الجهات؛ راجع مصدره لتجنب التكرار", "This item also exists in execution deductions; review for duplication")) }
         if let account = entity.account {
             if !account.iban.isEmpty && !account.swift.isEmpty && !swiftMatchesIBAN(account.swift, account.iban) {
@@ -211,6 +278,7 @@ nonisolated enum TransferRules {
               entities.allSatisfy({ $0.category == category && $0.group.month == month }) else {
             throw NSError(domain: "TransferFiles", code: 1, userInfo: [NSLocalizedDescriptionKey: tr("تحقق من الحسابات والمبالغ وبيانات الجهة الدافعة.", "Check accounts, amounts and payer details.")])
         }
+        try validateAccounts(entities)
         let day = bankValueDay(date)
         var rows = [csvHeader]
         for (index, entity) in entities.enumerated() {
@@ -366,7 +434,8 @@ struct TransferFilesView: View {
         return true
     }
     private func setTransferAccount(_ entity: TransferEntity, key: String?) -> Bool {
-        guard var saved = try? TransferAccountLinks.decode(payrollLinksData),
+        guard key == nil || TransferRules.payerReady(payerName, payerIBAN),
+              var saved = try? TransferAccountLinks.decode(payrollLinksData),
               !BackupManager.shared.isWorking, !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting else { return false }
         let source: String
         if let recipient = entity.payrollRecipient {
@@ -385,7 +454,7 @@ struct TransferFilesView: View {
     }
     @ViewBuilder private func categoryRow(_ category: TransferCategory) -> some View {
         NavigationLink {
-            TransferCategoryView(category: category, revision: draftRevision,
+            TransferCategoryView(category: category,
                 allEntities: Binding(get: { entities }, set: { _ in }),
                 accounts: Binding(get: { accounts }, set: { _ in }),
                 month: month?.name ?? "", sourceKey: loadKey, sourceRevision: loadedRevision,
@@ -394,7 +463,7 @@ struct TransferFilesView: View {
         } label: {
             categoryLabel(category)
         }
-        .amountMenu(category != .unresolved && linksValid && categoriesValid ? groupTotals[category] : nil)
+        .amountMenu(linksValid && categoriesValid ? groupTotals[category] : nil)
         .accessibilityIdentifier("transferGroup-\(category.rawValue)")
     }
     private func categoryLabel(_ category: TransferCategory) -> some View {
@@ -405,11 +474,11 @@ struct TransferFilesView: View {
                 HStack {
                     Text(title).fixedSize()
                     Spacer(minLength: 12)
-                    if category != .unresolved { Text(amount).monospacedDigit().foregroundStyle(.secondary) }
+                    Text(amount).monospacedDigit().foregroundStyle(category == .unresolved ? Color.orange : Color.secondary)
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title)
-                    if category != .unresolved { Text(amount).monospacedDigit().foregroundStyle(.secondary) }
+                    Text(amount).monospacedDigit().foregroundStyle(category == .unresolved ? Color.orange : Color.secondary)
                 }
             }
         } icon: { Image(systemName: category.icon) }
@@ -559,10 +628,13 @@ struct TransferFilesView: View {
             }
             if let archiveError { Text(archiveError).foregroundStyle(.red) }
             if let figuresError { Text(figuresError).foregroundStyle(.orange) }
-            if !TransferRules.safeField(payerName) || !TransferRules.validIBAN(payerIBAN) {
+            if !TransferRules.payerReady(payerName, payerIBAN) {
                 Button { showPayer = true } label: {
                     Label(tr("إكمال الحساب في كشف البنك", "Complete the bank statement account"), systemImage: "building.columns")
                 }
+            }
+            if let conflict = entities.compactMap(\.accountConflict).first {
+                Section { Label(conflict, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
             }
             if !linksValid { Section { Text(tr("تعذّرت قراءة روابط الحسابات؛ لا يمكن اعتماد التصنيف أو التصدير حتى استعادة الروابط.", "Account links could not be read; classification and export are unavailable until they are restored.")).foregroundStyle(.red) } }
             if !categoriesValid { Section { Text(tr("تعذّرت قراءة تصنيفات الجهات المحفوظة؛ لم تُستبدل البيانات، واستعدها قبل التصدير.", "Saved entity classifications could not be read; the data was not replaced. Restore it before export.")).foregroundStyle(.red) } }
@@ -708,10 +780,15 @@ struct TransferAnbarContext {
 
 private struct TransferCategoryView: View {
     let category: TransferCategory
-    let revision: TransferDraftRevision
+    private var revision: TransferDraftRevision {
+        TransferDraftRevision(sourceKey: sourceKey, accounts: currentAccounts, categories: currentCategories,
+            payrollLinks: currentPayrollLinks, customization: currentCustomization, references: currentReferences,
+            payerName: payerName, payerIBAN: payerIBAN, boldFont: currentBoldFont, regularFont: currentRegularFont)
+    }
     @AppStorage(CustomTransferTemplate.settingsKey) private var library = Data()
     @AppStorage(TransferLetterEntityLinks.settingsKey) private var bookLinks = Data()
     @State private var reviewEntries: [TransferEntity] = []
+    @State private var duplicateLinks: [TransferEntity] = []
     @State private var reviewLoaded: ReviewInputs?
     @State private var pendingUnlink: TransferEntity?
     private struct ReviewInputs: Equatable {
@@ -766,13 +843,14 @@ private struct TransferCategoryView: View {
     private var groupTotal: Double? { refreshedBranch?.total ?? initialGroupTotal }
     private var branchRevision: Int { refreshedBranch?.revision ?? sourceRevision }
     @State private var previewContract = false
+    @State private var editPayer = false
     @State private var linkEntity: TransferEntity?
     @State private var linkAccountsSnapshot = Data()
     @State private var linkCategoriesSnapshot = Data()
     @State private var linkMappingsSnapshot = Data()
     private var entities: [TransferEntity] { allEntities.filter { $0.category == category } }
     private var unresolved: [TransferEntity] { allEntities.filter { $0.category == .unresolved } }
-    private var unresolvedCount: Int { unresolved.count }
+
     private var payrollComplete: Bool { figures?.month == month && figuresError == nil }
     private var allIssues: Int { entities.filter { !TransferRules.issues($0).isEmpty }.count }
     private var anbarContext: TransferAnbarContext? {
@@ -791,13 +869,19 @@ private struct TransferCategoryView: View {
         return record != nil && active?.name == month &&
             "\(String(describing: record?.persistentModelID))|\(record?.name ?? "")|\(record?.importedAt.timeIntervalSince1970 ?? 0)" == sourceKey
     }
+    private var groupLinksReady: Bool {
+        splitActive || (reviewLoaded == reviewInputs && !duplicateLinks.contains { $0.category == category })
+    }
     private var canExport: Bool {
-        payrollComplete && sourceIsCurrent && linksValidHere && categoriesValidHere &&
+        payrollComplete && sourceIsCurrent && linksValidHere && categoriesValidHere && groupLinksReady &&
             !BackupManager.shared.isWorking && !ImportCenter.shared.isBusy && !StaffImportState.shared.isImporting &&
-            !entities.isEmpty && unresolvedCount == 0 && allIssues == 0 && TransferRules.safeField(payerName) && TransferRules.validIBAN(payerIBAN)
+            TransferRules.exportGroup(allEntities, category: category, month: month) != nil && TransferRules.payerReady(payerName, payerIBAN)
     }
     var body: some View {
         List {
+            if !splitActive && !TransferRules.payerReady(payerName, payerIBAN) {
+                Button("أكمل حساب الدافع في إعدادات كشف البنك قبل الربط والتصدير") { editPayer = true }
+            }
             if category == .rafidain || category == .otherBanks {
                 Section {
                     LabeledContent(tr("الشهر", "Month"), value: month)
@@ -817,16 +901,29 @@ private struct TransferCategoryView: View {
             }
         }
         .navigationTitle(category.title).navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $editPayer) {
+            NavigationStack {
+                Form { BankStatementAccountFields() }
+                    .navigationTitle("حساب الدافع في كشف البنك")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("تم") { editPayer = false } } }
+            }
+        }
         .task(id: reviewInputs) {
-            guard category == .unresolved, !splitActive else { return }
+            guard !splitActive else { return }
             let inputs = reviewInputs, entries = allEntities
             do {
-                let missing = try await Task.detached(priority: .userInitiated) {
+                let (missing, duplicates) = try await Task.detached(priority: .userInitiated) {
                     let covered = try LinkedLetterTransfers.coverage(entries, revision: inputs.revision, saved: inputs.links, library: inputs.library)
-                    return LinkedLetterTransfers.anbarWithoutLetter(entries, covered: covered)
+                    let duplicates = entries.filter { entry in
+                        let count = covered[entry.id]?.count ?? 0
+                        return count > (entry.category == .anbar ? 1 : 0) && entry.category != .unresolved
+                    }
+                    return (LinkedLetterTransfers.anbarWithoutLetter(entries, covered: covered), duplicates)
                 }.value
                 guard !Task.isCancelled, reviewInputs == inputs else { return }
                 reviewEntries = missing
+                duplicateLinks = duplicates
                 reviewLoaded = inputs
             } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
@@ -850,7 +947,7 @@ private struct TransferCategoryView: View {
         }
         .sheet(item: $linkEntity) { entity in
             NavigationStack {
-                TransferAccountLinkPicker(entity: entity, accounts: accounts,
+                TransferAccountLinkPicker(entity: entity, accounts: accounts, entries: allEntities,
                     selectedKey: (try? TransferAccountLinks.decode(currentPayrollLinks)).map { links in
                         entity.payrollRecipient.flatMap { links[$0] } ?? (entity.payrollRecipient == nil ? TransferAccountLinks.selectedKey(title: entity.group.title, links: links) : "")
                     },
@@ -902,8 +999,20 @@ private struct TransferCategoryView: View {
                 } header: { Text(tr("كتب فردية", "Individual letters")) }
             }
         }
+        if category == .unresolved && reviewLoaded == reviewInputs && !duplicateLinks.isEmpty {
+            Section("أكثر من كتاب لنفس البند") {
+                NavigationLink("مراجعة قوالب الكتب") { CustomTransferTemplatesView(monthName: month) }
+                ForEach(duplicateLinks) { entry in
+                    LabeledContent(entry.group.title, value: Money.format(entry.group.total))
+                    ResolveLetterConflict(entry: entry, entries: allEntities, month: month, revision: revision) {
+                        sourceIsCurrent && !splitActive && reviewLoaded == reviewInputs
+                    }
+                }
+            }
+        }
         if category == .unresolved && reviewLoaded == reviewInputs && !reviewEntries.isEmpty {
             Section(tr("جهات فرع الأنبار بلا كتاب", "Anbar beneficiaries without a letter")) {
+                Text("أنشئ كتاباً مرة واحدة. عند حفظه يُستخدم لنفس الجهة والحساب بمبلغ كل شهر.").font(.caption)
                 ForEach(reviewEntries) { entry in
                     HStack {
                         VStack(alignment: .leading) {
@@ -911,12 +1020,29 @@ private struct TransferCategoryView: View {
                             Text(Money.format(entry.group.total)).amountMenu(entry.group.total).font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
+                        Button("تغيير الحساب") { beginLink(entry) }.buttonStyle(.borderless).disabled(!sourceIsCurrent)
                         CreateEntityLetterButton(entry: entry, month: month, revision: revision)
+                            .disabled(!TransferRules.payerReady(payerName, payerIBAN))
                     }
                 }
             }
         }
         if category == .unresolved {
+            let flagged = allEntities.filter { $0.category != .unresolved && !TransferRules.issues($0).isEmpty }
+            if !flagged.isEmpty {
+                Section("جهات تحتاج تصحيحاً") {
+                    ForEach(flagged) { entry in
+                        VStack(alignment: .leading, spacing: 6) {
+                            LabeledContent(entry.group.title, value: Money.format(entry.group.total))
+                            Text(TransferRules.issues(entry).joined(separator: " · ")).font(.caption).foregroundStyle(.orange)
+                            if entry.missingAmounts > 0 || entry.duplicateSource || entry.group.total <= 0 {
+                                Text("صحّح ملف المصدر وأعد استيراد الشهر.").font(.caption)
+                            }
+                            Button("ربط حساب من IBAN") { beginLink(entry) }.buttonStyle(.borderless)
+                        }
+                    }
+                }
+            }
             Section {
                 if unresolved.isEmpty {
                     Text(tr("لا توجد جهات مجهولة المصرف.", "All banks are identified.")).foregroundStyle(.secondary)
@@ -934,7 +1060,8 @@ private struct TransferCategoryView: View {
                             } label: { Label(tr("تحديد مجموعة التحويل", "Set transfer category"), systemImage: "arrow.triangle.branch") }
                             .disabled(!sourceIsCurrent || !linksValidHere || !categoriesValidHere)
                         }
-                        Button(tr("ربط حساب الجهة", "Link beneficiary account"), systemImage: "link") { beginLink(entity) }
+                        Text(entity.account == nil ? "الحساب غير مربوط" : "تعذّر تحديد المجموعة من بيانات المصرف").font(.caption).foregroundStyle(.orange)
+                        Button("ربط حساب من IBAN", systemImage: "link") { beginLink(entity) }.buttonStyle(.borderless)
                             .disabled(!sourceIsCurrent || !linksValidHere || !categoriesValidHere)
                         unlinkAction(entity)
                         ForEach(TransferRules.issues(entity), id: \.self) { issue in Text(issue).font(.caption).foregroundStyle(.orange) }
@@ -942,7 +1069,7 @@ private struct TransferCategoryView: View {
                 }
             } header: { Text(tr("جهات لم يُحدد مصرفها", "Entities without a determined bank")) } footer: { Text(tr("لا تدخل هذه الجهات في أي مجموعة أو ملف تحويل حتى ربط حسابها وتحديد تصنيفها.", "These entities are not included in a group or transfer file until their account is linked and their category is determined.")) }
         }
-        if (category == .unresolved && !unresolved.isEmpty) || (category != .unresolved && allIssues > 0) {
+        if category == .unresolved || allIssues > 0 {
             Section {
                 Button(tr("استيراد ملف حسابات الجهات", "Import beneficiary accounts"), systemImage: "square.and.arrow.down") { importCenter.pickAccounts() }
                     .disabled(importCenter.isBusy || BackupManager.shared.isWorking || StaffImportState.shared.isImporting)
@@ -1071,6 +1198,7 @@ private struct TransferCategoryView: View {
     }
     private func beginLink(_ entity: TransferEntity) {
         guard sourceIsCurrent, linksValidHere, categoriesValidHere else { return }
+        guard TransferRules.payerReady(payerName, payerIBAN) else { editPayer = true; return }
         linkAccountsSnapshot = currentAccounts
         linkCategoriesSnapshot = currentCategories
         linkMappingsSnapshot = currentPayrollLinks
@@ -1092,7 +1220,7 @@ private struct TransferCategoryView: View {
                     Label(tr("معاينة الكتاب", "Preview letter"), systemImage: "doc.text.magnifyingglass")
                 }
                 .accessibilityIdentifier("bankGroupPreview")
-                .disabled(!sourceIsCurrent || !linksValidHere || !categoriesValidHere)
+                .disabled(!sourceIsCurrent || !linksValidHere || !categoriesValidHere || !groupLinksReady)
             } else {
                 Label(tr("معاينة الكتاب", "Preview letter"), systemImage: "doc.text.magnifyingglass").foregroundStyle(.secondary)
                     .accessibilityIdentifier("bankGroupPreview")
@@ -1108,12 +1236,14 @@ private struct TransferCategoryView: View {
                 Text(figuresError ?? tr("مبالغ الرواتب لهذا الشهر غير متاحة.", "Payroll amounts for this month are unavailable."))
             } else if BackupManager.shared.isWorking || importCenter.isBusy || StaffImportState.shared.isImporting {
                 Text(tr("انتظر انتهاء النسخ أو الاستيراد قبل التصدير.", "Wait for backup or import to finish before exporting."))
-            } else if !TransferRules.safeField(payerName) || !TransferRules.validIBAN(payerIBAN) {
+            } else if !TransferRules.payerReady(payerName, payerIBAN) {
                 Text(tr("أكمل حساب الجهة الدافعة في كشف البنك لتصدير CSV.", "Complete the payer account in the bank statement to export CSV."))
-            } else if unresolvedCount > 0 {
-                Text(tr("راجع الجهات التي لم يُحدّد مصرفها في تحويلات مالية قبل التصدير.", "Review unclassified beneficiaries in Financial transfers before exporting."))
             } else if allIssues > 0 {
                 Text(tr("راجع الجهات المعلّمة قبل التصدير.", "Review the flagged beneficiaries before exporting."))
+            } else if !groupLinksReady && reviewLoaded == reviewInputs {
+                Text("توجد جهة مرتبطة بكتاب إضافي. راجع القوالب وأزل الربط المكرر.").foregroundStyle(.orange)
+            } else if !unresolved.isEmpty {
+                Text("التصدير لهذه المجموعة فقط. أكمل مراجعة الجهات قبل اعتماد الشهر.").foregroundStyle(.orange)
             }
         }
     }
@@ -1135,7 +1265,7 @@ private struct TransferCategoryView: View {
                             LabeledContent {
                                 Text(Money.format(entity.group.total)).amountMenu(entity.group.total).monospacedDigit()
                             } label: {
-                                Text(entity.beneficiaryName ?? entity.group.title)
+                                Text(entity.letterTitle)
                                 if !TransferRules.issues(entity).isEmpty {
                                     Label(tr("تحتاج مراجعة", "Needs review"), systemImage: "exclamationmark.triangle")
                                         .font(.caption).foregroundStyle(.orange)
@@ -1278,7 +1408,7 @@ private struct TransferCategoryView: View {
         }
     }
     private func export() {
-        guard canExport else { return }
+        guard canExport, let entities = TransferRules.exportGroup(allEntities, category: category, month: month) else { return }
         do {
             let data = try TransferRules.csv(entities, category: category, month: month, payer: payerName, payerIBAN: payerIBAN)
             _ = try TransferGroupCSVCheck.validate(data, entities: entities, category: category, month: month, payer: payerName, payerIBAN: payerIBAN)

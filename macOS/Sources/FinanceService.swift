@@ -16,6 +16,12 @@ struct FinancePage:Decodable,Sendable {
         let banks:[Bank]
     }
     struct TransferSummary:Decodable,Sendable {
+        struct Allocation:Decodable,Sendable {
+            let label,amount:String
+            let pending:Bool
+        }
+        let distribution:[Allocation]?
+        let allocated:String?
         struct Issue:Decodable,Sendable {
             let title,detail:String
             let targets:[FinanceCommand]
@@ -108,7 +114,7 @@ struct FinanceCall:Sendable {
         let root=copy.root
         func file(_ name:String)->URL {root.appendingPathComponent(name)}
         let settings=command.op=="bankSettingsSave"
-        let trustWrite = page == "trust" && command.mode == "write" && ["trustSave","trustPaySave"].contains(command.op)
+        let trustWrite = page == "trust" && command.mode == "write" && ["trustSave","trustPaySave","trustCancelSave"].contains(command.op)
             && revision?.standaloneTrust == true
         let incremental=(trustWrite || command.op=="refundTemplateSave" || settings || bankWrite || transferWrite || directRead) && revision?.bookDigest != nil
         if let revision,incremental {try store.bookCopy(revision,to:file("base.zip"))}
@@ -160,7 +166,7 @@ struct FinanceCall:Sendable {
         case "book":return command.key.isEmpty || command.key=="pdf"
         case "accounts","account","payer","csv","zero","zeroEdit","refunds","refundOpen","refundFind","differences","review",
              "refundProfile","refundEdit","refundPerson","refundMeta","refundNew","transfers","deferred","choose",
-             "bank","bankSettings","bankOpen","trust","trustPerson","trustEdit","trustPay","trustReview","trustNew","leave","tax","audit","trustSelected","trustMonths","trustReport",
+             "bank","bankSettings","bankOpen","trust","trustPerson","trustMovements","trustCancel","trustEdit","trustPay","trustReview","trustNew","leave","tax","audit","trustSelected","trustMonths","trustReport",
              "trustPersonReport","trustMonthly","trustPreview","trustBooks","taxReport","auditReport","bankReport",
              "zeroReport","csvReport","refundList","refundLetter","original":return true
         default:return false

@@ -14,7 +14,7 @@ struct RegisterAction:Identifiable,Sendable{
         let periods:[Period],references,agencies,amounts:[String],reference,total:String,start,end,count,months:Int,complete:Bool
     }
     struct Preview:Decodable,Sendable{
-        let target:String,choices:[String],count,months:Int
+        let target:String,choices:[String],count,months:Int,account:String?
     }
     func read<T:Decodable>(_ kind:String,_ compare:String,_ agency:String,_ revision:LocalRevision?,_ store:PayrollStore)throws->T{
         try ReportSession.shared.request(["operation":"report","kind":kind,"name":row.person,"entity":agency,"compare":compare],revision:revision,store:store){bytes,_ in
@@ -25,7 +25,7 @@ struct RegisterAction:Identifiable,Sendable{
         try read("personOptions",range.encoded,agency,revision,store)
     }
     func preview(_ target:String,_ revision:LocalRevision,store:PayrollStore = .standard)throws->Preview{
-        let json=try JSONSerialization.data(withJSONObject:["reference":row.reference,"target":target,"agency":kind == .agency] as [String:Any])
+        let json=try JSONSerialization.data(withJSONObject:["reference":row.reference,"target":target,"agency":kind == .agency,"month":row.month] as [String:Any])
         return try read("mergePreview",String(decoding:json,as:UTF8.self),row.agency,revision,store)
     }
     func commit(_ target:String,_ revision:LocalRevision,store:PayrollStore = .standard)throws->LocalSession{
@@ -209,20 +209,31 @@ struct RegisterDialog:View {
     private func merge(_ revision:LocalRevision)->some View{
         VStack(alignment:.leading,spacing:12){
             if !isAgency{Text(row.agency+" · "+row.reference)}
-            Text(isAgency ? "يشمل التغيير جميع منتسبي هذه الجهة في كل الأشهر المحفوظة.":"يشمل التغيير الإضبارة المحددة لهذا المنتسب لدى هذه الجهة في كل الأشهر المحفوظة.").foregroundStyle(.secondary)
+            Text(isAgency ? "اختر التسمية من الأشهر السابقة. يتغيّر اسم الجهة لجميع منتسبيها في \(row.month) فقط.":"يشمل التغيير الإضبارة المحددة لهذا المنتسب لدى هذه الجهة في كل الأشهر المحفوظة.").foregroundStyle(.secondary)
             if let preview{
                 LabeledContent("القيمة المعتمدة",value:preview.target).font(.headline)
                     .padding(14).background(DeskPalette.accent.opacity(0.1),in:RoundedRectangle(cornerRadius:10))
-                Text("سيتغير \(preview.count) قيد في \(preview.months) شهر. تبقى المبالغ كما هي.")
+                if isAgency {
+                    LabeledContent("الحساب المرتبط بالتسمية",value:preview.account ?? "غير مرتبط")
+                    Text("عدد القيود \(preview.count) · تبقى المبالغ والأشهر السابقة والكتب والاعتمادات كما هي.")
+                } else {
+                    Text("سيتغير \(preview.count) قيد في \(preview.months) شهر. تبقى المبالغ كما هي.")
+                }
+            }else if isAgency {
+                field("التسمية السابقة","clock.arrow.circlepath",target.isEmpty ? "اختر الجهة" : target,items:choices){target=$0;error=""}
+                    .background(.quaternary,in:RoundedRectangle(cornerRadius:10))
             }else{
                 HStack{
-                    TextField(isAgency ? "الجهة المعتمدة":"الرقم المعتمد",text:$target).textFieldStyle(.roundedBorder).controlSize(.large)
+                    TextField("الرقم المعتمد",text:$target).textFieldStyle(.roundedBorder).controlSize(.large)
                     Menu("اختيار من المحفوظ"){ForEach(choices,id:\.self){value in Button(value){target=value}}}.fixedSize().disabled(choices.isEmpty)
                 }
             }
         }.disabled(busy).task{
             let job=action
-            do{choices=try await letterTask{try job.preview("",revision)}.choices}
+            do{
+                choices=try await letterTask{try job.preview("",revision)}.choices
+                if isAgency && choices.isEmpty {error="لا توجد تسمية أخرى محفوظة في الأشهر السابقة."}
+            }
             catch{self.error=error.localizedDescription}
         }
     }

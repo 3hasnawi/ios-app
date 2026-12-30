@@ -652,11 +652,25 @@ private struct TransferCoveragePanel:View {
     }
     var body:some View {
         HStack(spacing:10) {
-            amount("المطلوب حسب كشف البنك","building.columns",summary.required,DeskPalette.blue)
-            amount("الموزّع على الكتب","doc.on.doc",summary.covered,DeskPalette.teal)
+            amount("إجمالي المطلوب للدفعة","building.columns",summary.required,DeskPalette.blue)
+            amount("الموزّع على الجهات المكتملة","doc.on.doc",summary.allocated ?? summary.covered,DeskPalette.teal)
                 .help("يشمل الدفعة الشاملة والمؤجّلة")
-            amount(difference,"equal.circle",summary.difference,
+            amount("فرق الكتب · "+difference,"equal.circle",summary.difference,
                    summary.direction == 0 ? DeskPalette.teal:DeskPalette.rose)
+        }
+        if let distribution=summary.distribution {
+            LazyVGrid(columns:[GridItem(.adaptive(minimum:180),spacing:8)],spacing:8){
+                ForEach(distribution.indices,id:\.self){index in
+                    let part=distribution[index]
+                    if part.pending {
+                        Button {open(FinanceCommand("differences"))} label:{
+                            amount("جهات للمراجعة","exclamationmark.triangle",part.amount,DeskPalette.amber)
+                        }.buttonStyle(.plain)
+                    }else{
+                        amount(part.label,"building.columns",part.amount,DeskPalette.teal)
+                    }
+                }
+            }
         }
         if !summary.issues.isEmpty {
             VStack(alignment:.leading,spacing:6) {
@@ -681,7 +695,7 @@ private struct TransferCoveragePanel:View {
                                 Button(target.title){open(target)}
                                     .lineLimit(2).frame(maxWidth:230,alignment:.trailing)
                             } else if !item.targets.isEmpty {
-                                Menu("فتح الكتاب"){
+                                Menu("معالجة"){
                                     ForEach(item.targets.indices,id:\.self){j in
                                         let target=item.targets[j]
                                         Button(target.title){open(target)}

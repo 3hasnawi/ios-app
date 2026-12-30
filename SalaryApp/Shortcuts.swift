@@ -84,6 +84,9 @@ final class DatabaseHealth {
     static func selectDriveStore(_ container: ModelContainer, id: UUID) {
         UserDefaults.standard.set(id.uuidString, forKey: "activeDriveDatabase")
         UserDefaults.standard.synchronize()
+        adoptPublishedStore(container)
+    }
+    static func adoptPublishedStore(_ container: ModelContainer) {
         opened = container
         health.replacement = container
     }

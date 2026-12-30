@@ -4,9 +4,38 @@ import SwiftData
 /// يحفظ الدفتر كاملاً دفعة واحدة بعد الفحص، ويمنع استبداله أثناء النسخ أو الاسترجاع.
 @MainActor enum SalaryTrustStore {
     static func load() throws -> SalaryTrust.Ledger { try SalaryTrust.decode(UserDefaults.standard.data(forKey: SalaryTrust.settingsKey) ?? Data()) }
+    static func resolveName(newID: String, oldID: String?, expected: Data) throws {
+        guard !ImportCenter.shared.isBusy else { throw SalaryTrust.invalid("انتظر انتهاء الاستيراد.") }
+        let next = try SalaryTrust.resolveName(SalaryTrust.decode(expected), newID: newID, oldID: oldID)
+        try persist(next, expected: expected)
+    }
     static func save(_ ledger: SalaryTrust.Ledger, expected: Data) throws {
         guard !ImportCenter.shared.isBusy else {
             throw SalaryTrust.invalid(tr("انتظر انتهاء الاستيراد قبل حفظ دفتر الأمانات.", "Wait for import to finish before saving the trust ledger."))
+        }
+        let old = try SalaryTrust.decode(expected)
+        try SalaryTrust.validate(ledger)
+        let rows = Dictionary(uniqueKeysWithValues: ledger.entries.map { ($0.id, $0) })
+        let history = ledger.cancelledPayments ?? []
+        guard history.starts(with: old.cancelledPayments ?? []) else {
+            throw SalaryTrust.invalid("لا يمكن حذف سجل الإلغاء.")
+        }
+        let additions = history.dropFirst(old.cancelledPayments?.count ?? 0)
+        for prior in old.entries where !prior.canDelete {
+            guard let row = rows[prior.id] else { throw SalaryTrust.invalid("لا يمكن حذف أمانة مصروفة أو مرتبطة بكتاب.") }
+            if prior.nameReviewIds != nil && !row.reviewPending && additions.isEmpty {
+                throw SalaryTrust.invalid("احسم تصحيح الاسم من مراجعة الأسماء.")
+            }
+            if prior.legacyPaid && !row.legacyPaid &&
+                !additions.contains(where: { $0.entryId == prior.id && $0.legacy && $0.payment.amount == prior.amount }) {
+                throw SalaryTrust.invalid("استخدم إلغاء حركة الصرف.")
+            }
+            let amounts = Dictionary(uniqueKeysWithValues: row.payments.map { ($0.id, $0.amount) })
+            for payment in prior.payments where amounts[payment.id] != payment.amount {
+                guard additions.contains(where: { $0.entryId == prior.id && !$0.legacy && $0.payment == payment }) else {
+                    throw SalaryTrust.invalid("استخدم إلغاء حركة الصرف.")
+                }
+            }
         }
         try persist(ledger, expected: expected)
     }
@@ -50,6 +79,7 @@ struct SalaryTrustView: View {
     @State private var filterMonth: Int
     @State private var filterStatus: SalaryTrust.PaymentFilter
     @State private var reportRequest: SalaryTrustReportRequest?
+    @State private var showMovements = false
     @State private var didLoadLedger = false
     @State private var ledger: SalaryTrust.Ledger?
     @State private var choosingReportMonth = false
@@ -86,6 +116,17 @@ struct SalaryTrustView: View {
                 Section {
                     VStack(spacing: 12) {
                         periodControls(months)
+                        if let data = decodedData, data == stored, let ledger {
+                            let count = ledger.entries.filter { $0.nameReviewIds != nil }.count
+                            if count > 0 {
+                                NavigationLink {
+                                    TrustNameReview(expected: data)
+                                } label: {
+                                    Label("مراجعة الأسماء (\(count)) · صرف معلّق", systemImage: "person.crop.circle.badge.exclamationmark")
+                                        .foregroundStyle(.orange).frame(maxWidth: .infinity)
+                                }.buttonStyle(.borderless)
+                            }
+                        }
                         if let audit = cashCheck, !audit.warnings.isEmpty {
                             DisclosureGroup("مراجعة مطابقة الكاش (\(audit.warnings.count))") {
                                 ForEach(audit.warnings.indices, id: \.self) { i in Text(audit.warnings[i]).font(.caption) }
@@ -138,6 +179,7 @@ struct SalaryTrustView: View {
             } else if didLoadLedger { Text(tr("تعذّر قراءة دفتر الأمانات.", "Could not read the trust ledger.")).foregroundStyle(.red) }
             else { ProgressView() }
         }
+        .sheet(isPresented: $showMovements) { TrustMovements(data: stored, entry: nil) { _ in } }
         .task(id: TrustRevision(ledger: stored, dates: payroll.map(\.importedAt))) {
             let data = stored
             ledger = nil
@@ -157,7 +199,7 @@ struct SalaryTrustView: View {
             guard let (saved, audit) = result else { didLoadLedger = true; return }
             var loaded = saved
             cashCheck = audit
-            let periods = Set((loaded.entries + audit.report.entries).map { $0.year * 100 + $0.month }).sorted(by: >)
+            let periods = Set((loaded.entries + audit.report.entries).map { $0.year * 100 + $0.month }).union(audit.matchedPeriods).sorted(by: >)
             months = periods
             if filterMonth != 0 && !periods.contains(filterMonth) { filterMonth = 0 }
             loaded.entries.removeAll { audit.excluded.contains($0.id) }
@@ -209,6 +251,7 @@ struct SalaryTrustView: View {
                 }
                 .accessibilityLabel(tr("فلترة حالة الصرف", "Filter payment status"))
                 Menu {
+                    Button(tr("حركات الصرف والإلغاء", "Payment history"), systemImage: "clock.arrow.circlepath") { showMovements = true }
                     Button(tr("معاينة الكشف", "Preview report"), systemImage: "doc.text.magnifyingglass") { prepareReport(visible, preview: true) }.disabled(visible.isEmpty)
                     Menu {
                         ForEach(Set(months.map { $0 / 100 }).sorted(by: >), id: \.self) { year in
@@ -220,9 +263,9 @@ struct SalaryTrustView: View {
                     } label: { Label(tr("قوائم التحويل السنوية · Excel", "Annual transfer lists · Excel"), systemImage: "calendar") }
                     .disabled(months.isEmpty)
                     Button(tr("دفتر الأمانات والصرف · Excel", "Trust and payment ledger · Excel"), systemImage: "tablecells") {
-                        guard let ledger else { return }
-                        reportRequest = .init(entries: SalaryTrust.filtered(ledger.entries, month: 0, status: .all, search: ""), month: tr("كل الأشهر", "All months"), status: SalaryTrust.PaymentFilter.all.title, query: "", ledgerData: stored, preview: false, fullExcel: true, bookTitles: Dictionary(uniqueKeysWithValues: OfficialBookStore.shared.books.map { ($0.id, $0.title) }))
-                    }.disabled(ledger?.entries.isEmpty != false)
+                        guard let all = try? SalaryTrust.decode(stored) else { return }
+                        reportRequest = .init(entries: SalaryTrust.filtered(all.entries, month: 0, status: .all, search: ""), month: tr("كل الأشهر", "All months"), status: SalaryTrust.PaymentFilter.all.title, query: "", ledgerData: stored, preview: false, fullExcel: true, bookTitles: Dictionary(uniqueKeysWithValues: OfficialBookStore.shared.books.map { ($0.id, $0.title) }))
+                    }.disabled(ledger?.entries.isEmpty != false && cashCheck?.excluded.isEmpty != false)
                     Button(tr("تصدير الكشف", "Export report"), systemImage: "square.and.arrow.up") { prepareReport(visible, preview: false) }.disabled(visible.isEmpty)
                     Button(selectingEntries ? tr("إلغاء التحديد", "Cancel selection") : tr("تحديد للمعاينة", "Select for preview"), systemImage: selectingEntries ? "xmark.circle" : "checkmark.circle") {
                         selectingEntries.toggle(); selectedIDs.removeAll()
@@ -291,6 +334,71 @@ struct SalaryTrustView: View {
         let month = filterMonth == 0 ? tr("كل الأشهر", "All months") : SalaryTrust.monthLabel(filterMonth)
         reportRequest = SalaryTrustReportRequest(entries: visible, month: month, status: filterStatus.title,
             query: search.trimmingCharacters(in: .whitespacesAndNewlines), ledgerData: stored, preview: preview)
+    }
+}
+
+private struct TrustNameReview: View {
+    let expected: Data
+    @Environment(\.dismiss) private var dismiss
+    @State private var ledger: SalaryTrust.Ledger?
+    @State private var error: String?
+    private struct Decision: Identifiable {
+        let fresh: SalaryTrust.Entry
+        let prior: SalaryTrust.Entry?
+        var id: String { fresh.id + (prior?.id ?? "") }
+    }
+    @State private var decision: Decision?
+
+    @ViewBuilder private func details(_ entry: SalaryTrust.Entry, previous: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text((previous ? "السابق · " : "الجديد · ") + entry.name).font(.headline)
+            Text([entry.rank, entry.workplace].filter { !$0.isEmpty }.joined(separator: " · "))
+            if let number = entry.cashUnifiedId, !number.isEmpty { Text("الموحّد " + number) }
+            Text("الاستحقاق " + Money.format(Double(entry.amount)))
+            if previous {
+                Text("المصروف " + Money.format(Double(entry.paid)) + " · الكتب المرتبطة \(entry.bookIds?.count ?? 0)")
+                if !entry.displayPaymentDate.isEmpty { Text(entry.displayPaymentDate) }
+            }
+        }.font(.subheadline)
+    }
+
+    var body: some View {
+        List {
+            Text("الصرف معلّق لهذه القيود فقط. اختر الاسم السابق إذا تأكدت أنه نفس المنتسب. الرجوع يبقي المراجعة معلّقة.")
+            if let ledger {
+                ForEach(ledger.entries.filter { $0.nameReviewIds != nil }) { fresh in
+                    Section(SalaryTrust.monthLabel(fresh.year*100 + fresh.month)) {
+                        details(fresh, previous: false)
+                        ForEach(ledger.entries.filter { fresh.nameReviewIds?.contains($0.id) == true }) { prior in
+                            details(prior, previous: true)
+                            if prior.paid > fresh.amount || (prior.legacyPaid && prior.amount != fresh.amount) {
+                                Text("اختلاف المبلغ يبقي القيد خارج الرصيد للمراجعة بعد الربط.").foregroundStyle(.orange)
+                            } else {
+                                Text("المتبقي بعد الربط " + Money.format(Double(fresh.amount - prior.paid)))
+                            }
+                            Button("نفس المنتسب · ربط الصرف والكتب") { decision = Decision(fresh: fresh, prior: prior) }
+                        }
+                        Button("منتسب مختلف عن جميع الأسماء السابقة") { decision = Decision(fresh: fresh, prior: nil) }
+                        Button("المراجعة لاحقاً") { dismiss() }
+                    }
+                }
+            }
+        }
+        .navigationTitle("مراجعة الأسماء")
+        .task { do { ledger = try SalaryTrust.decode(expected) } catch { self.error = error.localizedDescription } }
+        .alert(item: $decision) { choice in
+            let text = choice.prior.map { "ربط صرف وكتب «" + $0.name + "» بالاسم «" + choice.fresh.name + "» لهذا الشهر فقط؟" }
+                ?? "سيُتاح كامل استحقاق «" + choice.fresh.name + "» للصرف ويبقى الصرف السابق منفصلاً."
+            return Alert(title: Text("تأكيد القرار"), message: Text(text), primaryButton: .default(Text("تأكيد")) {
+                do {
+                    try SalaryTrustStore.resolveName(newID: choice.fresh.id, oldID: choice.prior?.id, expected: expected)
+                    dismiss()
+                } catch { self.error = error.localizedDescription }
+            }, secondaryButton: .cancel(Text("رجوع")))
+        }
+        .alert("تعذّر الحفظ", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            Button("حسناً", role: .cancel) {}
+        } message: { Text(error ?? "") }
     }
 }
 
@@ -469,6 +577,7 @@ private struct SalaryTrustEntryView: View {
     @State private var paymentNote = ""
     @State private var entryNote = ""
     @State private var paymentToReview: Int64?
+    @State private var showMovements = false
     @State private var confirmDelete = false
     @State private var confirmPaid = false
     @State private var caseStatus = ""
@@ -510,7 +619,9 @@ private struct SalaryTrustEntryView: View {
                     }
                 }
             }
-            if entry.reviewPending {
+            if entry.nameReviewIds != nil {
+                Section { Text("الصرف معلّق. افتح مراجعة الأسماء من أمانات الرواتب قبل الصرف.") }
+            } else if entry.reviewPending {
                 Section {
                     Text(tr("هذا السجل مستبعد من الرصيد حتى تحدد حالته.", "This entry is excluded from the balance until reviewed."))
                     Button(tr("اعتمادها غير مصروفة", "Mark outstanding")) { resolve(paid: false) }
@@ -540,12 +651,20 @@ private struct SalaryTrustEntryView: View {
                 }
             }
             Section {
-                Button(role: .destructive) { confirmDelete = true } label: {
-                    Label(tr("حذف القيد", "Delete entry"), systemImage: "trash")
+                Button(tr("حركات الصرف والإلغاء", "Payment history")) { showMovements = true }
+                if entry.canDelete {
+                    Button(role: .destructive) { confirmDelete = true } label: {
+                        Label(tr("حذف القيد", "Delete entry"), systemImage: "trash")
+                    }
+                } else {
+                    Text(tr("الحذف متوقف ما دام القيد مصروفاً أو مرتبطاً بكتاب.", "Paid or linked entries cannot be deleted.")).font(.footnote)
                 }
             }
         }
         .onAppear { entryNote = entry.note; caseStatus = entry.caseStatus }
+        .sheet(isPresented: $showMovements) {
+            TrustMovements(data: stored, entry: entry) { updated in entry = updated }
+        }
         .sheet(item: $editPayment) { payment in
             SalaryTrustPaymentEditor(payment: payment) { updated in
                 let expected = stored
@@ -575,7 +694,7 @@ private struct SalaryTrustEntryView: View {
                 do {
                     let expected = stored
                     var ledger = try SalaryTrust.decode(expected)
-                    guard let index = ledger.entries.firstIndex(of: entry) else {
+                    guard entry.canDelete, let index = ledger.entries.firstIndex(of: entry) else {
                         throw SalaryTrust.invalid(tr("تغيّر القيد. أعد فتح الأمانات.", "The entry changed. Reopen the trust ledger."))
                     }
                     ledger.entries.remove(at: index)
@@ -586,7 +705,7 @@ private struct SalaryTrustEntryView: View {
             Button(tr("إلغاء", "Cancel"), role: .cancel) {}
         } message: {
             Text([entry.name, SalaryTrust.monthLabel(entry.year * 100 + entry.month), Money.format(Double(entry.amount)),
-                  tr("يُحذف قيد هذا الشهر مع دفعاته المسجّلة.", "This month's entry and its recorded payments will be deleted.")].joined(separator: "\n"))
+                  tr("يُحذف القيد غير المصروف فقط ويبقى سجل الإلغاء.", "Only the unpaid entry will be deleted. Cancellation history is kept.")].joined(separator: "\n"))
         }
         .alert(tr("تأكيد الصرف الكامل", "Confirm full payment"), isPresented: $confirmPaid) {
             Button(tr("تأكيد", "Confirm"), role: .destructive) { resolve(paid: true) }
@@ -665,5 +784,111 @@ private struct SalaryTrustPaymentEditor: View {
         let c = calendar.dateComponents([.year, .month, .day], from: date)
         updated.bookDate = hasDate ? String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0) : ""
         do { try save(updated); dismiss() } catch { self.error = error.localizedDescription }
+    }
+}
+
+private struct TrustMovements: View {
+    let data: Data
+    let entry: SalaryTrust.Entry?
+    let changed: (SalaryTrust.Entry) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var ledger: SalaryTrust.Ledger?
+    @State private var expected = Data()
+    @State private var selected: Movement?
+    @State private var problem: String?
+    @State private var search = ""
+    private struct Movement: Identifiable {
+        let row: SalaryTrust.Entry
+        let payment: SalaryTrust.Payment?
+        var id: String { payment?.id ?? row.id }
+        var summary: String {
+            let amount = Money.format(Double(payment?.amount ?? row.amount))
+            return [row.name, SalaryTrust.monthLabel(row.year * 100 + row.month), amount,
+                    payment?.bookNumber ?? "صرف سابق", payment?.bookDate ?? row.importedPaymentDate ?? "",
+                    payment?.note ?? "", row.cashDetached == true ? "خارج الرصيد" : ""]
+                .filter { !$0.isEmpty }.joined(separator: " · ")
+        }
+    }
+    private func matches(_ id: String, _ name: String) -> Bool {
+        (entry == nil || entry?.id == id) && (search.isEmpty || ArabicText.matchKey(name).contains(ArabicText.matchKey(search)))
+    }
+    private var active: [Movement] {
+        var items: [Movement] = []
+        for e in ledger?.entries ?? [] where matches(e.id, e.name) {
+            if e.legacyPaid { items.append(Movement(row: e, payment: nil)) }
+            for p in e.payments { items.append(Movement(row: e, payment: p)) }
+        }
+        return items
+    }
+    var body: some View {
+        NavigationStack {
+            List {
+                if let problem { Text(problem).foregroundStyle(.red) }
+                Section(tr("الحركات الملغاة", "Cancelled payments")) {
+                    ForEach((ledger?.cancelledPayments ?? []).reversed().filter { matches($0.entryId, $0.name) }) { c in
+                        VStack(alignment: .leading) {
+                            Text(c.name + " · " + SalaryTrust.monthLabel(c.year * 100 + c.month))
+                            Text(Money.format(Double(c.payment.amount)) + " · " + c.cancelledOn).foregroundStyle(.secondary)
+                            Text(c.reason)
+                            Text([c.legacy ? "صرف سابق" : "", c.importedPaymentDate ?? "", c.payment.bookNumber, c.payment.bookDate, c.payment.note].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption)
+                        }.privacySensitive()
+                    }
+                }
+                Section(tr("الصرف المسجّل", "Recorded payments")) {
+                    ForEach(active) { item in
+                        VStack(alignment: .leading) {
+                            Text(item.summary).privacySensitive()
+                            Button(tr("إلغاء حركة الصرف", "Cancel payment"), role: .destructive) { selected = item }
+                                .buttonStyle(.borderless)
+                        }
+                    }
+                }
+            }
+            .searchable(text: $search, prompt: "اسم المنتسب")
+            .navigationTitle(tr("حركات الصرف والإلغاء", "Payment history"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button(tr("إغلاق", "Close")) { dismiss() } }
+            .onAppear {
+                do {
+                    let saved = try SalaryTrust.decode(data)
+                    if let entry, !saved.entries.contains(entry) { throw SalaryTrust.invalid("تغيّر القيد. أعد فتحه.") }
+                    expected = data
+                    ledger = saved
+                } catch { problem = error.localizedDescription }
+            }
+            .sheet(item: $selected) { item in
+                TrustCancellationForm(summary: item.summary) { reason in
+                    guard let ledger else { throw SalaryTrust.invalid("أعد فتح الأمانات.") }
+                    let next = try SalaryTrust.cancelling(ledger, entryID: item.row.id, paymentID: item.payment?.id ?? "legacy", reason: reason)
+                    try SalaryTrustStore.save(next, expected: expected)
+                    if let updated = next.entries.first(where: { $0.id == item.row.id }) { changed(updated) }
+                    dismiss()
+                }
+            }
+        }
+    }
+}
+
+private struct TrustCancellationForm: View {
+    let summary: String
+    let save: (String) throws -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var reason = ""
+    @State private var errorText: String?
+    var body: some View {
+        NavigationStack {
+            Form {
+                Text(summary).privacySensitive()
+                TextField(tr("سبب الإلغاء (إلزامي)", "Required reason"), text: $reason, axis: .vertical)
+                Text(tr("يُحفظ تاريخ الإلغاء تلقائياً وتبقى الحركة في السجل.", "The cancellation date and payment will be retained.")).font(.footnote)
+                if let errorText { Text(errorText).foregroundStyle(.red) }
+                Button(tr("تأكيد إلغاء الصرف", "Confirm cancellation"), role: .destructive) {
+                    do { try save(reason) } catch { errorText = error.localizedDescription }
+                }.disabled(reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || reason.utf16.count > 500)
+            }
+            .navigationTitle(tr("إلغاء حركة الصرف", "Cancel payment"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button(tr("رجوع", "Back")) { dismiss() } }
+        }
     }
 }

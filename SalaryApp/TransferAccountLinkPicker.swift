@@ -4,6 +4,7 @@ import SwiftUI
 struct TransferAccountLinkPicker: View {
     let entity: TransferEntity
     let accounts: [SavedExecutionAccount]
+    let entries: [TransferEntity]
     let selectedKey: String?
     let save: (String?) -> Bool
     @Environment(\.dismiss) private var dismiss
@@ -11,6 +12,7 @@ struct TransferAccountLinkPicker: View {
     @State private var pending: SavedExecutionAccount?
     @State private var unlink = false
     @State private var error = false
+    @State private var accountError: String?
 
     private var filtered: [SavedExecutionAccount] {
         let term = ArabicText.normalize(ArabicText.cleanQuery(query))
@@ -29,7 +31,12 @@ struct TransferAccountLinkPicker: View {
             Section {
                 if filtered.isEmpty { Text(tr("لا توجد حسابات مطابقة.", "No matching accounts.")).foregroundStyle(.secondary) }
                 ForEach(filtered) { account in
-                    Button { pending = account } label: {
+                    Button {
+                        if let conflict = TransferRules.accountIssue(entity, account: account, in: entries) {
+                            accountError = conflict
+                            error = true
+                        } else { accountError = nil; pending = account }
+                    } label: {
                         VStack(alignment: .leading, spacing: 5) {
                             HStack {
                                 Text(account.entity).font(.headline).foregroundStyle(.primary)
@@ -69,6 +76,6 @@ struct TransferAccountLinkPicker: View {
         } message: { Text(entity.payrollRecipient == nil ? tr("سيبحث التطبيق مجدداً عن حساب مطابق لاسم جهة الاستقطاع.", "The app will again look for an account matching the deduction entity name.") : tr("سيحتاج بند الرواتب إلى اختيار حساب من جديد.", "The payroll item will need an account selected again.")) }
         .alert(tr("تعذّر حفظ الربط", "Could not save link"), isPresented: $error) {
             Button(tr("حسناً", "OK"), role: .cancel) { }
-        } message: { Text(tr("تحقق من انتهاء الاستيراد أو النسخ، ثم أعد فتح «تحويلات مالية» وحاول مجدداً.", "Wait for any import or backup to finish, reopen Financial transfers, and try again.")) }
+        } message: { Text(accountError ?? tr("تحقق من انتهاء الاستيراد أو النسخ، ثم أعد فتح «تحويلات مالية» وحاول مجدداً.", "Wait for any import or backup to finish, reopen Financial transfers, and try again.")) }
     }
 }

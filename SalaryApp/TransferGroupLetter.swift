@@ -50,10 +50,7 @@ nonisolated enum TransferGroupLetter {
                      payer: String, payerIBAN: String, references: Data, customization: TransferLetterCustomization = .init()) async throws -> Result {
         let style = try layout(category)
         let period = try TransferLetterPeriod(month)
-        guard !allEntities.isEmpty, Set(allEntities.map(\.id)).count == allEntities.count,
-              allEntities.allSatisfy({ $0.group.month == month && $0.category != .unresolved }) else { throw Failure.unresolved }
-        let entries = allEntities.filter { $0.category == category }
-        guard !entries.isEmpty, entries.allSatisfy({ TransferRules.issues($0).isEmpty }) else { throw Failure.incomplete }
+        guard let entries = TransferRules.exportGroup(allEntities, category: category, month: month) else { throw Failure.incomplete }
         let sum = entries.reduce(0.0) { $0 + $1.group.total }
         guard sum.isFinite, sum > 0, sum.rounded() == sum, sum <= 9_007_199_254_740_991 else { throw Failure.incomplete }
         let csvData = try TransferRules.csv(entries, category: category, month: month, payer: payer, payerIBAN: payerIBAN)

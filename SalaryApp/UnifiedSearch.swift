@@ -925,7 +925,7 @@ struct PersonFile: View {
             if hasTrust && !identity.duplicates.isEmpty {
                 Section(tr("أمانات بالاسم فقط، دون جمع", "Trust entries by name only, without totals")) {
                     if let ledger = try? SalaryTrust.decode(trustData) {
-                        ForEach(ledger.entries.filter { ArabicText.matchKey($0.name) == key }) { entry in
+                        ForEach(ledger.entries.filter { $0.cashDetached != true && ArabicText.matchKey($0.name) == key }) { entry in
                             LabeledContent(SalaryTrust.monthLabel(entry.year * 100 + entry.month),
                                            value: SalaryTrust.paymentStatus(entry) + " · " + Money.format(Double(entry.amount)))
                         }

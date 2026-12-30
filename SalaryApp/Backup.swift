@@ -126,7 +126,7 @@ nonisolated enum BackupFormat {
     struct AccountRecord: Codable { var entity: String; var iban: String; var branch: String; var swift: String; var localAccount: String? = nil }
 
     /// مفاتيح البيانات المحاسبية ومحتوى المستندات المشتركة بين الجهازين.
-    static let settingsKeys = [approvalKey, AccountZeroForm.key, "foodContractNotesV1", "contractGuaranteeSettlementsV1", ContractArchive.key, BankCSVLibrary.key, LeaveRegister.key, ContractTransferArchive.key,
+    static let settingsKeys = [approvalKey, "deductionNameReviewsV1", AccountZeroForm.key, "foodContractNotesV1", "contractGuaranteeSettlementsV1", ContractArchive.key, BankCSVLibrary.key, LeaveRegister.key, ContractTransferArchive.key,
                                "staffCount", "staffImportedAt", "staffFileName", "staffStatuses", StaffInfo.sourceSizeKey,
                                SalaryTrust.settingsKey, FundingApproval.settingsKey, CustomTransferTemplate.settingsKey,
                                "bankStatementAccountName", "bankStatementIBAN", "bankStatementBranch", "bankStatementLocalAccount", "bankStatementManualAmounts",
@@ -166,6 +166,32 @@ enum BackupError: LocalizedError {
 /// القراءة والكتابة في الخلفية.
 @ModelActor
 actor BackupActor {
+    func restoreInventory(settings: [String: Data], accounts: Data, books: URL) throws -> RestoreInventory {
+        var result = RestoreInventory()
+        try result.settings(settings)
+        for row in try ExecutionAccountStore.decode(accounts) {
+            try result.account(["entity":row.entity,"iban":row.iban,"localAccount":row.localAccount ?? "",
+                                "branch":row.branch,"swift":row.swift])
+        }
+        let index = OfficialBookFiles.index(in: books)
+        if FileManager.default.fileExists(atPath: index.path) {
+            try result.books(Data(contentsOf: index)) { id in
+                try RestoreInventory.hashFile(OfficialBookFiles.file(id, in: books))
+            }
+        }
+        try modelContext.enumerate(FetchDescriptor<Employee>(), batchSize: 512) { row in
+            try Task.checkCancellation()
+            result.payroll(row.month, deduction: false, name: row.name, rank: row.rank, place: row.workplace,
+                           note: "", amount: row.netSalary)
+        }
+        try modelContext.enumerate(FetchDescriptor<Deduction>(), batchSize: 512) { row in
+            try Task.checkCancellation()
+            result.payroll(row.month, deduction: true, name: row.employeeName, rank: row.rank, place: row.title,
+                           note: row.note, amount: row.amount)
+        }
+        return result
+    }
+
     /// فهرس صغير يُقرأ من قاعدة البيانات دون نسخ السجلات أو الملفات.
     func safetyManifest() throws -> BackupFormat.Manifest {
         let months = try modelContext.fetch(FetchDescriptor<PayrollMonth>()).map(\.name)
@@ -523,7 +549,7 @@ actor BackupActor {
         }
         if settings[SalaryTrust.settingsKey] == nil,
            let saved = UserDefaults.standard.data(forKey: SalaryTrust.settingsKey),
-           !(try SalaryTrust.decode(saved)).entries.isEmpty {
+           try SalaryTrust.decode(saved).hasTrustHistory {
             throw SalaryTrust.invalid(tr("النسخة المختارة لا تحتوي دفتر الأمانات الموجود على الجهاز. لم تُستبدل البيانات؛ احفظ نسخة شاملة أولاً واسترجع نسخة تحتوي الدفتر.", "The selected backup does not contain this device’s trust ledger. Data was not replaced; save a full backup and restore one containing the ledger."))
         }
         let restoredTrust: SalaryTrust.Ledger?
@@ -1441,6 +1467,48 @@ final class BackupManager {
         }
     }
 
+    private func restorePresenter() async throws -> UIViewController {
+        await FilePicker.waitUntilSettled()
+        guard !AppLock.shared.isLocked, !AppLock.shared.pendingForegroundCheck,
+              let presenter = FilePicker.topController(), presenter.viewIfLoaded?.window != nil,
+              presenter.presentedViewController == nil, !presenter.isBeingDismissed,
+              !presenter.isBeingPresented, !(presenter is UIAlertController) else {
+            throw BackupError.sourceChanged
+        }
+        return presenter
+    }
+
+    private func approveRestoreLoss(_ review: TrustRestoreReview) async throws {
+        guard review.needsDecision else { return }
+        let presenter = try await restorePresenter()
+        let choice: RestoreComparisonSheet.Decision = await withCheckedContinuation { answer in
+            let view = RestoreComparisonSheet(review: review) { [weak presenter] decision in
+                guard let presenter else { answer.resume(returning: .cancel); return }
+                presenter.dismiss(animated: true) { answer.resume(returning: decision) }
+            }
+            let controller = UIHostingController(rootView: view.environment(\.layoutDirection, .rightToLeft))
+            controller.isModalInPresentation = true
+            presenter.present(controller, animated: true)
+        }
+        guard choice != .cancel, !AppLock.shared.isLocked, !AppLock.shared.pendingForegroundCheck else { throw CancellationError() }
+        guard choice == .save else { return }
+        guard restoreSourceStamp == workSyncStamp else { throw BackupError.sourceChanged }
+        let (file, _) = try await makeBackup(title: "حفظ نسخة قبل الاسترجاع", forCloudTransfer: true, validateForTransfer: true)
+        defer { BackupFormat.removeExport(file) }
+        let saved = try await Task.detached(priority: .userInitiated) {
+            try RestoreInventory.keepExport(file, in: URL.documentsDirectory.appendingPathComponent("نسخ قبل الاسترجاع", isDirectory: true))
+        }.value
+        let parent = try await restorePresenter()
+        let accepted: Bool = await withCheckedContinuation { answer in
+            let alert = UIAlertController(title: "حُفظت النسخة الحالية وتحقّقنا منها",
+                message: "الملفات ← على جهازي ← محاسبي ← نسخ قبل الاسترجاع\n\(saved.lastPathComponent)\nهل تريد الآن استرجاع النسخة المختارة؟", preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "إلغاء الاسترجاع", style: .cancel) { _ in answer.resume(returning: false) })
+            alert.addAction(UIAlertAction(title: "متابعة الاسترجاع", style: .destructive) { _ in answer.resume(returning: true) })
+            parent.present(alert, animated: true)
+        }
+        guard accepted, !AppLock.shared.isLocked, !AppLock.shared.pendingForegroundCheck else { throw CancellationError() }
+    }
+
     func confirmRestore() {
         guard let pending = pendingRestore else { return }
         guard !isWorking, !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting else {
@@ -1507,6 +1575,26 @@ final class BackupManager {
                     candidate = result.0
                     settings = result.1
                     normalizedSettings = result.2
+                    let localTrust = UserDefaults.standard.data(forKey: SalaryTrust.settingsKey)
+                    let review = try await Task.detached(priority: .userInitiated) {
+                        let active = try BackupFormat.captureSettings()
+                        var replacing = settings
+                        // Local backups leave omitted optional preferences untouched.
+                        if local {
+                            for key in RestoreInventory.keys.subtracting([SalaryTrust.settingsKey, BackupFormat.approvalKey, ApprovalChecks.reviewKey, ContractTransferArchive.key])
+                            where replacing[key] == nil { replacing[key] = active[key] }
+                        }
+                        let current = try await BackupActor(modelContainer: container).restoreInventory(settings: active,
+                            accounts: UserDefaults.standard.data(forKey: ExecutionAccountStore.storageKey) ?? Data(),
+                            books: OfficialBookFiles.root)
+                        let next = try await BackupActor(modelContainer: candidate).restoreInventory(settings: replacing,
+                            accounts: Data(contentsOf: staging.appendingPathComponent("accounts")), books: staging.appendingPathComponent("books"))
+                        return try TrustRestoreReview(local: current, replacement: next)
+                    }.value
+                    try await approveRestoreLoss(review)
+                    try Task.checkCancellation()
+                    if local { try work.check() }
+                    guard localTrust == UserDefaults.standard.data(forKey: SalaryTrust.settingsKey) else { throw BackupError.sourceChanged }
                     guard restoreSourceStamp == workSyncStamp, !container.mainContext.hasChanges,
                           !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting,
                           (local || (wifiInstallSession.map { $0 == wifiSession } ?? (!AppLock.shared.isLocked && !AppLock.shared.pendingForegroundCheck))) else { throw BackupError.sourceChanged }
@@ -1529,7 +1617,7 @@ final class BackupManager {
                 if syncCompletion != nil {
                     for key in BackupFormat.settingsKeys where settings[key] == nil { UserDefaults.standard.removeObject(forKey: key) }
                 }
-                for key in [BackupFormat.approvalKey, AccountZeroForm.key, "foodContractNotesV1", "contractGuaranteeSettlementsV1", ContractArchive.key, BankCSVLibrary.key, LeaveRegister.key, SalaryTrust.settingsKey, "pendingTrustPayrollMonths", "pendingTrustPayrollStarted", ContractTransferArchive.key] where settings[key] == nil {
+                for key in [BackupFormat.approvalKey, "deductionNameReviewsV1", AccountZeroForm.key, "foodContractNotesV1", "contractGuaranteeSettlementsV1", ContractArchive.key, BankCSVLibrary.key, LeaveRegister.key, SalaryTrust.settingsKey, "pendingTrustPayrollMonths", "pendingTrustPayrollStarted", ContractTransferArchive.key] where settings[key] == nil {
                     UserDefaults.standard.removeObject(forKey: key)
                 }
                 try BackupFormat.installSettings(settings)
@@ -1583,6 +1671,7 @@ final class BackupManager {
                     continuation.resume(throwing: error)
                     return
                 }
+                if error is CancellationError { message = "أُلغي الاسترجاع. بقيت بيانات الجهاز كما هي."; return }
                 message = tr("تعذّر الاسترجاع: \(error.localizedDescription)", "Restore failed: \(error.localizedDescription)")
             }
         }
@@ -1878,5 +1967,56 @@ struct BackupView: View {
             }
         }
         .navigationDestination(item: $wifi) { operation in WiFiBackupView(operation: operation) }
+    }
+}
+
+
+private struct RestoreComparisonSheet: View {
+    enum Decision { case cancel, save, replace }
+    let review: TrustRestoreReview
+    let finish: (Decision) -> Void
+    @State private var details = false
+    @State private var decided = false
+    @State private var confirm = false
+    private func choose(_ decision: Decision) {
+        guard !decided else { return }
+        decided = true
+        finish(decision)
+    }
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text("الاسترجاع يستبدل البيانات المحلية. هذه السجلات ستُفقد أو تتغيّر، حتى لو كان تاريخ النسخة أحدث.")
+                    if !review.cancellations.isEmpty {
+                        Label("قد يعود صرف أُلغي سابقاً.", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                    }
+                    Toggle("عرض التفاصيل", isOn: $details)
+                }
+                ForEach(review.sections, id: \.title) { group in
+                    Section {
+                        LabeledContent(group.title, value: "\(group.lines.count)").bold()
+                        if details {
+                            ForEach(group.lines.indices, id: \.self) { i in
+                                Text(group.lines[i]).font(.callout).privacySensitive()
+                            }
+                        }
+                    }
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                VStack {
+                    Button("حفظ نسخة حالية أولاً", systemImage: "square.and.arrow.down") { choose(.save) }
+                        .buttonStyle(.borderedProminent)
+                    Button("استرجاع رغم الفروقات", role: .destructive) { confirm = true }
+                }.padding().frame(maxWidth: .infinity).background(.regularMaterial)
+            }
+            .navigationTitle(review.title).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("إلغاء") { choose(.cancel) } } }
+            .alert("متابعة الاسترجاع بدون حفظ نسخة حالية؟", isPresented: $confirm) {
+                Button("رجوع", role: .cancel) {}
+                Button("استرجاع", role: .destructive) { choose(.replace) }
+            }
+        }
     }
 }

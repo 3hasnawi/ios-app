@@ -45,6 +45,22 @@ public sealed partial class Store
         if(result.Select(t=>t.Id).Distinct().Count()!=result.Count)throw new InvalidDataException("معرّف قالب مكرر.");
         return result.ConvertAll(t=>CustomLetterHeading(s,t));
     }
+    public static A.LetterTemplate BeneficiaryTemplate(A.BackupSnapshot source,A.TransferEntry entry){
+        if(entry.Group!=A.TransferGroup.Anbar || entry.Account is not {} account || A.TransferPreparation.Issues(entry).Count!=0)
+            throw new InvalidDataException("اربط حساب فرع الأنبار وأكمل بيانات الجهة أولاً.");
+        var number=string.IsNullOrWhiteSpace(account.Iban)?account.LocalAccount??"":account.Iban;
+        var defaults=LetterDefaults(source,account.Entity,number);
+        var style=A.LetterTemplate.From(A.GroupLetterSettingsReader.Read(source,"rafidain_group"),entry.Title,A.LetterTemplate.LinkedBody);
+        var template=new A.LetterTemplate{
+            Header=style.Header, Number=style.Number, Title=entry.Title, Recipient=account.Branch,
+            TransferLink=new(account.Entity,account.Branch,entry.Id), Account=number, Body=A.LetterTemplate.LinkedBody,
+            FirstSigner=style.FirstSigner,SecondSigner=style.SecondSigner,ThirdSigner=style.ThirdSigner,
+            Footer=defaults?.Copies??style.Footer, Attachments=defaults?.Attachments,FontSizes=style.FontSizes
+        };
+        template.Validate(false);
+        return template;
+    }
+
     public A.BackupSnapshot SaveLetterTemplate(A.BackupSnapshot s,string? book,A.LetterTemplate t,bool remove=false, A.IndividualAccountOverride? account=null){
         var key=book==null?LibraryKey:BuiltinKey;
         var root=LetterData(s,key);

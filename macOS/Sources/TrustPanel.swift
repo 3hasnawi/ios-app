@@ -92,6 +92,7 @@ struct TrustPanel:View {
                             }
                         }
                         Button("دفتر الأمانات والصرف · Excel"){run(action,"")}
+                    case "trustMovements": Button(action.title){run(action,"")}
                     case "trustMonthly": Button("قائمة تحويل الشهر"){run(action,"")}.disabled(filters["period"]=="كل الأشهر")
                     default: EmptyView()
                     }
@@ -118,7 +119,7 @@ struct TrustPanel:View {
         ForEach(item.row.commands.indices,id:\.self){index in
             let cmd=item.row.commands[index]
             Button(cmd.title,role:cmd.mode=="delete" ? .destructive:nil){
-                run(cmd,cmd.mode=="delete" ? "الاستحقاق "+money(item.balance.amount+item.balance.reviewAmount)+" د.ع · "+item.row.title+"\nسيُحذف القيد ودفعاته وتبقى الكتب في الأرشيف.":"")
+                run(cmd,cmd.mode=="delete" ? "الاستحقاق "+money(item.balance.amount+item.balance.reviewAmount)+" د.ع · "+item.row.title+"\nسيُحذف القيد غير المصروف فقط ويبقى سجل الإلغاء.":"")
             }
         }
     }
@@ -187,6 +188,11 @@ struct TrustPanel:View {
             let compact=bounds.size.width < 715
             VStack(spacing:10){
                 if person==nil{tools}
+                if let pending=page.actions.first(where:{$0.op=="trustNames"}){
+                    Button { run(pending,"") } label: {
+                        Label(pending.title,systemImage:"person.crop.circle.badge.exclamationmark")
+                    }.foregroundStyle(Color.reviewWarning)
+                }
                 if !page.warnings.isEmpty {
                     DisclosureGroup("مراجعة مطابقة الكاش (\(page.warnings.count))") {
                         ScrollView {

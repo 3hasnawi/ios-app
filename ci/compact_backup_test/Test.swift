@@ -63,11 +63,109 @@ import CoreGraphics
     }
 
     @MainActor static func main() async throws {
+        try await ImportFixture.check()
+        do {
+            func record(_ period: Int) -> MonthlyTransferApproval {
+                .init(id: UUID(), period: period, month: String(period), approvedAt: 10, required: 600, rows: [], warnings: [], payer: "", payerAccount: "", entries: [], tax: nil, files: [.init(title: "test", ext: "pdf", data: Data([1]))])
+            }
+            var history = [record(202611),record(202612)]
+            precondition(MonthlyTransferApproval.cancelForImport(&history, period: 202612) == "202612")
+            let saved = try MonthlyTransferApproval.read(JSONEncoder().encode(history))
+            precondition(saved[0].cancelledAt == nil && saved[0].files.count == 1 && saved[1].cancelledAt != nil && saved[1].files.isEmpty)
+            let a = SavedExecutionAccount(entity: "صندوق شهداء الشرطة", iban: "IQ06TEST123000000000001", branch: "مصرف الرشيد فرع تجريبي", swift: "TESTIQBAAAA")
+            do {
+                let old = SavedExecutionAccount(entity: a.entity, iban: "IQ76TEST123000000000002", branch:"مصرف الرافدين فرع الأنبار",swift:a.swift)
+                let links = ["fundFood","fundDonations","deduction|تسليف"]
+                let templates: [[String:Any]] = links.map { ["title":$0,"transferLink":["entity":old.entity,"branch":old.branch,"entryId":$0],"recipient":old.branch,"account":old.iban] }
+                let source: [String:Data] = [
+                    "customTransferTemplatesV1":try JSONSerialization.data(withJSONObject:["version":1,"templates":templates]),
+                    "transferLetterEntityLinks":try JSONSerialization.data(withJSONObject:["water":["title":"جهة","iban":old.iban,"accountKey":old.key]]),
+                    MonthlyTransferApproval.key:try JSONEncoder().encode(history)
+                ]
+                let migration = try DirectoryMigration(before:[old],after:[a]) { source[$0] ?? Data() }
+                let result = try JSONSerialization.jsonObject(with:migration.changes["customTransferTemplatesV1"]!) as! [String:Any]
+                let updated = result["templates"] as! [[String:Any]]
+                precondition(updated.count == 3 && migration.changes[MonthlyTransferApproval.key] == nil)
+                for (i,t) in updated.enumerated() {
+                    let link = t["transferLink"] as! [String:Any]
+                    precondition(link["entryId"] as? String == links[i] && link["individualOnly"] as? Bool == true)
+                    precondition(t["account"] as? String == a.iban && t["recipient"] as? String == a.branch)
+                }
+                let built = try JSONSerialization.jsonObject(with:migration.changes["transferLetterEntityLinks"]!) as! [String:[String:String]]
+                precondition(built["water"]?["iban"] == a.iban)
+                print("PASS IBAN migration, three distinct sources, individual links and unchanged approvals")
+            }
+            let month = "كانون الأول 2026"
+            func item(_ title: String, _ value: Double, _ key: String?) -> TransferEntity {
+                .init(group: ReportGroup(kind: .deductions, month: month, title: title, count: 1, total: value, byEntity: false), account: a, category: .otherBanks, missingAmounts: 0, beneficiaryName: a.entity, payrollRecipient: key)
+            }
+            let rows = [item("صندوق شهداء الشرطة (عقد إطعام)",300,"fundFood"),item("صندوق شهداء الشرطة (تبرعات)",200,"fundDonations"),item("صندوق شهداء الشرطة تسليف",100,nil)]
+            do {
+                typealias Links = TransferLetterEntityLinks
+                let entry = TransferEntity(group: rows[2].group, account: a, category: .anbar, missingAmounts: 0)
+                let x = UUID().uuidString.lowercased(), y = UUID().uuidString.lowercased()
+                let options = [Links.Choice(id: x, title: "قالب"), .init(id: y, title: "قالب"), .init(id: "water", title: "موارد")]
+                let templates: [[String:Any]] = [x,y].map { ["id": $0, "title":"قالب", "transferLink":["entity":a.entity]] }
+                let original = try JSONSerialization.data(withJSONObject:["version":1, "templates":templates, "beneficiaryDefaults":["keep":1]])
+                let saved = try JSONEncoder().encode(["housing":Links.Link(rows[0])])
+                for id in [x,y,"water"] {
+                    let output = try Links.selecting(id, for:entry, options: options, saved:saved, library:original)
+                    let result = try Links.decode(output.links)
+                    precondition(result["housing"] == Links.Link(rows[0]) && (result["water"]?.inactive == true) == (id != "water"))
+                    let json = try JSONSerialization.jsonObject(with:output.library) as! [String:Any]
+                    precondition((json["beneficiaryDefaults"] as! [String:Int])["keep"] == 1)
+                    let kept = json["templates"] as! [[String:Any]]
+                    precondition(kept.count == 2)
+                    for t in kept {
+                        let binding = t["transferLink"] as! [String:Any]
+                        precondition((binding["inactive"] as? Bool == true) == ((t["id"] as! String) != id))
+                        precondition(binding["entryId"] as? String == "deduction|" + entry.group.title)
+                    }
+                }
+                let grouped = [Links.Choice(id: "otherBanks", title: "مجموعة")] + Array(options.prefix(2))
+                let group = try Links.selecting("otherBanks", for:rows[2], options:grouped, saved:saved, library:original)
+                let groupLinks = try Links.decode(group.links)
+                precondition(groupLinks.count == 1)
+                let bad = try? Links.selecting(x, for:rows[2], options:grouped, saved:saved, library:original)
+                precondition(bad == nil)
+                print("PASS exclusive source selection, same-title UUIDs, retained templates, group ownership")
+            }
+            precondition(rows.map(\.letterTitle) == ["صندوق شهداء الشرطة ( عقد الاطعام )","صندوق شهداء الشرطة ( تبرعات )","صندوق شهداء الشرطة ( تسليف )"])
+            let csv = try TransferRules.csv(rows, category: .otherBanks, month: month, payer: "تجريبي", payerIBAN: "IQ76TEST123000000000002")
+            precondition(!csv.isEmpty)
+            do {
+                try TransferRules.validateAccounts(rows + [item("جهة مختلفة",1,nil)])
+                fatalError("accepted two beneficiaries")
+            } catch { precondition(error.localizedDescription.contains("جهة مختلفة")) }
+            let pending = TransferEntity(group: .init(kind: .deductions, month: month, title: "معلقة", count: 1, total: 50, byEntity: false), account: nil, category: .unresolved, missingAmounts: 0)
+            precondition(!TransferRules.payerReady("  ", "IQ76TEST123000000000002"))
+            precondition(!TransferRules.payerReady("دافع", ""))
+            precondition(TransferRules.payerReady("دافع", "IQ76TEST123000000000002"))
+            let ready = TransferRules.exportGroup(rows + [pending], category: .otherBanks, month: month)!
+            let partial = try TransferRules.csv(ready, category: .otherBanks, month: month, payer: "تجريبي", payerIBAN: "IQ76TEST123000000000002")
+            try TransferGroupCSVCheck.validate(partial, entities: rows, category: .otherBanks, month: month, payer: "تجريبي", payerIBAN: "IQ76TEST123000000000002")
+            precondition(ready.count == 3 && !String(decoding: partial, as: UTF8.self).contains("معلقة"))
+            let invalid = TransferEntity(group: pending.group, account: nil, category: .otherBanks, missingAmounts: 0)
+            precondition(TransferRules.exportGroup(rows + [invalid], category: .otherBanks, month: month) == nil)
+            let conflicting = TransferEntity(group: pending.group, account: a, category: .unresolved, missingAmounts: 0)
+            precondition(TransferRules.exportGroup(rows + [conflicting], category: .otherBanks, month: month) == nil)
+            let lines: [TransferBookCoverage.Line] = [
+                .init(id:"a",title:"١",expected:50,current:50,books:["أ"],category:"rafidain"),
+                .init(id:"b",title:"٢",expected:30,current:30,books:["ب"],category:"otherBanks"),
+                .init(id:"c",title:"٣",expected:15,current:15,books:["ج"]),
+                .init(id:"d",title:"٤",expected:5,notes:["حساب غير مربوط"])]
+            let check = TransferBookCoverage(required: 100, rows: lines, warnings: [])
+            let totals = TransferBookCoverage.distribution(lines)
+            precondition(!check.complete && check.covered == 95 && totals[.unresolved] == 5 && totals[.anbar] == 15 && totals[.otherBanks] == 30 && totals[.rafidain] == 50)
+            print("PASS distribution, unresolved outside export, selected errors and account conflicts, incomplete approval")
+            print("PASS monthly cancellation, fund items, CSV and conflicting account")
+        }
         let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
         let schema = Schema([PayrollMonth.self, Employee.self, Deduction.self, StaffMember.self])
         func database() throws -> ModelContainer {
             try ModelContainer(for: schema, configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
         }
+        try await restoreComparison(root, current: database(), incoming: database())
         do {
             let isolated = BackupActor(modelContainer: try database())
             let day = Date(timeIntervalSinceReferenceDate: 815000000)
@@ -89,7 +187,138 @@ import CoreGraphics
             }
             try Data("{}".utf8).write(to: folder.appendingPathComponent("settings.json"))
             do { try info.requireContents(in: folder); fatalError("accepted empty ledger") } catch BackupError.emptyRestore {}
+            let storage = root.appendingPathComponent("نسخ قبل الاسترجاع")
+            let tmp = root.appendingPathComponent("copy.zip")
+            try FileManager.default.copyItem(at:bankOnly,to:tmp)
+            do { _ = try RestoreInventory.keepExport(tmp,in:bankOnly); fatalError("file used as destination folder") } catch {}
+            let kept = try RestoreInventory.keepExport(tmp,in:storage)
+            let verified = try RestoreInventory.hashFile(kept) == RestoreInventory.hashFile(bankOnly)
+            precondition(verified)
+            let reopened = try await Restore.extractForRestore(kept)
+            defer { try? FileManager.default.removeItem(at:reopened) }
+            try await BackupActor.rehearseUpload(from:reopened)
+            print("PASS verified safety copy, failed destination leaves input, successful reopen")
             print("PASS bank-only credit, rehearsal and rejection of empty settings")
+        }
+        do {
+            let p = SalaryTrust.Payment(id: UUID().uuidString, amount: 250, bookNumber: "123", bookDate: "2026-12-15", note: "")
+            var q = p
+            q.id = UUID().uuidString
+            let row = SalaryTrust.Entry(id: UUID().uuidString, name: "منتسب تجريبي", rank: "", workplace: "", year: 2026, month: 11, amount: 500, caseStatus: "", note: "", importedStatus: "", legacyPaid: false, reviewPending: false, payments: [p])
+            var original = SalaryTrust.Ledger(entries: [row])
+            let before = try SalaryTrust.encode(original)
+            do {
+                let report = TransferBookCoverage(required: 100, rows: [.init(id: "a", title: "أ", expected: 100, current: 60, deferred: 40)], warnings: [])
+                var audit = ApprovalChecks()
+                audit.salary(row.name, 20)
+                audit.deduction(row.name, 20)
+                audit.cash(row.name, 500)
+                audit.finish(period: 202611, ledger: before)
+                precondition(audit.notices.isEmpty && audit.blockers(report).isEmpty)
+                precondition(!audit.blockers(report, failures: ["CSV"]).isEmpty)
+                var warning = ApprovalChecks()
+                warning.cash(row.name, 400)
+                warning.finish(period: 202611, ledger: before)
+                precondition(warning.notices.count == 1 && warning.blockers(report).isEmpty)
+                var old = ApprovalChecks()
+                old.cash(row.name, 10)
+                old.finish(period: 202610, ledger: Data())
+                precondition(old.notices.isEmpty)
+                var offset = ApprovalChecks()
+                offset.salary("أول", 50)
+                offset.salary("ثاني", 60)
+                offset.deduction("أول", 60)
+                offset.deduction("ثاني", 50)
+                offset.finish(period: 202611, ledger: Data())
+                precondition(offset.blockers(report).count == 3)
+                var duplicate = ApprovalChecks()
+                duplicate.salary(row.name, 20)
+                duplicate.salary(row.name, 20)
+                duplicate.deduction(row.name, 40)
+                duplicate.deduction("غائب", 5)
+                duplicate.finish(period: 202611, ledger: Data())
+                precondition(duplicate.errors.count == 4)
+                func names(_ second: String = "٥٦٧٨", _ total: Double = 250000, _ decisions: Data? = nil,
+                           period: Int = 202612, swapped: Bool = false) -> ApprovalChecks {
+                    var a = ApprovalChecks()
+                    a.salary("منتسب تجريبي", swapped ? 150000 : 100000, unified: "1234", rank: "رتبة", workplace: "قسم")
+                    a.salary("منتسب تجريبي", swapped ? 100000 : 150000, unified: second, rank: "رتبة", workplace: "قسم")
+                    a.deduction("منتسب تجريبي", total, title: "جهة")
+                    a.finish(period: period, ledger: Data(), decisions: decisions)
+                    return a
+                }
+                func checkExact(_ second: String, separate: Bool) -> ApprovalChecks {
+                    var a = ApprovalChecks()
+                    a.salary("أحمد محمد علي حسن", 100000, unified: "1001")
+                    a.salary(second, 150000, unified: "1002")
+                    a.deduction("احمد محمد علي حسن", separate ? 100000 : 250000, title: "جهة")
+                    if separate { a.deduction(second, 150000, title: "جهة") }
+                    a.finish(period: 202612, ledger: Data())
+                    return a
+                }
+                let close = checkExact("أحمد محمد علي حسين", separate: true)
+                precondition(close.reviews.isEmpty && close.errors.isEmpty)
+                let exact = checkExact("احمد  محمد علي حسن", separate: false)
+                precondition(exact.reviews.count == 1 && exact.errors.count == 1)
+                print("PASS full normalized name only, one-letter difference stays separate")
+                let group = names()
+                precondition(group.reviews.count == 1 && group.errors.count == 1 && !group.reviews[0].confirmed)
+                let token = group.reviews[0].id
+                let accepted = try JSONEncoder().encode(["202612":[token]])
+                let cleared = names("5678", 250000, accepted)
+                precondition(cleared.blockers(report).isEmpty && cleared.reviews[0].confirmed)
+                for invalid in ["", "٠", "1234", "٠١٢٣٤", "ABC"] {
+                    let failure = names(invalid, 250000, accepted)
+                    precondition(!failure.errors.isEmpty && failure.reviews.isEmpty)
+                }
+                precondition(names("5678", 249999, accepted).reviews.isEmpty)
+                precondition(!names("5678", 250000, accepted, period: 202611).errors.isEmpty)
+                precondition(!names("5678", 250000, accepted, swapped: true).errors.isEmpty)
+                print("PASS repeated names, group-only confirmation, number validation, amount and month binding", token)
+                var bad = report
+                bad.rows[0].current -= 10
+                bad.rows.append(.init(id: "b", title: "ب", current: 10))
+                precondition(bad.covered == bad.required && !warning.blockers(bad).isEmpty)
+                print("PASS approval checks including offsets, payment, warning, split, missing file and history")
+            }
+            original.entries[0].payments.append(q)
+            let recent = try SalaryTrust.cancelling(original, entryID: row.id, paymentID: p.id, reason: "تصحيح تجريبي")
+            let now = try SalaryTrust.encode(recent)
+            let older = try PropertyListSerialization.data(fromPropertyList: before, format: .binary, options: 0)
+            let isolated = BackupActor(modelContainer: try database())
+            let (archive, _) = try await isolated.export(settings: [SalaryTrust.settingsKey: older], progress: nil)
+            defer { BackupFormat.removeExport(archive) }
+            let folder = try await Restore.extractForRestore(archive)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let proposed = try await isolated.restore(from: folder, progress: nil, validateOnly: true)
+            let ios = try TrustRestoreReview.unpack(proposed[SalaryTrust.settingsKey])
+            let mac = try TrustRestoreReview.ledger(at: archive)
+            precondition(mac == before && ios == before)
+            for incoming in [ios, mac] {
+                let report = try TrustRestoreReview(current: now, incoming: incoming)
+                precondition(report.payments.count == 1 && report.cancellations.count == 1)
+                precondition(report.details.contains(row.name) && report.details.contains("تصحيح تجريبي") && report.details.contains("2026-12-15"))
+                let unchanged = try TrustRestoreReview(current: now, incoming: now)
+                precondition(!unchanged.needsDecision)
+                let accepted = try await isolated.restore(from: folder, progress: nil)
+                let selected = try TrustRestoreReview.unpack(accepted[SalaryTrust.settingsKey])
+                precondition(selected == before)
+            }
+            var changed = recent
+            changed.entries[0].payments[0].amount = 150
+            let delta = try TrustRestoreReview(current: now, incoming: SalaryTrust.encode(changed))
+            precondition(delta.payments.count == 1 && delta.cancellations.isEmpty)
+            var legacy = row
+            legacy.legacyPaid = true
+            legacy.payments = []
+            legacy.importedPaymentDate = "2026-12-01"
+            let lost = try TrustRestoreReview(current: SalaryTrust.encode(.init(entries: [legacy])), incoming: nil)
+            precondition(lost.payments.count == 1 && lost.details.contains("2026-12-01"))
+            do {
+                _ = try TrustRestoreReview(current: now, incoming: Data([0]))
+                fatalError("invalid ledger treated as empty")
+            } catch {}
+            print("PASS trust restore, equal totals with different payments, cancellation reversal, changed and legacy payments, invalid and identical ledgers")
         }
         try verifyGrowingRefundHistory(at: root)
         if let input = ProcessInfo.processInfo.environment["TRUST_STATUS_INPUT"],
@@ -688,4 +917,63 @@ import CoreGraphics
         precondition(actual == expectedUnits.mapValues { Double($0) / 8 })
         print("Stress: 52,084 salary records across two months verified against independently summed eighth-dinar units.")
     }
+}
+
+
+@MainActor private func restoreComparison(_ root: URL, current: ModelContainer, incoming: ModelContainer) async throws {
+    func settings(_ json: Any) throws -> Data {
+        try PropertyListSerialization.data(fromPropertyList: JSONSerialization.data(withJSONObject: json), format: .binary, options: 0)
+    }
+    let month = "كانون الأول 2026"
+    let person = "اسم تجريبي"
+    var first = RestoreInventory(), extended = RestoreInventory()
+    let cash = [["id":"a","name":"تجربة"]]
+    let more = cash + [["id":"b","name":"إضافة"]]
+    func ledger(_ rows: [[String:String]]) throws -> Data {
+        try settings(["entries":[],"cashMonths":[["period":202612,"rows":rows] as [String:Any]]])
+    }
+    try first.settings([RestoreInventory.trustKey:ledger(cash)])
+    try extended.settings([RestoreInventory.trustKey:ledger(more)])
+    precondition(first.losses(to:extended).isEmpty && extended.losses(to:first).count == 1)
+    let index = try JSONSerialization.data(withJSONObject:[["id":UUID().uuidString,"title":"كتاب","month":month]])
+    try first.books(index) { _ in Data([1]) }
+    try extended.books(index) { _ in Data([2]) }
+    precondition(first.losses(to:extended).map(\.title) == ["الكتب المؤرشفة"])
+    print("PASS additional trust entry without false loss, missing cash row and replaced book contents")
+    let approvals = try settings([["id":"one","month":month,"period":202612,"required":250000] as [String:Any]])
+    let changed = try settings([["id":"two","month":month,"period":202612,"required":250000] as [String:Any]])
+    let old = try settings(["templates":[["id":"test","title":"نموذج","body":"أ"]]])
+    let next = try settings(["templates":[["id":"test","title":"نموذج","body":"ب"]]])
+    let bank = try settings(["periods":[["id":"p","month":month,"confirmedAt":100,"movements":[["id":"payment","amount":300,"description":"سند"]] ] as [String:Any]]])
+    let settings1 = ["monthlyTransferApprovalsV1":approvals,"bankReconciliations":bank,"customTransferTemplatesV1":old]
+    let settings2 = ["monthlyTransferApprovalsV1":changed,"customTransferTemplatesV1":next]
+    let ac = SavedExecutionAccount(entity: "جهة تجريبية", iban:"IQ06TEST123000000000001", branch:"فرع", swift:"")
+    let ac2 = SavedExecutionAccount(entity: ac.entity, iban:"IQ76TEST123000000000002", branch:"فرع", swift:"")
+    let folder = root.appendingPathComponent("review-fixture")
+    let original = BackupActor(modelContainer: current)
+    let other = BackupActor(modelContainer: incoming)
+    func insert(_ db: ModelContainer, name: String, amount: Double) throws {
+        db.mainContext.insert(Employee(month:month,name:name,rank:"رتبة",workplace:"قسم",netSalary:amount))
+        db.mainContext.insert(Deduction(month:month,employeeName:name,title:"جهة",amount:amount,note:""))
+        try db.mainContext.save()
+    }
+    try insert(current,name:person,amount:100)
+    let a = try await original.restoreInventory(settings:settings1,accounts:ExecutionAccountStore.encode([ac]),books:folder)
+    let b = try await other.restoreInventory(settings:settings2,accounts:ExecutionAccountStore.encode([ac2]),books:folder)
+    let review = try TrustRestoreReview(local:a,replacement:b)
+    precondition(review.needsDecision && review.details.contains(month) && !review.details.contains(ac.iban))
+    for title in ["أشهر الرواتب","أشهر الاستقطاعات","التحويلات المعتمدة","قوالب الكتب","حركات كشف البنك","فترات مطابقة البنك","حسابات الجهات"] {
+        precondition(review.sections.contains { $0.title == title },title)
+    }
+    let same = try TrustRestoreReview(local:a,replacement:a)
+    precondition(!same.needsDecision)
+    try insert(incoming,name:"بديل",amount:100)
+    let replaced = try await other.restoreInventory(settings:settings1,accounts:ExecutionAccountStore.encode([ac]),books:folder)
+    precondition(a.losses(to: replaced).count == 2)
+    try insert(incoming,name:person,amount:100)
+    let extra = try await other.restoreInventory(settings:settings1,accounts:ExecutionAccountStore.encode([ac,SavedExecutionAccount(entity:"جهة ثانية",iban:ac2.iban,branch:ac2.branch,swift:"")]),books:folder)
+    precondition(a.losses(to:extra).isEmpty)
+    let originalRows = try current.mainContext.fetchCount(FetchDescriptor<Employee>())
+    precondition(originalRows == 1)
+    print("PASS restore comparison, missing months, equal totals and counts, changed IBAN, templates, approval, bank, identical and additions only")
 }

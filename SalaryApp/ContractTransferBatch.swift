@@ -47,7 +47,9 @@ nonisolated struct ContractTransferBatch: Codable, Identifiable {
     var held: Double {
         parts.reduce(guarantee) { sum, part in sum + (part.portion(.deferred)?.group.total ?? 0) }
     }
-    func validate(allowEmptyHold: Bool = false) throws {
+    func validate(allowEmptyHold: Bool = false, readingArchive: Bool = false) throws {
+        // An old conflict must not make the archive unreadable or prevent cancellation.
+        if !readingArchive { try TransferRules.validateAccounts(parts.map(\.entity)) }
         guard month == figures.month, MonthName.sortKey(month) > 0, figures.contractTotal != nil,
               Self.validMoney(guarantee), TransferRules.safeField(payer), TransferRules.validIBAN(iban),
               Set(parts.map { $0.entity.id }).count == parts.count else { throw TransferIndividualPlan.Failure.invalidSource }
@@ -93,7 +95,7 @@ nonisolated struct ContractTransferArchive: Codable {
         var removedFromHistory: Bool?
         func batch() throws -> ContractTransferBatch {
             let batch = try JSONDecoder().decode(ContractTransferBatch.self, from: ContractBatchPayload.unpack(compressed))
-            try batch.validate()
+            try batch.validate(readingArchive: true)
             guard batch.month == month, batch.id == id, batch.importedAt == importedAt, batch.held == held, Set(confirmed.keys).isSubset(of: Set(prepared.keys)) else { throw TransferIndividualPlan.Failure.invalidSource }
             return batch
         }
@@ -132,6 +134,17 @@ nonisolated struct ContractTransferArchive: Codable {
         let payload = try ContractBatchPayload.pack(JSONEncoder().encode(batch))
         records.insert(Record(id: batch.id, month: batch.month, held: batch.held, importedAt: batch.importedAt, compressed: payload), at: 0)
     }
+    // Replace only an unexecuted split. Do not carry delivery flags to a new file.
+    mutating func refreshSplit(_ original: Record, with next: ContractTransferBatch) throws {
+        guard original.confirmed.isEmpty, original.month == next.month, original.id != next.id,
+              activeRecord(for: next.month) == original else { throw TransferIndividualPlan.Failure.invalidSource }
+        try next.validate(allowEmptyHold: true)
+        var copy = self
+        try copy.cancel(original)
+        if next.held > 0 { try copy.insert(next) }
+        self = copy
+    }
+
     mutating func cancel(_ reviewed: Record, at date: Date = .now) throws {
         guard let index = records.firstIndex(where: { $0.id == reviewed.id }),
               records[index].cancelledAt == nil,

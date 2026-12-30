@@ -825,13 +825,10 @@ import CoreText
             throw Failure(errorDescription: "Word group wrong payer accepted")
         } catch is Failure { throw Failure(errorDescription: "Word group wrong payer accepted") }
         catch { }
-        do {
-            let unknown = TransferEntity(group: secondGroup, account: nil, category: .unresolved, missingAmounts: 0)
-            _ = try TransferWordGroupPlan(allEntities: [item, unknown], category: .rafidain,
-                month: group.month, payer: "دافع وهمي", payerIBAN: iban)
-            throw Failure(errorDescription: "unresolved Word group accepted")
-        } catch is Failure { throw Failure(errorDescription: "unresolved Word group accepted") }
-        catch { }
+        let pendingGroupEntry = TransferEntity(group: secondGroup, account: nil, category: .unresolved, missingAmounts: 0)
+        let partialPlan = try TransferWordGroupPlan(allEntities: [item, pendingGroupEntry], category: .rafidain,
+            month: group.month, payer: "دافع وهمي", payerIBAN: iban)
+        try check(partialPlan.total == item.group.total, "completed group excludes pending entity")
         let individualRows = [ReportRow(id: 1, name: "موظف وهمي", rank: "موظف", workplace: "قسم وهمي", amount: 1200, note: "", entity: group.title)]
         try check(TransferAnbarTablePDF.matchesExtractedCell("موظف وھمي", expected: "موظف وهمي"), "PDF heh extraction")
         try check(TransferAnbarTablePDF.matchesExtractedCell("جھه وھمیه", expected: "جهه وهميه"), "PDF heh and yeh extraction")
