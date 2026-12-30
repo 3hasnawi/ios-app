@@ -172,17 +172,17 @@ actor BackupActor {
         let employees = try modelContext.fetchCount(FetchDescriptor<Employee>())
         let deductions = try modelContext.fetchCount(FetchDescriptor<Deduction>())
         let staff = try modelContext.fetchCount(FetchDescriptor<StaffMember>())
-        let batchArchive = try ContractTransferArchive.read(UserDefaults.standard.data(forKey: ContractTransferArchive.key) ?? Data())
+        let batchArchive = try ContractTransferArchive.read(UserDefaults.standard.ledgerData(forKey: ContractTransferArchive.key) ?? Data())
         let refunds = try RefundBackup.inventory(at: RefundStorage.local.root)
         return BackupFormat.Manifest(version: refunds.count == nil ? BackupFormat.version : 14, createdAt: .now, months: months,
                                      employees: employees, deductions: deductions, staff: staff,
                                      accounts: try ExecutionAccountStore.load().count,
                                      books: try OfficialBookFiles.read().count,
-                                     approvalCount: try BackupFormat.approvalCount(UserDefaults.standard.data(forKey: BackupFormat.approvalKey)),
+                                     approvalCount: try BackupFormat.approvalCount(UserDefaults.standard.ledgerData(forKey: BackupFormat.approvalKey)),
                                      taxDepositMonths: try BankReconciliation.decode(UserDefaults.standard.data(forKey: BankReconciliation.settingsKey) ?? Data()).taxMonths?.count,
                                      hasAccountZeroForm: UserDefaults.standard.data(forKey: AccountZeroForm.key).map { _ in true },
                                      csvBatchCount: try UserDefaults.standard.data(forKey: BankCSVLibrary.key).map { try BankCSVLibrary.read($0).batches.count },
-                                     leavePayments: try LeaveRegister.decode(UserDefaults.standard.data(forKey: LeaveRegister.key) ?? Data()).rows.count,
+                                     leavePayments: try LeaveRegister.decode(UserDefaults.standard.ledgerData(forKey: LeaveRegister.key) ?? Data()).rows.count,
                                      salaryTrustEntries: try SalaryTrust.decode(UserDefaults.standard.data(forKey: SalaryTrust.settingsKey) ?? Data()).entries.count,
                                      contractBatchCount: batchArchive.records.count, contractExecutionMarkers: batchArchive.executionMarkers,
                                      refundBatchCount: refunds.count, hasRefundDraft: refunds.draft)
@@ -495,7 +495,7 @@ actor BackupActor {
         let batches = try ContractTransferArchive.fromSettings(settings)
         guard (manifest.version >= 14 || ((manifest.version == 13) == !batches.records.isEmpty)), manifest.contractBatchCount ?? 0 == batches.records.count,
               manifest.contractExecutionMarkers ?? [] == batches.executionMarkers else { throw BackupError.notBackup }
-        let existing = try ContractTransferArchive.read(UserDefaults.standard.data(forKey: ContractTransferArchive.key) ?? Data())
+        let existing = try ContractTransferArchive.read(UserDefaults.standard.ledgerData(forKey: ContractTransferArchive.key) ?? Data())
         try batches.checkRestore(over: existing)
 
         if let serialized = settings[FundingApproval.settingsKey] {
@@ -1099,7 +1099,7 @@ final class BackupManager {
     func markSettingChanged(_ key: String) {
         guard BackupFormat.settingsKeys.contains(key) else { return }
         if let restored = restoredSettingValues[key],
-           Self.isRestoredSetting(UserDefaults.standard.object(forKey: key), equalTo: restored) { return }
+           Self.isRestoredSetting(try? UserDefaults.standard.ledgerObject(forKey: key), equalTo: restored) { return }
         restoredSettingValues.removeValue(forKey: key)
         markChanged()
     }
@@ -1535,6 +1535,10 @@ final class BackupManager {
                 try BackupFormat.installSettings(settings)
                 if pending.manifest.refundBatchCount != nil { RefundDraft.shared.reloadAfterRestore() }
                 SharedModel.selectDriveStore(candidate, id: id)
+                guard UserDefaults.standard.synchronize(),
+                      UserDefaults.standard.string(forKey: "activeDriveDatabase") == id.uuidString else {
+                    throw CocoaError(.fileWriteUnknown)
+                }
                 var installedStamp: String?
                 if let syncTransaction {
                     UserDefaults.standard.set(UUID().uuidString, forKey: "oneDriveRestoredRevision")

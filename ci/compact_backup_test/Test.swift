@@ -35,6 +35,33 @@ import CoreGraphics
         do { try await operation(); fatalError("Expected verification to stop") } catch {}
     }
 
+    static func verifyLedgerFiles(_ defaults: UserDefaults, domain: String) throws {
+        let key = BackupFormat.approvalKey
+        let original = Data(repeating: 42, count: 6_000_000)
+        let legacy = Data("[]".utf8)
+        defaults.set(legacy, forKey: key)
+        let old = defaults.persistentDomain(forName: domain)!
+        defer { defaults.removeObject(forKey: key) }
+        precondition(defaults.ledgerData(forKey: key) == legacy)
+        let bytes = try PropertyListSerialization.data(fromPropertyList: original, format: .binary, options: 0)
+        try BackupFormat.installSettings([key: bytes], in: defaults, domain: domain)
+        let reopened = UserDefaults(suiteName: domain)!
+        let reference = reopened.data(forKey: key)!
+        precondition(reference.count < 100 && reopened.ledgerData(forKey: key) == original)
+        let exported = try BackupFormat.captureSettings(from: reopened)
+        precondition(exported[key] == bytes)
+        var damaged = reference
+        damaged[damaged.endIndex - 1] ^= 1
+        defaults.set(damaged, forKey: key)
+        do {
+            _ = try BackupFormat.captureSettings(from: defaults)
+            preconditionFailure("Missing ledger file accepted")
+        } catch {}
+        defaults.setPersistentDomain(old, forName: domain)
+        precondition(defaults.ledgerData(forKey: key) == legacy)
+        print("PASS external ledger restore, reopen, portable export, missing file and rollback")
+    }
+
     @MainActor static func main() async throws {
         let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
         let schema = Schema([PayrollMonth.self, Employee.self, Deduction.self, StaffMember.self])
@@ -291,6 +318,7 @@ import CoreGraphics
         let phoneDomain = "test-phone-" + UUID().uuidString, padDomain = "test-pad-" + UUID().uuidString
         let phone = UserDefaults(suiteName: phoneDomain)!, pad = UserDefaults(suiteName: padDomain)!
         defer { phone.removePersistentDomain(forName: phoneDomain); pad.removePersistentDomain(forName: padDomain) }
+        try verifyLedgerFiles(phone, domain: phoneDomain)
         phone.set(overrides, forKey: ContractOverrides.settingsKey)
         phone.set("جهة دافعة تجريبية", forKey: "bankStatementAccountName")
         phone.set("TEST-IBAN", forKey: "bankStatementIBAN")

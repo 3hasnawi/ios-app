@@ -441,7 +441,7 @@ struct CustomTransferLetterView: View {
     @AppStorage(CustomTransferTemplate.settingsKey) private var savedTemplateData = Data()
     @State private var editTemplateFromPreview = false
     @State private var editDataSnapshot = Data()
-    @AppStorage(ContractTransferArchive.key) private var splitData = Data()
+    @LedgerStorage(ContractTransferArchive.key) private var splitData = Data()
     @AppStorage("transferPayrollAccountLinks") private var transferAccounts = Data()
     @AppStorage(ExecutionAccountStore.storageKey) private var directoryData = Data()
     @AppStorage(TransferRules.settingsKey) private var categoryData = Data()

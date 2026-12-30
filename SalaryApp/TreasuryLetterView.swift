@@ -22,7 +22,7 @@ struct TreasuryLetterView: View {
     @AppStorage("bankStatementIBAN") private var payerIBAN = ""
     @AppStorage(ExecutionAccountStore.storageKey) private var accountsData = Data()
     @AppStorage(TransferLetterCustomizationStore.settingsKey) private var customizationData = Data()
-    @AppStorage(TransferReferencePack.settingsKey) private var referenceData = Data()
+    @LedgerStorage(TransferReferencePack.settingsKey) private var referenceData = Data()
     @State private var bankCache = BankStatementCache.shared
     @State private var firstItem = ""
     @State private var secondItem = ""
@@ -31,7 +31,7 @@ struct TreasuryLetterView: View {
     @State private var secondRows: [ReportRow] = []
     @AppStorage(TransferRules.settingsKey) private var categories = Data()
     @AppStorage("transferPayrollAccountLinks") private var payrollLinks = Data()
-    @AppStorage(ContractTransferArchive.key) private var splitData = Data()
+    @LedgerStorage(ContractTransferArchive.key) private var splitData = Data()
     @State private var linkedIBAN = ""
     @State private var beneficiaryIBAN = ""
     @State private var automaticallySelectedAccount: String?

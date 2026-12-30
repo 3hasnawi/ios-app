@@ -37,6 +37,7 @@ final class DatabaseHealth {
         let work = Task { @MainActor in
             let (candidate, stale) = try await Task.detached(priority: .userInitiated) {
                 try RestoreSafety.recoverIfNeeded()
+                try LedgerFiles.checkOnOpen()
                 let candidate: ModelContainer
                 if let active = UserDefaults.standard.string(forKey: "activeDriveDatabase") {
                     guard let id = UUID(uuidString: active), FileManager.default.fileExists(atPath: driveStoreURL(id).path) else { throw CocoaError(.fileNoSuchFile) }

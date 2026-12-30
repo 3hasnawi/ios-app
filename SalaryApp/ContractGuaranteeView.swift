@@ -197,7 +197,7 @@ struct ContractGuaranteeView: View {
         }
     }
     @Query(sort: \PayrollMonth.sortKey, order:.reverse) private var months: [PayrollMonth]
-    @AppStorage(MonthlyTransferApproval.key) private var approvalLedger = Data()
+    @LedgerStorage(MonthlyTransferApproval.key) private var approvalLedger = Data()
     @State private var archive=ContractArchive()
     @State private var selected: String?
     @State private var ledger: [String:ContractSettlement] = [:]
@@ -485,7 +485,7 @@ struct ContractGuaranteeView: View {
         var letters:Data?
         nonisolated init() throws {
             func read(_ key:String) throws -> Data? {
-                guard let value=UserDefaults.standard.object(forKey:key) else { return nil }
+                guard let value=try UserDefaults.standard.ledgerObject(forKey: key) else { return nil }
                 guard let data=value as? Data else { throw ContractSettlement.Failure.invalid }
                 return data
             }

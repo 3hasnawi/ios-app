@@ -3,7 +3,7 @@ import Foundation
 extension BackupFormat {
     static func captureSettings(from defaults: UserDefaults = .standard) throws -> [String: Data] {
         try settingsKeys.reduce(into: [:]) { result, key in
-            guard let value = defaults.object(forKey: key) else { return }
+            guard let value = try defaults.ledgerObject(forKey: key) else { return }
             if key == ContractTransferArchive.key, (value as? Data)?.isEmpty == true { return }
             result[key] = try PropertyListSerialization.data(fromPropertyList: value, format: .binary, options: 0)
         }
@@ -11,21 +11,21 @@ extension BackupFormat {
 
     static func installSettings(_ settings: [String: Data], in defaults: UserDefaults = .standard,
                                 domain: String? = Bundle.main.bundleIdentifier) throws {
+        var prepared = [String: Any]()
         for (key, data) in settings where settingsKeys.contains(key) {
             let value = try PropertyListSerialization.propertyList(from: data, format: nil)
-            defaults.set(value, forKey: key)
+            if LedgerFiles.keys.contains(key) {
+                guard let bytes = value as? Data else { throw BankBackupContents.Failure.format }
+                prepared[key] = try LedgerFiles.stage(bytes, key: key)
+            } else { prepared[key] = value }
         }
-        if settings[StaffInfo.sourceSizeKey] == nil {
-            defaults.removeObject(forKey: StaffInfo.sourceSizeKey)
-        }
-        defaults.synchronize()
-        // Read the persistent domain, excluding any fallback registered by @AppStorage.
+        for (key, value) in prepared { defaults.set(value, forKey: key) }
+        if settings[StaffInfo.sourceSizeKey] == nil { defaults.removeObject(forKey: StaffInfo.sourceSizeKey) }
+        guard defaults.synchronize() else { throw BankBackupContents.Failure.write }
         if let domain {
             let persisted = defaults.persistentDomain(forName: domain) ?? [:]
-            for key in BankBackupContents.keys {
-                guard let data = settings[key] else { continue }
-                let expected = try PropertyListSerialization.propertyList(from: data, format: nil) as AnyObject
-                guard let actual = persisted[key] as? NSObject, actual.isEqual(expected) else {
+            for (key, value) in prepared {
+                guard let actual = persisted[key] as? NSObject, actual.isEqual(value) else {
                     throw BankBackupContents.Failure.write
                 }
             }

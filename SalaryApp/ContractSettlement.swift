@@ -59,7 +59,7 @@ nonisolated struct ContractSettlement: Codable, Equatable, Sendable {
         return book
     }
     static func stored() throws -> [String: Self] {
-        let object = UserDefaults.standard.object(forKey: key)
+        let object = try UserDefaults.standard.ledgerObject(forKey: key)
         if object != nil && !(object is Data) { throw Failure.invalid }
         return try decode(object as? Data)
     }

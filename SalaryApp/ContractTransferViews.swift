@@ -7,23 +7,23 @@ enum ContractBatchStore {
     static func update(_ change: (inout ContractTransferArchive) throws -> Void) throws {
         guard !busy else { throw ContractTransferIssue(tr("انتظر انتهاء الاستيراد أو النسخ.", "Wait for import or backup to finish.")) }
         let defaults = UserDefaults.standard
-        var archive = try ContractTransferArchive.read(defaults.data(forKey: ContractTransferArchive.key) ?? Data())
+        var archive = try ContractTransferArchive.read(defaults.ledgerData(forKey: ContractTransferArchive.key) ?? Data())
         let previous = archive
         try change(&archive)
         guard archive.records != previous.records else { return }
-        for approval in try MonthlyTransferApproval.read(defaults.data(forKey: MonthlyTransferApproval.key) ?? Data()) where approval.cancelledAt == nil {
+        for approval in try MonthlyTransferApproval.read(defaults.ledgerData(forKey: MonthlyTransferApproval.key) ?? Data()) where approval.cancelledAt == nil {
             guard previous.activeRecord(for: approval.month)?.id == archive.activeRecord(for: approval.month)?.id else {
                 throw ContractTransferIssue("ألغِ اعتماد الدفعة الشاملة قبل تعديل فصل العقود.")
             }
         }
         if archive.records.isEmpty { defaults.removeObject(forKey: ContractTransferArchive.key) }
-        else { defaults.set(try archive.encoded(), forKey: ContractTransferArchive.key) }
+        else { try LedgerFiles.save(archive.encoded(), key: ContractTransferArchive.key, defaults: defaults) }
         BackupManager.shared.markSettingChanged(ContractTransferArchive.key)
     }
 }
 
 struct ContractHistoryView: View {
-    @AppStorage(ContractTransferArchive.key) private var data = Data()
+    @LedgerStorage(ContractTransferArchive.key) private var data = Data()
     @State private var archive = ContractTransferArchive()
     @State private var selection: ContractTransferArchive.Record?
     @State private var confirming = false
@@ -181,8 +181,8 @@ private struct ContractRecipientRows: View {
 
 struct ContractTransferRecordView: View {
     let id: UUID
-    @AppStorage(ContractTransferArchive.key) private var stored = Data()
-    @AppStorage(TransferReferencePack.settingsKey) private var references = Data()
+    @LedgerStorage(ContractTransferArchive.key) private var stored = Data()
+    @LedgerStorage(TransferReferencePack.settingsKey) private var references = Data()
     @AppStorage(TransferLetterCustomizationStore.settingsKey) private var customization = Data()
     @AppStorage(TransferHeaderFont.boldSettingsKey) private var font = Data()
     @Query private var months: [PayrollMonth]
@@ -328,7 +328,7 @@ struct ContractTransferRecordView: View {
         func checkSource() throws {
             guard sourceRevision == revision, ledger == stored, !changed, phase == selected,
                   references == refs, customization == style, font == bold, record == reviewed,
-                  UserDefaults.standard.data(forKey: ContractTransferArchive.key) == ledger else {
+                  UserDefaults.standard.ledgerData(forKey: ContractTransferArchive.key) == ledger else {
                 throw TransferWordDraftGenerator.Failure.sourceChanged
             }
         }

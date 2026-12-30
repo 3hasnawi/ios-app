@@ -10,7 +10,7 @@ struct MobileTaxView: View {
         self.hasSource = hasSource
     }
     @AppStorage(BankReconciliation.settingsKey) private var stored = Data()
-    @AppStorage(MonthlyTransferApproval.key) private var approvalData = Data()
+    @LedgerStorage(MonthlyTransferApproval.key) private var approvalData = Data()
     @State private var awaitingApproval: [String] = []
     @State private var rows: [MobileTaxMonth] = []
     @State private var first = 0

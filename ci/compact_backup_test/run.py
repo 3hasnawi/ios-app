@@ -24,8 +24,10 @@ with tempfile.TemporaryDirectory(prefix="payroll-backup-test-") as folder:
     (work / "Package.swift").write_text('// swift-tools-version:6.2\nimport PackageDescription\n' +
         'let package = Package(name:"BackupTests", platforms:[.macOS(.v26)], dependencies:[.package(url:"https://github.com/weichsel/ZIPFoundation.git",revision:"' +
         revision + '")], targets:[.executableTarget(name:"BackupTests",dependencies:[.product(name:"ZIPFoundation",package:"ZIPFoundation")])], swiftLanguageModes:[.v5])')
-    for name in ["BackupLedgerParts","ContractArchive","AccountZeroForm","StorageTableUsage","BankCSVLibrary","LeaveRegister","GroupedExecutionReport","HomePinnedReports","FundingApproval","RefundBackup","CompactPayrollBackup","BackupArchiveVerification","CheckedArchive","BoundedFile","BackupLineReader","SharedPayrollColumns","SalaryTrust","ContractOverride","ContractBatchPayload","ContractTransferBatch","ContractTransferDestination","ContractTransferEngine","TransferIndividualPlan","TransferGroupCSVCheck","TransferReconciliation"]:
+    for name in ["StrongBackupZIP","BackupLedgerParts","ContractArchive","AccountZeroForm","StorageTableUsage","BankCSVLibrary","LeaveRegister","GroupedExecutionReport","HomePinnedReports","FundingApproval","RefundBackup","CompactPayrollBackup","BackupArchiveVerification","CheckedArchive","BoundedFile","BackupLineReader","SharedPayrollColumns","SalaryTrust","ContractOverride","ContractBatchPayload","ContractTransferBatch","ContractTransferDestination","ContractTransferEngine","TransferIndividualPlan","TransferGroupCSVCheck","TransferReconciliation"]:
         (src / (name + ".swift")).write_text(read(name))
+    # Keep local ledger files inside this test's disposable workspace.
+    (src / "LedgerFiles.swift").write_text(read("LedgerFiles").replace("URL.applicationSupportDirectory", "URL(fileURLWithPath: FileManager.default.currentDirectoryPath)"))
     (src / "BankBackupContents.swift").write_text(read("BankBackupContents"))
     reconciliation = read("BankReconciliation")
     # Omit transfer suggestions, which have no role in reading or validating saved periods.

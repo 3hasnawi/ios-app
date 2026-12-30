@@ -16,7 +16,7 @@ struct LeavePaymentLabel: View {
 }
 
 struct LeavePaymentsView: View {
-    @AppStorage(LeaveRegister.key) private var data = Data()
+    @LedgerStorage(LeaveRegister.key) private var data = Data()
     @State private var query = ""
     @State private var applied: SearchKey?
     @State private var rows: [LeavePayment] = []
@@ -134,7 +134,7 @@ struct LeavePaymentsView: View {
         let original = try LeaveRegister.decode(data)
         let ledger = try original.importing(incoming, replacing: replacing)
         guard ledger.rows != original.rows else { return }
-        data = try JSONEncoder().encode(ledger)
+        try LedgerFiles.save(JSONEncoder().encode(ledger), key: LeaveRegister.key)
         BackupManager.shared.markSettingChanged(LeaveRegister.key)
     }
 }

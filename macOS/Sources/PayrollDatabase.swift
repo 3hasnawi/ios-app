@@ -661,6 +661,20 @@ struct PayrollStore: Sendable {
         if clonefile(source.path,target.path,0) != 0 {try fm.copyItem(at:source,to:target)}
     }
 
+    // The reports-only index stores payroll cash rows, never ledger entries.
+    // The next worker validates the module IDs and database hash before reuse
+    // and reads the new ledger directly from the verified archive.
+    private func reusePayrollReports(from previous:LocalRevision,to dir:URL,digest:String)throws {
+        let source=folder(previous.id).appendingPathComponent("reports.db")
+        let marker=try String(contentsOf:source.appendingPathExtension("stamp"),encoding:.utf8)
+        var parts=marker.components(separatedBy:" ")
+        guard parts.count==4,parts[2]==previous.digest else{return}
+        let target=dir.appendingPathComponent("reports.db")
+        try cloneForBook(source,to:target)
+        parts[2]=digest
+        try parts.joined(separator:" ").write(to:target.appendingPathExtension("stamp"),atomically:true,encoding:.utf8)
+    }
+
     // Check the disposable database clone while the helper prepares the ZIP.
     // Publication still requires both receipts and the same live revision.
     func editBook(_ output:URL,name:String,revision:LocalRevision,page:Desk,change:()throws->Void)throws->LocalSession {
@@ -741,6 +755,7 @@ struct PayrollStore: Sendable {
                 try fm.moveItem(at:verifiedIndex,to:db)
                 try PayrollDatabase.updateBooks(db,previous:current,base:archive(current.id),zip:zip,digest:digest,receipt:source.appendingPathExtension("hashes"),page:page)
                 snapshot=try PayrollDatabase.read(db,archive:zip,digest:digest)
+                if page == .trust {try? reusePayrollReports(from:current,to:dir,digest:digest)}
                 try? fm.copyItem(at:source.appendingPathExtension("hashes"),to:zip.appendingPathExtension("hashes"))
             } else {
                 try autoreleasepool {try PayrollDatabase.build(from:zip,to:db,digest:digest)}

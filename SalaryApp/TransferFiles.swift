@@ -252,7 +252,7 @@ struct TransferFilesView: View {
     @AppStorage(ExecutionAccountStore.storageKey) private var accountData = Data()
     @AppStorage(TransferRules.settingsKey) private var categoriesData = Data()
     @AppStorage("transferPayrollAccountLinks") private var payrollLinksData = Data()
-    @AppStorage(TransferReferencePack.settingsKey) private var referenceData = Data()
+    @LedgerStorage(TransferReferencePack.settingsKey) private var referenceData = Data()
     @AppStorage(TransferLetterCustomizationStore.settingsKey) private var customizationData = Data()
     @AppStorage(TransferHeaderFont.boldSettingsKey) private var boldFontData = Data()
     @AppStorage(TransferHeaderFont.regularSettingsKey) private var regularFontData = Data()
@@ -264,7 +264,7 @@ struct TransferFilesView: View {
     @State private var figuresError: String?
     @State private var loadedKey = ""
     @State private var error: String?
-    @AppStorage(MonthlyTransferApproval.key) private var approvalData = Data()
+    @LedgerStorage(MonthlyTransferApproval.key) private var approvalData = Data()
     @State private var approvals: [MonthlyTransferApproval] = []
     @State private var approvalReadError: String?
     private var approved: MonthlyTransferApproval? {
@@ -280,7 +280,7 @@ struct TransferFilesView: View {
     @State private var draftCoverage = TransferDraftCoverage.shared
     @State private var bankCache = BankStatementCache.shared
     @State private var loadedRevision = -1
-    @AppStorage(ContractTransferArchive.key) private var heldData = Data()
+    @LedgerStorage(ContractTransferArchive.key) private var heldData = Data()
     @AppStorage(TransferIssuance.settingsKey) private var issuedData = Data()
     @State private var heldArchive = ContractTransferArchive()
     @State private var loadedArchive: Data?
@@ -645,7 +645,7 @@ struct TransferFilesView: View {
 }
 
 struct TransferReferenceRecoverySection: View {
-    @AppStorage(TransferReferencePack.settingsKey) private var referenceData = Data()
+    @LedgerStorage(TransferReferencePack.settingsKey) private var referenceData = Data()
     @State private var importingReferences = false
     @State private var referenceError: String?
     var body: some View {
@@ -683,7 +683,7 @@ struct TransferReferenceRecoverySection: View {
                         referenceError = tr("تغيّر المرجع أثناء الاستعادة. أعد اختيار الحزمة.", "The reference changed during recovery. Select the package again.")
                         return
                     }
-                    referenceData = data
+                    try LedgerFiles.save(data, key: TransferReferencePack.settingsKey)
                     BackupManager.shared.markChanged()
                 } catch { referenceError = error.localizedDescription }
             }
@@ -740,7 +740,7 @@ private struct TransferCategoryView: View {
     @AppStorage(TransferRules.settingsKey) private var currentCategories = Data()
     @AppStorage("transferPayrollAccountLinks") private var currentPayrollLinks = Data()
     @AppStorage(TransferLetterCustomizationStore.settingsKey) private var currentCustomization = Data()
-    @AppStorage(TransferReferencePack.settingsKey) private var currentReferences = Data()
+    @LedgerStorage(TransferReferencePack.settingsKey) private var currentReferences = Data()
     @AppStorage(TransferHeaderFont.boldSettingsKey) private var currentBoldFont = Data()
     @AppStorage(TransferHeaderFont.regularSettingsKey) private var currentRegularFont = Data()
     @AppStorage("bankStatementAccountName") private var payerName = ""
@@ -1221,7 +1221,7 @@ private struct TransferCategoryView: View {
                 guard !splitActive, samePayroll, fresh.month == month, key.revision == saved.revision, key == bankCache.key(for: record),
                       fresh.contractOverrideSnapshot == expected, expected == nil || fresh.contractTotal == expected?.total,
                       try ContractOverrides.read(month: month) == expected,
-                      try ContractTransferArchive.read(UserDefaults.standard.data(forKey: ContractTransferArchive.key) ?? Data()).activeRecord(for: month) == nil
+                      try ContractTransferArchive.read(UserDefaults.standard.ledgerData(forKey: ContractTransferArchive.key) ?? Data()).activeRecord(for: month) == nil
                 else { throw TreasuryLetterRules.Failure.sourceChanged }
                 // Only the unfrozen contract line changed. Replace its contribution once,
                 // keeping the same coverage for linked letters and the other books.

@@ -297,7 +297,7 @@ enum SmartSearch {
 
         var leave: [LeavePayment] = []
         var leaveError: String?
-        do { leave = try await LeavePaymentSearch.shared.find(query, data: UserDefaults.standard.data(forKey: LeaveRegister.key) ?? Data()) }
+        do { leave = try await LeavePaymentSearch.shared.find(query, data: UserDefaults.standard.ledgerData(forKey: LeaveRegister.key) ?? Data()) }
         catch { leaveError = tr("تعذّرت قراءة كشف الإجازات المتراكمة.", "The accumulated leave register could not be read.") }
         var people = try await resolve(hits)
         let accounts = Array(try ExecutionAccountStore.decode(accountData).filter { account in

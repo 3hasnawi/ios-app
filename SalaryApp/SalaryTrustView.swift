@@ -217,9 +217,9 @@ struct SalaryTrustView: View {
                                                       ledgerData: stored, preview: false, cashCheck: cashCheck, excelYear: year)
                             }
                         }
-                    } label: { Label(tr("تصدير سنة إلى Excel", "Export year to Excel"), systemImage: "calendar") }
+                    } label: { Label(tr("قوائم التحويل السنوية · Excel", "Annual transfer lists · Excel"), systemImage: "calendar") }
                     .disabled(months.isEmpty)
-                    Button(tr("تصدير كل الأمانات إلى Excel", "Export all trusts to Excel"), systemImage: "tablecells") {
+                    Button(tr("دفتر الأمانات والصرف · Excel", "Trust and payment ledger · Excel"), systemImage: "tablecells") {
                         guard let ledger else { return }
                         reportRequest = .init(entries: SalaryTrust.filtered(ledger.entries, month: 0, status: .all, search: ""), month: tr("كل الأشهر", "All months"), status: SalaryTrust.PaymentFilter.all.title, query: "", ledgerData: stored, preview: false, fullExcel: true, bookTitles: Dictionary(uniqueKeysWithValues: OfficialBookStore.shared.books.map { ($0.id, $0.title) }))
                     }.disabled(ledger?.entries.isEmpty != false)
@@ -255,7 +255,7 @@ struct SalaryTrustView: View {
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "doc.text").font(.subheadline).accessibilityHidden(true)
-                    Text(tr("كشف شهري", "Monthly statement"))
+                    Text(tr("قائمة تحويل الشهر", "Monthly transfer list"))
                 }
                 .padding(.horizontal, 8)
                 .frame(maxWidth: .infinity, minHeight: 44)

@@ -11,7 +11,7 @@ private struct ExecutionBookSource: Hashable {
 
 struct GroupedExecutionsView: View {
     @Query(sort: [SortDescriptor(\PayrollMonth.sortKey, order: .reverse)]) private var months: [PayrollMonth]
-    @AppStorage(ContractTransferArchive.key) private var archive = Data()
+    @LedgerStorage(ContractTransferArchive.key) private var archive = Data()
     @AppStorage(ExecutionAccountStore.storageKey) private var accounts = Data()
     @AppStorage(TransferRules.settingsKey) private var categories = Data()
     @AppStorage("transferPayrollAccountLinks") private var links = Data()

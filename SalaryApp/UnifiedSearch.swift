@@ -810,7 +810,7 @@ struct PersonFile: View {
     let key: String
     @State private var hasTrust = false
     @State private var trustFailure = false
-    @AppStorage(LeaveRegister.key) private var leaveData = Data()
+    @LedgerStorage(LeaveRegister.key) private var leaveData = Data()
     @State private var leave: [LeavePayment] = []
     @AppStorage(SalaryTrust.settingsKey) private var trustData = Data()
 

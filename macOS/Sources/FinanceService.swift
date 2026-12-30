@@ -160,7 +160,7 @@ struct FinanceCall:Sendable {
         case "book":return command.key.isEmpty || command.key=="pdf"
         case "accounts","account","payer","csv","zero","zeroEdit","refunds","refundOpen","refundFind","differences","review",
              "refundProfile","refundEdit","refundPerson","refundMeta","refundNew","transfers","deferred","choose",
-             "bank","bankSettings","bankOpen","trust","trustPerson","leave","tax","audit","trustSelected","trustMonths","trustReport",
+             "bank","bankSettings","bankOpen","trust","trustPerson","trustEdit","trustPay","trustReview","trustNew","leave","tax","audit","trustSelected","trustMonths","trustReport",
              "trustPersonReport","trustMonthly","trustPreview","trustBooks","taxReport","auditReport","bankReport",
              "zeroReport","csvReport","refundList","refundLetter","original":return true
         default:return false

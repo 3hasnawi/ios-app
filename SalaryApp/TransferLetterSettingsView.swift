@@ -17,7 +17,7 @@ struct TransferLetterSettingsView: View {
     }
     @Query(sort: [SortDescriptor(\PayrollMonth.sortKey, order: .reverse)]) private var months: [PayrollMonth]
     @AppStorage(TransferLetterCustomizationStore.settingsKey) private var storedData = Data()
-    @AppStorage(TransferReferencePack.settingsKey) private var referenceData = Data()
+    @LedgerStorage(TransferReferencePack.settingsKey) private var referenceData = Data()
     @AppStorage(ExecutionAccountStore.storageKey) private var accountData = Data()
     @AppStorage("bankStatementIBAN") private var payerIBAN = ""
     @State private var target = "all"

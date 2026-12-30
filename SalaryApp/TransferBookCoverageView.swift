@@ -102,7 +102,7 @@ struct TransferBookCoverageView<ReviewLinks: View>: View {
 
     private func sourceMatches(_ source: Inputs, _ payroll: PayrollMonth) throws -> Bool {
         let defaults = UserDefaults.standard
-        func data(_ key: String) -> Data { defaults.data(forKey: key) ?? Data() }
+        func data(_ key: String) -> Data { defaults.ledgerData(forKey: key) ?? Data() }
         let r = source.revision
         let held = try ContractTransferArchive.read(data(ContractTransferArchive.key)).activeRecord(for: payroll.name)
         return source == inputs && BankStatementCache.shared.key(for: payroll) == source.key && source.itemSummary == payroll.itemSummaryData &&

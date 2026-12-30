@@ -60,7 +60,7 @@ nonisolated struct ContractBankMonth {
         return amounts
     }
     @MainActor static func amounts() throws -> [Int:Decimal] {
-        approvedAmounts(try MonthlyTransferApproval.read(UserDefaults.standard.data(forKey:MonthlyTransferApproval.key) ?? Data()))
+        approvedAmounts(try MonthlyTransferApproval.read(UserDefaults.standard.ledgerData(forKey: MonthlyTransferApproval.key) ?? Data()))
     }
     @discardableResult @MainActor static func save(_ book: [String:ContractSettlement]) throws -> ContractArchive {
         let encoded=try JSONEncoder().encode(book)
@@ -69,10 +69,10 @@ nonisolated struct ContractBankMonth {
         archive.remember(try ContractSettlement.stored())
         archive.remember(book)
         if archive != original {
-            UserDefaults.standard.set(try JSONEncoder().encode(archive),forKey:ContractArchive.key)
+            try LedgerFiles.save(JSONEncoder().encode(archive), key: ContractArchive.key)
             BackupManager.shared.markSettingChanged(ContractArchive.key)
         }
-        UserDefaults.standard.set(encoded,forKey:ContractSettlement.key)
+        try LedgerFiles.save(encoded, key: ContractSettlement.key)
         BackupManager.shared.markSettingChanged(ContractSettlement.key)
         return archive
     }

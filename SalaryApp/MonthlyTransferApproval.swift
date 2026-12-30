@@ -50,7 +50,7 @@ nonisolated struct MonthlyTransferApproval: Codable, Identifiable {
         guard revision==BankStatementCache.shared.revision(for:month) else { throw TransferWordDraftGenerator.Failure.sourceChanged }
         guard !ContractBatchStore.busy else { throw TransferWordDraftGenerator.Failure.sourceChanged }
         let defaults = UserDefaults.standard
-        var all = try read(defaults.data(forKey: key) ?? Data())
+        var all = try read(defaults.ledgerData(forKey: key) ?? Data())
         try operation(&all)
         let data = try JSONEncoder().encode(all)
         let bankKey = BankReconciliation.settingsKey
@@ -72,10 +72,11 @@ nonisolated struct MonthlyTransferApproval: Codable, Identifiable {
         }
         guard let domain = Bundle.main.bundleIdentifier else { throw CocoaError(.fileWriteUnknown) }
         var values = defaults.persistentDomain(forName: domain) ?? [:]
-        values[key] = data
+        values[key] = try LedgerFiles.stage(data, key: key)
         values[bankKey] = bankData
-        for (key,bytes) in contractChanges { values[key]=bytes }
+        for (key,bytes) in contractChanges { values[key] = try LedgerFiles.stage(bytes, key: key) }
         defaults.setPersistentDomain(values, forName: domain)
+        guard defaults.synchronize() else { throw CocoaError(.fileWriteUnknown) }
         for key in contractChanges.keys { BackupManager.shared.markSettingChanged(key) }
         BackupManager.shared.markSettingChanged(bankKey)
         BackupManager.shared.markSettingChanged(key)

@@ -11,7 +11,7 @@ struct UnifiedBuiltInLetterTemplate: View {
     var entityAccountKey: String? = nil
     var render: ((TransferLetterCustomization) async throws -> URL)? = nil
     @AppStorage(TransferLetterCustomizationStore.settingsKey) private var stored = Data()
-    @AppStorage(TransferReferencePack.settingsKey) private var references = Data()
+    @LedgerStorage(TransferReferencePack.settingsKey) private var references = Data()
     @AppStorage(ExecutionAccountStore.storageKey) private var accounts = Data()
     @AppStorage("bankStatementIBAN") private var payer = ""
     @State private var initial: CustomTransferTemplate?

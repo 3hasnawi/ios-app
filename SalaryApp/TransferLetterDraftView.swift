@@ -46,7 +46,7 @@ struct TransferLetterDraftView: View {
     @AppStorage(TransferRules.settingsKey) private var currentCategories = Data()
     @AppStorage("transferPayrollAccountLinks") private var currentLinks = Data()
     @AppStorage(TransferLetterCustomizationStore.settingsKey) private var currentCustomization = Data()
-    @AppStorage(TransferReferencePack.settingsKey) private var currentReferences = Data()
+    @LedgerStorage(TransferReferencePack.settingsKey) private var currentReferences = Data()
     @AppStorage(TransferLetterEntityLinks.settingsKey) private var savedEntityLinks = Data()
     @AppStorage("bankStatementAccountName") private var currentPayerName = ""
     @AppStorage("bankStatementIBAN") private var currentPayerIBAN = ""

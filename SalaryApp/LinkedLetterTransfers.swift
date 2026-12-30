@@ -52,7 +52,7 @@ enum LinkedLetterTransfers {
     @MainActor static func entries(_ month: PayrollMonth, phase: ContractTransferPhase = .current) async throws -> [TransferEntity] {
         let defaults = UserDefaults.standard
         let name = month.name, stamp = month.importedAt
-        let data = defaults.data(forKey: ContractTransferArchive.key) ?? Data()
+        let data = defaults.ledgerData(forKey: ContractTransferArchive.key) ?? Data()
         let frozen = try await Task.detached {
             guard let record = try ContractTransferArchive.read(data).activeRecord(for: name) else { return nil as [TransferEntity]? }
             guard record.importedAt == stamp || record.reviewedImport == stamp else { throw CustomTransferTemplate.invalid(tr("تغيّر استيراد الشهر بعد اعتماد الفصل.", "The month was imported again after the split.")) }
@@ -126,7 +126,7 @@ struct CreateEntityLetterButton: View {
                 CustomTransferTemplateEditor(template: book, monthName: month) { edited in
                     guard bookLinks == openingLinks,
                           !BackupManager.shared.isWorking, !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting,
-                          try ContractTransferArchive.read(UserDefaults.standard.data(forKey: ContractTransferArchive.key) ?? Data()).activeRecord(for: month) == nil,
+                          try ContractTransferArchive.read(UserDefaults.standard.ledgerData(forKey: ContractTransferArchive.key) ?? Data()).activeRecord(for: month) == nil,
                           let link = edited.transferLink, link.entryId == LinkedLetterTransfers.sourceID(entry),
                           LinkedLetterTransfers.matches(edited, entry) else { throw TransferWordDraftGenerator.Failure.sourceChanged }
                     guard let period = months.first(where: { $0.name == month }) else { throw TransferWordDraftGenerator.Failure.sourceChanged }
@@ -142,7 +142,7 @@ struct CreateEntityLetterButton: View {
                           !ImportCenter.shared.isBusy, !StaffImportState.shared.isImporting,
                           (UserDefaults.standard.data(forKey: "transferPayrollAccountLinks") ?? Data()) == revision.payrollLinks,
                           (UserDefaults.standard.data(forKey: ExecutionAccountStore.storageKey) ?? Data()) == revision.accounts,
-                          try ContractTransferArchive.read(UserDefaults.standard.data(forKey: ContractTransferArchive.key) ?? Data()).activeRecord(for: month) == nil
+                          try ContractTransferArchive.read(UserDefaults.standard.ledgerData(forKey: ContractTransferArchive.key) ?? Data()).activeRecord(for: month) == nil
                     else { throw TransferWordDraftGenerator.Failure.sourceChanged }
                     try commitTransferDraft(edited, opening: openingLibrary, creating: true)
                     editing = nil

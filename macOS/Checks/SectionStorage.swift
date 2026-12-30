@@ -26,10 +26,21 @@ import CryptoKit
             return result.page
         }
         let id="00000000-0000-0000-0000-0000000000d4"
-        _=try call("trustSave",id,["payment":"1000","note":"اختبار"])
+        _=try call("trust",write:false)
+        _=try call("trustNew",write:false)
+        let initial=try call("trustEdit",id,write:false)
+        let saved=try call("trustSave",id,["payment":"1000","note":"اختبار"])
         precondition(revision.sections?.parts.contains{$0.kind == .trust}==true)
         let partial=try store.resume()!.snapshot.lines(.trust,month:month)
         precondition(partial.first?.value==3800)
+        _=try call("trust",write:false)
+        let editedTrust=try call("trustEdit",id,write:false)
+        precondition(editedTrust.fields.contains{$0.key=="note" && $0.value=="اختبار"})
+        precondition(editedTrust.rows.count==initial.rows.count+1)
+        let pay=try call("trustPay",saved.marker,write:false)
+        precondition(pay.fields.contains{$0.key=="pay"+id})
+        let review=try call("trustReview",saved.marker,["pay"+id:"100"],write:false)
+        precondition(review.rows.count==1)
         let period=try call("bankPeriodSave","",["start":"2026-11-01","end":"2026-11-30","period":month,"opening":"2000"]).marker
         _=try call("bankOpen",period,write:false)
         _=try call("bankMoveSave",period,["description":"اختبار","date":"2026-11-02","type":"دائن","amount":"500"])

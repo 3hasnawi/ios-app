@@ -9,7 +9,7 @@ static partial class MacLetters {
         A.SalaryTrustLedger? ledger;
         string? header;
         Store.CashCheck? audit;
-        public static bool Handles(string op)=>op is "trust" or "trustPerson" or "trustSelected" or "trustMonths"
+        public static bool Handles(string op)=>op is "trust" or "trustEdit" or "trustPay" or "trustReview" or "trustNew" or "trustPerson" or "trustSelected" or "trustMonths"
             or "trustReport" or "trustPersonReport" or "trustMonthly" or "trustExcel";
         public Page Read(string dir,string month,Func<string,string> get){
             Check(Handles(get("op")));
@@ -26,7 +26,7 @@ static partial class MacLetters {
     sealed partial class LedgerDesk {
         public Page Trust(A.BackupSnapshot? source,A.SalaryTrustLedger? cached=null,string? reportHeader=null,Store.CashCheck? audit=null){
             var ledger=cached??(source==null?A.SalaryTrust.Empty:A.SalaryTrust.ReadFromBackup(source));
-            if(source!=null && (TrustReader.Handles(op) || op is "trustExcel" or "trustReview" or "trustPay"))
+            if(source!=null && TrustReader.Handles(op))
                 audit=store.CheckTrust(ledger,source.Months);
             var reportLedger=audit?.Report??ledger;
             var entries=audit==null ? ledger.Entries : ledger.Entries.Where(e=>!audit.Excluded.Contains(e.Id)).ToArray();
@@ -187,10 +187,9 @@ static partial class MacLetters {
                 page.Info="صرف "+Money(reviewed.Values.Sum())+" دينار · "+reviewed.Count+" شهر";
                 Write("تثبيت الصرف","trustPaySave",id,JsonSerializer.Serialize(reviewed));return page;
             }
-            var s=RequiredSource();
-            var entry=entries.Single(e=>e.Id==id);
+            var entry=ledger.Entries.Single(e=>e.Id==id);
             page.Title=entry.Name+" · "+Period(entry);page.Info=Summary(entry)+" · "+Balance(entry);
-            if(op=="trustDelete"){store.DeleteTrustEntry(s,id);return Done("حُذف القيد",entries.Count(e=>Person(e)==Person(entry))>1?Person(entry):"");}
+            if(op=="trustDelete"){store.DeleteTrustEntry(RequiredSource(),id);return Done("حُذف القيد",entries.Count(e=>Person(e)==Person(entry))>1?Person(entry):"");}
             if(op=="trustSave"){
                 long revised=V("amount")==""?entry.Amount:Whole("amount");
                 Check(revised>=A.SalaryTrust.Paid(entry)&&(!entry.LegacyPaid||revised==entry.Amount),"راجع الاستحقاق والدفعات السابقة.");
@@ -202,7 +201,7 @@ static partial class MacLetters {
                     var payment=new A.SalaryTrustPayment(Guid.NewGuid().ToString(),amount,V("book"),Arabic.Digits(V("bookDate")),V("memo"));
                     changed=changed with{Payments=entry.Payments.Append(payment).ToArray()};
                 }else Check(V("book")+V("bookDate")+V("memo")=="","أدخل مبلغ الصرف.");
-                store.EditTrust(s,changed);return Done("حُفظ قيد الأمانة",Person(entry));
+                store.EditTrust(RequiredSource(),changed);return Done("حُفظ قيد الأمانة",Person(entry));
             }
             if(op=="trustEdit"){
                 if(!entry.LegacyPaid)Form("amount","الاستحقاق بالدينار",entry.Amount.ToString());
@@ -214,6 +213,7 @@ static partial class MacLetters {
                 foreach(var payment in entry.Payments)Row("دفعة "+payment.BookNumber,payment.BookDate+" · "+payment.Note,Money(payment.Amount));
                 Write("حفظ القيد والصرف","trustSave",id);return page;
             }
+            var s=RequiredSource();
             var linked=(entry.BookIds??[]).Select(Guid.Parse).ToHashSet();
             if(op=="trustBooks"){
                 if(s.Books.Count==0)page.Info="لا توجد كتب في الأرشيف.";

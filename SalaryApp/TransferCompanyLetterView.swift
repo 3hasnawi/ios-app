@@ -10,7 +10,7 @@ struct TransferCompanyLetterView: View {
     var opensInViewer = false
     @Query private var months: [PayrollMonth]
     @AppStorage("bankStatementIBAN") private var currentPayer = ""
-    @AppStorage(TransferReferencePack.settingsKey) private var currentReferences = Data()
+    @LedgerStorage(TransferReferencePack.settingsKey) private var currentReferences = Data()
     @AppStorage(TransferLetterCustomizationStore.settingsKey) private var currentCustomization = Data()
     @AppStorage(TransferHeaderFont.boldSettingsKey) private var currentBoldFont = Data()
     @AppStorage(TransferHeaderFont.regularSettingsKey) private var currentRegularFont = Data()
