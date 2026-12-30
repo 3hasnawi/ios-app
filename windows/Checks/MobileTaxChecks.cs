@@ -36,7 +36,7 @@ static class MobileTaxChecks
             var approval=new MonthlyApproval(Guid.NewGuid(),202612,month,1,null,200,
                 [new("a","جهة تجريبية أ",100,150,0,["كتاب أ"],[]),new("b","جهة تجريبية ب",100,50,0,["كتاب ب"],[])],
                 [],"دافع تجريبي","",[],tax,[new("اختبار","csv",[1,2,3]),new("كتاب","pdf",[4,5,6])]);
-            store.ChangeApproval(store.Snapshot(),approval,false);
+            store.PersistApproval(store.Snapshot(),approval,false);
             if(store.Snapshot().Version!=16)throw new Exception("Approval saved in a legacy format");
             var saved=Rows(store)[202612];
             if(approval.Covered!=approval.Required || approval.Rows.Count(r=>r.Difference!=0)!=2)throw new Exception("Offsetting mismatch was hidden");
@@ -44,7 +44,7 @@ static class MobileTaxChecks
             if(store.Snapshot().Version!=16)throw new Exception("Cancelled history lost its version protection");
             if(Rows(store).ContainsKey(202612))throw new Exception("Cancelled amount still in tax register");
             approval=approval with{Id=Guid.NewGuid(),ApprovedAt=3};
-            store.ChangeApproval(store.Snapshot(),approval,false);
+            store.PersistApproval(store.Snapshot(),approval,false);
             if(MonthlyApproval.Read(store.Snapshot()).Count(r=>r.CancelledAt==null)!=1)throw new Exception("Reapproval duplicated the active month");
             if(saved.Gross!=statement.Breakdown["شركة عراق الجوال"] || saved.Gross!=1000000 ||
                saved.Tax!=A.IndividualLetterPreparation.PayrollFigures("food_tax",statement).Total ||
@@ -53,6 +53,10 @@ static class MobileTaxChecks
             if(saved.Bank!=970000 || saved.Tax!=17460 || saved.Company!=952540 || saved.Fiscal!=0 || saved.Judicial!=0)throw new Exception("Incorrect confirmed tax split");
             store.SaveBank(store.Snapshot(),[period]);
             Payroll(month,2000000);
+            if(Rows(store).ContainsKey(202612)||MonthlyApproval.Read(store.Snapshot()).Any(r=>r.CancelledAt==null))throw new Exception("Re-import did not revoke derived records");
+            saved=A.MobileTaxLedger.FromFood(202612,2000000);
+            approval=approval with{Id=Guid.NewGuid(),ApprovedAt=4,Tax=saved};
+            store.PersistApproval(store.Snapshot(),approval,false);
             store.SaveBank(store.Snapshot(),[confirmed]);
             for(int m=1;m<=12;m++)Payroll(Arabic.Months[m-1]+" 2027",250000);
             if(store.Snapshot(month).Employees.Count!=0 || Rows(store)[202612]!=saved)throw new Exception("Frozen amount changed after payroll retention");

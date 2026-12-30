@@ -182,6 +182,7 @@ public partial class MainWindow
             }
         }
         void CheckSource(){
+            if(store.Active!=Path.GetDirectoryName(s.SourcePath))throw new IOException("تغيّرت بيانات الدفعة. أعد فتحها.");
             if(batch!=null&&s.Months.Single(m=>m.Name==month).ImportedAt!=batch.ImportedAt)
                 throw new InvalidDataException("تغير استيراد الشهر بعد اعتماد الفصل. راجع المبالغ في الدفعات المؤجلة.");
         }
@@ -250,13 +251,21 @@ public partial class MainWindow
                         badge.IsEnabled=false;
                         try{
                             CheckSource();
+                            var checks=await Task.Run(()=>Store.PendingNames(s,month));
+                            if(checks.FirstOrDefault(x=>x.Fingerprint!=null) is {} name){
+                                if(ConfirmForm("تأكيد مجموع "+name.Name,"تأكيد المجموع فقط",new ScrollViewer{MaxWidth=600,MaxHeight=400,
+                                    Content=Text(name.Details+"\nلا يوزّع التأكيد الاستقطاعات على الأشخاص ولا يعتمد الدفعة.")}))
+                                    await Working(()=>store.ConfirmDeductionName(s,month,name.Fingerprint!),"تم تأكيد الاسم. أعد فحص الاعتماد.",()=>ShowPage(CurrentTransfers));
+                                return;
+                            }
+                            if(checks.Length>0)throw new InvalidDataException("صحح المصدر وأعد استيراد الشهر.\n"+string.Join("\n",checks.Take(20).Select(x=>$"{x.Name} · {x.Reason} · المصارف {x.Banks} · الجهات {x.Agencies}")));
                             MonthlyApproval pending;
                             using(var activity=BeginActivity(ActivityKind.Execute,"جارٍ تجهيز اعتماد الدفعة…")){
                                 pending=await Task.Run(()=>CaptureApproval(s,plan,batch,bank.Value,result.Report,branchBooks.Value));
                                 activity.Complete();
                             }
                             if(!head.IsLoaded||Path.GetDirectoryName(s.SourcePath)!=store.Active)return;
-                            if(!result.Report.Complete || pending.Warnings.Length>0){
+                            if(pending.Warnings.Length>0){
                                 var message=string.Join("\n",new[]{result.Warning}.Concat(pending.Warnings).Where(v=>v.Length>0));
                                 if(!ConfirmForm("مراجعة اعتماد الدفعة","اعتماد مع التنبيهات",new ScrollViewer{MaxWidth=540,MaxHeight=260,
                                     Content=Text(message.Length>0?message:"توجد بنود تحتاج مراجعة.")})){
@@ -309,6 +318,11 @@ public partial class MainWindow
                 catch(OperationCanceledException){}
                 catch(Exception ex){Error(ex);}
             }
+            void CheckGroup(){
+                CheckSource();
+                if(batch==null)foreach(var item in plan.Entries.Where(x=>x.Group==g))
+                    Store.RequireExclusive(s,item,plan);
+            }
             void PreviewBook(IndividualBook book){
                 CheckSource();
                 if(book.Id=="contracts" && batch==null && !held &&
@@ -326,7 +340,7 @@ public partial class MainWindow
                     if(SelectedBook() is {} book)Guard(()=>PreviewBook(book));
                 },()=>SelectedBook()!=null);
                 System.Windows.Automation.AutomationProperties.SetName(table,"كتب فردية");
-                info.Text="عدد الجهات والكتب　"+list.Length+"　·　مجموع مبالغ المجموعة　"+Arabic.Money(list.Sum(row=>row.Value??0));
+                info.Text="عدد الجهات والكتب　"+list.Length+"　·　مجموع مبالغ المجموعة　"+Arabic.Money(list.DistinctBy(row=>row.Entry?.Id??row.Book?.Id).Sum(row=>row.Value??0));
                 var withoutAmount=list.Count(row=>row.Value==null);
                 if(withoutAmount>0)info.Text+="　·　بلا مبلغ محدّد　"+withoutAmount;
                 table.MouseDoubleClick+=(_,e)=>{
@@ -448,7 +462,7 @@ public partial class MainWindow
             var groupTools=new StackPanel{Orientation=Orientation.Horizontal};
             if(bankGroup && rows.Length>0){
                 var export=TransferTool("CSV",FluentIcons.Save,()=>{
-                    CheckSource();
+                    CheckGroup();
                     var portion=held?DeferredTransfers:batch==null?CurrentTransfers:"الدفعة الحالية";
                     var filename=$"تحويل {group.SelectedItem} - {portion} - {month}";
                     DateTimeOffset exportedAt=default;
@@ -503,7 +517,7 @@ public partial class MainWindow
             if(bankGroup){
                 var id=g==A.TransferGroup.Rafidain?"rafidain_group":"other_banks_group";
                 var preview=TransferTool("معاينة كتاب المجموعة",FluentIcons.Eye,()=>{
-                    CheckSource();
+                    CheckGroup();
                     var source=s;
                     byte[] Render(A.LetterTemplate book)=>A.GroupLetterPdf.Generate(A.GroupLetterPreparation.Prepare(plan,g,A.BankReconciliation.BaghdadDay(DateTimeOffset.UtcNow)),
                         book.Style(),LetterFont(),Fonts().Bold,Logo());
@@ -562,7 +576,10 @@ public partial class MainWindow
 
     void SaveBookLink(A.BackupSnapshot source,string book,A.TransferEntry entry,A.TransferEntry[] rows){
         string revision="";
-        _=Working(()=>revision=store.LinkIndividual(source,book,entry,rows),"جارٍ تحديث كتب الشهر…",()=>{
+        var previous=Store.LinkedBooks(source,entry,rows).Where(x=>x.Id!=book).ToArray();
+        if(previous.Length>0 && !ConfirmForm("استبدال الكتاب المرتبط","استبدال",Text(entry.Title+" · "+Arabic.Money(entry.Amount)),
+                Text(string.Join("، ",previous.Select(x=>BookTitles.GetValueOrDefault(x.Id,x.Title)))+" ← "+BookTitles[book])))return;
+        _=Working(()=>revision=store.LinkIndividual(source,book,entry,rows,previous.Length>0),"جارٍ تحديث كتب الشهر…",()=>{
             savedBookSelection=(revision,entry.Month,book,entry.Id);
             ShowPage(CurrentTransfers);
         });
@@ -579,6 +596,8 @@ public partial class MainWindow
     async void CreateBeneficiaryLetter(A.BackupSnapshot source,A.TransferSnapshot plan,A.TransferEntry entry){
         if(entry.Group!=A.TransferGroup.Anbar || entry.Account is not {} account || A.TransferPreparation.Issues(entry).Count!=0)
             throw new InvalidDataException("راجع بيانات الجهة وحسابها في فرع الأنبار.");
+        Store.RequireExclusive(source,entry,plan);
+        if(Store.LinkedBooks(source,entry,plan.Entries).Count>0)throw new InvalidDataException("يوجد كتاب مرتبط بالفعل بهذا البند.");
         var number=string.IsNullOrWhiteSpace(account.Iban)?A.TransferPreparation.LocalAccount(account)!:account.Iban;
         var defaults=Store.LetterDefaults(source,account.Entity,number);
         var standard=Builtin(source,"rafidain_group");
@@ -589,7 +608,7 @@ public partial class MainWindow
         var style=formats[picker.SelectedIndex];
         var book=new A.LetterTemplate{
             Title=entry.Title,Recipient=account.Branch,Body=A.LetterTemplate.LinkedBody,Account=number,
-            TransferLink=new(account.Entity,account.Branch,entry.Id),Header=picker.SelectedIndex==0?Store.CustomLetterHeading(source,new A.LetterTemplate()).Header:style.Header,Number=standard.Number,
+            TransferLink=new(account.Entity,account.Branch,entry.Id,IndividualOnly:true),Header=picker.SelectedIndex==0?Store.CustomLetterHeading(source,new A.LetterTemplate()).Header:style.Header,Number=standard.Number,
             FirstSigner=style.FirstSigner,SecondSigner=style.SecondSigner,ThirdSigner=style.ThirdSigner,
             Footer=defaults?.Copies??standard.Footer,Attachments=defaults?.Attachments,
             BodyAlignment=style.BodyAlignment,BodySpacing=style.BodySpacing,BodyKashida=style.BodyKashida,BodyBold=style.BodyBold,
@@ -603,7 +622,18 @@ public partial class MainWindow
 
     void TransferAccounts(A.BackupSnapshot s,A.TransferSnapshot plan,A.TransferEntry? selected,bool frozen)
     {
-        var payer=A.TransferPreparation.Payer(s);var name=new TextBox{Text=payer.Name};var iban=new TextBox{Text=payer.Iban};
+        var payer=A.TransferPreparation.Payer(s);
+        if(string.IsNullOrWhiteSpace(payer.Name)||!A.TransferPreparation.ValidIban(payer.Iban)){
+            if(ConfirmForm("بيانات الدافع ناقصة","إعدادات كشف البنك",Text("أكمل اسم الجهة الدافعة وآيبانها قبل الربط."))){
+                var edit=EditBankSettings(plan.Month,payer.Name,payer.Iban,A.GroupLetterSettingsReader.BankCommittee(s),null,[],null);
+                if(edit is {} values){
+                    var (who,ibanValue,names,_,_)=values;
+                    _=Working(()=>store.SaveBankStatementSettings(s,plan.Month,null,who,ibanValue,names),"حُفظ الدافع. أعد اختيار المستفيد.",()=>ShowPage(CurrentTransfers));
+                }
+            }
+            return;
+        }
+        var name=new TextBox{Text=payer.Name,IsReadOnly=true};var iban=new TextBox{Text=payer.Iban,IsReadOnly=true};
         var saved=new ComboBox{ItemsSource=s.Accounts,DisplayMemberPath="Entity"};var entity=new TextBox();var branch=new TextBox();var bic=new TextBox();var beneficiary=new TextBox();var local=new TextBox();
         saved.SelectionChanged+=(_,_)=>{if(saved.SelectedItem is A.ExecutionAccount a){entity.Text=a.Entity;branch.Text=a.Branch;bic.Text=a.Swift;beneficiary.Text=a.Iban;local.Text=a.LocalAccount??"";}};
         var entries=plan.Entries;var link=new ComboBox{ItemsSource=entries,DisplayMemberPath="Title"};
@@ -620,7 +650,9 @@ public partial class MainWindow
             accounts.RemoveAll(x=>A.PayrollAnalysis.Normalize(x.Entity)==A.PayrollAnalysis.Normalize(a.Entity));accounts.Add(a);
             if(link.SelectedItem is A.TransferEntry item)links=new(){{A.TransferPreparation.AccountLinkKey(item),A.PayrollAnalysis.Normalize(a.Entity)}};
         }
-        string who=name.Text,value=iban.Text;_=Working(()=>store.SaveAccounts(s,who,value,accounts,links),"حُفظت الحسابات.",()=>ShowPage(CurrentTransfers));
+        var edits=accounts.Except(s.Accounts).Select(a=>new Store.AccountEdit(s.Accounts.SingleOrDefault(x=>A.PayrollAnalysis.Normalize(x.Entity)==A.PayrollAnalysis.Normalize(a.Entity)),a)).ToArray();
+        if(edits.Length>0 && !ReviewAccounts(s,edits))return;
+        _=Working(()=>store.SaveAccountEdits(s,edits,links),"حُفظت الحسابات.",()=>ShowPage(CurrentTransfers));
     }
 
     static byte[] ExecutionSheetsPdf(A.BackupSnapshot source,List<SplitPart> parts,bool held) =>

@@ -101,7 +101,7 @@ internal static class TransferSafetyChecks
                 var actualCsv=A.GroupLetterPreparation.Prepare(matching,A.TransferGroup.OtherBanks,date).Csv;
                 var approved=record with{Id=Guid.NewGuid(),Entries=[record.Entries[0],record.Entries[1] with{Account=updated}],
                     Files=[record.Files[0],record.Files[1] with{Data=actualCsv}]};
-                store.ChangeApproval(store.Snapshot(Month),approved,false);
+                store.PersistApproval(store.Snapshot(Month),approved,false);
                 var saved=MonthlyApproval.Read(store.Snapshot()).Single(a=>a.CancelledAt==null);
                 check(saved.Files[0].Data.SequenceEqual(firstFile) && saved.Files[1].Data.SequenceEqual(actualCsv) &&
                     saved.Warnings.Single()=="تنبيه آخر" && saved.Entries.Sum(e=>e.Amount)==50000,
@@ -110,7 +110,7 @@ internal static class TransferSafetyChecks
             }
             var local=other with{Iban="",Swift="",LocalAccount="000000000000001"};
             var localOnly=record with{Entries=[new(local.Entity,null,local,25000,"anbar")],Required=25000,Files=[]};
-            store.ChangeApproval(store.Snapshot(Month),localOnly,false);
+            store.PersistApproval(store.Snapshot(Month),localOnly,false);
             store.ChangeApproval(store.Snapshot(Month),localOnly,true);
             check(MonthlyApproval.Read(store.Snapshot()).All(a=>a.CancelledAt!=null),"local-only approval and cancellation remain available");
 

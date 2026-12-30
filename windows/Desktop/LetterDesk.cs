@@ -55,7 +55,7 @@ public partial class MainWindow
                     var book=template;
                     var snapshot=source;
                     var preview=new ReportWindow(book.Title,()=>
-                        A.TemplateLetterPdf.Custom(book,book.TransferLink==null?Store.CustomBookData(snapshot,month,book.Source):snapshot,month,DocumentFonts(),book.TransferLink==null?null:store.LetterTransfers(snapshot,month))){Owner=this};
+                        A.TemplateLetterPdf.Custom(book,book.TransferLink==null?Store.CustomBookData(snapshot,month,book.Source):snapshot,month,DocumentFonts(),book.TransferLink==null?null:store.ReviewedLetter(snapshot,month,book))){Owner=this};
                     preview.ShowDialog();
                     if(!preview.EditRequested)return;
                     var saved=await SaveEditedLetter(source,month,"custom",template);

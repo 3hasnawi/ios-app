@@ -63,35 +63,6 @@ public sealed partial class Store
 {
     public void SaveDirectoryAccount(A.BackupSnapshot? snapshot,A.ExecutionAccount? original,A.ExecutionAccount account)
     {
-        account=AccountDirectory.Account(account.Entity,account.Branch,account.Iban,account.Swift,account.LocalAccount??"");
-        var accounts=snapshot?.Accounts.ToList()??[];
-        int index=original==null?-1:accounts.IndexOf(original);
-        if(original!=null && index<0)throw new InvalidDataException("تغيّر الحساب بعد فتحه. أعد فتح الدليل.");
-        string key=A.PayrollAnalysis.Normalize(account.Entity);
-        if(accounts.Where((a,i)=>i!=index).Any(a=>A.PayrollAnalysis.Normalize(a.Entity)==key))
-            throw new InvalidDataException("يوجد حساب محفوظ باسم هذه الجهة.");
-        var settings=new Dictionary<string,byte[]>();
-        if(original==null)accounts.Add(account);
-        else{
-            accounts[index]=account;
-            var oldKey=A.PayrollAnalysis.Normalize(original.Entity);
-            if(oldKey!=key){
-                var links=A.TransferPreparation.SettingDictionary(snapshot!,"transferPayrollAccountLinks");
-                foreach(var pair in links.Where(p=>p.Value==oldKey).ToArray())links[pair.Key]=key;
-                // تطابق الاسم يعمل كرابط ضمني قبل إعادة التسمية.
-                links.TryAdd("deduction|"+oldKey,key);
-                settings["transferPayrollAccountLinks"]=Plist(new NSData(JsonSerializer.SerializeToUtf8Bytes(links)));
-            }
-            var letters=A.IndividualLetterLinks.Read(snapshot!);
-            bool changed=false;
-            foreach(var (id,link) in letters.ToArray()){
-                if(link.AccountKey!=oldKey || link.Iban!=A.TransferPreparation.NormalizeAccount(original.Iban) ||
-                   link.LocalAccount!=(original.LocalAccount==null?null:A.TransferPreparation.NormalizeAccount(original.LocalAccount)))continue;
-                var updated=link with{AccountKey=key,Iban=account.Iban,LocalAccount=account.LocalAccount};
-                if(updated!=link){letters[id]=updated;changed=true;}
-            }
-            if(changed)settings["transferLetterEntityLinks"]=A.IndividualLetterLinks.Encode(letters);
-        }
-        SaveUnindexedSettings(snapshot,settings,accounts:accounts);
+        SaveAccountEdits(snapshot,[new(original,account)]);
     }
 }

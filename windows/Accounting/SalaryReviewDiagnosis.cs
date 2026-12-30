@@ -19,7 +19,7 @@ public sealed record ReviewIssue(string Kind, string Title, string Subtitle, str
 /// الاستنتاج ترجيح مبني على البيانات ولا يغيّر شيئاً؛ نصوصه تقول «الأرجح» حيث لا يقين.
 public static class SalaryReviewDiagnosis
 {
-    public static readonly string[] Severe = ["أسماء مكررة", "صافي ناقص", "IBAN يحتاج مراجعة", "IBAN مكرر", "IBAN فارغ", "رقم مكرر", "حساب الصافي", "مجموع الاستقطاعات"];
+    public static readonly string[] Severe = [PersonBankAudit.Kind, "أسماء مكررة", "صافي ناقص", "IBAN يحتاج مراجعة", "IBAN مكرر", "IBAN فارغ", "رقم مكرر", "حساب الصافي", "مجموع الاستقطاعات"];
     public static readonly string[] Review = ["استقطاع بلا راتب", "الرعاية الصحية"];
     public static readonly string[] Changes = ["جديد في الرواتب", "خارج من الرواتب", "تغيّر الصافي", "تغيّرت الرتبة", "تغيّر محل العمل", "تغيّر الحساب"];
     public static readonly string[] Staff = ["راتب بلا ملاك", "ملاك بلا راتب", "رتبة مختلفة عن الملاك", "اختلاف الرقم الموحد"];
@@ -282,6 +282,11 @@ public static class SalaryReviewDiagnosis
                     }
                     break;
 
+                case PersonBankAudit.Kind:
+                    foreach(var row in rows)
+                        issues.Add(new(kind,row.Name,row.Detail,row.Detail,"راجع المصدر وأعد استيراد الشهر.",[new("مطابقة فردية","bad")],[row.Name],
+                            [new("المصارف",[new(Money(row.Before))]),new("الجهات",[new(Money(row.After))]),new("الفرق",[new(Money(row.After-row.Before),Bad:true)])],[]));
+                    break;
                 case "مجموع الاستقطاعات":
                     foreach (var row in rows)
                     {

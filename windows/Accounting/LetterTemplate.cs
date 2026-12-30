@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 
 namespace SalaryDesktop.Core;
 
-public sealed record LetterBeneficiaryLink(string Entity,string Branch,string? EntryId);
+public sealed record LetterBeneficiaryLink(string Entity,string Branch,string? EntryId,bool? Inactive=null,bool? IndividualOnly=null);
 
 public sealed record LetterTemplate
 {

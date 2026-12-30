@@ -27,6 +27,8 @@ public partial class MainWindow
         var names=SchoolSources(Builtin(source,schools),items.Where(p=>p.Value.Total>0).Select(p=>p.Key));
         if(names.All(n=>n!=null) && names.Distinct().Count()==names.Length)
             foreach(var name in names)report.AddTreasuryItem(schools,BookTitles[schools],name!,items[name!].Total);
+        else if(names.Any(n=>n!=null)||Builtin(source,schools).TreasuryItems is {Length:>0})
+            report.Warnings.Add("راجع ربط رسم الطابع وبناء المدارس ببندين مختلفين من الرواتب.");
         return report;
     }
 
@@ -68,7 +70,12 @@ public partial class MainWindow
         List<IndividualBook> books,A.TransferSnapshot plan,A.BankSummary bank,BookCoverage report)
     {
         var panel=new DockPanel();body.Children.Add(panel);
-        var table=GridViewWithAmounts([1,3,4,5], ("البند / الجهة","Title",1.5),("مبلغ كشف البنك","Expected",1),("الكتاب","Book",1.4),
+        var assigned=report.Rows.ToDictionary(r=>r.Key);
+        decimal Sum(A.TransferGroup category)=>plan.Entries.Where(e=>e.Group==category).Sum(e=>assigned.GetValueOrDefault(e.Id)?.Covered??0m);
+        var individual=report.Covered-Sum(A.TransferGroup.Rafidain)-Sum(A.TransferGroup.OtherBanks)-Sum(A.TransferGroup.Anbar);
+        var summary=Text($"الرافدين {Arabic.Money(Sum(A.TransferGroup.Rafidain))}　·　الرشيد والمصارف الأخرى {Arabic.Money(Sum(A.TransferGroup.OtherBanks))}　·　فرع الأنبار {Arabic.Money(Sum(A.TransferGroup.Anbar))}　·　كتب فردية أخرى {Arabic.Money(individual)}　·　المعلّق {Arabic.Money(report.Missing)}",13,true);
+        summary.TextWrapping=TextWrapping.Wrap;DockPanel.SetDock(summary,Dock.Top);panel.Children.Add(summary);
+        var table=GridViewWithAmounts([1,3,4,5], ("البند / الجهة","Title",1.5),("المطلوب","Expected",1),("الكتاب","Book",1.4),
             ("الشاملة","Current",1),("المؤجلة","Deferred",1),("المتبقي","Difference",1),("المراجعة","Note",1.5));
         panel.Children.Add(table);
         var missingBooks=books.Where(b=>batch==null && b.Id=="entry_only" && b.Entry?.Account!=null &&
@@ -122,6 +129,7 @@ public partial class MainWindow
         };
         AddBatchAction(TransferActions,filter);
         var detail=ButtonFor("تفاصيل الاحتساب",()=>DeskMessage.Show(this,string.Join("\n",new[]{
+            "رسم الطابع وبناء المدارس　+ "+Arabic.Money(report.Rows.Where(x=>x.Key.StartsWith("treasury_schools|")).Sum(x=>x.Expected)),
             "مجموع كشف البنك　"+Arabic.Money(bank.BankTotal),"رواتب البطاقة　− "+Arabic.Money(bank.Card),
             "الإجازات المتراكمة　− "+Arabic.Money(bank.Manual.AccumulatedLeave),"المكافآت　− "+Arabic.Money(bank.Manual.EmployeeRewards),
             "البنود المضافة　− "+Arabic.Money(bank.Manual.SingleList),"المطلوب تغطيته　"+Arabic.Money(report.Required)}),"تفاصيل الاحتساب"),FluentIcons.Calculator);
@@ -136,6 +144,24 @@ public partial class MainWindow
         table.SelectionChanged+=(_,_)=>Update();
         fix.Click+=(_,_)=>Guard(()=>{
             if(Selected() is not {} entry)return;
+            var choices=Store.LinkedBooks(source,entry,plan.Entries);
+            if(choices.Count>1){
+                var possible=choices.Where(x=>entry.Group==A.TransferGroup.Anbar||x.Id=="group").ToArray();
+                var pick=Choices(possible.Select(x=>BookTitles.GetValueOrDefault(x.Id,x.Title)+" · "+x.Id));
+                pick.SelectedIndex=possible.Length==1?0:-1;
+                if(!ConfirmForm("اعتماد كتاب واحد للبند","حفظ الاختيار",Text(entry.Title+" · "+Arabic.Money(entry.Amount)),
+                        Text(string.Join("، ",choices.Select(x=>BookTitles.GetValueOrDefault(x.Id,x.Title)))),pick)||pick.SelectedIndex<0)return;
+                string id=possible[pick.SelectedIndex].Id;
+                _=Working(()=>store.ChooseLetter(source,entry,plan.Entries,id),"حُفظ الربط.",()=>ShowPage(CurrentTransfers));
+                return;
+            }
+            if(entry.Group==A.TransferGroup.Anbar && entry.Account!=null && choices.Count==0){
+                var pick=Choices(["إنشاء قالب محفوظ","ربط كتاب جاهز","تصحيح الحساب"]);
+                pick.SelectedIndex=0;
+                if(!ConfirmForm("معالجة الجهة","متابعة",Text(entry.Title),pick))return;
+                if(pick.SelectedIndex==0){CreateBeneficiaryLetter(source,plan,entry);return;}
+                if(pick.SelectedIndex==2){TransferAccounts(source,plan,entry,false);return;}
+            }
             if(entry.Group!=A.TransferGroup.Anbar || entry.Account==null || !entry.Id.StartsWith("deduction|")){
                 TransferAccounts(source,plan,entry,false);return;
             }

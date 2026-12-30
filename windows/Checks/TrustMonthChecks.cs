@@ -36,7 +36,7 @@ static class TrustMonthChecks
                 catch(InvalidDataException){}
             }
             foreach(var m in new[]{0,8,9,11,12,13})Reject(paid.Id,m);
-            Reject(original.Entries.Single(e=>e.Month==11).Id,7);
+            Reject(original.Entries.Single(e=>e.Month==11 && e.Name=="تشرين الثاني").Id,7);
             Reject(Id(),5);
             check(revision==store.Active && T.Encode(T.ReadFromBackup(store.Snapshot())).SequenceEqual(T.Encode(original)),
                 "reject missing, duplicate, unchanged, invalid and payroll periods atomically");

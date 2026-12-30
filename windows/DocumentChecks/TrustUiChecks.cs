@@ -93,6 +93,18 @@ static class TrustUiChecks
                 dialog.UpdateLayout();
                 var grid=Find<DataGrid>(dialog).First();
                 Check(grid.Items.Count==6,"all months");
+                foreach(var i in new[]{0,1}){
+                    var protectedRow=(DataGridRow)grid.ItemContainerGenerator.ContainerFromIndex(i);
+                    Click(protectedRow,"خيارات الصف");await Task.Delay(180);
+                    var paidMenu=PresentationSource.CurrentSources.Cast<PresentationSource>()
+                        .Where(x=>x.RootVisual!=null).SelectMany(x=>Find<ContextMenu>(x.RootVisual!)).Single(m=>m.IsOpen);
+                    var actions=paidMenu.Items.OfType<MenuItem>().ToArray();
+                    Check(actions.Single(x=>x.Header as string=="حذف القيد").IsEnabled==false &&
+                        actions.Single(x=>x.Header as string=="إلغاء حركة صرف").IsEnabled,"paid row deletion must be blocked");
+                    paidMenu.IsOpen=false;
+                }
+                Check(store.Active==revision,"protected menus did not modify ledger");
+                Console.WriteLine("PASS "+theme+" paid and partially paid trust rows block deletion and offer cancellation");
                 // Try a historical row through its real menu. Cancelling the final review must leave the revision intact.
                 var historic=(DataGridRow)grid.ItemContainerGenerator.ContainerFromIndex(2);
                 Click(historic,"خيارات الصف");

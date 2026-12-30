@@ -126,6 +126,7 @@ public static class TransferPreparation
         if (entity.Account is { } account)
         {
             var detected = Classify(account);
+            if(detected==TransferGroup.Unresolved)issues.Add("حدّد المصرف والفرع في دليل الحسابات.");
             if (detected != TransferGroup.Unresolved && entity.Group != TransferGroup.Unresolved && detected != entity.Group) issues.Add("المجموعة لا تطابق مصرف الحساب.");
             if (account.Iban.Length>0 && ValidSwift(account.Swift) && !SwiftMatchesIban(account.Iban,account.Swift))
                 issues.Add("رمز SWIFT لا يطابق مصرف الآيبان.");
@@ -246,11 +247,41 @@ public static class TransferPreparation
         if (fields.Any(x => !SafeField(x))) throw new InvalidDataException("تحتوي بيانات التحويل على رمز غير مسموح.");
         return string.Join('|', fields);
     }
+    static string Owner(string value){
+        var key=SalaryReview.Key(value).Replace("(","").Replace(")","");
+        const string fund="صندوق شهداء الشرطة";
+        foreach(string suffix in new[]{"","عقد اطعام","عقد الاطعام","تبرعات","تسليف"})
+            if(key==SalaryReview.Key(fund+suffix))return SalaryReview.Key(fund);
+        return key;
+    }
+    public static void RequireOwnership(IEnumerable<ExecutionAccount> accounts){
+        var owners=new Dictionary<string,string>();
+        foreach(var a in accounts){
+            foreach(var number in new[]{NormalizeAccount(a.Iban),LocalAccount(a),NormalizeAccount(a.LocalAccount??"")}){
+                if(string.IsNullOrEmpty(number))continue;
+                if(owners.TryGetValue(number,out var other)&&Owner(other)!=Owner(a.Entity))
+                    throw new InvalidDataException($"الحساب نفسه مرتبط بجهتين مختلفتين «{other}» و«{a.Entity}». راجع دليل الحسابات.");
+                owners[number]=a.Entity;
+            }
+        }
+    }
+    public static void RequireGroup(TransferSnapshot snapshot,TransferGroup? group=null){
+        RequireOwnership(snapshot.Entries.Where(e=>e.Account!=null).Select(e=>e.Account!));
+        if(!ValidIban(snapshot.PayerAccount)||string.IsNullOrWhiteSpace(snapshot.Payer)||!SafeField(snapshot.Payer))
+            throw new InvalidDataException("أكمل اسم الجهة الدافعة وآيبانها من إعدادات كشف البنك.");
+        foreach(var entry in snapshot.Entries.Where(e=>group==null||e.Group==group)){
+            var issues=Issues(entry);
+            if(entry.Month!=snapshot.Month||entry.Group==TransferGroup.Unresolved||issues.Count!=0||
+                snapshot.Entries.Count(e=>e.Id==entry.Id)!=1)
+                throw new InvalidDataException(entry.Title+" · راجع التصنيف والتكرار ومصدر الشهر. "+string.Join("، ",issues));
+        }
+    }
     public static byte[] MakeCsv(TransferSnapshot snapshot, TransferGroup group, DateOnly date)
     {
+        RequireGroup(snapshot,group);
         if(snapshot.SourceWarnings.Count!=0)throw new InvalidDataException(string.Join("\n",snapshot.SourceWarnings));
         if (group is not (TransferGroup.Rafidain or TransferGroup.OtherBanks) ||
-            snapshot.Entries.Any(x => x.Group == TransferGroup.Unresolved) || !ValidIban(snapshot.PayerAccount) || !SafeField(snapshot.Payer) || !SafeField(snapshot.Month))
+            !ValidIban(snapshot.PayerAccount) || !SafeField(snapshot.Payer) || !SafeField(snapshot.Month))
             throw new InvalidDataException("راجع مصادر الشهر والتصنيف وبيانات الحساب الدافع قبل التصدير.");
         var entries = snapshot.Entries.Where(x => x.Group == group).ToArray();
         if (entries.Length == 0 || entries.Any(x => Issues(x).Count != 0) || entries.Select(e => e.Id).Distinct(StringComparer.Ordinal).Count() != entries.Length)
@@ -270,8 +301,9 @@ public static class TransferPreparation
     }
     public static void VerifyCsv(byte[] data, TransferSnapshot snapshot, TransferGroup group, DateOnly date)
     {
+        RequireGroup(snapshot,group);
         if (group is not (TransferGroup.Rafidain or TransferGroup.OtherBanks) || snapshot.SourceWarnings.Count != 0 ||
-            snapshot.Entries.Any(x => x.Group == TransferGroup.Unresolved) || !ValidIban(snapshot.PayerAccount) || !SafeField(snapshot.Payer) || !SafeField(snapshot.Month) ||
+            !ValidIban(snapshot.PayerAccount) || !SafeField(snapshot.Payer) || !SafeField(snapshot.Month) ||
             data.AsSpan().StartsWith(new byte[] { 0xef, 0xbb, 0xbf })) throw new InvalidDataException("ملف التحويل أو مصادره غير صالحة.");
         string text;
         try { text = new UTF8Encoding(false, true).GetString(data); }

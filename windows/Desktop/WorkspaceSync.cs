@@ -193,6 +193,31 @@ public partial class MainWindow
         busy=true;
         using var install=BeginActivity(ActivityKind.Import,"جارٍ تطبيق النسخة الاحتياطية…");
         try{
+            if(verified==null)throw new InvalidDataException("يلزم التحقق من النسخة قبل الاسترجاع.");
+            var losses=await Task.Run(()=>store.ReviewRestore(verified,stamp));
+            if(losses.Count>0){
+                var sections=losses.GroupBy(x=>x.Section).ToArray();
+                var picker=Choices(sections.Select(g=>g.Key+" · "+g.Sum(x=>x.Count)).ToArray());
+                var details=new ListBox{Height=230,MaxWidth=640};
+                picker.SelectionChanged+=(_,_)=>{
+                    if(picker.SelectedIndex>=0)details.ItemsSource=sections[picker.SelectedIndex].Select(x=>x.Detail).ToArray();
+                };
+                picker.SelectedIndex=0;
+                var decision=Choices(["إلغاء الاسترجاع","حفظ نسخة حالية أولاً","استرجاع رغم الفقد"]);
+                decision.SelectedIndex=0;
+                if(!ConfirmForm("مراجعة الفروقات قبل الاسترجاع","متابعة",Text($"ستفقد أو تتغيّر {losses.Count} من السجلات والإعدادات. راجع كل قسم قبل الاستبدال."),
+                        picker,details,decision)||decision.SelectedIndex<=0)throw new OperationCanceledException();
+                string notice="";
+                if(decision.SelectedIndex==1){
+                    var dialog=new Microsoft.Win32.SaveFileDialog{Filter="ZIP|*.zip",DefaultExt=".zip",
+                        FileName="محاسبي-قبل-الاسترجاع-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".zip",OverwritePrompt=false};
+                    if(dialog.ShowDialog(this)!=true)throw new OperationCanceledException();
+                    await Task.Run(()=>store.SaveRestoreCopy(dialog.FileName,stamp));
+                    notice="حُفظت نسخة الرجوع وتحققنا منها في "+dialog.FileName+"\n";
+                }
+                if(!ConfirmForm("تأكيد استبدال البيانات","استرجاع رغم الفقد",Text(notice+"سيحل محتوى النسخة الواردة محل البيانات الحالية دون دمج.")))
+                    throw new OperationCanceledException();
+            }
             var result=await Task.Run(()=>store.ApplyWorkspace(file,stamp,verified));
             Reload(preservePeriod:true);
             install.Complete();

@@ -57,7 +57,7 @@ internal static class GlassChecks
         if(auditGroups){
             var month=store.Snapshot().Months.Single(x=>x.EmployeeCount>0).Name;
             A.Employee Employee(string name,string label,string number)=>new(month,name,"موظف","قسم",1000,null,
-                System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string,string>{{label,number}}),null);
+                System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string,string>{{label,number},{"طريقة الدفع","بطاقة"},{"مجموع استقطاعات المصارف","0"}}),null);
             store.ApplyExcel(new(month,[
                 Employee("علي مثال","الرقم الموحد","00123"),Employee("زيد مثال","الرقم الموحد","٠٠١٢٣"),
                 Employee("اسم ثالث","الرقم الموحد","123"),Employee("اسم رابع","الرقم الموحد","123"),

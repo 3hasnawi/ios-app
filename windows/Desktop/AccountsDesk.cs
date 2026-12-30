@@ -36,6 +36,15 @@ public partial class MainWindow
             }
             var add=ButtonFor("إضافة حساب",()=>Edit(null),FluentIcons.Add,true);
             var edit=ButtonFor("تعديل الحساب",()=>{if(table.SelectedItem is A.ExecutionAccount row)Edit(row);},FluentIcons.Edit);
+            var importButton=ButtonFor("استيراد Excel",async ()=>{
+                var dialog=new Microsoft.Win32.OpenFileDialog{Filter="Excel|*.xlsx"};
+                if(dialog.ShowDialog(this)!=true)return;
+                try{
+                    var edits=await InspectImport(()=>Store.AccountWorkbook(snapshot,dialog.FileName));
+                    if(!ReviewAccounts(snapshot,edits))return;
+                    await Working(()=>store.SaveAccountEdits(snapshot,edits),"حُفظت الحسابات وروابطها.",()=>{workPageLoad=ShowAccountDirectory();});
+                }catch(Exception ex){Error(ex);}
+            },FluentIcons.Add);
             var exportButton=ButtonFor("تصدير Excel",()=>{
                 var exportRows=visible;
                 string header=snapshot==null?A.ReportSheet.DefaultHeader:A.ReportSheet.HeaderFor(snapshot);
@@ -65,13 +74,16 @@ public partial class MainWindow
                 for(var hit=args.OriginalSource as DependencyObject;hit!=null&&hit!=table;hit=ElementTree.Parent(hit))
                     if(hit is DataGridRow {Item:A.ExecutionAccount row}){Edit(row);break;}
             };
-            var toolbar=HomeHeading(DirectoryTitle,CommandRow(add,edit,exportButton));
+            var toolbar=HomeHeading(DirectoryTitle,CommandRow(add,edit,importButton,exportButton));
             var head=Column(toolbar,FilterBar(("ابحث عن جهة أو مصرف أو رقم حساب",searchBox,1)),count);DockPanel.SetDock(head,Dock.Top);host.Children.Add(head);host.Children.Add(new SectionDivider());host.Children.Add(table);
             Filter();
             if(selected!=null&&visible.Contains(selected)){table.SelectedItem=selected;table.ScrollIntoView(selected);}
         }catch(Exception ex){if(CanvasArea.Children.Contains(host)){host.Children.Clear();host.Children.Add(Text(ex.Message));}}
     }
 
+    bool ReviewAccounts(A.BackupSnapshot? source,IReadOnlyList<Store.AccountEdit> edits)=>
+        ConfirmForm("مراجعة الحسابات والكتب المتأثرة","تأكيد الحفظ",
+            new ScrollViewer{MaxWidth=650,MaxHeight=380,Content=Text(Store.AccountReview(source,edits))});
     internal A.ExecutionAccount? EditDirectoryAccount(A.BackupSnapshot? snapshot,A.ExecutionAccount? original)
     {
         var dialog=new ActionWindow{Title=original==null?"إضافة حساب":"تعديل الحساب",Owner=this,SizeToContent=SizeToContent.WidthAndHeight,
@@ -100,6 +112,7 @@ public partial class MainWindow
         var save=ButtonFor("حفظ الحساب",async ()=>{
             try{
                 var account=AccountDirectory.Account(entity.Text,branch.Text,iban.Text,swift.Text,local.Text);
+                if(original!=null && original!=account && !ReviewAccounts(snapshot,[new(original,account)]))return;
                 saving=true;feedback.Text="جارٍ حفظ الحساب…";dialog.IsEnabled=false;
                 using var activity=BeginActivity(ActivityKind.Save,"حفظ الحساب…");
                 await Task.Run(()=>store.SaveDirectoryAccount(snapshot,original,account));

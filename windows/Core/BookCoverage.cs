@@ -22,7 +22,7 @@ public sealed class BookCoverage
         return line;
     }
     public IReadOnlyList<Line> Rows=>lines.Values.Where(r=>r.Expected!=0 || r.Covered!=0 || r.Notes.Count>0).ToArray();
-    public decimal Required {get;private init;}
+    public decimal Required {get;private set;}
     public decimal Covered=>Rows.Sum(r=>r.Covered);
     public decimal Missing=>Rows.Sum(r=>Math.Max(0,r.Difference));
     public decimal Excess=>Rows.Sum(r=>Math.Max(0,-r.Difference));
@@ -32,6 +32,9 @@ public sealed class BookCoverage
     public void AddTreasuryItem(string bookId,string book,string source,decimal amount){
         var line=Get(bookId+"|"+source,source);
         line.Books.Add(book);
+        if(line.Expected!=0){line.Notes.Add("تكرر ربط المصدر.");return;}
+        line.Expected=amount;
+        Required+=amount;
         line.Current+=amount;
     }
 
@@ -84,7 +87,10 @@ public sealed class BookCoverage
                 foreach(var note in notes)if(!row.Notes.Contains(note))row.Notes.Add(note);
                 if(books.Length==0)row.Notes.Add(entry.Group==A.TransferGroup.Unresolved?"تحتاج الجهة إلى تصنيف":"بلا كتاب مرتبط");
                 if(books.Length>1)row.Notes.Add("الجهة مرتبطة بأكثر من كتاب");
-                if(notes.Count==0)foreach(var book in books)Allocate(row,book,entry.Amount,held);
+                if(notes.Count==0 && books.Length>0){
+                    Allocate(row,books[0],entry.Amount,held);
+                    foreach(var book in books.Skip(1))row.Books.Add(book);
+                }
             }
         }
         Phase(batch?.Plan(false)??live,false);

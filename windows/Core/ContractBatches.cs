@@ -113,6 +113,7 @@ public sealed partial class Store
         SaveUnindexedSettings(snapshot,new Dictionary<string,byte[]>{{key,Plist(new NSData(JsonSerializer.SerializeToUtf8Bytes(links)))}});
     }
     public void SaveAccounts(A.BackupSnapshot s,string payer,string iban,IReadOnlyCollection<A.ExecutionAccount> accounts,IReadOnlyDictionary<string,string>? addedLinks=null){
+        A.TransferPreparation.RequireOwnership(accounts);
         var previous=s.Accounts.ToHashSet();
         if(accounts.Any(a=>!previous.Contains(a) && a.Iban.Length>0 && a.Swift.Length>0 && !A.TransferPreparation.SwiftMatchesIban(a.Iban,a.Swift)))
             throw new InvalidDataException("راجع مطابقة رموز SWIFT لمصارف الآيبان.");
@@ -125,7 +126,7 @@ public sealed partial class Store
         }
         SaveUnindexedSettings(s,settings,accounts:accounts);
     }
-    static List<NSDictionary> ContractRecords(A.BackupSnapshot s){
+    internal static List<NSDictionary> ContractRecords(A.BackupSnapshot s){
         if(!s.SettingsPlists.TryGetValue(ContractKey,out var bytes))return [];
         var root=(NSDictionary)SalaryDesktop.Core.AccountingPlist.Parse(((NSData)SalaryDesktop.Core.AccountingPlist.Parse(bytes)).Bytes);
         return ((NSArray)root["records"]).Cast<NSDictionary>().ToList();
@@ -199,11 +200,13 @@ public sealed partial class Store
         if(b.Month!=month||b.Id!=r["id"].ToString()||b.Held!=decimal.Parse(r["held"].ToString()!,System.Globalization.CultureInfo.InvariantCulture))throw new InvalidDataException("دفعة العقود لا تطابق سجلها.");
         return b;
     }
-    public static ContractBatch PrepareBatch(A.BackupSnapshot s,string month){
+    public static ContractBatch PrepareBatch(A.BackupSnapshot s,string month)=>BuildBatch(s,month)??throw new InvalidDataException("لا توجد استقطاعات عقود للتأجيل.");
+    static ContractBatch? BuildBatch(A.BackupSnapshot s,string month){
         var t=A.TransferPreparation.Prepare(s,month);var bank=A.BankStatementCalculator.Calculate(s,month);
         if(!A.TransferPreparation.ValidIban(t.PayerAccount)||string.IsNullOrWhiteSpace(t.Payer)||bank.ContractOverrideStale||bank.MissingContractNominal>0&&bank.ManualContractOverride==null)throw new InvalidDataException("راجع الحساب الدافع واعتماد ضمان العقود.");
         if(t.SourceWarnings.Count>0)throw new InvalidDataException(string.Join("\n",t.SourceWarnings));
         if(!bank.ExecutionMatched||s.Employees.All(p=>p.Month!=month))throw new InvalidDataException("راجع تطابق استقطاعات المصارف مع جهات التنفيذ.");
+        A.TransferPreparation.RequireGroup(t);
         var employees=s.Employees.Where(p=>p.Month==month).ToLookup(p=>Arabic.Match(p.Name));
         static bool Contract(string rank,string person)=>A.RankOrder.IsDeferredContract(rank)
             ??throw new InvalidDataException($"راجع رتبة {person} قبل الفصل: {rank}");
@@ -237,7 +240,7 @@ public sealed partial class Store
         var figures=JsonSerializer.SerializeToNode(new{month,foodFund=food.Fund,foodTax=food.Tax,foodCompany=food.Company,healthcare=bank.Breakdown["الرعاية الصحية"],policeFundDonations=bank.Breakdown["صندوق شهداء الشرطة"],sports=bank.Breakdown["النشاط الرياضي"],incomeTax=bank.Breakdown["الضريبة"],socialProtection=bank.Breakdown["الحماية الاجتماعية"],contractNominalShare=bank.MissingContractNominal==0?(decimal?)bank.ContractNominalShare:null,contractRetirement=bank.ContractRetirement,payrollCash=bank.Cash,contractOverrideTotal=bank.ManualContractOverride?.Total,contractOverrideSnapshot=bank.ManualContractOverride,contractOverrideStale=false,missingContractNominal=bank.MissingContractNominal,availableContractNominalShare=bank.ContractNominalShare,contractNominalReviewed=bank.MissingContractNominal>0&&bank.ManualContractOverride!=null},IosJson)!.AsObject();
         var b=new ContractBatch(Guid.NewGuid().ToString().ToUpperInvariant(),month,s.Months.Single(m=>m.Name==month).ImportedAt,NowIos,figures,t.Payer,t.PayerAccount,
             s.SettingsPlists.TryGetValue("transferPayrollAccountLinks",out var links)?((NSData)SalaryDesktop.Core.AccountingPlist.Parse(links)).Bytes:[],parts.ToArray());
-        if(b.Held<=0)throw new InvalidDataException("لا توجد استقطاعات عقود للتأجيل.");return b;
+        return b.Held<=0?null:b;
     }
     public static DateTime? PreparedDate(A.BackupSnapshot s,string month,string key){
         var record=ActiveRecord(ContractRecords(s),month);if(record==null)return null;
@@ -254,12 +257,13 @@ public sealed partial class Store
             rec["compressed"]=new NSData(Packed(JsonSerializer.SerializeToUtf8Bytes(insert,IosJson),true));records.Insert(0,rec);
         }else if(active==null)throw new InvalidDataException();
         else if(prepared!=null){var issued=(NSDictionary)active["prepared"];if(!issued.ContainsKey(prepared))issued[prepared]=new NSDate(date!.Value.ToUniversalTime());}
+        else if(((NSDictionary)active["confirmed"]).Count>0)throw new InvalidDataException("للفصل تنفيذ مؤكد. راجع التنفيذ قبل المتابعة.");
         else if(((NSDictionary)active["prepared"]).Count==0)records.Remove(active);
         else active["cancelledAt"]=new NSDate(DateTime.UtcNow);
         SaveContractRecords(s,records,insert);
     }
 
-    void SaveContractRecords(A.BackupSnapshot s,List<NSDictionary> records,ContractBatch? insert=null){
+    internal void SaveContractRecords(A.BackupSnapshot s,List<NSDictionary> records,ContractBatch? insert=null){
         var data=new NSDictionary();data["version"]=new NSNumber(records.Any(r=>r.ContainsKey("cancelledAt"))?2:1);data["records"]=new NSArray(records.ToArray());
         var markers=new List<string>();
         foreach(var r in records){var id=r["id"].ToString();if(r.ContainsKey("cancelledAt"))markers.Add(id+"|cancelled");

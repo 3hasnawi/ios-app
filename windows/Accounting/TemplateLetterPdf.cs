@@ -42,10 +42,10 @@ public static class TemplateLetterPdf
         return Document(preview,body,fonts,null,[],fitFooterWritingSpace:true,customBook:true);
     }
     public static bool MatchesBeneficiary(LetterTemplate t,TransferEntry entry){
-        if(t.TransferLink is not {} link || entry.Account is not {} account)return false;
+        if(t.TransferLink is not {} link || link.Inactive==true || link.IndividualOnly==true && entry.Group!=TransferGroup.Anbar || entry.Account is not {} account)return false;
         var number=TransferPreparation.NormalizeAccount(t.Account);
         return PayrollAnalysis.Normalize(account.Entity)==PayrollAnalysis.Normalize(link.Entity) && number.Length>0 &&
-            new[]{account.Iban,account.LocalAccount??""}.Any(n=>TransferPreparation.NormalizeAccount(n)==number);
+            new[]{account.Iban,TransferPreparation.LocalAccount(account)??""}.Any(n=>TransferPreparation.NormalizeAccount(n)==number);
     }
     public static TransferEntry LinkedEntry(LetterTemplate t,string month,TransferSnapshot transfers){
         var entries=transfers.Entries.Where(e=>e.Month==month && MatchesBeneficiary(t,e) &&

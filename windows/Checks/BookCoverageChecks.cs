@@ -24,12 +24,12 @@ static class BookCoverageChecks
         var treasury=Match();
         treasury.AddTreasuryItem("treasury_schools","كتاب تجريبي","بند أ",20);
         treasury.AddTreasuryItem("treasury_schools","كتاب تجريبي","بند ب",30);
-        check(treasury.Required==220 && treasury.Covered==270 && treasury.Excess==50,"treasury items increase allocation independently of bank basis");
+        check(treasury.Required==270 && treasury.Covered==270 && treasury.Complete,"treasury items increase allocation independently of bank basis");
         links.Remove(b.Id);
         check(!Match().Complete && Match().Missing==50,"unlinked source remains uncovered");
         links[a.Id]=["كتاب أ","كتاب ب"];
         var offset=Match();
-        check(!offset.Complete && offset.Required==offset.Covered && offset.Missing==50 && offset.Excess==50 &&
+        check(!offset.Complete && offset.Required==offset.Covered+50 && offset.Missing==50 && offset.Excess==0 &&
             offset.Rows.Count(r=>r.NeedsReview)==2,"one missing and one duplicate do not cancel");
         SplitPart Part(A.TransferEntry item,int n)=>new(
             new(new("deductions",month,item.Title,2,50),item.Account,"anbar",0,null,null,false),

@@ -37,15 +37,15 @@ public partial class MainWindow
             Title=month?A.SalaryTrust.MonthLabel(Entry.Year,Entry.Month):Entry.Name;
             Detail=month?string.Join(" · ",new[]{Entry.ImportedStatus,A.SalaryTrust.PaymentDates(Entry),Entry.CaseStatus,Entry.Note}
                 .Where(x=>!string.IsNullOrWhiteSpace(x)).Distinct()):items.Count+" شهر";
-            ReviewCount=items.Count(e=>e.ReviewPending);
+            ReviewCount=items.Count(e=>e.ReviewPending||e.CashDetached==true);
             ReviewValue=items.Where(e=>e.ReviewPending).Sum(e=>e.Amount);
             PaidValue=items.Where(e=>!e.ReviewPending).Sum(A.SalaryTrust.Paid);
             Due=A.SalaryTrust.Outstanding(items);
             Amount=Arabic.Money(items.Sum(e=>e.Amount));
-            bool unknown=ReviewCount==items.Count;
+            bool unknown=items.All(e=>e.ReviewPending);
             Paid=unknown?"—":Arabic.Money(PaidValue);
             Remaining=unknown?"—":Arabic.Money(Due);
-            Status=unknown?"للمراجعة":ReviewCount>0?"مراجعة جزئية":Due==0?"مصروف":PaidValue>0?"مصروف جزئياً":"غير مصروف";
+            Status=month && Entry.CashDetached==true?"خارج الرصيد":unknown?"للمراجعة":ReviewCount>0?"مراجعة جزئية":Due==0?"مصروف":PaidValue>0?"مصروف جزئياً":"غير مصروف";
             Hint=string.Join("\n",new[]{Title,Detail,ReviewCount>0?"غير محتسب في الرصيد · "+Arabic.Money(ReviewValue)+" د.ع":""}.Where(x=>x.Length>0));
         }
     }
@@ -186,7 +186,7 @@ public partial class MainWindow
         SetButtonIcon(clear,FluentIcons.Dismiss,26,15);clear.ToolTip="مسح البحث";
         clear.HorizontalAlignment=HorizontalAlignment.Right;clear.Visibility=Visibility.Collapsed;
         searchBar.Children.Add(clear);
-        var periods=ledger.Entries.Select(e=>e.Year*100+e.Month).Distinct().OrderDescending().ToArray();
+        var periods=A.SalaryTrust.Periods(ledger).ToArray();
         var period=Choices(new[]{"كل الأشهر"}.Concat(periods.Select(p=>A.SalaryTrust.MonthLabel(p/100,p%100))));
         period.MinWidth=155;
         AutomationProperties.SetName(period,"الشهر");period.ToolTip="الشهر";
@@ -226,7 +226,7 @@ public partial class MainWindow
                 if(report.Notices.Count>0){
                     var info=Text(string.Join("\n",report.Notices),14);
                     info.MaxWidth=530;info.TextWrapping=TextWrapping.Wrap;
-                    var message=Text("يعتمد الكشف على كاش الرواتب المكتملة، وعلى الدفتر عند غيابها. يبقى الدفتر وحركات الصرف دون تغيير.",14,true);
+                    var message=Text("يعتمد الكشف على قائمة التحويل المحفوظة للشهر، وعلى الدفتر عند غيابها. يبقى الدفتر وحركات الصرف دون تغيير.",14,true);
                     message.MaxWidth=530;message.TextWrapping=TextWrapping.Wrap;
                     if(!ConfirmForm("مراجعة فروقات الأمانات",month==null?"متابعة التصدير":"معاينة الكشف",message,info) || !Current())return;
                 }
@@ -243,7 +243,7 @@ public partial class MainWindow
             if(p>0)_=OfficialReport(p/100,p%100);
         }
         void Annual(){
-            var years=ledger.Entries.Select(e=>e.Year).Distinct().OrderDescending().ToArray();
+            var years=periods.Select(p=>p/100).Distinct().ToArray();
             if(years.Length==0)return;
             var picker=Choices(years.Select(y=>y.ToString(CultureInfo.InvariantCulture)));
             picker.SelectedIndex=Math.Max(0,Array.IndexOf(years,Period()/100));
@@ -252,13 +252,39 @@ public partial class MainWindow
                 _=OfficialReport(years[picker.SelectedIndex],null);
         }
         var add=ButtonFor("إضافة قيد",()=>Guard(()=>NewTrustEntry(source)),FluentIcons.Add);
+        void ReviewNames(){
+            var pending=ledger.Entries.Where(e=>A.SalaryTrust.PendingName(e)&&e.CashDetached!=true).ToArray();
+            if(pending.Length==0)return;
+            string Info(A.SalaryTrustEntry e)=>e.Name+" · "+A.SalaryTrust.MonthLabel(e.Year,e.Month)+" · "+Arabic.Money(e.Amount);
+            var select=Choices(pending.Select(Info));
+            if(!InputForm("مراجعة الأسماء","مقارنة",Labeled("الاسم الجديد",select,460)))return;
+            var item=pending[select.SelectedIndex];
+            var old=ledger.Entries.Where(e=>item.NameReviewIds!.Contains(e.Id,StringComparer.OrdinalIgnoreCase)).ToArray();
+            var picker=Choices(old.Select(Info));
+            var details=Text("",14);details.MaxWidth=530;details.TextWrapping=TextWrapping.Wrap;
+            string Show(A.SalaryTrustEntry r)=>Info(r)+"\nالرقم الموحّد "+(r.CashUnifiedId??"—")+" · المصروف "+Arabic.Money(A.SalaryTrust.Paid(r))+
+                " · المتبقي "+Arabic.Money(r.Amount-A.SalaryTrust.Paid(r))+"\nالكتب "+string.Join("، ",source.Books.Where(b=>(r.BookIds??[]).Contains(b.Id.ToString(),StringComparer.OrdinalIgnoreCase)).Select(b=>b.Title));
+            var choice=Choices(new[]{"تأجيل","نفس المنتسب","منتسب مختلف عن جميع المرشحين"});
+            void Update(){var prior=old[picker.SelectedIndex];details.Text="السابق　"+Show(prior)+"\nالجديد　"+Show(item)+"\nالفرق بعد الربط　"+Arabic.Money(item.Amount-A.SalaryTrust.Paid(prior));}
+            picker.SelectionChanged+=(_,_)=>Update();Update();
+            if(!ConfirmForm("مقارنة الأسماء","تأكيد القرار",Labeled("القيد السابق",picker,500),details,Labeled("قرار المراجعة",choice,500)) || choice.SelectedIndex==0)return;
+            var id=choice.SelectedIndex==1?old[picker.SelectedIndex].Id:null;
+            var reviewed=source;
+            _=Working(()=>store.ResolveTrustName(reviewed,item.Id,id),"حُفظ قرار مراجعة الاسم.",()=>{Reload();ShowPage(TrustName);});
+        }
         var more=OptionsButton(menu=>{
+            if(ledger.Entries.Any(A.SalaryTrust.PendingName))MenuAction(menu,"مراجعة الأسماء",ReviewNames);
+            if(ledger.CancelledPayments is {Length:>0} log)MenuAction(menu,"سجل إلغاء الصرف",()=>{
+                var detail=Text(string.Join("\n",log.Reverse().Select(c=>c.Name+" · "+A.SalaryTrust.MonthLabel(c.Year,c.Month)+" · "+
+                    Arabic.Money(c.Payment.Amount)+" · "+c.Payment.BookNumber+" · "+(c.Legacy?c.ImportedPaymentDate:c.Payment.BookDate)+" · أُلغي في "+c.CancelledOn+" · "+c.Reason)));
+                detail.MaxWidth=600;detail.TextWrapping=TextWrapping.Wrap;ConfirmForm("سجل إلغاء الصرف","إغلاق",detail);
+            });
             MenuAction(menu,"كشف الشهر بالكامل",Monthly,Period()>0);
-            MenuAction(menu,"تصدير سنة إلى Excel",Annual,ledger.Entries.Count>0);
+            MenuAction(menu,"تصدير سنة إلى Excel",Annual,periods.Length>0);
             MenuAction(menu,"تصدير كل الأمانات إلى Excel",()=>{
                 var all=A.SalaryTrustReports.Filtered(ledger.Entries,0,A.SalaryTrustFilter.All,"");
                 _=SaveFile(TrustName,"xlsx",()=>A.SalaryTrustReports.Excel(
-                    A.SalaryTrustReports.Sheet(ledger,all,header,"كل الأشهر","كل الحالات",""),all,true,source.Books));
+                    A.SalaryTrustReports.Sheet(ledger,all,header,"كل الأشهر","كل الحالات",""),all,true,source.Books,ledger.CancelledPayments));
             },ledger.Entries.Count>0);
         },FluentIcons.MoreHorizontal);
         SetButtonIcon(more,FluentIcons.MoreHorizontal,36);more.ToolTip="الكشوف والتصدير";
@@ -326,7 +352,7 @@ public partial class MainWindow
                 var offset=scroller?.VerticalOffset??0;
                 var oldPeriod=Period();source=updated;ledger=A.SalaryTrust.ReadFromBackup(source);
                 audit=store.CheckTrust(ledger,updated.Months);
-                periods=ledger.Entries.Select(e=>e.Year*100+e.Month).Distinct().OrderDescending().ToArray();
+                periods=A.SalaryTrust.Periods(ledger).ToArray();
                 period.ItemsSource=new[]{"كل الأشهر"}.Concat(periods.Select(p=>A.SalaryTrust.MonthLabel(p/100,p%100))).ToArray();
                 period.SelectedIndex=Array.IndexOf(periods,oldPeriod)+1;
                 Draw();grid.SelectedItem=grid.Items.Cast<TrustLine>().FirstOrDefault(p=>p.Key==row.Key);

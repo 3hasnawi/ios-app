@@ -16,6 +16,13 @@ public sealed partial class Store
     static string ProfileKey(string entity,string number)=>A.PayrollAnalysis.Normalize(entity)+"|"+A.TransferPreparation.NormalizeAccount(number);
     public static BeneficiaryDefaults? LetterDefaults(A.BackupSnapshot source,string entity,string number)=>
         LetterData(source,LibraryKey)["beneficiaryDefaults"]?[ProfileKey(entity,number)]?.Deserialize<BeneficiaryDefaults>(A.LetterTemplate.Json);
+    public A.TransferSnapshot ReviewedLetter(A.BackupSnapshot source,string month,A.LetterTemplate template){
+        var transfer=LetterTransfers(source,month);
+        var entry=A.TemplateLetterPdf.LinkedEntry(template,month,transfer);
+        if(ActiveBatch(source,month)==null)RequireExclusive(source,entry,transfer);
+        A.TransferPreparation.RequireOwnership(transfer.Entries.Where(x=>x.Account!=null).Select(x=>x.Account!));
+        return transfer;
+    }
     public A.TransferSnapshot LetterTransfers(A.BackupSnapshot source,string month){
         if(ActiveBatch(source,month) is {} batch){
             if(source.Months.Single(m=>m.Name==month).ImportedAt!=batch.ImportedAt)throw new InvalidDataException("تغير استيراد الشهر بعد اعتماد الفصل.");

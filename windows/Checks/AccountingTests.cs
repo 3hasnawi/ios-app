@@ -200,12 +200,11 @@ static class AccountingTests
         try { reopened.EditTrust(reopened.Snapshot(),recovered with {Payments=[payment,rest with {Amount=701}]});throw new Exception("overpayment accepted"); }
         catch(InvalidDataException){check(reopened.Active==revision,"overpayment rejected atomically");}
         var beforeDelete=reopened.Snapshot();
-        reopened.DeleteTrustEntry(beforeDelete,cash.Id);
-        var restored=new Store(Path.Combine(dir,"trust-deleted-backup"));restored.Import(reopened.Archive);
-        var kept=A.SalaryTrust.ReadFromBackup(restored.Snapshot()).Entries.Single();
-        check(kept.Id==prior.Id && kept.Name==cash.Name && kept.Amount==prior.Amount,"deleting a paid monthly entry preserves the same employee's other month in backup");
+        try{reopened.DeleteTrustEntry(beforeDelete,cash.Id);throw new Exception("paid deletion accepted");}
+        catch(InvalidDataException){check(reopened.Active==revision,"paid deletion refused");}
+        reopened.CancelTrustPayment(beforeDelete,cash.Id,payment.Id,"تصحيح");
         try{reopened.DeleteTrustEntry(beforeDelete,prior.Id);throw new Exception("stale deletion accepted");}
-        catch(IOException){check(A.SalaryTrust.ReadFromBackup(reopened.Snapshot()).Entries.Single().Id==prior.Id,"stale deletion leaves current ledger intact");}
+        catch(IOException){check(A.SalaryTrust.ReadFromBackup(reopened.Snapshot()).Entries.Any(e=>e.Id==prior.Id),"stale deletion leaves current ledger intact");}
         var solo=new Store(Path.Combine(dir,"trust-only-delete"),localSections:true);
         solo.ImportTrust(new(2,[prior],true),null);
         var pending=prior with{Id=Guid.NewGuid().ToString(),Month=9,Amount=450,ImportedStatus="تدقيق",ReviewPending=true};
@@ -216,6 +215,7 @@ static class AccountingTests
         solo.ImportTrust(new(2,[paid],true),solo.Active);
         check(solo.SearchPeople(prior.Name).Single().TrustText=="مصروفة بالكامل"
             && store.SearchPeople("اسم آخر").Single().OutstandingTrust==null,"fully settled and absent salary trusts have distinct search presentations");
+        solo.CancelTrustPayment(solo.Snapshot(),prior.Id,null,"اختبار");
         solo.DeleteTrustEntry(solo.Snapshot(),prior.Id);
         check(A.SalaryTrust.ReadFromBackup(new Store(solo.Root).Snapshot()).Entries.Count==0,"can delete the last local trust with no other accounting data");
     }
@@ -620,6 +620,25 @@ static class AccountingTests
         var refs=new HashSet<string>();foreach(var plan in new[]{inclusive,saved.Plan(false),saved.Plan(true)}){
             var file=A.GroupLetterPreparation.Prepare(plan,A.TransferGroup.OtherBanks,day);var rows=System.Text.Encoding.UTF8.GetString(file.Csv).Split("\r\n").Skip(1).Select(r=>r.Split('|')).ToArray();
             check(rows.All(r=>refs.Add(r[0]))&&rows.Sum(r=>long.Parse(r[4]))==file.Total,"phase reference and letter equal CSV "+plan.ReferenceScope);
+        }
+        {
+            var splitStore=new Store(Path.Combine(dir,"split-refresh"),true);
+            splitStore.Import(s.Archive);
+            var cutRows=snap.Deductions.Where(d=>d.Month==month).ToArray();
+            var salaryRows=snap.Employees.Where(d=>d.Month==month).ToArray();
+            const string exported="current|group|otherBanks";
+            splitStore.UpdateBatch(splitStore.Snapshot(month),month,prepared:exported,date:DateTime.UtcNow);
+            splitStore.ApplyExcel(new(month,[],cutRows.Skip(1).ToArray(),[]),splitStore.Active);
+            var blocked=splitStore.Snapshot(month);
+            check(Store.ActiveBatch(blocked,month)!.Id==saved.Id && splitStore.SplitNotice!=null &&
+                blocked.Months.Single(m=>m.Name==month).ImportedAt!=saved.ImportedAt,"unmatched first file locks old split for retry");
+            splitStore.ApplyImportBatch(splitStore.Active,[
+                tmp=>tmp.ApplyExcel(new(month,salaryRows,[],[]),tmp.Active),
+                tmp=>tmp.ApplyExcel(new(month,[],cutRows,[]),tmp.Active)]);
+            var rebuilt=splitStore.Snapshot(month);
+            var active=Store.ActiveBatch(rebuilt,month)!;
+            check(active.Id!=saved.Id && active.Held==saved.Held && Store.PreparedDate(rebuilt,month,exported)==null &&
+                Store.CancelledContracts(rebuilt).Single(r=>r.Id==saved.Id).Prepared==1,"one rebuilt split after both files preserves previous preparation in archive");
         }
         var expenseStatement=WorkReports.Expenses(snap,month);
         var expenses=expenseStatement.Sheets.Single();

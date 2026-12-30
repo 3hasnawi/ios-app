@@ -9,15 +9,47 @@ public partial class MainWindow
 {
     async Task ImportDataFile(bool keepPage=false,bool trustOnly=false)
     {
-        var dialog=new OpenFileDialog{Title=trustOnly?"استيراد الأمانات":"استيراد ملف بيانات",Filter=trustOnly?"Excel|*.xlsx":"الملفات المدعومة|*.xlsx;*.accdb;*.mdb;*.zip"};
+        var dialog=new OpenFileDialog{Multiselect=!trustOnly,Title=trustOnly?"استيراد الأمانات":"استيراد ملف بيانات",Filter=trustOnly?"Excel|*.xlsx":"الملفات المدعومة|*.xlsx;*.accdb;*.mdb;*.zip"};
         if(dialog.ShowDialog(this)!=true)return;
         var file=dialog.FileName;
         var origin=generation;
         var revision=store.Active;
-        var extension=Path.GetExtension(file).ToLowerInvariant();
+        string? Expected(Store target)=>ReferenceEquals(target,store)?revision:target.Active;
+        var files=new List<Action<Store>>();
+        var previews=new List<A.PayrollImportPreview>();
         try{
+            foreach(var path in dialog.FileNames){
+                file=path;
+                if(!await Review(path))return;
+            }
+            foreach(var g in previews.GroupBy(x=>Arabic.Period(x.Month))){
+                if(g.Count(x=>x.Employees.Count>0)>1 || g.Count(x=>x.Deductions.Count>0)>1)
+                    throw new InvalidDataException("تكرر ملف القسم نفسه للشهر "+g.First().Month+".");
+                var combined=new A.PayrollImportPreview(g.First().Month,g.SelectMany(x=>x.Employees).ToArray(),
+                    g.SelectMany(x=>x.Deductions).ToArray(),g.SelectMany(x=>x.Problems).ToArray());
+                files.Add(target=>target.ApplyExcel(combined,Expected(target)));
+            }
+            if(dialog.FileNames.Length>1 && !Form("تأكيد استيراد الدفعة",Text("عدد الملفات　"+dialog.FileNames.Length),
+                Text("تُحفظ جميع الملفات معاً أو تبقى البيانات السابقة كاملة.")))return;
+            void Save(){
+                if(store.Active!=revision)throw new IOException("تغيّرت النسخة بعد المراجعة.");
+                if(dialog.FileNames.Length==1)files.Single()(store);
+                else store.ApplyImportBatch(revision,files);
+            }
+            await Working(Save,"حُفظت بيانات الاستيراد.",()=>{
+                Reload(preservePeriod:origin!=generation);
+                if(previews.Count>0 && !string.IsNullOrWhiteSpace(store.SplitNotice))DeskMessage.Show(this,store.SplitNotice,"فصل العقود");
+                if(previews.Any(x=>x.Employees.Count>0)&&A.SalaryTrust.ReadFromBackup(store.Snapshot()).Entries.Any(A.SalaryTrust.PendingName))
+                    DeskMessage.Show(this,"توجد أسماء جديدة تشبه قيوداً مصروفة. راجع «مراجعة الأسماء» من خيارات أمانات الرواتب قبل الصرف.","مراجعة الأسماء");
+                ShowPage(keepPage||origin!=generation?page:previews.Count>0?"الرئيسية":"الإعدادات");
+            },"import");
+        }catch(Exception e){
+            DeskMessage.Show(this,Path.GetFileName(file)+"\n"+ImportFailure(e),"تعذّر استيراد الملف",MessageBoxButton.OK,MessageBoxImage.Warning);
+        }
+        async Task<bool> Review(string file){
+            var extension=Path.GetExtension(file).ToLowerInvariant();
             string kind,review;
-            Action save;
+            Action<Store> save;
             // يبقى ملف Excel نفسه مفتوحاً للقراءة من التعرف على أوراقه إلى مراجعة بياناته.
             using var workbook=extension==".xlsx"?File.Open(file,FileMode.Open,FileAccess.Read,FileShare.Read):null;
             if(trustOnly && workbook==null)throw new InvalidDataException("اختر ملف أمانات Excel.");
@@ -27,17 +59,16 @@ public partial class MainWindow
                 if(inspection.Kind==ImportData.Staff){
                     kind="الملاك";review=$"{inspection.Members.Count:N0} منتسب";
                     var sourceBytes=workbook.Length;
-                    save=()=>store.ImportStaff(inspection.Members,file,revision,sourceBytes);
+                    save=target=>target.ImportStaff(inspection.Members,file,Expected(target),sourceBytes);
                 }else if(inspection.Kind==ImportData.Trust){
                     kind="الأمانات";
                     var ledger=await InspectImport(()=>A.SalaryTrustSpreadsheet.Read(file));
                     review=$"{ledger.Entries.Count:N0} قيد　·　المجموع {Arabic.Money(ledger.Entries.Sum(e=>(decimal)e.Amount))} دينار";
-                    save=()=>store.ImportTrust(ledger,revision);
+                    save=target=>target.ImportTrust(ledger,Expected(target));
                 }else{
                     var preview=await ReviewPayrollFile(file,inspection.Kind);
-                    if(preview!=null)
-                        await Working(()=>store.ApplyExcel(preview,revision),"حُفظت بيانات "+preview.Month+".",()=>{Reload(preservePeriod:origin!=generation);ShowPage(keepPage||origin!=generation?page:"الرئيسية");},"import");
-                    return;
+                    if(preview==null)return false;
+                    previews.Add(preview);return true;
                 }
             }else if(extension is ".accdb" or ".mdb"){
                 kind="الملاك";
@@ -45,17 +76,15 @@ public partial class MainWindow
                     using var source=File.Open(file,FileMode.Open,FileAccess.Read,FileShare.Read);
                     return (StaffAccess.Read(file),source.Length);
                 });
-                review=$"{members.Count:N0} منتسب";save=()=>store.ImportStaff(members,file,revision,sourceBytes);
+                review=$"{members.Count:N0} منتسب";save=target=>target.ImportStaff(members,file,Expected(target),sourceBytes);
             }else if(extension==".zip"){
                 kind="مراجع الكتب";
                 var (bytes,count)=await InspectImport(()=>{if(new FileInfo(file).Length>10_000_000)throw new InvalidDataException("حزمة المراجع كبيرة جداً.");var raw=File.ReadAllBytes(file);return (raw,A.LetterReferencePack.ReadArchive(raw).Count);});
-                review=count+" نموذج كتاب";save=()=>store.ImportReferences(bytes,revision);
+                review=count+" نموذج كتاب";save=target=>target.ImportReferences(bytes,Expected(target));
             }else throw new InvalidDataException("صيغة الملف غير مدعومة.");
             var impact=kind=="الأمانات"?"تُحدّث قيود الملف وتُحفظ أمانات الكاش والقيود المعدّلة والصرفيات وروابط الكتب المطابقة.":"سيحل محتوى هذا الملف محل "+kind+" المحفوظة.";
-            if(!Form("استيراد "+kind,Text(Path.GetFileName(file)),Text(review,17,true),Text(impact)))return;
-            await Working(save,"حُفظت "+kind+" في النسخة المحلية.",()=>{Reload(preservePeriod:origin!=generation);ShowPage(keepPage||origin!=generation?page:"الإعدادات");},"import");
-        }catch(Exception e){
-            DeskMessage.Show(this,Path.GetFileName(file)+"\n"+ImportFailure(e),"تعذّر استيراد الملف",MessageBoxButton.OK,MessageBoxImage.Warning);
+            if(!Form("استيراد "+kind,Text(Path.GetFileName(file)),Text(review,17,true),Text(impact)))return false;
+            files.Add(save);return true;
         }
     }
     void ImportSigned()
@@ -100,11 +129,18 @@ public partial class MainWindow
     }
     void RenameAgency(string? selected=null)
     {
-        var snapshot=store.Snapshot();var source=Choices(agencies);if(selected!=null)source.SelectedItem=selected;else if(agency?.SelectedIndex>0)source.SelectedItem=agency.SelectedItem;
-        var target=Choices(agencies);target.IsEditable=true;target.SelectedIndex=-1;
-        if(!InputForm("توحيد تسمية جهة التنفيذ","متابعة",Labeled("التسمية الحالية",source,390),Labeled("التسمية المعتمدة",target,390),Text("يشمل التغيير قيود الجهة في جميع الأشهر المحفوظة.")))return;
-        string old=source.Text,name=target.Text;
-        if(!Form("تأكيد توحيد الجهة",Text(old+"　←　"+name)))return;
+        var snapshot=store.Snapshot();var options=store.AgencyChoices();
+        if(options.Targets.Length==0)throw new InvalidDataException("لا توجد تسمية أقدم متاحة للتوحيد.");
+        var source=Choices(options.Sources);
+        if(selected!=null && options.Sources.Contains(selected))source.SelectedItem=selected;
+        else if(selected!=null)throw new InvalidDataException("التصحيح متاح لجهات "+options.Month+" فقط.");
+        var target=Choices(options.Targets);target.SelectedIndex=-1;
+        if(!InputForm("توحيد تسمية جهة التنفيذ","متابعة",Labeled("التسمية في "+options.Month,source,390),
+            Labeled("التسمية من الأشهر الأقدم",target,390)))return;
+        var old=(string)source.SelectedItem;var name=(string)target.SelectedItem;
+        var change=store.CheckAgency(snapshot,old,name);
+        if(!Form("تأكيد توحيد الجهة",Text(change.Month+" · "+change.Count+" قيد",16,true),
+            Text("من "+old+" إلى "+name),Text("الحساب　"+change.Account)))return;
         _=Working(()=>store.RenameAgency(snapshot,old,name),"حُدّثت تسمية الجهة.",()=>{Reload();ShowPage(AgencyPage);});
     }
     async Task RecoverRefund(A.BackupSnapshot source,string month)

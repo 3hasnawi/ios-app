@@ -133,9 +133,8 @@ static class MonthlyCycleTests
         string agency=src.Accounts.First().Entity;string label="جهة موحدة تجريبية";
         var before=src.Deductions.Where(d=>d.Title==agency).Sum(d=>d.Amount);
         store.SaveWorkPreferences(store.Active!,new(){["homePinnedWorkItems"]="salaryTrust|bankStatement",["appTextSize"]="4",["windowsContentTextLevel"]="2"});
-        store.RenameAgency(src,agency,label);
-        var renamed=store.Snapshot(month);
-        check(renamed.Deductions.All(d=>d.Title!=agency)&&renamed.Deductions.Where(d=>d.Title==label).Sum(d=>d.Amount)==before&&A.TransferPreparation.Prepare(renamed,month).Entries.Single(e=>e.Title==label).Account?.Iban==src.Accounts.First().Iban,"renaming keeps historical amounts and links the original account");
+        try{store.RenameAgency(src,agency,label);throw new Exception("free agency label accepted");}
+        catch(InvalidDataException){check(store.Snapshot(month).Deductions.Where(d=>d.Title==agency).Sum(d=>d.Amount)==before,"reject arbitrary agency without rewriting history");}
         var exchange=Path.Combine(dir,"exchange");Directory.CreateDirectory(exchange);var exchangeFile=Path.Combine(exchange,"windows-month.zip");
         var beforeAppearance=Statement.Entities(store.Find(new()),"اختبار",true).Html();
         store.SaveWorkPreferences(store.Active!,new(){["appNumerals"]="arabicIndic",["appAppearance"]="dark"});

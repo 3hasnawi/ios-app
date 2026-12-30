@@ -135,7 +135,7 @@ internal static class BackupSafetyChecks
                 "v17 segmented approval reads original PDF and CSV without rewriting the archive");
             const string october="تشرين الأول 2026";
             var another=frozen with{Id=Guid.NewGuid(),Period=202610,Month=october};
-            split.ChangeApproval(split.Snapshot(),another,false);
+            split.PersistApproval(split.Snapshot(),another,false);
             var reopened=new Store(split.Root);
             reopened.ChangeApproval(reopened.Snapshot(),another,true);
             var returned=new Store(PathIn("split-return"));

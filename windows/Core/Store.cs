@@ -48,6 +48,8 @@ public sealed partial class Store(string root,bool localSections=false)
     }
     public void Import(string source,IProgress<string>? progress=null,CancellationToken token=default) => Install(source,progress,token, false,null,imported:true);
     public void RestoreAtStartup(string source)=>Install(source,null,default,false,null,imported:true,startupRecovery:true);
+    // نقطة اختبار الانقطاع بعد اكتمال الملفات الدائمة وقبل تبديل المؤشر الذري.
+    internal Action? BeforeActivation {get;init;}
     private string Install(string source,IProgress<string>? progress,CancellationToken token,bool checkRevision,string? expected,bool restoring=false,WorkspaceValidation? verified=null,bool imported=false,Action<string>? changeSupportingFiles=null,BackupReader.RetainedIndex? retainedIndex=null,bool startupRecovery=false,
         (string Person,SalaryDesktop.Core.SalaryTrustLedger Ledger)? trustChange=null,LocalArchive.Delta? delta=null)
     {
@@ -147,6 +149,8 @@ public sealed partial class Store(string root,bool localSections=false)
                     if(dir!=stage && Guid.TryParseExact(Path.GetFileName(dir),"N",out _))
                         File.WriteAllText(Path.Combine(dir,"preserve-for-recovery"),"");
             }
+            BeforeActivation?.Invoke();
+            token.ThrowIfCancellationRequested();
             File.Move(next,Pointer,true);
             committed=true;
             if(imported || restoring)lastValidatedUpload=LocalArchive.IsLocal(zip)?null:digest;

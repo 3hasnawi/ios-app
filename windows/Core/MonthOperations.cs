@@ -20,12 +20,13 @@ public sealed partial class Store
     public int AddSavedTrustCash(A.BackupSnapshot source, string month) {
         var snapshot = Snapshot(month);
         if (snapshot.SourcePath != source.SourcePath) throw new IOException("تغيّرت النسخة. افتح الأمانات من جديد.");
-        var old = A.SalaryTrust.ReadFromBackup(snapshot);
-        var ledger = A.SalaryTrust.AddPayrollCash(old,Arabic.Period(month),snapshot.Employees);
-        var count = ledger.Entries.Count - old.Entries.Count;
-        if (!ReferenceEquals(ledger,old)) SaveTrustChanges(snapshot,ledger);
-        return count;
+        // Never reconstruct a saved transfer list from payroll outside a complete payroll import.
+        return 0;
     }
+    public void CancelTrustPayment(A.BackupSnapshot source,string id,string? movement,string reason)=>
+        SaveTrustChanges(source,A.SalaryTrust.CancelPayment(A.SalaryTrust.ReadFromBackup(source),id,movement,reason));
+    public void ResolveTrustName(A.BackupSnapshot source,string id,string? candidate)=>
+        SaveTrustChanges(source,A.SalaryTrust.ResolveName(A.SalaryTrust.ReadFromBackup(source),id,candidate));
     public void AppendLocalTrust(A.BackupSnapshot source,A.SalaryTrustEntry item) {
         var ledger=A.SalaryTrust.ReadFromBackup(source);
         if(A.PersonProfiles.Key(item.Name).Length==0 || item.Amount<=0 || item.ReviewPending || item.LegacyPaid || item.Payments.Count!=0)
@@ -38,6 +39,8 @@ public sealed partial class Store
     }
     public void DeleteTrustEntry(A.BackupSnapshot source,string entryId) {
         var ledger=A.SalaryTrust.ReadFromBackup(source);
+        if(!ledger.Entries.Any(e=>e.Id==entryId && A.SalaryTrust.CanDelete(e)))
+            throw new InvalidDataException("لا يمكن حذف قيد له صرف أو كتاب مرتبط أو مراجعة اسم.");
         var remaining=ledger.Entries.Where(entry=>entry.Id!=entryId).ToArray();
         if(remaining.Length!=ledger.Entries.Count-1)throw new InvalidDataException("تغيّر القيد. أعد فتح الأمانات.");
         SaveTrustChanges(source,ledger with {Entries=remaining});
@@ -56,6 +59,9 @@ public sealed partial class Store
     public void EditTrust(A.BackupSnapshot source,A.SalaryTrustEntry entry) {
         var old = A.SalaryTrust.ReadFromBackup(source);
         var prior=old.Entries.FirstOrDefault(e=>e.Id==entry.Id)??throw new InvalidDataException("أعد فتح القيد.");
+        if(A.SalaryTrust.PendingName(prior) || prior.CashDetached!=entry.CashDetached || prior.CashUnifiedId!=entry.CashUnifiedId ||
+            prior.CashDetached==true && (prior.Amount!=entry.Amount || prior.LegacyPaid!=entry.LegacyPaid || prior.Payments.Count!=entry.Payments.Count))
+            throw new InvalidDataException("راجع القيد المعلّق قبل تعديل الصرف.");
         if(prior.Year!=entry.Year || prior.Month!=entry.Month || A.SalaryTrust.Key(prior)!=A.SalaryTrust.Key(entry) ||
             !prior.Payments.SequenceEqual(entry.Payments.Take(prior.Payments.Count)) ||
             (prior.LegacyPaid && (!entry.LegacyPaid || prior.Amount!=entry.Amount)) ||
@@ -132,18 +138,13 @@ public sealed partial class Store
         _=A.LetterReferencePack.ReadArchive(bytes);
         SaveUnindexedSettings(ReadSnapshot([],null,RevisionPath(revision)),new Dictionary<string,byte[]>{{"transferReferenceArchiveData",Plist(new NSData(bytes))}});
     }
-    public string LinkIndividual(A.BackupSnapshot s,string id,A.TransferEntry entry,IReadOnlyList<A.TransferEntry> monthEntries){
+    public string LinkIndividual(A.BackupSnapshot s,string id,A.TransferEntry entry,IReadOnlyList<A.TransferEntry> monthEntries,bool replace=false){
         if(id is not ("ramadi" or "housing" or "water" or "rafidain_anbar")||entry.Group!=A.TransferGroup.Anbar)throw new InvalidDataException("اختر جهة من الكتب المنفردة.");
         if(id!="rafidain_anbar" && entry.Account==null)
             throw new InvalidDataException("اختر «تعديل الحساب وربط الجهة» وحدّد حساب هذه الجهة أولاً، ثم اربطها بالكتاب.");
-        var links=A.IndividualLetterLinks.Read(s);
-        links[id]=A.IndividualLetterLinks.FromEntry(entry);
-        const string key="transferLetterEntityLinks";
-        var encoded=A.IndividualLetterLinks.Encode(links);
-        var proposed=s with { SettingsPlists=new Dictionary<string,byte[]>(s.SettingsPlists){[key]=encoded} };
-        if(A.IndividualLetterLinks.Resolve(proposed,id,monthEntries.Where(e=>e.Month==entry.Month).ToArray())?.Id!=entry.Id)
-            throw new InvalidDataException("تعذّر تمييز جهة واحدة لهذا الكتاب. راجع جهة الشهر وحسابها.");
-        return SaveUnindexedSettings(s,new Dictionary<string,byte[]>{{key,encoded}});
+        if(!replace && LinkedBooks(s,entry,monthEntries).Any(x=>x.Id!=id))
+            throw new InvalidDataException("أكّد استبدال الكتاب المرتبط أولاً.");
+        return ChooseLetter(s,entry,monthEntries,id,true);
     }
     public void UpdateTrustBook(A.BackupSnapshot s,IReadOnlySet<string> rows,Guid bookId,bool unlink=false){
         if(s.Books.All(b=>b.Id!=bookId))throw new InvalidDataException("الكتاب غير موجود في الأرشيف.");
@@ -254,38 +255,54 @@ public sealed partial class Store
         },editDeduction:Edit);
     }
 
-    public void RenameAgency(A.BackupSnapshot s,string from,string input){
-        var names=Agencies();string target=input.Trim();
-        if(!names.Contains(from)||target.Length is 0 or >300||target.Any(char.IsControl))throw new InvalidDataException("راجع تسمية الجهة.");
+    public sealed record AgencyChange(string Month,string From,string To,int Count,string Account);
+    public (string Month,string[] Sources,string[] Targets) AgencyChoices(){
+        using var db=Open(); using var cmd=db.CreateCommand();
+        cmd.CommandText="SELECT month,agency,period FROM deductions WHERE period>0 GROUP BY period,month,agency ORDER BY period DESC,agency";
+        using var reader=cmd.ExecuteReader();
+        string month="";int latest=0;
+        var current=new HashSet<string>();var old=new HashSet<string>();
+        while(reader.Read()){
+            int period=reader.GetInt32(2);
+            if(latest==0){latest=period;month=reader.GetString(0);}
+            if(period==latest && reader.GetString(0)!=month)throw new InvalidDataException("راجع تكرار تسمية الشهر.");
+            (period==latest?current:old).Add(reader.GetString(1));
+        }
+        return(month,current.ToArray(),old.Except(current).ToArray());
+    }
+    public AgencyChange CheckAgency(A.BackupSnapshot s,string from,string target){
+        if(s.SourcePath!=DataPath)throw new IOException("تغيّرت النسخة. أعد فتح التوحيد.");
+        var options=AgencyChoices();
+        if(!options.Sources.Contains(from) || !options.Targets.Contains(target))
+            throw new InvalidDataException("اختر تسمية من أحدث شهر وتسمية سابقة غير موجودة في ذلك الشهر.");
         string old=A.PayrollAnalysis.Normalize(from),next=A.PayrollAnalysis.Normalize(target);
-        if(next.Length==0)throw new InvalidDataException("تسمية الجهة فارغة.");
-        var matches=names.Where(n=>n!=from&&A.PayrollAnalysis.Normalize(n)==next).ToArray();
-        if(matches.Length>1&&!matches.Contains(target))throw new InvalidDataException("اختر التسمية المطابقة من القائمة.");
-        if(matches.Length==1)target=matches[0];
-        if(from==target)throw new InvalidDataException("التسمية مطابقة للاسم الحالي.");
-        var changes=new Dictionary<string,byte[]>();
         JsonNode? Get(string key)=>s.SettingsPlists.TryGetValue(key,out var plist)&&PlistData.Unwrap(plist) is {Length:>0} raw?JsonNode.Parse(raw):null;
-        void Put(string key,JsonNode value)=>changes[key]=Plist(new NSData(JsonSerializer.SerializeToUtf8Bytes(value)));
         var links=Get("transferPayrollAccountLinks")?.AsObject()??new();
         A.ExecutionAccount? Find(string n)=>s.Accounts.SingleOrDefault(a=>A.PayrollAnalysis.Normalize(a.Entity)==((string?)links["deduction|"+n]??n));
         var a=Find(old);var b=Find(next);
-        if(a!=null&&b!=null&&(a.Iban!=b.Iban||a.Swift!=b.Swift||a.Branch!=b.Branch||a.LocalAccount!=b.LocalAccount))throw new InvalidDataException("للجهتين حسابان مختلفان. راجع الربط قبل توحيدهما.");
-        if(old!=next&&a!=null&&b==null){links["deduction|"+next]=A.PayrollAnalysis.Normalize(a.Entity);Put("transferPayrollAccountLinks",links);}
+        if(a!=null && (b==null || a.Iban!=b.Iban || a.Swift!=b.Swift || a.Branch!=b.Branch || a.LocalAccount!=b.LocalAccount))
+            throw new InvalidDataException("راجع ربط حساب الجهة بالتسمية السابقة في دليل IBAN قبل التوحيد.");
         var categories=Get("transferEntityCategories")?.AsObject();
         string Category(string n,A.ExecutionAccount? ac)=>n+"|"+ac?.Iban+"|"+A.PayrollAnalysis.Normalize(ac?.Branch??"");
-        if(categories?[Category(old,a)] is {} category){
-            var key=Category(next,b??a);if(categories[key]!=null&&!JsonNode.DeepEquals(categories[key],category))throw new InvalidDataException("تصنيف التحويل مختلف للجهتين.");
-            categories[key]=category.DeepClone();Put("transferEntityCategories",categories);
+        if(categories?[Category(old,a)] is {} category && !JsonNode.DeepEquals(categories[Category(next,b)],category))
+            throw new InvalidDataException("تصنيف التحويل مختلف للجهتين. راجع الربط.");
+        using var db=Open();using var cmd=db.CreateCommand();
+        cmd.CommandText="SELECT COUNT(*) FROM deductions WHERE month=$m AND agency=$a";
+        cmd.Parameters.AddWithValue("$m",options.Month);cmd.Parameters.AddWithValue("$a",from);
+        int count=Convert.ToInt32(cmd.ExecuteScalar());
+        if(count<=0 || s.SourcePath!=DataPath)throw new IOException("تغيّرت البيانات.");
+        return new(options.Month,from,target,count,b==null?"غير مرتبط":b.Entity+" · "+b.Iban);
+    }
+    public void RenameAgency(A.BackupSnapshot s,string from,string target){
+        var change=CheckAgency(s,from,target);
+        int count=0;
+        JsonElement Edit(JsonElement row){
+            if(row.GetProperty("month").GetString()!=change.Month || row.GetProperty("title").GetString()!=from)return row;
+            var result=row.Deserialize<JsonObject>()!;result["title"]=target;count++;
+            return JsonSerializer.SerializeToElement(result);
         }
-        if(Get("homePinnedEntityNames") is JsonArray pins)Put("homePinnedEntityNames",JsonSerializer.SerializeToNode(pins.Select(x=>(string?)x==from?target:(string?)x).Distinct())!);
-        void Template(JsonNode? t){
-            if((string?)t?["source"]=="execution"&&(string?)t["sourceName"]==from)t["sourceName"]=target;
-            if(t?["transferLink"] is JsonObject link && (string?)link["entryId"]=="deduction|"+from)link["entryId"]="deduction|"+target;
-        }
-        void Customize(JsonNode? c){if((string?)c?["beneficiarySource"]==from)c!["beneficiarySource"]=target;Template(c?["letterTemplate"]);}
-        if(Get(BuiltinKey) is JsonObject customs){Customize(customs["common"]);if(customs["individual"] is JsonObject all)foreach(var item in all)Customize(item.Value);Put(BuiltinKey,customs);}
-        if(Get(LibraryKey) is JsonObject library){if((int?)library["version"]!=1)throw new InvalidDataException("إصدار غير معروف للقوالب.");foreach(var t in library["templates"]!.AsArray())Template(t);Put(LibraryKey,library);}
-        if(Get("transferLetterEntityLinks") is JsonObject letters){foreach(var pair in letters)if((string?)pair.Value?["title"]==old)pair.Value!["title"]=next;Put("transferLetterEntityLinks",letters);}
-        Rewrite(Path.GetDirectoryName(s.SourcePath),null,changes,rename:(from,target));
+        Rewrite(Path.GetDirectoryName(s.SourcePath),null,null,changeManifest:_=>{
+            if(count!=change.Count)throw new InvalidDataException("اختلف عدد القيود. أعد المراجعة.");
+        },editDeduction:Edit);
     }
 }

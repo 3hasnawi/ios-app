@@ -22,7 +22,7 @@ public sealed record SalaryReviewResult(string Month, string? PreviousMonth, int
 /// مقارنة مبدئية لا تفترض أن الاسمين المتطابقين يعودان للشخص نفسه عند وجود تكرار.
 public static class SalaryReview
 {
-    private static string Key(string text) => PayrollAnalysis.Normalize(text).Replace(" ", "", StringComparison.Ordinal);
+    internal static string Key(string text) => PayrollAnalysis.Normalize(text).Replace(" ", "", StringComparison.Ordinal);
     private static Dictionary<string, string> Details(Employee e)
     {
         try {
@@ -125,6 +125,8 @@ public static class SalaryReview
         else rows.AddRange(calculations);
         if (healthFound == 0) notes.Add("لم يُعثر على بند الرعاية الصحية لفحصه.");
         var activeDeductions = source.Deductions.Where(d => d.Month == month && !PayrollAnalysis.IsInactive(d)).ToArray();
+        foreach(var audit in PersonBankAudit.Check(source,month))
+            if(audit.Reason!="استقطاع بلا راتب")rows.Add(new(PersonBankAudit.Kind,audit.Name,audit.Reason,audit.Banks,audit.Agencies));
         foreach (var deduction in activeDeductions.Where(d => !currentGroups.ContainsKey(Key(d.Name)))) rows.Add(new("استقطاع بلا راتب", deduction.Name, deduction.Title, null, deduction.Amount));
         if (activeDeductions.Length == 0) notes.Add("لا توجد استقطاعات فعالة لفحص مطابقتها مع الرواتب.");
         else

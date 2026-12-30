@@ -122,15 +122,20 @@ internal static class BankSettingsChecks
                 var plan=new A.TransferSnapshot(month,"دافع تجريبي","IQ34RAFB123000000000001",[
                     new("a",month,a.Entity,25000,1,0,a,A.TransferGroup.Rafidain,null,false),
                     new("b",month,b.Entity,25000,1,0,b,A.TransferGroup.OtherBanks,null,false)],[]);
-                return captureApproval.Invoke(main,[savedSource,plan,null,now,coverage,books]);
+                var payroll=savedSource with{Employees=[new A.Employee(month,"اسم تجريبي","شرطي","مركز",1000,null,
+                    System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string,string>{{"طريقة الدفع","بطاقة"}}),null)]};
+                return captureApproval.Invoke(main,[payroll,plan,null,now,coverage,books]);
             }
             try{Capture("RAFBIQBA123");throw new InvalidDataException("conflict became an overridable warning");}
             catch(TargetInvocationException e) when(e.InnerException is InvalidDataException reason &&
                 reason.Message.Contains("المجموعة الثانية") && reason.Message.Contains("SWIFT")){}
+            try{Capture("RDBAIQBA123");throw new Exception("ordinary warning accepted");}
+            catch(TargetInvocationException e) when(e.InnerException is InvalidDataException reason && reason.Message.Contains("تنبيه عادي")){}
+            coverage.Warnings.Clear();
             var valid=(MonthlyApproval)Capture("RDBAIQBA123")!;
-            Require(store.Active==stamp && valid.Warnings.Contains("تنبيه عادي") &&
-                valid.Files.Count(f=>f.Ext=="csv")==2,"capture must retain both groups and ordinary warnings");
-            Console.WriteLine("PASS "+mode+" capture stops before warning override and retains both valid groups");
+            Require(store.Active==stamp && valid.Files.Count(f=>f.Ext=="csv")==2 && valid.Files.Count(f=>f.Ext=="pdf")==2,
+                "capture must retain files for both complete groups");
+            Console.WriteLine("PASS "+mode+" capture blocks non-cash warnings and retains CSV and PDF for two valid groups");
             foreach(var kind in new[]{"rafidain_group","other_banks_group","contracts","treasury_guarantee","refund","custom"}){
                 var template=new A.LetterTemplate{Title="تجربة",FirstSigner="يدوي",SecondSigner="ثان",ThirdSigner="ثالث"};
                 var editor=new LetterWindow(template,kind,savedSource,false,_=>{},_=>[],month);

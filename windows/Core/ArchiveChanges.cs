@@ -1,3 +1,4 @@
+using Claunia.PropertyList;
 using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Security.Cryptography;
@@ -124,10 +125,60 @@ public sealed partial class Store
         }
         return p;
     }
+    HashSet<string>? stagedImports;
+    public string? SplitNotice {get;private set;}
+    void RefreshSplit(string month,bool strict=false){
+        var s=Snapshot(month);
+        var prior=ActiveBatch(s,month);
+        if(prior==null)return;
+        var record=ActiveRecord(ContractRecords(s),month)!;
+        if(((NSDictionary)record["confirmed"]).Count>0){
+            SplitNotice+="\n"+month+" · تنفيذ مؤكد، راجع الفصل دون تكرار التنفيذ.";
+            return;
+        }
+        ContractBatch? next;
+        try{next=BuildBatch(s,month);}
+        catch(InvalidDataException e) when(!strict){
+            // ImportedAt no longer matches. The old split remains locked for the next retry.
+            SplitNotice+="\n"+month+" · أوقف تصدير الفصل لحين إكمال الاستيراد. "+e.Message;
+            return;
+        }
+        UpdateBatch(s,month);
+        if(next!=null)UpdateBatch(Snapshot(month),month,next);
+        SplitNotice+="\n"+month+(next==null?" · عاد للشاملة.":" · تجدد الفصل، أعد تصدير ملفاته.");
+    }
+    // Only the last Install changes the live pointer. All files and derived records are staged together.
+    public void ApplyImportBatch(string? expected,IReadOnlyList<Action<Store>> files,CancellationToken token=default){
+        if(files.Count==0)throw new InvalidDataException("لم تُحدّد ملفات للاستيراد.");
+        if(expected!=Active)throw new IOException("تغيّرت النسخة بعد المراجعة.");
+        var folder=Directory.CreateTempSubdirectory("payroll-batch-");
+        try{
+            var staging=new Store(folder.FullName){stagedImports=new()};
+            if(expected!=null)staging.Import(PortablePath(expected,token),null,token);
+            foreach(var apply in files){token.ThrowIfCancellationRequested();apply(staging);}
+            token.ThrowIfCancellationRequested();
+            foreach(var month in staging.stagedImports){token.ThrowIfCancellationRequested();staging.RefreshSplit(month);}
+            Install(staging.Archive,null,token,true,expected);
+            SplitNotice=staging.SplitNotice;
+        }finally{folder.Delete(true);}
+    }
+
     public void ApplyExcel(A.PayrollImportPreview preview,string? expected)
     {
         if(preview.Problems.Count>0||preview.Employees.Count+preview.Deductions.Count==0)throw new InvalidDataException("راجع ملف Excel.");
+        if(expected!=Active)throw new IOException("تغيّرت بيانات الشهر. أعد فتح الاستيراد.");
+        if(expected!=null){
+            var state=Snapshot();
+            var saved=state.Months.SingleOrDefault(x=>Arabic.Period(x.Name)==Arabic.Period(preview.Month));
+            if(saved!=null && saved.Name!=preview.Month)preview=preview with{Month=saved.Name};
+            if(stagedImports==null && ActiveBatch(state,preview.Month)!=null){
+                ApplyImportBatch(expected,[s=>s.ApplyExcel(preview,s.Active)]);
+                return;
+            }
+        }
+        SplitNotice=null;
         Rewrite(expected,preview,null);
+        stagedImports?.Add(preview.Month);
     }
     public string ApproveContract(A.BackupSnapshot snapshot,string month,decimal total)
     {
@@ -340,7 +391,7 @@ public sealed partial class Store
                 if(source.SettingsPlists.ContainsKey(ContractArchive.Key) || changes.ContainsKey(ContractArchive.Key))manifest["contentVersion"]=15;
             }));
     }
-    internal string Rewrite(string? expected,A.PayrollImportPreview? payroll,IReadOnlyDictionary<string,byte[]>? changes, Action<JsonObject>? changeManifest=null, IReadOnlyDictionary<string,byte[]?>? refunds=null,IReadOnlyCollection<A.ExecutionAccount>? accounts=null, IReadOnlyList<A.StaffMember>? staff=null, (A.ArchiveBook Book,byte[] Pdf)? book=null, (string From,string To)? rename=null, Func<JsonElement,JsonElement>? editDeduction=null)
+    internal string Rewrite(string? expected,A.PayrollImportPreview? payroll,IReadOnlyDictionary<string,byte[]>? changes, Action<JsonObject>? changeManifest=null, IReadOnlyDictionary<string,byte[]?>? refunds=null,IReadOnlyCollection<A.ExecutionAccount>? accounts=null, IReadOnlyList<A.StaffMember>? staff=null, (A.ArchiveBook Book,byte[] Pdf)? book=null, Func<JsonElement,JsonElement>? editDeduction=null)
     {
         if(expected!=Active)throw new IOException("تغيّرت النسخة بعد فتح الشاشة.");
         Directory.CreateDirectory(Root);
@@ -357,6 +408,7 @@ public sealed partial class Store
                 var priorHashes=source is {Split:true} && version>=12?SupportingHashes(RevisionPath(expected!),source,manifest):null;
                 if(priorHashes!=null)delta=new(output,new(StringComparer.Ordinal));
                 var settings=ReadLedgerSettings(source,version);
+                if(payroll!=null)RevokeImportedMonth(settings,Arabic.Period(payroll.Month));
                 foreach(var key in DeviceKeys)settings.Remove(key);
                 if(changes!=null)foreach(var (key,bytes) in changes){if(bytes.Length==0)settings.Remove(key);else settings[key]=bytes;}
                 if (payroll?.Employees.Count > 0 && Arabic.Period(payroll.Month) >= A.SalaryTrust.FirstCashMonth) {
@@ -370,7 +422,7 @@ public sealed partial class Store
                 bool expandedArchive=version==BackupSettings.Version || source?.GetEntry("refunds.jsonl")?.Length>512L*1024*1024 ||
                     source?.GetEntry("books/index.json")?.Length>=10_000_000;
                 bool copyPayroll=source!=null&&version>=12&&!(payroll?.Employees.Count>0);
-                bool copyDeductions=source!=null && !(payroll?.Deductions.Count>0) && rename==null && editDeduction==null;
+                bool copyDeductions=source!=null && !(payroll?.Deductions.Count>0) && editDeduction==null;
                 if(copyPayroll){
                     retainedIndex=new(copyDeductions,staff==null,changes?.ContainsKey(A.SalaryTrust.SettingsKey)!=true,changes?.ContainsKey(A.LeaveRegister.Key)!=true);
                 }
@@ -461,7 +513,6 @@ public sealed partial class Store
                     CopyOriginal(source!.GetEntry("deductions.jsonl")!);
                 }else Entry("deductions.jsonl",s=>{
                     void Emit(JsonElement row){string m=row.GetProperty("month").GetString()!;cutCounts[m]=cutCounts.GetValueOrDefault(m)+1;
-                        if(rename is {} edit&&row.GetProperty("title").GetString()==edit.From){var node=row.Deserialize<JsonObject>()!;node["title"]=edit.To;row=JsonSerializer.SerializeToElement(node);}
                         Line(s,editDeduction==null?row:editDeduction(row));}
                     Records(source,"deductions.jsonl",r=>{if(payroll?.Deductions.Count>0&&r.GetProperty("month").GetString()==replacing)return;Emit(r);});
                     if(payroll!=null)foreach(var d in payroll.Deductions)Emit(JsonSerializer.SerializeToElement(d with{Month=replacing!},IosJson));

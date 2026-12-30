@@ -162,6 +162,7 @@ public partial class MainWindow
 
     void OpenIndividual(A.BackupSnapshot s,A.TransferSnapshot transfer,ContractBatch? split,bool held,IndividualBook selected,BookCommand command){
         var (title,id,entity,_)=selected;
+        if(split==null && selected.Entry is {} chosen)Store.RequireExclusive(s,chosen,transfer);
         if(selected.Template is {} template){
             byte[] RenderLinked(A.LetterTemplate t)=>A.TemplateLetterPdf.Custom(t,s,transfer.Month,DocumentFonts(),transfer);
             async Task Edit(){

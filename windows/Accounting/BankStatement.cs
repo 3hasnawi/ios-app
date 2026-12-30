@@ -120,7 +120,7 @@ public static class BankStatementCalculator
         }
         return decimal.TryParse(buffer.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var amount) ? amount : null;
     }
-    private static decimal? FindAmount(Dictionary<string, string> details, Dictionary<string, decimal> items, string[] keys)
+    internal static decimal? FindAmount(Dictionary<string, string> details, Dictionary<string, decimal> items, string[] keys)
     {
         foreach (var key in keys)
         {
@@ -159,7 +159,7 @@ public static class BankStatementCalculator
         return total;
     }
 
-    private static (BankManualAmounts Manual, BankAddition[] Items) ReadManual(BackupSnapshot snapshot, string month)
+    public static (BankManualAmounts Manual, BankAddition[] Items) ReadManual(BackupSnapshot snapshot, string month)
     {
         var all = ReadObject<ManualData>(ManualJson(snapshot), "المبالغ اليدوية");
         if (!all.TryGetValue(month, out var entry)) return (new(0, 0, 0), []);

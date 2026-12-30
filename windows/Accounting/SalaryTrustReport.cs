@@ -55,7 +55,7 @@ public static class SalaryTrustReports
             .Where(x => x.Key.Contains(query, StringComparison.Ordinal));
         // نختار الأسماء برصيد الفترة ثم نحتفظ بكل قيودها المؤكدة في الكشف.
         if (status != SalaryTrustFilter.All)
-            scoped = scoped.Where(x => !x.Entry.ReviewPending).GroupBy(x => x.Key)
+            scoped = scoped.Where(x => !x.Entry.ReviewPending && x.Entry.CashDetached!=true).GroupBy(x => x.Key)
                 .Where(group => {
                     long paid = group.Sum(x => SalaryTrust.Paid(x.Entry));
                     return status == (paid == 0 ? SalaryTrustFilter.Unpaid :
@@ -66,7 +66,7 @@ public static class SalaryTrustReports
     }
 
     /// Excel: المبالغ أرقام حقيقية والنصوص كما هي، بنفس رأس الكشف وتجميد الصفوف الثلاثة الأولى.
-    public static byte[] Excel(ReportSheet sheet, IReadOnlyList<SalaryTrustEntry> entries,bool fullExcel=false,IReadOnlyList<ArchiveBook>? books=null)
+    public static byte[] Excel(ReportSheet sheet, IReadOnlyList<SalaryTrustEntry> entries,bool fullExcel=false,IReadOnlyList<ArchiveBook>? books=null,IReadOnlyList<CancelledPayment>? cancelled=null)
     {
         sheet.Validate();
         var last = XlsxReport.Letter(sheet.Columns.Count - 1);
@@ -99,7 +99,32 @@ public static class SalaryTrustReports
             "<pageMargins left=\"0.4\" right=\"0.4\" top=\"0.5\" bottom=\"0.5\" header=\"0.3\" footer=\"0.3\"/><pageSetup paperSize=\"9\" orientation=\"landscape\" fitToWidth=\"1\" fitToHeight=\"0\"/></worksheet>";
         var sheets = new List<(string,string)>{("الأمانات",xml)};
         if(fullExcel) sheets.Add(("تفاصيل القيود والصرف",DetailWorksheet(entries,books)));
+        if(fullExcel)sheets.Add(("حركات الصرف",Movements(entries,cancelled)));
         return XlsxReport.Package(sheets, XlsxReport.Styles, "$1:$3");
+    }
+
+    static string Movements(IReadOnlyList<SalaryTrustEntry> entries,IReadOnlyList<CancelledPayment>? cancelled){
+        var rows=new List<string[]>();
+        void Add(string id,string name,int year,int month,SalaryTrustPayment p,string state,string? date="",string? reason="")=>
+            rows.Add([name,SalaryTrust.MonthLabel(year,month),state,p.Amount.ToString(CultureInfo.InvariantCulture),p.BookNumber,p.BookDate,p.Note,date??"",reason??"",id,p.Id]);
+        foreach(var entry in entries){
+            foreach(var p in entry.Payments)Add(entry.Id,entry.Name,entry.Year,entry.Month,p,SalaryTrust.PaymentStatus(entry));
+            if(entry.LegacyPaid)Add(entry.Id,entry.Name,entry.Year,entry.Month,new("",entry.Amount,"",entry.ImportedPaymentDate??"",""),"صرف سابق");
+        }
+        foreach(var c in cancelled??[])Add(c.EntryId,c.Name,c.Year,c.Month,c.Payment,"ملغى",c.CancelledOn,c.Reason);
+        var labels=new[]{"الاسم","الشهر","الحالة","المبلغ","رقم الكتاب","تاريخه","الملاحظة","تاريخ الإلغاء","السبب","معرف القيد","معرف الحركة"};
+        var xml=new StringBuilder("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetViews><sheetView rightToLeft=\"1\" workbookViewId=\"0\"/></sheetViews><cols><col min=\"1\" max=\"11\" width=\"25\" customWidth=\"1\"/></cols><sheetData>");
+        int n=0;
+        foreach(var row in rows.Prepend(labels)){
+            if(++n>1048576)throw new InvalidDataException("تجاوز عدد الحركات سعة الورقة.");
+            xml.Append($"<row r=\"{n}\">");
+            for(int i=0;i<row.Length;i++){
+                string cell=XlsxReport.Letter(i)+n;
+                xml.Append(n>1 && i==3?$"<c r=\"{cell}\"><v>{row[i]}</v></c>":XlsxReport.Text(cell,row[i],n==1?3:4));
+            }
+            xml.Append("</row>");
+        }
+        return xml.Append("</sheetData></worksheet>").ToString();
     }
 
     static string DetailWorksheet(IReadOnlyList<SalaryTrustEntry> entries,IReadOnlyList<ArchiveBook>? books){

@@ -306,7 +306,7 @@ internal static class ContractGuaranteeChecks
             store.SaveContractSettlement(Snapshot(),month,selected.Accept(month,people,offer));
             var line=new ApprovalLine("contracts","ضمان",1500,1500,0,["ضمان"],[]);
             var approval=new MonthlyApproval(Guid.NewGuid(),202610,month,1,null,1500,[line],[],"","",[],null,[]);
-            store.ChangeApproval(Snapshot(),approval,false);
+            store.PersistApproval(Snapshot(),approval,false);
             var manualLink=ContractBankMonth.Read(store.ContractYearSnapshot(month),month);
             Check(!manualLink.Linked && manualLink.Record?.ApprovedRows?.Single().Amount==1400);
             var zip=Path.Combine(choiceFolder.FullName,"manual.zip");
@@ -325,7 +325,7 @@ internal static class ContractGuaranteeChecks
             store.WaitForContractLetter(Snapshot(),month);
             Check(ContractBankMonth.Read(Snapshot(),month) is {Linked:true,Transferred:null,Record:null});
             var reissued=approval with {Id=Guid.NewGuid()};
-            store.ChangeApproval(Snapshot(),reissued,false);
+            store.PersistApproval(Snapshot(),reissued,false);
             Check(ContractBankMonth.Read(Snapshot(),month) is {Linked:true,Transferred:1500});
         } finally {choiceFolder.Delete(true);}
         CheckAnnualFiles();
@@ -343,13 +343,16 @@ internal static class ContractGuaranteeChecks
                 A.BackupSnapshot Current()=>store.Snapshot(future);
                 if(bankFirst)store.ApproveContract(Current(),future,1500);
                 Check(ContractBankMonth.Read(Current(),future).Transferred==null);
-                store.ChangeApproval(Current(),approval,false);
+                store.PersistApproval(Current(),approval,false);
                 if(!bankFirst){
                     store.ApplyExcel(new(future,[row],[],[]),store.Active);
                     store.ContractYearSnapshot(future);
                     var revision=store.Active;
                     store.ContractYearSnapshot(future);
                     Check(revision==store.Active);
+                    Check(MonthlyApproval.Read(Current()).Single().CancelledAt!=null && ContractBankMonth.Read(Current(),future).Transferred==null);
+                    approval=approval with{Id=Guid.NewGuid(),ApprovedAt=2};
+                    store.PersistApproval(Current(),approval,false);
                 }
                 var link=ContractBankMonth.Read(Current(),future);
                 Check(link.Linked && link.Transferred==1400 && link.Record is {General:-.12m,ApprovedRows:null});
@@ -380,7 +383,7 @@ internal static class ContractGuaranteeChecks
                 store.ChangeApproval(Current(),approval,true);
                 Check(ContractBankMonth.Read(Current(),future).Transferred==null);
                 var revised=approval with {Id=Guid.NewGuid(),Rows=[line with {Current=1399,Deferred=0}]};
-                store.ChangeApproval(Current(),revised,false);
+                store.PersistApproval(Current(),revised,false);
                 Check(ContractBankMonth.Read(Current(),future) is {Transferred:1399,Record.ApprovedRows:null});
                 Check(ContractBankMonth.Resolve(future,people,[revised with {Rows=[line,line]}],null).Transferred==null);
                 Check(ContractBankMonth.Resolve(future,people,[revised with {Period=202610}],null).Transferred==null);

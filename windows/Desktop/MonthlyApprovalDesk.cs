@@ -30,8 +30,13 @@ public partial class MainWindow
 
     MonthlyApproval CaptureApproval(A.BackupSnapshot source,A.TransferSnapshot plan,ContractBatch? split,
         A.BankSummary bank,BookCoverage report,List<IndividualBook> branch){
-        // Check both groups before any generation error can become a warning.
         foreach(var entry in plan.Entries)A.TransferPreparation.RequireMatchingBank(entry.Account,entry.Title);
+        if(!report.Complete)throw new InvalidDataException(string.Join("\n",report.Warnings
+            .Concat(report.Rows.Where(x=>x.NeedsReview).Select(x=>$"{x.Title} · فرق {x.Difference} · {string.Join("، ",x.Notes)}"))
+            .Append("أكمل ربط الجهات ومعاينة الكتب ثم أعد الفحص.")));
+        A.TransferPreparation.RequireGroup(plan);
+        if(split!=null)A.TransferPreparation.RequireGroup(split.Plan(true));
+
         var date=DateTimeOffset.UtcNow;
         var files=new List<ApprovalFile>();var warnings=report.Warnings.ToList();
         var titles=report.Rows.Where(r=>r.Current>0).SelectMany(r=>r.Books).ToHashSet();
@@ -45,13 +50,11 @@ public partial class MainWindow
                 files.Add(new(title,"pdf",A.GroupLetterPdf.Generate(data,Builtin(source,id).Style(),LetterFont(),Fonts().Bold,Logo())));
             }catch(Exception e){warnings.Add(title+" · "+e.Message);}
         }
-        var linked=branch.Where(b=>b.Template!=null).Select(b=>b.Template!.Id).ToHashSet();
-        var all=branch.Concat(Store.LetterLibrary(source).Where(t=>t.TransferLink!=null && !linked.Contains(t.Id))
-            .Select(t=>new IndividualBook(t.Title,"beneficiary",Template:t)));
+        var all=branch;
         foreach(var book in all){
             var id=book.Id;
             var title=book.Template?.Title??(id=="split"?book.Title:BookTitles.GetValueOrDefault(id,""));
-            if(!titles.Contains(title))continue;
+            if(!titles.Contains(title) || book.Entry!=null && !report.Rows.Any(x=>x.Key==book.Entry.Id && x.Current>0 && x.Books.Contains(title)))continue;
             try{
                 byte[] pdf;
                 if(book.Template!=null)pdf=A.TemplateLetterPdf.Custom(book.Template,source,plan.Month,DocumentFonts(),plan);
@@ -70,6 +73,8 @@ public partial class MainWindow
                 files.Add(new(title,"pdf",pdf));
             }catch(Exception e){warnings.Add(title+" · "+e.Message);}
         }
+        if(warnings.Count>0)throw new InvalidDataException(string.Join("\n",warnings));
+        if(Store.CashWarning(source,plan.Month) is {} warning)warnings.Add(warning);
         int period=A.MonthNames.SortKey(plan.Month);
         var tax=period>202611 && bank.FoodPayrollTotal is decimal gross?A.MobileTaxLedger.FromFood(period,gross):null;
         var categories=plan.Entries.ToDictionary(e=>e.Id,e=>System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(e.Group.ToString()));

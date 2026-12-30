@@ -9,11 +9,16 @@ namespace SalaryDesktop.Core;
 public sealed record SalaryTrustPayment(string Id, long Amount, string BookNumber, string BookDate, string Note);
 public sealed record SalaryTrustEntry(string Id, string Name, string Rank, string Workplace, int Year, int Month,
     long Amount, string CaseStatus, string Note, string ImportedStatus, bool LegacyPaid, bool ReviewPending, IReadOnlyList<SalaryTrustPayment> Payments, IReadOnlyList<string>? BookIds = null, string? ImportedPaymentDate = null, bool? LocallyManaged = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? AutomaticCash = null);
-public sealed record SalaryTrustLedger(int Version, IReadOnlyList<SalaryTrustEntry> Entries, bool OpeningImported);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? AutomaticCash = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CashDetached = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CashUnifiedId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? NameReviewIds = null);
+public sealed record SalaryTrustLedger(int Version, IReadOnlyList<SalaryTrustEntry> Entries, bool OpeningImported,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CashMonth[]? CashMonths = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CancelledPayment[]? CancelledPayments = null);
 public enum SalaryTrustFilter { All, Unpaid, Partial, Paid }
 
-public static class SalaryTrust
+public static partial class SalaryTrust
 {
     public const string SettingsKey = "salaryTrustLedgerV1";
     public const long Maximum = 9_007_199_254_740_991;
@@ -56,6 +61,7 @@ public static class SalaryTrust
             if (total > Maximum - e.Amount) throw new InvalidDataException("مجموع الأمانات يتجاوز الحد المدعوم.");
             total += e.Amount;
         }
+        ValidateHistory(ledger,payments);
     }
     public static string Key(SalaryTrustEntry entry) => $"{entry.Year}-{entry.Month}|{PersonProfiles.Key(entry.Name)}";
 
@@ -89,7 +95,6 @@ public static class SalaryTrust
     public static SalaryTrustLedger AddPayrollCash(SalaryTrustLedger ledger, int period, IEnumerable<Employee> employees)
     {
         if (period < FirstCashMonth) return ledger;
-        var previous = ledger.Entries.ToDictionary(Key);
         var seen = new HashSet<string>();
         var labels = new HashSet<string>();
         var names = new HashSet<string>();
@@ -107,26 +112,22 @@ public static class SalaryTrust
             var entry = new SalaryTrustEntry(Guid.NewGuid().ToString(), person.Name, person.Rank, person.Workplace,
                 period / 100, period % 100, (long)amount, CashSalaryListPreparation.CaseStatus(person) ?? "",
                 "", "", false, false, [], LocallyManaged:true, AutomaticCash:true);
+            var uid=SalaryReview.Identifier(details?.GetValueOrDefault("الرقم الموحد")??"");
+            if(uid.Length>0)entry=entry with{CashUnifiedId=uid};
             var key = Key(entry);
             if (!seen.Add(key)) throw new InvalidDataException("توجد قيود كاش مكررة في الشهر.");
-            if (previous.TryGetValue(key, out var prior)) {
-                if (prior.Amount != entry.Amount) throw new InvalidDataException("اختلف صافي الكاش عن الأمانة المحفوظة. راجع كشف الشهر.");
-            } else additions.Add(entry);
+            additions.Add(entry);
         }
         if (repeated.Any(name => seen.Contains($"{period/100}-{period%100}|{name}")))
             throw new InvalidDataException("تكرر اسم منتسب كاش ضمن رواتب الشهر. راجع الاسم قبل الاستيراد.");
         if(names.Count==0)return ledger;
-        var retained=ledger.Entries.Where(e=>e.Year*100+e.Month!=period || e.AutomaticCash!=true || !CanReconcileCash(e) || seen.Contains(Key(e))).ToList();
-        if(additions.Count==0 && retained.Count==ledger.Entries.Count)return ledger;
-        var result = ledger with { Entries = retained.Concat(additions).ToArray() };
-        Validate(result);
-        return result;
+        return Reconcile(ledger,period,additions);
     }
 
     public static SalaryTrustLedger ReplaceSpreadsheet(SalaryTrustLedger incoming, SalaryTrustLedger old)
     {
         var previous = old.Entries.ToDictionary(Key);
-        bool Managed(SalaryTrustEntry e) => e.LocallyManaged == true || e.Payments.Count > 0;
+        bool Managed(SalaryTrustEntry e) => e.LocallyManaged == true || e.Payments.Count > 0 || e.LegacyPaid || e.CashDetached==true || e.BookIds is {Count:>0};
         var rows = new List<SalaryTrustEntry>();
         foreach (var incomingEntry in incoming.Entries) {
             var entry = incomingEntry with { AutomaticCash = false };
@@ -135,7 +136,7 @@ public static class SalaryTrust
             else rows.Add(entry);
         }
         rows.AddRange(previous.Values.Where(Managed).Select(e => e with { LocallyManaged = true }));
-        var result = incoming with { Entries = rows };
+        var result = incoming with { Entries = rows, CashMonths=old.CashMonths,CancelledPayments=old.CancelledPayments };
         Validate(result);
         return result;
     }
@@ -149,7 +150,7 @@ public static class SalaryTrust
     public static string FilterTitle(SalaryTrustFilter filter) =>
         filter == SalaryTrustFilter.All ? "كل الحالات" : Filters.First(f => f.Filter == filter).Title;
     public static string PaymentStatus(SalaryTrustEntry e) =>
-        e.ReviewPending ? "للمراجعة" : Remaining(e) == 0 ? "مصروف بالكامل" : Paid(e) > 0 ? "مصروف جزئياً" : "غير مصروف";
+        e.CashDetached==true ? "خارج الرصيد" : e.ReviewPending ? "للمراجعة" : Remaining(e) == 0 ? "مصروف بالكامل" : Paid(e) > 0 ? "مصروف جزئياً" : "غير مصروف";
     /// المتبقي المؤكد: يستبعد قيود المراجعة.
     public static long Outstanding(IEnumerable<SalaryTrustEntry> entries) => entries.Where(e => !e.ReviewPending).Sum(Remaining);
     public static string MonthLabel(int year, int month) => month is >= 1 and <= 12 ? $"{EmployeeDeductions.MonthTitles[month - 1]} {year.ToString(CultureInfo.InvariantCulture)}" : "—";
@@ -176,7 +177,7 @@ public static class SalaryTrust
     }
     public static string PaymentDates(SalaryTrustEntry e) => string.Join("، ", new[]{e.ImportedPaymentDate}.Concat(e.Payments.Select(p=>p.BookDate)).Where(x=>!string.IsNullOrWhiteSpace(x)).Distinct());
     public static long Paid(SalaryTrustEntry e) => e.LegacyPaid ? e.Amount : e.Payments.Sum(p => p.Amount);
-    public static long Remaining(SalaryTrustEntry e) => e.Amount - Paid(e);
+    public static long Remaining(SalaryTrustEntry e) => e.CashDetached==true || e.ReviewPending ? 0 : Math.Max(0,e.Amount - Paid(e));
     public static byte[] Encode(SalaryTrustLedger ledger) { Validate(ledger); return JsonSerializer.SerializeToUtf8Bytes(ledger, Json); }
     public static SalaryTrustLedger Decode(byte[] bytes)
     {

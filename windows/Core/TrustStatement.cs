@@ -13,21 +13,17 @@ public sealed partial class Store
     {
         if(source.SourcePath!=DataPath)throw new IOException("تغيّرت النسخة. أعد فتح الأمانات.");
         var ledger=A.SalaryTrust.ReadFromBackup(source);
-        if(!ledger.Entries.Any(e=>e.Year==year) || month is <1 or >12)
+        if(!A.SalaryTrust.Periods(ledger).Any(p=>p/100==year) || month is <1 or >12)
             throw new InvalidDataException("اختر سنة من دفتر الأمانات.");
-        var selected=source.Months.Where(m=>m.EmployeeCount>0)
-            .Select(m=>(Month:m,Period:Arabic.Period(m.Name)))
-            .Where(x=>x.Period>=A.SalaryTrust.FirstCashMonth && x.Period/100==year && (month==null||x.Period%100==month))
-            .ToArray();
-        PreparePersonIndex(Path.GetDirectoryName(source.SourcePath)!);
-        var audit=CheckTrust(ledger,selected.Select(x=>x.Month).ToArray());
-        if(audit.Invalid.Count>0)throw new InvalidDataException(string.Join(Environment.NewLine,audit.Warnings.Take(6)));
+        var scoped=ledger with{Entries=ledger.Entries.Where(e=>e.Year==year&&(month==null||e.Month==month)).ToArray(),
+            CashMonths=ledger.CashMonths?.Where(x=>x.Period/100==year&&(month==null||x.Period%100==month)).ToArray()};
+        var audit=CheckTrust(scoped,source.Months);
         var header=A.ReportSheet.HeaderFor(source);
         var sheets=new List<(string,A.ReportSheet)>();
         for(int i=month??1;i<=(month??12);i++){
             token.ThrowIfCancellationRequested();
             var sheet=A.SalaryTrustReports.MonthlySheet(audit.Report,year,i,header,
-                allowEmpty:month==null || selected.Any(x=>x.Period==year*100+i));
+                allowEmpty:month==null || A.SalaryTrust.Periods(scoped).Contains(year*100+i));
             sheets.Add((A.EmployeeDeductions.MonthTitles[i-1],sheet));
         }
         if(source.SourcePath!=DataPath)throw new IOException("تغيّرت النسخة أثناء إعداد الكشف. أعد المحاولة.");

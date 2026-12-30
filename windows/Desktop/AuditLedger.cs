@@ -17,7 +17,7 @@ public partial class MainWindow
         public string Category { get; } = ReviewTitle(row.Kind);
         public string SearchName { get; } = A.PayrollAnalysis.Normalize(row.Name);
         public bool Important => PayrollPriority(Kind) == ReviewPriority.High;
-        public decimal? Difference => Kind is "تغيّر الصافي" or "حساب الصافي" or "مجموع الاستقطاعات"
+        public decimal? Difference => Kind is "تغيّر الصافي" or "حساب الصافي" or "مجموع الاستقطاعات" or "مطابقة استقطاعات المنتسبين"
             ? row.After - row.Before : null;
         public string DisplayDifference => Difference?.ToString("+#,##0.############;-#,##0.############;0", CultureInfo.InvariantCulture) ?? "—";
 
@@ -28,7 +28,7 @@ public partial class MainWindow
                 var (before, after) = Kind switch
                 {
                     "حساب الصافي" => ("الصافي المتوقع", "الصافي المسجّل"),
-                    "مجموع الاستقطاعات" => ("استقطاعات المصارف", "مجموع الجهات"),
+                    "مجموع الاستقطاعات" or "مطابقة استقطاعات المنتسبين" => ("استقطاعات المصارف", "مجموع الجهات"),
                     "استقطاع بلا راتب" or "الرعاية الصحية" => ("", "مبلغ الاستقطاع"),
                     _ => ("صافي الراتب السابق", "صافي الراتب الحالي")
                 };

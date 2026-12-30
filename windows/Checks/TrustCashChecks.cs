@@ -34,8 +34,9 @@ static class TrustCashChecks
             check(Read().Entries.Count==0,"cash to card removes last clean automatic entitlement");
             Import(Nov,first);
             var id=Read().Entries.Single().Id;
-            check(Blocked(()=>Import(Nov,Pay(Nov,first.Name,"نقدي",1200))) && Read().Entries.Single().Id==id,
-                "different net rejected and prior cash preserved");
+            Import(Nov,Pay(Nov,first.Name,"نقدي",1200));
+            check(Read().Entries.Single().Id==id && Read().Entries.Single().Amount==1200,
+                "cash update maintains identity");
             store.ApplyExcel(new(Nov,[],[new(Nov,first.Name,"اختبار",50,"","")],[]),store.Active);
             check(Read().Entries.Single().Id==id,"deductions-only import cannot reconcile cash");
             var revision=store.Active;
@@ -47,7 +48,7 @@ static class TrustCashChecks
                 entry with{CaseStatus="مراجعة"},entry with{ReviewPending=true},entry with{LegacyPaid=true},
                 entry with{BookIds=[Guid.NewGuid().ToString()]}}){
                 A.SalaryTrustLedger ledger=new(1,[keep],false);
-                check(ReferenceEquals(ledger,A.SalaryTrust.AddPayrollCash(ledger,202611,[Pay(Nov,first.Name,"بطاقة")])) &&
+                check(A.SalaryTrust.AddPayrollCash(ledger,202611,[Pay(Nov,first.Name,"بطاقة")]).Entries.Single()==(keep with{CashDetached=true}) &&
                     ReferenceEquals(ledger,A.SalaryTrust.AddPayrollCash(ledger,202611,[])) &&
                     ReferenceEquals(ledger,A.SalaryTrust.AddPayrollCash(ledger,202610,[first])),
                     "keep protected or historical trust "+keep.AutomaticCash);
@@ -63,13 +64,16 @@ static class TrustCashChecks
             var original=Saved();
             Import(Nov,Pay(Nov,first.Name,"بطاقة"));
             Import(Dec,Pay(Dec,first.Name,"بطاقة"),Pay(Dec,second.Name,"بطاقة"));
-            check(original==Saved() && Read().Entries.Single(e=>e.Month==11).Payments.Single()==payment,
+            check(Read().Entries.All(e=>e.CashDetached==true && A.SalaryTrust.Remaining(e)==0) &&
+                Read().Entries.Single(e=>e.Month==11).Payments.Single()==payment,
                 "later year payment, full and partial automatic payments survive card reimport");
+            original=Saved();
             var snap=store.Snapshot();
             var empty=store.TrustStatement(snap,2026,11);
             check(empty.Notices.Count==1 && empty.Sheets.Single().Sheet.Rows.Count==0 && Saved()==original,
                 "zero cash statement warns without changing ledger");
-            check(Blocked(()=>Import(Dec,Pay(Dec,first.Name,"كاش",177699996))),"reject amount change on paid entry");
+            Import(Dec,Pay(Dec,first.Name,"كاش",800));
+            check(Read().Entries.Single(e=>e.Month==12 && e.Name==first.Name).CashDetached==true,"reduced cash below paid stays detached");
             Import(Dec,Pay(Dec,"منتسب بديل","كاش",177699996));
             check(JsonSerializer.Serialize(Read().Entries.Where(e=>e.Payments.Count!=0))==JsonSerializer.Serialize(
                 JsonSerializer.Deserialize<A.SalaryTrustLedger>(original)!.Entries),"replacement cash does not change existing payments");
@@ -101,8 +105,8 @@ static class TrustCashChecks
             check(restored.TrustStatement(source,2026,12).Sheets.Single().Sheet.Amounts.Single()==177699996 &&
                 JsonSerializer.Serialize(A.SalaryTrust.ReadFromBackup(restored.Snapshot()))==original,"upgrade old cash index without ledger changes");
             Index("DELETE FROM payidentity WHERE period=202612");
-            check(Blocked(()=>restored.TrustStatement(source,2026)) && Blocked(()=>restored.TrustStatement(source,2026,12)) &&
-                restored.TrustStatement(source,2026,11).Sheets.Count==1,"incomplete index blocks affected period only");
+            check(restored.TrustStatement(source,2026).Sheets[11].Sheet.Amounts.Single()==177699996 &&
+                restored.TrustStatement(source,2026,11).Sheets.Count==1,"saved list independent of payroll index");
             // Same six cases as salary_trust_import_test on iPhone, including a payment in a later year.
             var late=new A.SalaryTrustPayment(Guid.NewGuid().ToString(),1,"QA-12","2027-01-12","");
             foreach(var keep in new[]{entry with{Payments=[late]},entry with{Payments=[late with{Amount=entry.Amount}]},
@@ -112,7 +116,7 @@ static class TrustCashChecks
                 var decoded=A.SalaryTrust.Decode(bytes);
                 var replay=A.SalaryTrust.AddPayrollCash(decoded,202611,[Pay(Nov,first.Name,"بطاقة")]);
                 var audit=store.CheckTrust(replay,[new(Nov,1,0)]);
-                check(bytes.SequenceEqual(A.SalaryTrust.Encode(replay)) && audit.Excluded.Count==0 &&
+                check(JsonSerializer.Serialize(replay.Entries.Single())==JsonSerializer.Serialize(keep with{CashDetached=true}) && audit.Excluded.Count==0 &&
                     audit.Warnings.Count==1 && audit.Report.Entries.Count==0,"iPhone protected cash replay "+A.SalaryTrust.Paid(keep));
             }
             foreach(var title in new[]{"صافي الراتب","طريقة الدفع"}){

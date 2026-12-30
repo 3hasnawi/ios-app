@@ -76,11 +76,28 @@ public partial class MainWindow
                 if(e.OriginalSource is Button{Tag:"TrustEdit",DataContext:TrustLine line}){e.Handled=true;Edit(line);}
             }));
             var edit=ButtonFor("تعديل القيد والصرف",()=>{if(grid.SelectedItem is TrustLine row)Edit(row);},FluentIcons.Edit);
+            void CancelMovement(TrustLine row){
+                var e=row.Entry;
+                var options=e.LegacyPaid?new[]{"صرف سابق · "+row.Amount+" · "+e.ImportedPaymentDate}:
+                    e.Payments.Select((p,i)=>$"{i+1} · {Arabic.Money(p.Amount)} · {p.BookNumber} · {p.BookDate} · {p.Note}").ToArray();
+                var picker=Choices(options);
+                var reason=new TextBox{MaxLength=500,AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,MinHeight=54};
+                if(!ShowForm(dialog,"إلغاء حركة صرف","مراجعة",false,Text(e.Name+" · "+row.Title,16,true),
+                    Labeled("حركة الصرف",picker,430),Labeled("سبب الإلغاء",reason,430)))return;
+                var p=e.LegacyPaid?null:e.Payments[picker.SelectedIndex];
+                string why=reason.Text.Trim();
+                if(why.Length==0){DeskMessage.Show(dialog,"أدخل سبباً للإلغاء.","إلغاء حركة صرف");return;}
+                var detail=Text(why);detail.TextWrapping=TextWrapping.Wrap;detail.MaxWidth=440;
+                if(!ConfirmFormFor(dialog,"تأكيد إلغاء الصرف","إلغاء الحركة",Text(e.Name+" · "+row.Title,16,true),
+                    Text(options[picker.SelectedIndex]),detail,Text("تُحفظ الحركة في سجل الإلغاء ويبقى ارتباط الكتاب.")))return;
+                Commit(()=>store.CancelTrustPayment(source,e.Id,p?.Id,why),"أُلغيت حركة الصرف وحُفظ السبب.");
+            }
             void Delete(TrustLine row)=>Guard(()=>{
+                if(!A.SalaryTrust.CanDelete(row.Entry))return;
                 if(!ConfirmFormFor(dialog,"حذف قيد الأمانة؟","حذف القيد",
                     Text(row.Entry.Name+" · "+row.Title,16,true),
                     Text("مبلغ القيد　"+row.Amount),
-                    Text("يُحذف قيد هذا الشهر مع دفعاته المسجّلة.")))return;
+                    Text("يُحذف القيد غير المصروف فقط. تبقى قائمة التحويل وسجل الإلغاء.")))return;
                 draftAfterDelete=rows.Where(r=>r.Payment.Length>0).ToDictionary(r=>r.Entry.Id,r=>r.Payment);
                 Commit(()=>store.DeleteTrustEntry(source,row.Entry.Id),"حُذف قيد "+row.Title+" من أمانات "+row.Entry.Name+".");
             });
@@ -89,7 +106,8 @@ public partial class MainWindow
             },FluentIcons.Delete);
             delete.SetResourceReference(Control.ForegroundProperty,"DeskAlertInk");
             void Draw(){
-                var selected=Selected();edit.IsEnabled=delete.IsEnabled=selected.Length==1;
+                var selected=Selected();edit.IsEnabled=selected.Length==1 && !A.SalaryTrust.PendingName(selected[0]);
+                delete.IsEnabled=selected.Length==1 && A.SalaryTrust.CanDelete(selected[0]);
                 var ids=selected.SelectMany(e=>e.BookIds??[]).Select(Guid.Parse).ToHashSet();
                 linked.ItemsSource=source.Books.Where(b=>ids.Contains(b.Id)).ToArray();linked.SelectedIndex=0;
                 linked.IsEnabled=preview.IsEnabled=unlink.IsEnabled=linked.SelectedItem!=null;
@@ -204,7 +222,8 @@ public partial class MainWindow
                 var months=A.SalaryTrust.CorrectionMonths(ledger,item.Entry);
                 if(item.Entry.Year*100+item.Entry.Month<A.SalaryTrust.FirstCashMonth)
                     MenuAction(menu,"تصحيح شهر الاستحقاق",()=>CorrectMonth(item,months),months.Length>0);
-                MenuAction(menu,"حذف القيد",()=>Delete(item));
+                if(A.SalaryTrust.Paid(item.Entry)>0)MenuAction(menu,"إلغاء حركة صرف",()=>CancelMovement(item));
+                MenuAction(menu,"حذف القيد",()=>Delete(item),A.SalaryTrust.CanDelete(item.Entry));
             }
             TrustSelectionMenu(grid,ShowSelection,Actions);
             DeskOptionsButton.AddTo(grid,(row,anchor)=>{
@@ -232,6 +251,7 @@ public partial class MainWindow
         Display();dialog.ShowDialog();if(changed)refreshed(source);
     }
     void EditTrustEntry(A.BackupSnapshot source,A.SalaryTrustEntry entry,Window owner,Action<Action,string> commit) {
+        if(A.SalaryTrust.PendingName(entry)){DeskMessage.Show(owner,"احسم تطابق الاسم من مراجعة الأسماء أولاً.","مراجعة الأسماء");return;}
         var state=new TextBox{Text=entry.CaseStatus};
         var note=new TextBox{Text=entry.Note};
         var amount=new TextBox();
