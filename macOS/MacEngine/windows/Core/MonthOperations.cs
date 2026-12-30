@@ -34,7 +34,7 @@ public sealed partial class Store
     public void EditTrust(A.BackupSnapshot source,A.SalaryTrustEntry entry) {
         var old = A.SalaryTrust.ReadFromBackup(source);
         if (!old.Entries.Any(e=>e.Id==entry.Id)) throw new InvalidDataException("أعد فتح القيد.");
-        var ledger = old with { Entries = old.Entries.Select(e=>e.Id==entry.Id ? entry with {LocallyManaged=true} : e).ToArray() };
+        var ledger = old with { Entries = old.Entries.Select(e=>e.Id==entry.Id ? entry with {LocallyManaged=true,AutomaticCash=false} : e).ToArray() };
         SaveTrustChanges(source,ledger);
     }
     public void PayTrustMonths(A.BackupSnapshot source,string personKey,IReadOnlyDictionary<string,long> amounts) {

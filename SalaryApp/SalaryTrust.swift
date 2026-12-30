@@ -109,6 +109,12 @@ nonisolated enum SalaryTrust {
         var importedPaymentDate: String? = nil
         /// Cash entries and local edits survive subsequent spreadsheet imports.
         var locallyManaged: Bool? = nil
+        // nil in old backups. Only a known automatic row may be replaced on payroll replay.
+        var automaticCash: Bool? = nil
+        var canReconcileCash: Bool {
+            automaticCash != false && locallyManaged == true && !legacyPaid && !reviewPending && payments.isEmpty &&
+                (bookIds ?? []).isEmpty && [note,importedStatus,importedPaymentDate ?? ""].allSatisfy { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        }
         var displayNotes: String {
             [caseStatus, note].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .filter { !$0.isEmpty }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.joined(separator: "\n")
@@ -248,6 +254,50 @@ nonisolated enum SalaryTrust {
         return result
     }
 
+    struct CashNames {
+        private var names = Set<String>()
+        private var repeated = Set<String>()
+        mutating func record(_ name: String) {
+            let k = ArabicText.matchKey(name)
+            if !names.insert(k).inserted { repeated.insert(k) }
+        }
+        func check(_ cash: [Entry]) throws {
+            if cash.contains(where: { repeated.contains(ArabicText.matchKey($0.name)) }) {
+                throw invalid(tr("تكرر اسم منتسب كاش ضمن رواتب الشهر. راجع الاسم.", "Duplicate cash employee in this payroll month."))
+            }
+        }
+    }
+    // A projection for reporting only. Never save it over payments, notes or book links.
+    struct CashCheck: Sendable {
+        var report: Ledger
+        var excluded = Set<String>()
+        var warnings = [String]()
+        var invalidPeriods = Set<Int>()
+        mutating func match(_ rows: [Entry], period: Int) throws {
+            guard period >= firstCashMonth else { return }
+            var cash = [String:Entry]()
+            for row in rows {
+                guard row.year * 100 + row.month == period, cash.updateValue(row, forKey: key(row)) == nil else {
+                    throw invalid("توجد قيود كاش مكررة أو من شهر مختلف.")
+                }
+            }
+            try validate(Ledger(entries: rows))
+            let label = monthLabel(period)
+            for e in report.entries where e.year * 100 + e.month == period {
+                let row = cash.removeValue(forKey: key(e))
+                guard row?.amount != e.amount else { continue }
+                let hide = row == nil && e.canReconcileCash
+                if hide { excluded.insert(e.id) }
+                let reason = row == nil ? "غير وارد في الكاش" : "اختلاف المبلغ"
+                let status = e.paid > 0 ? "الصرف محفوظ" : hide ? "مستبعد من الرصيد" : "راجع القيد المحفوظ"
+                warnings.append([label,e.name,reason,status].joined(separator:" · "))
+            }
+            if !cash.isEmpty { warnings.append(label + " · قيود كاش غير مسجلة بالدفتر: " + String(cash.count) + "، راجع استيراد الشهر.") }
+            report.entries.removeAll { $0.year * 100 + $0.month == period }
+            report.entries.append(contentsOf: rows)
+        }
+    }
+
     static func addingCash(_ rows: [Entry], period: Int, to ledger: Ledger) throws -> Ledger {
         guard period >= firstCashMonth else { return ledger }
         let existing = Dictionary(uniqueKeysWithValues: ledger.entries.map { (key($0), $0) })
@@ -265,7 +315,11 @@ nonisolated enum SalaryTrust {
                 continue
             }
             entry.locallyManaged = true
+            entry.automaticCash = true
             result.entries.append(entry)
+        }
+        result.entries.removeAll { e in
+            e.year * 100 + e.month == period && e.automaticCash == true && e.canReconcileCash && !seen.contains(key(e))
         }
         try validate(result)
         return result

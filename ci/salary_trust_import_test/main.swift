@@ -240,3 +240,45 @@ do {
     }
     fatalError("Cancelled trust search completed")
 } catch is CancellationError { precondition(examined == 2) }
+
+// Payroll changes are scoped to a single period, including on replay.
+do {
+    var dec = november
+    dec.id = UUID().uuidString; dec.month = 12; dec.note = ""; dec.bookIds = nil
+    dec.importedStatus = ""; dec.importedPaymentDate = nil
+    let both = try SalaryTrust.addingCash([dec], period: 202612, to: added)
+    let card = try SalaryTrust.addingCash([], period: 202612, to: both)
+    precondition(card == added)
+    var other = dec; other.id = UUID().uuidString; other.name = "بديل وهمي"
+    let swapped = try SalaryTrust.addingCash([other], period: 202612, to: both)
+    precondition(swapped.entries.count == both.entries.count && swapped.entries.last?.name == other.name)
+    var jan = dec; jan.id = UUID().uuidString; jan.year = 2027; jan.month = 1
+    let next = try SalaryTrust.addingCash([jan], period: 202701, to: card)
+    precondition(next.entries.last?.month == 1 && next.entries.dropLast().elementsEqual(added.entries))
+    var check = SalaryTrust.CashCheck(report: both)
+    try check.match([],period: 202612)
+    precondition(check.excluded == [dec.id] && check.report == added)
+    for mode in 0...5 {
+        var saved = both
+        let i = saved.entries.count - 1
+        switch mode {
+        case 0,1:
+            var payment = partialCashPayment; payment.id = UUID().uuidString
+            payment.amount = mode == 0 ? 1 : dec.amount; payment.bookDate = "2027-01-12"; payment.bookNumber = "QA-12"
+            saved.entries[i].payments = [payment]
+        case 2: saved.entries[i].legacyPaid = true
+        case 3: saved.entries[i].note = "يدوي"
+        case 4: saved.entries[i].bookIds = [book]
+        default: saved.entries[i].automaticCash = false
+        }
+        let after = try SalaryTrust.addingCash([], period: 202612, to: SalaryTrust.decode(SalaryTrust.encode(saved)))
+        precondition(after == saved)
+        var audit = SalaryTrust.CashCheck(report: after)
+        try audit.match([],period: 202612)
+        precondition(audit.excluded.isEmpty && audit.report == added && audit.warnings.count == 1)
+    }
+    var names = SalaryTrust.CashNames()
+    names.record(dec.name); names.record(dec.name)
+    rejected { try names.check([dec]) }
+    print("PASS monthly cash isolation, replay, protected entries and duplicate names")
+}

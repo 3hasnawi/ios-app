@@ -155,6 +155,7 @@ struct FinanceCall:Sendable {
     // Mirrors ReadOnlyFinance. Imports, saves and preparation markers require isolated transactions.
     private var usesReportWorker:Bool {
         switch command.op {
+        case "trustExcel":return !command.key.isEmpty
         case "group":return command.key.isEmpty
         case "book":return command.key.isEmpty || command.key=="pdf"
         case "accounts","account","payer","csv","zero","zeroEdit","refunds","refundOpen","refundFind","differences","review",

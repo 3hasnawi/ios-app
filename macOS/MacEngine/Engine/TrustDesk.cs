@@ -8,22 +8,29 @@ static partial class MacLetters {
     public sealed class TrustReader(Store store) {
         A.SalaryTrustLedger? ledger;
         string? header;
+        Store.CashCheck? audit;
         public static bool Handles(string op)=>op is "trust" or "trustPerson" or "trustSelected" or "trustMonths"
-            or "trustReport" or "trustPersonReport" or "trustMonthly";
+            or "trustReport" or "trustPersonReport" or "trustMonthly" or "trustExcel";
         public Page Read(string dir,string month,Func<string,string> get){
             Check(Handles(get("op")));
             if(ledger==null){
                 var snapshot=store.Snapshot();
                 header=A.ReportSheet.HeaderFor(snapshot);
-                ledger=A.SalaryTrust.ReadFromBackup(snapshot);
+                var saved=A.SalaryTrust.ReadFromBackup(snapshot);
+                audit=store.CheckTrust(saved,snapshot.Months);
+                ledger=saved;
             }
-            return new LedgerDesk(store,dir,month,get).Trust(null,ledger,header);
+            return new LedgerDesk(store,dir,month,get).Trust(null,ledger,header,audit);
         }
     }
     sealed partial class LedgerDesk {
-        public Page Trust(A.BackupSnapshot? source,A.SalaryTrustLedger? cached=null,string? reportHeader=null){
+        public Page Trust(A.BackupSnapshot? source,A.SalaryTrustLedger? cached=null,string? reportHeader=null,Store.CashCheck? audit=null){
             var ledger=cached??(source==null?A.SalaryTrust.Empty:A.SalaryTrust.ReadFromBackup(source));
-            var entries=ledger.Entries;
+            if(source!=null && (TrustReader.Handles(op) || op is "trustExcel" or "trustReview" or "trustPay"))
+                audit=store.CheckTrust(ledger,source.Months);
+            var reportLedger=audit?.Report??ledger;
+            var entries=audit==null ? ledger.Entries : ledger.Entries.Where(e=>!audit.Excluded.Contains(e.Id)).ToArray();
+            if(op=="trust" && audit!=null)page.Warnings.AddRange(audit.Warnings);
             string Period(A.SalaryTrustEntry e)=>A.SalaryTrust.MonthLabel(e.Year,e.Month);
             string Person(A.SalaryTrustEntry e)=>A.PersonProfiles.Key(e.Name);
             string Summary(A.SalaryTrustEntry e)=>A.SalaryTrust.PaymentStatus(e)+" · الاستحقاق "+Money(e.Amount)+" · المصروف "+Money(A.SalaryTrust.Paid(e));
@@ -52,8 +59,8 @@ static partial class MacLetters {
             }
             if(op is "trust" or "trustReport" or "trustMonthly" or "trustExcel" or "trustSelected"){
                 Action("إضافة قيد","trustNew");
-                if(entries.Count==0){page.Info="تُضاف الأمانات تلقائياً عند استيراد الرواتب.";return page;}
-                var periods=entries.Select(e=>e.Year*100+e.Month).Distinct().OrderDescending().ToArray();
+                if(entries.Count==0 && reportLedger.Entries.Count==0 && ledger.Entries.Count==0){page.Info="تُضاف الأمانات تلقائياً عند استيراد الرواتب.";return page;}
+                var periods=ledger.Entries.Concat(reportLedger.Entries).Select(e=>e.Year*100+e.Month).Distinct().OrderDescending().ToArray();
                 var label=Filter("period","الشهر",["كل الأشهر",..periods.Select(Label)]);
                 string[] choices=["مصروف","غير مصروف","مصروف جزئياً"];
                 var state=V("status") switch {
@@ -82,19 +89,21 @@ static partial class MacLetters {
                 }
                 if(op=="trustMonthly"){
                     Check(period>0,"اختر شهراً محدداً للكشف الشهري.");
-                    var sheet=A.SalaryTrustReports.MonthlySheet(ledger,period/100,period%100,reportHeader??Header(source));
+                    Check(audit?.Invalid.Contains(period)!=true,"راجع رواتب الشهر قبل التصدير.");
+                    var sheet=A.SalaryTrustReports.MonthlySheet(reportLedger,period/100,period%100,reportHeader??Header(source));
                     return FilePage(dir,"كشف أمانات "+label,"pdf",A.ReportPdf.Generate([sheet],Fonts(),DateTime.Now));
                 }
                 var shown=Visible(entries);
                 if(op=="trustReport")return Report(shown,label,state,search);
                 if(op=="trustExcel" && key.Length>0){
-                    Check(int.TryParse(key,out var year) && entries.Any(e=>e.Year==year),"اختر سنة من دفتر الأمانات.");
+                    Check(int.TryParse(key,out var year) && periods.Any(p=>p/100==year),"اختر سنة من دفتر الأمانات.");
+                    Check(audit?.Invalid.Any(p=>p/100==year)!=true,"راجع رواتب الأشهر قبل التصدير.");
                     var sheets=Enumerable.Range(1,12).Select(n=>(
                         A.EmployeeDeductions.MonthTitles[n-1],
-                        A.SalaryTrustReports.MonthlySheet(ledger,year,n,reportHeader??Header(source),allowEmpty:true))).ToArray();
+                        A.SalaryTrustReports.MonthlySheet(reportLedger,year,n,reportHeader??Header(source),allowEmpty:true))).ToArray();
                     return FilePage(dir,"أمانات الرواتب "+year,"xlsx",A.XlsxReport.Generate(sheets));
                 }
-                if(op=="trustExcel")return Report(A.SalaryTrustReports.Filtered(entries,0,A.SalaryTrustFilter.All,""),"كل الأشهر","كل الحالات","",true);
+                if(op=="trustExcel")return Report(A.SalaryTrustReports.Filtered(ledger.Entries,0,A.SalaryTrustFilter.All,""),"كل الأشهر","كل الحالات","",true);
                 Action("عرض النتائج","trust");Action("كشف التصفية","trustReport");Action("كشف شهري","trustMonthly");Action("Excel للكل","trustExcel");
                 foreach(var year in periods.Select(k=>k/100).Distinct())
                     Action(year.ToString(),"trustExcel","",year.ToString());
@@ -114,7 +123,7 @@ static partial class MacLetters {
                 if(op=="trustCreate"){
                     Check(int.TryParse(Arabic.Digits(V("year")),out int y)&&y is >=1900 and <=2200,"راجع السنة.");
                     Check(int.TryParse(Arabic.Digits(V("number")),out int n)&&n is >=1 and <=12,"راجع رقم الشهر.");
-                    var next=new A.SalaryTrustEntry(Guid.NewGuid().ToString(),V("name"),V("rank"),V("workplace"),y,n,Whole("amount"),V("state"),V("note"),"",false,false,[],LocallyManaged:true);
+                    var next=new A.SalaryTrustEntry(Guid.NewGuid().ToString(),V("name"),V("rank"),V("workplace"),y,n,Whole("amount"),V("state"),V("note"),"",false,false,[],LocallyManaged:true,AutomaticCash:false);
                     store.AppendLocalTrust(source,next);return Done("أُضيف قيد الأمانة",Person(next));
                 }
                 int period=Arabic.Period(month);

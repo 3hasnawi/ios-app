@@ -36,7 +36,14 @@ extension SalaryTrustStore {
     }
 }
 
+private struct TrustRevision: Equatable {
+    let ledger: Data
+    let dates: [Date]
+}
 struct SalaryTrustView: View {
+    @Query(sort: \PayrollMonth.name) private var payroll: [PayrollMonth]
+    @Environment(\.modelContext) private var modelContext
+    @State private var cashCheck: SalaryTrust.CashCheck?
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(SalaryTrust.settingsKey) private var stored = Data()
     @State private var search = ""
@@ -79,6 +86,11 @@ struct SalaryTrustView: View {
                 Section {
                     VStack(spacing: 12) {
                         periodControls(months)
+                        if let audit = cashCheck, !audit.warnings.isEmpty {
+                            DisclosureGroup("مراجعة مطابقة الكاش (\(audit.warnings.count))") {
+                                ForEach(audit.warnings.indices, id: \.self) { i in Text(audit.warnings[i]).font(.caption) }
+                            }.foregroundStyle(.orange)
+                        }
                         if let current { TrustBalanceCard(remaining: current.remaining,
                             detail: filterStatus == .all ? tr("حسب القيود المعروضة", "For the visible entries") : filterStatus.title)
                             .background(Color(uiColor: .secondarySystemGroupedBackground))
@@ -103,7 +115,7 @@ struct SalaryTrustView: View {
                                     }
                                 }.buttonStyle(.plain)
                             } else {
-                                NavigationLink { SalaryTrustPersonView(personID: person.id, stored: $stored) } label: { personRow(person) }
+                                NavigationLink { SalaryTrustPersonView(personID: person.id, stored: $stored, excluded: cashCheck?.excluded ?? []) } label: { personRow(person) }
                             }
                         }
                         .personMenu(person.name) {
@@ -126,18 +138,29 @@ struct SalaryTrustView: View {
             } else if didLoadLedger { Text(tr("تعذّر قراءة دفتر الأمانات.", "Could not read the trust ledger.")).foregroundStyle(.red) }
             else { ProgressView() }
         }
-        .task(id: stored) {
+        .task(id: TrustRevision(ledger: stored, dates: payroll.map(\.importedAt))) {
             let data = stored
             ledger = nil
             didLoadLedger = false
             selectedIDs.removeAll()
-            let (loaded, periods) = await Task.detached(priority: .userInitiated) {
-                let loaded = try? SalaryTrust.decode(data)
-                return (loaded, Set((loaded?.entries ?? []).map { $0.year * 100 + $0.month }).sorted(by: >))
-            }.value
+            cashCheck = nil
+            months = []
+            reportRequest = nil
+            let container = modelContext.container
+            let task = Task.detached(priority: .userInitiated) {
+                let saved = try SalaryTrust.decode(data)
+                let audit = try await TransferCashListEngine(modelContainer: container).auditTrust(saved)
+                return (saved,audit)
+            }
+            let result = await withTaskCancellationHandler(operation: { try? await task.value }, onCancel: { task.cancel() })
             guard !Task.isCancelled, data == stored else { return }
+            guard let (saved, audit) = result else { didLoadLedger = true; return }
+            var loaded = saved
+            cashCheck = audit
+            let periods = Set((loaded.entries + audit.report.entries).map { $0.year * 100 + $0.month }).sorted(by: >)
             months = periods
             if filterMonth != 0 && !periods.contains(filterMonth) { filterMonth = 0 }
+            loaded.entries.removeAll { audit.excluded.contains($0.id) }
             ledger = loaded
             decodedData = data
             revision = UUID()
@@ -191,7 +214,7 @@ struct SalaryTrustView: View {
                         ForEach(Set(months.map { $0 / 100 }).sorted(by: >), id: \.self) { year in
                             Button(Num.digits(String(year))) {
                                 reportRequest = .init(entries: [], month: String(year), status: "", query: "",
-                                                      ledgerData: stored, preview: false, excelYear: year)
+                                                      ledgerData: stored, preview: false, cashCheck: cashCheck, excelYear: year)
                             }
                         }
                     } label: { Label(tr("تصدير سنة إلى Excel", "Export year to Excel"), systemImage: "calendar") }
@@ -250,7 +273,7 @@ struct SalaryTrustView: View {
     }
 
     private func monthlyReport(_ month: Int) {
-        reportRequest = .init(entries: [], month: SalaryTrust.monthLabel(month), status: "", query: "", ledgerData: stored, preview: true, monthlyPeriod: month)
+        reportRequest = .init(entries: [], month: SalaryTrust.monthLabel(month), status: "", query: "", ledgerData: stored, preview: true, cashCheck: cashCheck, monthlyPeriod: month)
     }
 
     private func personRow(_ person: SalaryTrust.Person) -> some View {
@@ -320,13 +343,58 @@ private struct TrustLedgerRow: View {
 struct SalaryTrustPersonView: View {
     let personID: String
     @Binding var stored: Data
+    var excluded: Set<String>? = nil
+    @Environment(\.modelContext) private var modelContext
+    @State private var directExclusions: Set<String>?
+    @State private var auditFailed = false
     @State private var reportMonths = Set<String>()
     @State private var selectingPDF = false
     @State private var monthReport: SalaryTrustReportRequest?
     @State private var paying = false
     private var person: SalaryTrust.Person? {
-        guard let ledger = try? SalaryTrust.decode(stored) else { return nil }
-        return SalaryTrust.people(ledger.entries.filter { ArabicText.matchKey($0.name) == personID }).first
+        guard let excluded = excluded ?? directExclusions, let ledger = try? SalaryTrust.decode(stored) else { return nil }
+        return SalaryTrust.people(ledger.entries.filter { !excluded.contains($0.id) && ArabicText.matchKey($0.name) == personID }).first
+    }
+    private func checkDirectAccess() async {
+        guard excluded == nil else { return }
+        directExclusions = nil
+        auditFailed = false
+        let data = stored
+        let container = modelContext.container
+        do {
+            let ids = try await Task.detached(priority: .userInitiated) {
+                try await TransferCashListEngine(modelContainer: container).auditTrust(SalaryTrust.decode(data)).excluded
+            }.value
+            if !Task.isCancelled && data == stored { directExclusions = ids }
+        } catch { if !Task.isCancelled { auditFailed = true } }
+    }
+    private func monthRow(_ entry: SalaryTrust.Entry, person: SalaryTrust.Person) -> some View {
+        Group {
+            if selectingPDF {
+                Button {
+                    if reportMonths.contains(entry.id) { reportMonths.remove(entry.id) } else { reportMonths.insert(entry.id) }
+                } label: {
+                    Label(SalaryTrust.monthLabel(entry.year * 100 + entry.month), systemImage: reportMonths.contains(entry.id) ? "checkmark.circle.fill" : "circle")
+                }
+            } else {
+                NavigationLink {
+                    SalaryTrustEntryView(entry: entry, stored: $stored)
+                } label: {
+                    TrustLedgerRow(title: SalaryTrust.monthLabel(entry.year * 100 + entry.month),
+                        subtitle: SalaryTrust.paymentStatus(entry), value: Money.format(Double(entry.amount)),
+                        needsReview: entry.reviewPending)
+                }
+            }
+        }
+        .appContextMenu(SalaryTrust.monthLabel(entry.year * 100 + entry.month), icon: "tray.full.fill", detail: entry.name) {
+            CopyAmount(Double(entry.amount))
+            ContextAction(tr("معاينة المحدد PDF", "Preview selected PDF"), systemImage: "doc.richtext") {
+                let ids = reportMonths.contains(entry.id) ? reportMonths : [entry.id]
+                let entries = person.entries.filter { ids.contains($0.id) }
+                monthReport = .init(entries: entries, month: tr("الأشهر المحددة", "Selected months"),
+                    status: person.name, query: "", ledgerData: stored, preview: true)
+            }
+        }
     }
     var body: some View {
         let current = person
@@ -343,39 +411,16 @@ struct SalaryTrustPersonView: View {
                 }
                 Section(tr("قيود المنتسب · كل الأشهر", "Entries · All months")) {
                     ForEach(person.entries) { entry in
-                        Group {
-                            if selectingPDF {
-                                Button {
-                                    if reportMonths.contains(entry.id) { reportMonths.remove(entry.id) } else { reportMonths.insert(entry.id) }
-                                } label: {
-                                    Label(SalaryTrust.monthLabel(entry.year * 100 + entry.month), systemImage: reportMonths.contains(entry.id) ? "checkmark.circle.fill" : "circle")
-                                }
-                            } else {
-                                NavigationLink {
-                                    SalaryTrustEntryView(entry: entry, stored: $stored)
-                                } label: {
-                                    TrustLedgerRow(title: SalaryTrust.monthLabel(entry.year * 100 + entry.month),
-                                        subtitle: SalaryTrust.paymentStatus(entry), value: Money.format(Double(entry.amount)),
-                                        needsReview: entry.reviewPending)
-                                }
-                            }
-                        }
-                        .appContextMenu(SalaryTrust.monthLabel(entry.year * 100 + entry.month), icon: "tray.full.fill", detail: entry.name) {
-                            CopyAmount(Double(entry.amount))
-                            ContextAction(tr("معاينة المحدد PDF", "Preview selected PDF"), systemImage: "doc.richtext") {
-                                let ids = reportMonths.contains(entry.id) ? reportMonths : [entry.id]
-                                let entries = person.entries.filter { ids.contains($0.id) }
-                                monthReport = .init(entries: entries, month: tr("الأشهر المحددة", "Selected months"),
-                                    status: person.name, query: "", ledgerData: stored, preview: true)
-                            }
-                        }
+                        monthRow(entry, person: person)
                     }
                 }
             } else {
-                Text(tr("لا توجد قيود أمانات لهذا المنتسب.", "No trust entries for this employee."))
-                    .foregroundStyle(.secondary)
+                if auditFailed { Text("تعذّرت مطابقة الأمانات مع رواتب الشهر.") }
+                else if excluded == nil && directExclusions == nil { ProgressView() }
+                else { Text(tr("لا توجد قيود أمانات لهذا المنتسب.", "No trust entries for this employee.")).foregroundStyle(.secondary) }
             }
         }
+        .task(id: stored) { await checkDirectAccess() }
         .safeAreaInset(edge: .bottom) {
             if let current, current.remaining > 0 && !selectingPDF {
                 Button { paying = true } label: {
@@ -553,7 +598,7 @@ private struct SalaryTrustEntryView: View {
         do {
             let expected = stored; var ledger = try SalaryTrust.decode(expected)
             guard let index = ledger.entries.firstIndex(where: { $0.id == entry.id }), ledger.entries[index] == entry else { throw SalaryTrust.invalid(tr("تغيّر السجل؛ أعد فتحه.", "The entry changed; reopen it.")) }
-            try body(&ledger.entries[index]); ledger.entries[index].locallyManaged = true; try SalaryTrustStore.save(ledger, expected: expected); dismiss()
+            try body(&ledger.entries[index]); ledger.entries[index].automaticCash = false; ledger.entries[index].locallyManaged = true; try SalaryTrustStore.save(ledger, expected: expected); dismiss()
         } catch { problem = error.localizedDescription }
     }
     private func resolve(paid: Bool) { change { $0.reviewPending = false; $0.legacyPaid = paid; $0.caseStatus = caseStatus; $0.note = entryNote } }

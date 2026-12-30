@@ -505,17 +505,21 @@ final class ImportCenter {
                     let base = UserDefaults.standard.data(forKey: SalaryTrust.settingsKey) ?? Data()
                     let period = MonthName.sortKey(month)
                     var updatedTrust: SalaryTrust.Ledger?
-                    if kind != .deductions, period >= SalaryTrust.firstCashMonth {
+                    if kind != .deductions, !result.employees.isEmpty, period >= SalaryTrust.firstCashMonth {
                         let rows = try await Task.detached(priority: .userInitiated) {
-                            try result.employees.compactMap { person in
-                                try SalaryTrustCash.entry(period: period, payment: person.details["طريقة الدفع"] ?? "", name: person.name,
+                            var names = SalaryTrust.CashNames()
+                            let cash = try result.employees.compactMap { person in
+                                names.record(person.name)
+                                return try SalaryTrustCash.entry(period: period, payment: person.details["طريقة الدفع"] ?? "", name: person.name,
                                                           rank: person.rank, workplace: person.workplace, net: person.netSalary,
                                                           columns: PayrollColumnSnapshot.decode(person.rawColumnsData))
                             }
+                            try names.check(cash)
+                            return cash
                         }.value
                         let prior = try SalaryTrust.decode(base)
                         let ledger = try SalaryTrust.addingCash(rows, period: period, to: prior)
-                        if ledger.entries.count > prior.entries.count { updatedTrust = ledger }
+                        if ledger != prior { updatedTrust = ledger }
                     }
                     try await Task.detached(priority: .userInitiated) {
                         let importer = DataImporter(modelContainer: container)

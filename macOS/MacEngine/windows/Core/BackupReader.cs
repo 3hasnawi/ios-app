@@ -117,7 +117,7 @@ internal static class BackupReader
             Store.SaveSupportingHashes(path,hashes);
         }
         progress?.Report("التحقق من الرواتب وفهرسة الاستقطاعات…");
-        if(retained==null)Store.Exec(db,"PRAGMA journal_mode=DELETE; CREATE TABLE months(name TEXT PRIMARY KEY,key INTEGER,expected INTEGER,actual INTEGER DEFAULT 0); CREATE TABLE people(kind TEXT,person TEXT,month TEXT,info TEXT,search TEXT); CREATE TABLE payidentity(period INTEGER,personkey TEXT,rank TEXT,unified TEXT); CREATE TABLE deductions(id INTEGER PRIMARY KEY,month TEXT,period INTEGER,person TEXT,rank TEXT,agency TEXT,reference TEXT,casekey TEXT,amount TEXT,status TEXT,search TEXT); CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT)");
+        if(retained==null)Store.Exec(db,"PRAGMA journal_mode=DELETE; CREATE TABLE months(name TEXT PRIMARY KEY,key INTEGER,expected INTEGER,actual INTEGER DEFAULT 0); CREATE TABLE people(kind TEXT,person TEXT,month TEXT,info TEXT,search TEXT); CREATE TABLE trustcash(period INTEGER,name TEXT,rank TEXT,place TEXT,amount INTEGER); CREATE TABLE payidentity(period INTEGER,personkey TEXT,rank TEXT,unified TEXT); CREATE TABLE deductions(id INTEGER PRIMARY KEY,month TEXT,period INTEGER,person TEXT,rank TEXT,agency TEXT,reference TEXT,casekey TEXT,amount TEXT,status TEXT,search TEXT); CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT)");
         using var tx=db.BeginTransaction();
         if(retained!=null){
             using var reset=db.CreateCommand();
@@ -145,6 +145,7 @@ internal static class BackupReader
         void Person(string kind,string person,string month,string info,string extra=""){
             if(!reportsOnly)Insert(personIndex,kind,person,month,info,Arabic.Key(person+" "+month+" "+info+" "+extra));
         }
+        using var cashRow=Command("INSERT INTO trustcash VALUES($k,$n,$r,$w,$v)","$k","$n","$r","$w","$v");
         using var identity=Command("INSERT INTO payidentity VALUES($k,$p,$r,$u)","$k","$p","$r","$u");
         if(retained==null){
             var paid=Lines(Entry("employees.jsonl"),r=>{
@@ -158,7 +159,18 @@ internal static class BackupReader
                 if(reportsOnly && Arabic.Key(Text(r,"rank"))=="عقود")
                     Insert(personIndex,"راتب",Text(r,"name"),Text(r,"month"),info,"");
                 else Person("راتب",Text(r,"name"),Text(r,"month"),info,extra);
-                Insert(identity,Arabic.Period(Text(r,"month")),Arabic.Match(Text(r,"name")),Text(r,"rank"),Store.ProfileNumber(details?.GetValueOrDefault("الرقم الموحد")));
+                var period=Arabic.Period(Text(r,"month"));
+                if(period>=SalaryDesktop.Core.SalaryTrust.FirstCashMonth){
+                    decimal? amount=r.TryGetProperty("net",out var value) && value.ValueKind==JsonValueKind.Number && value.TryGetDecimal(out var money)?money:null;
+                    try {
+                        if(SalaryDesktop.Core.SalaryTrust.CashMethod(details?.GetValueOrDefault("طريقة الدفع")??"",amount))
+                            Insert(cashRow,period,Text(r,"name"),Text(r,"rank"),Text(r,"workplace"),(long)amount!.Value);
+                    } catch(InvalidDataException) {
+                        // An old ambiguous payroll must not prevent restoring the backup.
+                        Insert(cashRow,period,"","","",-1);
+                    }
+                }
+                Insert(identity,period,Arabic.Match(Text(r,"name")),Text(r,"rank"),Store.ProfileNumber(details?.GetValueOrDefault("الرقم الموحد")));
                 if(profiles==null)_=PersonIndexWriter.ReadPayroll(r);
                 else profiles.Payroll(r);
                 if(version<12)return;

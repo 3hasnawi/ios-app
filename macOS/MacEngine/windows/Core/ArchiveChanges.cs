@@ -394,7 +394,7 @@ public sealed partial class Store
                     var ledger = settings.TryGetValue(A.SalaryTrust.SettingsKey,out var encoded)
                         ? A.SalaryTrust.Decode(PlistData.Unwrap(encoded)) : A.SalaryTrust.Empty;
                     var merged = A.SalaryTrust.AddPayrollCash(ledger,Arabic.Period(payroll.Month),payroll.Employees);
-                    if (merged.Entries.Count > ledger.Entries.Count) settings[A.SalaryTrust.SettingsKey] = A.SalaryTrust.Plist(merged);
+                    if (!ReferenceEquals(merged,ledger)) settings[A.SalaryTrust.SettingsKey] = A.SalaryTrust.Plist(merged);
                 }
                 var content=(int?)manifest["contentVersion"]??Math.Max(5,version);
                 if(version<12){manifest["contentVersion"]=content;manifest["version"]=12;}

@@ -187,6 +187,17 @@ struct TrustPanel:View {
             let compact=bounds.size.width < 715
             VStack(spacing:10){
                 if person==nil{tools}
+                if !page.warnings.isEmpty {
+                    DisclosureGroup("مراجعة مطابقة الكاش (\(page.warnings.count))") {
+                        ScrollView {
+                            VStack(alignment:.leading,spacing:4){
+                                ForEach(page.warnings.indices,id:\.self){i in
+                                    Text(page.warnings[i]).textSelection(.enabled)
+                                }
+                            }.frame(maxWidth:.infinity,alignment:.leading)
+                        }.frame(maxHeight:100)
+                    }.foregroundStyle(Color.reviewWarning)
+                }
                 summary(rows)
                 HStack(spacing:10){
                     Button{selection=selection.count==rows.count ? []:Set(rows.map(\.id))}label:{

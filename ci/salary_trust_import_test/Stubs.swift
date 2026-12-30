@@ -58,3 +58,10 @@ enum PDFWork { static func run<T>(_ work: () throws -> T) async rethrows -> T { 
 
 enum ContractArchive { static let key = "contractPayrollArchiveV1" }
 enum BankCSVLibrary { static let key = "bankCSVNamedBatchesV1" }
+
+// The import harness has no general report renderer. Never silently emulate an annual export.
+extension XLSXWriter {
+    static func writeWorkbook(_ sheets: [(name: String, sheet: ReportSheet)], to url: URL) throws {
+        throw CocoaError(.featureUnsupported)
+    }
+}

@@ -11,6 +11,7 @@ nonisolated struct SalaryTrustReportRequest: Identifiable, Sendable {
     let query: String
     let ledgerData: Data
     let preview: Bool
+    var cashCheck: SalaryTrust.CashCheck?
     var monthlyPeriod: Int?
     var excelYear: Int?
     var fullExcel: Bool = false
@@ -18,6 +19,15 @@ nonisolated struct SalaryTrustReportRequest: Identifiable, Sendable {
 }
 
 nonisolated enum SalaryTrustReport {
+    private static func verified(_ request: SalaryTrustReportRequest) throws -> SalaryTrust.Ledger {
+        if let audit = request.cashCheck {
+            if audit.invalidPeriods.contains(where: { $0 == request.monthlyPeriod || $0 / 100 == request.excelYear }) {
+                throw SalaryTrust.invalid("راجع رواتب الشهر وطريقة الدفع قبل تصدير كشف الأمانات.")
+            }
+            return audit.report
+        }
+        return try SalaryTrust.decode(request.ledgerData)
+    }
     private static func amount(_ n: Int64) -> String {
         let f = NumberFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.numberStyle = .decimal; f.maximumFractionDigits = 0
         f.usesGroupingSeparator = true; f.groupingSize = 3; f.groupingSeparator = ","
@@ -79,7 +89,7 @@ nonisolated enum SalaryTrustReport {
     static func makePDF(_ request: SalaryTrustReportRequest) async throws -> URL {
         try await PDFWork.run {
             guard let period = request.monthlyPeriod else { return try SalaryTrustPDF.write(sheet(request)) }
-            let report = try monthlySheet(SalaryTrust.decode(request.ledgerData), period: period)
+            let report = try monthlySheet(verified(request), period: period)
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent("trust-report-\(UUID().uuidString)", isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let url = folder.appendingPathComponent("كشف أمانات الرواتب - \(SalaryTrust.monthLabel(period)).pdf")
@@ -113,7 +123,7 @@ nonisolated enum SalaryTrustReport {
     static func previewExcel(_ request: SalaryTrustReportRequest) async throws -> URL {
         if let period = request.monthlyPeriod {
             return try await ReportFiles.table(name: "كشف أمانات الرواتب - " + SalaryTrust.monthLabel(period), format: .excel) {
-                try monthlySheet(SalaryTrust.decode(request.ledgerData), period: period)
+                try monthlySheet(verified(request), period: period)
             }
         }
         return try await makeExcel(request)
@@ -122,8 +132,9 @@ nonisolated enum SalaryTrustReport {
     static func makeExcel(_ request: SalaryTrustReportRequest) async throws -> URL {
         try await PDFWork.run {
             if let year = request.excelYear {
-                let ledger = try SalaryTrust.decode(request.ledgerData)
-                guard ledger.entries.contains(where: { $0.year == year }) else {
+                let ledger = try verified(request)
+                let original = try SalaryTrust.decode(request.ledgerData)
+                guard ledger.entries.contains(where: { $0.year == year }) || original.entries.contains(where: { $0.year == year }) else {
                     throw SalaryTrust.invalid(tr("لا توجد أمانات لهذه السنة.", "No entries for this year."))
                 }
                 let sheets = try (1...12).map { month -> (name: String, sheet: ReportSheet) in
