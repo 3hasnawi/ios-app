@@ -105,12 +105,11 @@ nonisolated enum EntityDeductionPDF {
         var remaining = tableWidth - widths.reduce(0, +)
         guard remaining >= 0 else { throw invalid("لا تتسع عناوين الكشف ومبالغه داخل الصفحة العمودية.") }
         for target in [typical, longest] {
-            let byNeed = textColumns.sorted { target[$0] - widths[$0] < target[$1] - widths[$1] }
-            for c in byNeed {
-                let extra = min(remaining, max(0, target[c] - widths[c]))
-                widths[c] += extra
-                remaining -= extra
-            }
+            let need = textColumns.reduce(CGFloat.zero) { $0 + max(0, target[$1] - widths[$1]) }
+            guard need > 0 else { continue }
+            let fraction = min(1, remaining / need)
+            for c in textColumns { widths[c] += max(0, target[c] - widths[c]) * fraction }
+            remaining = max(0, remaining - need)
         }
         if let widest = textColumns.max(by: { sheet.columns[$0].width < sheet.columns[$1].width }) {
             widths[widest] += remaining
@@ -156,7 +155,7 @@ nonisolated enum EntityDeductionPDF {
             titleHeight = max(titleHeight, ceil(CGFloat(monthLines) * monthFont.lineHeight + 8))
         }
         let headingFont = sheet.accountZeroLayout ? ReportFont.bold(8.5) : Self.headingFont
-        let columnsLines = try sheet.columns.indices.map { try lines(sheet.columns[$0].title, width: widths[$0] - 8, font: headingFont) }.max() ?? 1
+        let columnsLines = sheet.fitMonthlyTrustRows ? 1 : try sheet.columns.indices.map { try lines(sheet.columns[$0].title, width: widths[$0] - 8, font: headingFont) }.max() ?? 1
         let columnsHeight = sheet.comparisonYears.isEmpty ? max(24, ceil(CGFloat(columnsLines) * headingFont.lineHeight + 6)) : 48
         let tableTop = top + headerHeight + titleHeight + columnsHeight
         let room = bottom - tableTop
@@ -174,7 +173,7 @@ nonisolated enum EntityDeductionPDF {
                     height = max(height, ceil(CGFloat(bankLines) * font.lineHeight + ReportFont.bold(10).lineHeight))
                     continue
                 }
-                let count = isAccountIdentifier(c, in: sheet) ? 1 : try lines(value, width: widths[c] - 8, font: font)
+                let count = sheet.fitMonthlyTrustRows || isAccountIdentifier(c, in: sheet) ? 1 : try lines(value, width: widths[c] - 8, font: font)
                 if column.kind != .text && count > 1 { throw invalid("مبلغ أو تسلسل لا يتسع في الكشف؛ صدّر Excel.") }
                 height = max(height, ceil(CGFloat(count) * font.lineHeight))
             }
@@ -191,13 +190,13 @@ nonisolated enum EntityDeductionPDF {
             }
         }
         if sheet.fitMonthlyTrustRows {
-            // نختار أوسع تباعد يتّسع للمجموع، ونحمي ارتفاع النص الملتف في كل صف.
+            // نختار أوسع تباعد يتّسع للمجموع، مع إبقاء كل قيد بسطر واحد.
             for reduction in 1...9 {
                 if rowHeights.reduce(0, +) + totalHeight <= room { break }
                 rowHeights = textHeights.map { max(24 - CGFloat(reduction), $0 + CGFloat(max(1, 8 - reduction))) }
             }
         }
-        if sheet.showTotal, sheet.columns.indices.contains(sheet.amountColumn),
+        if !sheet.fitMonthlyTrustRows, sheet.showTotal, sheet.columns.indices.contains(sheet.amountColumn),
            try lines(money(sheet.total), width: widths[sheet.amountColumn] - 8, font: ReportFont.bold(11.5)) > 1 {
             throw invalid("مجموع الكشف لا يتسع في الصفحة؛ صدّر Excel.")
         }
@@ -345,7 +344,23 @@ nonisolated enum EntityDeductionPDF {
         let side = (page.width - tableWidth) / 2
         func cell(_ c: Int, _ y: CGFloat, _ height: CGFloat) -> CGRect { CGRect(x: layout.positions[c], y: y, width: layout.widths[c], height: height) }
         func text(_ value: String, _ rect: CGRect, _ font: UIFont, _ color: UIColor = .black, _ alignment: NSTextAlignment = .center, wrap: Bool = false) {
-            PDFText.draw(value, in: rect.insetBy(dx: 4, dy: 0), font: font, color: color, align: alignment, wrap: wrap)
+            let box = rect.insetBy(dx: 4, dy: 0)
+            if sheet.fitMonthlyTrustRows && !wrap {
+                let line = CTLineCreateWithAttributedString(NSAttributedString(string: value, attributes: [
+                    .font: font, .foregroundColor: color, NSAttributedString.Key(kCTParagraphStyleAttributeName as String): PDFText.rtl
+                ]))
+                let width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+                let scale = min(1, (box.width - 0.5) / max(1, width))
+                cg.saveGState()
+                cg.translateBy(x: alignment == .right ? box.maxX - width * scale : box.midX - width * scale / 2, y: box.midY)
+                cg.scaleBy(x: scale, y: -min(1, max(0.78, scale)))
+                cg.textMatrix = .identity
+                cg.textPosition = CGPoint(x: 0, y: -(font.ascender + font.descender) / 2)
+                CTLineDraw(line, cg)
+                cg.restoreGState()
+                return
+            }
+            PDFText.draw(value, in: box, font: font, color: color, align: alignment, wrap: wrap)
         }
         let cg = context.cgContext
         let org = CGRect(x: side, y: top, width: tableWidth, height: layout.headerHeight)
@@ -367,7 +382,7 @@ nonisolated enum EntityDeductionPDF {
         let columnsY = title.maxY
         func heading(_ rect:CGRect,_ label:String) {
             light.setFill();cg.fill(rect);line.setStroke();cg.stroke(rect,width:borderWidth)
-            text(label,rect,sheet.accountZeroLayout ? ReportFont.bold(8.5) : headingFont,wrap:true)
+            text(label,rect,sheet.accountZeroLayout ? ReportFont.bold(8.5) : headingFont,wrap: !sheet.fitMonthlyTrustRows)
         }
         for c in sheet.columns.indices {
             if sheet.comparisonYears.isEmpty || c==0 {
@@ -410,7 +425,7 @@ nonisolated enum EntityDeductionPDF {
                     } else if isAccountIdentifier(c, in: sheet) {
                         drawIdentifier(value, in: rect.insetBy(dx: 2, dy: 0), font: font, context: cg)
                     } else {
-                        text(value, rect, font, .black, .right, wrap: true)
+                        text(value, rect, font, .black, .right, wrap: !sheet.fitMonthlyTrustRows)
                     }
                 }
             }

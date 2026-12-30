@@ -87,8 +87,17 @@ static partial class MacLetters {
                 }
                 var shown=Visible(entries);
                 if(op=="trustReport")return Report(shown,label,state,search);
+                if(op=="trustExcel" && key.Length>0){
+                    Check(int.TryParse(key,out var year) && entries.Any(e=>e.Year==year),"اختر سنة من دفتر الأمانات.");
+                    var sheets=Enumerable.Range(1,12).Select(n=>(
+                        A.EmployeeDeductions.MonthTitles[n-1],
+                        A.SalaryTrustReports.MonthlySheet(ledger,year,n,reportHeader??Header(source),allowEmpty:true))).ToArray();
+                    return FilePage(dir,"أمانات الرواتب "+year,"xlsx",A.XlsxReport.Generate(sheets));
+                }
                 if(op=="trustExcel")return Report(A.SalaryTrustReports.Filtered(entries,0,A.SalaryTrustFilter.All,""),"كل الأشهر","كل الحالات","",true);
                 Action("عرض النتائج","trust");Action("كشف التصفية","trustReport");Action("كشف شهري","trustMonthly");Action("Excel للكل","trustExcel");
+                foreach(var year in periods.Select(k=>k/100).Distinct())
+                    Action(year.ToString(),"trustExcel","",year.ToString());
                 page.Info=$"القيود {shown.Count} · للمراجعة {shown.Count(e=>e.ReviewPending)} · المتبقي المؤكد "+Money(A.SalaryTrust.Outstanding(shown));
                 foreach(var g in shown.GroupBy(Person).OrderBy(g=>g.Key,StringComparer.Create(new System.Globalization.CultureInfo("ar-IQ"),false))){
                     var confirmed=g.Where(e=>!e.ReviewPending).ToArray();

@@ -85,7 +85,13 @@ struct TrustPanel:View {
                 ForEach(page.actions.indices,id:\.self){i in
                     let action=page.actions[i]
                     switch action.op {
-                    case "trustExcel": Button(action.title){run(action,"")}
+                    case "trustExcel" where action.key.isEmpty:
+                        Menu("تصدير سنة إلى Excel") {
+                            ForEach(page.actions.filter { $0.op=="trustExcel" && !$0.key.isEmpty },id: \.key) { year in
+                                Button(year.title){run(year,"")}
+                            }
+                        }
+                        Button(action.title){run(action,"")}
                     case "trustMonthly": Button("كشف الشهر بالكامل"){run(action,"")}.disabled(filters["period"]=="كل الأشهر")
                     default: EmptyView()
                     }

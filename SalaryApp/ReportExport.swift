@@ -167,7 +167,11 @@ nonisolated enum XLSXWriter {
     /// ملف بعدة كشوف بالشكل المعتمد: كل كشف في ورقة باسمه، ورأس الكشف يتكرر عند الطباعة.
     static func writeWorkbook(_ sheets: [(name: String, sheet: ReportSheet)], to url: URL) throws {
         for (_, sheet) in sheets { try validate(sheet) }
-        try package(sheets: sheets.map { ($0.name, worksheet($0.sheet)) }, styles: workbookStyles(compact: false, execution: sheets.contains { $0.sheet.executionHeading != nil || $0.sheet.auditLayout }), printTitles: "$1:$3", to: url)
+        var styles = workbookStyles(compact: false, execution: sheets.contains { $0.sheet.executionHeading != nil || $0.sheet.auditLayout })
+        if sheets.allSatisfy({ $0.sheet.fitMonthlyTrustRows }) {
+            styles = styles.replacingOccurrences(of: "wrapText=\"1\"", with: "shrinkToFit=\"1\"")
+        }
+        try package(sheets: sheets.map { ($0.name, worksheet($0.sheet)) }, styles: styles, printTitles: "$1:$3", to: url)
     }
 
     /// لا ننشئ مصنفاً مبتوراً أو أرقاماً لا يمكن لـ Excel تمثيلها بالدقة المعتادة.
@@ -187,7 +191,7 @@ nonisolated enum XLSXWriter {
               sheet.columns.allSatisfy({ $0.width.isFinite && $0.width > 0 }),
               sheet.amounts.allSatisfy({ $0.isFinite && abs($0) <= limit }),
               (!sheet.showTotal && !sheet.workbookNumbers.isEmpty) || (sheet.total.isFinite && abs(sheet.total) <= limit && sheet.amounts.reduce(0, { $0 + abs($1) }) <= limit),
-              sheet.rows.allSatisfy({ row in row.allSatisfy({ $0.utf16.count <= 32_767 }) && rowHeight(row, columns: outputColumns, compact: sheet.deductionList, executionList: sheet.executionHeading != nil, contractRoster: sheet.contractRoster) <= 409 }) else {
+              sheet.rows.allSatisfy({ row in row.allSatisfy({ $0.utf16.count <= 32_767 }) && (sheet.fitMonthlyTrustRows || rowHeight(row, columns: outputColumns, compact: sheet.deductionList, executionList: sheet.executionHeading != nil, contractRoster: sheet.contractRoster) <= 409) }) else {
             throw NSError(domain: "XLSXWriter", code: 1, userInfo: [NSLocalizedDescriptionKey: tr("تعذّر إنشاء Excel كاملاً: راجع المبالغ أو طول أحد الصفوف قبل التصدير.", "Could not create a complete Excel report. Check amounts and row lengths before exporting.")])
         }
     }
@@ -454,7 +458,7 @@ nonisolated enum XLSXWriter {
                     cells += textCell(ref, values[c], style: style)
                 }
             }
-            let height = rowHeight(values, columns: columns, compact: sheet.deductionList, executionList: execution != nil, contractRoster: sheet.contractRoster)
+            let height = sheet.fitMonthlyTrustRows ? 24 : rowHeight(values, columns: columns, compact: sheet.deductionList, executionList: execution != nil, contractRoster: sheet.contractRoster)
             rows += "<row r=\"\(r)\" ht=\"\(height)\" customHeight=\"1\">\(cells)</row>"
         }
         // سطر المجموع: "المجموع" في الأعمدة قبل المبلغ، والمبلغ بمعادلة SUM.

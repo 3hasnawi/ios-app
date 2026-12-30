@@ -29,6 +29,10 @@ def call(op, reject=False, **fields):
         assert result.returncode == 0, result.stderr.decode()
         if page["changed"]:
             backup = (root / "backup.zip").read_bytes()
+        if page["file"] == "xlsx":
+            return (root / "out.xlsx").read_bytes()
+        if op=="trustMonthly":
+            return (root / "out.pdf").read_bytes()
         if page["file"] == "pdf":
             assert (root / "out.pdf").read_bytes().startswith(b"%PDF")
             return (root / "out.xlsx").read_bytes()
@@ -102,3 +106,22 @@ call("trustDelete", id=ids[0])
 assert [r["remaining"] for r in profile("منتسب تجريبي")] == [0, 0, 0]
 assert len(months()) == 3 and sum(r["trust"]["paid"] for r in months()) == 6000
 print("PASS filtered reports, edits, selected and full settlement, duplicate prevention, isolated deletion")
+
+call("trustCreate", year="2025", number="12", name="منتسب سنة مختلفة", amount="100")
+call("trustCreate", year="2026", number="12", name="منتسب تجريبي باسم طويل لاختبار العرض في سطر واحد", rank="رئيس عرفاء", workplace="مديرية شرطة تجريبية / شعبة الحسابات والتدقيق ومتابعة شؤون المنتسبين", amount="177699996")
+years=[a["key"] for a in call("trust")["actions"] if a["op"]=="trustExcel" and a["key"]]
+assert years==["2026","2025"]
+call("trustExcel",key="2027",reject=True)
+xlsx=call("trustExcel",key="2026",status="مصروف",search="غير موجود")
+with zipfile.ZipFile(io.BytesIO(xlsx)) as book:
+    tabs=ET.fromstring(book.read("xl/workbook.xml")).findall(".//{*}sheet")
+    assert len(tabs)==12 and tabs[0].get("name")=="كانون الثاني" and tabs[-1].get("name")=="كانون الأول"
+    for i,total in enumerate([1900,2000,3000]+[0]*8+[177699996],1):
+        rows=ET.fromstring(book.read(f"xl/worksheets/sheet{i}.xml")).findall(".//{*}row")
+        assert len(rows[2])==5 and len(rows)==4+(2 if i==1 else int(total>0))
+        cell=rows[-1].find("{*}c[@r='D"+rows[-1].get("r")+"']")
+        assert int(cell.findtext("{*}v"))==total
+        assert cell.findtext("{*}f")==("0" if total==0 else f"SUM(D4:D{len(rows)-1})")
+pdf=call("trustMonthly",period="كانون الأول 2026")
+assert pdf.startswith(b"%PDF")
+print("PASS annual sheets, exact totals, empty months, year isolation and long monthly PDF")

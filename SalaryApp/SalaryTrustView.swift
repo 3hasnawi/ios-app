@@ -187,6 +187,15 @@ struct SalaryTrustView: View {
                 .accessibilityLabel(tr("فلترة حالة الصرف", "Filter payment status"))
                 Menu {
                     Button(tr("معاينة الكشف", "Preview report"), systemImage: "doc.text.magnifyingglass") { prepareReport(visible, preview: true) }.disabled(visible.isEmpty)
+                    Menu {
+                        ForEach(Set(months.map { $0 / 100 }).sorted(by: >), id: \.self) { year in
+                            Button(Num.digits(String(year))) {
+                                reportRequest = .init(entries: [], month: String(year), status: "", query: "",
+                                                      ledgerData: stored, preview: false, excelYear: year)
+                            }
+                        }
+                    } label: { Label(tr("تصدير سنة إلى Excel", "Export year to Excel"), systemImage: "calendar") }
+                    .disabled(months.isEmpty)
                     Button(tr("تصدير كل الأمانات إلى Excel", "Export all trusts to Excel"), systemImage: "tablecells") {
                         guard let ledger else { return }
                         reportRequest = .init(entries: SalaryTrust.filtered(ledger.entries, month: 0, status: .all, search: ""), month: tr("كل الأشهر", "All months"), status: SalaryTrust.PaymentFilter.all.title, query: "", ledgerData: stored, preview: false, fullExcel: true, bookTitles: Dictionary(uniqueKeysWithValues: OfficialBookStore.shared.books.map { ($0.id, $0.title) }))

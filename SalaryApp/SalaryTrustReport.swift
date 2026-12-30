@@ -12,6 +12,7 @@ nonisolated struct SalaryTrustReportRequest: Identifiable, Sendable {
     let ledgerData: Data
     let preview: Bool
     var monthlyPeriod: Int?
+    var excelYear: Int?
     var fullExcel: Bool = false
     var bookTitles: [UUID: String] = [:]
 }
@@ -56,17 +57,17 @@ nonisolated enum SalaryTrustReport {
             rows: rows, amounts: Array(repeating: 0, count: rows.count), showTotal: false)
     }
 
-    static func monthlySheet(_ ledger: SalaryTrust.Ledger, period: Int) throws -> ReportSheet {
+    static func monthlySheet(_ ledger: SalaryTrust.Ledger, period: Int, allowEmpty: Bool = false) throws -> ReportSheet {
         let entries = ledger.entries.filter { $0.year * 100 + $0.month == period }.sorted {
             $0.name == $1.name ? $0.id < $1.id : $0.name < $1.name
         }
-        guard !entries.isEmpty else { throw SalaryTrust.invalid(tr("لا توجد قيود أمانات لهذا الشهر.", "There are no trust entries for this month.")) }
+        guard allowEmpty || !entries.isEmpty else { throw SalaryTrust.invalid(tr("لا توجد قيود أمانات لهذا الشهر.", "There are no trust entries for this month.")) }
         let columns: [ReportSheet.Column] = [
-            .init(title: tr("ت", "No."), width: 5, kind: .serial),
-            .init(title: tr("الرتبة", "Rank"), width: 13, kind: .text),
-            .init(title: tr("الاسم الكامل", "Full name"), width: 30, kind: .text),
-            .init(title: tr("المبلغ", "Amount"), width: 16, kind: .amount),
-            .init(title: tr("محل العمل", "Workplace"), width: 29, kind: .text)
+            .init(title: tr("ت", "No."), width: 9, kind: .serial),
+            .init(title: tr("الرتبة", "Rank"), width: 19, kind: .text),
+            .init(title: tr("الاسم الكامل", "Full name"), width: 41, kind: .text),
+            .init(title: tr("المبلغ", "Amount"), width: 24, kind: .amount),
+            .init(title: tr("محل العمل", "Workplace"), width: 43, kind: .text)
         ]
         let month = SalaryTrust.monthLabel(period)
         return ReportSheet(header: UserDefaults.standard.string(forKey: ReportSheet.headerKey) ?? ReportSheet.defaultHeader,
@@ -120,6 +121,23 @@ nonisolated enum SalaryTrustReport {
 
     static func makeExcel(_ request: SalaryTrustReportRequest) async throws -> URL {
         try await PDFWork.run {
+            if let year = request.excelYear {
+                let ledger = try SalaryTrust.decode(request.ledgerData)
+                guard ledger.entries.contains(where: { $0.year == year }) else {
+                    throw SalaryTrust.invalid(tr("لا توجد أمانات لهذه السنة.", "No entries for this year."))
+                }
+                let sheets = try (1...12).map { month -> (name: String, sheet: ReportSheet) in
+                    try Task.checkCancellation()
+                    let period = year * 100 + month
+                    let label = SalaryTrust.monthLabel(period).split(separator: " ").dropLast().joined(separator: " ")
+                    return (label, try monthlySheet(ledger, period: period, allowEmpty: true))
+                }
+                let folder = FileManager.default.temporaryDirectory.appendingPathComponent("trust-report-\(UUID().uuidString)", isDirectory: true)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let url = folder.appendingPathComponent("أمانات الرواتب \(year).xlsx")
+                do { try XLSXWriter.writeWorkbook(sheets, to: url); return url }
+                catch { try? FileManager.default.removeItem(at: folder); throw error }
+            }
             let report = try sheet(request)
             let last = XLSXWriter.letter(report.columns.count - 1)
             var body = "<row r=\"1\">" + XLSXWriter.textCell("A1", report.header, style: 1) + "</row>"
@@ -239,7 +257,7 @@ struct SalaryTrustExportSheet: View {
                     Text(tr("تغيّرت بيانات الأمانات؛ أغلق التصدير وأعد فتحه.", "Trust data changed; close and reopen export."))
                         .foregroundStyle(.orange)
                 }
-                if request.fullExcel {
+                if request.fullExcel || request.excelYear != nil {
                     Button("Excel", systemImage: ReportSymbols.excel) { export(excel: true) }
                 } else {
                     ReportShareMenu(isWorking: busy, pdf: { export(excel: false) }, excel: { export(excel: true) })
@@ -247,7 +265,7 @@ struct SalaryTrustExportSheet: View {
                 if busy { ProgressView(tr("جارٍ تجهيز الكشف…", "Preparing report…")) }
             }
             .disabled(busy || stored != request.ledgerData)
-            .task { if request.fullExcel { export(excel: true) } }
+            .task { if request.fullExcel || request.excelYear != nil { export(excel: true) } }
             .navigationTitle(tr("تصدير الأمانات", "Export trust"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(tr("إغلاق", "Close")) { dismiss() } } }
