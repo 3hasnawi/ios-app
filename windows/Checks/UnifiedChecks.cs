@@ -18,6 +18,7 @@ static partial class UnifiedChecks
         var root=Directory.CreateTempSubdirectory("unified-");
         try{
             string At(string file)=>Path.Combine(root.FullName,file);
+            Parity(check);
             Trust(root.FullName,check);
             Transfers(root.FullName,check);
             Letters(root.FullName,check);

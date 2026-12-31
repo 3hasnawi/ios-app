@@ -43,17 +43,28 @@ public static partial class SalaryTrust
         }
     }
 
+    static string? CashIdentifier(string? raw){
+        if(string.IsNullOrEmpty(raw))return null;
+        var digits=string.Concat(raw.Select(System.Globalization.CharUnicodeInfo.GetDecimalDigitValue)
+            .Where(n=>n>=0).Select(n=>(char)('0'+n)));
+        return digits.Any(c=>c!='0') ? digits : null;
+    }
+
     static bool Similar(SalaryTrustEntry a,SalaryTrustEntry b){
-        if(a.CashUnifiedId is {Length:>0} number && number.TrimStart('0').Length>0 &&
-            number.TrimStart('0')==b.CashUnifiedId?.TrimStart('0'))return true;
+        if(b.CashUnifiedId!=null && CashIdentifier(a.CashUnifiedId)==b.CashUnifiedId)return true;
         var l=PayrollAnalysis.Normalize(a.Name).Split(' ',StringSplitOptions.RemoveEmptyEntries);
         var r=PayrollAnalysis.Normalize(b.Name).Split(' ',StringSplitOptions.RemoveEmptyEntries);
         if(l.Length>r.Length)(l,r)=(r,l);
+        if(l.Length<2 || r.Length-l.Length>1)return false;
         if(l.Length>=4 && l.Length==r.Length && l.Where((w,i)=>r[i]!=w).Count()==1)return true;
-        if(l.Length+1==r.Length && Enumerable.Range(0,r.Length).Any(i=>l.SequenceEqual(r.Where((_,j)=>j!=i))))return true;
-        string x=PersonProfiles.Key(a.Name),y=PersonProfiles.Key(b.Name);
+        if(l.Length+1==r.Length){
+            int matched=0;
+            foreach(var word in r)if(matched<l.Length && l[matched]==word)matched++;
+            if(matched==l.Length)return true;
+        }
+        string x=string.Concat(l),y=string.Concat(r);
         if(x.Length>y.Length)(x,y)=(y,x);
-        if(y.Length-x.Length>1)return false;
+        if(x.Length<5 || y.Length-x.Length>1)return false;
         int k=0;while(k<x.Length && x[k]==y[k])k++;
         if(k==x.Length)return true;
         if(y.Length>x.Length)return x[k..]==y[(k+1)..];
@@ -62,9 +73,9 @@ public static partial class SalaryTrust
 
     static SalaryTrustEntry Attach(SalaryTrustEntry old,SalaryTrustEntry fresh){
         if(Paid(old)>fresh.Amount || old.LegacyPaid && old.Amount!=fresh.Amount)
-            return old with{CashDetached=true};
+            return old with{CashDetached=true,CashUnifiedId=fresh.CashUnifiedId??old.CashUnifiedId};
         return old with{Name=fresh.Name,Rank=fresh.Rank,Workplace=fresh.Workplace,Amount=fresh.Amount,
-            CaseStatus=old.AutomaticCash==true && fresh.CaseStatus.Length>0 ? fresh.CaseStatus:old.CaseStatus,
+            CaseStatus=fresh.CaseStatus,
             CashUnifiedId=fresh.CashUnifiedId??old.CashUnifiedId,CashDetached=null};
     }
     static SalaryTrustLedger Reconcile(SalaryTrustLedger ledger,int period,List<SalaryTrustEntry> current){
@@ -74,28 +85,29 @@ public static partial class SalaryTrust
         var updated=new Dictionary<string,SalaryTrustEntry>();
         var list=new List<SalaryTrustEntry>();
         foreach(var row in current){
-            var key=Key(row);var item=row;
-            if(old.TryGetValue(key,out var prior)){
-                item=Attach(prior,row);
-                if(PendingName(item)){
-                    var stillMissing=item.NameReviewIds!.Where(id=>missing.Any(x=>Same(x.Id,id))).ToArray();
-                    item=item with{ReviewPending=stillMissing.Length>0,NameReviewIds=stillMissing.Length==0?null:stillMissing};
-                }
-            }
-            else{
-                var ids=missing.Where(e=>Similar(e,row)).Select(e=>e.Id).ToArray();
-                if(ids.Length>0)item=item with{ReviewPending=true,NameReviewIds=ids};
+            var key=Key(row);
+            old.TryGetValue(key,out var prior);
+            var item=prior==null ? row : Attach(prior,row);
+            // لا نعيد فتح قرار فصل اسم مستمر. راجع العائد من خارج الرصيد والمعلّق فقط مع الأسماء الجديدة.
+            if(prior==null || PendingName(item) ||
+                prior.CashDetached==true && Paid(prior)==0 && !prior.ReviewPending){
+                var previousIds=item.NameReviewIds?.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var ids=missing.Where(e=>previousIds?.Contains(e.Id)==true || Similar(e,row)).Select(e=>e.Id).ToArray();
+                if(ids.Length>0 || previousIds!=null)
+                    item=item with{ReviewPending=ids.Length>0,NameReviewIds=ids.Length==0?null:ids};
             }
             updated.Add(key,item);
-            list.Add(row with{Id=item.Id,CashUnifiedId=item.CashUnifiedId});
+            // صف الكشف يطابق الاستيراد نفسه. الرقم السابق للمتابعة فقط.
+            list.Add(row with{Id=item.Id});
         }
         var entries=new List<SalaryTrustEntry>();
         foreach(var e in ledger.Entries){
             if(Period(e)!=period)entries.Add(e);
             else if(updated.Remove(Key(e),out var item))entries.Add(item);
-            else if(e.AutomaticCash!=true || !CanReconcileCash(e)){
-                if(PendingName(e) && e.AutomaticCash==true && Paid(e)==0 && e.BookIds is not {Count:>0})continue;
-                entries.Add(e with{CashDetached=true});
+            else{
+                var absent=PendingName(e) ? e with{ReviewPending=false,NameReviewIds=null} : e;
+                if(absent.AutomaticCash!=true || !CanReconcileCash(absent))
+                    entries.Add(absent with{CashDetached=true});
             }
         }
         entries.AddRange(updated.Values);
@@ -124,10 +136,19 @@ public static partial class SalaryTrust
             var original=ledger.Entries.Single(e=>Same(e.Id,candidate));
             var month=ledger.CashMonths?.SingleOrDefault(m=>m.Period==Period(item));
             if(month==null || !item.NameReviewIds!.Any(id=>Same(id,candidate)) || original.CashDetached!=true ||
-                Paid(original)==0 || Period(original)!=Period(item) || item.BookIds is {Count:>0} ||
-                !month.Rows.Any(r=>Same(r.Id,item.Id)) || month.Rows.Any(r=>Same(r.Id,candidate)))
+                Paid(original)==0 || Period(original)!=Period(item) || Paid(item)>0 ||
+                !month.Rows.Any(r=>Same(r.Id,item.Id) && Key(r)==Key(item) && r.Amount==item.Amount) || month.Rows.Any(r=>Same(r.Id,candidate)))
                 throw new InvalidDataException("تعذّر تأكيد تطابق القيدين. راجع قائمة الشهر والكتب.");
-            var merged=Attach(original,item) with{Name=item.Name,Rank=item.Rank,Workplace=item.Workplace,
+            // قد يعود القيد غير المصروف بملاحظة محفوظة. لا تُفقد عند تأكيد أن الاسمين لشخص واحد.
+            var note=original.Note;
+            if(!string.IsNullOrWhiteSpace(item.Note) && note!=item.Note){
+                note=string.IsNullOrWhiteSpace(note) ? item.Note : note+"\n"+item.Note;
+                if(note.Length>2000)throw new InvalidDataException("ملاحظتا القيدين تتجاوزان ٢٠٠٠ حرف. لم يُدمج الاسمان. راجع الملاحظات أولاً.");
+            }
+            var books=(original.BookIds??[]).Concat(item.BookIds??[]).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            var merged=Attach(original,item) with{Name=item.Name,Rank=item.Rank,Workplace=item.Workplace,Note=note,
+                LocallyManaged=true,BookIds=books.Length>0?books:original.BookIds,
+                CaseStatus=item.CaseStatus.Length>0?item.CaseStatus:original.CaseStatus,
                 CashUnifiedId=item.CashUnifiedId??original.CashUnifiedId};
             var fixedMonth=month with{Rows=month.Rows.Select(r=>Same(r.Id,item.Id)?r with{Id=original.Id}:r).ToArray()};
             result=RemoveCandidate(ledger with{Entries=ledger.Entries.Where(e=>e!=item).Select(e=>e==original?merged:e).ToArray(),
@@ -144,7 +165,7 @@ public static partial class SalaryTrust
         var date=TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTime.UtcNow,"Arabic Standard Time").ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);
         var log=new CancelledPayment(e.Id,e.Name,e.Year,e.Month,p,date,reason,e.LegacyPaid,e.ImportedPaymentDate);
         var updated=e with{LegacyPaid=false,ImportedPaymentDate=e.LegacyPaid?null:e.ImportedPaymentDate,LocallyManaged=true,
-            Payments=e.Payments.Where(x=>x!=p).ToArray(),AutomaticCash=false};
+            Payments=e.Payments.Where(x=>x!=p).ToArray()};
         var fresh=ledger.CashMonths?.SingleOrDefault(m=>m.Period==Period(e))?.Rows.SingleOrDefault(x=>Same(x.Id,e.Id));
         if(e.CashDetached==true && fresh!=null)updated=Attach(updated,fresh);
         var result=ledger with{Entries=ledger.Entries.Select(x=>x==e?updated:x).ToArray(),CancelledPayments=[..ledger.CancelledPayments??[],log]};

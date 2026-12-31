@@ -112,8 +112,7 @@ public static partial class SalaryTrust
             var entry = new SalaryTrustEntry(Guid.NewGuid().ToString(), person.Name, person.Rank, person.Workplace,
                 period / 100, period % 100, (long)amount, CashSalaryListPreparation.CaseStatus(person) ?? "",
                 "", "", false, false, [], LocallyManaged:true, AutomaticCash:true);
-            var uid=SalaryReview.Identifier(details?.GetValueOrDefault("الرقم الموحد")??"");
-            if(uid.Length>0)entry=entry with{CashUnifiedId=uid};
+            entry=entry with{CashUnifiedId=CashIdentifier(details?.GetValueOrDefault("الرقم الموحد"))};
             var key = Key(entry);
             if (!seen.Add(key)) throw new InvalidDataException("توجد قيود كاش مكررة في الشهر.");
             additions.Add(entry);

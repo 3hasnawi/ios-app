@@ -58,7 +58,11 @@ public sealed partial class Store
                 result.Add("السابق　"+Describe(old));
                 result.AddRange(accounts.Where(p=>p.Value==NameKey(old.Entity)).Select(x=>"البند　"+x.Key));
                 result.AddRange(links.Where(p=>MatchesAccount(old,p.Value.AccountKey,p.Value.Iban??p.Value.LocalAccount)).Select(x=>"كتاب　"+x.Key+" · "+x.Value.Title));
-                result.AddRange(templates.Where(t=>MatchesAccount(old,t.TransferLink?.Entity,t.Account)).Select(t=>"قالب　"+t.Title+" · "+t.TransferLink!.EntryId));
+                foreach(var t in templates.Where(t=>t.TransferLink!=null && NameKey(t.TransferLink.Entity)==NameKey(old.Entity))){
+                    result.Add(MatchesAccount(old,t.TransferLink!.Entity,t.Account)
+                        ? "قالب　"+t.Title+" · "+t.TransferLink.EntryId
+                        : "للمراجعة فقط · "+t.Title+" · حساب مختلف لن يتغيّر · "+t.Account);
+                }
             }
             result.Add("الجديد　"+Describe(next));
         }
@@ -91,15 +95,28 @@ public sealed partial class Store
             foreach(var (id,link) in letters.ToArray()){
                 if(link.AccountKey!=prior || !MatchesAccount(old,link.AccountKey,string.IsNullOrEmpty(link.Iban)?link.LocalAccount:link.Iban) ||
                     !string.IsNullOrEmpty(link.LocalAccount)&&Number(link.LocalAccount)!=A.TransferPreparation.LocalAccount(old))continue;
-                letters[id]=link with{AccountKey=key,Iban=next.Iban,LocalAccount=next.LocalAccount};changedLetters=true;
-                if(builtin["individual"]?[id] is JsonObject book){
-                    string? account=id=="ramadi"?next.Iban:A.TransferPreparation.LocalAccount(next);
-                    foreach(string field in new[]{"beneficiaryAccount","beneficiaryOriginal"}){
-                        if(!MatchesAccount(old,old.Entity,(string?)book[field]))continue;
-                        if(string.IsNullOrWhiteSpace(account))throw new InvalidDataException("رقم الحساب الجديد غير متوافق مع الكتاب.");
-                        book[field]=account;changedBuiltin=true;
-                    }
+                var book=builtin["individual"]?[id] as JsonObject;
+                string? Effective(string field)=>(string?)(book?[field]??builtin["common"]?[field]);
+                var custom=Effective("beneficiaryAccount");
+                var previousNumber=id=="ramadi"?old.Iban:A.TransferPreparation.LocalAccount(old);
+                if(!string.IsNullOrWhiteSpace(custom) && (Number(custom)=="" || Number(custom)!=Number(previousNumber))){
+                    var title=id switch{"housing"=>"صندوق الإسكان","water"=>"الموارد المائية","ramadi"=>"الرمادي",
+                        "rafidain_anbar"=>"الرافدين فرع الأنبار",_=>id};
+                    throw new InvalidDataException($"حساب المستفيد المخصص في كتاب «{title}» للبند «{link.Title}» يختلف عن حساب الجهة السابق. راجع الكتاب قبل الحفظ.");
                 }
+                if(!string.IsNullOrWhiteSpace(custom)){
+                    string? account=id=="ramadi"?next.Iban:A.TransferPreparation.LocalAccount(next);
+                    if(string.IsNullOrWhiteSpace(account))throw new InvalidDataException("رقم الحساب الجديد غير متوافق مع الكتاب.");
+                    // لا نغيّر الحقول المشتركة لكتب أخرى عند تخصيص الحساب الموروث.
+                    if(book==null){
+                        builtin["individual"]??=new JsonObject();
+                        builtin["individual"]![id]=book=new JsonObject();
+                    }
+                    book["beneficiaryAccount"]=account;
+                    book["beneficiaryOriginal"]=account;
+                    changedBuiltin=true;
+                }
+                letters[id]=link with{AccountKey=key,Iban=next.Iban,LocalAccount=next.LocalAccount};changedLetters=true;
             }
             if(library["templates"] is JsonArray templates)foreach(var template in templates){
                 if(template?["transferLink"] is not JsonObject link||!MatchesAccount(old,(string?)link["entity"],(string?)template["account"]))continue;
@@ -109,7 +126,8 @@ public sealed partial class Store
                 template["account"]=newNumber;
                 if((string?)template["recipient"]==old.Branch)template["recipient"]=next.Branch;
                 link["entity"]=next.Entity;link["branch"]=next.Branch;
-                if(A.TransferPreparation.Classify(old)==A.TransferGroup.Anbar)link["individualOnly"]=true;
+                if(A.TransferPreparation.Classify(next) is A.TransferGroup.Rafidain or A.TransferGroup.OtherBanks)
+                    link["individualOnly"]=true;
                 if(library["beneficiaryDefaults"] is JsonObject defaults && defaults[ProfileKey(old.Entity,priorNumber)] is {} saved)
                     defaults[ProfileKey(next.Entity,newNumber)]??=saved.DeepClone();
                 changedLibrary=true;
